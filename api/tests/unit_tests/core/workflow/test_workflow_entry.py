@@ -1119,13 +1119,12 @@ class TestWorkflowEntryHelpersCases:
             assert isinstance(entry._response_stream_filter, ResponseStreamFilter)
 
     class TestWorkflowEntryRun:
-        def test_run_swallows_generate_task_stopped_errors(self):
-            entry = object.__new__(workflow_entry.WorkflowEntry)
-            entry.graph_engine = MagicMock()
-            entry.graph_engine.run.side_effect = GenerateTaskStoppedError()
-            entry._response_stream_filter = ResponseStreamFilter()
+        def test_run_swallows_generate_task_stopped_errors(self, monkeypatch: pytest.MonkeyPatch) -> None:
+            """Given an initialized entry, stopping generation produces no events."""
+            entry = _build_minimal_workflow_entry(monkeypatch)
 
-            assert list(entry.run()) == []
+            with patch.object(entry.graph_engine, "run", side_effect=GenerateTaskStoppedError()):
+                assert list(entry.run()) == []
 
         def test_iter_dify_graph_engine_events_applies_response_stream_filter(self):
             graph_engine = MagicMock()
@@ -1164,10 +1163,10 @@ class TestWorkflowEntryHelpersCases:
                 filters=[sentinel.human_input_filter, sentinel.response_stream_filter],
             )
 
-        def test_run_delegates_to_dify_event_iterator(self):
-            entry = object.__new__(workflow_entry.WorkflowEntry)
-            entry.graph_engine = sentinel.graph_engine
-            entry._response_stream_filter = sentinel.response_stream_filter
+        def test_run_delegates_to_dify_event_iterator(self, monkeypatch: pytest.MonkeyPatch) -> None:
+            """Given an initialized entry, run forwards its engine and response filter."""
+            response_stream_filter = ResponseStreamFilter()
+            entry = _build_minimal_workflow_entry(monkeypatch, response_stream_filter=response_stream_filter)
 
             with patch.object(
                 workflow_entry,
@@ -1177,17 +1176,14 @@ class TestWorkflowEntryHelpersCases:
                 events = list(entry.run())
 
             assert events == [sentinel.filtered_event]
-            iter_dify_graph_engine_events.assert_called_once_with(
-                sentinel.graph_engine, sentinel.response_stream_filter
-            )
+            iter_dify_graph_engine_events.assert_called_once_with(entry.graph_engine, response_stream_filter)
 
-        def test_run_emits_failed_event_for_unexpected_errors(self):
-            entry = object.__new__(workflow_entry.WorkflowEntry)
-            entry.graph_engine = MagicMock()
-            entry.graph_engine.run.side_effect = RuntimeError("boom")
-            entry._response_stream_filter = ResponseStreamFilter()
+        def test_run_emits_failed_event_for_unexpected_errors(self, monkeypatch: pytest.MonkeyPatch) -> None:
+            """Given an initialized entry, unexpected engine errors produce a failed event."""
+            entry = _build_minimal_workflow_entry(monkeypatch)
 
-            events = list(entry.run())
+            with patch.object(entry.graph_engine, "run", side_effect=RuntimeError("boom")):
+                events = list(entry.run())
 
             assert len(events) == 1
             assert isinstance(events[0], GraphRunFailedEvent)
