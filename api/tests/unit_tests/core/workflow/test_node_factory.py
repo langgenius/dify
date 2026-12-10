@@ -1,7 +1,6 @@
 import types
 from collections.abc import Callable, Mapping
 from types import SimpleNamespace
-from typing import cast
 from unittest.mock import MagicMock, create_autospec, patch, sentinel
 
 import pytest
@@ -98,7 +97,9 @@ def _build_node_factory(
     use_workflow_tool_containers: bool = True,
 ) -> DifyNodeFactory:
     resolved_runtime_state = (
-        cast(RuntimeState, SimpleNamespace(variable_pool=MagicMock())) if runtime_state is None else runtime_state
+        RuntimeState(variable_pool=MagicMock(), start_at=0, workflow_id="workflow-id")
+        if runtime_state is None
+        else runtime_state
     )
     return DifyNodeFactory(
         init_params=build_test_graph_init_params(
@@ -1510,13 +1511,21 @@ class TestNodeFactoryCasesWorkflow:
         def test_delegates_to_fetch_model_config(
             self, monkeypatch: pytest.MonkeyPatch, factory: DifyNodeFactory
         ) -> None:
-            node_data_model = SimpleNamespace(
-                provider="provider",
-                name="model",
-                mode="chat",
-                completion_params={"temperature": 0.3, "stop": ["Human:"]},
+            node_data = LLMNodeData.model_validate(
+                {
+                    "type": BuiltinNodeTypes.LLM,
+                    "title": "LLM",
+                    "model": {
+                        "provider": "provider",
+                        "name": "model",
+                        "mode": "chat",
+                        "completion_params": {"temperature": 0.3, "stop": ["Human:"]},
+                    },
+                    "prompt_template": [{"role": "system", "text": "x"}],
+                    "context": {"enabled": False, "variable_selector": []},
+                    "vision": {"enabled": False},
+                }
             )
-            node_data = SimpleNamespace(model=node_data_model)
             model_type_instance = MagicMock()
             model_instance = SimpleNamespace(
                 model_type_instance=model_type_instance,
@@ -1533,7 +1542,7 @@ class TestNodeFactoryCasesWorkflow:
             assert result.stop == ("Human:",)
             assert result.model_type_instance is model_type_instance
             fetch_model_config.assert_called_once_with(
-                node_data_model=node_data_model,
+                node_data_model=node_data.model,
                 credentials_provider=factory._llm_credentials_provider,
                 model_factory=factory._llm_model_factory,
             )
