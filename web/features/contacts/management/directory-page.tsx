@@ -583,7 +583,7 @@ export function ContactsDirectoryPage() {
               {directoryQuery.isError && !contacts.length && (
                 <DirectoryState
                   action={
-                    <Button onClick={() => directoryQuery.refetch()}>
+                    <Button onClick={() => void directoryQuery.refetch()}>
                       {t(($) => $['action.retry'])}
                     </Button>
                   }
@@ -661,7 +661,10 @@ export function ContactsDirectoryPage() {
                               t(($) => $['directory.pageError']),
                             )}
                           </p>
-                          <Button loading={directoryQuery.isFetchingNextPage} onClick={loadMore}>
+                          <Button
+                            loading={directoryQuery.isFetchingNextPage}
+                            onClick={() => void loadMore()}
+                          >
                             {t(($) => $['action.retry'])}
                           </Button>
                         </div>
@@ -824,7 +827,10 @@ export function ContactsDirectoryPage() {
             <AlertDialogCancelButton disabled={removeContacts.isPending}>
               {tCommon(($) => $['operation.cancel'])}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton loading={removeContacts.isPending} onClick={confirmRemoval}>
+            <AlertDialogConfirmButton
+              loading={removeContacts.isPending}
+              onClick={() => void confirmRemoval()}
+            >
               {t(($) => $['directory.removeSelected'])}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>

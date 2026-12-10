@@ -194,13 +194,13 @@ const ExportImage = memo(() => {
         <MenuContent side="right" className="min-w-45">
           <MenuGroup>
             <MenuGroupLabel>{t(($) => $['common.currentView'], { ns: 'workflow' })}</MenuGroupLabel>
-            <MenuItem className="system-md-regular" onClick={() => handleExportImage('png')}>
+            <MenuItem className="system-md-regular" onClick={() => void handleExportImage('png')}>
               {t(($) => $['common.exportPNG'], { ns: 'workflow' })}
             </MenuItem>
-            <MenuItem className="system-md-regular" onClick={() => handleExportImage('jpeg')}>
+            <MenuItem className="system-md-regular" onClick={() => void handleExportImage('jpeg')}>
               {t(($) => $['common.exportJPEG'], { ns: 'workflow' })}
             </MenuItem>
-            <MenuItem className="system-md-regular" onClick={() => handleExportImage('svg')}>
+            <MenuItem className="system-md-regular" onClick={() => void handleExportImage('svg')}>
               {t(($) => $['common.exportSVG'], { ns: 'workflow' })}
             </MenuItem>
           </MenuGroup>
@@ -210,13 +210,22 @@ const ExportImage = memo(() => {
             <MenuGroupLabel>
               {t(($) => $['common.currentWorkflow'], { ns: 'workflow' })}
             </MenuGroupLabel>
-            <MenuItem className="system-md-regular" onClick={() => handleExportImage('png', true)}>
+            <MenuItem
+              className="system-md-regular"
+              onClick={() => void handleExportImage('png', true)}
+            >
               {t(($) => $['common.exportPNG'], { ns: 'workflow' })}
             </MenuItem>
-            <MenuItem className="system-md-regular" onClick={() => handleExportImage('jpeg', true)}>
+            <MenuItem
+              className="system-md-regular"
+              onClick={() => void handleExportImage('jpeg', true)}
+            >
               {t(($) => $['common.exportJPEG'], { ns: 'workflow' })}
             </MenuItem>
-            <MenuItem className="system-md-regular" onClick={() => handleExportImage('svg', true)}>
+            <MenuItem
+              className="system-md-regular"
+              onClick={() => void handleExportImage('svg', true)}
+            >
               {t(($) => $['common.exportSVG'], { ns: 'workflow' })}
             </MenuItem>
           </MenuGroup>

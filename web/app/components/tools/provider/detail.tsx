@@ -469,7 +469,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                                 <Button
                                   variant="secondary"
                                   size="small"
-                                  onClick={showSettingAuthModal}
+                                  onClick={() => void showSettingAuthModal()}
                                   disabled={!canOpenCredentialSettings}
                                 >
                                   <StatusDot status="success" />
@@ -496,7 +496,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                             <Button
                               variant="primary"
                               className={cn('my-3 w-full shrink-0')}
-                              onClick={showSettingAuthModal}
+                              onClick={() => void showSettingAuthModal()}
                               disabled={!canOpenCredentialSettings}
                             >
                               {t(($) => $['auth.unauthorized'], { ns: 'tools' })}
@@ -570,7 +570,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                     open={isShowEditCollectionToolModal}
                     payload={customCollection}
                     onHide={() => setIsShowEditCustomCollectionModal(false)}
-                    onEdit={doUpdateCustomToolCollection}
+                    onEdit={(data) => void doUpdateCustomToolCollection(data)}
                     onRemove={() => setShowConfirmDelete(true)}
                   />
                 )}
@@ -580,7 +580,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                     payload={customCollection as unknown as WorkflowToolDrawerPayload}
                     onHide={() => setWorkflowToolDrawerOpen(false)}
                     onRemove={() => setShowConfirmDelete(true)}
-                    onSave={updateWorkflowToolProvider}
+                    onSave={(data) => void updateWorkflowToolProvider(data)}
                   />
                 )}
                 <AlertDialog

@@ -272,8 +272,8 @@ const Authorized = ({
                       credential={credential}
                       disableEdit
                       onDelete={openConfirm}
-                      onSetDefault={handleSetDefault}
-                      onRename={handleRename}
+                      onSetDefault={(id) => void handleSetDefault(id)}
+                      onRename={(payload) => void handleRename(payload)}
                       disableSetDefault={disableSetDefault}
                       onItemClick={onItemClick}
                       showSelectedIcon={showItemSelectedIcon}
@@ -298,11 +298,11 @@ const Authorized = ({
                       credential={credential}
                       onDelete={openConfirm}
                       onEdit={handleEdit}
-                      onSetDefault={handleSetDefault}
+                      onSetDefault={(id) => void handleSetDefault(id)}
                       disableSetDefault={disableSetDefault}
                       disableRename
                       onItemClick={onItemClick}
-                      onRename={handleRename}
+                      onRename={(payload) => void handleRename(payload)}
                       showSelectedIcon={showItemSelectedIcon}
                       selectedCredentialId={selectedCredentialId}
                     />
@@ -342,7 +342,7 @@ const Authorized = ({
             </AlertDialogCancelButton>
             <AlertDialogConfirmButton
               disabled={!canManageCredential || doingAction}
-              onClick={handleConfirm}
+              onClick={() => void handleConfirm()}
             >
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>

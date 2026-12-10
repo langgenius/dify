@@ -909,9 +909,6 @@
   "web/app/components/base/chat/chat-with-history/index.tsx": {
     "dify/feature-boundary": {
       "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 5
     }
   },
   "web/app/components/base/chat/chat-with-history/inputs-form/content.tsx": {
@@ -2801,9 +2798,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 6
     }
   },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/provider-card-actions.tsx": {
@@ -3110,9 +3104,6 @@
   "web/app/components/plugins/plugin-auth/authorized/index.tsx": {
     "react/preserve-manual-memoization": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 5
     }
   },
   "web/app/components/plugins/plugin-auth/hooks/__tests__/use-credential.spec.ts": {
@@ -3744,9 +3735,6 @@
   "web/app/components/tools/provider/detail.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 4
     }
   },
   "web/app/components/tools/types.ts": {
@@ -5288,11 +5276,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/operator/export-image.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 6
-    }
-  },
   "web/app/components/workflow/operator/hooks.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -5957,11 +5940,6 @@
   "web/features/contacts/im-platform/management-surface.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    }
-  },
-  "web/features/contacts/management/directory-page.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
     }
   },
   "web/features/dify-builder/composer/index.tsx": {

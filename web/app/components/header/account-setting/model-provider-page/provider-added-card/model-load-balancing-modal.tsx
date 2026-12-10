@@ -434,8 +434,8 @@ const ModelLoadBalancingModal = ({
                           setCustomModelCredential={setCustomModelCredential}
                           model={model}
                           credentials={available_credentials}
-                          onUpdate={handleUpdateWhenSwitchCredential}
-                          onRemove={handleRemoveCredential}
+                          onUpdate={() => void handleUpdateWhenSwitchCredential()}
+                          onRemove={(credentialId) => void handleRemoveCredential(credentialId)}
                         />
                       </div>
                     )}
@@ -454,8 +454,8 @@ const ModelLoadBalancingModal = ({
                       configurationMethod: model.fetch_from,
                       className: cn('mt-2', loading && 'opacity-60'),
                       modelCredential,
-                      onUpdate: handleUpdate,
-                      onRemove: handleRemoveCredential,
+                      onUpdate: (credential, values) => void handleUpdate(credential, values),
+                      onRemove: (credentialId) => void handleRemoveCredential(credentialId),
                       model: {
                         model: model.model,
                         model_type: model.model_type,
@@ -485,7 +485,7 @@ const ModelLoadBalancingModal = ({
                 </DialogClose>
                 <Button
                   variant="primary"
-                  onClick={handleSave}
+                  onClick={() => void handleSave()}
                   loading={loading}
                   disabled={
                     (draftConfig?.enabled &&
@@ -509,7 +509,10 @@ const ModelLoadBalancingModal = ({
                 <AlertDialogCancelButton>
                   {t(($) => $['operation.cancel'], { ns: 'common' })}
                 </AlertDialogCancelButton>
-                <AlertDialogConfirmButton disabled={doingAction} onClick={handleDeleteModel}>
+                <AlertDialogConfirmButton
+                  disabled={doingAction}
+                  onClick={() => void handleDeleteModel()}
+                >
                   {t(($) => $['operation.confirm'], { ns: 'common' })}
                 </AlertDialogConfirmButton>
               </AlertDialogFooter>

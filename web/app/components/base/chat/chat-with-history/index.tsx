@@ -209,14 +209,16 @@ const ChatWithHistoryWrap = ({
         newConversationInputsRef,
         handleNewConversationInputsChange,
         inputsForms,
-        handleNewConversation,
+        handleNewConversation: () => void handleNewConversation(),
         handleStartChat,
         handleChangeConversation,
-        handlePinConversation,
-        handleUnpinConversation,
-        handleDeleteConversation,
+        handlePinConversation: (conversationId) => void handlePinConversation(conversationId),
+        handleUnpinConversation: (conversationId) => void handleUnpinConversation(conversationId),
+        handleDeleteConversation: (conversationId, callback) =>
+          void handleDeleteConversation(conversationId, callback),
         conversationRenaming,
-        handleRenameConversation,
+        handleRenameConversation: (conversationId, newName, callback) =>
+          void handleRenameConversation(conversationId, newName, callback),
         handleNewConversationCompleted,
         chatShouldReloadKey,
         conversationSession:
