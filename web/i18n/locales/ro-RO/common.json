@@ -342,6 +342,8 @@
   "theme.label": "Aspect",
   "theme.light": "Luminos",
   "theme.system": "Sistem",
+  "toast.close": "Închide notificarea",
+  "toast.notifications": "Notificări",
   "triggerPage.description": "Transformă evenimentele terților în intrări pe care aplicațiile le pot recunoaște și folosi — automatizează workflowuri fără declanșatoare manuale.",
   "unit.char": "caractere",
   "userProfile.about": "Despre",

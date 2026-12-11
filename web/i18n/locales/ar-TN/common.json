@@ -342,6 +342,8 @@
   "theme.label": "المظهر",
   "theme.light": "فاتح",
   "theme.system": "النظام",
+  "toast.close": "إغلاق الإشعار",
+  "toast.notifications": "الإشعارات",
   "triggerPage.description": "حوّل أحداث الجهات الخارجية إلى مدخلات يمكن لتطبيقاتك التعرف عليها والتصرف بناءً عليها — لأتمتة workflows بدون تشغيل يدوي.",
   "unit.char": "أحرف",
   "userProfile.about": "حول",

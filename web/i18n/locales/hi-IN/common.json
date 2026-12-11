@@ -342,6 +342,8 @@
   "theme.label": "दिखावट",
   "theme.light": "लाइट",
   "theme.system": "सिस्टम",
+  "toast.close": "सूचना बंद करें",
+  "toast.notifications": "सूचनाएं",
   "triggerPage.description": "तृतीय-पक्ष events को ऐसे inputs में बदलें जिन्हें आपके ऐप्स पहचानकर कार्रवाई कर सकें — बिना manual triggers के workflows automate करें।",
   "unit.char": "वर्ण",
   "userProfile.about": "के बारे में",

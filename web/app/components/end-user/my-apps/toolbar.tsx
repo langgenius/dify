@@ -5,6 +5,7 @@ import type { AppListFilter } from './model'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -14,6 +15,7 @@ import {
   SelectPositioner,
   SelectSeparator,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -54,10 +56,13 @@ export default function MyAppsToolbar({ filter, searchInputRef, onFilterChange }
             className="w-auto"
             aria-label={t(($) => $['endUser.sortBy'], { ns: 'app' })}
           >
-            <span className="text-text-tertiary">
-              {t(($) => $['endUser.sortBy'], { ns: 'app' })}
-            </span>{' '}
-            {sortLabels[filter.sort]}
+            <SelectValue>
+              <span className="text-text-tertiary">
+                {t(($) => $['endUser.sortBy'], { ns: 'app' })}
+              </span>{' '}
+              {sortLabels[filter.sort]}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectPortal>
             <SelectPositioner side="bottom" align="end">

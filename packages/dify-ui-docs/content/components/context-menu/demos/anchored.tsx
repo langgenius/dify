@@ -61,7 +61,7 @@ export function ContextMenuAnchoredDemo() {
           render={
             <IconButton
               aria-label="More actions for Knowledge retrieval"
-              className="absolute end-2.5 top-2.5 active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+              className="absolute inset-e-2.5 top-2.5 active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
             >
               <span aria-hidden="true" className="i-ri-more-fill size-4" />
             </IconButton>

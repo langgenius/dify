@@ -1,5 +1,5 @@
-import type { VariantProps } from 'class-variance-authority'
 import type { AccessibleName } from '../internal/accessible-name'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Progress as BaseProgress } from '@base-ui/react/progress'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -46,7 +46,9 @@ const progressCircleColorClasses = {
   },
 } as const
 
-type ProgressCircleSize = NonNullable<VariantProps<typeof progressCircleRootVariants>['size']>
+type ProgressCircleSize = NonNullable<
+  NonNullableVariantProps<typeof progressCircleRootVariants>['size']
+>
 type ProgressCircleColor = keyof typeof progressCircleColorClasses
 
 const progressCircleSizeValues = {

@@ -342,6 +342,8 @@
   "theme.label": "外觀",
   "theme.light": "淺色",
   "theme.system": "跟隨系統",
+  "toast.close": "關閉通知",
+  "toast.notifications": "通知",
   "triggerPage.description": "將第三方事件轉換為應用可識別並執行的輸入，無需手動觸發即可自動化工作流程。",
   "unit.char": "個字元",
   "userProfile.about": "關於",

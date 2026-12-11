@@ -22,6 +22,7 @@ import { ToastUpdateDemo } from './demos/update'
 - Create another manager with its own `Toaster` only when a part of the app needs a separate stack, for example a test or an embedded surface. Toasts never cross between managers.
 - The title is the message and names the notification for assistive technology; add a `description` only for detail. Every toast has a type that sets its icon and halo.
 - A toast closes on its own, so its action must not be the only way to reach that outcome. Use `timeout: 0` for a toast that stays until the user or the code closes it.
+- Pass localized accessible names for the notifications region (`notifications`) and dismiss button (`close`) through `labels` on `Toaster`; omitted entries fall back to English (`Notifications` and `Close notification`).
 
 ## Anatomy
 

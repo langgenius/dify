@@ -342,6 +342,8 @@
   "theme.label": "Tampilan",
   "theme.light": "Terang",
   "theme.system": "Sistem",
+  "toast.close": "Tutup notifikasi",
+  "toast.notifications": "Notifikasi",
   "triggerPage.description": "Ubah event pihak ketiga menjadi input yang dapat dikenali dan ditindaklanjuti oleh aplikasi Anda — otomatisasi workflow tanpa trigger manual.",
   "unit.char": "karakter",
   "userProfile.about": "Tentang",

@@ -7,6 +7,7 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dif
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -439,6 +440,7 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
               >
                 <SelectTrigger id={controlId} aria-label={hasExternalLabel ? undefined : name}>
                   <SelectValue />
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {options.map((option) => (

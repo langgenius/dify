@@ -342,6 +342,8 @@
   "theme.label": "รูปลักษณ์",
   "theme.light": "สว่าง",
   "theme.system": "ระบบ",
+  "toast.close": "ปิดการแจ้งเตือน",
+  "toast.notifications": "การแจ้งเตือน",
   "triggerPage.description": "แปลงเหตุการณ์จากบุคคลที่สามเป็นอินพุตที่แอปของคุณรู้จักและดำเนินการได้ — ทำให้ workflow ทำงานอัตโนมัติโดยไม่ต้อง trigger ด้วยตนเอง",
   "unit.char": "รถ ถัง",
   "userProfile.about": "ประมาณ",

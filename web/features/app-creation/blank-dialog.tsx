@@ -8,9 +8,11 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -96,7 +98,10 @@ function BlankAppForm({
           >
             <SelectLabel>{t(($) => $['studio.filters.types'], { ns: 'app' })}</SelectLabel>
             <SelectTrigger>
-              <AppTypeLabel type={mode} />
+              <SelectValue>
+                <AppTypeLabel type={mode} />
+              </SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {APP_TYPES.map((type) => (

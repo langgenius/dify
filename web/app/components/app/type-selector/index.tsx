@@ -5,6 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -170,6 +171,7 @@ const AppTypeSelector = ({ value, onChange }: AppSelectorProps) => {
           <SelectValue<AppType, true>>
             {(selected) => <AppTypeSelectTrigger values={selected ?? []} />}
           </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent>
           {allTypes.map((type) => (

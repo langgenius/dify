@@ -141,7 +141,9 @@ describe('Workflow tool tracing', () => {
     )
 
     expect(await screen.findByRole('button', { name: 'runLog.tracing' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /workflow.nodes.common.retry.retries/ }))
+    await user.click(
+      screen.getByRole('button', { name: /workflow.nodes.common.retry.retriesLabel/ }),
+    )
     expect(await screen.findByText('Approval service unavailable')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'runLog.tracing' })).not.toBeInTheDocument()
     expect(mockRequest).not.toHaveBeenCalled()
@@ -263,7 +265,7 @@ describe('Workflow tool tracing', () => {
     await user.click(await screen.findByRole('button', { name: 'runLog.tracing' }))
     await user.click(await screen.findByText('Approval batch'))
     await user.click(
-      screen.getByRole('button', { name: /workflowLogic.nodes.iteration.iteration/ }),
+      screen.getByRole('button', { name: /workflowLogic.nodes.iteration.iterations/ }),
     )
     await user.click(screen.getByText('workflow.singleRun.iteration 1'))
     await user.click(screen.getByText('Nested approval tool'))

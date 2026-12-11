@@ -342,6 +342,8 @@
   "theme.label": "Weergave",
   "theme.light": "Licht",
   "theme.system": "Systeem",
+  "toast.close": "Melding sluiten",
+  "toast.notifications": "Meldingen",
   "triggerPage.description": "Zet gebeurtenissen van derden om in invoer die je apps kunnen herkennen en verwerken — automatiseer workflows zonder handmatige triggers.",
   "unit.char": "chars",
   "userProfile.about": "About",

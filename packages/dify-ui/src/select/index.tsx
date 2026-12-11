@@ -1,8 +1,8 @@
 'use client'
 
 import type { BaseUIComponentProps } from '@base-ui/react/internals/types'
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Select as BaseSelect } from '@base-ui/react/select'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -65,14 +65,19 @@ type SelectValueProps<Value = unknown, Multiple extends boolean | undefined = fa
 function SelectValue<Value = unknown, Multiple extends boolean | undefined = false>(
   props: SelectValueProps<Value, Multiple>,
 ): React.JSX.Element
-function SelectValue(props: BaseSelect.Value.Props): React.JSX.Element {
-  return <BaseSelect.Value {...props} />
+function SelectValue({ className, ...props }: BaseSelect.Value.Props): React.JSX.Element {
+  return (
+    <BaseSelect.Value
+      className={(state) => cn('min-w-0 grow truncate', resolveClassName(className, state))}
+      {...props}
+    />
+  )
 }
 type SelectGroupProps = BaseSelect.Group.Props
 
 const selectTriggerVariants = cva(
   [
-    'group/select-trigger flex w-full items-center border-0 bg-components-input-bg-normal text-start text-components-input-text-filled',
+    'group/select-trigger flex w-full items-center justify-between border-0 bg-components-input-bg-normal text-start text-components-input-text-filled',
     'hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt',
     focusRingClassName,
     'data-invalid:not-data-disabled:bg-components-input-bg-destructive data-invalid:not-data-disabled:inset-ring-1 data-invalid:not-data-disabled:inset-ring-components-input-border-destructive',
@@ -96,7 +101,7 @@ const selectTriggerVariants = cva(
   },
 )
 
-type SelectSize = NonNullable<VariantProps<typeof selectTriggerVariants>['size']>
+type SelectSize = NonNullable<NonNullableVariantProps<typeof selectTriggerVariants>['size']>
 type SelectTriggerProps = BaseSelect.Trigger.Props & {
   /**
    * The height, padding, and type scale of the trigger.
@@ -105,19 +110,38 @@ type SelectTriggerProps = BaseSelect.Trigger.Props & {
   size?: SelectSize
 }
 
-function SelectTrigger({ className, children, size, ...props }: SelectTriggerProps) {
+function SelectTrigger({ className, size, ...props }: SelectTriggerProps) {
   return (
     <BaseSelect.Trigger
       className={(state) =>
         cn(selectTriggerVariants({ size, className: resolveClassName(className, state) }))
       }
       {...props}
+    />
+  )
+}
+
+type SelectIconProps = BaseSelect.Icon.Props
+
+/**
+ * An icon that indicates the trigger button opens a select popup.
+ * Renders a `<span>` element with a default chevron-down glyph; pass `children` to replace it.
+ */
+function SelectIcon({ className, children, ...props }: SelectIconProps) {
+  return (
+    <BaseSelect.Icon
+      data-dify-select-icon=""
+      className={(state) =>
+        cn(
+          'flex shrink-0 items-center text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none group-data-disabled/select-trigger:forced-colors:text-[GrayText]',
+          'group-[:hover:not([data-disabled],[data-readonly])]/select-trigger:text-text-secondary data-popup-open:text-text-secondary',
+          resolveClassName(className, state),
+        )
+      }
+      {...props}
     >
-      <span className="min-w-0 grow truncate">{children}</span>
-      <BaseSelect.Icon className="shrink-0 text-text-quaternary group-[:hover:not([data-disabled],[data-readonly])]/select-trigger:text-text-secondary data-popup-open:text-text-secondary">
-        <span className="i-dify-ui-ri-arrow-down-s-line h-4 w-4" aria-hidden="true" />
-      </BaseSelect.Icon>
-    </BaseSelect.Trigger>
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+    </BaseSelect.Icon>
   )
 }
 
@@ -308,7 +332,7 @@ function SelectItemIndicator({ className, ...props }: SelectItemIndicatorProps) 
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      <span className="i-dify-ui-ri-check-line h-4 w-4" aria-hidden />
+      <span className="i-dify-ui-ri-check-line size-4" aria-hidden />
     </BaseSelect.ItemIndicator>
   )
 }
@@ -318,6 +342,7 @@ export {
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -338,6 +363,7 @@ export type {
   SelectContentProps,
   SelectGroupLabelProps,
   SelectGroupProps,
+  SelectIconProps,
   SelectItemIndicatorProps,
   SelectItemProps,
   SelectItemTextProps,

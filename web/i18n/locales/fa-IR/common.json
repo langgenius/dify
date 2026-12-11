@@ -342,6 +342,8 @@
   "theme.label": "ظاهر",
   "theme.light": "روشن",
   "theme.system": "سیستم",
+  "toast.close": "بستن اعلان",
+  "toast.notifications": "اعلان‌ها",
   "triggerPage.description": "رویدادهای سرویس‌های شخص ثالث را به ورودی‌هایی تبدیل کنید که برنامه‌های شما بتوانند آن‌ها را تشخیص دهند و اجرا کنند — workflowها را بدون محرک دستی خودکار کنید.",
   "unit.char": "کاراکتر",
   "userProfile.about": "درباره",
