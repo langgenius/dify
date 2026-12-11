@@ -9,10 +9,12 @@ import type { Var } from '@/app/components/workflow/types'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { memo, useCallback, useMemo } from 'react'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -77,10 +79,12 @@ const ConstantField = ({
         >
           <SelectTrigger
             aria-label={selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
-            className="h-8 w-full"
             disabled={readonly || isLoading}
           >
-            {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+            <SelectValue>
+              {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {selectOptions.map((option) => (

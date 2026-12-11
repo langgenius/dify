@@ -3,10 +3,12 @@ import type { NodePanelProps } from '@/app/components/workflow/types'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -235,10 +237,12 @@ const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
               >
                 <SelectTrigger
                   aria-label={t(($) => $[`${i18nPrefix}.model`], { ns: 'workflowModels' })}
-                  className="w-full"
                 >
-                  {selectedEnvironmentVariableName ??
-                    t(($) => $['nodes.common.typeSwitch.variable'], { ns: 'workflow' })}
+                  <SelectValue>
+                    {selectedEnvironmentVariableName ??
+                      t(($) => $['nodes.common.typeSwitch.variable'], { ns: 'workflow' })}
+                  </SelectValue>
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {llmEnvironmentVariables.map((variable) => (

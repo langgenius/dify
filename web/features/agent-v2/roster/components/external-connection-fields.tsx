@@ -12,6 +12,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -135,6 +136,7 @@ export function ExternalConnectionFields({
             <SelectLabel>{t(($) => $['external.connection.authentication'])}</SelectLabel>
             <SelectTrigger>
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
           </div>
           <SelectContent>

@@ -12,10 +12,14 @@ const Trigger = ({ option }: TriggerProps) => {
   const { t } = useTranslation(['common'])
 
   if (!option)
-    return <span className="grow p-1">{t(($) => $['placeholder.select'], { ns: 'common' })}</span>
+    return (
+      <span className="min-w-0 grow truncate p-1">
+        {t(($) => $['placeholder.select'], { ns: 'common' })}
+      </span>
+    )
 
   return (
-    <span className="flex min-w-0 items-center gap-x-0.5">
+    <span className="flex min-w-0 grow items-center gap-x-0.5">
       <InputTypeIcon type={option.value} />
       <span className="min-w-0 grow truncate p-1">{option.label}</span>
       <Badge size="md">{option.type}</Badge>

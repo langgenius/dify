@@ -16,10 +16,12 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import dynamic from 'next/dynamic'
 import { memo, useState } from 'react'
@@ -195,7 +197,8 @@ export const EnvironmentVariableField = memo(
               size="small"
               className="h-7 w-auto max-w-48 shrink-0 border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-2 shadow-xs backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:bg-components-button-secondary-bg"
             >
-              {sourceLabel}
+              <SelectValue>{sourceLabel}</SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent align="end" className="w-52">
               {availableSources.map((option) => (
