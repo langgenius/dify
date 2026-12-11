@@ -2357,6 +2357,7 @@ source_modules =
 forbidden_modules =
     controllers
     core.db.session_factory
+    core.workflow.nodes.agent_v2.validators
     extensions.ext_storage
     flask
     models.account

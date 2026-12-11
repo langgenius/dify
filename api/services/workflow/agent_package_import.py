@@ -6,8 +6,7 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
-from domain.workflow.agent_node import is_dify_agent_node_data
+from domain.workflow.agent_node import is_dify_agent_node_data, iter_agent_v2_nodes
 from models.agent_config_entities import WorkflowNodeJobConfig
 from services.agent.dsl_entities import (
     AGENT_NODE_JOB_DSL_KEY,
@@ -52,7 +51,7 @@ def graph_without_package_bindings(graph: Mapping[str, Any]) -> dict[str, Any]:
     before concrete inline Agent IDs are materialized; does not mutate ``graph``.
     """
     result = copy.deepcopy(dict(graph))
-    for _node_id, raw_node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(result):
+    for _node_id, raw_node_data in iter_agent_v2_nodes(result):
         if not isinstance(raw_node_data, dict):
             raise TypeError("Workflow Agent node data must be a dictionary.")
         binding = raw_node_data.get("agent_binding")
@@ -84,7 +83,7 @@ def import_workflow_agent_packages(
     packages = {key: AgentPackage.model_validate(value) for key, value in raw_packages.items()}
 
     prepared_nodes: list[tuple[PreparedWorkflowAgentNodeImport, dict[str, Any]]] = []
-    for node_id, raw_node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph):
+    for node_id, raw_node_data in iter_agent_v2_nodes(graph):
         if not isinstance(raw_node_data, dict):
             raise TypeError("Workflow Agent node data must be a dictionary.")
         raw_binding = raw_node_data.get("agent_binding")

@@ -4,11 +4,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from core.workflow.file_reference import build_file_reference
-from domain.workflow.agent_node import AGENT_NODE_KIND, AGENT_NODE_VERSION
+from domain.workflow.agent_node import AGENT_NODE_KIND, AGENT_NODE_VERSION, iter_agent_v2_nodes
 from graphon.enums import BuiltinNodeTypes
 from models.account import Account
 from models.agent import (
@@ -33,6 +33,7 @@ from models.agent_config_entities import (
     AgentSoulModelConfig,
     WorkflowNodeJobConfig,
 )
+from models.base import Base
 from models.dataset import Dataset
 from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType
@@ -41,6 +42,7 @@ from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
 from repositories.agent.agent_package_resources import SQLAlchemyAgentAppYamlImportStore, load_package_soul_facts
 from repositories.agent.agent_roster_queries import unique_roster_name
+from repositories.agent.agent_skill_bindings import restore_package_workspace_skill_bindings
 from repositories.workflow.agent_package_export import read_workflow_agent_package_source
 from repositories.workflow.agent_package_import import (
     SQLAlchemyWorkflowAgentPackageImportStore,
@@ -1379,3 +1381,63 @@ def test_icon_type_and_graph_detection() -> None:
     assert _agent_icon_type(None) is None
     assert is_agent_v2_graph({"nodes": [_agent_node("agent")]}) is True
     assert is_agent_v2_graph({"nodes": ["invalid", {"data": {"type": "start"}}]}) is False
+    assert list(iter_agent_v2_nodes({"nodes": "not-a-list"})) == []
+    assert [node_id for node_id, _ in iter_agent_v2_nodes({"nodes": ["bad", _agent_node("agent-1")]})] == ["agent-1"]
+
+
+def test_restore_package_workspace_skill_bindings_preserves_db_collation_matching() -> None:
+    """Case-insensitive database collations still resolve workspace Skills by SQL equality."""
+    engine = create_engine("sqlite:///:memory:")
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE skills (
+                        id VARCHAR(36) PRIMARY KEY,
+                        tenant_id VARCHAR(36) NOT NULL,
+                        name VARCHAR(64) COLLATE NOCASE NOT NULL,
+                        display_name VARCHAR(128) NOT NULL DEFAULT '',
+                        icon VARCHAR(16) NOT NULL DEFAULT '',
+                        description VARCHAR(1024) NOT NULL DEFAULT '',
+                        name_manually_edited BOOLEAN NOT NULL DEFAULT 0,
+                        visibility VARCHAR(32) NOT NULL DEFAULT 'workspace',
+                        latest_published_version_id VARCHAR(36),
+                        created_by VARCHAR(36),
+                        updated_by VARCHAR(36),
+                        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+            )
+            Base.metadata.tables["agent_skill_bindings"].create(conn)
+            Base.metadata.tables["agent_skill_binding_snapshots"].create(conn)
+            conn.execute(
+                text(
+                    "INSERT INTO skills (id, tenant_id, name, display_name) VALUES (:id, :tenant_id, :name, :display)"
+                ),
+                {"id": "skill-1", "tenant_id": "tenant-1", "name": "local-skill", "display": "Local Skill"},
+            )
+
+        with Session(engine) as session:
+            missing = restore_package_workspace_skill_bindings(
+                session,
+                tenant_id="tenant-1",
+                agent_id="agent-1",
+                snapshot_id="snapshot-1",
+                workspace_skills=[
+                    AgentPackageWorkspaceSkill(name="LOCAL-SKILL", priority=1),
+                    AgentPackageWorkspaceSkill(name="absent-skill", priority=2),
+                ],
+                account_id="account-1",
+            )
+            session.flush()
+            bindings = session.scalars(select(AgentSkillBinding)).all()
+            snapshots = session.scalars(select(AgentSkillBindingSnapshot)).all()
+
+            assert missing == ("absent-skill",)
+            assert [(item.skill_id, item.priority) for item in bindings] == [("skill-1", 1)]
+            assert [(item.skill_id, item.priority) for item in snapshots] == [("skill-1", 1)]
+    finally:
+        engine.dispose()

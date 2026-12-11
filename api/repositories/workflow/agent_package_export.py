@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
+from domain.workflow.agent_node import iter_agent_v2_nodes
 from models.agent import Agent, WorkflowAgentNodeBinding
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.workflow import Workflow
@@ -82,7 +82,7 @@ def read_workflow_agent_package_source(
     storage reads cross this boundary.
     """
     portable_graph = project_external_bindings(session=session, workflow=workflow, graph=graph, portable=True)
-    agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(portable_graph))
+    agent_nodes = dict(iter_agent_v2_nodes(portable_graph))
     if not agent_nodes:
         return WorkflowAgentPackageExportData(graph=portable_graph, bindings=(), packages={})
 

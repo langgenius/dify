@@ -197,8 +197,9 @@ def restore_package_workspace_skill_bindings(
     Preconditions: ``session`` is an open caller-owned transaction and ``agent_id`` /
     ``snapshot_id`` have already been flushed in ``tenant_id``.
     Postconditions: stages ``AgentSkillBinding`` and ``AgentSkillBindingSnapshot`` rows
-    for each matching tenant Skill in priority order and returns missing Skill names in
-    that same order. Does not commit the caller's transaction.
+    for each matching tenant Skill in priority order using database equality collation
+    semantics, and returns missing Skill names in that same order. Does not commit the
+    caller's transaction.
     """
     ordered_skills = sorted(workspace_skills, key=lambda item: item.priority)
     if not ordered_skills:
@@ -214,6 +215,10 @@ def restore_package_workspace_skill_bindings(
     missing_names: list[str] = []
     for workspace_skill in ordered_skills:
         skill_id = skill_ids_by_name.get(workspace_skill.name)
+        if skill_id is None and matched_rows:
+            skill_id = session.scalar(
+                select(Skill.id).where(Skill.tenant_id == tenant_id, Skill.name == workspace_skill.name).limit(1)
+            )
         if skill_id is None:
             missing_names.append(workspace_skill.name)
         else:

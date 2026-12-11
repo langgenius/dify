@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Protocol
 
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
+from domain.workflow.agent_node import iter_agent_v2_nodes
 from services.agent.dsl_entities import (
     AGENT_NODE_JOB_DSL_KEY,
     AGENT_PACKAGE_REF_KEY,
@@ -41,7 +41,7 @@ def export_workflow_agent_packages(
     copy without modifying ``source.graph``, and performs no database or storage I/O.
     """
     graph = copy.deepcopy(source.graph)
-    nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph))
+    nodes = dict(iter_agent_v2_nodes(graph))
     packages: dict[str, AgentPackage] = {}
     package_refs: dict[tuple[str, str], str] = {}
 
