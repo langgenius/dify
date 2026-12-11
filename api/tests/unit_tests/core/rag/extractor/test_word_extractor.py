@@ -108,12 +108,19 @@ def local_docx(tmp_path: Path) -> Path:
     return path
 
 
+class _InMemoryDocumentFetcher:
+    def make_request(self, method: str, url: str, /) -> Response:
+        assert (method, url) == ("GET", "https://example.com/test.docx")
+        return Response(200, content=b"document")
+
+
 @pytest.fixture
-def downloaded_extractor(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> WordExtractor:
-    """Return an extractor that owns a downloaded file under tmp_path."""
-    monkeypatch.setattr(we.tempfile, "tempdir", str(tmp_path))
-    monkeypatch.setattr(we.remote_fetcher, "make_request", lambda *args, **kwargs: Response(200, content=b"document"))
-    return WordExtractor("https://example.com/test.docx")
+def downloaded_extractor() -> Generator[WordExtractor]:
+    extractor = WordExtractor("https://example.com/test.docx", document_fetcher=_InMemoryDocumentFetcher())
+    try:
+        yield extractor
+    finally:
+        extractor.close()
 
 
 def test_parse_row(local_docx: Path) -> None:
@@ -427,10 +434,13 @@ def test_close_is_idempotent(downloaded_extractor: WordExtractor) -> None:
     downloaded_extractor.close()
     assert not path.exists()
 
-    path.write_bytes(b"replacement")
-    downloaded_extractor.close()
-
-    assert path.read_bytes() == b"replacement"
+    with path.open("xb") as replacement:
+        replacement.write(b"replacement")
+    try:
+        downloaded_extractor.close()
+        assert path.read_bytes() == b"replacement"
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def test_close_tolerates_missing_temp_file(downloaded_extractor: WordExtractor) -> None:
