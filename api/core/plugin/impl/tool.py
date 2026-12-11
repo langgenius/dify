@@ -80,6 +80,7 @@ class PluginToolManager(BasePluginClient):
             list[PluginToolProviderEntity],
             params={"page": page, "page_size": _TOOL_PROVIDER_PAGE_SIZE},
             transformer=transformer,
+            map_malformed_error_to_internal_server=True,
         )
 
         for provider in response:
