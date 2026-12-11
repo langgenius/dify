@@ -1,16 +1,15 @@
 'use client'
 
-import type { ToasterProps, ToastManager } from '@langgenius/dify-ui/toast'
+import type { ToasterProps } from '@langgenius/dify-ui/toast'
 import { Toaster } from '@langgenius/dify-ui/toast'
 import { useTranslation } from 'react-i18next'
 import { manager } from '.'
 
-export type AppToasterProps = Omit<ToasterProps, 'toastManager'> & {
-  manager?: ToastManager
-}
+export type AppToasterProps = Omit<ToasterProps, 'toastManager'> &
+  Partial<Pick<ToasterProps, 'toastManager'>>
 
 export function AppToaster({
-  manager: toastManager = manager,
+  toastManager = manager,
   timeout = 5000,
   limit = 3,
   labels,
