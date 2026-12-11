@@ -41,7 +41,7 @@ const shell = (messages: ChatItem[], sidebarCollapseState = true) => (
 )
 
 // https://github.com/langgenius/dify/issues/46120: lazy Markdown expands after the initial scroll.
-it.fails('scrolls restored history above the composer after lazy Markdown content appears', async () => {
+it('scrolls restored history above the composer after lazy Markdown content appears', async () => {
   await renderChat(shell(history))
   const last = page.getByText(/^Message 16:/)
   const footer = page.getByTestId('chat-footer')
