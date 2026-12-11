@@ -24,6 +24,7 @@ import { WebAppAccessPointCard } from './web-app-card'
 
 type BuiltInAccessPointsProps = {
   appId: string
+  canAccessLogAndAnnotation?: boolean
   canViewLayout: boolean
   canDeploy: boolean
   canManageAccessPoint: boolean
@@ -33,6 +34,7 @@ type BuiltInAccessPointsProps = {
 
 export function BuiltInAccessPoints({
   appId,
+  canAccessLogAndAnnotation = false,
   canViewLayout,
   canDeploy,
   canManageAccessPoint,
@@ -47,6 +49,9 @@ export function BuiltInAccessPoints({
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const workspace = useAtomValue(currentWorkspaceAtom)
   const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
+  const isWorkspaceManager =
+    !workspaceLoading && (workspace.role === 'owner' || workspace.role === 'admin')
+  const canManageLogDeletion = isWorkspaceManager && canAccessLogAndAnnotation
   const canReadWorkflow =
     canViewLayout &&
     (systemFeatures.rbac_enabled ||
@@ -160,6 +165,7 @@ export function BuiltInAccessPoints({
           appInfo={appInfo}
           availability={appCardAvailability}
           canManage={canManageAccessPoint}
+          canManageLogDeletion={canManageLogDeletion}
           highlighted={highlightedAccessPoint === 'serviceApi'}
         />
         <MCPAccessPointCard

@@ -481,6 +481,34 @@ export type AppDetail = {
   workflow_type?: string | null
 }
 
+export type AppApiLogDeletionStatusResponse = {
+  enable_api_log_deletion: boolean
+}
+
+export type LogDeletionUnsupportedAppModeError = ErrorResponse & {
+  code: 'log_deletion_unsupported_app_mode'
+  status: 400
+}
+
+export type ForbiddenError = ErrorResponse & {
+  code: 'forbidden'
+  status: 403
+}
+
+export type AppApiLogDeletionStatusPayload = {
+  enable_api_log_deletion: boolean
+}
+
+export type PaidPlanRequiredError = ErrorResponse & {
+  code: 'paid_plan_required'
+  status: 403
+}
+
+export type ServiceUnavailableError = ErrorResponse & {
+  code: 'service_unavailable'
+  status: 503
+}
+
 export type AudioTranscriptResponse = {
   text: string
 }
@@ -640,16 +668,6 @@ export type ConversationLogExportTaskResponse = {
   estimated_rows?: number | null
   status: 'pending'
   task_id: string
-}
-
-export type ForbiddenError = ErrorResponse & {
-  code: 'forbidden'
-  status: 403
-}
-
-export type PaidPlanRequiredError = ErrorResponse & {
-  code: 'paid_plan_required'
-  status: 403
 }
 
 export type UnprocessableEntityError = ErrorResponse & {
@@ -6687,6 +6705,59 @@ export type PostAppsByAppIdApiEnableResponses = {
 
 export type PostAppsByAppIdApiEnableResponse =
   PostAppsByAppIdApiEnableResponses[keyof PostAppsByAppIdApiEnableResponses]
+
+export type GetAppsByAppIdApiLogDeletionEnableData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/api-log-deletion-enable'
+}
+
+export type GetAppsByAppIdApiLogDeletionEnableErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403: ForbiddenError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdApiLogDeletionEnableError =
+  GetAppsByAppIdApiLogDeletionEnableErrors[keyof GetAppsByAppIdApiLogDeletionEnableErrors]
+
+export type GetAppsByAppIdApiLogDeletionEnableResponses = {
+  200: AppApiLogDeletionStatusResponse
+}
+
+export type GetAppsByAppIdApiLogDeletionEnableResponse =
+  GetAppsByAppIdApiLogDeletionEnableResponses[keyof GetAppsByAppIdApiLogDeletionEnableResponses]
+
+export type PostAppsByAppIdApiLogDeletionEnableData = {
+  body: AppApiLogDeletionStatusPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/api-log-deletion-enable'
+}
+
+export type PostAppsByAppIdApiLogDeletionEnableErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdApiLogDeletionEnableError =
+  PostAppsByAppIdApiLogDeletionEnableErrors[keyof PostAppsByAppIdApiLogDeletionEnableErrors]
+
+export type PostAppsByAppIdApiLogDeletionEnableResponses = {
+  200: AppApiLogDeletionStatusResponse
+}
+
+export type PostAppsByAppIdApiLogDeletionEnableResponse =
+  PostAppsByAppIdApiLogDeletionEnableResponses[keyof PostAppsByAppIdApiLogDeletionEnableResponses]
 
 export type PostAppsByAppIdAudioToTextData = {
   body: {

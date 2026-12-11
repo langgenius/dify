@@ -423,6 +423,68 @@ export const zAppApiStatusPayload = z.object({
 })
 
 /**
+ * AppApiLogDeletionStatusResponse
+ */
+export const zAppApiLogDeletionStatusResponse = z.object({
+  enable_api_log_deletion: z.boolean(),
+})
+
+/**
+ * LogDeletionUnsupportedAppModeError
+ *
+ * Log deletion is not supported for this application mode.
+ */
+export const zLogDeletionUnsupportedAppModeError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_deletion_unsupported_app_mode'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * ForbiddenError
+ *
+ * You don't have the permission to access the requested resource.
+ */
+export const zForbiddenError = zErrorResponse.and(
+  z.object({
+    code: z.literal('forbidden'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * AppApiLogDeletionStatusPayload
+ */
+export const zAppApiLogDeletionStatusPayload = z.object({
+  enable_api_log_deletion: z.boolean(),
+})
+
+/**
+ * PaidPlanRequiredError
+ *
+ * This feature requires a paid plan.
+ */
+export const zPaidPlanRequiredError = zErrorResponse.and(
+  z.object({
+    code: z.literal('paid_plan_required'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * ServiceUnavailableError
+ *
+ * The service is temporarily unavailable. Please retry later.
+ */
+export const zServiceUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('service_unavailable'),
+    status: z.literal(503),
+  }),
+)
+
+/**
  * AudioTranscriptResponse
  */
 export const zAudioTranscriptResponse = z.object({
@@ -619,30 +681,6 @@ export const zConversationLogExportTaskResponse = z.object({
   status: z.literal('pending'),
   task_id: z.string(),
 })
-
-/**
- * ForbiddenError
- *
- * You don't have the permission to access the requested resource.
- */
-export const zForbiddenError = zErrorResponse.and(
-  z.object({
-    code: z.literal('forbidden'),
-    status: z.literal(403),
-  }),
-)
-
-/**
- * PaidPlanRequiredError
- *
- * This feature requires a paid plan.
- */
-export const zPaidPlanRequiredError = zErrorResponse.and(
-  z.object({
-    code: z.literal('paid_plan_required'),
-    status: z.literal(403),
-  }),
-)
 
 /**
  * UnprocessableEntityError
@@ -8115,6 +8153,26 @@ export const zPostAppsByAppIdApiEnablePath = z.object({
  * API status updated successfully
  */
 export const zPostAppsByAppIdApiEnableResponse = zAppDetail
+
+export const zGetAppsByAppIdApiLogDeletionEnablePath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * API log deletion status retrieved successfully
+ */
+export const zGetAppsByAppIdApiLogDeletionEnableResponse = zAppApiLogDeletionStatusResponse
+
+export const zPostAppsByAppIdApiLogDeletionEnableBody = zAppApiLogDeletionStatusPayload
+
+export const zPostAppsByAppIdApiLogDeletionEnablePath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * API log deletion status updated successfully
+ */
+export const zPostAppsByAppIdApiLogDeletionEnableResponse = zAppApiLogDeletionStatusResponse
 
 export const zPostAppsByAppIdAudioToTextBody = z.object({
   file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),

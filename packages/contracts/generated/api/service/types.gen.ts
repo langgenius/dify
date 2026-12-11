@@ -86,6 +86,11 @@ export type AnnotationReplyActionPayload = {
 
 export type AnyJsonValue = unknown
 
+export type ApiLogDeletionDisabledError = ErrorResponse & {
+  code: 'api_log_deletion_disabled'
+  status: 403
+}
+
 export type AppAbnormalStatusError = ErrorResponse & {
   code: 'app_abnormal_status'
   status: 403
@@ -517,6 +522,8 @@ export type Condition = {
   name: string
   value?: string | Array<string> | number | null
 }
+
+export type ConversationAnnotationFilter = 'all' | 'annotated' | 'not_annotated'
 
 export type ConversationCursorNotFoundError = ErrorResponse & {
   code: 'conversation_cursor_not_found'
@@ -3399,6 +3406,32 @@ export type KnowledgeTagResponse = {
   type: string
 }
 
+export type LogDeletionActorType = 'console_account' | 'resource_access_token' | 'service_api_token'
+
+export type LogDeletionKind = 'agent' | 'conversation' | 'workflow'
+
+export type LogDeletionStatus = 'canceled' | 'completed' | 'failed' | 'pending' | 'processing'
+
+export type LogDeletionTaskInProgressError = ErrorResponse & {
+  code: 'log_deletion_task_in_progress'
+  status: 409
+}
+
+export type LogDeletionTaskNotCancelableError = ErrorResponse & {
+  code: 'log_deletion_task_not_cancelable'
+  status: 409
+}
+
+export type LogDeletionTaskNotFoundError = ErrorResponse & {
+  code: 'log_deletion_task_not_found'
+  status: 404
+}
+
+export type LogDeletionUnsupportedAppModeError = ErrorResponse & {
+  code: 'log_deletion_unsupported_app_mode'
+  status: 400
+}
+
 export type MessageFeedbackPayload = {
   content?: string | null
   rating?: 'dislike' | 'like' | null
@@ -3555,6 +3588,11 @@ export type NotWorkflowAppError = ErrorResponse & {
 
 export type OptionalServiceApiUserPayload = {
   user?: string
+}
+
+export type PaidPlanRequiredError = ErrorResponse & {
+  code: 'paid_plan_required'
+  status: 403
 }
 
 export type ParagraphInputConfig = {
@@ -4206,6 +4244,77 @@ export type SelectInputConfig = {
   type?: 'select'
 }
 
+export type ServiceAgentLogDeletionRequest = {
+  account_ids: Array<string>
+  end: string
+  end_user_session_ids: Array<string>
+  start: string
+}
+
+export type ServiceConversationLogDeletionRequest = {
+  account_ids: Array<string>
+  annotation_status: ConversationAnnotationFilter
+  end: string
+  end_user_session_ids: Array<string>
+  start: string
+}
+
+export type ServiceLogDeletionPreviewResponse = {
+  log_count: number | null
+  row_count: number | null
+}
+
+export type ServiceLogDeletionTaskListQuery = {
+  limit?: number
+  page?: number
+}
+
+export type ServiceLogDeletionTaskListResponse = {
+  data: Array<ServiceLogDeletionTaskResponse>
+  has_more: boolean
+  limit: number
+  page: number
+  total: number
+}
+
+export type ServiceLogDeletionTaskResponse = {
+  actor_type: LogDeletionActorType
+  app_id: string
+  attempt: number
+  cancel_requested: boolean
+  completed_at: string | null
+  created_at: string
+  cutoff_at: string
+  deleted_log_count: number
+  deleted_row_count: number
+  error_code: string | null
+  error_message: string | null
+  estimated_count: number | null
+  filters: {
+    [key: string]: JsonValue
+  }
+  log_kind: LogDeletionKind
+  requested_by: string
+  skipped_count: number
+  started_at: string | null
+  status: LogDeletionStatus
+  task_id: string
+  updated_at: string
+}
+
+export type ServiceUnavailableError = ErrorResponse & {
+  code: 'service_unavailable'
+  status: 503
+}
+
+export type ServiceWorkflowLogDeletionRequest = {
+  account_ids: Array<string>
+  created_at__after: string
+  created_at__before: string
+  end_user_session_ids: Array<string>
+  status: WorkflowTerminalStatus | null
+}
+
 export type SimpleAccountResponse = {
   email: string
   id: string
@@ -4627,6 +4736,8 @@ export type WorkflowTaskStopPayload = {
   user: string
 }
 
+export type WorkflowTerminalStatus = 'failed' | 'partial-succeeded' | 'stopped' | 'succeeded'
+
 export type WorkflowVersionExecutionNotAllowedError = ErrorResponse & {
   code: 'workflow_version_execution_not_allowed'
   status: 403
@@ -4711,6 +4822,181 @@ export type GetRootResponses = {
 }
 
 export type GetRootResponse = GetRootResponses[keyof GetRootResponses]
+
+export type GetAgentLogDeletionsData = {
+  body?: never
+  path?: never
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/agent-log-deletions'
+}
+
+export type GetAgentLogDeletionsErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentLogDeletionsError = GetAgentLogDeletionsErrors[keyof GetAgentLogDeletionsErrors]
+
+export type GetAgentLogDeletionsResponses = {
+  200: ServiceLogDeletionTaskListResponse
+}
+
+export type GetAgentLogDeletionsResponse =
+  GetAgentLogDeletionsResponses[keyof GetAgentLogDeletionsResponses]
+
+export type PostAgentLogDeletionsData = {
+  body: ServiceAgentLogDeletionRequest
+  path?: never
+  query?: never
+  url: '/agent-log-deletions'
+}
+
+export type PostAgentLogDeletionsErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  409: LogDeletionTaskInProgressError | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAgentLogDeletionsError =
+  PostAgentLogDeletionsErrors[keyof PostAgentLogDeletionsErrors]
+
+export type PostAgentLogDeletionsResponses = {
+  202: ServiceLogDeletionTaskResponse
+}
+
+export type PostAgentLogDeletionsResponse =
+  PostAgentLogDeletionsResponses[keyof PostAgentLogDeletionsResponses]
+
+export type PostAgentLogDeletionsPreviewData = {
+  body: ServiceAgentLogDeletionRequest
+  path?: never
+  query?: never
+  url: '/agent-log-deletions/preview'
+}
+
+export type PostAgentLogDeletionsPreviewErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAgentLogDeletionsPreviewError =
+  PostAgentLogDeletionsPreviewErrors[keyof PostAgentLogDeletionsPreviewErrors]
+
+export type PostAgentLogDeletionsPreviewResponses = {
+  200: ServiceLogDeletionPreviewResponse
+}
+
+export type PostAgentLogDeletionsPreviewResponse =
+  PostAgentLogDeletionsPreviewResponses[keyof PostAgentLogDeletionsPreviewResponses]
+
+export type GetAgentLogDeletionsByTaskIdData = {
+  body?: never
+  path: {
+    task_id: string
+  }
+  query?: never
+  url: '/agent-log-deletions/{task_id}'
+}
+
+export type GetAgentLogDeletionsByTaskIdErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  404: LogDeletionTaskNotFoundError | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentLogDeletionsByTaskIdError =
+  GetAgentLogDeletionsByTaskIdErrors[keyof GetAgentLogDeletionsByTaskIdErrors]
+
+export type GetAgentLogDeletionsByTaskIdResponses = {
+  200: ServiceLogDeletionTaskResponse
+}
+
+export type GetAgentLogDeletionsByTaskIdResponse =
+  GetAgentLogDeletionsByTaskIdResponses[keyof GetAgentLogDeletionsByTaskIdResponses]
+
+export type PostAgentLogDeletionsByTaskIdCancelData = {
+  body?: never
+  path: {
+    task_id: string
+  }
+  query?: never
+  url: '/agent-log-deletions/{task_id}/cancel'
+}
+
+export type PostAgentLogDeletionsByTaskIdCancelErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  404: LogDeletionTaskNotFoundError | ErrorResponse
+  409: LogDeletionTaskNotCancelableError | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAgentLogDeletionsByTaskIdCancelError =
+  PostAgentLogDeletionsByTaskIdCancelErrors[keyof PostAgentLogDeletionsByTaskIdCancelErrors]
+
+export type PostAgentLogDeletionsByTaskIdCancelResponses = {
+  200: ServiceLogDeletionTaskResponse
+}
+
+export type PostAgentLogDeletionsByTaskIdCancelResponse =
+  PostAgentLogDeletionsByTaskIdCancelResponses[keyof PostAgentLogDeletionsByTaskIdCancelResponses]
 
 export type GetAppFeedbacksData = {
   body?: never
@@ -5104,6 +5390,182 @@ export type PostCompletionMessagesByTaskIdStopResponses = {
 
 export type PostCompletionMessagesByTaskIdStopResponse =
   PostCompletionMessagesByTaskIdStopResponses[keyof PostCompletionMessagesByTaskIdStopResponses]
+
+export type GetConversationLogDeletionsData = {
+  body?: never
+  path?: never
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/conversation-log-deletions'
+}
+
+export type GetConversationLogDeletionsErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetConversationLogDeletionsError =
+  GetConversationLogDeletionsErrors[keyof GetConversationLogDeletionsErrors]
+
+export type GetConversationLogDeletionsResponses = {
+  200: ServiceLogDeletionTaskListResponse
+}
+
+export type GetConversationLogDeletionsResponse =
+  GetConversationLogDeletionsResponses[keyof GetConversationLogDeletionsResponses]
+
+export type PostConversationLogDeletionsData = {
+  body: ServiceConversationLogDeletionRequest
+  path?: never
+  query?: never
+  url: '/conversation-log-deletions'
+}
+
+export type PostConversationLogDeletionsErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  409: LogDeletionTaskInProgressError | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostConversationLogDeletionsError =
+  PostConversationLogDeletionsErrors[keyof PostConversationLogDeletionsErrors]
+
+export type PostConversationLogDeletionsResponses = {
+  202: ServiceLogDeletionTaskResponse
+}
+
+export type PostConversationLogDeletionsResponse =
+  PostConversationLogDeletionsResponses[keyof PostConversationLogDeletionsResponses]
+
+export type PostConversationLogDeletionsPreviewData = {
+  body: ServiceConversationLogDeletionRequest
+  path?: never
+  query?: never
+  url: '/conversation-log-deletions/preview'
+}
+
+export type PostConversationLogDeletionsPreviewErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostConversationLogDeletionsPreviewError =
+  PostConversationLogDeletionsPreviewErrors[keyof PostConversationLogDeletionsPreviewErrors]
+
+export type PostConversationLogDeletionsPreviewResponses = {
+  200: ServiceLogDeletionPreviewResponse
+}
+
+export type PostConversationLogDeletionsPreviewResponse =
+  PostConversationLogDeletionsPreviewResponses[keyof PostConversationLogDeletionsPreviewResponses]
+
+export type GetConversationLogDeletionsByTaskIdData = {
+  body?: never
+  path: {
+    task_id: string
+  }
+  query?: never
+  url: '/conversation-log-deletions/{task_id}'
+}
+
+export type GetConversationLogDeletionsByTaskIdErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  404: LogDeletionTaskNotFoundError | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetConversationLogDeletionsByTaskIdError =
+  GetConversationLogDeletionsByTaskIdErrors[keyof GetConversationLogDeletionsByTaskIdErrors]
+
+export type GetConversationLogDeletionsByTaskIdResponses = {
+  200: ServiceLogDeletionTaskResponse
+}
+
+export type GetConversationLogDeletionsByTaskIdResponse =
+  GetConversationLogDeletionsByTaskIdResponses[keyof GetConversationLogDeletionsByTaskIdResponses]
+
+export type PostConversationLogDeletionsByTaskIdCancelData = {
+  body?: never
+  path: {
+    task_id: string
+  }
+  query?: never
+  url: '/conversation-log-deletions/{task_id}/cancel'
+}
+
+export type PostConversationLogDeletionsByTaskIdCancelErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  404: LogDeletionTaskNotFoundError | ErrorResponse
+  409: LogDeletionTaskNotCancelableError | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostConversationLogDeletionsByTaskIdCancelError =
+  PostConversationLogDeletionsByTaskIdCancelErrors[keyof PostConversationLogDeletionsByTaskIdCancelErrors]
+
+export type PostConversationLogDeletionsByTaskIdCancelResponses = {
+  200: ServiceLogDeletionTaskResponse
+}
+
+export type PostConversationLogDeletionsByTaskIdCancelResponse =
+  PostConversationLogDeletionsByTaskIdCancelResponses[keyof PostConversationLogDeletionsByTaskIdCancelResponses]
 
 export type GetConversationsData = {
   body?: never
@@ -9334,6 +9796,182 @@ export type PostTextToAudioResponses = {
 }
 
 export type PostTextToAudioResponse = PostTextToAudioResponses[keyof PostTextToAudioResponses]
+
+export type GetWorkflowLogDeletionsData = {
+  body?: never
+  path?: never
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/workflow-log-deletions'
+}
+
+export type GetWorkflowLogDeletionsErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetWorkflowLogDeletionsError =
+  GetWorkflowLogDeletionsErrors[keyof GetWorkflowLogDeletionsErrors]
+
+export type GetWorkflowLogDeletionsResponses = {
+  200: ServiceLogDeletionTaskListResponse
+}
+
+export type GetWorkflowLogDeletionsResponse =
+  GetWorkflowLogDeletionsResponses[keyof GetWorkflowLogDeletionsResponses]
+
+export type PostWorkflowLogDeletionsData = {
+  body: ServiceWorkflowLogDeletionRequest
+  path?: never
+  query?: never
+  url: '/workflow-log-deletions'
+}
+
+export type PostWorkflowLogDeletionsErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  409: LogDeletionTaskInProgressError | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkflowLogDeletionsError =
+  PostWorkflowLogDeletionsErrors[keyof PostWorkflowLogDeletionsErrors]
+
+export type PostWorkflowLogDeletionsResponses = {
+  202: ServiceLogDeletionTaskResponse
+}
+
+export type PostWorkflowLogDeletionsResponse =
+  PostWorkflowLogDeletionsResponses[keyof PostWorkflowLogDeletionsResponses]
+
+export type PostWorkflowLogDeletionsPreviewData = {
+  body: ServiceWorkflowLogDeletionRequest
+  path?: never
+  query?: never
+  url: '/workflow-log-deletions/preview'
+}
+
+export type PostWorkflowLogDeletionsPreviewErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkflowLogDeletionsPreviewError =
+  PostWorkflowLogDeletionsPreviewErrors[keyof PostWorkflowLogDeletionsPreviewErrors]
+
+export type PostWorkflowLogDeletionsPreviewResponses = {
+  200: ServiceLogDeletionPreviewResponse
+}
+
+export type PostWorkflowLogDeletionsPreviewResponse =
+  PostWorkflowLogDeletionsPreviewResponses[keyof PostWorkflowLogDeletionsPreviewResponses]
+
+export type GetWorkflowLogDeletionsByTaskIdData = {
+  body?: never
+  path: {
+    task_id: string
+  }
+  query?: never
+  url: '/workflow-log-deletions/{task_id}'
+}
+
+export type GetWorkflowLogDeletionsByTaskIdErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  404: LogDeletionTaskNotFoundError | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetWorkflowLogDeletionsByTaskIdError =
+  GetWorkflowLogDeletionsByTaskIdErrors[keyof GetWorkflowLogDeletionsByTaskIdErrors]
+
+export type GetWorkflowLogDeletionsByTaskIdResponses = {
+  200: ServiceLogDeletionTaskResponse
+}
+
+export type GetWorkflowLogDeletionsByTaskIdResponse =
+  GetWorkflowLogDeletionsByTaskIdResponses[keyof GetWorkflowLogDeletionsByTaskIdResponses]
+
+export type PostWorkflowLogDeletionsByTaskIdCancelData = {
+  body?: never
+  path: {
+    task_id: string
+  }
+  query?: never
+  url: '/workflow-log-deletions/{task_id}/cancel'
+}
+
+export type PostWorkflowLogDeletionsByTaskIdCancelErrors = {
+  400: LogDeletionUnsupportedAppModeError | ErrorResponse
+  403:
+    | ApiLogDeletionDisabledError
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | PaidPlanRequiredError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  404: LogDeletionTaskNotFoundError | ErrorResponse
+  409: LogDeletionTaskNotCancelableError | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkflowLogDeletionsByTaskIdCancelError =
+  PostWorkflowLogDeletionsByTaskIdCancelErrors[keyof PostWorkflowLogDeletionsByTaskIdCancelErrors]
+
+export type PostWorkflowLogDeletionsByTaskIdCancelResponses = {
+  200: ServiceLogDeletionTaskResponse
+}
+
+export type PostWorkflowLogDeletionsByTaskIdCancelResponse =
+  PostWorkflowLogDeletionsByTaskIdCancelResponses[keyof PostWorkflowLogDeletionsByTaskIdCancelResponses]
 
 export type GetWorkflowByWorkflowRunIdEventsData = {
   body?: never

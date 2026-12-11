@@ -25,6 +25,10 @@ export function seedAccessPointQueries(
     }),
     { data: [] },
   )
+  queryClient.setQueryData(
+    consoleQuery.apps.byAppId.apiLogDeletionEnable.get.queryKey({ input: { params } }),
+    { enable_api_log_deletion: false },
+  )
   for (const environmentId of environments) {
     const input = { params: { ...params, environment_id: environmentId } }
     queryClient.setQueryData(

@@ -5,9 +5,8 @@ from uuid import UUID
 
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field
-from werkzeug.exceptions import ServiceUnavailable
 
-from controllers.common.errors import ForbiddenError, PaidPlanRequiredError
+from controllers.common.errors import ForbiddenError, PaidPlanRequiredError, ServiceUnavailableError
 from controllers.common.rbac import AgentBehindApp, PlainApp, RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
@@ -80,6 +79,7 @@ class AppApiLogDeletionStatusApi(Resource):
         ForbiddenError,
         PaidPlanRequiredError,
         LogDeletionUnsupportedAppModeHTTPError,
+        ServiceUnavailableError,
     )
     @console_ns.doc("update_app_api_log_deletion_status")
     @console_ns.doc(description="Enable or disable Service API log deletion for an application")
@@ -119,5 +119,5 @@ class AppApiLogDeletionStatusApi(Resource):
         except LogDeletionUnsupportedAppModeAppError as exc:
             raise LogDeletionUnsupportedAppModeHTTPError(str(exc)) from exc
         except LogDeletionEntitlementUnavailableError as exc:
-            raise ServiceUnavailable(str(exc)) from exc
+            raise ServiceUnavailableError(str(exc)) from exc
         return dump_response(AppApiLogDeletionStatusResponse, settings)

@@ -94,6 +94,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'enterprise.webAppAuth.isUserAllowedToAccessWebApp': mocks.isUserAllowedToAccessWebApp,
       'enterprise.webAppAuth.updateWebAppWhitelistSubjects': mocks.updateAccessMutation,
       'apps.byAppId.siteEnable.post': mocks.siteEnableMutation,
+      'apps.byAppId.apiLogDeletionEnable.get': () => ({ enable_api_log_deletion: false }),
       'apps.byAppId.site.post': mocks.siteMutation,
       'apps.byAppId.site.accessTokenReset.post': mocks.siteAccessTokenResetMutation,
       'agent.byAgentId.get': mocks.agentDetailQueryFn,

@@ -1958,6 +1958,8 @@ export default interface Resources {
     'analysis.userSatisfactionRate.title': 'User Satisfaction Rate'
     'overview.apiInfo.accessibleAddress': 'API Endpoint'
     'overview.apiInfo.doc': 'API Reference'
+    'overview.apiInfo.logDeletion.paidPlanTooltip': 'Upgrade to a paid plan to enable Service API log deletion.'
+    'overview.apiInfo.logDeletion.title': 'Allow API keys to permanently hard-delete live application logs'
     'overview.apiInfo.title': 'Backend Service API'
     'overview.appInfo.customize.entry': 'Custom Frontend'
     'overview.appInfo.customize.explanation': 'You can customize the frontend of the Web App to fit your scenario and style needs.'

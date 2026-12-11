@@ -24,6 +24,19 @@ export function getAppApiReferencePath(appMode: AppDetailWithSite['mode']) {
   return APP_API_REFERENCE_PATHS[appMode]
 }
 
+const SUPPORTED_LOG_DELETION_APP_MODES = new Set<string>([
+  'completion',
+  'chat',
+  'agent-chat',
+  'advanced-chat',
+  'workflow',
+  'agent',
+])
+
+export function supportsApiLogDeletion(appMode: string | undefined): boolean {
+  return Boolean(appMode && SUPPORTED_LOG_DELETION_APP_MODES.has(appMode))
+}
+
 export function getPublishedWorkflowState(appInfo: AppDetailWithSite, workflow: PublishedWorkflow) {
   const isWorkflowApp = appInfo.mode === 'workflow'
   const requiresPublishedWorkflow = isAdvancedApp(appInfo)

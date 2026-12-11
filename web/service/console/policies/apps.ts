@@ -426,6 +426,23 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
           },
         },
       },
+      apiLogDeletionEnable: {
+        post: {
+          mutationOptions: {
+            meta: { invalidate: false },
+            onSettled: async (data, error, variables, _onMutateResult, context) => {
+              if (error || !data) return
+
+              const queryKey = consoleQuery.apps.byAppId.apiLogDeletionEnable.get.queryKey({
+                input: { params: variables.params },
+              })
+              if (context.client.isFetching({ queryKey, exact: true }))
+                await context.client.cancelQueries({ queryKey, exact: true })
+              context.client.setQueryData(queryKey, data)
+            },
+          },
+        },
+      },
       delete: {
         mutationOptions: {
           meta: { alsoInvalidate: ['features'] },

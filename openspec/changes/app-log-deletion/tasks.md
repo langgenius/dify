@@ -41,12 +41,13 @@ Each section corresponds to one independently reviewable incremental delivery st
 - [x] 6.1 Implement `api/controllers/service_api/app/log_deletion.py` (`preview`, `create`, `list`, `get`, `cancel`) with `service_api_app_admission`, `enable_api` + `enable_api_log_deletion` + Cloud paid-plan runtime checks (including post-downgrade rejection), strict no-default filter schemas (`extra="forbid"`, mandatory UTC bounds, `end_user_session_ids`, workflow non-terminal status rejection), and OpenAPI schema registration.
   - Verification: Targeted Service API HTTP tests (`test_log_deletion.py`) and OpenAPI contract tests (`test___init__.py`) covering `ApiToken`, `ResourceAccessToken` (`X-Dify-App-ID`), toggle disabled (`403`), `enable_api=False` (`403`), Cloud free/downgraded (`403` `paid_plan_required`), billing unavailable (`503`), mode mismatch / unsupported mode (`400`), missing/undeclared/naive/non-terminal filter (`400`), active task conflict (`409`), cancel terminal (`409`), and end-to-end preview/create/get/list/cancel flows across conversation, workflow, and agent routes.
 
-## 7. Console API Surface (Step 7)
+## 7. Console API Surface (Step 7 — Deferred)
 
-- [ ] 7.1 Implement Console log-deletion endpoints for Conversation, Workflow, and Agent logs (`preview`, `create`, `latest`, `status`, `cancel`) aligned with `log-export` conventions and backed by the shared application service.
+- [ ] 7.1 (Deferred for future Console manual log-deletion milestone) Implement Console log-deletion endpoints for Conversation, Workflow, and Agent logs (`preview`, `create`, `latest`, `status`, `cancel`) aligned with `log-export` conventions and backed by the shared application service.
   - Verification: Targeted Console controller contract tests covering privilege role gate, EE RBAC checks, Cloud paid-plan gate, timezone normalization, and OpenAPI/oRPC contract generation checks.
 
-## 8. Console Web UI (Step 8)
+## 8. Console Web UI — Per-App Toggle (Step 8)
 
-- [ ] 8.1 Add the per-app "Allow Service API log deletion" toggle to App API access settings (with Cloud paid-plan gating/upgrade prompt) and implement log-deletion preview confirmation modal, active task progress banner, and result notifications across Conversation, Workflow, and Agent log pages.
-  - Verification: Targeted Vitest component/interaction tests (`--maxWorkers=2`) and i18n/type checks for changed web files.
+- [x] 8.1 Regenerate `@dify/contracts` oRPC/OpenAPI clients, add Console cache policy for `apps.byAppId.apiLogDeletionEnable`, add localized i18n keys across all 25 locales, and add the per-app "Allow Service API log deletion" toggle to both App and New Agent Service API access cards (with Owner/Admin + RBAC visibility gating, Cloud paid-plan upgrade gating, and downgrade-safe disable).
+  - Verification: Targeted Vitest unit & Chromium Browser Mode tests (`--maxWorkers=2`), `packages/contracts` & `web` TypeScript type-check, `vp check`, `lint:browser-spec-policy`, and `i18n:check`.
+- [ ] 8.2 (Deferred with Step 7) Implement Console log-deletion preview confirmation modal, active task progress banner, and result notifications across Conversation, Workflow, and Agent log pages.
