@@ -18135,6 +18135,70 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | 200 | Success | **application/json**: [HumanInputTestChannelsResponse](#humaninputtestchannelsresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /workspaces/current/log-exports/results
+Recover the current account's active exports and undismissed results in its active workspace
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| account_id | query |  | Yes | string (uuid) |
+| offset | query |  | No | integer |
+| workspace_id | query |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Export results | **application/json**: [LogExportResultsResponse](#logexportresultsresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [DELETE] /workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}
+**Consume the caller's terminal result, without deleting the export**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| account_id | query |  | Yes | string (uuid) |
+| workspace_id | query |  | Yes | string (uuid) |
+| export_kind | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+| task_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 204 | Export result dismissed |  |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}
+**Start a new attempt for the exact failed task, retaining its normalized filters**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| account_id | query |  | Yes | string (uuid) |
+| workspace_id | query |  | Yes | string (uuid) |
+| export_kind | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+| task_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 202 | Export retry accepted | **application/json**: [LogExportRetryResponse](#logexportretryresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[LogExportResultNotFoundError](#logexportresultnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 429 | Too Many Requests | **application/json**: [LogExportLimitReachedError](#logexportlimitreachederror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /workspaces/current/members
 **Return the legacy roster or, when pagination/search is requested, a bounded page with its total**
 
@@ -37405,6 +37469,12 @@ A display label captured by the requester for an identity in the export filters.
 | label | string |  | Yes |
 | source | [ConsoleLogIdentitySource](#consolelogidentitysource) |  | Yes |
 
+#### LogExportKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogExportKind | string |  |  |
+
 #### LogExportLimitReachedError
 
 There is already an active log export for this requester and app.
@@ -37421,6 +37491,52 @@ The last reported stage and CSV data-row count for the current attempt.
 | ---- | ---- | ----------- | -------- |
 | rows_written | integer |  | Yes |
 | stage | [LogExportStage](#logexportstage) |  | Yes |
+
+#### LogExportResultNotFoundError
+
+The failed log export is no longer available.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogExportResultNotFoundError |  | The failed log export is no longer available. |  |
+
+#### LogExportResultResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| app_name | string |  | Yes |
+| end | string |  | Yes |
+| expires_at | dateTime |  | Yes |
+| kind | [LogExportKind](#logexportkind) |  | Yes |
+| start | string |  | Yes |
+| status | [LogExportResultStatus](#logexportresultstatus) |  | Yes |
+| task_id | string |  | Yes |
+
+#### LogExportResultStatus
+
+Only ready and failed task states are exposed as result notifications.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogExportResultStatus | string | Only ready and failed task states are exposed as result notifications. |  |
+
+#### LogExportResultsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| has_active | boolean |  | Yes |
+| next_offset | integer | Offset of the next candidate page, or null at the end. | Yes |
+| results | [ [LogExportResultResponse](#logexportresultresponse) ] |  | Yes |
+
+#### LogExportRetryResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| estimated_rows | integer | CSV row count from the preview at submission, if available. | No |
+| progress | [LogExportProgressResponse](#logexportprogressresponse) |  | No |
+| status | [LogExportStatus](#logexportstatus) |  | Yes |
+| task_id | string |  | Yes |
 
 #### LogExportStage
 

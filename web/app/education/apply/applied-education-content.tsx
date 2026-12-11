@@ -67,7 +67,7 @@ const AppliedEducationContent = ({
             }}
           >
             <SelectTrigger
-              className="h-12! w-fit max-w-full min-w-70 border-[0.5px] border-transparent px-3! py-1.5! hover:bg-state-base-hover"
+              className="h-12 w-fit max-w-full min-w-70 border-[0.5px] border-transparent px-3 py-1.5 hover:bg-state-base-hover"
               disabled={isSwitchingWorkspace}
             >
               <SelectValue className="flex items-center gap-3">
