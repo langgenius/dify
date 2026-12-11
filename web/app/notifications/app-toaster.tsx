@@ -24,8 +24,8 @@ export function AppToaster({
       timeout={timeout}
       limit={limit}
       labels={{
-        notifications: labels?.notifications ?? (t(($) => $['toast.notifications']) || undefined),
-        close: labels?.close ?? (t(($) => $['toast.close']) || undefined),
+        notifications: labels?.notifications ?? t(($) => $['toast.notifications']),
+        close: labels?.close ?? t(($) => $['toast.close']),
       }}
     />
   )
