@@ -25,7 +25,6 @@ from services.authorization_server.ports import (
     OAuthConnection,
     RefreshRefusal,
     RefreshRotation,
-    RotatedGrant,
     StoredSecret,
 )
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
@@ -53,7 +52,7 @@ def _unexpected(operation: str, *arguments: object) -> AssertionError:
 class RefreshOnlyGrants(GrantRepository):
     """A grant store whose refresh tokens all belong to ``path``; rotating answers ``outcome``."""
 
-    def __init__(self, *, path: str | None, outcome: RotatedGrant | RefreshRefusal) -> None:
+    def __init__(self, *, path: str | None, outcome: str | RefreshRefusal) -> None:
         self.path = path
         self.outcome = outcome
         self.looked_up: list[str] = []
@@ -63,7 +62,7 @@ class RefreshOnlyGrants(GrantRepository):
         self.looked_up.append(token_hash)
         return self.path
 
-    def rotate_refresh(self, rotation: RefreshRotation) -> RotatedGrant | RefreshRefusal:
+    def rotate_refresh(self, rotation: RefreshRotation) -> str | RefreshRefusal:
         self.rotations.append(rotation)
         return self.outcome
 
@@ -128,7 +127,7 @@ def _refresh(server: AuthorizationServer, **form: str) -> OAuthTokens:
 def test_a_refresh_token_of_no_registered_server_is_invalid_without_locking(
     sqlite_session_factory: sessionmaker[Session], notes: NotesPolicy
 ) -> None:
-    grants = RefreshOnlyGrants(path=None, outcome=RotatedGrant(scope="notes:read"))
+    grants = RefreshOnlyGrants(path=None, outcome="notes:read")
     with pytest.raises(OAuthError) as refused:
         _refresh(_server(sqlite_session_factory, grants, notes), client_id=CLIENT_ID)
     assert (refused.value.code, refused.value.message) == ("invalid_grant", "The refresh token is invalid")
@@ -167,7 +166,7 @@ def test_each_refusal_of_the_store_is_answered_with_its_oauth_error(
 def test_a_rotation_hands_the_store_the_new_pair_and_whether_the_request_names_the_server(
     sqlite_session_factory: sessionmaker[Session], notes: NotesPolicy, resource: str | None, names_resource: bool
 ) -> None:
-    grants = RefreshOnlyGrants(path=NOTES.path, outcome=RotatedGrant(scope="notes:read"))
+    grants = RefreshOnlyGrants(path=NOTES.path, outcome="notes:read")
     form = {"client_id": CLIENT_ID} | ({"resource": resource} if resource else {})
     reply = _refresh(_server(sqlite_session_factory, grants, notes), **form)
     (rotation,) = grants.rotations

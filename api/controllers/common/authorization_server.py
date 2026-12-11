@@ -1,4 +1,4 @@
-"""How routes answer for the authorization server: its refusals, the Console relay and a resource's 401 challenge."""
+"""How routes answer for the authorization server and its resources: refusals, the Console relay, 401 challenges."""
 
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
@@ -10,45 +10,54 @@ from services.authorization_server.contracts import AuthorizationUrls, ResourceS
 from services.authorization_server.errors import (
     AuthorizationServerError,
     ConnectionNotFoundError,
-    ConsentNotAllowedError,
     InvalidAuthorizationRequestError,
     OAuthError,
     RegistrationClosedError,
     RegistrationThrottledError,
     ResourceUnavailableError,
 )
+from services.knowledge_agent.errors import (
+    AgentAccessDisabledError,
+    ConnectionPermissionDeniedError,
+    GrantNotFoundError,
+    InvalidBearerError,
+    InvalidKnowledgeBasesError,
+    InvalidTokenExpiryError,
+    InvalidTokenNameError,
+    KnowledgeBasesBlockedError,
+)
 
-_STATUS: Mapping[type[AuthorizationServerError], HTTPStatus] = {
+_STATUS: Mapping[type[Exception], HTTPStatus] = {
     ResourceUnavailableError: HTTPStatus.NOT_FOUND,
     ConnectionNotFoundError: HTTPStatus.NOT_FOUND,
     InvalidAuthorizationRequestError: HTTPStatus.UNPROCESSABLE_ENTITY,
-    ConsentNotAllowedError: HTTPStatus.FORBIDDEN,
     OAuthError: HTTPStatus.BAD_REQUEST,
     RegistrationClosedError: HTTPStatus.FORBIDDEN,
     RegistrationThrottledError: HTTPStatus.TOO_MANY_REQUESTS,
+    GrantNotFoundError: HTTPStatus.NOT_FOUND,
+    InvalidBearerError: HTTPStatus.UNAUTHORIZED,
+    AgentAccessDisabledError: HTTPStatus.FORBIDDEN,
+    ConnectionPermissionDeniedError: HTTPStatus.FORBIDDEN,
+    InvalidKnowledgeBasesError: HTTPStatus.UNPROCESSABLE_ENTITY,
+    KnowledgeBasesBlockedError: HTTPStatus.UNPROCESSABLE_ENTITY,
+    InvalidTokenNameError: HTTPStatus.UNPROCESSABLE_ENTITY,
+    InvalidTokenExpiryError: HTTPStatus.UNPROCESSABLE_ENTITY,
 }
 
 
-def status_for[E: Exception](error: E, statuses: Mapping[type[E], HTTPStatus]) -> HTTPStatus:
-    """The status of the most specific class of ``error`` that ``statuses`` names."""
-    return next(statuses[cls] for cls in type(error).__mro__ if cls in statuses)
-
-
-def authorization_server_status(error: AuthorizationServerError) -> HTTPStatus:
-    return status_for(error, _STATUS)
+def access_error_status(error: AuthorizationServerError) -> HTTPStatus:
+    """The status of the most specific class of ``error`` the table names."""
+    return next(_STATUS[cls] for cls in type(error).__mro__ if cls in _STATUS)
 
 
 @contextmanager
 def relayed_access_errors() -> Generator[None]:
-    """Answer an ``AuthorizationServerError`` raised inside with its status, code, message and details.
-
-    Any other exception passes through unchanged.
-    """
+    """Answer a refusal raised inside with its status, code, message and details; anything else passes through."""
     try:
         yield
     except AuthorizationServerError as error:
         raise RelayedHTTPError(
-            status=authorization_server_status(error),
+            status=access_error_status(error),
             error_code=error.code,
             message=error.message,
             details=error.details,

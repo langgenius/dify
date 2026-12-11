@@ -4,24 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from services.authorization_server.errors import CONNECTIONS_UNAVAILABLE
+from services.authorization_server.errors import AuthorizationServerError
 
 
-class KnowledgeAgentError(Exception):
-    """A client-visible refusal: a stable ``code``, a ``message`` for people and optional ``details``."""
-
-    def __init__(self, code: str, message: str, details: Mapping[str, object] | None = None) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.details: Mapping[str, object] = details or {}
-
-
-class AgentAccessUnavailableError(KnowledgeAgentError):
-    """The deployment does not offer agent connections."""
-
-    def __init__(self) -> None:
-        super().__init__("agent_access_unavailable", CONNECTIONS_UNAVAILABLE)
+class KnowledgeAgentError(AuthorizationServerError):
+    """A refusal of the knowledge server or its Console connections."""
 
 
 class AgentAccessDisabledError(KnowledgeAgentError):

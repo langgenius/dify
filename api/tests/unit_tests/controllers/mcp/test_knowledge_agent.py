@@ -19,7 +19,6 @@ from controllers.mcp import oauth
 from controllers.mcp._http import MAX_BODY
 from extensions.application_services.authorization_server import authorization_url_settings
 from extensions.application_services.knowledge_agent import (
-    build_knowledge_agent_connections,
     build_knowledge_agent_policy,
 )
 from services.authorization_server.adapters import DCR_RATE_WINDOW_SECONDS
@@ -157,10 +156,7 @@ def service(
         CONSOLE_WEB_URL="https://cloud.dify.test",
     )
     monkeypatch.setattr(KNOWLEDGE_FS_FEATURES, lambda: knowledge_fs_features(enabled=True))
-    policy = build_knowledge_agent_policy(
-        database_client=sqlite_session_factory,
-        connections=build_knowledge_agent_connections(database_client=sqlite_session_factory),
-    )
+    policy = build_knowledge_agent_policy(database_client=sqlite_session_factory)
 
     def services() -> _StubServices:
         urls = authorization_url_settings()

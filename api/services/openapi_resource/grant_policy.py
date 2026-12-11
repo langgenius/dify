@@ -26,15 +26,11 @@ class GrantLimits:
     tenant_ids: frozenset[str] | None
 
 
-class OpenApiGrantError(Exception):
-    """A grant-bound bearer asked for more than its grant allows."""
-
-
-class GrantScopeInsufficientError(OpenApiGrantError):
+class GrantScopeInsufficientError(Exception):
     """The request needs a scope the grant does not hold."""
 
 
-class GrantWorkspaceNotReachedError(OpenApiGrantError):
+class GrantWorkspaceNotReachedError(Exception):
     """The request addresses a workspace the grant does not reach."""
 
 

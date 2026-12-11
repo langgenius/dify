@@ -14,7 +14,7 @@ from urllib.parse import parse_qsl
 from flask import Response, request
 from flask_restx import Resource
 
-from controllers.common.authorization_server import authorization_server_status
+from controllers.common.authorization_server import access_error_status
 from controllers.mcp import api, mcp_ns, shared_bp
 from controllers.mcp._http import BodyTooLargeError, json_response, read_body, too_large
 from extensions.ext_application_services import application_services
@@ -29,7 +29,7 @@ def _oauth_error(error: AuthorizationServerError) -> Response:
     retry_after = error.retry_after if isinstance(error, OAuthError) else None
     headers = {"Retry-After": str(retry_after)} if retry_after is not None else None
     body = {"error": error.code, "error_description": error.message}
-    return json_response(body, authorization_server_status(error), headers)
+    return json_response(body, access_error_status(error), headers)
 
 
 def _registration(client: RegisteredClient) -> dict[str, object]:

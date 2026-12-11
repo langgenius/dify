@@ -19,9 +19,7 @@ LIMIT_BEARER_PER_TOKEN = RateLimit(
 
 # Surfaces without a body formatter (the MCP routes) answer with the class name as ``code``; keep it.
 class _BearerRateLimited(TooManyRequests):
-    """Per-token 429 with an explicit Retry-After header and no pre-built response,
-    so the formatter still renders the canonical ErrorBody ("too_many_requests").
-    """
+    """A 429 with ``Retry-After`` and no pre-built response, so the formatter still renders its ErrorBody."""
 
     headers: dict[str, str]
 

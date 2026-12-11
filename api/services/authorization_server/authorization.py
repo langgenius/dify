@@ -29,7 +29,6 @@ from services.authorization_server.contracts import (
     ConsentAnswer,
     ConsentClient,
     ConsentPage,
-    ConsentRedirect,
     ConsentSection,
     ConsentWorkspace,
     GrantKind,
@@ -125,7 +124,6 @@ class AuthorizationServer:
         )
 
     def require_enabled(self) -> None:
-        """Raise ``ResourceUnavailableError`` when this deployment offers no resource at all."""
         if not self._resources.enabled():
             raise ResourceUnavailableError()
 
@@ -156,15 +154,15 @@ class AuthorizationServer:
 
     def decide(
         self, context: RequestContext, request: AuthorizationRequest, answer: ConsentAnswer, *, urls: AuthorizationUrls
-    ) -> ConsentRedirect:
-        """The member's answer: where the browser goes next, with a code on approval or `access_denied`."""
+    ) -> str:
+        """Where the browser goes after the member's answer: the redirect URI with a code, or `access_denied`."""
         valid = self._validate(request, urls)
         entry = valid.entry
         redirect = _with_query(
             valid.redirect_uri, {"iss": urls.issuer, **({"state": valid.state} if valid.state else {})}
         )
         if not answer.approve:
-            return ConsentRedirect(redirect_to=_with_query(redirect, {"error": "access_denied"}))
+            return _with_query(redirect, {"error": "access_denied"})
         account_id = context.account_id
         tenant_id = context.active_workspace_id
         reach = _chosen_reach(answer.reach, entry.spec)
@@ -184,7 +182,7 @@ class AuthorizationServer:
             "resource_path": entry.spec.path,
         }
         self._codes.save(sha256_hex(code), payload)
-        return ConsentRedirect(redirect_to=_with_query(redirect, {"code": code}))
+        return _with_query(redirect, {"code": code})
 
     def _validate(self, request: AuthorizationRequest, urls: AuthorizationUrls) -> _ValidRequest:
         self.require_enabled()
@@ -337,7 +335,7 @@ class AuthorizationServer:
         )
         if isinstance(outcome, RefreshRefusal):
             raise outcome.oauth_error()
-        return tokens.issued(outcome.scope)
+        return tokens.issued(outcome)
 
     def revoke_token(self, form: dict[str, Any]) -> None:
         """RFC 7009: revoking any token of a connection ends the connection; unknown tokens are fine."""

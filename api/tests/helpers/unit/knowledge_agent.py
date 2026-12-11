@@ -32,7 +32,6 @@ from extensions.application_services.authorization_server import (
 )
 from extensions.application_services.knowledge_agent import (
     KnowledgeAgentServices,
-    build_knowledge_agent_connections,
     build_knowledge_agent_policy,
     build_knowledge_agent_services,
 )
@@ -532,13 +531,11 @@ class AuthorizationServerApplicationServices:
 
 def deployment_application_services(sessions: sessionmaker[Session]) -> AuthorizationServerApplicationServices:
     """The authorization server exactly as the composition root builds it from the current configuration."""
-    connections = build_knowledge_agent_connections(database_client=sessions)
     return AuthorizationServerApplicationServices(
         authorization_server=build_authorization_server_services(
             database_client=sessions,
             redis=redis_client,
-            knowledge_policy=build_knowledge_agent_policy(database_client=sessions, connections=connections),
-            knowledge_connections=connections,
+            knowledge_policy=build_knowledge_agent_policy(database_client=sessions),
             workspaces=WorkspaceRepository(session_factory=sessions),
         )
     )
@@ -557,8 +554,9 @@ def world_application_services(
         server=world.authorization,
         verifier=world.verifier,
         connections=world.connections,
-        resources=world.registry,
-        grants=world.grant_store,
+        knowledge_tokens=PersonalTokenIssuer(
+            resource=world.registry.served(KNOWLEDGE_RESOURCE.path), grants=world.grant_store
+        ),
         urls=urls,
         # A world that does not register the openapi server does not offer it.
         openapi_mcp=OpenApiMcpDirectory(
@@ -570,7 +568,6 @@ def world_application_services(
         knowledge_agent=build_knowledge_agent_services(
             database_client=world.sessions,
             policy=world.policy,
-            connections=world.knowledge_connections,
             accounts=SQLAlchemyAccountRepository(session_factory=world.sessions),
             roles=WorkspaceRepository(session_factory=world.sessions),
             authorization_server=authorization_server,
@@ -708,9 +705,7 @@ def knowledge_agent_world(
     def fetch_client_metadata(url: str) -> tuple[int, bytes]:
         return (200, json.dumps(documents[url]).encode()) if url in documents else (404, b"")
 
-    knowledge_connections = SQLAlchemyKnowledgeAgentConnectionRepository(
-        session_factory=session_factory, resource=KNOWLEDGE_RESOURCE
-    )
+    knowledge_connections = SQLAlchemyKnowledgeAgentConnectionRepository(session_factory=session_factory)
     policy = KnowledgeAgentAccessPolicy(spaces=spaces, switch=knowledge_connections, enabled=lambda: deployment.on)
     grant_store = SQLAlchemyGrantRepository(session_factory=session_factory, redis_client=redis, clock=clock)
     clients = client_registry(
@@ -863,7 +858,7 @@ def decide(
         scope=scope,
     )
     decided = world.authorization.decide(console(world), request, answer or consent_answer(), urls=URLS)
-    query = parse_qs(urlsplit(decided.redirect_to).query)
+    query = parse_qs(urlsplit(decided).query)
     assert query["state"] == ["s-1"]
     assert query["iss"] == [URLS.issuer]
     flow = {"code": query["code"][0], "verifier": verifier, "client_id": client_id}

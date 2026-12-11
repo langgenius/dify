@@ -30,7 +30,6 @@ from services.authorization_server.ports import (
     OAuthConnection,
     RefreshRefusal,
     RefreshRotation,
-    RotatedGrant,
     StoredSecret,
 )
 
@@ -158,7 +157,7 @@ class SQLAlchemyGrantRepository(GrantRepository):
             )
 
     @override
-    def rotate_refresh(self, rotation: RefreshRotation) -> RotatedGrant | RefreshRefusal:
+    def rotate_refresh(self, rotation: RefreshRotation) -> str | RefreshRefusal:
         with self._sessions.begin() as session:
             row = session.scalar(
                 sa.select(OAuthRefreshToken)
@@ -180,10 +179,10 @@ class SQLAlchemyGrantRepository(GrantRepository):
                 refresh=rotation.refresh,
                 now=rotation.now,
             )
-            rotated = RotatedGrant(scope=grant.scope)
+            scope = grant.scope
         if replaced_hash:
             self._invalidate_rotated(replaced_hash)
-        return rotated
+        return scope
 
     def _refresh_refusal(
         self, session: Session, rotation: RefreshRotation, row: OAuthRefreshToken, grant: OAuthGrant

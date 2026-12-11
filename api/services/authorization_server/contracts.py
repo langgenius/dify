@@ -76,6 +76,7 @@ class ResourceSpec:
     scopes: tuple[str, ...]
     default_scope: str
     consent: ConsentForm
+    # The `client_id` of the grant's `oauth_access_tokens` row; the row links its grant by `grant_id`.
     token_row_client_id: str
     audit_grant_created: str
     audit_grant_revoked: str
@@ -99,8 +100,7 @@ class ResourcePolicy(Protocol):
     def check_consent(self, *, account_id: str, tenant_id: str, section: ConsentSection, answer: object) -> object:
         """The JSON-shaped limits the member approved in ``section``.
 
-        Raises ``InvalidAuthorizationRequestError`` for an answer it cannot accept and
-        ``ConsentNotAllowedError`` when the member may not consent here.
+        Raises an ``AuthorizationServerError`` subtype for an answer it refuses.
 
         The limits of every section travel in the authorization code and come back to ``on_grant_created``.
         """
@@ -294,13 +294,6 @@ class ConsentPage:
     @property
     def form(self) -> ConsentForm:
         return self.resource.consent
-
-
-@dataclass(frozen=True, slots=True)
-class ConsentRedirect:
-    """Where the browser goes after the member answered: the client's redirect URI with a code or an error."""
-
-    redirect_to: str
 
 
 class InvalidToken(Exception):  # noqa: N818

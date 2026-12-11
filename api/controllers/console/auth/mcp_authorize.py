@@ -155,10 +155,10 @@ class McpAuthorizeApi(Resource):
         payload = McpAuthorizationPayload.model_validate(console_ns.payload or {})
         with relayed_access_errors():
             authorization_server = application_services().authorization_server
-            decision = authorization_server.server.decide(
+            redirect_to = authorization_server.server.decide(
                 request_context,
                 payload.authorization_request(),
                 payload.consent_answer(),
                 urls=authorization_server.urls.for_request(request.host_url),
             )
-        return dump_response(McpAuthorizationDecisionResponse, decision)
+        return dump_response(McpAuthorizationDecisionResponse, {"redirect_to": redirect_to})

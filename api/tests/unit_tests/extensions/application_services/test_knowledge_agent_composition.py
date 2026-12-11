@@ -11,7 +11,6 @@ from extensions.application_services.authorization_server import (
 )
 from extensions.application_services.knowledge_agent import (
     KnowledgeAgentServices,
-    build_knowledge_agent_connections,
     build_knowledge_agent_policy,
     build_knowledge_agent_services,
 )
@@ -28,13 +27,11 @@ from tests.unit_tests.controllers.console.knowledge_fs.uploads_cases import Reco
 
 
 def _build(sessions: sessionmaker[Session]) -> tuple[AuthorizationServerServices, KnowledgeAgentServices]:
-    connections = build_knowledge_agent_connections(database_client=sessions)
-    policy = build_knowledge_agent_policy(database_client=sessions, connections=connections)
+    policy = build_knowledge_agent_policy(database_client=sessions)
     authorization_server = build_authorization_server_services(
         database_client=sessions,
         redis=redis_client,
         knowledge_policy=policy,
-        knowledge_connections=connections,
         workspaces=WorkspaceRepository(session_factory=sessions),
     )
     knowledge_fs = build_knowledge_fs_services(
@@ -43,7 +40,6 @@ def _build(sessions: sessionmaker[Session]) -> tuple[AuthorizationServerServices
     knowledge_agent = build_knowledge_agent_services(
         database_client=sessions,
         policy=policy,
-        connections=connections,
         accounts=SQLAlchemyAccountRepository(session_factory=sessions),
         roles=WorkspaceRepository(session_factory=sessions),
         authorization_server=authorization_server,
@@ -73,10 +69,11 @@ def test_the_knowledge_server_and_its_console_share_one_switch(
     monkeypatch.setattr(KNOWLEDGE_FS_FEATURES, lambda: knowledge_fs_features(enabled=True))
     config_overrides(KNOWLEDGE_AGENT_ACCESS_ENABLED=True)
     authorization_server, knowledge_agent = _build(sqlite_session_factory)
-    knowledge = authorization_server.resources.served(KNOWLEDGE_RESOURCE.path).policy
+    server, urls = authorization_server.server, authorization_server.urls.for_request("https://dify.test/")
 
     def offered() -> tuple[bool, bool]:
-        return knowledge.enabled(), knowledge_agent.policy.deployment_enabled()
+        served = server.resource_metadata(KNOWLEDGE_RESOURCE.path, urls) is not None
+        return served, knowledge_agent.policy.deployment_enabled()
 
     assert offered() == (True, True)
     config_overrides(KNOWLEDGE_AGENT_ACCESS_ENABLED=False)
@@ -92,10 +89,11 @@ def test_the_openapi_server_is_offered_while_every_switch_is_on(
 ) -> None:
     config_overrides(OPENAPI_ENABLED=True, ENABLE_OAUTH_BEARER=True, OPENAPI_MCP_ENABLED=True)
     authorization_server, _ = _build(sqlite_session_factory)
-    openapi = authorization_server.resources.served(OPENAPI_RESOURCE.path).policy
+    server, urls = authorization_server.server, authorization_server.urls.for_request("https://dify.test/")
 
     def offered() -> tuple[bool, bool]:
-        return openapi.enabled(), authorization_server.openapi_mcp.describe("https://dify.test/").available
+        served = server.resource_metadata(OPENAPI_RESOURCE.path, urls) is not None
+        return served, authorization_server.openapi_mcp.describe("https://dify.test/").available
 
     assert offered() == (True, True)
     config_overrides(**{switch: False})

@@ -80,9 +80,7 @@ def seeded(sqlite_session_factory: sessionmaker[Session]) -> Seeded:
         account_id, tenant_id = account.id, tenant.id
     grant_id, token_id = _add_grant(sqlite_session_factory, account_id=account_id, tenant_id=tenant_id)
     return Seeded(
-        repository=SQLAlchemyKnowledgeAgentConnectionRepository(
-            session_factory=sqlite_session_factory, resource=KNOWLEDGE_RESOURCE
-        ),
+        repository=SQLAlchemyKnowledgeAgentConnectionRepository(session_factory=sqlite_session_factory),
         sessions=sqlite_session_factory,
         account_id=account_id,
         tenant_id=tenant_id,

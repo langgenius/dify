@@ -14,9 +14,6 @@ from typing import Protocol
 
 from enums.account import TenantAccountRole
 
-AUDIT_GRANT_CREATED = "knowledge_agent.grant_created"
-AUDIT_GRANT_REVOKED = "knowledge_agent.grant_revoked"
-
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeAgentPrincipal:

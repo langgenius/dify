@@ -53,10 +53,6 @@ class InvalidAuthorizationRequestError(AuthorizationServerError):
     """An authorization request or consent answer the server or the resource cannot accept."""
 
 
-class ConsentNotAllowedError(AuthorizationServerError):
-    """The resource does not let this member consent here, whatever the request says."""
-
-
 class OAuthError(AuthorizationServerError):
     """An RFC 6749 error response (``{error, error_description}``) of the token, revocation or registration endpoint.
 

@@ -15,13 +15,13 @@ from models.account import Account, AccountStatus, TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
 from repositories.oauth.grant_repository import live_grant
-from services.authorization_server.contracts import ResourceSpec
 from services.knowledge_agent.contracts import (
     BearerConnection,
     GrantOwnership,
     KnowledgeConnections,
     WorkspaceSwitch,
 )
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 
 
 def _switch_on(enabled: bool | None) -> bool:
@@ -30,11 +30,10 @@ def _switch_on(enabled: bool | None) -> bool:
 
 
 class SQLAlchemyKnowledgeAgentConnectionRepository(KnowledgeConnections, WorkspaceSwitch):
-    """Grants stored under one of ``resource``'s paths; other resources' grants are never read here."""
+    """Grants stored under one of the knowledge resource's paths; other resources' grants are never read here."""
 
-    def __init__(self, *, session_factory: sessionmaker[Session], resource: ResourceSpec) -> None:
+    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._sessions = session_factory
-        self._paths = resource.paths
 
     @override
     def enabled(self, tenant_id: str) -> bool:
@@ -182,7 +181,7 @@ class SQLAlchemyKnowledgeAgentConnectionRepository(KnowledgeConnections, Workspa
     ) -> GrantOwnership | None:
         statement = sa.select(OAuthGrant.account_id, live_grant(now).label("live")).where(
             OAuthGrant.id == grant_id,
-            OAuthGrant.resource.in_(self._paths),
+            OAuthGrant.resource.in_(KNOWLEDGE_RESOURCE.paths),
             OAuthGrant.tenant_id == tenant_id,
             OAuthGrant.revoked_at.is_(None),
         )

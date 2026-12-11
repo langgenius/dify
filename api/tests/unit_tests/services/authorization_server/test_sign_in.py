@@ -153,6 +153,6 @@ def test_deny_redirects_with_access_denied_and_no_code(world: World) -> None:
     decided = world.authorization.decide(
         console(world), sign_in_request(_register(world)), consent_answer(approve=False), urls=URLS
     )
-    query = parse_qs(urlsplit(decided.redirect_to).query)
+    query = parse_qs(urlsplit(decided).query)
     assert query["error"] == ["access_denied"]
     assert "code" not in query

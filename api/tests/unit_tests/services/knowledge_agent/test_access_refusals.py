@@ -13,7 +13,6 @@ from models.oauth import OAuthAccessToken
 from services.authorization_server.contracts import AuthorizationRequest, ConsentSection
 from services.authorization_server.errors import (
     AuthorizationServerError,
-    ConsentNotAllowedError,
     ResourceUnavailableError,
 )
 from services.knowledge_agent.contracts import (
@@ -24,7 +23,6 @@ from services.knowledge_agent.contracts import (
 )
 from services.knowledge_agent.errors import (
     AgentAccessDisabledError,
-    AgentAccessUnavailableError,
     ConnectionPermissionDeniedError,
     GrantNotFoundError,
     InvalidBearerError,
@@ -90,8 +88,8 @@ def _refused_token(
     name: str = "CI",
     knowledge_base_ids: tuple[str, ...] = ("kb-handbook",),
     expires_in_days: int | None = PERSONAL_TOKEN_DEFAULT_DAYS,
-) -> KnowledgeAgentError:
-    with pytest.raises(KnowledgeAgentError) as error:
+) -> AuthorizationServerError:
+    with pytest.raises(AuthorizationServerError) as error:
         _personal_token(world, name=name, knowledge_base_ids=knowledge_base_ids, expires_in_days=expires_in_days)
     return error.value
 
@@ -158,7 +156,7 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_are_r
     openapi.on = False
 
     unavailable = _refused_token(world)
-    assert (type(unavailable), unavailable.code) == (AgentAccessUnavailableError, "agent_access_unavailable")
+    assert (type(unavailable), unavailable.code) == (ResourceUnavailableError, "agent_access_unavailable")
     with pytest.raises(AuthorizationServerError) as required:
         world.authorization.require_enabled()
     assert type(required.value) is ResourceUnavailableError
@@ -215,7 +213,7 @@ def test_the_workspace_switch_stops_new_and_existing_connections_until_it_is_tur
     assert page.sections[ConsentSection.KNOWLEDGE_BASES]["agent_access_enabled"] is False
     with pytest.raises(AuthorizationServerError) as approved:
         world.authorization.decide(console(world), sign_in_request(client_id), _HANDBOOK, urls=URLS)
-    assert (type(approved.value), approved.value.code) == (ConsentNotAllowedError, "agent_access_disabled")
+    assert (type(approved.value), approved.value.code) == (AgentAccessDisabledError, "agent_access_disabled")
     assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
     assert world.agent_connections.list_mine(console(world), urls=URLS).agent_access_enabled is False
 

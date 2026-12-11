@@ -25,7 +25,6 @@ from services.authorization_server.ports import (
     OAuthConnection,
     RefreshRefusal,
     RefreshRotation,
-    RotatedGrant,
     StoredSecret,
 )
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
@@ -200,7 +199,7 @@ def test_rotation_issues_a_new_pair_and_drops_the_old_bearer_from_the_cache(seed
     old_key = TOKEN_CACHE_KEY_FMT.format(hash=sha256_hex("access-of-refresh-1"))
     seeded.redis.setex(old_key, 60, "cached")
 
-    assert seeded.repository.rotate_refresh(_rotation()) == RotatedGrant(scope="knowledge:read")
+    assert seeded.repository.rotate_refresh(_rotation()) == "knowledge:read"
 
     assert old_key not in seeded.redis.values
     with seeded.sessions() as session:

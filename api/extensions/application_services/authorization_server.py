@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from extensions.ext_redis import RedisClientWrapper
 from libs.datetime_utils import utc_now
+from repositories.knowledge_agent.connection_repository import SQLAlchemyKnowledgeAgentConnectionRepository
 from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
 from repositories.oauth.client_repository import SQLAlchemyOAuthClientRepository
 from repositories.oauth.grant_repository import SQLAlchemyGrantRepository
@@ -22,17 +23,17 @@ from services.authorization_server.adapters import (
 )
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
-from services.authorization_server.connections import Connections
+from services.authorization_server.connections import Connections, PersonalTokenIssuer
 from services.authorization_server.contracts import (
     AuthorizationServerSettings,
     AuthorizationUrlSettings,
     BearerVerifier,
     ConnectionDirectory,
+    GrantIssuer,
 )
-from services.authorization_server.ports import GrantRepository, WorkspaceNames
+from services.authorization_server.ports import WorkspaceNames
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.verify import TokenVerifier
-from services.knowledge_agent.contracts import KnowledgeConnections
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.profile import KNOWLEDGE_ORIGINAL_PATH, KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
@@ -44,14 +45,13 @@ class AuthorizationServerServices:
     server: AuthorizationServer
     verifier: BearerVerifier
     connections: ConnectionDirectory
-    resources: ResourceRegistry
-    grants: GrantRepository
+    # Mints the Console's personal tokens for the knowledge server.
+    knowledge_tokens: GrantIssuer
     urls: AuthorizationUrlSettings
     openapi_mcp: OpenApiMcpDirectory
 
 
 def authorization_server_settings() -> AuthorizationServerSettings:
-    """The authorization server's settings from this deployment's configuration."""
     return AuthorizationServerSettings(
         refresh_token_ttl=timedelta(days=dify_config.OAUTH_REFRESH_TOKEN_IDLE_DAYS),
         client_registration_enabled=dify_config.OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED,
@@ -62,7 +62,6 @@ def authorization_server_settings() -> AuthorizationServerSettings:
 
 
 def authorization_url_settings() -> AuthorizationUrlSettings:
-    """The deployment's configured public bases."""
     return AuthorizationUrlSettings(
         service_api_url=dify_config.SERVICE_API_URL, console_web_url=dify_config.CONSOLE_WEB_URL
     )
@@ -73,13 +72,15 @@ def build_authorization_server_services(
     database_client: sessionmaker[Session],
     redis: RedisClientWrapper,
     knowledge_policy: KnowledgeAgentAccessPolicy,
-    knowledge_connections: KnowledgeConnections,
     workspaces: WorkspaceNames,
 ) -> AuthorizationServerServices:
     settings = authorization_server_settings()
     knowledge = ProtectedResource(
         spec=KNOWLEDGE_RESOURCE,
-        policy=KnowledgeAgentResourcePolicy(policy=knowledge_policy, connections=knowledge_connections),
+        policy=KnowledgeAgentResourcePolicy(
+            policy=knowledge_policy,
+            connections=SQLAlchemyKnowledgeAgentConnectionRepository(session_factory=database_client),
+        ),
     )
     openapi = ProtectedResource(
         spec=OPENAPI_RESOURCE,
@@ -115,8 +116,7 @@ def build_authorization_server_services(
             ungranted_path=OPENAPI_RESOURCE.path,
         ),
         connections=Connections(resources=resources, grants=grants, clock=utc_now),
-        resources=resources,
-        grants=grants,
+        knowledge_tokens=PersonalTokenIssuer(resource=knowledge, grants=grants),
         urls=urls,
         openapi_mcp=OpenApiMcpDirectory(policy=openapi.policy, urls=urls),
     )

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
+from services.authorization_server.errors import ResourceUnavailableError
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal, KnowledgeAgentSpacePort, WorkspaceSwitch
 from services.knowledge_agent.errors import (
     AgentAccessDisabledError,
-    AgentAccessUnavailableError,
     InvalidKnowledgeBasesError,
     KnowledgeBasesBlockedError,
 )
@@ -38,7 +38,7 @@ class KnowledgeAgentAccessPolicy:
     def require_enabled(self) -> None:
         """Refuse a Console call when the deployment switch is off."""
         if not self._enabled():
-            raise AgentAccessUnavailableError()
+            raise ResourceUnavailableError()
 
     def workspace_enabled(self, tenant_id: str) -> bool:
         """The workspace switch; a workspace that never set it allows agents."""

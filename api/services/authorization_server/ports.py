@@ -1,6 +1,5 @@
-"""What the authorization server needs from storage: grants, clients, authorization codes, rate counters.
+"""What the authorization server needs from storage; kept out of ``contracts``, which protected resources import.
 
-Separate from ``contracts`` because a protected resource imports that module and must not see these.
 Every port owns its sessions or connections; only records cross it.
 """
 
@@ -92,13 +91,6 @@ class RefreshRefusal(Enum):
         return OAuthError(self.code, self.message)
 
 
-@dataclass(frozen=True, slots=True)
-class RotatedGrant:
-    """A refresh token that was rotated: the scope its grant carries."""
-
-    scope: str
-
-
 class GrantRepository(Protocol):
     """Grants of every registered resource, each with one bearer row (rotated in place) and its refresh tokens.
 
@@ -135,8 +127,8 @@ class GrantRepository(Protocol):
         """The resource path of the grant a refresh token belongs to, read without a lock; never changes."""
         ...
 
-    def rotate_refresh(self, rotation: RefreshRotation) -> RotatedGrant | RefreshRefusal:
-        """Rotate a refresh token and the grant's bearer, under the refresh token's row lock.
+    def rotate_refresh(self, rotation: RefreshRotation) -> str | RefreshRefusal:
+        """Rotate a refresh token and the grant's bearer under the refresh token's row lock; returns the grant's scope.
 
         Checked in this order, each on the locked row: the token and a live grant exist, the
         grant's client is the one presenting it, the token was not rotated before (otherwise the

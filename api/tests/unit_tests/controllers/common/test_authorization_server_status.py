@@ -6,12 +6,10 @@ from http import HTTPStatus
 
 import pytest
 
-from controllers.common.authorization_server import authorization_server_status
-from controllers.console.knowledge_fs.agent_access import knowledge_agent_status
+from controllers.common.authorization_server import access_error_status
 from services.authorization_server.errors import (
     AuthorizationServerError,
     ConnectionNotFoundError,
-    ConsentNotAllowedError,
     InvalidAuthorizationRequestError,
     OAuthError,
     OAuthErrorCode,
@@ -21,9 +19,9 @@ from services.authorization_server.errors import (
 )
 from services.knowledge_agent.errors import (
     AgentAccessDisabledError,
-    AgentAccessUnavailableError,
     ConnectionPermissionDeniedError,
     GrantNotFoundError,
+    InvalidBearerError,
     InvalidKnowledgeBasesError,
     InvalidTokenExpiryError,
     InvalidTokenNameError,
@@ -38,7 +36,6 @@ from services.knowledge_agent.errors import (
         (ResourceUnavailableError(), HTTPStatus.NOT_FOUND),
         (ConnectionNotFoundError(), HTTPStatus.NOT_FOUND),
         (InvalidAuthorizationRequestError("invalid_client", "Unknown client"), HTTPStatus.UNPROCESSABLE_ENTITY),
-        (ConsentNotAllowedError("agent_access_disabled", "off"), HTTPStatus.FORBIDDEN),
         (OAuthError(OAuthErrorCode.INVALID_GRANT, "The authorization code is invalid"), HTTPStatus.BAD_REQUEST),
         (RegistrationClosedError(), HTTPStatus.FORBIDDEN),
         (
@@ -49,14 +46,14 @@ from services.knowledge_agent.errors import (
     ids=lambda value: type(value).__name__ if isinstance(value, Exception) else None,
 )
 def test_each_authorization_server_refusal_has_its_status(error: AuthorizationServerError, status: HTTPStatus) -> None:
-    assert authorization_server_status(error) == status
+    assert access_error_status(error) == status
 
 
 @pytest.mark.parametrize(
     ("error", "status"),
     [
-        (AgentAccessUnavailableError(), HTTPStatus.NOT_FOUND),
         (GrantNotFoundError(), HTTPStatus.NOT_FOUND),
+        (InvalidBearerError(), HTTPStatus.UNAUTHORIZED),
         (AgentAccessDisabledError(), HTTPStatus.FORBIDDEN),
         (ConnectionPermissionDeniedError("Only workspace admins can do this"), HTTPStatus.FORBIDDEN),
         (InvalidKnowledgeBasesError("Choose between 1 and 100 knowledge bases"), HTTPStatus.UNPROCESSABLE_ENTITY),
@@ -67,4 +64,4 @@ def test_each_authorization_server_refusal_has_its_status(error: AuthorizationSe
     ids=lambda value: type(value).__name__ if isinstance(value, Exception) else None,
 )
 def test_each_knowledge_agent_refusal_has_its_status(error: KnowledgeAgentError, status: HTTPStatus) -> None:
-    assert knowledge_agent_status(error) == status
+    assert access_error_status(error) == status

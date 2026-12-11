@@ -71,7 +71,6 @@ from extensions.application_services.knowledge import (
 )
 from extensions.application_services.knowledge_agent import (
     KnowledgeAgentServices,
-    build_knowledge_agent_connections,
     build_knowledge_agent_policy,
     build_knowledge_agent_services,
 )
@@ -750,15 +749,11 @@ def build_application_services(
     tags = TagApplicationService(tags=tag_repository)
     file_service = build_file_service(session_factory=database_client)
     knowledge_fs = build_knowledge_fs_services(database_client=database_client, files=file_service)
-    knowledge_agent_connections = build_knowledge_agent_connections(database_client=database_client)
-    knowledge_agent_policy = build_knowledge_agent_policy(
-        database_client=database_client, connections=knowledge_agent_connections
-    )
+    knowledge_agent_policy = build_knowledge_agent_policy(database_client=database_client)
     authorization_server = build_authorization_server_services(
         database_client=database_client,
         redis=redis,
         knowledge_policy=knowledge_agent_policy,
-        knowledge_connections=knowledge_agent_connections,
         workspaces=workspace_repository,
     )
     agent_resource_store = AgentResourceCollectionRepository(session_factory=database_client)
@@ -1137,7 +1132,6 @@ def build_application_services(
         knowledge_agent=build_knowledge_agent_services(
             database_client=database_client,
             policy=knowledge_agent_policy,
-            connections=knowledge_agent_connections,
             accounts=accounts,
             roles=workspace_repository,
             authorization_server=authorization_server,

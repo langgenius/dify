@@ -12,14 +12,13 @@ host name, cannot present. The request's host is never added to it.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
 from http import HTTPStatus
 from urllib.parse import urlsplit
 
 from flask import Response, request
 from flask_restx import Resource
 
-from controllers.common.authorization_server import ChallengeError, challenge, status_for
+from controllers.common.authorization_server import ChallengeError, access_error_status, challenge
 from controllers.common.bearer_rate_limit import enforce_bearer_rate_limit
 from controllers.mcp import api, mcp_ns, shared_bp
 from controllers.mcp._http import BodyTooLargeError, json_response, read_body, too_large
@@ -31,11 +30,6 @@ from services.authorization_server.contracts import AuthorizationUrls, Authoriza
 from services.authorization_server.errors import CONNECTIONS_UNAVAILABLE
 from services.knowledge_agent.errors import AgentAccessDisabledError, InvalidBearerError, KnowledgeAgentError
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
-
-_BEARER_REFUSALS: Mapping[type[KnowledgeAgentError], HTTPStatus] = {
-    InvalidBearerError: HTTPStatus.UNAUTHORIZED,
-    AgentAccessDisabledError: HTTPStatus.FORBIDDEN,
-}
 
 
 def _origin_allowed(origin: str | None, configured: AuthorizationUrlSettings) -> bool:
@@ -57,7 +51,7 @@ def _origin_allowed(origin: str | None, configured: AuthorizationUrlSettings) ->
 
 def _bearer_refusal(refused: KnowledgeAgentError, urls: AuthorizationUrls) -> Response:
     """401 with a challenge to sign in again, or 403 while the workspace has agents turned off."""
-    status = status_for(refused, _BEARER_REFUSALS)
+    status = access_error_status(refused)
     body = {"error": refused.code, "error_description": refused.message}
     if status is not HTTPStatus.UNAUTHORIZED:
         return json_response(body, status)
