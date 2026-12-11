@@ -836,3 +836,37 @@ def test_model_settings_put_translates_entries_and_replaces_the_whole_list(
         {"name": "cred-3", "credential_id": "cred-3", "enabled": True},
     ]
     assert enabled_models == [{"tenant_id": "ws", "provider": _OPENAI, "model": "llama3", "model_type": "llm"}]
+
+
+def test_model_settings_read_and_replace_load_balancing_through_the_request_session(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    sessions: list[object] = []
+
+    def get_configs(_self: object, **kwargs: object) -> tuple[bool, list[LoadBalancingConfigSummaryDict]]:
+        sessions.append(kwargs["session"])
+        return True, list(_LB_ROWS)
+
+    _stub_balancing(monkeypatch)
+    monkeypatch.setattr(ModelLoadBalancingService, "get_load_balancing_configs", get_configs)
+    monkeypatch.setattr(
+        ModelLoadBalancingService, "update_load_balancing_configs", lambda _self, **k: sessions.append(k["session"])
+    )
+    monkeypatch.setattr(model_providers, "_provider_configuration", lambda *_a: _FakeConfiguration(None))
+    monkeypatch.setattr(ModelProviderService, "enable_model", lambda *_a, **_k: None)
+    body = ModelSettingsPutPayload(
+        model="llama3",
+        model_type=ModelType.LLM,
+        config_from="custom-model",
+        enabled=True,
+        load_balancing=LoadBalancingPayload(enabled=False, entries=[]),
+    )
+
+    api = ModelSettingsApi()
+    with app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/settings", method="PUT"):
+        _handler(api.get)(api, _context(sqlite_session), "ws", _OPENAI, query=_settings_query())
+        _handler(api.put)(api, _context(sqlite_session), "ws", _OPENAI, body=body)
+
+    # describe reads once; replace reads, updates, then reads back for the response.
+    assert len(sessions) == 4
+    assert all(session is sqlite_session for session in sessions)

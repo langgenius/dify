@@ -51,7 +51,6 @@ from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import CustomModelConfiguration
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import CredentialFormSchema
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
@@ -717,7 +716,7 @@ def _model_settings(ctx: Context, provider: str, ref: ModelSettingsQuery) -> Mod
         provider=provider,
         model=ref.model,
         model_type=ref.model_type.value,
-        session=db.session(),
+        session=ctx.session,
         config_from=ref.config_from,
     )
     setting = configuration.get_provider_model_setting(model_type=ref.model_type, model=ref.model)
@@ -848,7 +847,7 @@ class ModelSettingsApi(Resource):
             provider=provider,
             model=body.model,
             model_type=body.model_type.value,
-            session=db.session(),
+            session=ctx.session,
             config_from=body.config_from,
         )
         with _model_provider_errors():
@@ -860,7 +859,7 @@ class ModelSettingsApi(Resource):
                 model_type=body.model_type.value,
                 configs=_lb_config_dicts(current, body.load_balancing.entries),
                 config_from=body.config_from,
-                session=db.session(),
+                session=ctx.session,
             )
             if body.load_balancing.enabled:
                 balancing.enable_model_load_balancing(
