@@ -612,12 +612,32 @@ class TestWorkflowRunAggCases:
 
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")
-    def test_durable_pause_resumes_with_one_form_completion_and_continuing_indexes(sqlite_engine: Engine) -> None:
+    @pytest.mark.parametrize(
+        ("entry_node_id", "legacy_pause"),
+        [("start", False), ("schedule", False), ("schedule", True)],
+        ids=["start", "second-trigger", "second-trigger-legacy-pause"],
+    )
+    def test_durable_pause_resumes_with_one_form_completion_and_continuing_indexes(
+        sqlite_engine: Engine, entry_node_id: str, legacy_pause: bool
+    ) -> None:
+        """Submitting the saved form finishes the original run from its selected entry."""
         from core.app.entities.queue_entities import QueueHumanInputFormFilledEvent, QueueWorkflowStartedEvent
         from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
         from models.human_input import HumanInputForm
 
         original, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
+        if entry_node_id == "schedule":
+            graph = original._workflow.graph_dict
+            graph["nodes"][:1] = [
+                {"id": "webhook", "data": {"type": "trigger-webhook", "title": "Webhook"}},
+                {"id": "schedule", "data": {"type": "trigger-schedule", "title": "Schedule"}},
+            ]
+            graph["edges"][:1] = [
+                {"source": "webhook", "target": "approval"},
+                {"source": "schedule", "target": "approval"},
+            ]
+            original._workflow.graph = json.dumps(graph)
+            original._root_node_id = entry_node_id
         config = PauseStateLayerConfig(sqlite_engine, original.application_generate_entity.user_id)
         WorkflowRunAgg.run(original, config, workflow_repository, node_repository)
         before = [message.event for message in original._queue_manager.listen()]
@@ -628,7 +648,11 @@ class TestWorkflowRunAggCases:
             assert pause is not None
             assert form is not None
             form_id = form.id
-            snapshot = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
+            saved = json.loads(storage.load(pause.state_object_key))
+        assert saved["generate_entity"]["entity"]["root_node_id"] == entry_node_id
+        if legacy_pause:
+            del saved["generate_entity"]["entity"]["root_node_id"]
+        snapshot = WorkflowResumptionContext.loads(json.dumps(saved))
         HumanInputFormSubmissionRepository().mark_submitted(
             form_id=form_id,
             recipient_id=None,
@@ -637,7 +661,10 @@ class TestWorkflowRunAggCases:
             submission_user_id=None,
             submission_end_user_id=None,
         )
-        entity = original.application_generate_entity.model_copy(update={"task_id": str(uuid4())})
+        entity = snapshot.get_generate_entity()
+        assert isinstance(entity, WorkflowAppGenerateEntity)
+        if legacy_pause:
+            entity.root_node_id = snapshot.legacy_workflow_root_node_id(original._workflow.graph_dict)
         queue = WorkflowAppQueueManager(entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
         resumed = WorkflowAppRunner(
             application_generate_entity=entity,
@@ -661,10 +688,14 @@ class TestWorkflowRunAggCases:
         assert isinstance(after[-1], QueueWorkflowSucceededEvent)
         assert after[-1].outputs == {"answer": "approved result"}
         with Session(sqlite_engine) as session:
+            run = session.get(WorkflowRun, original.application_generate_entity.workflow_execution_id)
+            assert run is not None
+            assert run.status == "succeeded"
+            assert run.outputs_dict == after[-1].outputs
             executions = session.scalars(
                 select(WorkflowNodeExecutionModel).order_by(WorkflowNodeExecutionModel.index)
             ).all()
-            assert [(row.node_id, row.index) for row in executions] == [("start", 1), ("approval", 2), ("end", 3)]
+            assert [(row.node_id, row.index) for row in executions] == [(entry_node_id, 1), ("approval", 2), ("end", 3)]
 
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")

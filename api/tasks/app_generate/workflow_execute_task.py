@@ -617,6 +617,7 @@ def _resume_app_execution(
     knowledge_retrieval: KnowledgeRetriever,
     reconcile_only: bool = False,
 ) -> None:
+    """Restore the saved run and its original workflow entry before claiming the pause."""
     workflow_run_id = payload["workflow_run_id"]
 
     session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
@@ -782,6 +783,9 @@ def _resume_app_execution(
             return
         workflow_run.task_id = task_id
     generate_entity.task_id = task_id
+
+    if isinstance(generate_entity, WorkflowAppGenerateEntity) and generate_entity.root_node_id is None:
+        generate_entity.root_node_id = resumption_context.legacy_workflow_root_node_id(workflow_run.graph_dict)
 
     # The resumed attempt reuses the paused run's task ID, so cancellation
     # signals armed against that ID before or during the pause would abort it
