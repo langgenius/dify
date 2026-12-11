@@ -12,6 +12,7 @@ export const passthroughRequestErrorCodes = [
   'agent_log_export_task_not_ready',
   'agent_not_found',
   'agent_soul_locked_error',
+  'app_import_list_mode_mismatch',
   'app_not_found',
   'app_tenant_mismatch',
   'app_trigger_not_found',
