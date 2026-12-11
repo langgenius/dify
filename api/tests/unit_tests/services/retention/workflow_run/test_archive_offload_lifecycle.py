@@ -6,7 +6,7 @@ from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import override
-from unittest.mock import Mock
+from unittest.mock import patch
 from uuid import uuid4
 
 import pyarrow.parquet as pq
@@ -284,12 +284,14 @@ def test_deleted_retry_verifies_archived_files(bundle: Bundle) -> None:
 def test_s3_read_denied_preserves_existing_blob(bundle: Bundle, monkeypatch: pytest.MonkeyPatch, restore: bool) -> None:
     if restore:
         bundle.maintain()
-    client = Mock()
+    monkeypatch.setattr(dify_config, "S3_USE_AWS_MANAGED_IAM", False)
+    monkeypatch.setattr(dify_config, "S3_BUCKET_NAME", "bucket")
+    with patch("extensions.storage.aws_s3_storage.boto3.client", autospec=True) as factory:
+        s3 = AwsS3Storage()
+    client = factory.return_value
     error = ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
     client.head_object.side_effect = ClientError({"Error": {"Code": "403"}}, "HeadObject")
     client.get_object.side_effect = error
-    s3 = object.__new__(AwsS3Storage)
-    s3.client, s3.bucket_name = client, "bucket"
     monkeypatch.setattr(storage, "storage_runner", s3)
     bundle.maintain(restore=restore, expected_error=str(error))
     client.head_object.assert_not_called()
@@ -300,7 +302,7 @@ def test_s3_read_denied_preserves_existing_blob(bundle: Bundle, monkeypatch: pyt
 def test_unconfirmed_write_does_not_restore_references(bundle: Bundle, monkeypatch: pytest.MonkeyPatch) -> None:
     bundle.maintain()
     clean_orphans()
-    monkeypatch.setattr(storage.storage_runner, "save", Mock(return_value=None))
+    monkeypatch.setattr(storage.storage_runner, "save", lambda _key, _content: None)
     bundle.maintain(restore=True, expected_error="File not found")
     with bundle.sessions() as session:
         assert session.get(UploadFile, bundle.upload.id) is None
@@ -432,9 +434,11 @@ def test_failed_restore_removes_its_blobs(bundle: Bundle, fault: str, monkeypatc
 
     monkeypatch.setattr(storage, "save", write)
     if fault == "restore-rows":
-        monkeypatch.setattr(
-            WorkflowRunBundleArchiveMaintenance, "_restore_bundle_rows", Mock(side_effect=RuntimeError(fault))
-        )
+
+        def fail_restore_rows(*_args: object) -> None:
+            raise RuntimeError(fault)
+
+        monkeypatch.setattr(WorkflowRunBundleArchiveMaintenance, "_restore_bundle_rows", fail_restore_rows)
     bundle.maintain(restore=True, expected_error=fault)
     assert len(keys) == 2
     assert not any(storage.exists(key) for key in keys)

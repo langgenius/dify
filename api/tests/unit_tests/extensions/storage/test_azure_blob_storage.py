@@ -1,5 +1,5 @@
 from typing import override
-from unittest.mock import Mock, create_autospec
+from unittest.mock import create_autospec
 
 import pytest
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
@@ -76,7 +76,7 @@ def test_load_missing_resource(monkeypatch: pytest.MonkeyPatch, code: str | None
     error = ResourceNotFoundError("missing")
     if code is not None:
         monkeypatch.setattr(error, "error_code", code, raising=False)
-    client = Mock()
+    client = create_autospec(BlobServiceClient, instance=True, spec_set=True)
     client.get_container_client.return_value.get_blob_client.return_value.download_blob.side_effect = error
     monkeypatch.setattr(storage, "_sync_client", lambda: client)
     with pytest.raises(expected):

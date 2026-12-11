@@ -1,8 +1,10 @@
 from dataclasses import dataclass
-from unittest.mock import Mock, create_autospec
+from io import BytesIO
+from unittest.mock import create_autospec
 
 import pytest
 from obs import ObsClient
+from obs.model import GetResult, ObjectStream, ResponseWrapper
 
 from extensions.storage.huawei_obs_storage import HuaweiObsStorage
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -86,7 +88,7 @@ def test_load_missing_or_inaccessible_resource(
 
 def test_load_reads_successful_response(monkeypatch: pytest.MonkeyPatch) -> None:
     storage = _make_storage(_HuaweiClient(_ObsResponse(status=200, errorCode="")), monkeypatch)
-    response = Mock(status=200)
-    response.body.response.read.return_value = b"{}"
+    stream = ResponseWrapper(None, BytesIO(b"{}"), None)
+    response = GetResult(status=200, body=ObjectStream(response=stream))
     monkeypatch.setattr(storage.client, "getObject", lambda **_kwargs: response)
     assert storage.load_once("offload.json") == b"{}"
