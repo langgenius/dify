@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from http import HTTPStatus
 from typing import Any, Final
 
-from flask_restx import Resource
+from flask_restx import Api, Resource
 from werkzeug.exceptions import BadRequest, UnprocessableEntity
 
 from constants.personal_access_token import PersonalAccessTokenPolicy
@@ -709,9 +709,11 @@ def _provider_configuration(workspace_id: str, provider: str) -> ProviderConfigu
     return configuration
 
 
-def _model_settings(ctx: Context, provider: str, ref: ModelSettingsQuery) -> ModelSettingsResponse:
+def _model_settings(
+    ctx: Context, provider: str, ref: ModelSettingsQuery, balancing: ModelLoadBalancingService
+) -> ModelSettingsResponse:
     configuration = _provider_configuration(ctx.workspace.id, provider)
-    lb_enabled, configs = ModelLoadBalancingService().get_load_balancing_configs(
+    lb_enabled, configs = balancing.get_load_balancing_configs(
         tenant_id=ctx.workspace.id,
         provider=provider,
         model=ref.model,
@@ -775,6 +777,17 @@ def _lb_config_dicts(
 
 @openapi_ns.route(f"{_PROVIDER_PATH}/models/settings")
 class ModelSettingsApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        model_provider_service: ModelProviderService | None = None,
+        model_load_balancing_service: ModelLoadBalancingService | None = None,
+    ) -> None:
+        super().__init__(api=api)
+        self._model_provider_service = model_provider_service
+        self._model_load_balancing_service = model_load_balancing_service
+
     @endpoint(
         op="describe.model.settings",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
@@ -802,7 +815,8 @@ class ModelSettingsApi(Resource):
         Load-balancing entries carry credential ids, never credential values;
         the entry with `inherit` true reuses the active credential.
         """
-        return _model_settings(ctx, provider, query)
+        balancing = self._model_load_balancing_service or ModelLoadBalancingService()
+        return _model_settings(ctx, provider, query, balancing)
 
     @endpoint(
         op="set.model.settings",
@@ -842,7 +856,8 @@ class ModelSettingsApi(Resource):
         reference saved credentials — inline credential values are not
         accepted.
         """
-        _, current = ModelLoadBalancingService().get_load_balancing_configs(
+        balancing = self._model_load_balancing_service or ModelLoadBalancingService()
+        _, current = balancing.get_load_balancing_configs(
             tenant_id=ctx.workspace.id,
             provider=provider,
             model=body.model,
@@ -851,7 +866,6 @@ class ModelSettingsApi(Resource):
             config_from=body.config_from,
         )
         with _model_provider_errors():
-            balancing = ModelLoadBalancingService()
             balancing.update_load_balancing_configs(
                 tenant_id=ctx.workspace.id,
                 provider=provider,
@@ -875,7 +889,7 @@ class ModelSettingsApi(Resource):
                     model=body.model,
                     model_type=body.model_type.value,
                 )
-            provider_service = ModelProviderService()
+            provider_service = self._model_provider_service or ModelProviderService()
             if body.enabled:
                 provider_service.enable_model(
                     tenant_id=ctx.workspace.id,
@@ -890,4 +904,4 @@ class ModelSettingsApi(Resource):
                     model=body.model,
                     model_type=body.model_type.value,
                 )
-        return _model_settings(ctx, provider, body)
+        return _model_settings(ctx, provider, body, balancing)

@@ -1,7 +1,7 @@
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol, cast
+from typing import Protocol, cast, override
 
 import pytest
 from flask import Flask
@@ -403,7 +403,11 @@ from controllers.openapi.model_providers import (  # noqa: E402
 )
 from services.entities.model_provider_entities import DefaultModelResponse as ServiceDefaultModelResponse  # noqa: E402
 from services.entities.model_provider_entities import SimpleProviderEntityResponse  # noqa: E402
-from services.model_load_balancing_service import LoadBalancingConfigSummaryDict, ModelLoadBalancingService  # noqa: E402
+from services.model_load_balancing_service import (  # noqa: E402
+    LoadBalancingConfigSummaryDict,
+    LoadBalancingTokenCipher,
+    ModelLoadBalancingService,
+)
 
 
 def _ref_query() -> ModelRefQuery:
@@ -838,22 +842,73 @@ def test_model_settings_put_translates_entries_and_replaces_the_whole_list(
     assert enabled_models == [{"tenant_id": "ws", "provider": _OPENAI, "model": "llama3", "model_type": "llm"}]
 
 
+class _RecordingBalancing(ModelLoadBalancingService):
+    """Answers with fixed rows and records the session each persistence call receives."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads: list[tuple[str, str, str, str, str, Session]] = []
+        self.updates: list[
+            tuple[str, str, str, str, list[dict[str, object]], str, Session, LoadBalancingTokenCipher | None]
+        ] = []
+        self.toggled: list[tuple[str, str, str, str, bool]] = []
+
+    @override
+    def get_load_balancing_configs(
+        self,
+        tenant_id: str,
+        provider: str,
+        model: str,
+        model_type: str,
+        session: Session,
+        config_from: str = "",
+    ) -> tuple[bool, list[LoadBalancingConfigSummaryDict]]:
+        self.reads.append((tenant_id, provider, model, model_type, config_from, session))
+        return True, list(_LB_ROWS)
+
+    @override
+    def update_load_balancing_configs(
+        self,
+        tenant_id: str,
+        provider: str,
+        model: str,
+        model_type: str,
+        configs: list[dict[str, object]],
+        config_from: str,
+        session: Session,
+        token_cipher: LoadBalancingTokenCipher | None = None,
+    ) -> None:
+        self.updates.append((tenant_id, provider, model, model_type, configs, config_from, session, token_cipher))
+
+    @override
+    def enable_model_load_balancing(self, tenant_id: str, provider: str, model: str, model_type: str) -> None:
+        self.toggled.append((tenant_id, provider, model, model_type, True))
+
+    @override
+    def disable_model_load_balancing(self, tenant_id: str, provider: str, model: str, model_type: str) -> None:
+        self.toggled.append((tenant_id, provider, model, model_type, False))
+
+
+class _RecordingProviderService(ModelProviderService):
+    def __init__(self) -> None:
+        super().__init__()
+        self.enabled: list[tuple[str, str, str, str, bool]] = []
+
+    @override
+    def enable_model(self, tenant_id: str, provider: str, model: str, model_type: str) -> None:
+        self.enabled.append((tenant_id, provider, model, model_type, True))
+
+    @override
+    def disable_model(self, tenant_id: str, provider: str, model: str, model_type: str) -> None:
+        self.enabled.append((tenant_id, provider, model, model_type, False))
+
+
 def test_model_settings_read_and_replace_load_balancing_through_the_request_session(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
-    sessions: list[object] = []
-
-    def get_configs(_self: object, **kwargs: object) -> tuple[bool, list[LoadBalancingConfigSummaryDict]]:
-        sessions.append(kwargs["session"])
-        return True, list(_LB_ROWS)
-
-    _stub_balancing(monkeypatch)
-    monkeypatch.setattr(ModelLoadBalancingService, "get_load_balancing_configs", get_configs)
-    monkeypatch.setattr(
-        ModelLoadBalancingService, "update_load_balancing_configs", lambda _self, **k: sessions.append(k["session"])
-    )
     monkeypatch.setattr(model_providers, "_provider_configuration", lambda *_a: _FakeConfiguration(None))
-    monkeypatch.setattr(ModelProviderService, "enable_model", lambda *_a, **_k: None)
+    balancing = _RecordingBalancing()
+    provider_service = _RecordingProviderService()
     body = ModelSettingsPutPayload(
         model="llama3",
         model_type=ModelType.LLM,
@@ -862,11 +917,14 @@ def test_model_settings_read_and_replace_load_balancing_through_the_request_sess
         load_balancing=LoadBalancingPayload(enabled=False, entries=[]),
     )
 
-    api = ModelSettingsApi()
+    api = ModelSettingsApi(model_provider_service=provider_service, model_load_balancing_service=balancing)
     with app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/settings", method="PUT"):
         _handler(api.get)(api, _context(sqlite_session), "ws", _OPENAI, query=_settings_query())
         _handler(api.put)(api, _context(sqlite_session), "ws", _OPENAI, body=body)
 
     # describe reads once; replace reads, updates, then reads back for the response.
-    assert len(sessions) == 4
-    assert all(session is sqlite_session for session in sessions)
+    read = ("ws", _OPENAI, "llama3", "llm", "custom-model", sqlite_session)
+    assert balancing.reads == [read, read, read]
+    assert balancing.updates == [("ws", _OPENAI, "llama3", "llm", [], "custom-model", sqlite_session, None)]
+    assert balancing.toggled == [("ws", _OPENAI, "llama3", "llm", False)]
+    assert provider_service.enabled == [("ws", _OPENAI, "llama3", "llm", True)]
