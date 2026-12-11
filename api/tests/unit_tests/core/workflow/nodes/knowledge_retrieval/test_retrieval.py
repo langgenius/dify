@@ -309,6 +309,22 @@ def test_retriever_thread_exception_emits_skip_event_when_requested(
 
 
 @pytest.mark.parametrize("mode", ["chat", "completion"])
+def test_automatic_filter_prompt_uses_canonical_comparison_operators(mode: str) -> None:
+    messages, _ = MetadataFilterPlanner._prompt(
+        model_config=RoutingModelConfig(mode=mode, parameters={}, stop=[]),
+        mode=mode,
+        metadata_fields=["quantity"],
+        query="Find items with a quantity of at least 10",
+    )
+
+    instructions = messages[0].content
+    assert isinstance(instructions, str)
+    for canonical, alias in (("≥", ">="), ("≤", "<="), ("≠", "!=")):
+        assert f'"{canonical}"' in instructions
+        assert f'"{alias}"' not in instructions
+
+
+@pytest.mark.parametrize("mode", ["chat", "completion"])
 @pytest.mark.parametrize(
     ("operator", "expected"),
     [
