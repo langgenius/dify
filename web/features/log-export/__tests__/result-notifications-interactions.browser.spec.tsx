@@ -17,6 +17,7 @@ import {
   retryId,
   scopeKey,
 } from './result-notifications-fixtures'
+import { captureLogExportDownloads } from './test-helpers'
 
 vi.unmock('react-i18next')
 
@@ -86,7 +87,7 @@ it('limits visible toasts to three, promotes overflow on user dismissal, and sen
   await expect.element(region.getByText(/Expired export/)).not.toBeInTheDocument()
 })
 
-it('refills from the next page after dismissing a visible toast', async () => {
+it('fetches the next page only after clearing the current page so older results never cover newer ones', async () => {
   await page.viewport(1280, 800)
   const firstPage = [
     createResult({ app_name: 'First' }),
@@ -108,12 +109,26 @@ it('refills from the next page after dismissing a visible toast', async () => {
   await expect.element(region.getByText(/First/)).toBeVisible()
   expect(resultApi().get.mock.calls.filter(([input]) => input.query.offset === 3)).toHaveLength(0)
 
-  const front = region.getByRole('dialog').first()
-  await front.hover()
-  await front.getByRole('button', { name: 'Close notification' }).click()
+  const closeFront = async () => {
+    const front = region.getByRole('dialog').first()
+    await front.hover()
+    await front.getByRole('button', { name: 'Close notification' }).click()
+  }
 
-  await expect.element(region.getByText(/Later/)).toBeVisible()
+  await closeFront()
   await expect.element(region.getByText(/First/)).not.toBeInTheDocument()
+  await expect.element(region.getByRole('dialog').first()).toMatchTextContent(/Second/)
+  await expect.element(region.getByText(/Later/)).not.toBeInTheDocument()
+  expect(resultApi().get.mock.calls.filter(([input]) => input.query.offset === 3)).toHaveLength(0)
+
+  await closeFront()
+  await expect.element(region.getByText(/Second/)).not.toBeInTheDocument()
+  await expect.element(region.getByRole('dialog').first()).toMatchTextContent(/Third/)
+  expect(resultApi().get.mock.calls.filter(([input]) => input.query.offset === 3)).toHaveLength(0)
+
+  await closeFront()
+  await expect.element(region.getByText(/Third/)).not.toBeInTheDocument()
+  await expect.element(region.getByText(/Later/)).toBeVisible()
 })
 
 it('restores a toast if user dismissal fails on the server', async () => {
@@ -257,22 +272,75 @@ it('keeps retry dialog content mounted during close transition and cancels closi
     await userEvent.keyboard('{Escape}')
     await expect.element(dialog()).toBeVisible()
 
-    fake.console.apps.byAppId.conversationLogExports.byTaskId.get.mockResolvedValueOnce({
-      task_id: secondRetryId,
-      status: 'pending',
-      estimated_rows: 2,
-    })
+    const downloads = captureLogExportDownloads()
+    const statusRead = hold(fake.console.apps.byAppId.conversationLogExports.byTaskId.get)
     pendingRetry.resolve({ task_id: secondRetryId, status: 'pending' })
     await expect.element(dialog().getByText('Waiting to start…')).toBeVisible()
+    await statusRead.arrived
 
     const dialogNode = dialog().element()
     await userEvent.keyboard('{Escape}')
     await expect.poll(() => dialogNode.hasAttribute('data-ending-style')).toBe(true)
     expect(dialogNode.textContent).toContain('Waiting to start…')
 
+    // Even if a poll completes as ready while animating out, closed progress must not auto-download or consume.
+    statusRead.resolve({ task_id: secondRetryId, status: 'ready', estimated_rows: 2 })
     await expect.element(dialog()).not.toBeInTheDocument()
+    expect(downloads).toHaveLength(0)
+    expect(
+      resultActions().delete.mock.calls.filter(([input]) => input.params.task_id === secondRetryId),
+    ).toHaveLength(0)
   } finally {
     baseUiAnimations.BASE_UI_ANIMATIONS_DISABLED = previousAnimationsDisabled
     style.remove()
   }
+})
+
+it('disables other failed toast retries while the retry dialog is open and remounts for a subsequent retry of the same kind', async () => {
+  await page.viewport(1280, 800)
+  const firstFailedId = v4()
+  const secondFailedId = v4()
+  const firstRetryTaskId = v4()
+  const secondRetryTaskId = v4()
+  const secondAppId = v4()
+  fixture.resultsByScope.set(scopeKey(currentScope), [
+    createResult({ task_id: firstFailedId, app_name: 'First App', status: 'failed' }),
+    createResult({
+      task_id: secondFailedId,
+      app_id: secondAppId,
+      app_name: 'Second App',
+      status: 'failed',
+    }),
+  ])
+  resultActions().post.mockImplementation(({ params, query }) => {
+    fixture.resultsByScope.set(
+      scopeKey(query),
+      fixture.resultPage(query).filter((result) => result.task_id !== params.task_id),
+    )
+    return {
+      task_id: params.task_id === firstFailedId ? firstRetryTaskId : secondRetryTaskId,
+      status: 'pending',
+    }
+  })
+
+  await renderConsole()
+  const region = notificationsRegion()
+  await expect.element(region.getByText(/First App/)).toBeVisible()
+  const firstToast = region.getByRole('dialog').first()
+  await firstToast.getByRole('button', { name: 'Try again' }).click()
+  await expect.element(dialog().getByText('Waiting to start…')).toBeVisible()
+
+  // The remaining failed toast's retry action stays disabled while the retry dialog is open.
+  const secondToast = region.getByRole('dialog').first()
+  await expect.element(secondToast.getByRole('button', { name: 'Try again' })).toBeDisabled()
+
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog()).not.toBeInTheDocument()
+  await expect.element(secondToast.getByRole('button', { name: 'Try again' })).toBeEnabled()
+
+  await secondToast.getByRole('button', { name: 'Try again' }).click()
+  await expect.element(dialog().getByText('Waiting to start…')).toBeVisible()
+  await expect
+    .poll(() => fake.console.apps.byAppId.conversationLogExports.byTaskId.get.mock.lastCall?.[0])
+    .toEqual({ params: { app_id: secondAppId, task_id: secondRetryTaskId } })
 })

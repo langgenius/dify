@@ -30,8 +30,6 @@ import {
 } from './result-state'
 import { formatLocalizedDateTime, inclusiveAgentLogEnd, logExportDownloadHref } from './utils'
 
-const VISIBLE_TOAST_LIMIT = 3
-
 type Result = LogExportResultResponse
 type RetryDialogPayload = {
   result: Result
@@ -120,6 +118,7 @@ function LogExportResultTracker({
   const visibleProgress = useAtomValue(visibleLogExportProgressAtom)
   const [clock, setClock] = useState(() => Date.now())
   const [retryDialog] = useState(() => createDialogHandle<RetryDialogPayload>())
+  const [retryDialogOpen, setRetryDialogOpen] = useState(false)
   const [dismissingIds, setDismissingIds] = useState<ReadonlySet<string>>(() => new Set())
   const [consumingIds, setConsumingIds] = useState<ReadonlySet<string>>(() => new Set())
   const syncedToastsRef = useRef<Map<string, string>>(new Map())
@@ -212,6 +211,7 @@ function LogExportResultTracker({
           })
           downloadUrl({ url })
         } else {
+          if (retryDialogOpen || retryPending || isRetryPending) return
           retryResult(resultInput(result, scope), {
             onSuccess: (task) => {
               retryDialog.openWithPayload({ result, task })
@@ -260,7 +260,9 @@ function LogExportResultTracker({
       const actionLabel = ready
         ? t(($) => $['operation.download'], { ns: 'common' })
         : t(($) => $['export.tryAgain'], { ns: 'appLog' })
-      const actionDisabled = consumingIds.has(result.task_id) || (!ready && isRetryPending)
+      const actionDisabled =
+        consumingIds.has(result.task_id) ||
+        (!ready && (isRetryPending || retryPending || retryDialogOpen))
       const signature = JSON.stringify([
         result.status,
         title,
@@ -319,7 +321,9 @@ function LogExportResultTracker({
     isRetryPending,
     locale,
     retryDialog,
+    retryDialogOpen,
     retryError,
+    retryPending,
     retryResult,
     retryVariables,
     scope,
@@ -351,8 +355,8 @@ function LogExportResultTracker({
       isError ||
       dismissingIds.size > 0 ||
       consumingIds.size > 0 ||
-      isRetryPending ||
-      activeCandidates.length >= VISIBLE_TOAST_LIMIT
+      retryPending ||
+      activeCandidates.length > 0
     )
       return
     void fetchNextPage()
@@ -364,7 +368,7 @@ function LogExportResultTracker({
     hasNextPage,
     isError,
     isFetching,
-    isRetryPending,
+    retryPending,
   ])
 
   useEffect(() => {
@@ -391,14 +395,19 @@ function LogExportResultTracker({
     <Dialog
       handle={retryDialog}
       onOpenChange={(open, eventDetails) => {
-        if (!open && retryPending && eventDetails.reason !== 'imperative-action')
+        if (!open && retryPending && eventDetails.reason !== 'imperative-action') {
           eventDetails.cancel()
+          return
+        }
+        setRetryDialogOpen(open)
       }}
     >
       {({ payload }) => (
         <DialogContent>
           {payload && (
             <LogExportResultRetryContent
+              key={payload.task.task_id}
+              open={retryDialogOpen}
               scope={scope}
               result={payload.result}
               initialTask={payload.task}

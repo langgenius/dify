@@ -15,6 +15,7 @@ import { useLogExportCancellation } from './use-log-export'
 import { logExportDownloadHref } from './utils'
 
 type RetryProps = {
+  open: boolean
   result: LogExportResultResponse
   initialTask: LogExportRetryResponse
   scope: LogExportResultScope
@@ -52,6 +53,7 @@ export function LogExportResultRetryContent(props: RetryProps) {
 }
 
 function RetryProgress<TParams extends Record<string, string>, TError>({
+  open,
   result,
   initialTask,
   scope,
@@ -82,7 +84,7 @@ function RetryProgress<TParams extends Record<string, string>, TError>({
       targetId={result.app_id}
       byTaskId={byTaskId}
       params={{ ...targetParams, task_id: task.task_id }}
-      open
+      open={open}
       appName={result.app_name}
       initialTask={task}
       fileUrl={logExportDownloadHref({
