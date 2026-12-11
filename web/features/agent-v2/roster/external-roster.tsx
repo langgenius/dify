@@ -15,6 +15,7 @@ import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segm
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -276,7 +277,7 @@ function ExternalRosterSession() {
             }}
           >
             <SelectTrigger aria-labelledby={sortLabelId} className="w-auto max-w-45 min-w-0">
-              <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+              <span className="flex min-w-0 grow items-center gap-1 whitespace-nowrap">
                 <span
                   id={sortLabelId}
                   aria-hidden
@@ -284,8 +285,9 @@ function ExternalRosterSession() {
                 >
                   {t(($) => $['roster.sort.label'])}
                 </span>
-                <SelectValue className="min-w-0 truncate font-medium text-text-secondary" />
+                <SelectValue className="font-medium text-text-secondary" />
               </span>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {sortOptions.map((option) => (

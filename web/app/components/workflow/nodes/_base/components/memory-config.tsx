@@ -16,8 +16,8 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { produce } from 'immer'
 import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { MemoryRole } from '../../../types'
+import Field from './field'
 
 const i18nPrefix = 'nodes.common.memory'
 const WINDOW_SIZE_MIN = 1

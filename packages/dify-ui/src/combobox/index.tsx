@@ -130,7 +130,9 @@ function ComboboxTrigger({ className, type = 'button', ...props }: ComboboxTrigg
   return (
     <BaseCombobox.Trigger
       type={type}
-      className={(state) => cn(focusRingClassName, resolveClassName(className, state))}
+      className={(state) =>
+        cn('group/combobox-trigger', focusRingClassName, resolveClassName(className, state))
+      }
       {...props}
     />
   )
@@ -311,11 +313,20 @@ function ComboboxInputTrigger({
 
 type ComboboxIconProps = BaseCombobox.Icon.Props
 
+/**
+ * An icon that indicates the trigger button opens a combobox popup.
+ * Renders a `<span>` element with a default chevron-down glyph; pass `children` to replace it.
+ */
 function ComboboxIcon({ className, children, ...props }: ComboboxIconProps) {
   return (
     <BaseCombobox.Icon
+      data-dify-combobox-icon=""
       className={(state) =>
-        cn('flex shrink-0 items-center text-text-tertiary', resolveClassName(className, state))
+        cn(
+          'flex shrink-0 items-center text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none group-data-disabled/combobox-trigger:forced-colors:text-[GrayText]',
+          'group-data-popup-open/combobox-trigger:text-text-secondary group-[:hover:not([data-disabled],[data-readonly])]/combobox-trigger:text-text-secondary',
+          resolveClassName(className, state),
+        )
       }
       {...props}
     >

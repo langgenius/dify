@@ -4,6 +4,7 @@ import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -126,6 +127,7 @@ const KeyValueItem = ({
               className="h-7 rounded-none bg-transparent text-text-primary hover:bg-state-base-hover focus-visible:bg-state-base-hover data-popup-open:bg-state-base-hover"
             >
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
             <SelectPortal>
               <SelectPositioner>

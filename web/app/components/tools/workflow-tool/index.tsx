@@ -35,10 +35,9 @@ import {
   IconPickerTrigger,
 } from '@/app/components/base/icon-picker'
 import LabelSelector from '@/app/components/tools/labels/selector'
-import ConfirmModal from '@/app/components/tools/workflow-tool/confirm-modal'
-import MethodSelector from '@/app/components/tools/workflow-tool/method-selector'
 import { normalizeWorkflowOutputName } from '@/app/components/workflow/utils/variable'
 import { toast } from '@/app/notifications'
+import ConfirmModal from './confirm-modal'
 import {
   buildWorkflowToolRequestPayload,
   getReservedWorkflowOutputParameters,
@@ -46,6 +45,7 @@ import {
   hasReservedWorkflowOutputConflict,
   isWorkflowToolNameValid,
 } from './helpers'
+import MethodSelector from './method-selector'
 import {
   getDuplicateWorkflowOutputGroups,
   getSourceNodeDisplayName,

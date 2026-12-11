@@ -9,6 +9,7 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -43,8 +44,9 @@ export function DateTimePickerTimeZoneDemo() {
       >
         <div className="flex flex-col gap-1">
           <SelectLabel>Workspace time zone</SelectLabel>
-          <SelectTrigger className="w-full">
+          <SelectTrigger>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
         </div>
         <SelectContent>

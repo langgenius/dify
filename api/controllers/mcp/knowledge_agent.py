@@ -23,10 +23,10 @@ from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
 from extensions.ext_application_services import application_services
 from libs.helper import extract_remote_ip
+from services.authorization_server.contracts import AccessError
+from services.authorization_server.oauth import OAuthError
 from services.knowledge_agent import (
-    KnowledgeAgentAccessError,
     KnowledgeAgentAuthFailure,
-    KnowledgeAgentOAuthError,
     knowledge_agent_access_service,
     knowledge_agent_origin_allowed,
     knowledge_agent_urls,
@@ -46,7 +46,7 @@ def _json(body: Any, status: int = 200, headers: dict[str, str] | None = None) -
     return response
 
 
-def _oauth_error(exc: KnowledgeAgentOAuthError) -> Response:
+def _oauth_error(exc: OAuthError) -> Response:
     """The RFC 6749 error body; rate-limit refusals also say when to retry (``Retry-After``)."""
     headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
     return _json({"error": exc.error, "error_description": exc.description}, exc.status, headers)
@@ -80,14 +80,14 @@ def _form() -> dict[str, Any]:
     try:
         raw = _body()
     except _BodyTooLargeError as exc:
-        raise KnowledgeAgentOAuthError("invalid_request", "The request body is too large", 413) from exc
+        raise OAuthError("invalid_request", "The request body is too large", 413) from exc
     if (request.mimetype or "").endswith("json"):
         try:
             parsed = json.loads(raw or "{}")
         except ValueError as exc:
-            raise KnowledgeAgentOAuthError("invalid_request", "Body must be a JSON object") from exc
+            raise OAuthError("invalid_request", "Body must be a JSON object") from exc
         if not isinstance(parsed, dict):
-            raise KnowledgeAgentOAuthError("invalid_request", "Body must be a JSON object")
+            raise OAuthError("invalid_request", "Body must be a JSON object")
         return parsed
     return dict(parse_qsl(raw, keep_blank_values=True))
 
@@ -199,11 +199,11 @@ class KnowledgeAgentRegisterApi(Resource):
             except ValueError:
                 body = None
             if not isinstance(body, dict):
-                raise KnowledgeAgentOAuthError("invalid_client_metadata", "Body must be a JSON object")
+                raise OAuthError("invalid_client_metadata", "Body must be a JSON object")
             return _json(service.register_client(body, ip_address=extract_remote_ip(request)), 201)
-        except KnowledgeAgentOAuthError as exc:
+        except OAuthError as exc:
             return _oauth_error(exc)
-        except KnowledgeAgentAccessError as exc:
+        except AccessError as exc:
             return _json({"error": exc.code, "error_description": exc.message}, 404 if exc.status == 404 else 400)
 
 
@@ -214,7 +214,7 @@ class KnowledgeAgentTokenApi(Resource):
         # response-contract:ignore RFC 6749 token response
         try:
             tokens = knowledge_agent_access_service().exchange_token(_form(), _urls())
-        except KnowledgeAgentOAuthError as exc:
+        except OAuthError as exc:
             return _oauth_error(exc)
         return _json(tokens, 200, {"Pragma": "no-cache"})
 
@@ -226,6 +226,6 @@ class KnowledgeAgentRevokeApi(Resource):
         # response-contract:ignore RFC 7009 revocation response
         try:
             knowledge_agent_access_service().revoke_token(_form())
-        except KnowledgeAgentOAuthError as exc:
+        except OAuthError as exc:
             return _oauth_error(exc)
         return Response("", status=200)

@@ -160,7 +160,7 @@ it('removes an unbound tag from the real list without a success notification', a
     params: { tag_id: frontendId },
   })
   await expect
-    .element(page.getByRole('region', { name: 'Notifications' }).getByRole('dialog'))
+    .element(page.getByRole('region', { name: 'common.toast.notifications' }).getByRole('dialog'))
     .not.toBeInTheDocument()
 })
 

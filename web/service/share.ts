@@ -34,7 +34,7 @@ import {
   isAppAccessError,
   isAppAccessScopeCurrent,
 } from '@/features/app-access-error/state'
-import { consoleClient } from '@/service/console'
+import { consoleClient } from './console'
 import { streamEvents } from './event-stream'
 import { webAppClient } from './webapp'
 import { resolveWebAppAddress } from './webapp-address'
@@ -598,15 +598,6 @@ export const fetchAccessToken = (params: { userId?: string; appCode: string }) =
   }
   request.then(clearRequest, clearRequest)
   return request
-}
-
-export const getUserCanAccess = async (appId: string, isInstalledApp: boolean) => {
-  if (isInstalledApp)
-    return consoleClient.enterprise.webAppAuth.isUserAllowedToAccessWebApp({
-      query: { appId },
-    })
-
-  return webAppClient.webapp.permission.get({ query: { appId } })
 }
 
 type HumanInputFormUploadTokenResponse = {

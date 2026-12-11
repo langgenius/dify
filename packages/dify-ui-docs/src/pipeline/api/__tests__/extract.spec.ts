@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { extractApiReference, inspectApiReference } from '../extract'
+import { readModuleGraph, resolveDifyUiModule } from '../dify-ui'
+import { apiCacheKey, extractApiReference, inspectApiReference } from '../extract'
 import { apiReferenceToMarkdown } from '../markdown'
 
 describe('extractApiReference', { timeout: 60_000 }, () => {
@@ -143,5 +144,39 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
     expect(render.functions[0]?.signature).toMatch(
       /Enabled extends (?:boolean \| undefined|undefined \| boolean) = undefined/,
     )
+  })
+
+  it('tracks cross-subpath dependencies and cache invalidation while scoping attribute coverage to the module', async () => {
+    const passwordField = await inspectApiReference('password-field')
+    const inputGroupFile = resolveDifyUiModule('input-group')
+    const iconButtonFile = resolveDifyUiModule('icon-button')
+
+    expect(passwordField.dependencies).toContain(resolveDifyUiModule('password-field'))
+    expect(passwordField.dependencies).toContain(inputGroupFile)
+    expect(passwordField.dependencies).toContain(iconButtonFile)
+    expect(passwordField.dependencies).toEqual(
+      [...passwordField.dependencies].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    )
+    // `input-group` sets `data-align`; attribute coverage must stay scoped to `password-field`'s own files.
+    expect(passwordField.problems).toEqual([])
+
+    const alertDialog = await inspectApiReference('alert-dialog')
+    expect(alertDialog.dependencies).toContain(resolveDifyUiModule('alert-dialog'))
+    expect(alertDialog.dependencies).toContain(resolveDifyUiModule('button'))
+    expect(alertDialog.dependencies).toEqual(
+      [...alertDialog.dependencies].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    )
+
+    const dependencyGraph = readModuleGraph(resolveDifyUiModule('password-field'), {
+      includePublicEntries: true,
+    })
+    const keyBefore = apiCacheKey('password-field', dependencyGraph)
+    const keyAfterSiblingEdit = apiCacheKey(
+      'password-field',
+      dependencyGraph.map((entry) =>
+        entry.file === inputGroupFile ? { ...entry, source: `${entry.source}\n// edit` } : entry,
+      ),
+    )
+    expect(keyAfterSiblingEdit).not.toBe(keyBefore)
   })
 })

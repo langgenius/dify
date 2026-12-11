@@ -1,75 +1,27 @@
 import type { CSSProperties } from 'react'
 import type { AppType } from '@/app/components/apps/app-type'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import {
+  Select,
+  SelectContent,
+  SelectIcon,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { APP_TYPES } from '@/app/components/apps/app-type'
 
 type AppSelectorProps = {
-  value: Array<AppType>
+  value: readonly AppType[]
   onChange: (value: AppSelectorProps['value']) => void
 }
 
 const allTypes = APP_TYPES
-
-const AppTypeSelector = ({ value, onChange }: AppSelectorProps) => {
-  const { t } = useTranslation(['app', 'common'])
-  const triggerLabel =
-    value.length === 0
-      ? t(($) => $['typeSelector.all'], { ns: 'app' })
-      : value.map((type) => getAppTypeLabel(type, t)).join(', ')
-
-  return (
-    <Popover>
-      <div className="relative">
-        <PopoverTrigger
-          aria-label={triggerLabel}
-          className={cn(
-            'flex items-center justify-between rounded-md px-2 hover:bg-state-base-hover',
-            value.length > 0 && 'pe-7',
-          )}
-        >
-          <AppTypeSelectTrigger values={value} />
-        </PopoverTrigger>
-        {value.length > 0 && (
-          <button
-            type="button"
-            aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-            className="group absolute inset-e-2 top-1/2 size-4 -translate-y-1/2"
-            onClick={() => onChange([])}
-          >
-            <span
-              aria-hidden="true"
-              className="i-ri-close-circle-fill size-3.5 text-text-quaternary group-hover:text-text-tertiary"
-            />
-          </button>
-        )}
-        <PopoverContent
-          align="start"
-          sideOffset={4}
-          className="w-60 rounded-xl border border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-[5px]"
-        >
-          <ul className="relative w-full p-1">
-            {allTypes.map((mode) => (
-              <AppTypeSelectorItem
-                key={mode}
-                type={mode}
-                checked={value.includes(mode)}
-                onClick={() => {
-                  if (value.includes(mode)) onChange(value.filter((v) => v !== mode))
-                  else onChange([...value, mode])
-                }}
-              />
-            ))}
-          </ul>
-        </PopoverContent>
-      </div>
-    </Popover>
-  )
-}
-
-export default AppTypeSelector
 
 type AppTypeIconProps = {
   type: string
@@ -152,30 +104,27 @@ function AppTypeSelectTrigger({ values }: { readonly values: AppSelectorProps['v
   const { t } = useTranslation(['app'])
   if (!values || values.length === 0) {
     return (
-      <div className={cn('flex h-8 items-center justify-between gap-1')}>
+      <span className="flex items-center gap-1">
         <span aria-hidden="true" className="i-ri-filter-3-line size-4 text-text-tertiary" />
-        <div className="min-w-16.25 grow text-center system-sm-medium text-text-tertiary">
+        <span className="min-w-16.25 grow text-center system-sm-medium text-text-tertiary">
           {t(($) => $['typeSelector.all'], { ns: 'app' })}
-        </div>
-        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4 text-text-tertiary" />
-      </div>
+        </span>
+      </span>
     )
   }
   if (values.length === 1) {
     return (
-      <div className={cn('flex h-8 flex-nowrap items-center justify-between gap-1')}>
+      <span className="flex flex-nowrap items-center gap-1">
         <AppTypeIcon type={values[0]!} />
-        <div className="line-clamp-1 flex flex-1 items-center text-center">
-          <AppTypeLabel
-            type={values[0]!}
-            className="system-sm-medium text-components-menu-item-text"
-          />
-        </div>
-      </div>
+        <AppTypeLabel
+          type={values[0]!}
+          className="line-clamp-1 system-sm-medium text-components-menu-item-text"
+        />
+      </span>
     )
   }
   return (
-    <div className={cn('relative flex h-8 items-center justify-between -space-x-2')}>
+    <span className="relative flex items-center -space-x-2">
       {values.map((mode, index) => (
         <AppTypeIcon
           key={mode}
@@ -184,41 +133,7 @@ function AppTypeSelectTrigger({ values }: { readonly values: AppSelectorProps['v
           style={{ zIndex: 5 - index }}
         />
       ))}
-    </div>
-  )
-}
-
-type AppTypeSelectorItemProps = {
-  checked: boolean
-  type: AppType
-  onClick: () => void
-}
-function AppTypeSelectorItem({ checked, type, onClick }: AppTypeSelectorItemProps) {
-  return (
-    <li>
-      <button
-        type="button"
-        className="flex w-full items-center space-x-2 rounded-lg py-1 ps-2 pe-1 text-start hover:bg-state-base-hover"
-        aria-pressed={checked}
-        onClick={onClick}
-      >
-        <span
-          aria-hidden="true"
-          className={cn(
-            'flex size-4 shrink-0 items-center justify-center rounded-sm shadow-xs shadow-shadow-shadow-3',
-            checked
-              ? 'bg-components-checkbox-bg text-components-checkbox-icon'
-              : 'border border-components-checkbox-border bg-components-checkbox-bg-unchecked',
-          )}
-        >
-          {checked && <span className="i-ri-check-line size-3" />}
-        </span>
-        <AppTypeIcon type={type} />
-        <div className="grow p-1 ps-0">
-          <AppTypeLabel type={type} className="system-sm-medium text-components-menu-item-text" />
-        </div>
-      </button>
-    </li>
+    </span>
   )
 }
 
@@ -242,3 +157,45 @@ export function AppTypeLabel({ type, className }: AppTypeLabelProps) {
 
   return <span className={className}>{getAppTypeLabel(type, t)}</span>
 }
+
+const AppTypeSelector = ({ value, onChange }: AppSelectorProps) => {
+  const { t } = useTranslation(['app', 'common'])
+
+  return (
+    <div className="flex items-center gap-0.5">
+      <Select<AppType, true> multiple value={value} onValueChange={(next) => onChange(next ?? [])}>
+        <SelectTrigger
+          aria-label={t(($) => $['studio.filters.types'], { ns: 'app' })}
+          className="w-auto"
+        >
+          <SelectValue<AppType, true>>
+            {(selected) => <AppTypeSelectTrigger values={selected ?? []} />}
+          </SelectValue>
+          <SelectIcon />
+        </SelectTrigger>
+        <SelectContent>
+          {allTypes.map((type) => (
+            <SelectItem<AppType> key={type} value={type} className="gap-2">
+              <AppTypeIcon type={type} />
+              <SelectItemText>
+                <AppTypeLabel type={type} />
+              </SelectItemText>
+              <SelectItemIndicator />
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {value.length > 0 && (
+        <IconButton
+          size="sm"
+          aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
+          onClick={() => onChange([])}
+        >
+          <span aria-hidden="true" className="i-ri-close-circle-fill size-3.5" />
+        </IconButton>
+      )}
+    </div>
+  )
+}
+
+export default AppTypeSelector

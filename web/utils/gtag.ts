@@ -1,4 +1,4 @@
-import { isServer } from '@/utils/client'
+import { isServer } from './client'
 
 /**
  * Send Google Analytics event

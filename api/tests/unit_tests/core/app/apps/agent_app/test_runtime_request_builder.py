@@ -242,6 +242,7 @@ def _ctx(
     files: tuple[File, ...] = (),
     image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
     capture_available_tools: bool = False,
+    difyctl_pat_encrypted: str | None = None,
 ) -> AgentAppRuntimeBuildContext:
     dify_context = DifyRunContext(
         tenant_id="tenant-1",
@@ -266,6 +267,7 @@ def _ctx(
         files=files,
         image_detail_config=image_detail_config,
         capture_available_tools=capture_available_tools,
+        difyctl_pat_encrypted=difyctl_pat_encrypted,
     )
 
 
@@ -1142,3 +1144,42 @@ class TestAgentAppConfigLayer:
             "mention_target_missing",
             "mention_target_missing",
         ]
+
+    def test_agent_app_runtime_decrypts_difyctl_pat_into_shell_layer_and_omits_when_none(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        decrypt_calls: list[tuple[str, str]] = []
+
+        def fake_decrypt(tenant_id: str, ciphertext: str) -> str:
+            decrypt_calls.append((tenant_id, ciphertext))
+            return "dpat_agent_app_decrypted_secret"
+
+        monkeypatch.setattr(
+            "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
+            fake_decrypt,
+        )
+        builder = AgentAppRuntimeRequestBuilder(
+            dify_tools_builder=_NoToolsBuilder(),  # type: ignore[arg-type]
+        )
+
+        without_pat = builder.build(_ctx(_soul_with_model(), difyctl_pat_encrypted=None))
+        shell_without = next(
+            layer.config for layer in without_pat.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+        )
+        assert "difyctl_token" not in shell_without
+        assert decrypt_calls == []
+
+        with_pat = builder.build(_ctx(_soul_with_model(), difyctl_pat_encrypted="enc:agent-app-pat"))
+        shell_with = next(
+            layer.config for layer in with_pat.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+        )
+        assert decrypt_calls == [("tenant-1", "enc:agent-app-pat")]
+        assert shell_with["difyctl_token"] == "dpat_agent_app_decrypted_secret"
+        redacted_shell = next(
+            layer["config"]
+            for layer in with_pat.redacted_request["composition"]["layers"]
+            if layer["name"] == DIFY_SHELL_LAYER_ID
+        )
+        assert redacted_shell["difyctl_token"] == "[REDACTED]"
+        assert "dpat_agent_app_decrypted_secret" not in json.dumps(with_pat.redacted_request)

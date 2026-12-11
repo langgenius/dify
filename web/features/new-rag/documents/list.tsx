@@ -16,11 +16,13 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -393,9 +395,12 @@ export function DocumentsToolbar() {
           {t(($) => $.documentFilterLabel, { ns: 'knowledgeDocuments' })}
         </SelectLabel>
         <SelectTrigger className="@min-[768px]/knowledge-content:w-35">
-          {filter === 'all'
-            ? t(($) => $.allDocumentStatuses, { ns: 'knowledgeDocuments' })
-            : t(($) => $[`documentStatus.${filter}`])}
+          <SelectValue>
+            {filter === 'all'
+              ? t(($) => $.allDocumentStatuses, { ns: 'knowledgeDocuments' })
+              : t(($) => $[`documentStatus.${filter}`])}
+          </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">

@@ -6,8 +6,8 @@ import {
   getAnalyticsConsent,
   setAnalyticsConsent,
 } from '@/app/components/base/analytics-consent/consent-store'
+import ExternalAttributionRecorder from '@/app/components/external-attribution-recorder'
 import { useSearchParams } from '@/next/navigation'
-import ExternalAttributionRecorder from '../external-attribution-recorder'
 
 const { mockRememberCreateAppExternalAttribution } = vi.hoisted(() => ({
   mockRememberCreateAppExternalAttribution: vi.fn(),

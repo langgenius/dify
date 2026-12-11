@@ -36,7 +36,10 @@ import { Input } from '@langgenius/dify-ui/input'
 import '@langgenius/dify-ui/styles.css'
 ```
 
-Import `styles.css` once from the consumer's root stylesheet or entrypoint.
+Import `styles.css` once from the consumer's root stylesheet or entrypoint. Host applications also
+need Tailwind `@source` scanning for the installed package, `data-theme="light"` or
+`data-theme="dark"` on `<html>`, and `isolation: isolate` on the app root for portaled overlays —
+see the [Installation guide] (or `docs/get-started/installation.md` in the published package).
 
 ## Primitives
 
@@ -85,6 +88,7 @@ For a known contract, go directly to its page in [Guides] or [Components].
 [Components]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/components
 [Contributing]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/contributing
 [Guides]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/guides
+[Installation guide]: https://ui.langgenius.app/get-started/installation
 [Utilities]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/utilities
 [component authoring rules]: https://github.com/langgenius/dify/blob/main/packages/dify-ui/AGENTS.md
 [docs site]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs

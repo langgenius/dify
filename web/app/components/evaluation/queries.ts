@@ -425,10 +425,11 @@ export const useEvaluationActions = ({ resourceType, resourceId }: EvaluationRes
     })
   }
 
-  const downloadTemplate = (configPayload: EvaluationConfigPayload = {}) => {
+  const downloadTemplate = (locale: string, configPayload: EvaluationConfigPayload = {}) => {
     if (resourceType === 'datasets') {
       return datasetTemplateMutation.mutateAsync({
         params: { dataset_id: resourceId },
+        query: { locale },
       })
     }
 
@@ -438,6 +439,7 @@ export const useEvaluationActions = ({ resourceType, resourceId }: EvaluationRes
         evaluate_target_id: resourceId,
         evaluate_target_type: resourceType,
       },
+      query: { locale },
     })
   }
 

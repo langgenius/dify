@@ -2,6 +2,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -43,6 +44,7 @@ export function LogSelectField<T extends string>({
         <div className="relative">
           <SelectTrigger ref={triggerRef} className={canClear ? 'gap-6' : undefined}>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           {canClear && (
             <IconButton
