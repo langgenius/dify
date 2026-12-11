@@ -13,6 +13,9 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Input } from '@langgenius/dify-ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useAtomValue } from 'jotai'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -247,21 +250,25 @@ function SampleAgentPopover({
         <p className="system-xs-regular text-text-tertiary">
           {t(($) => $['external.guide.sample.note'])}
         </p>
-        <dl className="mt-3 flex flex-col gap-1">
-          <dt className="system-xs-medium text-text-secondary">
-            {t(($) => $['external.connection.endpoint'])}
-          </dt>
-          <dd className="flex items-center gap-1 rounded-lg bg-components-input-bg-normal py-1 ps-2 pe-1">
-            <code className="min-w-0 flex-1 truncate system-xs-regular text-text-secondary">
-              {endpoint}
-            </code>
-            <CopyFeedback
-              content={endpoint}
-              copyLabel={t(($) => $['external.guide.sample.copy'])}
-              onClick={() => track({ action: 'sandbox_url_copied' })}
-            />
-          </dd>
-        </dl>
+        <div className="mt-3 flex flex-col gap-3">
+          <Field>
+            <FieldLabel>{t(($) => $['external.connection.endpoint'])}</FieldLabel>
+            <InputGroup>
+              <InputGroupInput value={endpoint} readOnly />
+              <InputGroupAddon align="inline-end">
+                <CopyFeedback
+                  content={endpoint}
+                  copyLabel={t(($) => $['external.guide.sample.copy'])}
+                  onClick={() => track({ action: 'sandbox_url_copied' })}
+                />
+              </InputGroupAddon>
+            </InputGroup>
+          </Field>
+          <Field>
+            <FieldLabel>{t(($) => $['external.connection.authentication'])}</FieldLabel>
+            <Input value={t(($) => $['external.connection.none'])} readOnly />
+          </Field>
+        </div>
       </PopoverContent>
     </Popover>
   )

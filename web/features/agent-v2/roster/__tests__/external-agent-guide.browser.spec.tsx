@@ -193,10 +193,10 @@ it('reveals the sample agent on hover and tracks copying its endpoint', async ()
   await expect.element(sample).toBeVisible()
 
   await userEvent.hover(sample)
-  const endpoint = page.getByText(
-    'https://byoa-template.dify.ai/t/b2b-lead-scoring/.well-known/agent-card.json',
-  )
-  await expect.element(endpoint).toBeVisible()
+  await expect
+    .element(page.getByRole('textbox', { name: 'A2A endpoint' }))
+    .toHaveValue('https://byoa-template.dify.ai/t/b2b-lead-scoring/.well-known/agent-card.json')
+  await expect.element(page.getByRole('textbox', { name: 'Authentication' })).toHaveValue('None')
   await expect.element(page.getByText(/Rule-based demo \(no LLM\)/)).toBeVisible()
 
   await page.getByRole('button', { name: 'Copy endpoint', exact: true }).click()
