@@ -37,7 +37,6 @@ from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVe
 from models.tools import ToolFile
 from models.workflow import Workflow
 from services.agent.composer_validator import ComposerConfigValidator
-from services.agent.dsl_service import AgentDslService
 from services.agent.errors import InvalidComposerConfigError
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.entities.agent_entities import ComposerSavePayload
@@ -211,7 +210,7 @@ def test_inline_binding_from_another_node_is_cloned(monkeypatch: pytest.MonkeyPa
     target_agent = _inline_agent(agent_id="target-agent", workflow_id="workflow-1", node_id="pasted-node")
     target_snapshot = _snapshot(snapshot_id="target-snapshot", agent_id=target_agent.id)
     clone = Mock(return_value=(target_agent, target_snapshot))
-    monkeypatch.setattr(AgentDslService, "clone_inline_binding_for_node", clone)
+    monkeypatch.setattr("repositories.workflow.agent_package_import.clone_inline_workflow_agent", clone)
 
     WorkflowAgentPublishService._sync_agent_binding_for_node(
         session=sqlite_session,
@@ -621,7 +620,7 @@ def test_clone_inline_graph_binding_for_node_clones_source(
     target_agent = _inline_agent(agent_id="target-agent", workflow_id="workflow-1", node_id="target-node")
     target_snapshot = _snapshot(snapshot_id="target-snapshot", agent_id=target_agent.id)
     clone = Mock(return_value=(target_agent, target_snapshot))
-    monkeypatch.setattr(AgentDslService, "clone_inline_binding_for_node", clone)
+    monkeypatch.setattr("repositories.workflow.agent_package_import.clone_inline_workflow_agent", clone)
 
     result = WorkflowAgentPublishService._clone_inline_graph_binding_for_node(
         session=sqlite_session,
@@ -634,6 +633,7 @@ def test_clone_inline_graph_binding_for_node_clones_source(
 
     assert result == (target_agent, "target-snapshot")
     clone.assert_called_once_with(
+        sqlite_session,
         workflow=ANY,
         node_id="target-node",
         source_agent=source_agent,
@@ -684,7 +684,7 @@ def test_restore_clones_inline_binding_owned_by_published_workflow(
     target_agent = _inline_agent(agent_id="draft-agent", workflow_id="draft-workflow", node_id="agent-node")
     target_snapshot = _snapshot(snapshot_id="draft-snapshot", agent_id=target_agent.id)
     clone = Mock(return_value=(target_agent, target_snapshot))
-    monkeypatch.setattr(AgentDslService, "clone_inline_binding_for_node", clone)
+    monkeypatch.setattr("repositories.workflow.agent_package_import.clone_inline_workflow_agent", clone)
 
     WorkflowAgentPublishService.restore_agent_node_bindings_to_draft(
         session=sqlite_session,

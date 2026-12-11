@@ -549,9 +549,10 @@ class WorkflowAgentPublishService:
         if source_snapshot is None:
             raise ValueError(f"Workflow Agent node {node_id} references a missing inline agent config snapshot.")
 
-        from services.agent.dsl_service import AgentDslService
+        from repositories.workflow.agent_package_import import clone_inline_workflow_agent
 
-        agent, snapshot = AgentDslService(session).clone_inline_binding_for_node(
+        agent, snapshot = clone_inline_workflow_agent(
+            session,
             workflow=draft_workflow,
             node_id=node_id,
             source_agent=source_agent,

@@ -22,13 +22,14 @@ from repositories.external_agents.workflow_bindings import (
     project_external_bindings,
     sync_external_bindings,
 )
+from repositories.workflow.agent_package_export import read_workflow_agent_package_source
 from services.agent.dsl_entities import parse_agent_node_graph
-from services.agent.dsl_service import AgentDslService
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.app_dsl_service import AppDslService
 from services.external_agents.contracts import ExternalAgentConflictError, ExternalAgentForbiddenError
 from services.external_agents.io_contracts import JsonObject
 from services.external_agents.workflow_portability import reference_value
+from services.workflow.agent_package_export import export_workflow_agent_packages
 
 type BindingDomain = tuple[sessionmaker[Session], RequestContext, str, str, str, str]
 
@@ -177,9 +178,13 @@ def test_export_never_enters_native_package_or_exports_connection(domain: Bindin
     with sessions.begin() as session:
         workflow = stored(session, Workflow, workflow_id)
         sync_external_bindings(session=session, workflow=workflow, account_id=context.account_id)
-        exported, packages = AgentDslService(session).export_workflow_packages(
-            workflow=workflow, graph=parse_agent_node_graph(workflow.graph_dict)
+        source = read_workflow_agent_package_source(
+            session,
+            workflow=workflow,
+            graph=parse_agent_node_graph(workflow.graph_dict),
+            include_assets=False,
         )
+        exported, packages = export_workflow_agent_packages(source, resource_exporter=None)
         assert packages == {}
         binding = exported["nodes"][0]["data"]["agent_binding"]
         assert "agent_id" not in binding
@@ -244,9 +249,13 @@ def test_disabled_same_workspace_dsl_reference_restores_only_when_currently_acce
     with sessions.begin() as session:
         workflow = stored(session, Workflow, workflow_id)
         sync_external_bindings(session=session, workflow=workflow, account_id=context.account_id)
-        exported, _packages = AgentDslService(session).export_workflow_packages(
-            workflow=workflow, graph=parse_agent_node_graph(workflow.graph_dict)
+        source = read_workflow_agent_package_source(
+            session,
+            workflow=workflow,
+            graph=parse_agent_node_graph(workflow.graph_dict),
+            include_assets=False,
         )
+        exported, _packages = export_workflow_agent_packages(source, resource_exporter=None)
     with sessions() as session:
         importer = AppDslService(session, external_access=CurrentAssetAccess())
         importer._preflight_external_references(

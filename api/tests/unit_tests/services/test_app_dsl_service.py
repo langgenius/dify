@@ -45,6 +45,7 @@ from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.entities.site_dsl import SiteDsl
 from services.errors.app import AppImportListModeMismatchError, DraftChangedError, WorkflowNotFoundError
 from services.errors.base import NoPermissionError
+from services.workflow.agent_package_contracts import WorkflowAgentPackageImportResult
 from services.workflow.graph_diff import draft_token
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
@@ -1026,12 +1027,16 @@ def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pyt
     )
     monkeypatch.setattr("services.app_dsl_service.WorkflowService", Mock(return_value=workflow_service))
     monkeypatch.setattr(
-        "services.app_dsl_service.AgentDslService.graph_without_package_bindings",
-        Mock(return_value={"nodes": [], "edges": []}),
+        "services.app_dsl_service.graph_without_package_bindings",
+        lambda _graph: {"nodes": [], "edges": []},
     )
     monkeypatch.setattr(
-        "services.app_dsl_service.AgentDslService.import_workflow_packages",
-        Mock(return_value=(workflow, [], {"retired-agent"})),
+        "services.app_dsl_service.import_workflow_agent_packages",
+        lambda **_kwargs: WorkflowAgentPackageImportResult(
+            graph={"nodes": [], "edges": []},
+            warnings=[],
+            retirement_candidates={"retired-agent"},
+        ),
     )
     monkeypatch.setattr(
         "services.app_dsl_service.WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync",
@@ -1193,10 +1198,6 @@ def test_workflow_export_filters_test_credentials_but_keeps_personal_requirement
     )
     monkeypatch.setattr(AppDslService, "_load_export_workflow", lambda *_args, **_kwargs: workflow)
     monkeypatch.setattr(AppDslService, "_extract_dependencies_from_workflow", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(
-        "services.app_dsl_service.AgentDslService.export_workflow_packages",
-        lambda _self, **kwargs: (kwargs["graph"], {}),
-    )
     exported: dict[str, object] = {}
 
     AppDslService._append_workflow_export_data(
