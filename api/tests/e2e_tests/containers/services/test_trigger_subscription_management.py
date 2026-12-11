@@ -402,6 +402,79 @@ def test_rebuild_preserves_owner_and_endpoint_while_replacing_provider_state(
     assert all(not sent.open_transactions for sent in daemon.requests)
 
 
+def test_rebuild_with_secret_patch_keeps_the_stored_secret_and_replaces_other_values(
+    harness: _Harness, daemon: _Daemon
+) -> None:
+    subscription = _seed(harness, daemon, CredentialType.API_KEY)
+    daemon.responses_by_path = {
+        f"/plugin/{harness.tenant_id}/dispatch/trigger/unsubscribe": {"subscription": {"success": True}},
+        f"/plugin/{harness.tenant_id}/dispatch/trigger/subscribe": {
+            "subscription": {
+                "endpoint": generate_plugin_trigger_endpoint_url(subscription.endpoint_id),
+                "parameters": {"event": "push"},
+                "properties": {"repository": "rebuilt"},
+                "expires_at": -1,
+            }
+        },
+    }
+
+    response = Context().run(
+        harness.call,
+        "POST",
+        url=_url("update", subscription.id),
+        payload={"credentials": {"username": "new"}, "secret_updates": {}},
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    subscribe = [sent for sent in daemon.requests if sent.path.endswith("/subscribe")]
+    assert [sent.payload["data"] for sent in subscribe] == [
+        {
+            "provider": "github",
+            "credentials": {"token": "stored-token", "username": "new"},
+            "credential_type": "api-key",
+            "endpoint": generate_plugin_trigger_endpoint_url(subscription.endpoint_id),
+            "parameters": {"event": "push"},
+        }
+    ]
+    saved = _read(harness, subscription.id)
+    assert _decrypt(harness, saved.credentials["token"]) == "stored-token"
+    assert saved.credentials["username"] == "new"
+
+
+def test_manual_update_clears_a_patched_secret_property_without_provider_calls(
+    harness: _Harness, daemon: _Daemon
+) -> None:
+    subscription = _seed(harness, daemon, CredentialType.UNAUTHORIZED)
+
+    response = Context().run(
+        harness.call,
+        "POST",
+        url=_url("update", subscription.id),
+        payload={"properties": {"repository": "after"}, "property_secret_updates": {"secret": None}},
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    assert _read(harness, subscription.id).properties == {"repository": "after"}
+    assert all(sent.method == "GET" for sent in daemon.requests)
+
+
+def test_update_rejects_a_secret_sent_outside_the_patch_without_changes(harness: _Harness, daemon: _Daemon) -> None:
+    subscription = _seed(harness, daemon, CredentialType.API_KEY)
+
+    response = Context().run(
+        harness.call,
+        "POST",
+        url=_url("update", subscription.id),
+        payload={"credentials": {"token": "plain", "username": "new"}, "secret_updates": {}},
+    )
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json()["code"] == "invalid_credential_secret_update"
+    assert all(sent.method == "GET" for sent in daemon.requests)
+    saved = _read(harness, subscription.id)
+    assert saved.credentials == subscription.credentials
+
+
 @pytest.mark.parametrize("failed_operation", ["unsubscribe", "subscribe"])
 def test_failed_rebuild_keeps_persisted_state_and_cache(
     harness: _Harness, daemon: _Daemon, failed_operation: str

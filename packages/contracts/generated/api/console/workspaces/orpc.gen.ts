@@ -17,6 +17,7 @@ import {
   zFilenameMissingError,
   zFilenameNotExistsError,
   zForbiddenError,
+  zInvalidCredentialSecretUpdateError,
   zInvalidEmailError,
   zInvalidOrExpiredTokenError,
   zInvalidRequestError,
@@ -3199,7 +3200,10 @@ export const post47 = oc
     z.object({ body: zPostWorkspacesCurrentPluginParametersDynamicOptionsWithCredentialsBody }),
   )
   .output(zPostWorkspacesCurrentPluginParametersDynamicOptionsWithCredentialsResponse)
-  .errors({ plugin_error: { status: 400, data: zPluginError } })
+  .errors({
+    invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
+    plugin_error: { status: 400, data: zPluginError },
+  })
 
 export const dynamicOptionsWithCredentials = {
   post: post47,
@@ -5369,6 +5373,9 @@ export const post75 = oc
     }),
   )
   .output(zPostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse)
+  .errors({
+    invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
+  })
 
 export const add2 = {
   post: post75,
@@ -5576,6 +5583,9 @@ export const post78 = oc
     }),
   )
   .output(zPostWorkspacesCurrentToolProviderBuiltinByProviderOauthCustomClientResponse)
+  .errors({
+    invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
+  })
 
 export const customClient = {
   delete: delete23,
@@ -5618,6 +5628,9 @@ export const post79 = oc
     }),
   )
   .output(zPostWorkspacesCurrentToolProviderBuiltinByProviderUpdateResponse)
+  .errors({
+    invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
+  })
 
 export const update3 = {
   post: post79,
@@ -5995,6 +6008,7 @@ export const post85 = oc
   )
   .output(zPostWorkspacesCurrentTriggerProviderByProviderOauthClientResponse)
   .errors({
+    invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
     trigger_oauth_client_changed: { status: 409, data: zTriggerOauthClientChangedError },
     trigger_oauth_client_config_invalid: {
       status: 500,
@@ -6134,6 +6148,9 @@ export const post88 = oc
   .output(
     zPostWorkspacesCurrentTriggerProviderByProviderSubscriptionsBuilderUpdateBySubscriptionBuilderIdResponse,
   )
+  .errors({
+    invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
+  })
 
 export const bySubscriptionBuilderId3 = {
   post: post88,
@@ -6166,6 +6183,9 @@ export const post89 = oc
   .output(
     zPostWorkspacesCurrentTriggerProviderByProviderSubscriptionsBuilderVerifyAndUpdateBySubscriptionBuilderIdResponse,
   )
+  .errors({
+    invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
+  })
 
 export const bySubscriptionBuilderId4 = {
   post: post89,
@@ -6288,6 +6308,7 @@ export const post90 = oc
     zPostWorkspacesCurrentTriggerProviderByProviderSubscriptionsVerifyBySubscriptionIdResponse,
   )
   .errors({
+    invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
     trigger_subscription_invalid: { status: 400, data: zTriggerSubscriptionInvalidError },
     trigger_subscription_not_found: { status: 404, data: zTriggerSubscriptionNotFoundError },
     trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
@@ -6363,6 +6384,7 @@ export const post92 = oc
   )
   .output(zPostWorkspacesCurrentTriggerProviderBySubscriptionIdSubscriptionsUpdateResponse)
   .errors({
+    invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
     trigger_subscription_changed: { status: 409, data: zTriggerSubscriptionChangedError },
     trigger_subscription_name_conflict: {
       status: 409,

@@ -75,6 +75,7 @@ from models.credential_permission import CredentialPermission
 from models.enums import PermissionEnum
 from repositories.credentials.query_repository import CredentialQueryRepository
 from services.credentials.query import CredentialQuery
+from services.credentials.secret_credentials import RequiredSecretClearedError
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
@@ -190,6 +191,7 @@ def credential_payload() -> dict[str, object]:
         "credential_type": "api-key",
         "is_default": True,
         "credentials": {"api_key": "masked"},
+        "secrets": {"api_key": {"configured": True, "hint": "1234"}},
         "visibility": "all_team_members",
         "created_by": "user-1",
         "partial_member_list": [],
@@ -243,6 +245,7 @@ def oauth_client_schema_payload() -> dict[str, object]:
         "is_oauth_custom_client_enabled": False,
         "is_system_oauth_params_exists": True,
         "client_params": {"client_id": "masked"},
+        "client_secrets": {"client_secret": {"configured": False, "hint": None}},
         "redirect_uri": "https://console.example.com/oauth/callback",
     }
 
@@ -979,7 +982,7 @@ def _provider_list_item(
 
 
 def _provider_config_response(controller_module: ModuleType) -> tuple[dict, dict]:
-    expected = {
+    stored = {
         "type": "secret-input",
         "name": "api_key",
         "scope": None,
@@ -992,7 +995,9 @@ def _provider_config_response(controller_module: ModuleType) -> tuple[dict, dict
         "url": None,
         "placeholder": None,
     }
-    config = controller_module.ProviderConfig.model_validate(expected)
+    # The response variant for secret-input omits the select-only and selector-only fields.
+    expected = {key: value for key, value in stored.items() if key not in {"scope", "options", "multiple"}}
+    config = controller_module.ProviderConfig.model_validate(stored)
     return config.model_dump(mode="json"), expected
 
 
@@ -1249,7 +1254,114 @@ class TestToolProvidersCases:
             name="MyTool",
             api_type=controller_module.CredentialType.API_KEY,
             visibility=None,
+            secret_updates=None,
         )
+
+    @staticmethod
+    def test_builtin_provider_update_forwards_the_secret_patch(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ):
+        user = _mock_account()
+        user.role = TenantAccountRole.ADMIN
+        _set_current_account(monkeypatch, controller_module, user, "tenant-456")
+        received: list[dict[str, object]] = []
+
+        def update(**kwargs: object) -> dict[str, str]:
+            received.append(kwargs)
+            return {"result": "success"}
+
+        monkeypatch.setattr(controller_module.BuiltinToolManageService, "update_builtin_tool_provider", update)
+        payload = {"credential_id": "credential-1", "credentials": {"region": "eu"}, "secret_updates": {"token": None}}
+
+        with app.test_request_context("/update", method="POST", json=payload):
+            response = controller_module.ToolBuiltinProviderUpdateApi().post(provider="openai")
+
+        assert response == {"result": "success"}
+        assert [(call["credentials"], call["secret_updates"]) for call in received] == [
+            ({"region": "eu"}, {"token": None})
+        ]
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("view", "service_method", "url", "payload"),
+        [
+            pytest.param(
+                "ToolBuiltinProviderAddApi",
+                "add_builtin_tool_provider",
+                "/add",
+                {"credentials": {}, "type": "api-key", "secret_updates": {"api_key": None}},
+                id="add",
+            ),
+            pytest.param(
+                "ToolBuiltinProviderUpdateApi",
+                "update_builtin_tool_provider",
+                "/update",
+                {"credential_id": "credential-1", "credentials": {}, "secret_updates": {"api_key": None}},
+                id="update",
+            ),
+            pytest.param(
+                "ToolOAuthCustomClient",
+                "save_custom_oauth_client_params",
+                "/oauth/custom-client",
+                {"client_params": {}, "secret_updates": {"api_key": None}},
+                id="oauth-client",
+            ),
+        ],
+    )
+    def test_builtin_credential_writes_report_rejected_secret_patches(
+        app: Flask,
+        controller_module: ModuleType,
+        monkeypatch: pytest.MonkeyPatch,
+        view: str,
+        service_method: str,
+        url: str,
+        payload: dict[str, object],
+    ):
+        user = _mock_account()
+        user.role = TenantAccountRole.ADMIN
+        _set_current_account(monkeypatch, controller_module, user, "tenant-456")
+
+        def reject(**kwargs: object) -> dict[str, str]:
+            assert kwargs["secret_updates"] == {"api_key": None}
+            raise RequiredSecretClearedError("Required secret fields ['api_key'] cannot be cleared.")
+
+        monkeypatch.setattr(controller_module.BuiltinToolManageService, service_method, reject)
+
+        with (
+            app.test_request_context(url, method="POST", json=payload),
+            pytest.raises(controller_module.InvalidCredentialSecretUpdateError) as raised,
+        ):
+            vars(controller_module)[view]().post(provider="openai")
+
+        assert raised.value.code == 400
+        assert raised.value.data == {
+            "code": "invalid_credential_secret_update",
+            "message": "Required secret fields ['api_key'] cannot be cleared.",
+            "status": 400,
+        }
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("payload_model", "payload"),
+        [
+            pytest.param("BuiltinToolUpdatePayload", {"credential_id": "c", "secret_updates": {}}, id="update"),
+            pytest.param("ToolOAuthCustomClientPayload", {"secret_updates": {}}, id="oauth-client"),
+        ],
+    )
+    def test_secret_patch_requires_the_non_secret_values_it_completes(
+        controller_module: ModuleType, payload_model: str, payload: dict[str, object]
+    ):
+        model = vars(controller_module)[payload_model]
+
+        with pytest.raises(ValidationError, match="is required when secret_updates is sent"):
+            model.model_validate(payload)
+
+    @staticmethod
+    def test_credential_values_reject_shapes_outside_the_form_contract(controller_module: ModuleType):
+        with pytest.raises(ValidationError):
+            controller_module.BuiltinToolAddPayload.model_validate(
+                {"credentials": {"ports": [1, 2]}, "type": "api-key"}
+            )
 
     @staticmethod
     def test_builtin_provider_tools_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):

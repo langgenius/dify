@@ -113,6 +113,18 @@ export type AppPermissionQuery = {
   appId: string
 }
 
+export type AppSelectorProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  scope?: AppSelectorScope | null
+  type: 'app-selector'
+  url?: string | null
+}
+
 export type AppSelectorScope = 'all' | 'chat' | 'completion' | 'workflow'
 
 export type AppSuggestedQuestionsAfterAnswerDisabledError = ErrorResponse & {
@@ -149,6 +161,17 @@ export type AuthenticationFailedError = ErrorResponse & {
 }
 
 export type BinaryFileResponse = Blob | File
+
+export type BooleanProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  type: 'boolean'
+  url?: string | null
+}
 
 export type BooleanResultResponse = {
   result: boolean
@@ -317,7 +340,7 @@ export type ConnectionConflictError = ErrorResponse & {
   status: 409
 }
 
-export type ConnectionCredentialSchemaResponse = Array<ProviderConfig>
+export type ConnectionCredentialSchemaResponse = Array<ProviderConfigResponse>
 
 export type ConnectionCredentialStatus = 'connected' | 'invalid' | 'reconnect_required'
 
@@ -1026,6 +1049,18 @@ export type ModelCurrentlyNotSupportError = ErrorResponse & {
   status: 400
 }
 
+export type ModelSelectorProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  scope?: ModelSelectorScope | null
+  type: 'model-selector'
+  url?: string | null
+}
+
 export type ModelSelectorScope =
   | 'llm'
   | 'moderation'
@@ -1060,11 +1095,6 @@ export type NotCompletionAppError = ErrorResponse & {
 export type NotWorkflowAppError = ErrorResponse & {
   code: 'not_workflow_app'
   status: 400
-}
-
-export type Option = {
-  label: I18nObject
-  value: string
 }
 
 export type ParagraphInputConfig = {
@@ -1108,28 +1138,33 @@ export type PluginInstallationScope =
   | 'official_and_specific_partners'
   | 'official_only'
 
-export type ProviderConfig = {
-  default?: number | string | number | boolean | null
-  help?: I18nObject | null
-  label?: I18nObject | null
-  multiple?: boolean
-  name: string
-  options?: Array<Option> | null
-  placeholder?: I18nObject | null
-  required?: boolean
-  scope?: AppSelectorScope | ModelSelectorScope | ToolSelectorScope | null
-  type: ProviderConfigType
-  url?: string | null
+export type ProviderConfigOptionResponse = {
+  label: I18nObject
+  value: string
 }
 
-export type ProviderConfigType =
-  | 'app-selector'
-  | 'array[tools]'
-  | 'boolean'
-  | 'model-selector'
-  | 'secret-input'
-  | 'select'
-  | 'text-input'
+export type ProviderConfigResponse =
+  | ({
+      type: 'secret-input'
+    } & SecretInputProviderConfigResponse)
+  | ({
+      type: 'text-input'
+    } & TextInputProviderConfigResponse)
+  | ({
+      type: 'boolean'
+    } & BooleanProviderConfigResponse)
+  | ({
+      type: 'select'
+    } & SelectProviderConfigResponse)
+  | ({
+      type: 'app-selector'
+    } & AppSelectorProviderConfigResponse)
+  | ({
+      type: 'model-selector'
+    } & ModelSelectorProviderConfigResponse)
+  | ({
+      type: 'array[tools]'
+    } & ToolsSelectorProviderConfigResponse)
 
 export type ProviderNotInitializeError = ErrorResponse & {
   code: 'provider_not_initialize'
@@ -1320,10 +1355,34 @@ export type SavedMessageListQuery = {
   limit?: number
 }
 
+export type SecretInputProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  type: 'secret-input'
+  url?: string | null
+}
+
 export type SelectInputConfig = {
   option_source: StringListSource
   output_variable_name: string
   type?: 'select'
+}
+
+export type SelectProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  multiple?: boolean
+  name: string
+  options: Array<ProviderConfigOptionResponse>
+  placeholder?: I18nObject | null
+  required?: boolean
+  type: 'select'
+  url?: string | null
 }
 
 export type ShallowJsonValue =
@@ -1391,6 +1450,17 @@ export type SystemParameters = {
   workflow_file_upload_limit: number
 }
 
+export type TextInputProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  type: 'text-input'
+  url?: string | null
+}
+
 export type TextToAudioPayload = {
   message_id?: string | null
   streaming?: boolean | null
@@ -1412,6 +1482,18 @@ export type ToolCallLimitMetadata = {
 }
 
 export type ToolSelectorScope = 'all' | 'builtin' | 'custom' | 'workflow'
+
+export type ToolsSelectorProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  scope?: ToolSelectorScope | null
+  type: 'array[tools]'
+  url?: string | null
+}
 
 export type TriggerWorkflowServiceModeUnavailableError = ErrorResponse & {
   code: 'trigger_workflow_service_mode_unavailable'

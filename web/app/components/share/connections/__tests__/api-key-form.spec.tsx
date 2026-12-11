@@ -1,4 +1,4 @@
-import type { ProviderConfig } from '@dify/contracts/api/web/types.gen'
+import type { ProviderConfigResponse } from '@dify/contracts/api/web/types.gen'
 import type { ApiKeyFormProps } from '../api-key-form'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { ORPCError } from '@orpc/client'
@@ -12,7 +12,7 @@ vi.mock('@/hooks/use-i18n', () => ({
 }))
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 
-const secret: ProviderConfig = {
+const secret: ProviderConfigResponse = {
   name: 'token',
   label: { en_US: 'Access token' },
   type: 'secret-input',
@@ -44,7 +44,14 @@ it('submits schema credentials separately from the authorization name and preser
         required: true,
         default: false,
       },
-      { name: 'version', label: { en_US: 'Version' }, type: 'select', required: false, default: 0 },
+      {
+        name: 'version',
+        label: { en_US: 'Version' },
+        type: 'select',
+        required: false,
+        default: 0,
+        options: [],
+      },
     ],
   })
   await user.type(

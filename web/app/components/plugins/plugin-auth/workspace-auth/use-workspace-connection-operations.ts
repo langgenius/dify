@@ -51,9 +51,12 @@ export const useWorkspaceConnectionOperations = ({
     required: !!field.required,
     help: field.help ? renderI18nObject(field.help) : undefined,
     placeholder: field.placeholder ? renderI18nObject(field.placeholder) : undefined,
-    scope: field.scope ?? undefined,
+    scope: 'scope' in field ? (field.scope ?? undefined) : undefined,
     url: field.url ?? undefined,
-    options: field.options?.map((option) => ({ ...option, label: renderI18nObject(option.label) })),
+    options:
+      field.type === 'select'
+        ? field.options.map((option) => ({ ...option, label: renderI18nObject(option.label) }))
+        : undefined,
   }))
   const apiKey: ApiKeyModalDataSource = {
     schemas,

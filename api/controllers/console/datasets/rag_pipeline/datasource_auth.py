@@ -16,13 +16,13 @@ from controllers.common.schema import query_params_from_model, register_response
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate, setup_required
-from core.entities.provider_entities import ProviderConfig
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse
 from core.rbac import RBACPermission
 from core.tools.entities.common_entities import I18nObject
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.provider_config_fields import ProviderConfigResponse
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response
@@ -164,8 +164,8 @@ class DatasourceCredentialListResponse(ResponseModel):
 
 
 class DatasourceOAuthSchemaResponse(ResponseModel):
-    client_schema: list[ProviderConfig]
-    credentials_schema: list[ProviderConfig]
+    client_schema: list[ProviderConfigResponse]
+    credentials_schema: list[ProviderConfigResponse]
     oauth_custom_client_params: dict[str, Any] | None = Field(
         description="Masked plugin-defined OAuth client parameters, when configured for the tenant."
     )
@@ -183,7 +183,7 @@ class DatasourceProviderAuthResponse(ResponseModel):
     name: str
     label: I18nObject
     description: I18nObject
-    credential_schema: list[ProviderConfig]
+    credential_schema: list[ProviderConfigResponse]
     oauth_schema: DatasourceOAuthSchemaResponse | None
     credentials_list: list[DatasourceCredentialResponse]
 

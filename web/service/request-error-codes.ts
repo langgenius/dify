@@ -78,6 +78,7 @@ export const passthroughRequestErrorCodes = [
   'invalid_action',
   'invalid_composer_config_error',
   'invalid_config_version_kind',
+  'invalid_credential_secret_update',
   'invalid_data_source_api_key_auth_credentials',
   'invalid_env_file',
   'invalid_form_data',

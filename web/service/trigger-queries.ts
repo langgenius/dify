@@ -1,3 +1,4 @@
+import type { CredentialValue } from '@dify/contracts/api/console/workspaces/types.gen'
 import type {
   MutationFunction,
   MutationKey,
@@ -431,7 +432,7 @@ export const updateTriggerSubscriptionBuilderMutationOptions = createTriggerMuta
     name?: string
     properties?: Record<string, unknown>
     parameters?: Record<string, unknown>
-    credentials?: Record<string, unknown>
+    credentials?: Record<string, CredentialValue>
   }) => ({
     params: { provider, subscription_builder_id: subscriptionBuilderId },
     body,
@@ -450,7 +451,7 @@ export const verifyAndUpdateTriggerSubscriptionBuilderMutationOptions =
     }: {
       provider: string
       subscriptionBuilderId: string
-      credentials?: Record<string, unknown>
+      credentials?: Record<string, CredentialValue>
     }) => ({
       params: { provider, subscription_builder_id: subscriptionBuilderId },
       body: credentials === undefined ? {} : { credentials },
@@ -469,7 +470,7 @@ export const verifyTriggerSubscriptionMutationOptions = createTriggerMutationOpt
   }: {
     provider: string
     subscriptionId: string
-    credentials?: Record<string, unknown>
+    credentials?: Record<string, CredentialValue>
   }) => ({
     params: { provider, subscription_id: subscriptionId },
     body: { credentials: credentials ?? {} },
@@ -507,7 +508,7 @@ type UpdateTriggerSubscriptionPayload = {
   name?: string
   properties?: Record<string, unknown>
   parameters?: Record<string, unknown>
-  credentials?: Record<string, unknown>
+  credentials?: Record<string, CredentialValue>
 }
 
 export const updateTriggerSubscriptionMutationOptions = createTriggerMutationOptions(
@@ -584,7 +585,7 @@ type TriggerPluginDynamicOptionsPayload = {
   action: string
   parameter: string
   credential_id: string
-  credentials?: Record<string, unknown>
+  credentials?: Record<string, CredentialValue>
   extra?: Record<string, unknown>
 }
 

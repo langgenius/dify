@@ -1,8 +1,9 @@
 """Unit tests for built-in tool management and its persisted credential state."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from types import SimpleNamespace
+from typing import override
 from unittest.mock import MagicMock
 
 import httpx
@@ -11,7 +12,8 @@ from sqlalchemy import event, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
+from core.entities.provider_entities import ProviderConfig, ProviderConfigType, SecretState
+from core.helper.provider_encryption import ProviderConfigEncrypter
 from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl import base as client_module
@@ -479,7 +481,9 @@ class TestGetOauthClientSchema:
         monkeypatch.setattr(service_module.ToolManager, "get_builtin_provider", MagicMock(return_value=controller))
         monkeypatch.setattr(BuiltinToolManageService, "is_oauth_custom_client_enabled", MagicMock(return_value=True))
         monkeypatch.setattr(BuiltinToolManageService, "is_oauth_system_client_exists", MagicMock(return_value=False))
-        monkeypatch.setattr(BuiltinToolManageService, "get_custom_oauth_client_params", MagicMock(return_value={}))
+        monkeypatch.setattr(
+            BuiltinToolManageService, "_get_decrypted_custom_oauth_client_params", MagicMock(return_value={})
+        )
         from tests.helpers.unit.config_override import apply_config_overrides
 
         apply_config_overrides(monkeypatch, CONSOLE_API_URL="https://api.example.com")
@@ -632,6 +636,271 @@ class TestSaveCustomOauthClientParams:
 
         with pytest.raises((ValueError, Exception), match="not found|Provider"):
             BuiltinToolManageService.save_custom_oauth_client_params("t", "p", enable_oauth_custom_client=True)
+
+
+_SECRET_SCHEMA = [
+    ProviderConfig(name="api_key", type=ProviderConfigType.SECRET_INPUT, required=True),
+    ProviderConfig(name="token", type=ProviderConfigType.SECRET_INPUT),
+    ProviderConfig(name="region", type=ProviderConfigType.TEXT_INPUT),
+]
+_STORED_SECRETS = {"api_key": "stored-api-key", "token": "stored-token", "region": "us"}
+_SECRET_UPDATE_CASES = [
+    pytest.param({"region": "eu"}, {}, {**_STORED_SECRETS, "region": "eu"}, id="keep"),
+    pytest.param({"region": "eu"}, {"token": "new"}, {**_STORED_SECRETS, "region": "eu", "token": "new"}, id="set"),
+    pytest.param({"region": "eu"}, {"token": None}, {"api_key": "stored-api-key", "region": "eu"}, id="clear"),
+    pytest.param(
+        {"api_key": "[__HIDDEN__]", "token": "typed", "region": "eu"},
+        None,
+        {"api_key": "stored-api-key", "token": "typed", "region": "eu"},
+        id="legacy-hidden",
+    ),
+]
+
+
+class _StoredCredentialsCache:
+    """Serve the stored credentials as already decrypted, so no tenant key is needed."""
+
+    def __init__(self) -> None:
+        self.deleted = False
+
+    def get(self) -> dict[str, object] | None:
+        return dict(_STORED_SECRETS)
+
+    def set(self, config: dict[str, object]) -> None:
+        assert config == _STORED_SECRETS
+
+    def delete(self) -> None:
+        self.deleted = True
+
+
+def _stored_encrypter(*, masked: bool) -> ProviderConfigEncrypter:
+    """Decrypt to ``_STORED_SECRETS``; encrypt and mask secrets only when ``masked`` declares the schema."""
+    return ProviderConfigEncrypter(
+        tenant_id="tenant-1",
+        config=[field.to_basic_provider_config() for field in _SECRET_SCHEMA] if masked else [],
+        provider_config_cache=_StoredCredentialsCache(),
+    )
+
+
+def _plugin_entity(**schemas: object) -> ToolProviderEntityWithPlugin:
+    return ToolProviderEntityWithPlugin.model_validate(
+        {
+            "identity": ToolProviderIdentity(
+                author="test",
+                name="google",
+                label=I18nObject(en_US="Google"),
+                description=I18nObject(en_US="Google"),
+                icon="icon.svg",
+            ),
+            "plugin_id": "langgenius/google",
+            "tools": [],
+            **schemas,
+        }
+    )
+
+
+class _RecordingPluginController(PluginToolProviderController):
+    """A real plugin declaration whose provider validation is recorded instead of dispatched."""
+
+    def __init__(self, **schemas: object) -> None:
+        super().__init__(
+            entity=_plugin_entity(**schemas),
+            tenant_id="tenant-1",
+            plugin_id="langgenius/google",
+            plugin_unique_identifier=f"langgenius/google:1.0.0@{'a' * 32}",
+        )
+        self.validated: list[dict[str, object]] = []
+
+    @override
+    def _validate_credentials(self, user_id: str, credentials: Mapping[str, object]) -> None:
+        assert user_id == "u"
+        self.validated.append(dict(credentials))
+
+
+def _use_controller(monkeypatch: pytest.MonkeyPatch, controller: PluginToolProviderController) -> None:
+    monkeypatch.setattr(service_module.ToolManager, "get_builtin_provider", lambda *_args: controller)
+
+
+def _use_tool_encrypter(monkeypatch: pytest.MonkeyPatch, encrypter: ProviderConfigEncrypter) -> None:
+    monkeypatch.setattr(
+        BuiltinToolManageService, "create_tool_encrypter", lambda *_args: (encrypter, encrypter.provider_config_cache)
+    )
+
+
+def _use_provider_encrypter(monkeypatch: pytest.MonkeyPatch) -> None:
+    encrypter = _stored_encrypter(masked=False)
+    monkeypatch.setattr(
+        service_module, "create_provider_encrypter", lambda **_kwargs: (encrypter, encrypter.provider_config_cache)
+    )
+
+
+class TestBuiltinToolSecretUpdates:
+    @pytest.mark.parametrize(("values", "secret_updates", "expected"), _SECRET_UPDATE_CASES)
+    def test_update_merges_secret_updates_with_stored_credentials(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        repository_session: Session,
+        values: dict[str, str],
+        secret_updates: dict[str, str | None] | None,
+        expected: dict[str, str],
+    ) -> None:
+        _persist_provider(repository_session, credentials=_STORED_SECRETS)
+        controller = _RecordingPluginController(credentials_schema=_SECRET_SCHEMA)
+        _use_controller(monkeypatch, controller)
+        _use_tool_encrypter(monkeypatch, _stored_encrypter(masked=False))
+
+        BuiltinToolManageService.update_builtin_tool_provider(
+            "u", "tenant-1", "google", "cred-1", credentials=values, secret_updates=secret_updates
+        )
+
+        assert controller.validated == [expected]
+        repository_session.expire_all()
+        provider = repository_session.get(BuiltinToolProvider, "cred-1")
+        assert provider is not None
+        assert provider.credentials == expected
+
+    def test_update_rejects_clearing_a_required_secret_without_saving(
+        self, monkeypatch: pytest.MonkeyPatch, repository_session: Session
+    ) -> None:
+        _persist_provider(repository_session, credentials=_STORED_SECRETS)
+        controller = _RecordingPluginController(credentials_schema=_SECRET_SCHEMA)
+        _use_controller(monkeypatch, controller)
+        _use_tool_encrypter(monkeypatch, _stored_encrypter(masked=False))
+
+        with pytest.raises(service_module.CredentialSecretUpdateError, match="api_key"):
+            BuiltinToolManageService.update_builtin_tool_provider(
+                "u", "tenant-1", "google", "cred-1", credentials={"region": "eu"}, secret_updates={"api_key": None}
+            )
+
+        assert controller.validated == []
+        repository_session.expire_all()
+        provider = repository_session.get(BuiltinToolProvider, "cred-1")
+        assert provider is not None
+        assert provider.credentials == _STORED_SECRETS
+
+    def test_credentials_list_describes_secrets(
+        self, monkeypatch: pytest.MonkeyPatch, repository_session: Session
+    ) -> None:
+        _persist_provider(repository_session, credentials=_STORED_SECRETS)
+        _use_controller(monkeypatch, _RecordingPluginController(credentials_schema=_SECRET_SCHEMA))
+        _use_tool_encrypter(monkeypatch, _stored_encrypter(masked=True))
+
+        [credential] = BuiltinToolManageService.get_builtin_tool_provider_credentials(
+            "tenant-1",
+            "google",
+            credential_query=CredentialQueryRepository(
+                session_factory=sessionmaker(bind=repository_session.get_bind(), expire_on_commit=False)
+            ),
+        )
+
+        assert credential.secrets == {
+            "api_key": SecretState(configured=True, hint="-key"),
+            "token": SecretState(configured=True, hint="oken"),
+        }
+        assert "stored-api-key" not in credential.model_dump_json()
+
+    @pytest.mark.parametrize(("values", "secret_updates", "expected"), _SECRET_UPDATE_CASES)
+    def test_oauth_client_save_merges_secret_updates(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        repository_session: Session,
+        values: dict[str, str],
+        secret_updates: dict[str, str | None] | None,
+        expected: dict[str, str],
+    ) -> None:
+        _persist_tenant_oauth_client(repository_session, encrypted_params=json.dumps(_STORED_SECRETS))
+        _use_controller(monkeypatch, _RecordingPluginController(oauth_schema=OAuthSchema(client_schema=_SECRET_SCHEMA)))
+        _use_provider_encrypter(monkeypatch)
+
+        BuiltinToolManageService.save_custom_oauth_client_params(
+            "tenant-1", "langgenius/google/google", client_params=values, secret_updates=secret_updates
+        )
+
+        repository_session.expire_all()
+        client = repository_session.scalar(select(ToolOAuthTenantClient))
+        assert client is not None
+        assert client.oauth_params == expected
+
+    def test_oauth_client_save_rejects_clearing_a_required_secret(
+        self, monkeypatch: pytest.MonkeyPatch, repository_session: Session
+    ) -> None:
+        _persist_tenant_oauth_client(repository_session, encrypted_params=json.dumps(_STORED_SECRETS))
+        _use_controller(monkeypatch, _RecordingPluginController(oauth_schema=OAuthSchema(client_schema=_SECRET_SCHEMA)))
+        _use_provider_encrypter(monkeypatch)
+
+        with pytest.raises(service_module.CredentialSecretUpdateError, match="api_key"):
+            BuiltinToolManageService.save_custom_oauth_client_params(
+                "tenant-1", "langgenius/google/google", client_params={}, secret_updates={"api_key": None}
+            )
+
+        repository_session.expire_all()
+        client = repository_session.scalar(select(ToolOAuthTenantClient))
+        assert client is not None
+        assert client.oauth_params == _STORED_SECRETS
+
+
+class TestBuiltinToolSecretCreation:
+    def test_add_saves_the_patched_secret_with_the_non_secret_values(
+        self, monkeypatch: pytest.MonkeyPatch, repository_session: Session
+    ) -> None:
+        controller = _RecordingPluginController(credentials_schema=_SECRET_SCHEMA)
+        _use_controller(monkeypatch, controller)
+        _use_provider_encrypter(monkeypatch)
+
+        result = BuiltinToolManageService.add_builtin_tool_provider(
+            user_id="u",
+            api_type=CredentialType.API_KEY,
+            tenant_id="tenant-1",
+            provider="google",
+            credentials={"region": "eu"},
+            secret_updates={"api_key": "new-api-key"},
+        )
+
+        assert controller.validated == [{"region": "eu", "api_key": "new-api-key"}]
+        provider = repository_session.get(BuiltinToolProvider, result["id"])
+        assert provider is not None
+        assert provider.credentials == {"region": "eu", "api_key": "new-api-key"}
+
+    def test_add_reports_a_missing_required_secret_as_a_secret_update_error(
+        self, monkeypatch: pytest.MonkeyPatch, repository_session: Session
+    ) -> None:
+        controller = _RecordingPluginController(credentials_schema=_SECRET_SCHEMA)
+        _use_controller(monkeypatch, controller)
+        _use_provider_encrypter(monkeypatch)
+
+        with pytest.raises(service_module.CredentialSecretUpdateError, match="api_key"):
+            BuiltinToolManageService.add_builtin_tool_provider(
+                user_id="u",
+                api_type=CredentialType.API_KEY,
+                tenant_id="tenant-1",
+                provider="google",
+                credentials={"region": "eu"},
+                secret_updates={},
+            )
+
+        assert controller.validated == []
+        assert repository_session.scalar(select(BuiltinToolProvider)) is None
+
+    def test_oauth_client_schema_masks_and_describes_saved_client_secrets(
+        self, monkeypatch: pytest.MonkeyPatch, repository_session: Session
+    ) -> None:
+        _persist_tenant_oauth_client(repository_session, encrypted_params=json.dumps(_STORED_SECRETS))
+        _use_controller(monkeypatch, _RecordingPluginController(oauth_schema=OAuthSchema(client_schema=_SECRET_SCHEMA)))
+        encrypter = _stored_encrypter(masked=True)
+        monkeypatch.setattr(
+            service_module, "create_provider_encrypter", lambda **_kwargs: (encrypter, encrypter.provider_config_cache)
+        )
+        monkeypatch.setattr(service_module.PluginService, "is_plugin_verified", lambda *_args: False)
+
+        result = BuiltinToolManageService.get_builtin_tool_provider_oauth_client_schema(
+            "tenant-1", "langgenius/google/google"
+        )
+
+        assert result["client_secrets"] == {
+            "api_key": SecretState(configured=True, hint="-key"),
+            "token": SecretState(configured=True, hint="oken"),
+        }
+        assert result["client_params"] == {"api_key": "st**********ey", "token": "st********en", "region": "us"}
 
 
 class TestGetCustomOauthClientParams:

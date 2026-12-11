@@ -31,6 +31,7 @@ from controllers.common.schema import (
     register_schema_models,
 )
 from controllers.console import console_ns
+from controllers.console.error import InvalidCredentialSecretUpdateError
 from controllers.console.wraps import (
     RBACPermission,
     account_initialization_required,
@@ -44,7 +45,7 @@ from controllers.console.wraps import (
 )
 from core.db.session_factory import session_factory
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
-from core.entities.provider_entities import ProviderConfig
+from core.entities.provider_entities import ProviderConfig, SecretState
 from core.mcp.auth.auth_flow import auth, handle_callback
 from core.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
 from core.mcp.mcp_client import MCPClient
@@ -68,12 +69,14 @@ from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from fields.base import ResponseModel
+from fields.provider_config_fields import CredentialValue, ProviderConfigResponse, SecretUpdatesPayload
 from libs.external_api import error_responses
 from libs.helper import alphanumeric, dump_response, uuid_value
 from libs.login import login_required
 from models import Account
 from models.enums import PermissionEnum
 from models.provider_ids import ToolProviderID
+from services.credentials.secret_credentials import CredentialSecretUpdateError
 
 # from models.provider_ids import ToolProviderID
 from services.plugin.oauth_service import OAuthProxyService
@@ -116,7 +119,8 @@ class BuiltinToolCredentialDeletePayload(BaseModel):
 
 
 class BuiltinToolAddPayload(BaseModel):
-    credentials: dict[str, Any]
+    credentials: dict[str, CredentialValue]
+    secret_updates: SecretUpdatesPayload = None
     name: str | None = Field(default=None, max_length=30)
     type: CredentialType
     visibility: str | None = None
@@ -124,8 +128,15 @@ class BuiltinToolAddPayload(BaseModel):
 
 class BuiltinToolUpdatePayload(BaseModel):
     credential_id: str
-    credentials: dict[str, Any] | None = None
+    credentials: dict[str, CredentialValue] | None = None
+    secret_updates: SecretUpdatesPayload = None
     name: str | None = Field(default=None, max_length=30)
+
+    @model_validator(mode="after")
+    def _credentials_with_secret_updates(self) -> "BuiltinToolUpdatePayload":
+        if self.secret_updates is not None and self.credentials is None:
+            raise ValueError("credentials is required when secret_updates is sent")
+        return self
 
 
 class ToolEmojiIcon(BaseModel):
@@ -258,8 +269,15 @@ class BuiltinProviderDefaultCredentialPayload(BaseModel):
 
 
 class ToolOAuthCustomClientPayload(BaseModel):
-    client_params: dict[str, Any] | None = None
+    client_params: dict[str, CredentialValue] | None = None
+    secret_updates: SecretUpdatesPayload = None
     enable_oauth_custom_client: bool | None = True
+
+    @model_validator(mode="after")
+    def _client_params_with_secret_updates(self) -> "ToolOAuthCustomClientPayload":
+        if self.secret_updates is not None and self.client_params is None:
+            raise ValueError("client_params is required when secret_updates is sent")
+        return self
 
 
 class MCPProviderBasePayload(BaseModel):
@@ -359,10 +377,15 @@ class BuiltinToolProviderCreateResponse(SimpleResultResponse):
 
 
 class BuiltinProviderOAuthClientSchemaResponse(ResponseModel):
-    schema_: list[ProviderConfig] = Field(alias="schema")
+    schema_: list[ProviderConfigResponse] = Field(alias="schema")
     is_oauth_custom_client_enabled: bool
     is_system_oauth_params_exists: bool
-    client_params: Mapping[str, object] | None = None
+    client_params: Mapping[str, object] | None = Field(
+        default=None, description="Saved client parameters; secret fields hold legacy masked values"
+    )
+    client_secrets: dict[str, SecretState] = Field(
+        description="Write-only state of each secret client parameter, keyed by field name"
+    )
     redirect_uri: str
 
 
@@ -429,7 +452,7 @@ class ToolProviderCredentialListResponse(RootModel[list[ToolProviderCredentialAp
     pass
 
 
-class ProviderConfigListResponse(RootModel[list[ProviderConfig]]):
+class ProviderConfigListResponse(RootModel[list[ProviderConfigResponse]]):
     pass
 
 
@@ -589,6 +612,7 @@ class ToolBuiltinProviderDeleteApi(Resource):
 
 @console_ns.route("/workspaces/current/tool-provider/builtin/<path:provider>/add")
 class ToolBuiltinProviderAddApi(Resource):
+    @error_responses(InvalidCredentialSecretUpdateError)
     @console_ns.expect(console_ns.models[BuiltinToolAddPayload.__name__])
     @console_ns.response(
         200,
@@ -610,9 +634,8 @@ class ToolBuiltinProviderAddApi(Resource):
         preserves the result field and exposes the created credential as a Connection;
         creation failures propagate without returning an ID or credential secrets.
         """
-        return dump_response(
-            BuiltinToolProviderCreateResponse,
-            BuiltinToolManageService.add_builtin_tool_provider(
+        try:
+            result = BuiltinToolManageService.add_builtin_tool_provider(
                 user_id=user.id,
                 tenant_id=tenant_id,
                 provider=provider,
@@ -620,12 +643,16 @@ class ToolBuiltinProviderAddApi(Resource):
                 name=req_data.name,
                 api_type=CredentialType.of(req_data.type),
                 visibility=req_data.visibility,
-            ),
-        )
+                secret_updates=req_data.secret_updates,
+            )
+        except CredentialSecretUpdateError as error:
+            raise InvalidCredentialSecretUpdateError(str(error)) from error
+        return dump_response(BuiltinToolProviderCreateResponse, result)
 
 
 @console_ns.route("/workspaces/current/tool-provider/builtin/<path:provider>/update")
 class ToolBuiltinProviderUpdateApi(Resource):
+    @error_responses(InvalidCredentialSecretUpdateError)
     @console_ns.expect(console_ns.models[BuiltinToolUpdatePayload.__name__])
     @console_ns.response(
         200,
@@ -641,14 +668,18 @@ class ToolBuiltinProviderUpdateApi(Resource):
     @with_current_tenant_id
     @model_validate(BuiltinToolUpdatePayload)
     def post(self, req_data: BuiltinToolUpdatePayload, tenant_id: str, user: Account, provider: str):
-        result = BuiltinToolManageService.update_builtin_tool_provider(
-            user_id=user.id,
-            tenant_id=tenant_id,
-            provider=provider,
-            credential_id=req_data.credential_id,
-            credentials=req_data.credentials,
-            name=req_data.name or "",
-        )
+        try:
+            result = BuiltinToolManageService.update_builtin_tool_provider(
+                user_id=user.id,
+                tenant_id=tenant_id,
+                provider=provider,
+                credential_id=req_data.credential_id,
+                credentials=req_data.credentials,
+                name=req_data.name or "",
+                secret_updates=req_data.secret_updates,
+            )
+        except CredentialSecretUpdateError as error:
+            raise InvalidCredentialSecretUpdateError(str(error)) from error
         return dump_response(SimpleResultResponse, result)
 
 
@@ -1312,6 +1343,7 @@ class ToolBuiltinProviderSetDefaultApi(Resource):
 
 @console_ns.route("/workspaces/current/tool-provider/builtin/<path:provider>/oauth/custom-client")
 class ToolOAuthCustomClient(Resource):
+    @error_responses(InvalidCredentialSecretUpdateError)
     @console_ns.expect(console_ns.models[ToolOAuthCustomClientPayload.__name__])
     @console_ns.response(
         200, "Custom OAuth client saved successfully", console_ns.models[SimpleResultResponse.__name__]
@@ -1324,17 +1356,19 @@ class ToolOAuthCustomClient(Resource):
     @with_current_tenant_id
     @model_validate(ToolOAuthCustomClientPayload)
     def post(self, req_data: ToolOAuthCustomClientPayload, tenant_id: str, provider: str):
-        return dump_response(
-            SimpleResultResponse,
-            BuiltinToolManageService.save_custom_oauth_client_params(
+        try:
+            result = BuiltinToolManageService.save_custom_oauth_client_params(
                 tenant_id=tenant_id,
                 provider=provider,
                 client_params=req_data.client_params or {},
                 enable_oauth_custom_client=req_data.enable_oauth_custom_client
                 if req_data.enable_oauth_custom_client is not None
                 else True,
-            ),
-        )
+                secret_updates=req_data.secret_updates,
+            )
+        except CredentialSecretUpdateError as error:
+            raise InvalidCredentialSecretUpdateError(str(error)) from error
+        return dump_response(SimpleResultResponse, result)
 
     @console_ns.response(
         200,

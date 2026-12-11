@@ -14,6 +14,7 @@ from core.trigger.entities.entities import Subscription
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
 from services.credentials.query import CredentialQuery
+from services.credentials.secret_credentials import describe_secrets
 from services.trigger.api_entities import TriggerProviderSubscriptionApiEntity
 from services.trigger.credential_encryption import TriggerProviderCredentialsCache, TriggerProviderPropertiesCache
 
@@ -163,20 +164,20 @@ class TriggerSubscriptionQueryService:
                     subscription_id=row.id,
                 ),
             )
+            credentials = credential_encrypter.decrypt(row.credentials)
+            properties = properties_encrypter.decrypt(row.properties)
             subscriptions.append(
                 TriggerProviderSubscriptionApiEntity(
                     id=row.id,
                     name=row.name,
                     provider=row.provider,
                     credential_type=row.credential_type,
-                    credentials=dict(
-                        credential_encrypter.mask_credentials(credential_encrypter.decrypt(row.credentials))
-                    ),
+                    credentials=dict(credential_encrypter.mask_credentials(credentials)),
+                    secrets=describe_secrets(schemas.credentials[row.credential_type], credentials),
                     endpoint=generate_plugin_trigger_endpoint_url(row.endpoint_id),
                     parameters=dict(row.parameters),
-                    properties=dict(
-                        properties_encrypter.mask_credentials(properties_encrypter.decrypt(row.properties))
-                    ),
+                    properties=dict(properties_encrypter.mask_credentials(properties)),
+                    property_secrets=describe_secrets(schemas.properties, properties),
                     workflows_in_use=row.workflows_in_use,
                 )
             )

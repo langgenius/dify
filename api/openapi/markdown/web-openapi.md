@@ -1972,6 +1972,20 @@ The 'More like this' feature is disabled. Please refresh your page.
 | ---- | ---- | ----------- | -------- |
 | appId | string | Application ID | Yes |
 
+#### AppSelectorProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| name | string |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| scope | [AppSelectorScope](#appselectorscope) |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
+
 #### AppSelectorScope
 
 | Name | Type | Description | Required |
@@ -2027,6 +2041,19 @@ Invalid email or password.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | BinaryFileResponse | string |  |  |
+
+#### BooleanProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| name | string |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
 
 #### BooleanResultResponse
 
@@ -3216,6 +3243,20 @@ Dify Hosted OpenAI trial currently not support the GPT-4 model.
 | ---- | ---- | ----------- | -------- |
 | ModelCurrentlyNotSupportError |  | Dify Hosted OpenAI trial currently not support the GPT-4 model. |  |
 
+#### ModelSelectorProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| name | string |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| scope | [ModelSelectorScope](#modelselectorscope) |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
+
 #### ModelSelectorScope
 
 | Name | Type | Description | Required |
@@ -3269,13 +3310,6 @@ Please check if your Workflow app mode matches the right API route.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | NotWorkflowAppError |  | Please check if your Workflow app mode matches the right API route. |  |
-
-#### Option
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| label | [I18nObject](#i18nobject) | The label of the option | Yes |
-| value | string | The value of the option | Yes |
 
 #### ParagraphInputConfig
 
@@ -3336,29 +3370,20 @@ Too many password reset emails have been sent. Please try again in {minutes} min
 | ---- | ---- | ----------- | -------- |
 | PluginInstallationScope | string |  |  |
 
-#### ProviderConfig
-
-Model class for common provider settings like credentials
+#### ProviderConfigOptionResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| default | integer<br>string<br>number<br>boolean |  | No |
-| help | [I18nObject](#i18nobject) |  | No |
-| label | [I18nObject](#i18nobject) |  | No |
-| multiple | boolean |  | No |
-| name | string | The name of the credentials | Yes |
-| options | [ [Option](#option) ] |  | No |
-| placeholder | [I18nObject](#i18nobject) |  | No |
-| required | boolean |  | No |
-| scope | [AppSelectorScope](#appselectorscope)<br>[ModelSelectorScope](#modelselectorscope)<br>[ToolSelectorScope](#toolselectorscope) |  | No |
-| type | [ProviderConfigType](#providerconfigtype) | The type of the credentials | Yes |
-| url | string |  | No |
+| label | [I18nObject](#i18nobject) |  | Yes |
+| value | string |  | Yes |
 
-#### ProviderConfigType
+#### ProviderConfigResponse
+
+One credential form field, discriminated on ``type``.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ProviderConfigType | string |  |  |
+| ProviderConfigResponse | [SecretInputProviderConfigResponse](#secretinputproviderconfigresponse)<br>[TextInputProviderConfigResponse](#textinputproviderconfigresponse)<br>[BooleanProviderConfigResponse](#booleanproviderconfigresponse)<br>[SelectProviderConfigResponse](#selectproviderconfigresponse)<br>[AppSelectorProviderConfigResponse](#appselectorproviderconfigresponse)<br>[ModelSelectorProviderConfigResponse](#modelselectorproviderconfigresponse)<br>[ToolsSelectorProviderConfigResponse](#toolsselectorproviderconfigresponse) | One credential form field, discriminated on ``type``. |  |
 
 #### ProviderNotInitializeError
 
@@ -3599,6 +3624,19 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 | last_id | string |  | No |
 | limit | integer, <br>**Default:** 20 |  | No |
 
+#### SecretInputProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| name | string |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
+
 #### SelectInputConfig
 
 | Name | Type | Description | Required |
@@ -3606,6 +3644,21 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 | option_source | [StringListSource](#stringlistsource) | Source of options for `select` inputs. Present only when `type` is `select`. | Yes |
 | output_variable_name | string |  | Yes |
 | type | string |  | No |
+
+#### SelectProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| multiple | boolean |  | No |
+| name | string |  | Yes |
+| options | [ [ProviderConfigOptionResponse](#providerconfigoptionresponse) ] |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
 
 #### ShallowJSONValue
 
@@ -3686,6 +3739,19 @@ Default configuration for form inputs.
 | video_file_size_limit | integer |  | Yes |
 | workflow_file_upload_limit | integer |  | Yes |
 
+#### TextInputProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| name | string |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
+
 #### TextToAudioPayload
 
 | Name | Type | Description | Required |
@@ -3720,6 +3786,20 @@ Usage at this call's dispatch boundary and its authoritative disposition.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ToolSelectorScope | string |  |  |
+
+#### ToolsSelectorProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| name | string |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| scope | [ToolSelectorScope](#toolselectorscope) |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
 
 #### TriggerWorkflowServiceModeUnavailableError
 

@@ -933,11 +933,17 @@ export type ParserDynamicOptionsWithCredentials = {
   action: string
   credential_id: string
   credentials: {
-    [key: string]: unknown
+    [key: string]: CredentialValue
   }
   parameter: string
   plugin_id: string
   provider: string
+  secret_updates?: SecretUpdatesPayload
+}
+
+export type InvalidCredentialSecretUpdateError = ErrorResponse & {
+  code: 'invalid_credential_secret_update'
+  status: 400
 }
 
 export type ParserPermissionChange = {
@@ -1455,9 +1461,10 @@ export type ApiToolProviderUpdatePayload = {
 
 export type BuiltinToolAddPayload = {
   credentials: {
-    [key: string]: unknown
+    [key: string]: CredentialValue
   }
   name?: string | null
+  secret_updates?: SecretUpdatesPayload
   type: CredentialType
   visibility?: string | null
 }
@@ -1473,7 +1480,7 @@ export type ToolProviderCredentialInfoApiEntity = {
   supported_credential_types: Array<CredentialType>
 }
 
-export type ProviderConfigListResponse = Array<ProviderConfig>
+export type ProviderConfigListResponse = Array<ProviderConfigResponse>
 
 export type ToolProviderCredentialListResponse = Array<ToolProviderCredentialApiEntity>
 
@@ -1531,25 +1538,30 @@ export type BuiltinProviderOAuthClientSchemaResponse = {
   client_params?: {
     [key: string]: unknown
   } | null
+  client_secrets: {
+    [key: string]: SecretState
+  }
   is_oauth_custom_client_enabled: boolean
   is_system_oauth_params_exists: boolean
   redirect_uri: string
-  schema: Array<ProviderConfig>
+  schema: Array<ProviderConfigResponse>
 }
 
 export type ToolOAuthCustomClientPayload = {
   client_params?: {
-    [key: string]: unknown
+    [key: string]: CredentialValue
   } | null
   enable_oauth_custom_client?: boolean | null
+  secret_updates?: SecretUpdatesPayload
 }
 
 export type BuiltinToolUpdatePayload = {
   credential_id: string
   credentials?: {
-    [key: string]: unknown
+    [key: string]: CredentialValue
   } | null
   name?: string | null
+  secret_updates?: SecretUpdatesPayload
 }
 
 export type McpProviderDeletePayload = {
@@ -1661,11 +1673,14 @@ export type TriggerOAuthClientResponse = {
   configured: boolean
   custom_configured: boolean
   custom_enabled: boolean
-  oauth_client_schema: Array<ProviderConfig>
+  oauth_client_schema: Array<ProviderConfigResponse>
   params: {
     [key: string]: unknown
   }
   redirect_uri: string
+  secrets: {
+    [key: string]: SecretState
+  }
   system_configured: boolean
 }
 
@@ -1676,9 +1691,10 @@ export type TriggerOauthClientConfigInvalidError = ErrorResponse & {
 
 export type TriggerOAuthClientPayload = {
   client_params?: {
-    [key: string]: unknown
+    [key: string]: CredentialValue
   } | null
   enabled?: boolean | null
+  secret_updates?: SecretUpdatesPayload
 }
 
 export type TriggerOauthClientChangedError = ErrorResponse & {
@@ -1688,7 +1704,7 @@ export type TriggerOauthClientChangedError = ErrorResponse & {
 
 export type TriggerSubscriptionBuilderUpdatePayload = {
   credentials?: {
-    [key: string]: unknown
+    [key: string]: CredentialValue
   } | null
   name?: string | null
   parameters?: {
@@ -1697,6 +1713,7 @@ export type TriggerSubscriptionBuilderUpdatePayload = {
   properties?: {
     [key: string]: unknown
   } | null
+  secret_updates?: SecretUpdatesPayload
 }
 
 export type TriggerSubscriptionLimitReachedError = ErrorResponse & {
@@ -1741,12 +1758,16 @@ export type SubscriptionBuilderApiEntity = {
     [key: string]: unknown
   }
   provider: string
+  secrets: {
+    [key: string]: SecretState
+  }
 }
 
 export type TriggerSubscriptionBuilderVerifyPayload = {
   credentials?: {
-    [key: string]: unknown
+    [key: string]: CredentialValue
   } | null
+  secret_updates?: SecretUpdatesPayload
 }
 
 export type TriggerVerificationResponse = {
@@ -1772,8 +1793,9 @@ export type TriggerOauthProviderError = ErrorResponse & {
 
 export type TriggerSubscriptionVerifyPayload = {
   credentials: {
-    [key: string]: unknown
+    [key: string]: CredentialValue
   }
+  secret_updates?: SecretUpdatesPayload
 }
 
 export type TriggerSubscriptionInvalidError = ErrorResponse & {
@@ -1789,6 +1811,21 @@ export type TriggerSubscriptionNotFoundError = ErrorResponse & {
 export type TriggerSubscriptionChangedError = ErrorResponse & {
   code: 'trigger_subscription_changed'
   status: 409
+}
+
+export type TriggerSubscriptionUpdatePayload = {
+  credentials?: {
+    [key: string]: CredentialValue
+  } | null
+  name?: string | null
+  parameters?: {
+    [key: string]: unknown
+  } | null
+  properties?: {
+    [key: string]: unknown
+  } | null
+  property_secret_updates?: SecretUpdatesPayload
+  secret_updates?: SecretUpdatesPayload
 }
 
 export type TriggerProviderListResponse = Array<TriggerProviderApiEntity>
@@ -2520,6 +2557,24 @@ export type PluginParameterOption = {
   value: string
 }
 
+export type CredentialValue =
+  | string
+  | boolean
+  | number
+  | number
+  | Array<string>
+  | {
+      [key: string]: unknown
+    }
+  | Array<{
+      [key: string]: unknown
+    }>
+  | null
+
+export type SecretUpdatesPayload = {
+  [key: string]: string | null
+} | null
+
 export type TenantPluginDebugPermission = 'admins' | 'everyone' | 'noone'
 
 export type TenantPluginInstallPermission = 'admins' | 'everyone' | 'noone'
@@ -2833,8 +2888,34 @@ export type ToolProviderCredentialApiEntity = {
   name: string
   partial_member_list?: Array<string>
   provider: string
+  secrets: {
+    [key: string]: SecretState
+  }
   visibility?: string
 }
+
+export type ProviderConfigResponse =
+  | ({
+      type: 'secret-input'
+    } & SecretInputProviderConfigResponse)
+  | ({
+      type: 'text-input'
+    } & TextInputProviderConfigResponse)
+  | ({
+      type: 'boolean'
+    } & BooleanProviderConfigResponse)
+  | ({
+      type: 'select'
+    } & SelectProviderConfigResponse)
+  | ({
+      type: 'app-selector'
+    } & AppSelectorProviderConfigResponse)
+  | ({
+      type: 'model-selector'
+    } & ModelSelectorProviderConfigResponse)
+  | ({
+      type: 'array[tools]'
+    } & ToolsSelectorProviderConfigResponse)
 
 export type McpAuthentication = {
   client_id: string
@@ -2861,6 +2942,11 @@ export type ToolProviderType =
   | 'mcp'
   | 'plugin'
   | 'workflow'
+
+export type SecretState = {
+  configured: boolean
+  hint: string | null
+}
 
 export type IdentityMode = 'idp_token' | 'off'
 
@@ -2914,7 +3000,13 @@ export type TriggerProviderSubscriptionApiEntity = {
   properties: {
     [key: string]: unknown
   }
+  property_secrets: {
+    [key: string]: SecretState
+  }
   provider: string
+  secrets: {
+    [key: string]: SecretState
+  }
   workflows_in_use: number
 }
 
@@ -3610,6 +3702,88 @@ export type ProviderConfigType =
   | 'select'
   | 'text-input'
 
+export type SecretInputProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  type: 'secret-input'
+  url?: string | null
+}
+
+export type TextInputProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  type: 'text-input'
+  url?: string | null
+}
+
+export type BooleanProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  type: 'boolean'
+  url?: string | null
+}
+
+export type SelectProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  multiple?: boolean
+  name: string
+  options: Array<ProviderConfigOptionResponse>
+  placeholder?: I18nObject | null
+  required?: boolean
+  type: 'select'
+  url?: string | null
+}
+
+export type AppSelectorProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  scope?: AppSelectorScope | null
+  type: 'app-selector'
+  url?: string | null
+}
+
+export type ModelSelectorProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  scope?: ModelSelectorScope | null
+  type: 'model-selector'
+  url?: string | null
+}
+
+export type ToolsSelectorProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  scope?: ToolSelectorScope | null
+  type: 'array[tools]'
+  url?: string | null
+}
+
 export type ToolParameterForm = 'form' | 'llm' | 'schema'
 
 export type EventIdentity = {
@@ -4012,6 +4186,11 @@ export type ToolParameterType =
   | 'select'
   | 'string'
   | 'system-files'
+
+export type ProviderConfigOptionResponse = {
+  label: I18nObject
+  value: string
+}
 
 export type EventParameterType =
   | 'app-selector'
@@ -7466,7 +7645,7 @@ export type PostWorkspacesCurrentPluginParametersDynamicOptionsWithCredentialsDa
 }
 
 export type PostWorkspacesCurrentPluginParametersDynamicOptionsWithCredentialsErrors = {
-  400: PluginError | ErrorResponse
+  400: InvalidCredentialSecretUpdateError | PluginError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -10078,6 +10257,7 @@ export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddData = {
 }
 
 export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddErrors = {
+  400: InvalidCredentialSecretUpdateError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -10343,6 +10523,7 @@ export type PostWorkspacesCurrentToolProviderBuiltinByProviderOauthCustomClientD
 }
 
 export type PostWorkspacesCurrentToolProviderBuiltinByProviderOauthCustomClientErrors = {
+  400: InvalidCredentialSecretUpdateError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -10389,6 +10570,7 @@ export type PostWorkspacesCurrentToolProviderBuiltinByProviderUpdateData = {
 }
 
 export type PostWorkspacesCurrentToolProviderBuiltinByProviderUpdateErrors = {
+  400: InvalidCredentialSecretUpdateError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -10854,6 +11036,7 @@ export type PostWorkspacesCurrentTriggerProviderByProviderOauthClientData = {
 }
 
 export type PostWorkspacesCurrentTriggerProviderByProviderOauthClientErrors = {
+  400: InvalidCredentialSecretUpdateError | ErrorResponse
   409: TriggerOauthClientChangedError | ErrorResponse
   500: TriggerOauthClientConfigInvalidError | ErrorResponse
   default: ErrorResponse
@@ -10962,6 +11145,7 @@ export type PostWorkspacesCurrentTriggerProviderByProviderSubscriptionsBuilderUp
 
 export type PostWorkspacesCurrentTriggerProviderByProviderSubscriptionsBuilderUpdateBySubscriptionBuilderIdErrors =
   {
+    400: InvalidCredentialSecretUpdateError | ErrorResponse
     default: ErrorResponse
   }
 
@@ -10989,6 +11173,7 @@ export type PostWorkspacesCurrentTriggerProviderByProviderSubscriptionsBuilderVe
 
 export type PostWorkspacesCurrentTriggerProviderByProviderSubscriptionsBuilderVerifyAndUpdateBySubscriptionBuilderIdErrors =
   {
+    400: InvalidCredentialSecretUpdateError | ErrorResponse
     default: ErrorResponse
   }
 
@@ -11092,7 +11277,7 @@ export type PostWorkspacesCurrentTriggerProviderByProviderSubscriptionsVerifyByS
 
 export type PostWorkspacesCurrentTriggerProviderByProviderSubscriptionsVerifyBySubscriptionIdErrors =
   {
-    400: TriggerSubscriptionInvalidError | ErrorResponse
+    400: InvalidCredentialSecretUpdateError | TriggerSubscriptionInvalidError | ErrorResponse
     404: TriggerSubscriptionNotFoundError | ErrorResponse
     502: TriggerSubscriptionProviderError | ErrorResponse
     default: ErrorResponse
@@ -11136,7 +11321,7 @@ export type PostWorkspacesCurrentTriggerProviderBySubscriptionIdSubscriptionsDel
   PostWorkspacesCurrentTriggerProviderBySubscriptionIdSubscriptionsDeleteResponses[keyof PostWorkspacesCurrentTriggerProviderBySubscriptionIdSubscriptionsDeleteResponses]
 
 export type PostWorkspacesCurrentTriggerProviderBySubscriptionIdSubscriptionsUpdateData = {
-  body: TriggerSubscriptionBuilderUpdatePayload
+  body: TriggerSubscriptionUpdatePayload
   path: {
     subscription_id: string
   }
@@ -11145,6 +11330,7 @@ export type PostWorkspacesCurrentTriggerProviderBySubscriptionIdSubscriptionsUpd
 }
 
 export type PostWorkspacesCurrentTriggerProviderBySubscriptionIdSubscriptionsUpdateErrors = {
+  400: InvalidCredentialSecretUpdateError | ErrorResponse
   404: TriggerSubscriptionNotFoundError | ErrorResponse
   409: TriggerSubscriptionChangedError | TriggerSubscriptionNameConflictError | ErrorResponse
   502: TriggerSubscriptionProviderError | ErrorResponse

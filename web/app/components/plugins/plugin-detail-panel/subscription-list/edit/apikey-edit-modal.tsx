@@ -1,4 +1,5 @@
 'use client'
+import type { CredentialValue } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import type { ParametersSchema, PluginDetail } from '@/app/components/plugins/types'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
@@ -154,9 +155,10 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
   const { refetch } = useSubscriptionList()
 
   const [currentStep, setCurrentStep] = useState<EditStep>(EditStep.EditCredentials)
-  const [verifiedCredentials, setVerifiedCredentials] = useState<Record<string, unknown> | null>(
-    null,
-  )
+  const [verifiedCredentials, setVerifiedCredentials] = useState<Record<
+    string,
+    CredentialValue
+  > | null>(null)
 
   const { mutate: updateSubscription, isPending: isUpdating } = useMutation(
     updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),

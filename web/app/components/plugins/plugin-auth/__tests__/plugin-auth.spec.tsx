@@ -75,6 +75,7 @@ beforeEach(() => {
         schema: [],
         is_oauth_custom_client_enabled: false,
         is_system_oauth_params_exists: true,
+        client_secrets: {},
         client_params: {},
         redirect_uri: 'https://example.com/oauth/callback',
       }
@@ -503,6 +504,7 @@ describe('PluginAuth', () => {
       ],
       is_oauth_custom_client_enabled: false,
       is_system_oauth_params_exists: false,
+      client_secrets: {},
       client_params: {},
       redirect_uri: 'https://example.com/oauth/callback',
     }

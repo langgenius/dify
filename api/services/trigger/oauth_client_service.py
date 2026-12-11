@@ -5,12 +5,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
-from constants import HIDDEN_VALUE, UNKNOWN_VALUE
-from core.entities.provider_entities import ProviderConfig
+from core.entities.provider_entities import ProviderConfig, SecretState
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.helper.provider_encryption import create_provider_encrypter
 from core.tools.utils.system_encryption import EncryptionError, decrypt_system_params
 from models.provider_ids import TriggerProviderID
+from services.credentials.secret_credentials import SecretUpdates, describe_secrets, merge_credentials
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 
 
@@ -57,7 +57,9 @@ class TriggerOAuthProviderMetadataGateway(Protocol):
 @dataclass(frozen=True, slots=True)
 class TriggerOAuthClientConfiguration:
     schema: list[ProviderConfig]
+    # Secret values are masked with the legacy mask; ``secrets`` describes them.
     params: Mapping[str, object]
+    secrets: Mapping[str, SecretState]
     system_configured: bool
     custom_enabled: bool
 
@@ -105,6 +107,7 @@ class TriggerOAuthClientService:
         snapshot = self._clients.get(tenant_id=tenant_id, provider_id=provider_id)
         provider = self._providers.get_metadata(tenant_id=tenant_id, provider_id=provider_id)
         schema = provider.schema
+        decrypted: Mapping[str, object] = {}
         params: Mapping[str, object] = {}
         if snapshot.custom is not None:
             encrypter, _ = create_provider_encrypter(
@@ -112,13 +115,13 @@ class TriggerOAuthClientService:
                 config=[field.to_basic_provider_config() for field in schema],
                 cache=NoOpProviderCredentialCache(),
             )
-            params = encrypter.mask_plugin_credentials(
-                encrypter.decrypt(self._parse_params(snapshot.custom, provider_id))
-            )
+            decrypted = encrypter.decrypt(self._parse_params(snapshot.custom, provider_id))
+            params = encrypter.mask_plugin_credentials(decrypted)
 
         return TriggerOAuthClientConfiguration(
             schema=schema,
             params=params,
+            secrets=describe_secrets(schema, decrypted),
             system_configured=snapshot.system_configured
             and self._providers.is_verified(
                 tenant_id=tenant_id, plugin_unique_identifier=provider.plugin_unique_identifier
@@ -167,19 +170,22 @@ class TriggerOAuthClientService:
         provider_id: TriggerProviderID,
         client_params: Mapping[str, object] | None,
         enabled: bool | None,
+        secret_updates: SecretUpdates | None = None,
     ) -> None:
         """Save client settings, preserving the existing request semantics.
 
-        When both values are None this is a no-op. Otherwise None parameters
-        clear the saved credentials; None enabled retains the current value.
+        When all values are None this is a no-op. Otherwise parameters are merged
+        with the saved ones by ``merge_credentials``, and ``CredentialSecretUpdateError``
+        aborts the save. Without ``secret_updates``, None parameters clear the saved
+        credentials; None enabled retains the current value.
         """
-        if client_params is None and enabled is None:
+        if client_params is None and enabled is None and secret_updates is None:
             return
 
         snapshot = self._clients.get(tenant_id=tenant_id, provider_id=provider_id)
         provider = self._providers.get_metadata(tenant_id=tenant_id, provider_id=provider_id)
         encrypted_params = "{}"
-        if client_params is not None:
+        if client_params is not None or secret_updates is not None:
             encrypter, cache = create_provider_encrypter(
                 tenant_id=tenant_id,
                 config=[field.to_basic_provider_config() for field in provider.schema],
@@ -188,10 +194,12 @@ class TriggerOAuthClientService:
             original_params = encrypter.decrypt(
                 self._parse_params(snapshot.custom, provider_id) if snapshot.custom is not None else {}
             )
-            new_params = {
-                key: value if value != HIDDEN_VALUE else original_params.get(key, UNKNOWN_VALUE)
-                for key, value in client_params.items()
-            }
+            new_params = merge_credentials(
+                schema=provider.schema,
+                stored=original_params,
+                values=client_params or {},
+                secret_updates=secret_updates,
+            )
             encrypted_params = json.dumps(encrypter.encrypt(new_params))
             cache.delete()
 

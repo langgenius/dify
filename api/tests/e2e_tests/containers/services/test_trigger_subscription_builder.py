@@ -63,6 +63,9 @@ def _create(harness: _Harness, daemon: _Daemon, credential_type: CredentialType)
         "parameters": {"event": "push"},
         "properties": {"repository": "dify"},
         "credentials": {},
+        "secrets": {}
+        if credential_type == CredentialType.UNAUTHORIZED
+        else {"token": {"configured": False, "hint": None}},
         "credential_type": credential_type.value,
     }
     assert (builder.tenant_id, builder.user_id, builder.provider_id) == (
@@ -250,6 +253,65 @@ def test_api_key_verification_dispatches_new_credentials_to_the_owned_provider(
     assert sent[0].headers["X-Plugin-ID"] == "langgenius/github"
     assert not sent[0].open_transactions
     assert _stored(builder.id).credentials == {"token": "new-secret"}
+
+
+def _save_credentials(harness: _Harness, builder: SubscriptionBuilder) -> None:
+    response = Context().run(
+        harness.call,
+        "POST",
+        url=f"{_BASE}/update/{builder.id}",
+        payload={"credentials": {"token": "saved-builder-secret", "username": "old"}},
+    )
+    assert response.status_code == HTTPStatus.OK
+    assert response.get_json()["secrets"] == {"token": {"configured": True, "hint": "cret"}}
+
+
+def test_builder_secret_patch_keeps_then_clears_the_saved_secret(harness: _Harness, daemon: _Daemon) -> None:
+    builder = _create(harness, daemon, CredentialType.API_KEY)
+    _save_credentials(harness, builder)
+
+    verified = Context().run(
+        harness.call,
+        "POST",
+        url=f"{_BASE}/verify-and-update/{builder.id}",
+        payload={"credentials": {"username": "new"}, "secret_updates": {}},
+    )
+
+    assert verified.status_code == HTTPStatus.OK
+    sent = [sent for sent in daemon.requests if sent.method == "POST"]
+    assert [call.payload["data"] for call in sent] == [
+        {"provider": "github", "credentials": {"token": "saved-builder-secret", "username": "new"}}
+    ]
+    assert _stored(builder.id).credentials == {"token": "saved-builder-secret", "username": "new"}
+
+    cleared = Context().run(
+        harness.call,
+        "POST",
+        url=f"{_BASE}/update/{builder.id}",
+        payload={"credentials": {"username": "new"}, "secret_updates": {"token": None}},
+    )
+
+    assert cleared.status_code == HTTPStatus.OK
+    assert cleared.get_json()["secrets"] == {"token": {"configured": False, "hint": None}}
+    assert _stored(builder.id).credentials == {"username": "new"}
+
+
+@pytest.mark.parametrize("route", ["update", "verify-and-update"])
+def test_builder_rejects_a_secret_sent_outside_the_patch(harness: _Harness, daemon: _Daemon, route: str) -> None:
+    builder = _create(harness, daemon, CredentialType.API_KEY)
+    _save_credentials(harness, builder)
+
+    response = Context().run(
+        harness.call,
+        "POST",
+        url=f"{_BASE}/{route}/{builder.id}",
+        payload={"credentials": {"token": "plain"}, "secret_updates": {}},
+    )
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json()["code"] == "invalid_credential_secret_update"
+    assert not any(sent.method == "POST" for sent in daemon.requests)
+    assert _stored(builder.id).credentials == {"token": "saved-builder-secret", "username": "old"}
 
 
 @pytest.mark.parametrize("credential_type", [CredentialType.UNAUTHORIZED, CredentialType.OAUTH2])

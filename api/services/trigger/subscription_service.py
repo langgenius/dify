@@ -6,13 +6,13 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from typing import Any, Protocol, overload
 
-from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from core.entities.provider_entities import BasicProviderConfig
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.trigger.entities.entities import Subscription, UnsubscribeResult
 from models.enums import PermissionEnum
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
+from services.credentials.secret_credentials import SecretUpdates, ensure_secret_updates_supported, merge_credentials
 from services.trigger.subscription_query_service import TriggerSubscriptionSchemas
 
 logger = logging.getLogger(__name__)
@@ -234,33 +234,51 @@ class TriggerSubscriptionService:
         credentials: Mapping[str, Any] | None,
         parameters: Mapping[str, Any] | None,
         properties: Mapping[str, Any] | None,
+        secret_updates: SecretUpdates | None = None,
+        property_secret_updates: SecretUpdates | None = None,
     ) -> None:
         """Serialize the remote rebuild and conditional write for an owned subscription.
 
-        A lease is required through the write; on lease loss no further provider call
-        or database write is attempted. Already completed remote effects cannot be undone.
+        Credentials are merged with the stored ones through ``merge_credentials`` using
+        ``secret_updates``; user-edited properties of manual subscriptions likewise use
+        ``property_secret_updates``. ``secret_updates`` is accepted only for API-key
+        subscriptions. A ``CredentialSecretUpdateError`` is raised before any provider
+        call or write. A lease is required through the write; on lease loss no
+        further provider call or database write is attempted. Already completed remote
+        effects cannot be undone.
         """
         # Preserve not-found behavior when Redis is unavailable; reload under the
         # lease so the mutation never relies on this preliminary snapshot.
         self._require(tenant_id=tenant_id, subscription_id=subscription_id)
         with self._locks.for_subscription(tenant_id=tenant_id, subscription_id=subscription_id) as lease:
             snapshot = self._require(tenant_id=tenant_id, subscription_id=subscription_id)
+            ensure_secret_updates_supported(snapshot.credential_type, secret_updates)
             provider_id = TriggerProviderID(snapshot.provider_id)
             schemas = self._providers.get_schemas(
                 tenant_id=tenant_id, provider_id=provider_id, credential_type=snapshot.credential_type
             )
             replacement = replace(snapshot, name=name if name is not None else snapshot.name)
-            rename = name is not None and not any((credentials, parameters, properties))
+            rename = (
+                name is not None
+                and not any((credentials, parameters, properties))
+                and secret_updates is None
+                and property_secret_updates is None
+            )
             property_encrypter = self._codec.for_schema(tenant_id=tenant_id, schema=schemas.properties)
             if rename or snapshot.credential_type == CredentialType.UNAUTHORIZED:
                 # Manual subscriptions only support name and properties. Empty
                 # mappings retain the original rename/partial-update semantics.
-                if properties is not None:
+                if properties is not None or property_secret_updates is not None:
                     replacement = replace(
                         replacement,
                         properties=dict(
                             property_encrypter.encrypt(
-                                self._restore_hidden(properties, property_encrypter.decrypt(snapshot.properties))
+                                merge_credentials(
+                                    schema=schemas.properties,
+                                    stored=property_encrypter.decrypt(snapshot.properties),
+                                    values=properties or {},
+                                    secret_updates=property_secret_updates,
+                                )
                             )
                         ),
                     )
@@ -270,6 +288,13 @@ class TriggerSubscriptionService:
                 )
                 original_credentials = credential_encrypter.decrypt(snapshot.credentials)
                 original_properties = property_encrypter.decrypt(snapshot.properties)
+                # Merge before any provider call so a rejected request has no remote effect.
+                restored_credentials = merge_credentials(
+                    schema=schemas.credentials[snapshot.credential_type],
+                    stored=original_credentials,
+                    values=(credentials or {}) if secret_updates is not None else (credentials or original_credentials),
+                    secret_updates=secret_updates,
+                )
                 lease.ensure_owned()
                 try:
                     removed = self._providers.unsubscribe(
@@ -289,7 +314,6 @@ class TriggerSubscriptionService:
                         f"Provider {provider_id} rejected removal of trigger subscription {subscription_id}: "
                         f"{removed.message}"
                     )
-                restored_credentials = self._restore_hidden(credentials or original_credentials, original_credentials)
                 new_parameters = parameters or snapshot.parameters
                 lease.ensure_owned()
                 try:
@@ -311,7 +335,14 @@ class TriggerSubscriptionService:
                     credentials=dict(credential_encrypter.encrypt(restored_credentials)),
                     parameters=dict(new_parameters),
                     properties=dict(
-                        property_encrypter.encrypt(self._restore_hidden(created.properties, original_properties))
+                        property_encrypter.encrypt(
+                            merge_credentials(
+                                schema=schemas.properties,
+                                stored=original_properties,
+                                values=created.properties,
+                                secret_updates=None,
+                            )
+                        )
                     ),
                     expires_at=created.expires_at,
                 )
@@ -361,23 +392,32 @@ class TriggerSubscriptionService:
         provider_id: TriggerProviderID,
         subscription_id: str,
         credentials: Mapping[str, Any],
+        secret_updates: SecretUpdates | None = None,
     ) -> Mapping[str, bool]:
+        """Validate edited credentials merged with the stored ones, without persisting them.
+
+        Only API-key subscriptions are validated; others report verified, and reject
+        ``secret_updates``. Raises ``CredentialSecretUpdateError`` when the request does
+        not match the schema.
+        """
         snapshot = self._require(tenant_id=tenant_id, subscription_id=subscription_id)
         if snapshot.provider_id != str(provider_id):
             raise TriggerSubscriptionNotFoundError(f"Trigger subscription {subscription_id} not found.")
+        ensure_secret_updates_supported(snapshot.credential_type, secret_updates)
         if snapshot.credential_type != CredentialType.API_KEY:
             return {"verified": True}
         schemas = self._providers.get_schemas(
             tenant_id=tenant_id, provider_id=provider_id, credential_type=snapshot.credential_type
         )
-        original_credentials = self._codec.for_schema(
-            tenant_id=tenant_id, schema=schemas.credentials[snapshot.credential_type]
-        ).decrypt(snapshot.credentials)
+        schema = schemas.credentials[snapshot.credential_type]
+        original_credentials = self._codec.for_schema(tenant_id=tenant_id, schema=schema).decrypt(snapshot.credentials)
         self._providers.validate_credentials(
             tenant_id=tenant_id,
             provider_id=provider_id,
             user_id=user_id,
-            credentials=self._restore_hidden(credentials, original_credentials),
+            credentials=merge_credentials(
+                schema=schema, stored=original_credentials, values=credentials, secret_updates=secret_updates
+            ),
         )
         return {"verified": True}
 
@@ -399,12 +439,6 @@ class TriggerSubscriptionService:
                 snapshot.id,
                 snapshot.tenant_id,
             )
-
-    @staticmethod
-    def _restore_hidden(values: Mapping[str, Any], original: Mapping[str, Any]) -> dict[str, Any]:
-        return {
-            key: original.get(key, UNKNOWN_VALUE) if value == HIDDEN_VALUE else value for key, value in values.items()
-        }
 
     @staticmethod
     def _entity(snapshot: TriggerSubscriptionSnapshot, properties: Mapping[str, Any]) -> Subscription:

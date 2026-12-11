@@ -5,6 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from core.entities.mcp_provider import MCPAuthentication, MCPConfiguration
+from core.entities.provider_entities import SecretState
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool import ToolParameter
 from core.tools.entities.common_entities import I18nObject
@@ -132,7 +133,13 @@ class ToolProviderCredentialApiEntity(BaseModel):
     is_default: bool = Field(
         default=False, description="Whether the credential is the default credential for the provider in the workspace"
     )
-    credentials: Mapping[str, object] = Field(description="The credentials of the provider", default_factory=dict)
+    credentials: Mapping[str, object] = Field(
+        description="The credentials of the provider; secret fields hold legacy masked values",
+        default_factory=dict,
+    )
+    secrets: dict[str, SecretState] = Field(
+        description="Write-only state of each secret credential field, keyed by field name"
+    )
     visibility: str = Field(
         default="all_team_members",
         description="Credential visibility: only_me, all_team_members, or partial_members",

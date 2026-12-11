@@ -22,6 +22,7 @@ from controllers.common.schema import (
 )
 from controllers.common.session import with_session
 from controllers.console import console_ns
+from controllers.console.error import InvalidCredentialSecretUpdateError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace import plugin_permission_required
 from controllers.console.workspace.error import PluginOperationError
@@ -59,6 +60,7 @@ from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.provider_config_fields import CredentialValue, SecretUpdatesPayload
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
@@ -76,6 +78,7 @@ from models.account import (
     TenantPluginInstallPermission,
 )
 from models.provider_ids import ToolProviderID
+from services.credentials.secret_credentials import CredentialSecretUpdateError
 from services.entities.model_provider_entities import ProviderEntityResponse
 from services.plugin.plugin_auto_upgrade_service import PluginAutoUpgradeService
 from services.plugin.plugin_permission_service import PluginPermissionService
@@ -208,7 +211,8 @@ class ParserDynamicOptionsWithCredentials(BaseModel):
     action: str
     parameter: str
     credential_id: str
-    credentials: Mapping[str, Any]
+    credentials: dict[str, CredentialValue]
+    secret_updates: SecretUpdatesPayload = None
 
 
 class PluginPermissionSettingsPayload(BaseModel):
@@ -1206,7 +1210,7 @@ class PluginFetchDynamicSelectOptionsApi(Resource):
 
 @console_ns.route("/workspaces/current/plugin/parameters/dynamic-options-with-credentials")
 class PluginFetchDynamicSelectOptionsWithCredentialsApi(Resource):
-    @error_responses(PluginOperationError)
+    @error_responses(PluginOperationError, InvalidCredentialSecretUpdateError)
     @console_ns.expect(console_ns.models[ParserDynamicOptionsWithCredentials.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginDynamicOptionsResponse.__name__])
     @console_account_admission(
@@ -1227,7 +1231,10 @@ class PluginFetchDynamicSelectOptionsWithCredentialsApi(Resource):
                 parameter=req_data.parameter,
                 credential_id=req_data.credential_id,
                 credentials=req_data.credentials,
+                secret_updates=req_data.secret_updates,
             )
+        except CredentialSecretUpdateError as error:
+            raise InvalidCredentialSecretUpdateError(str(error)) from error
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
         except PluginDaemonInnerError as error:

@@ -124,6 +124,7 @@ class _Builders:
             parameters={},
             properties={},
             credentials={},
+            secrets={},
             credential_type=CredentialType.OAUTH2,
         )
         self.created.append((tenant_id, user_id, str(provider_id), builder))

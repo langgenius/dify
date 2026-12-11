@@ -2,7 +2,7 @@
 
 import type {
   ConnectionPreflightStatus,
-  ProviderConfig,
+  ProviderConfigResponse,
   WebAppConnectionRequirement,
 } from '@dify/contracts/api/web/types.gen'
 import type { ApiKeyValues } from './api-key-form'
@@ -26,7 +26,7 @@ export type RequiredConnectionService = RequiredConnection & {
   iconDark?: RequiredConnection['icon']
   pluginUniqueIdentifier?: WebAppConnectionRequirement['plugin_unique_identifier']
   verified?: WebAppConnectionRequirement['verified']
-  apiKeySchema?: ProviderConfig[]
+  apiKeySchema?: ProviderConfigResponse[]
   availableConnections: readonly {
     id: string
     name: string

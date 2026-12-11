@@ -6,7 +6,7 @@ describe('providerConfigToFormSchema', () => {
     expect(
       providerConfigToFormSchema({
         name: 'api_key',
-        type: 'secret-input',
+        type: 'select',
         label: { en_US: 'API Key', zh_Hans: null, ja_JP: 'APIキー' },
         help: null,
         url: null,
@@ -14,7 +14,7 @@ describe('providerConfigToFormSchema', () => {
       }),
     ).toEqual({
       name: 'api_key',
-      type: 'secret-input',
+      type: 'select',
       label: { en_US: 'API Key', zh_Hans: 'API Key', ja_JP: 'APIキー' },
       required: false,
       multiple: undefined,
