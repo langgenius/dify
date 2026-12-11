@@ -19,12 +19,14 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from models.dataset import AttachmentItem, DocumentSegment
 from models.model import UploadFile
 from repositories.knowledge.segment_query_repository import SEGMENT_FILE_LINK, segment_content_file_ids
+from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.entities.segments import SegmentAttachmentFile, SegmentReadSnapshot, SegmentRecord
 from services.knowledge.indexing.locks import KnowledgeIndexingLock
 from services.knowledge.segments.application import SegmentModelProviderError
-from services.knowledge.segments.contracts import SegmentDatasetRecord
+from services.knowledge.segments.contracts import SegmentBatchImport, SegmentDatasetRecord, SegmentImportResult
 
 _BATCH_WAITING_TTL_SECONDS = 86_400
+_BATCH_RESULT_TTL_SECONDS = 600
 
 
 def _sign_upload_file_uri(upload_file_id: str, *, preview_kind: Literal["image", "file"] = "file") -> str:
@@ -102,6 +104,21 @@ class RedisSegmentClient(Protocol):
     def lock(self, name: str, timeout: int) -> Any: ...
 
 
+def _batch_dataset_key(workspace_id: str, job_id: str) -> str:
+    """Resolve import ownership only within the polling account's workspace."""
+    return f"segment_batch_import_{job_id}_dataset_{workspace_id}"
+
+
+def publish_segment_import_result(
+    redis: RedisSegmentClient, job_id: str, dataset: DatasetRef, result: SegmentImportResult
+) -> None:
+    """Refresh ownership for the result lifetime, including jobs that outlived their waiting TTL."""
+    key = f"segment_batch_import_{job_id}"
+    redis.setex(_batch_dataset_key(dataset.tenant_id, job_id), _BATCH_RESULT_TTL_SECONDS, dataset.dataset_id)
+    redis.setex(f"{key}_result", _BATCH_RESULT_TTL_SECONDS, result.model_dump_json())
+    redis.setex(key, _BATCH_RESULT_TTL_SECONDS, "completed" if result.success_count else "error")
+
+
 class SegmentPresentationAdapter:
     def present(self, snapshots: Sequence[SegmentReadSnapshot]) -> tuple[SegmentRecord, ...]:
         records = []
@@ -164,7 +181,14 @@ class RedisSegmentIndexingState:
     def is_document_indexing(self, document_id: str) -> bool:
         return self._redis.get(f"document_{document_id}_indexing") is not None
 
-    def set_batch_waiting(self, job_id: str) -> None:
+    def get_batch_dataset_id(self, workspace_id: str, job_id: str) -> str | None:
+        """Return the owned dataset ID, or None for missing, legacy or foreign jobs."""
+        value = self._redis.get(_batch_dataset_key(workspace_id, job_id))
+        return value.decode() if isinstance(value, bytes) else value
+
+    def set_batch_waiting(self, job_id: str, dataset: DatasetRef) -> None:
+        """Bind an admitted job to its dataset before the job can be polled or dispatched."""
+        self._redis.setex(_batch_dataset_key(dataset.tenant_id, job_id), _BATCH_WAITING_TTL_SECONDS, dataset.dataset_id)
         self._redis.set(
             f"segment_batch_import_{job_id}",
             "waiting",
@@ -172,11 +196,18 @@ class RedisSegmentIndexingState:
             ex=_BATCH_WAITING_TTL_SECONDS,
         )
 
-    def get_batch_status(self, job_id: str) -> str | None:
+    def get_batch_status(self, job_id: str) -> SegmentBatchImport | None:
+        """Read pending or terminal state. Jobs from older workers may have no result."""
         value = self._redis.get(f"segment_batch_import_{job_id}")
         if value is None:
             return None
-        return value.decode() if isinstance(value, bytes) else value
+        status = value.decode() if isinstance(value, bytes) else value
+        result = None
+        if status in ("completed", "error"):
+            raw = self._redis.get(f"segment_batch_import_{job_id}_result")
+            if raw is not None:
+                result = SegmentImportResult.model_validate_json(raw)
+        return SegmentBatchImport(job_id=job_id, job_status=status, result=result)
 
 
 class CelerySegmentBatchImportDispatcher:

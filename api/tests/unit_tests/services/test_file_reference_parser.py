@@ -75,17 +75,25 @@ def test_extract_upload_file_ids_only_accepts_uuid_shaped_ids() -> None:
     ids=["unclosed-images", "plain-prose", "empty-destinations", "open-references", "open-html", "long-destination"],
 )
 def test_extract_upload_file_ids_parses_pathological_content_in_linear_time(content: str) -> None:
-    # The Markdown renderer this replaced needed 45s for 80k characters of "![".
-    content += f" ![tail](/files/{_ID_1}/file-preview)"
+    """Require tail image recovery and bounded CPU growth on large Markdown inputs."""
     assert len(content) >= 200_000
 
-    # Measure this parser's CPU time so parallel CI workers cannot inflate it.
-    started_at = time.thread_time()
-    file_ids = extract_upload_file_ids_from_markdown(content)
-    elapsed = time.thread_time() - started_at
+    tail = f" ![tail](/files/{_ID_1}/file-preview)"
+    size_factor = 8
+    best_times = []
+    for prefix in (content[: len(content) // size_factor], content):
+        markdown = prefix + tail
+        samples = []
+        for _ in range(3):
+            started_at = time.thread_time()
+            file_ids = extract_upload_file_ids_from_markdown(markdown)
+            samples.append(time.thread_time() - started_at)
+            assert file_ids == (_ID_1,)
+        best_times.append(min(samples))
 
-    assert file_ids == (_ID_1,)
-    assert elapsed < 1.0
+    # Allow variation around eightfold growth while detecting quadratic growth.
+    small_elapsed, large_elapsed = best_times
+    assert large_elapsed < 3 * size_factor * small_elapsed
 
 
 def test_trusted_upload_file_ids_marks_only_text_links_as_text_linked() -> None:

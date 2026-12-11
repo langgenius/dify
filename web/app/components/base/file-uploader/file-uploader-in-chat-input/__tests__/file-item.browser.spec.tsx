@@ -141,7 +141,7 @@ it.each([
     await render(
       <>
         <FileItem file={createFile({ url })} showDownloadAction={showDownloadAction} />
-        <button>After attachment</button>
+        <button type="button">After attachment</button>
       </>,
     )
     await page.getByText('document.pdf').hover()
@@ -178,7 +178,7 @@ it.each([
           canPreview={canPreview}
           showDownloadAction={false}
         />
-        <button>After attachment</button>
+        <button type="button">After attachment</button>
       </>,
     )
     await page.getByText('filename').click()

@@ -90,7 +90,11 @@ function ConfigurationSession({
                 t(($) => $['imPlatform.loadError.description']),
               )}
             </p>
-            <Button onClick={() => detail.refetch()}>
+            <Button
+              onClick={() => {
+                void detail.refetch()
+              }}
+            >
               {t(($) => $['imPlatform.action.retry'])}
             </Button>
           </div>
@@ -292,7 +296,12 @@ export function ContactsImPlatformManagementSurface() {
         })}
       </div>
       {activeIM && (
-        <ContactImDirectorySyncSection integration={activeIM} onViewDetails={setSyncRunId} />
+        <ContactImDirectorySyncSection
+          integration={activeIM}
+          onViewDetails={(runId) => {
+            void setSyncRunId(runId)
+          }}
+        />
       )}
       {available.length > 0 &&
         (configured.length > 0 ? (

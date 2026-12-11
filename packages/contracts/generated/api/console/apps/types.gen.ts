@@ -70,6 +70,16 @@ export type AppImportPayload = {
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
+  list_mode?:
+    | 'advanced-chat'
+    | 'agent'
+    | 'agent-chat'
+    | 'all'
+    | 'channel'
+    | 'chat'
+    | 'completion'
+    | 'workflow'
+    | null
   mode: string
   name?: string | null
   package_url?: string | null
@@ -89,6 +99,12 @@ export type Import = {
   permission_keys?: Array<string>
   status: ImportStatus
   warnings?: Array<DslImportWarning>
+}
+
+export type AppImportListModeMismatchError = ErrorResponse & {
+  code: 'app_import_list_mode_mismatch'
+  details?: AppImportListModeMismatchDetails
+  status: 400
 }
 
 export type InvalidRosterAgentPackageError = ErrorResponse & {
@@ -2015,6 +2031,19 @@ export type DslImportWarning = {
   }
   message: string
   path: string
+}
+
+export type AppImportListModeMismatchDetails = {
+  app_mode: AppMode
+  list_mode:
+    | 'advanced-chat'
+    | 'agent'
+    | 'agent-chat'
+    | 'all'
+    | 'channel'
+    | 'chat'
+    | 'completion'
+    | 'workflow'
 }
 
 export type PluginDependency = {
@@ -5359,6 +5388,15 @@ export type PostAppsImportsData = {
         icon?: string
         icon_background?: string
         icon_type?: string
+        list_mode?:
+          | 'advanced-chat'
+          | 'agent'
+          | 'agent-chat'
+          | 'all'
+          | 'channel'
+          | 'chat'
+          | 'completion'
+          | 'workflow'
         name?: string
       }
   path?: never
@@ -5367,7 +5405,7 @@ export type PostAppsImportsData = {
 }
 
 export type PostAppsImportsErrors = {
-  400: Import | InvalidRosterAgentPackageError | ErrorResponse
+  400: Import | AppImportListModeMismatchError | InvalidRosterAgentPackageError | ErrorResponse
   403: ErrorResponse
   404: RecommendedAppNotFoundError | ErrorResponse
   409: AgentNameConflictError | ErrorResponse

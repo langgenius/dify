@@ -72,7 +72,7 @@ export function PricingContent() {
 
   return (
     <div
-      className={`${styles.content} relative isolate min-h-full bg-background-default px-4 py-6 text-(--pricing-ink) sm:px-6 xl:px-13 xl:pt-10`}
+      className={`${styles.content} relative isolate bg-background-default px-4 py-6 text-(--pricing-ink) sm:px-6 xl:px-13 xl:pt-10`}
     >
       <Header />
       <RadioGroup

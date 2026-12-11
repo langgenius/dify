@@ -5,9 +5,11 @@ import {
   zGetAppsByAppIdResponse,
   zPostAppsImportsResponse,
 } from '@dify/contracts/api/console/apps/zod.gen'
+import { ORPCError } from '@orpc/client'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
+import { consoleQuery } from '@/service/console'
 import { httpErrorFromResponse } from '@/service/http-error'
 import { renderHookWithConsoleQuery, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -56,6 +58,22 @@ const renderImportWithConfirm = (callbacks: AppImportCallbacks) => {
     )
   }
   return renderWithConsoleQuery(<ImportWithConfirm />, consoleOptions)
+}
+const renderScopedImport = (listMode: 'all' | 'agent') =>
+  renderHookWithConsoleQuery(() => useAppImport({ listMode }), consoleOptions)
+const listModeMismatch = (listMode: 'all' | 'agent', appMode: 'agent' | 'workflow') => {
+  const message = `An app of type '${appMode}' is not listed in mode '${listMode}'.`
+  return new ORPCError('app_import_list_mode_mismatch', {
+    defined: true,
+    status: 400,
+    message,
+    data: {
+      code: 'app_import_list_mode_mismatch',
+      status: 400,
+      message,
+      details: { list_mode: listMode, app_mode: appMode },
+    },
+  })
 }
 const toastMocks = vi.hoisted(() => ({
   error: vi.fn(),
@@ -150,6 +168,77 @@ describe('useAppImport', () => {
     expect(mockImportDSL).toHaveBeenNthCalledWith(2, {
       body: { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
     })
+    for (const [input] of mockImportDSL.mock.calls)
+      expect(input.body).not.toHaveProperty('list_mode')
+  })
+
+  it.each(['all', 'agent'] as const)(
+    'sends the %s list mode with every import source',
+    async (listMode) => {
+      mockImportDSL.mockResolvedValue(createImport())
+      const pkg = new File([new Uint8Array([0x50, 0x4b])], 'agent.ifpkg')
+      const dsl = new File(['app: demo'], 'demo.yml', { type: 'text/yaml' })
+      const { result } = renderScopedImport(listMode)
+
+      for (const source of [
+        pkg,
+        dsl,
+        { mode: DSLImportMode.YAML_URL, yaml_url: 'https://a.test/app.yml' },
+      ]) {
+        await act(async () => {
+          await result.current.startImport(source)
+        })
+      }
+
+      expect(mockImportDSL.mock.calls.map(([input]) => input.body)).toEqual([
+        { file: pkg, list_mode: listMode },
+        { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo', list_mode: listMode },
+        { mode: DSLImportMode.YAML_URL, yaml_url: 'https://a.test/app.yml', list_mode: listMode },
+      ])
+    },
+  )
+
+  it.each([
+    { listMode: 'all', appMode: 'agent', message: 'app.newApp.importBelongsInAgents' },
+    { listMode: 'agent', appMode: 'workflow', message: 'app.newApp.importBelongsInStudio' },
+  ] as const)(
+    'points an app the $listMode list does not show to the list it belongs in',
+    async ({ listMode, appMode, message }) => {
+      mockImportDSL.mockRejectedValue(listModeMismatch(listMode, appMode))
+      const onAbandoned = vi.fn()
+      const { result } = renderScopedImport(listMode)
+
+      await act(async () => {
+        await result.current.startImport(
+          { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
+          { onAbandoned },
+        )
+      })
+
+      expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('app.newApp.appCreateFailed', {
+        description: message,
+      })
+      expect(onAbandoned).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('refreshes the app list once an import completes', async () => {
+    mockImportDSL.mockResolvedValue(
+      createImport({ status: DSLImportStatus.COMPLETED, app_id: 'app-1', app_mode: 'workflow' }),
+    )
+    const { result, queryClient } = renderScopedImport('all')
+    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
+
+    await act(async () => {
+      await result.current.startImport(
+        { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
+        { redirect: false },
+      )
+    })
+
+    expect(invalidateQueries).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: consoleQuery.apps.get.key() }),
+    )
   })
 
   it('shows response warnings and skips the redirect when asked', async () => {

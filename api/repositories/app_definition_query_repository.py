@@ -21,6 +21,7 @@ from services.app_definition_query_service import (
     AppDefinitionQuery,
     AppDefinitionSummary,
     AppParameterConfig,
+    AppRuntimeIdentity,
     AppSiteConfiguration,
     AppToolIconSource,
     ServiceApiAppRecord,
@@ -278,6 +279,19 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                 )
             )
             return workflow.graph_dict if workflow is not None else None
+
+    def get_runtime_identity(self, app_id: str) -> AppRuntimeIdentity | None:
+        """Read the app's owner and mode without applying public admission policy.
+
+        Return None when the app is missing. The caller can distinguish a
+        foreign tenant from absence and apply its own runtime policy.
+        """
+        with self._session_factory() as session:
+            row = session.execute(select(App.tenant_id, App.mode).where(App.id == app_id)).one_or_none()
+            if row is None:
+                return None
+            tenant_id, mode = row
+            return AppRuntimeIdentity(tenant_id=tenant_id, mode=mode.value)
 
     @override
     def get_mode(self, app_id: str) -> str | None:

@@ -25,6 +25,7 @@ from clients.agent_backend.request_builder import DIFY_SHELL_LAYER_ID
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject, I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent.agent_node import AgentNode as LegacyAgentNode
 from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder, WorkflowAgentToolLayers
@@ -128,6 +129,7 @@ class CapturingPluginLayerBuilder:
         self.last_invoke_from: InvokeFrom | None = None
         self.knowledge_fs_spaces = ()
         self.tool_labels: dict[str, I18nObjectDict] = {}
+        self.tool_icons: dict[str, str | EmojiIconDict] = {}
 
     def build_layers(self, *, tenant_id, app_id, user_id, tools, invoke_from, knowledge_fs_spaces=()):
         assert tenant_id == "tenant-1"
@@ -156,6 +158,7 @@ class CapturingPluginLayerBuilder:
             ),
             core_tools=None,
             tool_labels=self.tool_labels,
+            tool_icons=self.tool_icons,
         )
 
 
@@ -663,6 +666,34 @@ def test_build_captures_credential_free_tool_snapshot_only_for_evaluation(
     tools_builder.tool_labels["current_time"]["en_US"] = "Changed after prepare"
     assert normal_result.tool_labels["current_time"]["en_US"] == "Friendly clock"
     assert evaluation_result.tool_labels["current_time"]["en_US"] == "Friendly clock"
+
+
+def test_build_carries_detached_tool_icons_outside_the_backend_request() -> None:
+    tools_builder = CapturingPluginLayerBuilder()
+    icon: EmojiIconDict = {"background": "#FFEAD5", "content": "⏰"}
+    tools_builder.tool_icons["current_time"] = icon
+    context = _context()
+    context.snapshot.config_snapshot.tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_type": "plugin",
+                    "provider_id": "langgenius/time/time",
+                    "tool_name": "current_time",
+                    "credential_type": "unauthorized",
+                }
+            ]
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder(dify_tools_builder=tools_builder).build(  # type: ignore[arg-type]
+        context
+    )
+
+    assert result.tool_icons == {"current_time": {"background": "#FFEAD5", "content": "⏰"}}
+    assert "⏰" not in result.request.model_dump_json()
+    icon["content"] = "changed"
+    assert result.tool_icons["current_time"] == {"background": "#FFEAD5", "content": "⏰"}
 
 
 def test_build_forwards_service_api_invoke_from_to_injected_plugin_layer_builder():
@@ -2456,3 +2487,46 @@ def test_unreferenced_workflow_image_is_not_attached(monkeypatch: pytest.MonkeyP
 
     assert "workflow_user_prompt" in _request_layers(result)
     assert "stale-image" not in _workflow_user_prompt(result)
+
+
+def test_workflow_agent_runtime_decrypts_difyctl_pat_into_shell_layer_and_omits_when_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    decrypt_calls: list[tuple[str, str]] = []
+
+    def fake_decrypt(tenant_id: str, ciphertext: str) -> str:
+        decrypt_calls.append((tenant_id, ciphertext))
+        return "dpat_workflow_decrypted_secret"
+
+    monkeypatch.setattr(
+        "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
+        fake_decrypt,
+    )
+    builder = WorkflowAgentRuntimeRequestBuilder(
+        dify_tools_builder=CapturingPluginLayerBuilder(),  # type: ignore[arg-type]
+    )
+
+    context_without = _context()
+    context_without.agent.difyctl_pat_encrypted = None
+    result_without = builder.build(context_without)
+    shell_without = next(
+        layer.config for layer in result_without.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+    )
+    assert "difyctl_token" not in shell_without
+    assert decrypt_calls == []
+
+    context_with = _context()
+    context_with.agent.difyctl_pat_encrypted = "enc:workflow-pat"
+    result_with = builder.build(context_with)
+    shell_with = next(
+        layer.config for layer in result_with.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+    )
+    assert decrypt_calls == [("tenant-1", "enc:workflow-pat")]
+    assert shell_with["difyctl_token"] == "dpat_workflow_decrypted_secret"
+    redacted_shell = next(
+        layer["config"]
+        for layer in result_with.redacted_request["composition"]["layers"]
+        if layer["name"] == DIFY_SHELL_LAYER_ID
+    )
+    assert redacted_shell["difyctl_token"] == "[REDACTED]"
+    assert "dpat_workflow_decrypted_secret" not in json.dumps(result_with.redacted_request)

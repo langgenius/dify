@@ -75,9 +75,8 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const isCurrentSubscription =
     isCurrentPaidPlan && billingInterval === billing?.currentBillingInterval
   const isPlanDisabled =
-    !billing ||
-    (!isCurrentPaidPlan && billing.isEducationDiscountEligible === undefined) ||
-    (!isCurrentPaidPlan && planInfo.level <= ALL_PLANS[billing.currentPlan].level)
+    !billing || (!isCurrentPaidPlan && planInfo.level <= ALL_PLANS[billing.currentPlan].level)
+  const isEligibilityPending = !isCurrentPaidPlan && isEducationDiscountEligible === undefined
   const isEducationDiscountSupportedPlan = plan === 'professional' && isYearly
   const educationOffer = isEducationDiscountEligible && isEducationDiscountSupportedPlan
   const needsEducationNotice =
@@ -99,10 +98,8 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
 
   const showPlanButton =
     !isFreePlan &&
-    (!billing ||
-      (isCurrentPaidPlan
-        ? canManageBilling
-        : planInfo.level > ALL_PLANS[billing.currentPlan].level))
+    billing !== undefined &&
+    (isCurrentPaidPlan ? canManageBilling : planInfo.level > ALL_PLANS[billing.currentPlan].level)
   const buttonLabel = educationOffer
     ? t(($) => $.useEducationDiscount, { ns: 'education' })
     : isCurrentPaidPlan
@@ -122,8 +119,8 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
     <Button
       data-plan={plan}
       variant="ghost"
-      disabled={isPlanDisabled || !canManageBilling}
-      focusableWhenDisabled={canManageBilling ? undefined : true}
+      disabled={isPlanDisabled || isEligibilityPending || !canManageBilling}
+      focusableWhenDisabled={canManageBilling && !isEligibilityPending ? undefined : true}
       aria-describedby={canManageBilling ? undefined : permissionNoteId}
       loading={!confirmationOpen && pendingAction !== null}
       className={cn(

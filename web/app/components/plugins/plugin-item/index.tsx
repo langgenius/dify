@@ -224,61 +224,51 @@ const PluginItem = ({
         {/* Source */}
         <div className="flex shrink-0 items-center">
           {source === PluginSource.github && (
-            <>
-              <a
-                href={`https://github.com/${meta!.repo}`}
-                target="_blank"
-                className="relative z-20 flex items-center gap-1"
-              >
-                <div className="system-2xs-medium-uppercase text-text-tertiary">
-                  {t(($) => $.from, { ns: 'plugin' })}
-                </div>
-                <div className="flex items-center space-x-0.5 text-text-secondary">
-                  <span aria-hidden className="i-custom-public-common-github size-3" />
-                  <div className="system-2xs-semibold-uppercase">GitHub</div>
-                  <span aria-hidden="true" className="i-ri-arrow-right-up-line size-3" />
-                </div>
-              </a>
-            </>
+            <a
+              href={`https://github.com/${meta!.repo}`}
+              target="_blank"
+              className="relative z-20 flex items-center gap-1"
+            >
+              <div className="system-2xs-medium-uppercase text-text-tertiary">
+                {t(($) => $.from, { ns: 'plugin' })}
+              </div>
+              <div className="flex items-center space-x-0.5 text-text-secondary">
+                <span aria-hidden className="i-custom-public-common-github size-3" />
+                <div className="system-2xs-semibold-uppercase">GitHub</div>
+                <span aria-hidden="true" className="i-ri-arrow-right-up-line size-3" />
+              </div>
+            </a>
           )}
           {source === PluginSource.marketplace && marketplace && (
-            <>
-              <a
-                href={marketplace.plugin({ org: author, name }, { theme })}
-                target="_blank"
-                className="relative z-20 flex items-center gap-0.5"
-              >
-                <div className="system-2xs-medium-uppercase text-text-tertiary">
-                  {t(($) => $.from, { ns: 'plugin' })}{' '}
-                  <span className="text-text-secondary">marketplace</span>
-                </div>
-                <span
-                  aria-hidden="true"
-                  className="i-ri-arrow-right-up-line size-3 text-text-secondary"
-                />
-              </a>
-            </>
+            <a
+              href={marketplace.plugin({ org: author, name }, { theme })}
+              target="_blank"
+              className="relative z-20 flex items-center gap-0.5"
+            >
+              <div className="system-2xs-medium-uppercase text-text-tertiary">
+                {t(($) => $.from, { ns: 'plugin' })}{' '}
+                <span className="text-text-secondary">marketplace</span>
+              </div>
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-right-up-line size-3 text-text-secondary"
+              />
+            </a>
           )}
           {source === PluginSource.local && (
-            <>
-              <div className="flex items-center gap-1">
-                <span
-                  aria-hidden="true"
-                  className="i-ri-hard-drive-3-line size-3 text-text-tertiary"
-                />
-                <div className="system-2xs-medium-uppercase text-text-tertiary">Local Plugin</div>
-              </div>
-            </>
+            <div className="flex items-center gap-1">
+              <span
+                aria-hidden="true"
+                className="i-ri-hard-drive-3-line size-3 text-text-tertiary"
+              />
+              <div className="system-2xs-medium-uppercase text-text-tertiary">Local Plugin</div>
+            </div>
           )}
           {source === PluginSource.debugging && (
-            <>
-              <div className="flex items-center gap-1">
-                <span aria-hidden="true" className="i-ri-bug-line size-3 text-text-warning" />
-                <div className="system-2xs-medium-uppercase text-text-warning">
-                  Debugging Plugin
-                </div>
-              </div>
-            </>
+            <div className="flex items-center gap-1">
+              <span aria-hidden="true" className="i-ri-bug-line size-3 text-text-warning" />
+              <div className="system-2xs-medium-uppercase text-text-warning">Debugging Plugin</div>
+            </div>
           )}
         </div>
         {/* Deprecated */}

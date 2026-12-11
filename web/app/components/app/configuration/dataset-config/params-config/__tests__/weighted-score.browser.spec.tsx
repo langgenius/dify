@@ -7,9 +7,9 @@ function Weights({ readonly = false }: { readonly?: boolean }) {
   const [value, setValue] = useState({ value: [0.3, 0.7] })
   return (
     <div style={{ width: 400 }}>
-      <button>Before weights</button>
+      <button type="button">Before weights</button>
       <WeightedScore value={value} onChange={setValue} readonly={readonly} />
-      <button>After weights</button>
+      <button type="button">After weights</button>
     </div>
   )
 }
