@@ -162,9 +162,7 @@ after
         with pytest.raises(RuntimeError, match="all detected encodings failed"):
             extractor.parse_tups("dummy_path")
 
-    def test_parse_tups_empty_detection_list_raises_with_original_error(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_parse_tups_empty_detection_list_raises_with_original_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         extractor = MarkdownExtractor(file_path="dummy_path", autodetect_encoding=True)
 
         def raise_decode(_self, encoding: str | None = None) -> NoReturn:
