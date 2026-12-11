@@ -4,7 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
@@ -56,7 +56,7 @@ export const CreateSubscriptionButton = ({
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
 
   const detail = usePluginStore((state) => state.detail)
-  const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [isPopoverOpen, setIsPopoverOpen] = useState(false)
 
   const { data: providerInfo } = useQuery(triggerProviderInfoQueryOptions(detail?.provider))
   const supportedMethods = useMemo(
@@ -116,7 +116,7 @@ export const CreateSubscriptionButton = ({
     (e: React.MouseEvent<HTMLDivElement | HTMLButtonElement>) => {
       e.stopPropagation()
       e.preventDefault()
-      setIsMenuOpen(false)
+      setIsPopoverOpen(false)
       setIsShowClientSettingsModal(true)
     },
     [],
@@ -254,7 +254,7 @@ export const CreateSubscriptionButton = ({
   }
 
   const handleCreateTypeSelect = (value: SupportedCreationMethods) => {
-    setIsMenuOpen(false)
+    setIsPopoverOpen(false)
     void onChooseCreateType(value)
   }
 
@@ -314,16 +314,16 @@ export const CreateSubscriptionButton = ({
 
   return (
     <>
-      <Menu
-        open={shouldAllowSelect && subscriptionCount < MAX_COUNT ? isMenuOpen : false}
+      <Popover
+        open={shouldAllowSelect && subscriptionCount < MAX_COUNT ? isPopoverOpen : false}
         onOpenChange={(nextOpen) => {
           if (nextOpen && (!shouldAllowSelect || subscriptionCount >= MAX_COUNT)) return
-          setIsMenuOpen(nextOpen)
+          setIsPopoverOpen(nextOpen)
         }}
       >
         {buttonType === CreateButtonType.FULL_BUTTON ? (
           <div className="flex h-8 w-full min-w-0 grow items-center rounded-lg bg-components-button-primary-bg text-components-button-primary-text shadow-primary-button inset-ring-[0.5px] inset-ring-components-button-primary-border">
-            {shouldAllowSelect ? <MenuTrigger render={fullCreateButton} /> : fullCreateButton}
+            {shouldAllowSelect ? <PopoverTrigger render={fullCreateButton} /> : fullCreateButton}
             {methodType === SupportedCreationMethods.OAUTH && (
               <>
                 <div className="h-4 w-px shrink-0 bg-text-primary-on-surface opacity-15" />
@@ -363,7 +363,7 @@ export const CreateSubscriptionButton = ({
             <TooltipTrigger
               disabled={!(supportedMethods?.length === 1 || subscriptionCount >= MAX_COUNT)}
               render={
-                shouldAllowSelect ? <MenuTrigger render={iconCreateButton} /> : iconCreateButton
+                shouldAllowSelect ? <PopoverTrigger render={iconCreateButton} /> : iconCreateButton
               }
             />
             <TooltipContent>
@@ -374,27 +374,36 @@ export const CreateSubscriptionButton = ({
           </Tooltip>
         )}
         {shouldAllowSelect && (
-          <MenuContent align={buttonType === CreateButtonType.FULL_BUTTON ? 'start' : 'end'}>
-            {visibleOptions.map((option) => (
-              <div
-                key={option.value}
-                className={cn('flex items-center gap-1', option.extra && 'pe-2')}
-              >
-                <MenuItem
-                  className={cn('min-w-0 flex-1', option.extra && 'me-0')}
-                  onClick={() => handleCreateTypeSelect(option.value)}
+          <PopoverContent
+            align={buttonType === CreateButtonType.FULL_BUTTON ? 'start' : 'end'}
+            sideOffset={4}
+            className="bg-components-panel-bg-blur p-1 backdrop-blur-[5px]"
+          >
+            <PopoverTitle className="sr-only">{buttonTextMap[methodType!]}</PopoverTitle>
+            <div className="flex flex-col">
+              {visibleOptions.map((option) => (
+                <div
+                  key={option.value}
+                  className={cn('flex items-center gap-1', option.extra && 'pe-1')}
                 >
-                  <span className="me-8 flex grow items-center gap-1 truncate px-1">
-                    {option.label}
-                    {option.tag}
-                  </span>
-                </MenuItem>
-                {option.extra}
-              </div>
-            ))}
-          </MenuContent>
+                  <Button
+                    variant="ghost"
+                    size="medium"
+                    className="min-w-0 flex-1 justify-start px-2 font-normal text-text-secondary"
+                    onClick={() => handleCreateTypeSelect(option.value)}
+                  >
+                    <span className="me-8 flex grow items-center gap-1 truncate px-1">
+                      {option.label}
+                      {option.tag}
+                    </span>
+                  </Button>
+                  {option.extra}
+                </div>
+              ))}
+            </div>
+          </PopoverContent>
         )}
-      </Menu>
+      </Popover>
       {selectedCreateInfo ? (
         <CommonCreateModal
           open={isCreateModalOpen}
