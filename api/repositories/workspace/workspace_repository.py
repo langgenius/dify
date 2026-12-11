@@ -466,7 +466,14 @@ class WorkspaceRepository(
                 .where(TenantAccountJoin.account_id == account_id)
                 .order_by(Tenant.created_at.asc())
             )
-            return tuple(replace(self._snapshot(tenant, join.role), current=join.current) for tenant, join in rows)
+            return tuple(
+                replace(
+                    self._snapshot(tenant, join.role),
+                    current=join.current,
+                    member_status=TenantAccountJoinStatus(join.status),
+                )
+                for tenant, join in rows
+            )
 
     def find_membership(self, account_id: str, workspace_id: str) -> WorkspaceSnapshot | None:
         with self._session_factory() as session:

@@ -971,6 +971,12 @@ class TestWorkspaceRepositoryCases:
             ("w1", TenantAccountJoinStatus.ACTIVE),
             ("w2", TenantAccountJoinStatus.DISABLED),
         ]
+        memberships = seeded.list_memberships("a1")
+        assert [(row.id, row.member_status) for row in memberships] == [
+            ("w1", TenantAccountJoinStatus.ACTIVE),
+            ("w2", TenantAccountJoinStatus.DISABLED),
+            ("w3", TenantAccountJoinStatus.ACTIVE),
+        ]
         plans = Mock()
         plans.resolve_many.return_value = {"w1": "team", "w2": "sandbox"}
         summaries = WorkspaceQueryService(workspaces=seeded, plans=plans).list_for_account(
