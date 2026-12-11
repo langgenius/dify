@@ -4,6 +4,7 @@ import type { EvaluationResourceProps } from './types'
 import { useEffect } from 'react'
 import EvaluationLayout from './components/layout/evaluation-layout'
 import EvaluationNodeNameNotice from './evaluation-node-name-notice'
+import EvaluationTargetAgentGuard from './evaluation-target-agent-guard'
 import EvaluationTargetWorkflowGuard from './evaluation-target-workflow-guard'
 import { useEvaluationConfigQuery } from './queries'
 import { useEvaluationStore } from './store'
@@ -38,6 +39,14 @@ const Evaluation = ({ resourceType, resourceId }: EvaluationResourceProps) => {
           <EvaluationContent resourceType={resourceType} resourceId={resourceId} />
         </EvaluationNodeNameNotice>
       </EvaluationTargetWorkflowGuard>
+    )
+  }
+
+  if (resourceType === 'agents') {
+    return (
+      <EvaluationTargetAgentGuard key={`agents:${resourceId}`} agentId={resourceId}>
+        <EvaluationContent resourceType={resourceType} resourceId={resourceId} />
+      </EvaluationTargetAgentGuard>
     )
   }
 
