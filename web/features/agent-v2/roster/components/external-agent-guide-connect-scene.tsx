@@ -19,20 +19,21 @@ import { ExternalConnectionSteps } from './external-connection-steps'
 
 const dialogOpensAt = 1
 const zoomFrom = 1.2
-const pastedAt = 2
-const verifyingFrom = 2.95
-const detailsFrom = 3.5
+const typing = [1.9, 2.9] as const
+const verifyingFrom = 3.55
+const detailsFrom = 4.1
 const script: SceneScript<'connect' | 'verify'> = {
   stage: { width: 1064, height: 598 },
-  duration: 5,
+  duration: 5.7,
   path: [
     [0, { x: 0.62, y: 0.78 }],
     [0.8, 'connect'],
     [dialogOpensAt, 'connect'],
-    [2.3, { x: 0.7, y: 0.62 }],
-    [2.8, 'verify'],
+    [2, { x: 0.7, y: 0.62 }],
+    [3, { x: 0.7, y: 0.62 }],
+    [3.4, 'verify'],
     [detailsFrom, 'verify'],
-    [3.9, { x: 0.78, y: 0.26 }],
+    [4.5, { x: 0.78, y: 0.26 }],
   ],
 }
 // oxlint-disable-next-line shadcn/no-restyle -- An inert replay cannot focus; it draws the ring the autofocused field shows.
@@ -226,7 +227,6 @@ function ConnectBody({
 
 function ConnectionForm({ endpoint }: { endpoint: string }) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const pasted = useTimeline(within(pastedAt))
   const verifying = useTimeline(within(verifyingFrom))
   const verifyRef = useSceneTarget('verify')
   const verifyHovered = useSceneHovered('verify')
@@ -242,12 +242,7 @@ function ConnectionForm({ endpoint }: { endpoint: string }) {
               <InfotipTrigger aria-label={t(($) => $['external.connection.endpoint'])} />
             </Infotip>
           </div>
-          <Input
-            readOnly
-            value={pasted ? endpoint : ''}
-            placeholder="https://"
-            className={cn(!verifying && focusedControlClassName)}
-          />
+          <TypedEndpoint endpoint={endpoint} focused={!verifying} />
         </Field>
         <div className="h-px bg-divider-subtle" />
         <Field className="flex flex-col gap-1.5">
@@ -282,6 +277,22 @@ function ConnectionForm({ endpoint }: { endpoint: string }) {
         </Button>
       </div>
     </>
+  )
+}
+
+/** The endpoint typed in keystroke by keystroke; only this field renders as it changes. */
+function TypedEndpoint({ endpoint, focused }: { endpoint: string; focused: boolean }) {
+  const [from, to] = typing
+  const typed = useTimeline(({ seconds }) =>
+    Math.round(endpoint.length * Math.min(1, Math.max(0, (seconds - from) / (to - from)))),
+  )
+  return (
+    <Input
+      readOnly
+      value={endpoint.slice(0, typed)}
+      placeholder="https://"
+      className={cn(focused && focusedControlClassName)}
+    />
   )
 }
 

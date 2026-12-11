@@ -95,6 +95,7 @@ export function ExternalAgentGuideSceneFrame<Target extends string>({
             >
               {children}
               <SceneCursor stageRef={stageRef} reducedMotion={reducedMotion} />
+              <LoopFade stageRef={stageRef} duration={script.duration} />
             </div>
           </div>
           <PlaybackControl onPlaybackChange={onPlaybackChange} />
@@ -102,6 +103,28 @@ export function ExternalAgentGuideSceneFrame<Target extends string>({
       </SceneContext>
     </TimelineContext>
   )
+}
+
+const loopFadeOut = 0.3
+const loopFadeIn = 0.2
+
+/** Fades the stage out at the end of a loop and in at its start, so the replay never jumps. */
+function LoopFade({
+  stageRef,
+  duration,
+}: {
+  stageRef: RefObject<HTMLDivElement | null>
+  duration: number
+}) {
+  useTimelineWrite(({ seconds, playing }) => {
+    const stage = stageRef.current
+    if (!stage) return
+    const opacity = !playing
+      ? 1
+      : Math.min(1, seconds / loopFadeIn, Math.max(0, (duration - seconds) / loopFadeOut))
+    stage.style.opacity = String(opacity)
+  })
+  return null
 }
 
 function PlaybackControl({
