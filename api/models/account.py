@@ -64,6 +64,7 @@ class Account(UserMixin, TypeBase):
 
     role: TenantAccountRole | None = field(default=None, init=False)
     _current_tenant: "Tenant | None" = field(default=None, init=False)
+    _current_tenant_join_status: TenantAccountJoinStatus | None = field(default=None, init=False)
 
     @property
     def is_password_set(self):
@@ -73,8 +74,18 @@ class Account(UserMixin, TypeBase):
     def current_tenant(self):
         return self._current_tenant
 
+    @property
+    def current_tenant_join_status(self) -> TenantAccountJoinStatus | None:
+        """Seat availability for the resolved current workspace membership, or None when unresolved."""
+        return self._current_tenant_join_status
+
     def set_current_tenant_with_session(self, tenant: "Tenant", *, session: Session) -> None:
-        """Set the current tenant and role using the caller-owned session."""
+        """Set the current tenant, role, and seat status using the caller-owned session.
+
+        Preconditions: ``tenant.id`` exists in the database reachable by ``session``.
+        Postconditions: when a membership row exists, ``_current_tenant``, ``role``, and
+        ``_current_tenant_join_status`` reflect that row; otherwise current tenant and seat status are cleared.
+        """
         tenant_join_query = select(TenantAccountJoin).where(
             TenantAccountJoin.tenant_id == tenant.id, TenantAccountJoin.account_id == self.id
         )
@@ -85,15 +96,22 @@ class Account(UserMixin, TypeBase):
         if tenant_join:
             self.role = TenantAccountRole(tenant_join.role)
             self._current_tenant = tenant_reloaded
+            self._current_tenant_join_status = TenantAccountJoinStatus(tenant_join.status)
             return
         self._current_tenant = None
+        self._current_tenant_join_status = None
 
     @property
     def current_tenant_id(self) -> str | None:
         return self._current_tenant.id if self._current_tenant else None
 
     def set_tenant_id_with_session(self, tenant_id: str, *, session: Session) -> None:
-        """Set the current tenant by id using the caller-owned session."""
+        """Set the current tenant, role, and seat status by id using the caller-owned session.
+
+        Preconditions: ``session`` can read ``Tenant`` and ``TenantAccountJoin`` rows.
+        Postconditions: when a matching membership exists, ``_current_tenant``, ``role``, and
+        ``_current_tenant_join_status`` match that row; otherwise existing fields remain unchanged.
+        """
         query = select(Tenant, TenantAccountJoin).where(
             Tenant.id == tenant_id, TenantAccountJoin.tenant_id == Tenant.id, TenantAccountJoin.account_id == self.id
         )
@@ -103,6 +121,7 @@ class Account(UserMixin, TypeBase):
         tenant, join = tenant_account_join
         self.role = TenantAccountRole(join.role)
         self._current_tenant = tenant
+        self._current_tenant_join_status = TenantAccountJoinStatus(join.status)
 
     @property
     def current_role(self):

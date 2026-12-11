@@ -17,7 +17,12 @@ from controllers.common.errors import (
     register_moderation_error_handlers,
     register_permission_error_handler,
 )
-from controllers.console.error import NotInitValidateError, NotSetupError, UnauthorizedAndForceLogout
+from controllers.console.error import (
+    NotInitValidateError,
+    NotSetupError,
+    UnauthorizedAndForceLogout,
+    WorkspaceMemberDisabledError,
+)
 from controllers.console.workspace.error import AccountNotInitializedError
 from libs.external_api import ExternalApi
 from machinery.errors import ActiveWorkspaceRequiredError
@@ -49,6 +54,7 @@ api.document_generic_errors(
     NotInitValidateError,
     AccountNotInitializedError,
     UnauthorizedAndForceLogout,
+    WorkspaceMemberDisabledError,
     InvalidArgumentError,
     NotFoundError,
     UnauthorizedError,

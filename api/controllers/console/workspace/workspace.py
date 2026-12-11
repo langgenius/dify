@@ -26,6 +26,9 @@ from controllers.console.error import (
     NotAllowedCreateWorkspace,
     WorkspacesLimitExceeded,
 )
+from controllers.console.error import (
+    WorkspaceMemberDisabledError as WorkspaceMemberDisabledHttpError,
+)
 from controllers.console.flask_admission import console_account_admission, console_admin_admission
 from controllers.console.workspace.error import CurrentWorkspaceArchivedError
 from controllers.console.wraps import model_validate
@@ -39,6 +42,7 @@ from machinery.context import RequestContext
 from services.errors import file as file_errors
 from services.errors.workspace import (
     WorkspaceArchivedError,
+    WorkspaceMemberDisabledError,
     WorkSpaceNotAllowedCreateError,
     WorkspaceNotFoundError,
     WorkspaceNotLinkedError,
@@ -270,7 +274,7 @@ class WorkspaceActivationApi(Resource):
 @console_ns.route("/workspaces")
 class TenantListApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[TenantListResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(allow_disabled_workspace_member=True)
     def get(self, request_context: RequestContext):
         workspaces = application_services().workspaces.queries.list_for_account(request_context)
         return dump_response(TenantListResponse, {"workspaces": workspaces}), HTTPStatus.OK
@@ -308,13 +312,15 @@ class SwitchWorkspaceApi(Resource):
     @error_responses(AccountNotLinkTenantError)
     @console_ns.expect(console_ns.models[SwitchWorkspacePayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SwitchWorkspaceResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(allow_disabled_workspace_member=True)
     def post(self, context: RequestContext):
         args = SwitchWorkspacePayload.model_validate(console_ns.payload or {})
         try:
             tenant = application_services().workspaces.management.switch(context, args.tenant_id)
         except WorkspaceNotLinkedError as exc:
             raise AccountNotLinkTenantError("Account not link tenant") from exc
+        except WorkspaceMemberDisabledError as exc:
+            raise WorkspaceMemberDisabledHttpError() from exc
         except WorkspaceNotFoundError as exc:
             raise NotFound() from exc
         return dump_response(SwitchWorkspaceResponse, {"result": "success", "new_tenant": tenant})

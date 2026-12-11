@@ -14,7 +14,7 @@ from werkzeug.exceptions import Forbidden, HTTPException, Unauthorized
 from constants.oauth_bearer import TokenType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
-from controllers.openapi._errors import CatalogStale, ServiceApiDisabled
+from controllers.openapi._errors import CatalogStale, OpenApiErrorCode, ServiceApiDisabled, WorkspaceMemberDisabled
 from controllers.openapi.auth import loaders
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.personal_access import CheckPersonalAccess
@@ -36,6 +36,7 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import _SUBJECT_CLASSES, AccountSubject, Subject
 from enums import DeploymentEdition
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from libs.oauth_bearer import AuthContext, try_get_auth_ctx
 from machinery.context import AppRequestContext, RequestContext
 from machinery.scope import UNRESTRICTED
@@ -406,4 +407,37 @@ def test_account_pipeline_denies_pat_without_policy_before_loading_resources(
         with pytest.raises(Forbidden, match="personal_access_token_not_supported"):
             _run(AccountPipeline(), subject, ctx, sqlite_session, call=never_reached)
 
+    assert try_get_auth_ctx() is None
+
+
+def test_account_pipeline_rejects_disabled_workspace_member_for_pat_with_403(
+    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from models.account import TenantAccountJoin
+
+    disabled_join = TenantAccountJoin(
+        tenant_id=TENANT_ID,
+        account_id=ACCOUNT_ID,
+        current=True,
+        role=TenantAccountRole.EDITOR,
+        status=TenantAccountJoinStatus.DISABLED,
+    )
+    persist(sqlite_session, make_app(), make_tenant(), make_account(), disabled_join)
+    monkeypatch.setattr(MOUNT, never_reached)
+    subject = AccountSubject(make_auth(TokenType.PERSONAL_ACCESS))
+    ctx = Context(subject, sqlite_session, {"app_id": APP_ID}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS)
+
+    with app.test_request_context(f"/openapi/v1/apps/{APP_ID}", headers=_current_catalog(app)):
+        with pytest.raises(WorkspaceMemberDisabled) as caught:
+            _run(
+                AccountPipeline(),
+                subject,
+                ctx,
+                sqlite_session,
+                requirements=(CheckWorkspaceMember(),),
+                call=never_reached,
+            )
+
+    assert caught.value.code == 403
+    assert caught.value.error_code == OpenApiErrorCode.WORKSPACE_MEMBER_DISABLED
     assert try_get_auth_ctx() is None

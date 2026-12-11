@@ -11,7 +11,9 @@ from werkzeug.local import LocalProxy
 
 from configs import dify_config
 from dify_app import DifyApp
+from enums.account import TenantAccountJoinStatus
 from extensions.ext_login import DifyLoginManager
+from libs.exception import WorkspaceMemberDisabledError
 from libs.token import check_csrf_token
 from machinery.errors import ActiveWorkspaceRequiredError
 from models import Account
@@ -105,6 +107,45 @@ def resolve_tenant_id_fallback(current_tenant_id: str | None = None) -> str:
     return current_account_with_tenant().tenant_id
 
 
+def _wrap_login_required[R](
+    func: Callable[..., R], *, allow_disabled_workspace_member: bool
+) -> Callable[..., R | Response]:
+    """Enforce session authentication, CSRF, and active workspace seat status.
+
+    Preconditions: runs inside a Flask request context unless ``LOGIN_DISABLED`` is set.
+    Postconditions: rejects unauthenticated callers with 401 and, unless explicitly opted out,
+    rejects accounts whose resolved current workspace seat is ``disabled`` with 403
+    ``workspace_member_disabled`` without clearing session cookies or querying Billing.
+    """
+
+    @wraps(func)
+    def decorated_view(*args: Any, **kwargs: Any) -> R | Response:
+        # The overloads keep Resource methods method-aware for pyrefly while
+        # preserving support for plain Flask view functions.
+        if request.method in EXEMPT_METHODS or dify_config.LOGIN_DISABLED:
+            return current_app.ensure_sync(func)(*args, **kwargs)
+
+        user = _resolve_current_user()
+        if user is None or not user.is_authenticated:
+            # `DifyLoginManager` guarantees that the registered unauthorized handler
+            # is surfaced here as a concrete Flask `Response`.
+            unauthorized_response: Response = _get_login_manager().unauthorized()
+            return unauthorized_response
+        g._login_user = user
+        # we put csrf validation here for less conflicts
+        # TODO: maybe find a better place for it.
+        check_csrf_token(request, user.id)
+        if (
+            not allow_disabled_workspace_member
+            and isinstance(user, Account)
+            and user.current_tenant_join_status == TenantAccountJoinStatus.DISABLED
+        ):
+            raise WorkspaceMemberDisabledError()
+        return current_app.ensure_sync(func)(*args, **kwargs)
+
+    return decorated_view
+
+
 @overload
 def login_required[T, **P, R](
     func: Callable[Concatenate[T, P], R],
@@ -148,27 +189,19 @@ def login_required[R](func: Callable[..., R]) -> Callable[..., R | Response]:
     :param func: The view function to decorate.
     :type func: function
     """
+    return _wrap_login_required(func, allow_disabled_workspace_member=False)
 
-    @wraps(func)
-    def decorated_view(*args: Any, **kwargs: Any) -> R | Response:
-        # The overloads keep Resource methods method-aware for pyrefly while
-        # preserving support for plain Flask view functions.
-        if request.method in EXEMPT_METHODS or dify_config.LOGIN_DISABLED:
-            return current_app.ensure_sync(func)(*args, **kwargs)
 
-        user = _resolve_current_user()
-        if user is None or not user.is_authenticated:
-            # `DifyLoginManager` guarantees that the registered unauthorized handler
-            # is surfaced here as a concrete Flask `Response`.
-            unauthorized_response: Response = _get_login_manager().unauthorized()
-            return unauthorized_response
-        g._login_user = user
-        # we put csrf validation here for less conflicts
-        # TODO: maybe find a better place for it.
-        check_csrf_token(request, user.id)
-        return current_app.ensure_sync(func)(*args, **kwargs)
+def login_required_allowing_disabled_member[T, **P, R](
+    func: Callable[Concatenate[T, P], R],
+) -> Callable[Concatenate[T, P], R | Response]:
+    """Require authentication and CSRF while admitting a disabled seat in the current workspace.
 
-    return decorated_view
+    Preconditions: reserved for bootstrap and workspace-switching endpoints (such as
+    ``GET /account/profile``, ``GET /workspaces``, and ``POST /workspaces/switch``).
+    Postconditions: preserves normal 401 and CSRF enforcement without rejecting a disabled seat.
+    """
+    return _wrap_login_required(func, allow_disabled_workspace_member=True)
 
 
 def _get_user() -> EndUser | Account | None:

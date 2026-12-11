@@ -15,11 +15,17 @@ from sqlalchemy.orm import Session
 from werkzeug.test import EnvironBuilder
 
 from controllers.console.socketio import workflow
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from extensions.ext_redis import RedisClientWrapper
 from extensions.otel import workflow_collaboration
 from extensions.otel.workflow_collaboration import WorkflowCollaborationMetrics
+from models.account import Account, Tenant
 from services.errors.billing import BillingUpstreamUnavailableError
-from services.workflow_collaboration_service import WorkflowCollaborationNotEntitledError, WorkflowPageResume
+from services.workflow_collaboration_service import (
+    WorkflowCollaborationMemberDisabledError,
+    WorkflowCollaborationNotEntitledError,
+    WorkflowPageResume,
+)
 
 PAGE_ID = "97b8e908-8f47-4ad8-95d9-f8ebe3da8218"
 
@@ -148,8 +154,55 @@ def test_user_connect_distinguishes_plan_rejection_from_missing_access(
     monkeypatch.setattr(workflow.collaboration_service, "authorize_and_join_workflow_room", not_entitled)
     assert server.handlers["/"]["user_connect"]("sid-1", {"workflow_id": "wf-1"}) == ({"msg": "not_entitled"}, 403)
 
+    def member_disabled(*_args: object, **_kwargs: object) -> None:
+        raise WorkflowCollaborationMemberDisabledError
+
+    monkeypatch.setattr(workflow.collaboration_service, "authorize_and_join_workflow_room", member_disabled)
+    assert server.handlers["/"]["user_connect"]("sid-1", {"workflow_id": "wf-1"}) == (
+        {"msg": "workspace_member_disabled"},
+        403,
+    )
+
     monkeypatch.setattr(workflow.collaboration_service, "authorize_and_join_workflow_room", lambda *_args, **_kw: None)
     assert server.handlers["/"]["user_connect"]("sid-1", {"workflow_id": "wf-1"}) == ({"msg": "unauthorized"}, 401)
+
+
+def test_socket_connect_rejects_disabled_workspace_member(
+    collaboration_server: tuple[socketio.Server, WorkflowCollaborationMetrics, InMemoryMetricReader],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server, _, reader = collaboration_server
+    eio_sid = "connect-disabled-member"
+    transport = Socket(server.eio, eio_sid)
+    server.eio.sockets[eio_sid] = transport
+    builder = EnvironBuilder(path="/socket.io", headers=[("Authorization", "Bearer valid-token")])
+    try:
+        server.environ[eio_sid] = builder.get_environ()
+    finally:
+        builder.close()
+
+    disabled_account = Account(name="Disabled", email="disabled@example.com")
+    disabled_account.id = "u-disabled"
+    tenant = Tenant(name="Workspace")
+    tenant.id = "t-1"
+    disabled_account._current_tenant = tenant
+    disabled_account.role = TenantAccountRole.EDITOR
+    disabled_account._current_tenant_join_status = TenantAccountJoinStatus.DISABLED
+
+    monkeypatch.setattr(workflow.PassportService, "verify", lambda _self, _token: {"user_id": disabled_account.id})
+    services = MagicMock()
+    services.accounts.identity.load_user.return_value = disabled_account
+    monkeypatch.setattr(workflow, "application_services", lambda: services)
+    save_identity = MagicMock()
+    monkeypatch.setattr(workflow.collaboration_service, "save_socket_identity", save_identity)
+
+    server._handle_connect(eio_sid, "/", None)
+
+    response = Packet(encoded_packet=transport.queue.get_nowait().data)
+    assert response.packet_type == CONNECT_ERROR
+    assert server.manager.sid_from_eio_sid(eio_sid, "/") is None
+    save_identity.assert_not_called()
+    _assert_single_event(_read_metrics(reader), "connect", "rejected")
 
 
 @pytest.mark.parametrize("with_resume", [False, True])

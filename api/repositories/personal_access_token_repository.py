@@ -11,6 +11,7 @@ from sqlalchemy import Select, String, cast, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.account import TenantAccountJoinStatus
 from libs.datetime_utils import naive_utc_now
 from libs.helper import escape_like_pattern
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
@@ -338,7 +339,9 @@ class PersonalAccessTokenRepository:
                 )
                 current = session.scalar(
                     select(TenantAccountJoin.tenant_id).where(
-                        TenantAccountJoin.account_id == account_id, TenantAccountJoin.current.is_(True)
+                        TenantAccountJoin.account_id == account_id,
+                        TenantAccountJoin.current.is_(True),
+                        TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
                     )
                 )
                 if (
@@ -390,6 +393,7 @@ class PersonalAccessTokenRepository:
                     .where(
                         Tenant.id.in_(added_workspaces),
                         TenantAccountJoin.account_id == account_id,
+                        TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
                         Tenant.status == TenantStatus.NORMAL,
                     )
                 )
@@ -420,6 +424,7 @@ class PersonalAccessTokenRepository:
             .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
             .where(
                 TenantAccountJoin.account_id == account_id,
+                TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
                 Tenant.status == TenantStatus.NORMAL,
                 App.status == "normal",
                 App.mode.in_(SUPPORTED_APP_TYPES),
@@ -433,7 +438,11 @@ class PersonalAccessTokenRepository:
             select(Dataset, Tenant.name)
             .join(Tenant, Tenant.id == Dataset.tenant_id)
             .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
-            .where(TenantAccountJoin.account_id == account_id, Tenant.status == TenantStatus.NORMAL)
+            .where(
+                TenantAccountJoin.account_id == account_id,
+                TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
+                Tenant.status == TenantStatus.NORMAL,
+            )
         )
 
     @classmethod
@@ -498,6 +507,7 @@ class PersonalAccessTokenRepository:
                     .where(
                         Tenant.id.in_(workspace_ids),
                         TenantAccountJoin.account_id == account_id,
+                        TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
                         Tenant.status == TenantStatus.NORMAL,
                     )
                 )
@@ -578,6 +588,7 @@ class PersonalAccessTokenRepository:
                 .where(
                     TenantAccountJoin.account_id == account_id,
                     TenantAccountJoin.current.is_(True),
+                    TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
                     Tenant.status == TenantStatus.NORMAL,
                 )
             ).first()
@@ -635,6 +646,7 @@ class PersonalAccessTokenRepository:
                 .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
                 .where(
                     TenantAccountJoin.account_id == account_id,
+                    TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
                     Tenant.status == TenantStatus.NORMAL,
                 )
             )

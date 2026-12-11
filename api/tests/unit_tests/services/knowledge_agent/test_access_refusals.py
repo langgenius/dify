@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.account import TenantAccountJoinStatus
 from models.account import TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentGrant
 from models.oauth import OAuthAccessToken
@@ -249,6 +250,36 @@ def test_the_token_endpoint_is_closed_while_the_deployment_switch_is_off(world: 
     world.deployment.on = True
     # The refusal did not rotate the refresh token.
     assert world.service.exchange_token(refresh, URLS)["refresh_token"] != tokens["refresh_token"]
+
+
+def test_disabled_workspace_member_is_refused_on_bearer_refresh_and_code_exchange(world: World) -> None:
+    client_id = register(world)
+    flow = authorize(world, client_id=client_id, spaces=["kb-handbook"])
+    tokens = exchange(world, flow)
+    pending_flow = authorize(world, client_id=client_id, spaces=["kb-handbook"])
+
+    with world.sessions.begin() as session:
+        join = session.scalar(
+            select(TenantAccountJoin).where(
+                TenantAccountJoin.tenant_id == world.tenant,
+                TenantAccountJoin.account_id == world.member_account.id,
+            )
+        )
+        assert join is not None
+        join.status = TenantAccountJoinStatus.DISABLED
+
+    auth = world.service.authenticate(tokens["access_token"])
+    assert auth == KnowledgeAgentAuthFailure(403, "workspace_member_disabled")
+    assert _live_grants(world)
+
+    refresh_error = _token_error(
+        world,
+        {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id},
+    )
+    assert refresh_error.error == "invalid_grant"
+
+    code_error = _token_error(world, code_form(pending_flow))
+    assert code_error.error == "invalid_grant"
 
 
 @pytest.mark.parametrize(

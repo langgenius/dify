@@ -7,6 +7,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
+from enums.account import TenantAccountJoinStatus
+
 
 @dataclass(frozen=True, slots=True)
 class AccountSnapshot:
@@ -38,13 +40,23 @@ class AccountProfile(AccountSnapshot):
 
     Ownership implies membership. These flags do not grant workspace access and
     do not replace the durable first workspace creation time.
+    ``current_workspace_member_status`` reflects the account's seat availability
+    in the resolved current workspace when one is in scope, or ``None`` otherwise.
     """
 
     has_owned_tenant: bool
     has_tenant: bool
+    current_workspace_member_status: TenantAccountJoinStatus | None = None
 
     @classmethod
-    def from_account(cls, account: AccountSnapshot, *, has_owned_tenant: bool, has_tenant: bool) -> AccountProfile:
+    def from_account(
+        cls,
+        account: AccountSnapshot,
+        *,
+        has_owned_tenant: bool,
+        has_tenant: bool,
+        current_workspace_member_status: TenantAccountJoinStatus | None = None,
+    ) -> AccountProfile:
         """Extend an Account snapshot with membership facts from the same read."""
         return cls(
             id=account.id,
@@ -63,6 +75,7 @@ class AccountProfile(AccountSnapshot):
             first_workspace_created_at=account.first_workspace_created_at,
             has_owned_tenant=has_owned_tenant,
             has_tenant=has_tenant,
+            current_workspace_member_status=current_workspace_member_status,
         )
 
 

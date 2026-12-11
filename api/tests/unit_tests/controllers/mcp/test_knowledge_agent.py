@@ -122,6 +122,14 @@ def test_invalid_tokens_and_disabled_workspaces_are_refused(app: Flask, service:
     service.auth = KnowledgeAgentAuthFailure(403, "agent_access_disabled")
     response = _post(app, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, {"Authorization": "Bearer dfok_x"})
     assert response.status_code == 403
+    assert json.loads(response.get_data())["error"] == "agent_access_disabled"
+    service.auth = KnowledgeAgentAuthFailure(403, "workspace_member_disabled")
+    response = _post(app, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, {"Authorization": "Bearer dfok_x"})
+    assert response.status_code == 403
+    assert json.loads(response.get_data()) == {
+        "error": "workspace_member_disabled",
+        "error_description": "Your access to this workspace is disabled",
+    }
 
 
 def test_tools_list_over_stateless_http(app: Flask, service: StubService) -> None:

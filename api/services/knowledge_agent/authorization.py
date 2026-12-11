@@ -39,7 +39,7 @@ from services.knowledge_agent.oauth import (
     verify_pkce,
 )
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
-from services.knowledge_agent.tokens import KnowledgeAgentTokenStore, member_active
+from services.knowledge_agent.tokens import KnowledgeAgentTokenStore, account_member_active, member_active
 
 CODE_REPLAY_MEMORY_SECONDS = 600
 _CODE_KEY = "knowledge_agent:code:{hash}"
@@ -225,6 +225,9 @@ class KnowledgeAgentAuthorizationServer:
             self._redis.delete(used_key)
             return rejection
         with self._sessions.begin() as session:
+            if not account_member_active(session, account_id=payload["account_id"], tenant_id=payload["tenant_id"]):
+                self._redis.delete(used_key)
+                return KnowledgeAgentOAuthError("invalid_grant", "The workspace membership is no longer active")
             # Connecting the same client again in the same workspace replaces the earlier connection.
             previous = session.scalars(
                 sa.select(KnowledgeAgentGrant.id).where(

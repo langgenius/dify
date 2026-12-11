@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.rbac import RBACPermission, RBACResourceScope
-from models.account import Account
+from enums.account import TenantAccountJoinStatus
+from models.account import Account, TenantAccountJoin
 from models.model import App
 from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository, WorkflowSessionInfo
 from services.account_avatar_service import AccountAvatarService
@@ -31,6 +32,10 @@ _PROCESS_SERVER_ID_PID: int | None = None
 
 class WorkflowCollaborationNotEntitledError(Exception):
     """The workspace cannot use workflow collaboration."""
+
+
+class WorkflowCollaborationMemberDisabledError(Exception):
+    """The account's seat in the target workspace is disabled."""
 
 
 class WorkflowPageResume(NamedTuple):
@@ -210,8 +215,26 @@ class WorkflowCollaborationService:
         return str(user_id), is_leader
 
     def _can_access_workflow(self, workflow_id: str, tenant_id: str, user_id: str, *, session: Session) -> bool:
-        """Check tenant and app permission without relying on Flask's scoped session."""
+        """Check target workspace seat status and app permission without relying on Flask's scoped session.
+
+        Preconditions: ``workflow_id``, ``tenant_id``, and ``user_id`` come from the authenticated
+        socket session and ``user_connect`` payload; ``session`` is an open SQLAlchemy session.
+        Postconditions: raises ``WorkflowCollaborationMemberDisabledError`` if the target workspace
+        ``TenantAccountJoin.status`` is ``disabled`` (without querying Billing or recalculating seats);
+        returns ``False`` if the membership or workflow app is absent or RBAC denies edit access;
+        returns ``True`` when the member holds an active seat and edit permission on the workflow.
+        """
         with session.begin():
+            membership_status = session.scalar(
+                select(TenantAccountJoin.status).where(
+                    TenantAccountJoin.tenant_id == tenant_id,
+                    TenantAccountJoin.account_id == user_id,
+                )
+            )
+            if membership_status is None:
+                return False
+            if membership_status != TenantAccountJoinStatus.ACTIVE:
+                raise WorkflowCollaborationMemberDisabledError
             app = session.execute(
                 select(App.id, App.maintainer).where(
                     App.id == workflow_id, App.tenant_id == tenant_id, App.status == "normal"

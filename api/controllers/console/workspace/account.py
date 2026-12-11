@@ -21,7 +21,12 @@ from controllers.common.fields import (
     VerificationTokenResponse,
 )
 from controllers.common.file_response import harden_active_content_response
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import (
+    query_params_from_model,
+    register_enum_models,
+    register_response_schema_models,
+    register_schema_models,
+)
 from controllers.console import console_ns
 from controllers.console.auth.error import (
     EmailAlreadyInUseError,
@@ -63,6 +68,7 @@ from controllers.console.wraps import (
     model_validate,
     setup_required,
 )
+from enums.account import TenantAccountJoinStatus
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.member_fields import AccountProfileResponse, AccountResponse
@@ -232,6 +238,7 @@ class EducationAutocompleteResponse(ResponseModel):
     has_next: bool
 
 
+register_enum_models(console_ns, TenantAccountJoinStatus)
 register_response_schema_models(
     console_ns,
     AccountResponse,
@@ -281,12 +288,17 @@ class AccountInitApi(Resource):
 
 @console_ns.route("/account/profile")
 class AccountProfileApi(Resource):
-    @console_ns.doc(description="Get the Console Account profile. A session without an active workspace returns 401.")
+    @console_ns.doc(
+        description=(
+            "Get the Console Account profile, including current workspace member availability. "
+            "A session without an active workspace returns 401."
+        )
+    )
     @error_responses(AccountNotFound)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountProfileResponse.__name__])
-    @console_account_admission(require_valid_enterprise_license=True)
+    @console_account_admission(require_valid_enterprise_license=True, allow_disabled_workspace_member=True)
     def get(self, request_context: RequestContext):
-        """Return the profile for an admitted Console workspace without provisioning one."""
+        """Return the profile and current workspace seat status without provisioning or Billing lookups."""
         try:
             account = application_services().accounts.profile.get(request_context)
         except account_errors.AccountNotFoundError as error:
