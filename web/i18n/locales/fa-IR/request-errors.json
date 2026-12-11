@@ -93,6 +93,7 @@
   "code.invitation_account_mismatch": "این دعوت‌نامه برای حساب دیگری ارسال شده است. با حساب دعوت‌شده وارد شوید.",
   "code.knowledge_fs_space_not_found": "پایگاه دانش Agent پیدا نشد.",
   "code.limit_exceeded": "این کار از محدودیت اعضا، جایگاه‌ها یا فضاهای کاری طرح یا مجوز شما فراتر می‌رود.",
+  "code.log_export_result_not_found": "این خروجی ناموفق گزارش‌ها دیگر در دسترس نیست.",
   "code.malformed_upload_token": "قالب پیوند بارگذاری نادرست است.",
   "code.member_not_in_tenant": "این عضو در این فضای کاری نیست.",
   "code.message_cursor_not_found": "فهرست پیام‌ها تغییر کرده است. آن را تازه‌سازی کنید و دوباره امتحان کنید.",

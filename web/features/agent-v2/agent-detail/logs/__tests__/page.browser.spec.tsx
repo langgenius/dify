@@ -12,6 +12,8 @@ import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
   expectedAutoLogExportDownload,
+  logExportAccountId,
+  logExportResultDismissHandlers,
 } from '@/features/log-export/__tests__/test-helpers'
 import agentV2 from '@/i18n/locales/en-US/agent-v-2.json'
 import appLog from '@/i18n/locales/en-US/app-log.json'
@@ -53,7 +55,12 @@ const fake = setupFakeApi({
   console: {
     features: { get: () => createFeaturesFixture() },
     systemFeatures: { get: () => createSystemFeaturesFixture() },
-    workspaces: { current: { summary: { get: () => initialWorkspaceSummary } } },
+    workspaces: {
+      current: {
+        summary: { get: () => initialWorkspaceSummary },
+        logExports: logExportResultDismissHandlers,
+      },
+    },
     agent: {
       byAgentId: {
         get: () => createAgentFixture({ name: 'Agent log export test' }),
@@ -202,7 +209,7 @@ it('keeps identities selectable after narrowing the list and exports both select
   fake.console.workspaces.current.summary.get.mockResolvedValue(workspace)
   const i18n = await createLogsI18n()
   const { queryClient } = createConsoleQueryWrapper({
-    accountProfile: { timezone: 'UTC' },
+    accountProfile: { id: logExportAccountId, timezone: 'UTC' },
     systemFeatures: { deployment_edition: 'COMMUNITY' },
     currentWorkspace: workspace,
   })

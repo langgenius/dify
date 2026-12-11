@@ -9,6 +9,8 @@ import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
   expectedAutoLogExportDownload,
+  logExportAccountId,
+  logExportResultDismissHandlers,
 } from '@/features/log-export/__tests__/test-helpers'
 import { MAX_LOG_IDENTITIES_PER_SOURCE } from '@/features/logs/filters/log-identity'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
@@ -54,6 +56,7 @@ const fake = setupFakeApi(() => {
   let task: WorkflowLogExportLatestTaskResponse | null = null
   return {
     console: {
+      workspaces: { current: { logExports: logExportResultDismissHandlers } },
       apps: {
         byAppId: {
           workflowAppLogs: {
@@ -120,7 +123,7 @@ async function renderLogs(
   { wrapper: UrlState } = createNuqsTestWrapper(),
 ) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { timezone: 'UTC' },
+    accountProfile: { id: logExportAccountId, timezone: 'UTC' },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role },
     systemFeatures: { deployment_edition: 'CLOUD' },
     features: { billing: { subscription: { plan: sandbox ? 'sandbox' : 'professional' } } },

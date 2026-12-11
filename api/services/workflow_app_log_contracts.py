@@ -12,6 +12,7 @@ class WorkflowLogScope:
 
     tenant_id: str
     app_id: str
+    app_name: str | None = None  # Absent when the scope is reconstructed by a CSV writer.
 
 
 @dataclass(frozen=True, slots=True)

@@ -41,6 +41,7 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
     },
     byAgentId: {
       logExports: logExportMutationPolicies<{ agent_id: string }>(
+        consoleQuery,
         ({ agent_id }) =>
           consoleQuery.agent.byAgentId.logExports.latest.get.queryKey({
             input: { params: { agent_id } },
@@ -459,7 +460,7 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
       delete: {
         mutationOptions: {
           // The agent's tags lose their usage.
-          meta: { alsoInvalidate: ['tags'] },
+          meta: { alsoInvalidate: ['tags', 'workspaces.current.logExports'] },
           onSuccess: async (_data, variables, _onMutateResult, context) => {
             context.client.removeQueries({
               queryKey: consoleQuery.agent.byAgentId.key({
