@@ -212,7 +212,7 @@ Get account avatar url
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /account/mcp-server
-**Where an agent connects to the openapi MCP server, and whether this deployment offers it**
+**Where an agent connects to the openapi MCP server, and whether it is on in this deployment**
 
 #### Responses
 
@@ -22268,7 +22268,7 @@ This email account has been deleted within the past 30 days and is temporarily u
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| available | boolean | Whether this deployment offers the openapi MCP server | Yes |
+| mcp_enabled | boolean | Whether the openapi MCP server is on in this deployment | Yes |
 | mcp_url | string | Where an agent connects to the openapi MCP server | Yes |
 
 #### AccountNotFoundError
