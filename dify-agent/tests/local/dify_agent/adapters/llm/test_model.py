@@ -2622,3 +2622,21 @@ def test_request_rejects_unsupported_pydantic_ai_request_parts(
                 )
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("raw_reason", "expected"),
+    [
+        ("end_turn", "stop"),
+        ("stop_sequence", "stop"),
+        ("max_tokens", "length"),
+        ("tool_use", "tool_call"),
+        ("refusal", "content_filter"),
+        ("tool_calls", "tool_call"),
+        ("stop", "stop"),
+    ],
+)
+def test_normalize_finish_reason_maps_anthropic_stop_reasons(raw_reason: str, expected: str) -> None:
+    from dify_agent.adapters.llm.model import _normalize_finish_reason
+
+    assert _normalize_finish_reason(raw_reason) == expected

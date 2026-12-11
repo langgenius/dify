@@ -1036,13 +1036,25 @@ def _map_usage(usage: LLMUsage) -> RequestUsage:
     return RequestUsage(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens)
 
 
+_FINISH_REASON_MAP: dict[str, FinishReason] = {
+    "stop": "stop",
+    "end_turn": "stop",
+    "stop_sequence": "stop",
+    "length": "length",
+    "max_tokens": "length",
+    "content_filter": "content_filter",
+    "refusal": "content_filter",
+    "error": "error",
+    "tool_call": "tool_call",
+    "tool_calls": "tool_call",
+    "tool_use": "tool_call",
+    "function_call": "tool_call",
+    "function_calls": "tool_call",
+}
+
+
 def _normalize_finish_reason(finish_reason: str) -> FinishReason:
-    lowered = finish_reason.lower()
-    if lowered in {"stop", "length", "content_filter", "error", "tool_call"}:
-        return cast(FinishReason, lowered)
-    if lowered in {"tool_calls", "function_call", "function_calls"}:
-        return "tool_call"
-    return "error"
+    return _FINISH_REASON_MAP.get(finish_reason.lower(), "error")
 
 
 def _normalize_tool_call_id(tool_call_id: str | None) -> str | None:
