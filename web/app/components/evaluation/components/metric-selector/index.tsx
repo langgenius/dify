@@ -249,6 +249,7 @@ const MetricSelector = ({ resourceType, resourceId, triggerClassName }: MetricSe
                   addLabel={t(($) => $['metrics.addCustom'])}
                   infoLabel={t(($) => $['metrics.custom.title'])}
                   infoDescription={t(($) => $['metrics.custom.info'])}
+                  infoDocPath="/use-dify/evaluate/custom-evaluators"
                   createLabel={t(($) => $['metrics.custom.createWorkflow'])}
                   createHref={canCreateWorkflowApp ? createWorkflowAppHref : undefined}
                   description={
