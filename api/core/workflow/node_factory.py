@@ -815,6 +815,7 @@ class DifyNodeFactory(NodeFactory):
             from core.workflow.nodes.agent_v2.output_file_rebacker import reback_tool_file_output
             from core.workflow.nodes.agent_v2.output_type_checker import PerOutputTypeChecker
             from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
+            from extensions.ext_application_services import application_agent_call_launch, application_services
 
             return {
                 "root_runtime_state": self._root_runtime_state,
@@ -822,6 +823,7 @@ class DifyNodeFactory(NodeFactory):
                 "binding_resolver": WorkflowAgentBindingResolver(),
                 "runtime_request_builder": WorkflowAgentRuntimeRequestBuilder(
                     request_builder=AgentBackendRunRequestBuilder(),
+                    call_launch=application_agent_call_launch(),
                 ),
                 "agent_backend_client": create_agent_backend_run_client(
                     base_url=dify_config.AGENT_BACKEND_BASE_URL,
@@ -838,6 +840,13 @@ class DifyNodeFactory(NodeFactory):
                 # Stage 4 §5/§7: per-output validation + failure orchestration. The
                 # tenant validator resolves ToolFile (canonical) + UploadFile refs.
                 "type_checker": PerOutputTypeChecker(file_validator=AgentOutputFileTenantValidator()),
+                "output_file_authority": (
+                    lambda scope, native_run_id, candidates: (
+                        application_services().agent_call_files.workflow_output_tool_ids(
+                            scope, native_run_id, candidates
+                        )
+                    )
+                ),
                 "failure_orchestrator": OutputFailureOrchestrator(),
                 "session_store": WorkflowAgentWorkspaceStore(),
             }

@@ -1,5 +1,6 @@
 """Inner API endpoint for Agent core tool invocation."""
 
+from contextlib import AbstractContextManager, nullcontext
 from http import HTTPStatus
 
 from flask_restx import Resource
@@ -12,13 +13,16 @@ from controllers.inner_api.agent.errors import (
     AgentInnerAppTenantMismatchHttpError,
     AgentToolCredentialInvalidHttpError,
     AgentToolDeclarationNotFoundHttpError,
+    AgentToolFilePermissionDeniedHttpError,
     AgentToolInvocationFailedHttpError,
     AgentToolParametersInvalidHttpError,
     AgentToolUnexpectedHttpError,
     InvalidAgentRequestError,
 )
 from controllers.inner_api.wraps import agent_inner_api_only
+from core.tools.tool_file_manager import bind_agent_tool_file_producer
 from extensions.ext_application_services import application_services
+from services.agent_calls.files import CallFileError
 from services.entities.agent_tool_inner import AgentToolInvokeRequest, AgentToolInvokeResponse
 from services.errors.agent_inner import (
     AgentInnerAppNotFoundError,
@@ -50,8 +54,22 @@ class AgentToolInvokeApi(Resource):
         except ValidationError as exc:
             raise InvalidAgentRequestError(description=str(exc)) from exc
 
+        services = application_services()
         try:
-            response = application_services().agent_tools.invoke(request=payload)
+            producer: AbstractContextManager[None] = nullcontext()
+            authority = payload.caller.agent_call_authority
+            if authority is not None:
+                owner = services.agent_call_files.open(authority.claims())
+                if (owner.scope.tenant_id, owner.scope.principal_id) != (
+                    payload.caller.tenant_id,
+                    payload.caller.user_id,
+                ):
+                    raise CallFileError("permission_denied")
+                producer = bind_agent_tool_file_producer(owner.scope.tenant_id, owner.scope.principal_id, owner.run_id)
+            with producer:
+                response = services.agent_tools.invoke(request=payload)
+        except CallFileError as exc:
+            raise AgentToolFilePermissionDeniedHttpError() from exc
         except AgentInnerAppNotFoundError as exc:
             raise AgentInnerAppNotFoundHttpError(description=str(exc)) from exc
         except AgentInnerAppTenantMismatchError as exc:

@@ -174,6 +174,7 @@
   "detail.requestId": "(ID da solicitação: {{requestId}})",
   "forbidden.endUserLoginDisabled": "O login de usuários finais não está habilitado.",
   "forbidden.executionDetails": "Você não tem permissão para ver os detalhes internos de execução desta ferramenta.",
+  "forbidden.fileAccessDenied": "Você não tem permissão para acessar este arquivo.",
   "forbidden.invalidOAuthContext": "A sessão de autorização é inválida. Inicie a autorização novamente.",
   "forbidden.invalidSignedRequest": "O link da solicitação é inválido.",
   "forbidden.licenseRequired": "É necessária uma licença válida. Entre em contato com o administrador.",

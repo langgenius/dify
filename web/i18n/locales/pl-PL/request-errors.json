@@ -174,6 +174,7 @@
   "detail.requestId": "(Identyfikator żądania: {{requestId}})",
   "forbidden.endUserLoginDisabled": "Logowanie użytkowników końcowych nie jest włączone.",
   "forbidden.executionDetails": "Nie masz uprawnień do wyświetlania wewnętrznych szczegółów wykonania tego narzędzia.",
+  "forbidden.fileAccessDenied": "Nie masz uprawnień dostępu do tego pliku.",
   "forbidden.invalidOAuthContext": "Sesja autoryzacji jest nieprawidłowa. Rozpocznij autoryzację ponownie.",
   "forbidden.invalidSignedRequest": "Link żądania jest nieprawidłowy.",
   "forbidden.licenseRequired": "Wymagana jest ważna licencja. Skontaktuj się z administratorem.",

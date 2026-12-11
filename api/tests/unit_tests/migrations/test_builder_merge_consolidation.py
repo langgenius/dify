@@ -88,7 +88,7 @@ def test_each_branch_applies_only_the_missing_parent_and_merge(starting: str, pe
         ),
     ],
 )
-def test_current_main_and_builder_checkpoints_upgrade_to_same_head(starting: str, pending: list[str]) -> None:
+def test_main_and_builder_checkpoints_upgrade_to_the_same_builder_merge(starting: str, pending: list[str]) -> None:
     scripts = _scripts()
     head_revision, post_merge = resolve_single_head_after_final_merge(scripts)
     steps = _upgrade_steps(scripts, starting, "head")

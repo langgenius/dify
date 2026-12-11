@@ -26,6 +26,13 @@ _SECRET_KEYS = frozenset(
         "authorization",
         "proxy-authorization",
         "api_key",
+        "api-key",
+        "x-api-key",
+        "x-inner-api-key",
+        "x_api_key",
+        "x_inner_api_key",
+        "cookie",
+        "set-cookie",
         "apikey",
         "secret",
         "secret_key",
@@ -378,6 +385,15 @@ class TraceabilityNormalizer:
         return NormalizedExternalTrace(source_id, digest, "unknown", TraceState.UNAVAILABLE, (), (code,), {})
 
 
+def is_trace_artifact(value: object) -> bool:
+    """Identify an explicitly labeled A2A Traceability artifact independently of payload validity."""
+    return (
+        isinstance(value, Mapping)
+        and isinstance(extensions := value.get("extensions"), list)
+        and TRACEABILITY_URI in extensions
+    )
+
+
 def extract_trace_payloads(response: Mapping[str, Any]) -> tuple[tuple[str, object], ...]:
     """Extract only the exact metadata extension key from known A2A carriers.
 
@@ -406,8 +422,7 @@ def extract_trace_payloads(response: Mapping[str, Any]) -> tuple[tuple[str, obje
             for index, artifact in enumerate(artifacts):
                 item = _mapping(artifact)
                 read(item, f"artifact:{index}")
-                parts, extensions = item.get("parts"), item.get("extensions")
-                explicit = isinstance(extensions, list) and TRACEABILITY_URI in extensions
+                parts = item.get("parts")
                 data_only = (
                     isinstance(parts, list)
                     and bool(parts)
@@ -418,7 +433,7 @@ def extract_trace_payloads(response: Mapping[str, Any]) -> tuple[tuple[str, obje
                         for part in parts
                     )
                 )
-                if explicit and data_only:
+                if is_trace_artifact(item) and data_only:
                     identifier = _text(item.get("artifactId")) or f"artifact:{index}"
                     for part_index, part in enumerate(parts):
                         found.append((f"{identifier}:part:{part_index}", part["data"]))

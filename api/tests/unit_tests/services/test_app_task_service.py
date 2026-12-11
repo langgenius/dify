@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import core.app.apps.base_app_queue_manager as queue_module
 import core.app.apps.execution_coordinator as coordinator_module
+import extensions.ext_application_services as application_module
 import services.app_task_service as task_module
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import (
@@ -48,6 +49,7 @@ from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTri
 from models.workflow import WorkflowType as ModelWorkflowType
 from models.workflow import WorkflowType as _legacy_workflow_task_recovery_WorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from services.agent_calls.contracts import PrincipalKind
 from services.app_task_service import AppTaskControlService, AppTaskService, WorkflowStopOutcome
 from services.file_adapters import build_file_service
 
@@ -1446,3 +1448,41 @@ class TestPausedWorkflowStopCases:
             assert (
                 "Failed to schedule external agent cancellation for stopped workflow_run_id=run-ext-err" in caplog.text
             )
+
+
+@pytest.mark.parametrize(
+    ("mode", "cached_owner", "close_expected"),
+    [
+        (AppMode.AGENT, b"end-user-user-1", True),
+        (AppMode.AGENT, b"end-user-other", False),
+        (AppMode.CHAT, b"end-user-user-1", False),
+    ],
+)
+def test_agent_app_stop_closes_calls_only_after_the_existing_owner_gate(
+    monkeypatch: pytest.MonkeyPatch, mode: AppMode, cached_owner: bytes, close_expected: bool
+) -> None:
+    redis = _AppTaskServiceStopredis(values={_OWNER_KEY: cached_owner})
+    closed: list[dict[str, object]] = []
+
+    class AgentTaskCloser:
+        def close_app_task(self, **scope: object) -> None:
+            # The authenticated transport intent precedes durable Call control.
+            _assert_stop_flag(redis)
+            closed.append(scope)
+
+    monkeypatch.setattr(task_module, "redis_client", redis)
+    monkeypatch.setattr(application_module, "application_agent_call_launch", AgentTaskCloser)
+    AppTaskService.stop_task(_TASK_ID, InvokeFrom.SERVICE_API, _USER_ID, mode, tenant_id="tenant", app_id="app")
+
+    if close_expected:
+        assert closed == [
+            {
+                "tenant_id": "tenant",
+                "app_id": "app",
+                "task_id": _TASK_ID,
+                "principal_kind": PrincipalKind.END_USER,
+                "principal_id": _USER_ID,
+            }
+        ]
+    else:
+        assert closed == []

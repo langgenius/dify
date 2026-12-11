@@ -257,6 +257,8 @@ def init_app(app: DifyApp) -> Celery:
 
     imports = [
         "tasks.external_agent_task",
+        "tasks.external_agent_call_task",
+        "tasks.native_agent_call_task",
         "schedule.collect_agent_sandbox_usage",  # optional background provider accounting
         "tasks.async_workflow_tasks",  # trigger workers
         "tasks.collect_agent_resources_task",  # retired Agent resource collection
@@ -295,6 +297,22 @@ def init_app(app: DifyApp) -> Celery:
 
     # if you add a new task, please add the switch to CeleryScheduleTasksConfig
     beat_schedule: dict[str, CeleryBeatScheduleEntry] = {}
+    if (
+        dify_config.ENABLE_AGENT_CALL_RECOVERY_TASK
+        and dify_config.AGENT_BACKEND_BASE_URL
+        and not dify_config.AGENT_BACKEND_USE_FAKE
+    ):
+        call_interval = dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS
+        beat_schedule["cleanup-retired-agent-call-files"] = {
+            "task": "tasks.native_agent_call_task.cleanup_retired_agent_call_files",
+            "schedule": timedelta(minutes=1),
+            "options": {"queue": "conversation", "expires": 55},
+        }
+        beat_schedule["native-agent-call-recovery"] = {
+            "task": "tasks.native_agent_call_task.recover_native_agent_calls",
+            "schedule": timedelta(seconds=call_interval),
+            "options": {"queue": "conversation", "expires": max(30, call_interval * 2)},
+        }
     if dify_config.ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK:
         beat_schedule["log-export-queue-recovery"] = {
             "task": "tasks.log_export_tasks.recover_log_export_queues",
@@ -302,6 +320,13 @@ def init_app(app: DifyApp) -> Celery:
             "options": {"expires": 240},
         }
     if dify_config.EXTERNAL_AGENTS_ENABLED or dify_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED:
+        if dify_config.ENABLE_AGENT_CALL_RECOVERY_TASK:
+            interval = dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS
+            beat_schedule["external-agent-call-recovery"] = {
+                "task": "tasks.external_agent_call_task.recover_external_agent_calls",
+                "schedule": timedelta(seconds=interval),
+                "options": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE, "expires": max(30, interval * 2)},
+            }
         beat_schedule["external_agent_commands"] = {
             "task": "tasks.external_agent_task.drain_external_commands",
             "schedule": timedelta(seconds=1 if dify_config.EXTERNAL_AGENTS_ENABLED else 5),

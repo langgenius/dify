@@ -904,6 +904,64 @@ Stop a running Agent App chat message generation
 | 200 | Agent app composer saved | **application/json**: [AgentAppComposerResponse](#agentappcomposerresponse)<br> |
 | 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/composer/call-agents
+**List targets for an owned Agent App configuration**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| keyword | query |  | No | string |
+| kind | query |  | No | string, <br>**Available values:** "dify", "external" |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Selectable Call Agents | **application/json**: [CallTargetListResponse](#calltargetlistresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/composer/call-agents/references
+**Check the saved references independently of the candidate list**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Saved Call Agent references | **application/json**: [CallTargetReferencesResponse](#calltargetreferencesresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/composer/call-agents/{kind}/{target_id}/card
+**Read an available candidate's Card and independent edit capability**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| kind | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Call Agent Card | **application/json**: [CallTargetCardResponse](#calltargetcardresponse)<br> |
+| 404 | Not Found | **application/json**: [NotFoundError](#notfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/composer/candidates
@@ -1619,6 +1677,49 @@ Download a completed Agent log CSV from object storage or the Console API
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /agent/{agent_id}/logs/agent-calls/{source_call_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| after_sequence | query |  | No | integer |
+| call_id | query |  | No | string (uuid) |
+| historical | query |  | No | boolean, <br>**Default:** true |
+| limit | query |  | No | integer |
+| offset | query |  | No | integer |
+| revision | query |  | No | integer |
+| step_key | query |  | No | string |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary", <br>**Default:** handoff |
+| agent_id | path |  | Yes | string (uuid) |
+| source_call_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | The admitted target execution and its direct child handoffs | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/logs/agent-calls/{source_call_id}/children/{call_id}/files/{file_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| call_id | path |  | Yes | string (uuid) |
+| file_id | path |  | Yes | string (uuid) |
+| source_call_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Delivered file from an admitted target's direct Call | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 403 | Insufficient log or independent file permission |  |
+| 404 | Target execution unavailable or delivered file deleted |  |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /agent/{agent_id}/logs/identity-options
 **Return matching identities with visible logs in the admitted Agent's WebApp or Workflow sources**
 
@@ -1667,6 +1768,51 @@ Download a completed Agent log CSV from object storage or the Console API
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| after_sequence | query |  | No | integer |
+| call_id | query |  | No | string (uuid) |
+| historical | query |  | No | boolean, <br>**Default:** true |
+| limit | query |  | No | integer |
+| offset | query |  | No | integer |
+| revision | query |  | No | integer |
+| step_key | query |  | No | string |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary", <br>**Default:** handoff |
+| agent_id | path |  | Yes | string (uuid) |
+| conversation_id | path |  | Yes | string (uuid) |
+| message_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Direct handoffs from the admitted Agent App message | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls/{call_id}/files/{file_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| call_id | path |  | Yes | string (uuid) |
+| conversation_id | path |  | Yes | string (uuid) |
+| file_id | path |  | Yes | string (uuid) |
+| message_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Delivered Agent Call file | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 403 | Insufficient permission or file outside the requested log |  |
+| 404 | Delivered file deleted |  |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /agent/{agent_id}/messages/{message_id}
 Get Agent App message details by ID
 
@@ -1706,10 +1852,11 @@ Get Agent App message details by ID
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Agent draft published | **application/json**: [AgentPublishResponse](#agentpublishresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentModelNotConfiguredError](#agentmodelnotconfigurederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentModelNotConfiguredError](#agentmodelnotconfigurederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/referencing-workflows
@@ -4840,6 +4987,70 @@ Search identities in the visible logs of a Workflow app
 | 422 | Unprocessable Entity | **application/json**: [UnprocessableEntityError](#unprocessableentityerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-call-node-executions
+**Expose addresses only from the admitted app's logged Workflow run**
+
+List Agent node executions with Call logs in the specified Workflow log
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+| workflow_run_id | path | Workflow run ID | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent node execution addresses in this Workflow log | **application/json**: [WorkflowAppLogAgentCallNodesResponse](#workflowapplogagentcallnodesresponse)<br> |
+| 404 | Workflow run not found in this app's Logs | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-calls/{call_id}/files/{file_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| call_id | path |  | Yes | string (uuid) |
+| file_id | path |  | Yes | string (uuid) |
+| workflow_run_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Delivered Agent Call file | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 403 | Insufficient permission or file outside the requested log |  |
+| 404 | Delivered file deleted |  |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/node-executions/{node_execution_id}/agent-calls
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| after_sequence | query |  | No | integer |
+| call_id | query |  | No | string (uuid) |
+| historical | query |  | No | boolean, <br>**Default:** true |
+| limit | query |  | No | integer |
+| offset | query |  | No | integer |
+| revision | query |  | No | integer |
+| step_key | query |  | No | string |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary", <br>**Default:** handoff |
+| app_id | path |  | Yes | string (uuid) |
+| node_execution_id | path |  | Yes | string (uuid) |
+| workflow_run_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Direct handoffs from the admitted Workflow node execution | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /apps/{app_id}/workflow-log-exports
 **Admit the app and caller and acknowledge the task after persisting the normalized filters**
 
@@ -5617,6 +5828,23 @@ Sync draft workflow configuration
 | 409 | Conflict | **application/json**: [DraftWorkflowNotSyncError](#draftworkflownotsyncerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /apps/{app_id}/workflows/draft/call-agent-checklist
+**Check the current draft without publishing it or modifying saved references**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Call Agent reference checklist | **application/json**: [CallAgentChecklistResponse](#callagentchecklistresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /apps/{app_id}/workflows/draft/conversation-variables
 **List the member's conversation draft variables, creating missing ones from the defined defaults**
 
@@ -5939,9 +6167,70 @@ Submit human input form preview for workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workflow agent composer saved | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents
+**List targets for an owned Workflow Agent node**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| keyword | query |  | No | string |
+| kind | query |  | No | string, <br>**Available values:** "dify", "external" |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| app_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Selectable Call Agents | **application/json**: [CallTargetListResponse](#calltargetlistresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/references
+**Check the node's effective saved references exactly**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Saved Call Agent references | **application/json**: [CallTargetReferencesResponse](#calltargetreferencesresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/{kind}/{target_id}/card
+**Read a safe version Card for the node's admitted target**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| kind | path |  | Yes | string |
+| node_id | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Call Agent Card | **application/json**: [CallTargetCardResponse](#calltargetcardresponse)<br> |
+| 404 | Not Found | **application/json**: [NotFoundError](#notfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates
@@ -6033,9 +6322,10 @@ Submit human input form preview for workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workflow agent composer saved to roster | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/validate
@@ -6080,6 +6370,53 @@ Get last run result for draft workflow node
 | 200 | Node last run retrieved successfully | **application/json**: [WorkflowRunNodeExecutionResponse](#workflowrunnodeexecutionresponse)<br> |
 | 403 | Permission denied | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Node last run not found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/last-run/{node_execution_id}/agent-calls
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| after_sequence | query |  | No | integer |
+| call_id | query |  | No | string (uuid) |
+| historical | query |  | No | boolean, <br>**Default:** true |
+| limit | query |  | No | integer |
+| offset | query |  | No | integer |
+| revision | query |  | No | integer |
+| step_key | query |  | No | string |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary", <br>**Default:** handoff |
+| app_id | path |  | Yes | string (uuid) |
+| node_execution_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Direct handoffs from the admitted draft Workflow execution | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/last-run/{node_execution_id}/agent-calls/{call_id}/files/{file_id}
+**Download a file from the exact direct Call retained for this admitted draft node**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| call_id | path |  | Yes | string (uuid) |
+| file_id | path |  | Yes | string (uuid) |
+| node_execution_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Delivered file from the admitted draft node execution | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 403 | Insufficient layout or independent file permission |  |
+| 404 | Draft execution unavailable or delivered file deleted |  |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/run
@@ -6516,8 +6853,10 @@ Get published workflow for an application
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workflow published successfully | **application/json**: [WorkflowPublishResponse](#workflowpublishresponse)<br> |
+| 400 | Bad Request | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[TriggerNodeLimitExceededError](#triggernodelimitexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/publish/evaluation
@@ -6540,8 +6879,10 @@ Publish the draft as a reusable evaluation workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Evaluation workflow published successfully | **application/json**: [WorkflowPublishResponse](#workflowpublishresponse)<br> |
+| 400 | Bad Request | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/published/runs/{run_id}/node-outputs
@@ -15597,9 +15938,10 @@ Returns an SSE event stream with loop progress and results.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Snippet agent composer saved | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates
@@ -15689,9 +16031,10 @@ Returns an SSE event stream with loop progress and results.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Snippet agent saved to roster | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/validate
@@ -15999,7 +16342,8 @@ Reset a draft workflow variable to its default value (snippet scope)
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workflow published successfully | **application/json**: [WorkflowPublishResponse](#workflowpublishresponse)<br> |
-| 400 | No draft workflow found | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 400 | No draft workflow found | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /snippets/{snippet_id}/workflows/{workflow_id}
@@ -22462,9 +22806,12 @@ Response body for adding platform contacts.
 | agent_soul | [AgentSoulConfig](#agentsoulconfig) |  | Yes |
 | app_id | string |  | No |
 | backing_app_id | string |  | No |
+| candidate_operation | [ComposerCandidateReceipt](#composercandidatereceipt) |  | No |
 | chat_endpoint | string |  | No |
+| config_revision | string |  | No |
 | draft | [AgentConfigDraftSummaryResponse](#agentconfigdraftsummaryresponse) |  | No |
 | hidden_app_backed | boolean |  | No |
+| invalid_call_agent_ids | [ string ] |  | No |
 | save_options | [ [ComposerSaveStrategy](#composersavestrategy) ] |  | Yes |
 | validation | [ComposerValidationFindingsResponse](#composervalidationfindingsresponse) |  | No |
 | variant | string |  | Yes |
@@ -22704,6 +23051,55 @@ The retained Build Sandbox is no longer available.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | AgentBuildSandboxNotFoundError |  | The retained Build Sandbox is no longer available. |  |
+
+#### AgentCallCandidateKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentCallCandidateKind | string |  |  |
+
+#### AgentCallCandidateRef
+
+A stable candidate reference inside one Agent configuration.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | Yes |
+| kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | Yes |
+
+#### AgentCallTraceLink
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| span_id | string |  | Yes |
+| url | string |  | Yes |
+
+#### AgentCallUsageSummary
+
+Count distinct executions visible from the admitted branch.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| external_reported_tokens | integer |  | No |
+| native_cost_by_currency | object |  | No |
+| native_tokens | integer |  | No |
+| reported_executions | integer |  | Yes |
+| unconfirmed_calls | integer |  | Yes |
+| unknown_executions | integer |  | Yes |
+
+#### AgentCallUsageView
+
+Use opaque identity to deduplicate one actual execution across permitted views.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| completion_tokens | integer |  | No |
+| cost | string |  | No |
+| currency | string |  | No |
+| prompt_tokens | integer |  | No |
+| source | [TargetKind](#targetkind) |  | Yes |
+| total_tokens | integer |  | Yes |
+| usage_id | string |  | Yes |
 
 #### AgentCliToolAuthorizationStatus
 
@@ -24146,8 +24542,10 @@ Visibility and lifecycle scope of an Agent record.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| allow_temporary_agents | boolean |  | No |
 | app_features | [AgentSoulAppFeaturesConfig](#agentsoulappfeaturesconfig) |  | No |
 | app_variables | [ [AppVariableConfig](#appvariableconfig) ] |  | No |
+| call_agents | [ [AgentCallCandidateRef](#agentcallcandidateref) ] |  | No |
 | config_files | [ [AgentConfigFileRefConfig](#agentconfigfilerefconfig) ] |  | No |
 | config_note | string |  | No |
 | config_skills | [ [AgentConfigSkillRefConfig](#agentconfigskillrefconfig) ] |  | No |
@@ -25658,7 +26056,7 @@ Publication state of a Dify app exposed as an MCP server; only ACTIVE servers ac
 | id | string |  | No |
 | metadata_id | string |  | No |
 | name | string |  | Yes |
-| value | string<br>[ string ]<br>integer<br>number |  | No |
+| value | string<br>integer<br>number<br>[ string ] |  | No |
 
 #### AppMetadataConditionResponse
 
@@ -26430,11 +26828,11 @@ Invalid email or password.
 
 #### BadRequestError
 
-annotation_ids are required if the parameter is provided.
+An Agent referenced by this configuration is unavailable. Fix the references before publishing.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| BadRequestError |  | annotation_ids are required if the parameter is provided. |  |
+| BadRequestError |  | An Agent referenced by this configuration is unavailable. Fix the references before publishing. |  |
 
 #### BannerContentResponse
 
@@ -26703,6 +27101,246 @@ Button styles for user actions.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ButtonStyle | string | Button styles for user actions. |  |
+
+#### CallAgentChecklistResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| findings | [ [PublicationFindingResponse](#publicationfindingresponse) ] |  | Yes |
+| status | [PublicationCheckStatus](#publicationcheckstatus) |  | Yes |
+
+#### CallAgentFindingReason
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallAgentFindingReason | string |  |  |
+
+#### CallAgentFixKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallAgentFixKind | string |  |  |
+
+#### CallLogAuthorization
+
+Retained provider action with an optional verified help path.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| path | string |  | No |
+| path_available | boolean |  | Yes |
+| reason | string |  | No |
+
+#### CallLogLocation
+
+An admitted Console address for one particular Call.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | No |
+| app_id | string |  | No |
+| call_id | string |  | No |
+| conversation_id | string |  | No |
+| message_id | string |  | No |
+| node_execution_id | string |  | No |
+| node_id | string |  | No |
+| source_call_id | string |  | No |
+| surface | [CallLogSurface](#calllogsurface) |  | Yes |
+| workflow_run_id | string |  | No |
+
+#### CallLogMessage
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | dateTime |  | Yes |
+| payload | [JsonValue](#jsonvalue) |  | No |
+| role | [CallLogMessageRole](#calllogmessagerole) |  | Yes |
+| sequence | integer |  | Yes |
+| type | [CallLogMessageType](#calllogmessagetype) |  | Yes |
+
+#### CallLogMessageRole
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogMessageRole | string |  |  |
+
+#### CallLogMessageType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogMessageType | string |  |  |
+
+#### CallLogPage
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| items | [ [CallLogSummary](#calllogsummary) ] |  | No |
+| next_call_id | string |  | No |
+
+#### CallLogQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| after_call_id | string |  | No |
+| after_sequence | integer |  | No |
+| call_id | string |  | No |
+| historical | boolean, <br>**Default:** true |  | No |
+| limit | integer |  | No |
+| offset | integer |  | No |
+| revision | integer |  | No |
+| step_key | string |  | No |
+| view | [CallLogView](#calllogview) |  | No |
+
+#### CallLogStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogStatus | string |  |  |
+
+#### CallLogStatusDetails
+
+Independent lifecycle facts; business replies are only in Input, Output and Messages.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| authorization | [CallLogAuthorization](#calllogauthorization) |  | No |
+| cancel_dispatched_at | string |  | No |
+| deadline_at | string |  | No |
+| last_execution_state | string |  | No |
+| lifecycle_status | [CallStatus](#callstatus) |  | Yes |
+| reason | string |  | No |
+| stop_confirmed_at | string |  | No |
+| stop_confirmed_source | string |  | No |
+| stop_requested_at | string |  | No |
+| stop_requested_reason | string |  | No |
+| terminal_at | string |  | No |
+| wait_ended_at | string |  | No |
+| wait_ended_reason | string |  | No |
+
+#### CallLogSummary
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| call_id | string |  | Yes |
+| context_id | string |  | No |
+| created_at | dateTime |  | Yes |
+| last_sequence | integer |  | No |
+| previous_call_id | string |  | No |
+| reply_state | [CallReplyState](#callreplystate) |  | Yes |
+| status | [CallLogStatus](#calllogstatus) |  | Yes |
+| status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
+| target_id | string |  | Yes |
+| target_kind | [TargetKind](#targetkind) |  | Yes |
+
+#### CallLogSurface
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogSurface | string |  |  |
+
+#### CallLogTraceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| reason | string |  | No |
+| state | string |  | Yes |
+
+#### CallLogView
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogView | string |  |  |
+
+#### CallReplyState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallReplyState | string |  |  |
+
+#### CallStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallStatus | string |  |  |
+
+#### CallTargetCard
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| input_modes | [ string ] |  | Yes |
+| inputs | [ [CallTargetInputResponse](#calltargetinputresponse) ] |  | Yes |
+| name | string |  | Yes |
+| output_modes | [ string ] |  | Yes |
+| skills | [ [CallTargetSkillResponse](#calltargetskillresponse) ] |  | Yes |
+| version | string |  | No |
+| version_id | string |  | Yes |
+
+#### CallTargetCardResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_edit | boolean |  | Yes |
+| card | [CallTargetCard](#calltargetcard) |  | Yes |
+| target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+
+#### CallTargetIdentity
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | Yes |
+
+#### CallTargetInputResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| label | string |  | Yes |
+| name | string |  | Yes |
+| required | boolean |  | Yes |
+| type | string |  | Yes |
+
+#### CallTargetListItem
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+| version_id | string |  | Yes |
+
+#### CallTargetListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_connect_external | boolean |  | Yes |
+| has_more | boolean |  | Yes |
+| items | [ [CallTargetListItem](#calltargetlistitem) ] |  | Yes |
+
+#### CallTargetReferenceStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | No |
+| state | [TargetState](#targetstate) |  | Yes |
+| target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+| version_id | string |  | No |
+
+#### CallTargetReferencesResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| items | [ [CallTargetReferenceStatus](#calltargetreferencestatus) ] |  | Yes |
+
+#### CallTargetSkillResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| examples | [ string ] |  | Yes |
+| id | string |  | Yes |
+| input_modes | [ string ] |  | Yes |
+| name | string |  | Yes |
+| output_modes | [ string ] |  | Yes |
 
 #### CannotOperateSelfError
 
@@ -27180,6 +27818,18 @@ Rate limit exceeded for downloading compliance report.
 | ---- | ---- | ----------- | -------- |
 | human_roster_available | boolean |  | No |
 
+#### ComposerCandidateReceipt
+
+Original outcome of one candidate addition, separate from current draft state.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| applied | boolean |  | Yes |
+| candidate_agent_id | string |  | Yes |
+| candidate_kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | No |
+| config_revision | string |  | Yes |
+| idempotency_key | string |  | Yes |
+
 #### ComposerKnowledgePlaceholderResponse
 
 | Name | Type | Description | Required |
@@ -27193,8 +27843,11 @@ Rate limit exceeded for downloading compliance report.
 | ---- | ---- | ----------- | -------- |
 | agent_soul | [AgentSoulConfig](#agentsoulconfig) | For Agent draft saves and workflow node_job_only updates, omit config_files to preserve the latest server-managed files. An explicit list replaces the files, including an empty list to clear them. | No |
 | binding | [ComposerBindingPayload](#composerbindingpayload) |  | No |
+| candidate_agent_id | string |  | No |
+| candidate_kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | No |
 | client_revision_id | string |  | No |
 | description | string |  | No |
+| expected_config_revision | string |  | No |
 | icon | string |  | No |
 | icon_background | string |  | No |
 | icon_type | [AgentIconType](#agenticontype) |  | No |
@@ -27377,6 +28030,57 @@ The connection requirements changed. Refresh and confirm again.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ConnectionRevisionChangedError |  | The connection requirements changed. Refresh and confirm again. |  |
+
+#### ConsoleCallLogDetail
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| call_id | string |  | Yes |
+| context_id | string |  | No |
+| created_at | dateTime |  | Yes |
+| files | [ [ConsoleCallLogFile](#consolecalllogfile) ] |  | No |
+| has_more | boolean |  | No |
+| input | [JsonValue](#jsonvalue) |  | No |
+| internal_trace | [CallLogTraceResponse](#calllogtraceresponse) |  | No |
+| last_sequence | integer |  | No |
+| messages | [ [CallLogMessage](#calllogmessage) ] |  | No |
+| next_sequence | integer |  | No |
+| output | [JsonValue](#jsonvalue) |  | No |
+| previous_call_id | string |  | No |
+| previous_location | [CallLogLocation](#callloglocation) |  | No |
+| reply_state | [CallReplyState](#callreplystate) |  | Yes |
+| status | [CallLogStatus](#calllogstatus) |  | Yes |
+| status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
+| target_execution | [NativeCallLogResponse](#nativecalllogresponse) |  | No |
+| target_id | string |  | Yes |
+| target_kind | [TargetKind](#targetkind) |  | Yes |
+| third_party_trace | [AgentCallTraceLink](#agentcalltracelink) |  | No |
+| usage | [AgentCallUsageView](#agentcallusageview) |  | No |
+
+#### ConsoleCallLogFile
+
+An optional Console address that still requires current file authorization.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| download_url | string |  | No |
+| mime_type | string |  | Yes |
+| name | string |  | Yes |
+| reference | string |  | Yes |
+| size | integer |  | Yes |
+| source_url | string |  | No |
+
+#### ConsoleCallLogsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| detail | [ConsoleCallLogDetail](#consolecalllogdetail) |  | No |
+| page | [CallLogPage](#calllogpage) |  | No |
+| raw | [ExternalTraceRawResponse](#externaltracerawresponse) |  | No |
+| target_execution | [NativeCallLogResponse](#nativecalllogresponse) |  | No |
+| trace | [ExternalTraceResponse](#externaltraceresponse) |  | No |
+| usage_summary | [AgentCallUsageSummary](#agentcallusagesummary) |  | No |
+| workflow | [WorkflowCallSource](#workflowcallsource) |  | No |
 
 #### ConsoleDatasetListQuery
 
@@ -33278,6 +33982,14 @@ The app is not available in this app library.
 | id | string (uuid) |  | No |
 | type | string, <br>**Default:** webapp |  | No |
 
+#### InternalServerError
+
+Unable to read Call Agent targets. Try again.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| InternalServerError |  | Unable to read Call Agent targets. Try again. |  |
+
 #### InvalidAccountDeletionCodeError
 
 Invalid account deletion code.
@@ -38211,6 +38923,19 @@ Model with provider entity.
 | dataset | [ResourcePermissionSnapshot](#resourcepermissionsnapshot) |  | No |
 | workspace | [WorkspacePermissionSnapshot](#workspacepermissionsnapshot) |  | No |
 
+#### NativeCallLogResponse
+
+The exact target's recorded execution, without the caller's internal state.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | Yes |
+| conversation_id | string |  | Yes |
+| execution_id | string |  | Yes |
+| message_id | string |  | Yes |
+| status | [CallStatus](#callstatus) |  | Yes |
+| usage | [AgentCallUsageView](#agentcallusageview) |  | No |
+
 #### NativeCanvasEdge
 
 | Name | Type | Description | Required |
@@ -38704,6 +39429,14 @@ Not Completion App
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | NotCompletionAppError |  | Not Completion App |  |
+
+#### NotFoundError
+
+Call Agent target not found.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| NotFoundError |  | Call Agent target not found. |  |
 
 #### NotOwnerError
 
@@ -40627,6 +41360,43 @@ Model class for provider with models response.
 | provider | string |  | Yes |
 | status | [CustomConfigurationStatus](#customconfigurationstatus) | Provider status. `active` when credentials are configured and valid. | Yes |
 | tenant_id | string |  | Yes |
+
+#### PublicationCheckStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PublicationCheckStatus | string |  |  |
+
+#### PublicationFindingResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_edit | boolean |  | Yes |
+| fix | [PublicationFixResponse](#publicationfixresponse) |  | Yes |
+| node_id | string |  | No |
+| node_title | string |  | No |
+| reason | [CallAgentFindingReason](#callagentfindingreason) |  | Yes |
+| reference | [PublicationReferenceResponse](#publicationreferenceresponse) |  | No |
+| source_agent_id | string |  | No |
+| source_agent_name | string |  | No |
+| source_snapshot_id | string |  | No |
+
+#### PublicationFixResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | No |
+| kind | [CallAgentFixKind](#callagentfixkind) |  | Yes |
+| maintainer_id | string |  | No |
+| node_id | string |  | No |
+
+#### PublicationReferenceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | No |
+| name | string |  | No |
 
 #### PublishWorkflowPayload
 
@@ -42931,6 +43701,18 @@ Tag type
 | ---- | ---- | ----------- | -------- |
 | name | string | Tag name | Yes |
 
+#### TargetKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| TargetKind | string |  |  |
+
+#### TargetState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| TargetState | string |  |  |
+
 #### TaskSummary
 
 | Name | Type | Description | Required |
@@ -44631,13 +45413,16 @@ How a workflow node is bound to an Agent.
 | app_id | string |  | No |
 | backing_app_id | string |  | No |
 | binding | [AgentComposerBindingResponse](#agentcomposerbindingresponse) |  | No |
+| candidate_operation | [ComposerCandidateReceipt](#composercandidatereceipt) |  | No |
 | chat_endpoint | string |  | No |
+| config_revision | string |  | No |
 | debug_conversation_has_messages | boolean |  | No |
 | debug_conversation_id | string |  | No |
 | debug_conversation_message_count | integer |  | No |
 | effective_declared_outputs | [ [DeclaredOutputConfig](#declaredoutputconfig) ] |  | No |
 | hidden_app_backed | boolean |  | No |
 | impact_summary | [AgentComposerImpactResponse](#agentcomposerimpactresponse) |  | No |
+| invalid_call_agent_ids | [ string ] |  | No |
 | node_id | string |  | No |
 | node_job | [WorkflowNodeJobConfig](#workflownodejobconfig) |  | Yes |
 | save_options | [ [ComposerSaveStrategy](#composersavestrategy) ] |  | Yes |
@@ -44679,6 +45464,20 @@ Data entity
 | total_steps | integer |  | Yes |
 | total_tokens | integer |  | Yes |
 | workflow_id | string |  | Yes |
+
+#### WorkflowAppLogAgentCallNodeResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| node_execution_id | string | Persisted node execution record ID used in Agent Call logs | Yes |
+| node_id | string |  | Yes |
+| title | string |  | Yes |
+
+#### WorkflowAppLogAgentCallNodesResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [WorkflowAppLogAgentCallNodeResponse](#workflowapplogagentcallnoderesponse) ] |  | Yes |
 
 #### WorkflowAppLogEvaluationItemResponse
 
@@ -44749,6 +45548,13 @@ Data entity
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | data | [ [WorkflowAverageAppInteractionStatisticItem](#workflowaverageappinteractionstatisticitem) ] |  | Yes |
+
+#### WorkflowCallSource
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| run_id | string |  | Yes |
 
 #### WorkflowCommentAccount
 

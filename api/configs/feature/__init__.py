@@ -1617,6 +1617,10 @@ class CeleryBeatConfig(BaseSettings):
 
 
 class CeleryScheduleTasksConfig(BaseSettings):
+    ENABLE_AGENT_CALL_RECOVERY_TASK: bool = Field(
+        description="Recover missed Agent Call dispatch and observation after worker loss.",
+        default=True,
+    )
     ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK: bool = Field(
         description="Enable periodic recovery of log exports waiting for worker delivery",
         default=True,

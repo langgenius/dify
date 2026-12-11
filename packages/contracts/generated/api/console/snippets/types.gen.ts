@@ -144,13 +144,16 @@ export type WorkflowAgentComposerResponse = {
   app_id?: string | null
   backing_app_id?: string | null
   binding?: AgentComposerBindingResponse | null
+  candidate_operation?: ComposerCandidateReceipt | null
   chat_endpoint?: string | null
+  config_revision?: string
   debug_conversation_has_messages?: boolean
   debug_conversation_id?: string | null
   debug_conversation_message_count?: number
   effective_declared_outputs?: Array<DeclaredOutputConfig>
   hidden_app_backed?: boolean
   impact_summary?: AgentComposerImpactResponse | null
+  invalid_call_agent_ids?: Array<string>
   node_id?: string | null
   node_job: WorkflowNodeJobConfig
   save_options: Array<ComposerSaveStrategy>
@@ -173,8 +176,11 @@ export type AgentVersionNotFoundError = ErrorResponse & {
 export type ComposerSavePayload = {
   agent_soul?: AgentSoulConfig | null
   binding?: ComposerBindingPayload | null
+  candidate_agent_id?: string | null
+  candidate_kind?: AgentCallCandidateKind
   client_revision_id?: string | null
   description?: string | null
+  expected_config_revision?: string | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: AgentIconType | null
@@ -190,6 +196,11 @@ export type ComposerSavePayload = {
 
 export type AgentSoulLockedError = ErrorResponse & {
   code: 'agent_soul_locked_error'
+  status: 400
+}
+
+export type BadRequestError = ErrorResponse & {
+  code: 'bad_request'
   status: 400
 }
 
@@ -211,6 +222,11 @@ export type AgentNameConflictError = ErrorResponse & {
 export type AgentVersionConflictError = ErrorResponse & {
   code: 'agent_version_conflict_error'
   status: 409
+}
+
+export type InternalServerError = ErrorResponse & {
+  code: 'internal_server_error'
+  status: 503
 }
 
 export type AgentComposerCandidatesResponse = {
@@ -459,8 +475,10 @@ export type AgentComposerAgentResponse = {
 }
 
 export type AgentSoulConfig = {
+  allow_temporary_agents?: boolean
   app_features?: AgentSoulAppFeaturesConfig
   app_variables?: Array<AppVariableConfig>
+  call_agents?: Array<AgentCallCandidateRef>
   config_files?: Array<AgentConfigFileRefConfig>
   config_note?: string
   config_skills?: Array<AgentConfigSkillRefConfig>
@@ -483,6 +501,14 @@ export type AgentComposerBindingResponse = {
   id: string
   node_id: string
   workflow_id: string
+}
+
+export type ComposerCandidateReceipt = {
+  applied: boolean
+  candidate_agent_id: string
+  candidate_kind?: AgentCallCandidateKind
+  config_revision: string
+  idempotency_key: string
 }
 
 export type DeclaredOutputConfig = {
@@ -531,6 +557,7 @@ export type WorkflowNodeJobConfig = {
 }
 
 export type ComposerSaveStrategy =
+  | 'add_call_agent'
   | 'node_job_only'
   | 'save_as_new_agent'
   | 'save_as_new_version'
@@ -553,6 +580,8 @@ export type ComposerBindingPayload = {
   binding_type: 'inline_agent' | 'roster_agent'
   current_snapshot_id?: string | null
 }
+
+export type AgentCallCandidateKind = 'dify' | 'external'
 
 export type AgentIconType = 'emoji' | 'image' | 'link'
 
@@ -653,6 +682,11 @@ export type AppVariableConfig = {
   name: string
   required?: boolean
   type: string
+}
+
+export type AgentCallCandidateRef = {
+  agent_id: string
+  kind: AgentCallCandidateKind
 }
 
 export type AgentConfigFileRefConfig = {
@@ -1232,13 +1266,16 @@ export type WorkflowAgentComposerResponseWritable = {
   app_id?: string | null
   backing_app_id?: string | null
   binding?: AgentComposerBindingResponse | null
+  candidate_operation?: ComposerCandidateReceipt | null
   chat_endpoint?: string | null
+  config_revision?: string
   debug_conversation_has_messages?: boolean
   debug_conversation_id?: string | null
   debug_conversation_message_count?: number
   effective_declared_outputs?: Array<DeclaredOutputConfig>
   hidden_app_backed?: boolean
   impact_summary?: AgentComposerImpactResponse | null
+  invalid_call_agent_ids?: Array<string>
   node_id?: string | null
   node_job: WorkflowNodeJobConfigWritable
   save_options: Array<ComposerSaveStrategy>
@@ -1251,8 +1288,11 @@ export type WorkflowAgentComposerResponseWritable = {
 export type ComposerSavePayloadWritable = {
   agent_soul?: AgentSoulConfig | null
   binding?: ComposerBindingPayload | null
+  candidate_agent_id?: string | null
+  candidate_kind?: AgentCallCandidateKind
   client_revision_id?: string | null
   description?: string | null
+  expected_config_revision?: string | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: AgentIconType | null
@@ -1647,11 +1687,13 @@ export type PutSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerData =
 export type PutSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerErrors = {
   400:
     | AgentSoulLockedError
+    | BadRequestError
     | InvalidComposerConfigError
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
   409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
+  503: InternalServerError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1754,11 +1796,13 @@ export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerSaveT
 export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterErrors = {
   400:
     | AgentSoulLockedError
+    | BadRequestError
     | InvalidComposerConfigError
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
   409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
+  503: InternalServerError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2133,7 +2177,8 @@ export type PostSnippetsBySnippetIdWorkflowsPublishData = {
 }
 
 export type PostSnippetsBySnippetIdWorkflowsPublishErrors = {
-  400: ErrorResponse
+  400: BadRequestError | ErrorResponse
+  503: InternalServerError | ErrorResponse
   default: ErrorResponse
 }
 

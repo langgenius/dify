@@ -330,6 +330,7 @@ def create_backing_agent_for_app(
         version=1,
         config_snapshot=soul,
         home_snapshot_id=None,
+        summary=agent.description or None,
         created_by=account_id,
     )
     session.add(version)

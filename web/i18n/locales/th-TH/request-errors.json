@@ -174,6 +174,7 @@
   "detail.requestId": "(รหัสคำขอ: {{requestId}})",
   "forbidden.endUserLoginDisabled": "ยังไม่ได้เปิดใช้การลงชื่อเข้าใช้ของผู้ใช้ปลายทาง",
   "forbidden.executionDetails": "คุณไม่มีสิทธิ์ดูรายละเอียดการทำงานภายในของเครื่องมือนี้",
+  "forbidden.fileAccessDenied": "คุณไม่มีสิทธิ์เข้าถึงไฟล์นี้",
   "forbidden.invalidOAuthContext": "เซสชันการอนุญาตไม่ถูกต้อง เริ่มการอนุญาตใหม่",
   "forbidden.invalidSignedRequest": "ลิงก์คำขอไม่ถูกต้อง",
   "forbidden.licenseRequired": "ต้องมีใบอนุญาตที่ถูกต้อง ติดต่อผู้ดูแลระบบ",

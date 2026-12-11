@@ -8,6 +8,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
 
+from controllers.common.call_agent_publication import (
+    CALL_AGENT_PUBLICATION_ERRORS,
+    call_agent_publication_http_error,
+    publication_request_context,
+)
 from controllers.common.controller_schemas import WorkflowUpdatePayload
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import GeneratedAppResponse, SimpleResultResponse
@@ -64,6 +69,7 @@ from models import Account
 from models.model import AppMode
 from models.snippet import CustomizedSnippet
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
+from services.agent_call_publication import CallAgentPublicationError
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
@@ -287,6 +293,7 @@ class SnippetPublishedWorkflowApi(Resource):
         response["input_fields"] = snippet.input_fields_list
         return response
 
+    @error_responses(*CALL_AGENT_PUBLICATION_ERRORS)
     @console_ns.doc("publish_snippet_workflow")
     @console_ns.expect(console_ns.models.get(SnippetPublishWorkflowPayload.__name__))
     @console_ns.response(200, "Workflow published successfully", console_ns.models[WorkflowPublishResponse.__name__])
@@ -311,6 +318,10 @@ class SnippetPublishedWorkflowApi(Resource):
                 account=current_user,
             )
             workflow_created_at = TimestampField().format(workflow.created_at)
+        except CallAgentPublicationError as exc:
+            session.rollback()  # guard-ignore: no-new-controller-sqlalchemy -- release locks before RBAC HTTP checks
+            context = publication_request_context(tenant_id=snippet.tenant_id, account_id=current_user.id)
+            raise call_agent_publication_http_error(exc, context, inline_edit_allowed=True) from exc
         except ValueError as e:
             # This domain validation remains a 400 response, so it cannot escape to
             # the request-session decorator that normally owns rollback-on-error.

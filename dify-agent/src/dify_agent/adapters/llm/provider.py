@@ -102,9 +102,12 @@ class DifyApiLLMClient:
         if missing:
             raise UserError(f"Agent LLM Gateway requires execution context fields: {', '.join(missing)}")
 
-        # Application tracing policy belongs to the collector, not the strict
-        # metering-gateway caller DTO. Keep it out even when its value is None.
-        caller = context.model_dump(mode="json", exclude={"tracing"})
+        # Application tracing policy and internal Agent Call credentials belong
+        # to the runtime/collector, not the strict metering-gateway caller DTO.
+        caller = context.model_dump(
+            mode="json",
+            exclude={"tracing", "temporary_call", "agent_call_authority"},
+        )
         caller.update(
             {
                 "invocation_id": invocation_id,

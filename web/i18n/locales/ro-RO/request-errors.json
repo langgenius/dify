@@ -174,6 +174,7 @@
   "detail.requestId": "(ID solicitare: {{requestId}})",
   "forbidden.endUserLoginDisabled": "Autentificarea utilizatorilor finali nu este activată.",
   "forbidden.executionDetails": "Nu aveți permisiunea de a vedea detaliile interne de execuție ale acestui instrument.",
+  "forbidden.fileAccessDenied": "Nu aveți permisiunea de a accesa acest fișier.",
   "forbidden.invalidOAuthContext": "Sesiunea de autorizare nu este validă. Reluați autorizarea.",
   "forbidden.invalidSignedRequest": "Linkul solicitării nu este valid.",
   "forbidden.licenseRequired": "Este necesară o licență validă. Contactați administratorul.",

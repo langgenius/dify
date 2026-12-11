@@ -79,6 +79,7 @@ class TraceInvocation:
     finalized: bool
     finalized_at: datetime | None
     """``None`` until the runtime reports the invocation's final batch."""
+    agent_call_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +154,9 @@ class TraceRunAgg:
     receipts: dict[str, TraceBatchReceipt]
     new_batches: list[TraceBatch] = field(default_factory=list, init=False)
 
+    call_capture_enabled: bool | None = None
+    call_capture_content: bool | None = None
+
     @classmethod
     def freeze(
         cls,
@@ -185,7 +189,7 @@ class TraceRunAgg:
         revision = hashlib.sha256(
             json.dumps({"config": frozen, "policy": dict(policy)}, sort_keys=True, default=str).encode()
         ).hexdigest()
-        return cls._new(
+        run = cls._new(
             run_id=run_id,
             trace_id=trace_id,
             tenant_id=tenant_id,
@@ -203,6 +207,10 @@ class TraceRunAgg:
             terminal_at=None,
             now=now,
         )
+
+        run.call_capture_enabled = policy.get("enabled") is True and policy.get("capture_agent", True) is True
+        run.call_capture_content = run.call_capture_enabled and policy.get("capture_content", False) is True
+        return run
 
     @classmethod
     def initialization_failed(
@@ -300,7 +308,14 @@ class TraceRunAgg:
         return self.outer_trace is None and self.state in _COLLECTING_STATES
 
     def open_invocation(
-        self, *, agent_id: str, node_execution_id: str | None, attempt: int, call_key: str
+        self,
+        *,
+        agent_id: str,
+        node_execution_id: str | None,
+        attempt: int,
+        call_key: str,
+        parent_invocation_id: str | None = None,
+        agent_call_id: str | None = None,
     ) -> TraceInvocation:
         """Create the invocation of a call key once; a repeated call key must name the same Agent binding.
 
@@ -310,21 +325,34 @@ class TraceRunAgg:
         if self.state not in _COLLECTING_STATES:
             raise TraceRunConflictError("tracing_run_not_collecting")
         identifier = str(uuid5(UUID(self.id), call_key))
+        parent_span = span_id_for(node_execution_id) if node_execution_id else self.root_span_id
+        if parent_invocation_id is not None or agent_call_id is not None:
+            parent = self.invocations.get(parent_invocation_id or "")
+            if parent is None or agent_call_id is None or parent.id == identifier:
+                raise TraceRunConflictError("tracing_parent_invocation_unavailable")
+            parent_span = parent.span_id
         current = self.invocations.get(identifier)
         if current is not None:
-            if (current.agent_id, current.node_execution_id, current.attempt) != (agent_id, node_execution_id, attempt):
+            if (
+                current.agent_id,
+                current.node_execution_id,
+                current.attempt,
+                current.parent_span_id,
+                current.agent_call_id,
+            ) != (agent_id, node_execution_id, attempt, parent_span, agent_call_id):
                 raise TraceRunConflictError("tracing_invocation_conflict")
             return current
         invocation = TraceInvocation(
             id=identifier,
             run_id=self.id,
             agent_id=agent_id,
-            parent_span_id=span_id_for(node_execution_id) if node_execution_id else self.root_span_id,
+            parent_span_id=parent_span,
             span_id=span_id_for(f"agent-attempt:{identifier}"),
             node_execution_id=node_execution_id,
             attempt=attempt,
             finalized=False,
             finalized_at=None,
+            agent_call_id=agent_call_id,
         )
         self.invocations[identifier] = invocation
         return invocation
@@ -379,8 +407,12 @@ class TraceRunAgg:
 
     def _stored_span(self, span: AgentTraceSpan) -> dict[str, Any]:
         stored = span.model_dump(mode="json")
+        stored["name"] = sanitize(span.name)
         stored["attributes"] = safe_attributes(span.attributes, capture_content=self.capture_content)
-        if not self.capture_content:
+        if self.capture_content:
+            stored["status_message"] = sanitize(span.status_message)
+            stored["events"] = sanitize(stored["events"])
+        else:
             stored["events"] = []
             stored["status_message"] = "Agent operation failed" if span.status == "error" else None
         return stored
@@ -455,10 +487,11 @@ class TraceRunAgg:
     ) -> bool:
         """Lease a complete run for one export attempt that ``token`` fences; ``False`` when it is not exportable now.
 
-        A run is complete once its terminal is captured and every invocation is
-        finalized; ``collection_timeout`` seconds after the terminal an
-        incomplete run fails. An export whose last heartbeat is older than
-        ``lease_seconds`` becomes uncertain, and a run whose app is gone fails.
+        Once the terminal is captured, allow ``collection_timeout`` seconds
+        for remaining invocations. The run fails if a required invocation is
+        still pending at that point. Delegated Calls can be omitted from the
+        export. A stale export heartbeat becomes uncertain after ``lease_seconds``,
+        and a run whose app is gone fails.
         """
         if self.state in _SETTLED_STATES:
             return False
@@ -470,10 +503,13 @@ class TraceRunAgg:
             return False
         if self.outer_trace is None:
             return False
-        if any(not invocation.finalized for invocation in self.invocations.values()):
-            if self.terminal_at and self.terminal_at + timedelta(seconds=collection_timeout) < now:
-                self.state, self.error_code = TraceRunState.FAILED, "agent_trace_collection_incomplete"
-                self.updated_at = now
+        pending = tuple(invocation for invocation in self.invocations.values() if not invocation.finalized)
+        expired = self.terminal_at is not None and self.terminal_at + timedelta(seconds=collection_timeout) < now
+        if pending and not expired:
+            return False
+        if any(invocation.agent_call_id is None for invocation in pending):
+            self.state, self.error_code = TraceRunState.FAILED, "agent_trace_collection_incomplete"
+            self.updated_at = now
             return False
         if self.next_attempt_at and self.next_attempt_at > now:
             return False
@@ -554,9 +590,9 @@ class TraceRunAgg:
             raise TraceRunConflictError("tracing_already_accepted")
         if self.state not in {TraceRunState.FAILED, TraceRunState.UNCERTAIN} or self.outer_trace is None:
             raise TraceRunConflictError("tracing_retry_not_allowed")
-        if any(not invocation.finalized for invocation in self.invocations.values()) or (
-            self.error_code or ""
-        ).startswith("tracing_"):
+        if any(
+            invocation.agent_call_id is None and not invocation.finalized for invocation in self.invocations.values()
+        ) or (self.error_code or "").startswith("tracing_"):
             raise TraceRunConflictError("tracing_retry_not_allowed")
         if self.state is TraceRunState.UNCERTAIN and not acknowledge_possible_duplicates:
             raise TraceRunConflictError("tracing_duplicate_acknowledgement_required")
@@ -579,18 +615,34 @@ class TraceRunAgg:
         stored = self.outer_trace
         outer = legacy_outer_trace(stored) if "root_span_id" in stored else Trace.model_validate(stored)
         spans = list(outer.spans)
-        internal_by_invocation: dict[str, dict[str, Span]] = {invocation_id: {} for invocation_id in self.invocations}
+        raw_by_invocation: dict[str, list[Mapping[str, Any]]] = {
+            invocation_id: [] for invocation_id in self.invocations
+        }
         for batch in batches:
-            if batch.invocation_id not in self.invocations:
+            if batch.invocation_id not in raw_by_invocation:
                 raise TraceRunError("tracing_invocation_not_found")
-            for data in batch.spans:
+            raw_by_invocation[batch.invocation_id].extend(batch.spans)
+        missing = {
+            invocation.span_id
+            for invocation in self.invocations.values()
+            if invocation.agent_call_id is not None
+            and (not invocation.finalized or not raw_by_invocation[invocation.id])
+        }
+        previous_count = -1
+        while previous_count != len(missing):
+            previous_count = len(missing)
+            missing.update(
+                invocation.span_id for invocation in self.invocations.values() if invocation.parent_span_id in missing
+            )
+        for invocation in (item for item in self.invocations.values() if item.span_id not in missing):
+            by_id: dict[str, Span] = {}
+            for data in raw_by_invocation[invocation.id]:
                 span = normalize_agent_span(data, capture_content=self.capture_content)
-                current = internal_by_invocation[batch.invocation_id].get(span.span_id)
+                current = by_id.get(span.span_id)
                 if current is not None and current != span:
                     raise TraceRunError("tracing_span_conflict")
-                internal_by_invocation[batch.invocation_id][span.span_id] = span
-        for invocation in self.invocations.values():
-            children = list(internal_by_invocation[invocation.id].values())
+                by_id[span.span_id] = span
+            children = list(by_id.values())
             if not children:
                 raise TraceRunError("tracing_invocation_empty")
             valid_ids = {child.span_id for child in children}
@@ -607,7 +659,7 @@ class TraceRunAgg:
                 Span(
                     span_id=invocation.span_id,
                     parent_span_id=invocation.parent_span_id,
-                    name=f"Agent attempt {invocation.attempt + 1}",
+                    name="Agent Call" if invocation.agent_call_id else f"Agent attempt {invocation.attempt + 1}",
                     kind=SpanKind.AGENT,
                     start_time=min(child.start_time for child in children),
                     end_time=max(child.end_time for child in children),
@@ -618,6 +670,7 @@ class TraceRunAgg:
                         "attempt": invocation.attempt,
                         "node_execution_id": invocation.node_execution_id,
                         "invocation_id": invocation.id,
+                        **({"dify.agent.call_id": invocation.agent_call_id} if invocation.agent_call_id else {}),
                     },
                 )
             )

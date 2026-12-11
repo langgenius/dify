@@ -9,6 +9,10 @@ from flask_restx import Resource
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError, field_validator
 from werkzeug.exceptions import UnprocessableEntity
 
+from controllers.common.call_agent_publication import (
+    CALL_AGENT_PUBLICATION_ERRORS,
+    call_agent_publication_http_error,
+)
 from controllers.common.rbac import AgentId, RBACCheck, Workspace
 from controllers.common.schema import (
     query_params_from_model,
@@ -106,6 +110,7 @@ from services.agent.version_store import (
     AgentVersionUnavailableError,
     VersionAgentNotFoundError,
 )
+from services.agent_call_publication import CallAgentPublicationError
 from services.app_service import CreateAppParams
 from services.entities.agent_entities import RosterListQuery
 from services.entities.app_entities import AppListParams, UpdateAppParams
@@ -618,6 +623,7 @@ class AgentAppApi(Resource):
 @console_ns.route("/agent/<uuid:agent_id>/publish")
 class AgentPublishApi(Resource):
     @error_responses(
+        *CALL_AGENT_PUBLICATION_ERRORS,
         AgentModelNotConfiguredError,
         AgentNotFoundError,
         AgentVersionConflictError,
@@ -639,6 +645,8 @@ class AgentPublishApi(Resource):
             published = application_services().agent_apps.composer.publish(
                 context, str(agent_id), req_data.version_note
             )
+        except CallAgentPublicationError as exc:
+            raise call_agent_publication_http_error(exc, context) from exc
         except AgentComposerAgentMissingError as exc:
             raise AgentNotFoundError from exc
         except AgentComposerSnapshotMissingError as exc:

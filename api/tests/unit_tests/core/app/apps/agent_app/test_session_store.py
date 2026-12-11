@@ -1,4 +1,5 @@
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 from dify_agent.protocol import CreateExecutionBindingRequest, CreateExecutionBindingResponse
@@ -19,6 +20,7 @@ from models.agent import (
 )
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation
+from models.tools import ToolFile
 from services.agent.workspace_service import AgentWorkspaceService
 from services.errors.file import UploadFileReferenceNotFoundError
 from tests.helpers.unit.model_factories import make_upload_file
@@ -261,3 +263,27 @@ def test_save_snapshot_rejects_foreign_upload_reference(sqlite_session: Session)
 
     sqlite_session.refresh(binding)
     assert binding.session_snapshot == previous
+
+
+def test_snapshot_keeps_known_tool_locators_and_validates_typed_uploads(sqlite_session: Session) -> None:
+    binding = _binding()
+    tool = ToolFile(
+        tenant_id=binding.tenant_id,
+        user_id=str(uuid4()),
+        conversation_id=None,
+        file_key="staged-call-output",
+        mimetype="text/plain",
+        name="output.txt",
+        size=4,
+    )
+    sqlite_session.add_all([binding, tool])
+    sqlite_session.commit()
+    opaque = build_file_reference(record_id=tool.id)
+    stored = SessionSnapshot(layers={"history": {"shell": f"Uploaded {opaque}"}})
+    AgentAppWorkspaceStore().save_active_snapshot(scope=_scope(), binding_id=binding.id, snapshot=stored)
+    sqlite_session.refresh(binding)
+    assert binding.session_snapshot == stored.model_dump_json()
+
+    typed_as_upload = SessionSnapshot(layers={"history": {"transfer_method": "local_file", "reference": opaque}})
+    with pytest.raises(UploadFileReferenceNotFoundError):
+        AgentAppWorkspaceStore().save_active_snapshot(scope=_scope(), binding_id=binding.id, snapshot=typed_as_upload)

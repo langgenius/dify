@@ -647,6 +647,7 @@ def redact_for_agent_backend_log(value: object) -> object:
             key_text = str(key).lower()
             if (
                 any(part in key_text for part in _SENSITIVE_KEY_PARTS)
+                or key_text == "capability"
                 or (is_multimodal_file and key_text == "url")
                 or (key_text == "tracing" and item is not None)
             ):

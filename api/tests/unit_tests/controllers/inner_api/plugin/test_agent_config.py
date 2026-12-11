@@ -361,3 +361,32 @@ def test_push_and_prompt_report_that_a_snapshot_cannot_change(config_target: Con
     saved = target.client.get(f"{target.url}/prompt", headers=_HEADERS, query_string=target.snapshot_query)
     assert saved.status_code == HTTPStatus.OK
     assert saved.get_json() == {"prompt": _INITIAL_PROMPT}
+
+
+def test_captured_temporary_skill_signer_keeps_tenant_scope(config_target: ConfigTarget) -> None:
+    """An already captured archive needs no Parent Soul read and signs the actual ToolFile."""
+    with config_target.client.application.app_context():
+        service = config_target.client.application.extensions["application_services"].agent_apps.config_assets
+        result = service.request_captured_skill_download(
+            tenant_id=config_target.tenant_id, archive_id=config_target.tool_file_id, name="research"
+        )
+    parsed = urlsplit(result.download_uri)
+    query = parse_qs(parsed.query)
+    assert parsed.path == f"/files/tools/{config_target.tool_file_id}.zip"
+    assert result.filename == "research.zip"
+    assert result.size == config_target.archive_size
+    assert verify_tool_file_signature(
+        config_target.tool_file_id, query["timestamp"][0], query["nonce"][0], query["sign"][0]
+    )
+
+
+def test_captured_temporary_skill_signer_hides_foreign_archive(config_target: ConfigTarget) -> None:
+    from services.agent.config_service import AgentConfigServiceError
+
+    with config_target.client.application.app_context():
+        service = config_target.client.application.extensions["application_services"].agent_apps.config_assets
+        with pytest.raises(AgentConfigServiceError) as caught:
+            service.request_captured_skill_download(
+                tenant_id=str(uuid4()), archive_id=config_target.tool_file_id, name="research"
+            )
+    assert caught.value.status_code == 404

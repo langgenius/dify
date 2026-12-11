@@ -144,6 +144,7 @@ class AgentWorkspaceOwnerType(StrEnum):
     CONVERSATION = "conversation"
     BUILD_DRAFT = "build_draft"
     EVALUATION_RUN_ITEM = "evaluation_run_item"
+    AGENT_CALL_CONTEXT = "agent_call_context"
 
 
 class AgentConfigVersionKind(StrEnum):
