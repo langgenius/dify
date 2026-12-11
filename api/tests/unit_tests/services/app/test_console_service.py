@@ -41,6 +41,7 @@ from models.provider_ids import GenericProviderID
 from models.tools import ApiToolProvider, ToolLabelBinding, WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from services.agent.errors import (
@@ -50,7 +51,6 @@ from services.agent.errors import (
 )
 from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_package_entities import RosterAgentPackageExport
-from services.agent.roster_service import AgentRosterService
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway
 from services.app.console_service import (
     AppExportPaidPlanRequiredError,
@@ -1062,7 +1062,8 @@ def test_unpublished_agent_cannot_enable_access_through_console_service(sqlite_e
         )
         session.add(app)
         session.flush()
-        AgentRosterService(session).create_backing_agent_for_app(
+        create_backing_agent_for_app(
+            session,
             tenant_id=context.active_workspace_id,
             account_id=context.account_id,
             app_id=app.id,

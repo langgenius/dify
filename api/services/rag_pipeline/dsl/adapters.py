@@ -13,7 +13,6 @@ from typing import Any, Protocol
 
 from pydantic import ValidationError
 
-from configs import dify_config
 from core.datasource.entities.datasource_entities import DatasourceProviderType
 from core.plugin.entities.plugin import PluginDependency
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
@@ -33,7 +32,7 @@ from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.tool.entities import ToolNodeData
 from machinery.context import RequestContext
 from services.dsl_source import YamlUrlFetchError
-from services.enterprise.rbac_service import RBACService, try_sync_creator_access_policy_member_bindings
+from services.enterprise.rbac_service import try_sync_creator_access_policy_member_bindings
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration
 from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
 from services.plugin.dependencies_analysis import (
@@ -49,7 +48,7 @@ from services.rag_pipeline.dsl.contracts import (
     WorkflowDependencySource,
 )
 from services.rag_pipeline.dsl.errors import PipelineDslSourceError, PipelineExportError
-from services.rbac.contracts import RBACResourceType, ReplaceMemberBindings
+from services.rbac.contracts import RBACResourceType
 
 logger = logging.getLogger(__name__)
 
@@ -88,21 +87,6 @@ class KnowledgeConfigurationSettingsReader(KnowledgeIndexSettingsReader):
 
 def sync_pipeline_dataset_creator_access(context: RequestContext, dataset_id: str) -> None:
     """Give the caller creator access to a knowledge base an import created. Best effort: never raises."""
-    try_sync_creator_access_policy_member_bindings(
-        context.active_workspace_id, context.account_id, RBACResourceType.DATASET, dataset_id
-    )
-
-
-def restrict_pipeline_dataset_to_creator(context: RequestContext, dataset_id: str) -> None:
-    """Make a knowledge base created from a DSL visible to the caller alone. Does nothing without RBAC."""
-    if not dify_config.RBAC_ENABLED:
-        return
-    RBACService.DatasetAccess.replace_whitelist(
-        context.active_workspace_id,
-        context.account_id,
-        dataset_id,
-        ReplaceMemberBindings(automatic_include_workspace_members=False),
-    )
     try_sync_creator_access_policy_member_bindings(
         context.active_workspace_id, context.account_id, RBACResourceType.DATASET, dataset_id
     )

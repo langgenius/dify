@@ -11,7 +11,7 @@ from typing import Protocol
 from machinery.context import RequestContext
 from services.rag_pipeline.dsl.contracts import DatasetIconChoice, ImportCompleted, PipelineImportResult
 
-type RestrictDatasetToCreator = Callable[[RequestContext, str], None]
+type RestrictDatasetToCreator = Callable[[RequestContext, str], object]
 """Make the knowledge base with the given id visible to the caller alone, where access is managed by policy."""
 
 

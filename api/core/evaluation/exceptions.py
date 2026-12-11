@@ -2,9 +2,12 @@
 
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import overload
+from typing import Self, overload
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 
 class EvaluationWorkflowVersionNotFoundError(Exception):
@@ -102,6 +105,126 @@ def new_public_evaluation_error(code: EvaluationErrorCode) -> PublicEvaluationEr
     reference can be attached to the corresponding server-side log event.
     """
     return PublicEvaluationError(code=code, error_id=uuid.uuid4().hex)
+
+
+class WorkflowTargetFailureReason(StrEnum):
+    """Approved summaries for recognizable target workflow errors."""
+
+    TIMEOUT = "The request timed out. Check the service status and timeout settings."
+    RATE_LIMIT = "The service rate limit was reached. Check its quota and retry."
+    AUTHORIZATION = "The service denied the request. Check the configured credentials and permissions."
+    CONNECTION = "The service could not be reached. Check the endpoint and network connection."
+    UNKNOWN = "Check the failed run and target configuration, then retry."
+
+
+_WORKFLOW_FAILURE_REASONS = (
+    (
+        r"\b(?:(?:read|write|connect)?timeout(?:error|exception)?|timed out|deadline exceeded)\b",
+        WorkflowTargetFailureReason.TIMEOUT,
+    ),
+    (
+        r"\b(?:InvokeRateLimitError|rate[ _-]limit|too many requests|status code[: ]+429)\b",
+        WorkflowTargetFailureReason.RATE_LIMIT,
+    ),
+    (
+        r"\b(?:InvokeAuthorizationError|unauthorized|authentication failed|permission denied|invalid api key)\b",
+        WorkflowTargetFailureReason.AUTHORIZATION,
+    ),
+    (
+        r"\b(?:InvokeConnectionError|connection refused|connection reset|connection failed)\b",
+        WorkflowTargetFailureReason.CONNECTION,
+    ),
+)
+
+
+class WorkflowTargetFailure(BaseModel):
+    """Public details from a failed target run, with no exception payload."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    error_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    workflow_run_id: uuid.UUID
+    node_title: str | None = Field(max_length=255)
+    reason: WorkflowTargetFailureReason
+    search_app_logs: bool
+
+    @field_validator("node_title", mode="before")
+    @classmethod
+    def _clean_node_title(cls, value: object) -> object:
+        """Make a stored title safe to display as single-line spreadsheet text."""
+        if isinstance(value, str):
+            return re.sub(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff]", " ", value).strip()[:255] or None
+        return value
+
+    @property
+    def error_text(self) -> str:
+        """Return the canonical public error associated with these details."""
+        return PublicEvaluationError(EvaluationErrorCode.TARGET_FAILED, self.error_id).text
+
+    @classmethod
+    def from_execution(
+        cls,
+        error_id: str,
+        workflow_run_id: str,
+        node_title: str | None,
+        execution_error: str,
+        *,
+        search_app_logs: bool,
+    ) -> Self:
+        """Classify a scoped failed run without retaining unrestricted runtime text.
+
+        Precondition: the run ID and optional node title come from the target execution.
+        Postcondition: the result contains only the title, identifiers and approved copy.
+        """
+        reason = next(
+            (
+                reason
+                for pattern, reason in _WORKFLOW_FAILURE_REASONS
+                if re.search(pattern, execution_error, re.IGNORECASE)
+            ),
+            WorkflowTargetFailureReason.UNKNOWN,
+        )
+        return cls(
+            error_id=error_id,
+            workflow_run_id=uuid.UUID(workflow_run_id),
+            node_title=node_title,
+            reason=reason,
+            search_app_logs=search_app_logs,
+        )
+
+    def format_for_export(self) -> str:
+        """Render approved details for the associated result cell."""
+        node = f' at node "{self.node_title}"' if self.node_title else ""
+        run_reference = f"Workflow run ID {self.workflow_run_id}."
+        if self.search_app_logs:
+            run_reference = f"Search the target app's Logs for workflow run ID {self.workflow_run_id} for details."
+        return (
+            f"{EvaluationErrorCode.TARGET_FAILED}: Target execution failed{node}. {self.reason} {run_reference} "
+            f"[error_id={self.error_id}]"
+        )
+
+
+type WorkflowTargetError = str | WorkflowTargetFailure
+
+
+WORKFLOW_TARGET_FAILURE_METADATA_KEY = "workflow_target_failure"
+
+
+def load_workflow_target_failure(error: str | None, metadata: Mapping[str, object]) -> WorkflowTargetFailure | None:
+    """Read diagnostics only when they match the row's canonical target error.
+
+    Precondition: persisted fields may come from older runs or contain mixed public errors.
+    Postcondition: absent, invalid, or unrelated details are ignored.
+    """
+    data = metadata.get(WORKFLOW_TARGET_FAILURE_METADATA_KEY)
+    if not error or data is None:
+        return None
+
+    try:
+        failure = WorkflowTargetFailure.model_validate(data)
+    except ValidationError:
+        return None
+    return failure if failure.error_text in error.split("; ") else None
 
 
 @overload

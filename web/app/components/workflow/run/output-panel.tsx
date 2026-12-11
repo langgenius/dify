@@ -6,7 +6,7 @@ import { getProcessedFilesFromResponse } from '@/app/components/base/file-upload
 import { Markdown } from '@/app/components/base/markdown'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
-import StatusContainer from '@/app/components/workflow/run/status-container'
+import StatusContainer from './status-container'
 
 type OutputPanelProps = {
   isRunning?: boolean

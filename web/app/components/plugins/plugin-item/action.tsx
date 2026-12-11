@@ -13,7 +13,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
-import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import PluginInfoContent from '../plugin-page/plugin-info'
 import {
   beginGitHubPluginIntent,
@@ -46,8 +46,6 @@ const Action = ({
 }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
-
   const queryClient = useQueryClient()
   const handleFetchNewVersion = async () => {
     const update = await checkGitHubPluginUpdate(
@@ -66,7 +64,7 @@ const Action = ({
       {isShowFetchNewVersion && (
         <GitHubInstallDialog
           handle={githubDialog}
-          onUpdated={() => invalidateInstalledPluginList(category)}
+          onUpdated={() => invalidateInstalledPluginList(queryClient, category)}
         />
       )}
       {/* Only plugin installed from GitHub need to check if it's the new version  */}

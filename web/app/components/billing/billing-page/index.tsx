@@ -9,7 +9,7 @@ import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getBillingErrorMessage } from '../billing-error'
-import PlanComp, { PlanLoading } from '../plan'
+import { PlanComp, PlanLoading } from '../plan'
 
 const Billing = () => {
   const { t } = useTranslation(['billing'])
@@ -29,7 +29,7 @@ const Billing = () => {
 
   return (
     <div>
-      <div className="grid min-h-132 xl:min-h-120">
+      <div className="grid min-h-146.25">
         <Suspense fallback={<PlanLoading />}>
           <PlanComp loc="billing-page" />
         </Suspense>

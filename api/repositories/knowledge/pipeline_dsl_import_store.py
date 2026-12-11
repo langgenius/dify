@@ -8,15 +8,16 @@ already use, so both must stay readable across versions:
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from redis import RedisError
+from redis.lock import Lock
 
 from core.plugin.entities.plugin import PluginDependency
 from services.entities.dsl_import_status import ImportMode
-from services.rag_pipeline.dsl.contracts import PendingImportStore, PendingPipelineImport
+from services.rag_pipeline.dsl.contracts import DatasetIconChoice, PendingImportStore, PendingPipelineImport
 from services.rag_pipeline.dsl.errors import PendingImportError, PipelineDslDependencyError
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,8 @@ _RECORD_TTL_SECONDS = 10 * 60
 
 class ImportRecordRedis(Protocol):
     """The Redis commands the store issues."""
+
+    def lock(self, name: str, *, timeout: int, blocking: bool) -> Lock: ...
 
     def get(self, name: str) -> bytes | str | None: ...
 
@@ -43,6 +46,9 @@ class _StoredPendingImport(BaseModel):
     import_mode: ImportMode
     yaml_content: str
     pipeline_id: str | None
+    dataset_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    dataset_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    icon_info: DatasetIconChoice | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class _StoredDependencies(BaseModel):
@@ -68,6 +74,22 @@ class RedisPipelineDslImportStore(PendingImportStore):
     def __init__(self, *, redis: ImportRecordRedis) -> None:
         self._redis = redis
 
+    def acquire_confirmation(self, import_id: str, account_id: str) -> Callable[[], None] | None:
+        """Keep competing confirmations out until released or the pending document expires."""
+        lock = self._redis.lock(
+            f"{_pending_import_key(import_id)}:confirm:{account_id}", timeout=_RECORD_TTL_SECONDS, blocking=False
+        )
+        if not lock.acquire():
+            return None
+
+        def release() -> None:
+            try:
+                lock.release()
+            except RedisError:
+                logger.exception("Failed to release pipeline confirmation %s", import_id)
+
+        return release
+
     def hold(self, import_id: str, pending: PendingPipelineImport) -> None:
         record = _StoredPendingImport(
             tenant_id=pending.workspace_id,
@@ -75,6 +97,9 @@ class RedisPipelineDslImportStore(PendingImportStore):
             import_mode=pending.mode,
             yaml_content=pending.yaml_content,
             pipeline_id=pending.target_pipeline_id,
+            dataset_id=pending.expected_dataset_id,
+            dataset_name=pending.dataset_name,
+            icon_info=pending.icon,
         )
         self._redis.setex(_pending_import_key(import_id), _RECORD_TTL_SECONDS, record.model_dump_json())
 
@@ -92,6 +117,9 @@ class RedisPipelineDslImportStore(PendingImportStore):
             mode=record.import_mode,
             yaml_content=record.yaml_content,
             target_pipeline_id=record.pipeline_id,
+            expected_dataset_id=record.dataset_id,
+            dataset_name=record.dataset_name,
+            icon=record.icon_info,
         )
 
     def consume(self, import_id: str) -> None:
