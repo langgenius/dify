@@ -21,7 +21,7 @@ from libs.helper import dump_response
 from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from services.authorization_server.contracts import AuthorizationUrls
-from services.knowledge_fs.agent_access.contracts import KnowledgeAgentGrantKind, PersonalTokenRequest
+from services.knowledge_agent.contracts import KnowledgeAgentGrantKind, PersonalTokenRequest
 
 
 class KnowledgeAgentGrantAccountResponse(ResponseModel):
@@ -119,9 +119,7 @@ class KnowledgeAgentMineApi(Resource):
     def get(self, request_context: RequestContext):
         """Your agent connections in the current workspace, the MCP URL and both switches."""
         with relayed_access_errors():
-            connections = application_services().knowledge_agent.connections.list_mine(
-                workspace_id=request_context.active_workspace_id, account_id=request_context.account_id, urls=_urls()
-            )
+            connections = application_services().knowledge_agent.connections.list_mine(request_context, urls=_urls())
         return dump_response(KnowledgeAgentMineResponse, connections)
 
 
@@ -140,9 +138,8 @@ class KnowledgeAgentTokensApi(Resource):
         payload = KnowledgeAgentTokenPayload.model_validate(console_ns.payload or {})
         with relayed_access_errors():
             created = application_services().knowledge_agent.connections.create_personal_token(
-                workspace_id=request_context.active_workspace_id,
-                account_id=request_context.account_id,
-                request=PersonalTokenRequest(
+                request_context,
+                PersonalTokenRequest(
                     name=payload.name,
                     knowledge_base_ids=tuple(payload.knowledge_base_ids),
                     expires_in_days=payload.expires_in_days,
@@ -163,10 +160,7 @@ class KnowledgeAgentGrantApi(Resource):
         payload = KnowledgeAgentGrantUpdatePayload.model_validate(console_ns.payload or {})
         with relayed_access_errors():
             grant = application_services().knowledge_agent.connections.update_grant(
-                workspace_id=request_context.active_workspace_id,
-                account_id=request_context.account_id,
-                grant_id=grant_id,
-                knowledge_base_ids=tuple(payload.knowledge_base_ids),
+                request_context, grant_id, knowledge_base_ids=tuple(payload.knowledge_base_ids)
             )
         return dump_response(KnowledgeAgentGrantResponse, grant)
 
@@ -177,12 +171,7 @@ class KnowledgeAgentGrantApi(Resource):
     def delete(self, request_context: RequestContext, grant_id: str):
         """Disconnect: yours, or any member's for workspace admins. Takes effect at once."""
         with relayed_access_errors():
-            application_services().knowledge_agent.connections.revoke_grant(
-                workspace_id=request_context.active_workspace_id,
-                account_id=request_context.account_id,
-                role=_role(),
-                grant_id=grant_id,
-            )
+            application_services().knowledge_agent.connections.revoke_grant(request_context, grant_id, role=_role())
         return "", HTTPStatus.NO_CONTENT
 
 
@@ -198,7 +187,7 @@ class KnowledgeAgentWorkspaceApi(Resource):
         """The workspace switch and every member's connections (workspace admins)."""
         with relayed_access_errors():
             settings = application_services().knowledge_agent.connections.workspace_settings(
-                workspace_id=request_context.active_workspace_id, role=_role()
+                request_context, role=_role()
             )
         return dump_response(KnowledgeAgentWorkspaceResponse, settings)
 
@@ -214,9 +203,6 @@ class KnowledgeAgentWorkspaceApi(Resource):
         payload = KnowledgeAgentWorkspacePayload.model_validate(console_ns.payload or {})
         with relayed_access_errors():
             settings = application_services().knowledge_agent.connections.update_workspace_settings(
-                workspace_id=request_context.active_workspace_id,
-                account_id=request_context.account_id,
-                role=_role(),
-                enabled=payload.enabled,
+                request_context, role=_role(), enabled=payload.enabled
             )
         return dump_response(KnowledgeAgentWorkspaceResponse, settings)

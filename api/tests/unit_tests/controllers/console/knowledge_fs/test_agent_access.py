@@ -19,7 +19,7 @@ from enums.account import TenantAccountRole
 from libs.exception import RelayedHTTPError
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
-from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
+from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from tests.helpers.unit.knowledge_agent import (
     FakeKnowledgeFacade,
     World,
@@ -86,7 +86,7 @@ _disconnect = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentGrantApi.
 
 
 def test_a_member_creates_lists_narrows_and_disconnects_a_personal_token(app: Flask, signed_in: SignedIn) -> None:
-    service = signed_in.world.service
+    service = signed_in.world.authentication
     with _console_request(app, "POST", {"name": "Laptop", "knowledge_base_ids": ["kb-handbook", "kb-finance"]}):
         created, status = _create_token(module.KnowledgeAgentTokensApi(), _context())
     assert status == 201
@@ -118,7 +118,7 @@ def test_a_member_creates_lists_narrows_and_disconnects_a_personal_token(app: Fl
 
 
 def test_other_members_are_refused_and_workspace_admins_may_only_disconnect(app: Flask, signed_in: SignedIn) -> None:
-    service = signed_in.world.service
+    service = signed_in.world.authentication
     with _console_request(app, "POST", {"name": "Laptop", "knowledge_base_ids": ["kb-handbook"]}):
         created, _ = _create_token(module.KnowledgeAgentTokensApi(), _context())
     grant_id = created["grant"]["id"]
@@ -202,7 +202,7 @@ def test_a_workspace_admin_sees_every_connection_and_switches_agents_off_and_on(
     assert (looked["status"], looked["code"]) == (403, "permission_denied")
     switched = _refused(lambda: set_enabled(False))
     assert (switched["status"], switched["code"]) == (403, "permission_denied")
-    assert isinstance(world.service.authenticate(created["token"]), KnowledgeAgentPrincipal)
+    assert isinstance(world.authentication.authenticate(created["token"]), KnowledgeAgentPrincipal)
 
     signed_in.as_other(TenantAccountRole.OWNER)
     with _console_request(app, "GET"):
@@ -216,13 +216,13 @@ def test_a_workspace_admin_sees_every_connection_and_switches_agents_off_and_on(
     off = set_enabled(False)
     assert off["agent_access_enabled"] is False
     assert [grant["id"] for grant in off["grants"]] == [created["grant"]["id"]]
-    assert not isinstance(world.service.authenticate(created["token"]), KnowledgeAgentPrincipal)
+    assert not isinstance(world.authentication.authenticate(created["token"]), KnowledgeAgentPrincipal)
     with _console_request(app, "POST", {"name": "Phone", "knowledge_base_ids": ["kb-handbook"]}):
         disabled = _refused(lambda: _create_token(module.KnowledgeAgentTokensApi(), _context()))
     assert (disabled["status"], disabled["code"]) == (403, "agent_access_disabled")
 
     assert set_enabled(True)["agent_access_enabled"] is True
-    assert isinstance(world.service.authenticate(created["token"]), KnowledgeAgentPrincipal)
+    assert isinstance(world.authentication.authenticate(created["token"]), KnowledgeAgentPrincipal)
 
 
 def test_an_account_without_a_workspace_role_is_not_a_workspace_admin(

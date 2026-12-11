@@ -7,10 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.ext_redis import RedisClientWrapper
-from libs.helper import sha256_hex
+from libs.hashing import sha256_hex
 from models.oauth import OAuthAccessToken
-from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
-from repositories.oauth_token_repository import TOKEN_CACHE_KEY_FMT
+from repositories.oauth.device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
+from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_adapters import OAuthDeviceTokenIssuanceGateway
 

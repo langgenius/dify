@@ -14,7 +14,7 @@ from controllers.openapi.auth.loaders import load_app, load_workspace, route_has
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
-from libs.helper import sha256_hex
+from libs.hashing import sha256_hex
 from libs.rate_limit import enforce_bearer_rate_limit
 from services.personal_access_token_service import (
     PersonalAccessTokenAccessDeniedError,

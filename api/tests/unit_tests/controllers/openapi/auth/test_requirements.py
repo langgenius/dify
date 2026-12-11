@@ -78,7 +78,7 @@ from controllers.openapi.human_input_form import CheckFormSurface
 from enums import DeploymentEdition
 from enums import WebAppAccessMode as _auth_matrix_WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
-from libs.helper import sha256_hex
+from libs.hashing import sha256_hex
 from models import AppMode as _requirements_AppMode
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import EndUserType

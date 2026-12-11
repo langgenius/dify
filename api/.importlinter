@@ -2729,10 +2729,25 @@ forbidden_modules =
     controllers
     extensions
     flask
+    models
+    repositories
     services.knowledge_agent
     services.knowledge_fs
     services.openapi_resource
+    sqlalchemy
     werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-agent-persistence-boundary]
+name = Knowledge agent services reach storage only through their ports
+type = forbidden
+source_modules =
+    services.knowledge_agent
+forbidden_modules =
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
 allow_indirect_imports = True
 
 [importlinter:contract:mcp-resource-boundary]
@@ -2782,7 +2797,6 @@ allow_indirect_imports = True
 name = KnowledgeFS use cases, rules and contracts are framework, persistence and wire-format neutral
 type = forbidden
 source_modules =
-    services.knowledge_fs.agent_access.contracts
     services.knowledge_fs.app_bindings.contracts
     services.knowledge_fs.app_bindings.errors
     services.knowledge_fs.capability_keys.contracts
@@ -2839,7 +2853,6 @@ forbidden_modules =
     services.file_scan
     services.file_service
     services.knowledge_agent
-    services.knowledge_fs.agent_access.adapters
     services.knowledge_fs.app_binding_management
     services.knowledge_fs.app_bindings.adapters
     services.knowledge_fs.capability_keys.adapters
@@ -2906,17 +2919,16 @@ forbidden_modules =
     extensions.ext_storage
     models
     repositories
+    services.authorization_server.adapters
     services.authorization_server.authorization
     services.authorization_server.clients
     services.authorization_server.connections
     services.authorization_server.oauth
     services.authorization_server.registry
-    services.authorization_server.tokens
     services.authorization_server.verify
     services.file_scan
-    services.knowledge_agent.access_service
-    services.knowledge_agent.grants
-    services.knowledge_fs.agent_access.adapters
+    services.knowledge_agent.authentication
+    services.knowledge_agent.connections
     services.knowledge_fs.app_binding_management
     services.knowledge_fs.app_bindings.adapters
     services.knowledge_fs.capability_keys.adapters

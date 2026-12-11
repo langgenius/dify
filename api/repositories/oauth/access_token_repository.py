@@ -1,4 +1,4 @@
-"""Finds the live ``oauth_access_tokens`` row of a bearer hash, with its grant, through the token cache.
+"""The ``oauth_access_tokens`` rows of an account: bearer lookup through the token cache, and the account's sessions.
 
 The ``auth:token:{hash}`` entry is shared with the enterprise Go server, which reads and writes the
 same key. A positive entry is trusted only when it states that the row has no grant (a required
@@ -12,26 +12,37 @@ import json
 import logging
 import uuid
 from datetime import datetime
-from typing import NotRequired, Protocol
+from typing import Any, NotRequired, Protocol, override
 
+import sqlalchemy as sa
 from pydantic import TypeAdapter
-from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
-from libs.datetime_utils import utc_now
+from libs.datetime_utils import ensure_aware_utc, utc_now
 from models.oauth import OAuthAccessToken, OAuthGrant
-from services.authorization_server.contracts import AuthorizationRedis, StoredGrant, StoredToken, TokenLookup, aware
+from repositories.oauth.grant_repository import live_grant, revoke_grant_rows
+from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT, TokenCacheClient
+from services.account_ports import AccountSessionRepository
+from services.authorization_server.contracts import StoredGrant, StoredToken, TokenLookup
+from services.entities.account_access_entities import AccountSessionRevocation, AccountSessionSnapshot
 
 logger = logging.getLogger(__name__)
 
-TOKEN_CACHE_KEY_FMT = "auth:token:{hash}"
 POSITIVE_TTL_SECONDS = 60
 NEGATIVE_TTL_SECONDS = 10
 AUDIT_OAUTH_EXPIRED = "oauth.token_expired"
 _NEGATIVE_ENTRY = "invalid"
 _NEGATIVE_ENTRIES = (_NEGATIVE_ENTRY, _NEGATIVE_ENTRY.encode())
+
+
+class TokenCache(TokenCacheClient, Protocol):
+    """The Redis commands the bearer lookup uses."""
+
+    def get(self, name: str, /) -> Any: ...
+
+    def setex(self, name: str, time: int, value: str, /) -> Any: ...
 
 
 class _CachedRow(TypedDict):
@@ -78,7 +89,7 @@ def _expired(expires_at: datetime | None, now: datetime) -> bool:
     """Whether ``expires_at`` has passed; None never expires."""
     if expires_at is None:
         return False
-    return aware(expires_at) <= now
+    return ensure_aware_utc(expires_at) <= now
 
 
 def _stored_grant(grant: OAuthGrant) -> StoredGrant:
@@ -87,30 +98,12 @@ def _stored_grant(grant: OAuthGrant) -> StoredGrant:
     )
 
 
-def _grant_live(grant: OAuthGrant | None, now: datetime) -> bool:
-    if grant is None:
-        return False
-    if grant.revoked_at is not None:
-        return False
-    if grant.expires_at is None:
-        return True
-    return aware(grant.expires_at) > now
-
-
-class _TokenCacheClient(Protocol):
-    def delete(self, *names: str | bytes) -> object: ...
-
-
-def invalidate_oauth_token_cache(client: _TokenCacheClient, token_hash: str) -> None:
-    """Drop the cached lookup of ``token_hash``; every writer that revokes or rotates a row calls it."""
-    client.delete(TOKEN_CACHE_KEY_FMT.format(hash=token_hash))
-
-
-class SQLAlchemyOAuthTokenLookup(TokenLookup):
-    def __init__(self, *, session_maker: sessionmaker[Session], redis_client: AuthorizationRedis) -> None:
-        self._sessions = session_maker
+class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository):
+    def __init__(self, *, session_factory: sessionmaker[Session], redis_client: TokenCache) -> None:
+        self._sessions = session_factory
         self._redis = redis_client
 
+    @override
     def find_live(self, token_hash: str) -> StoredToken | None:
         raw = self._redis.get(self._cache_key(token_hash))
         if raw in _NEGATIVE_ENTRIES:
@@ -127,20 +120,89 @@ class SQLAlchemyOAuthTokenLookup(TokenLookup):
             self._cache_set_positive(token_hash, stored)
         return stored
 
-    def _load(self, token_hash: str) -> StoredToken | None:
+    @override
+    def list_active(
+        self,
+        *,
+        account_id: str,
+        active_at: datetime,
+        offset: int,
+        limit: int,
+    ) -> tuple[int, tuple[AccountSessionSnapshot, ...]]:
+        predicates = (
+            OAuthAccessToken.account_id == account_id,
+            OAuthAccessToken.revoked_at.is_(None),
+            OAuthAccessToken.token_hash.is_not(None),
+            OAuthAccessToken.expires_at > active_at,
+        )
         with self._sessions() as session:
-            found = self._load_from_db(session, token_hash)
+            total = session.scalar(sa.select(sa.func.count()).select_from(OAuthAccessToken).where(*predicates)) or 0
+            rows = session.scalars(
+                sa.select(OAuthAccessToken)
+                .where(*predicates)
+                .order_by(OAuthAccessToken.created_at.desc(), OAuthAccessToken.id.desc())
+                .offset(offset)
+                .limit(limit)
+            ).all()
+            return total, tuple(_snapshot(row) for row in rows)
+
+    @override
+    def revoke(
+        self,
+        *,
+        account_id: str,
+        token_id: str,
+        revoked_at: datetime,
+    ) -> AccountSessionRevocation:
+        with self._sessions.begin() as session:
+            row = session.execute(
+                sa.select(
+                    OAuthAccessToken.account_id,
+                    OAuthAccessToken.token_hash,
+                    OAuthAccessToken.grant_id,
+                )
+                .where(OAuthAccessToken.id == token_id)
+                .with_for_update()
+            ).one_or_none()
+            if row is None or row.account_id != account_id:
+                return AccountSessionRevocation(owned=False)
+            if row.grant_id is not None:
+                # A grant's bearer stands for its whole connection: revoking it here (the
+                # account's single token list) ends the connection and its refresh tokens too. The
+                # caller drops the returned hash from the token cache, as for any other row.
+                revoke_grant_rows(session, row.grant_id, revoked_at=revoked_at)
+
+            token_hash = row.token_hash
+            if token_hash is not None:
+                session.execute(
+                    sa.update(OAuthAccessToken)
+                    .where(
+                        OAuthAccessToken.id == token_id,
+                        OAuthAccessToken.account_id == account_id,
+                        OAuthAccessToken.revoked_at.is_(None),
+                    )
+                    .values(revoked_at=revoked_at, token_hash=None)
+                )
+            return AccountSessionRevocation(owned=True, token_hash=token_hash)
+
+    def _load(self, token_hash: str) -> StoredToken | None:
+        now = utc_now()
+        with self._sessions() as session:
+            found = session.execute(
+                sa.select(OAuthAccessToken, OAuthGrant, live_grant(now).label("grant_live"))
+                .outerjoin(OAuthGrant, OAuthGrant.id == OAuthAccessToken.grant_id)
+                .where(OAuthAccessToken.token_hash == token_hash, OAuthAccessToken.revoked_at.is_(None))
+            ).one_or_none()
             if found is None:
                 self._cache_set_negative(token_hash)
                 return None
-            row, grant = found
-            now = utc_now()
-            expires_at = aware(row.expires_at)
+            row, grant, grant_live = found._tuple()
+            expires_at = ensure_aware_utc(row.expires_at)
             if _expired(expires_at, now):
-                self.hard_expire(session, row.id, token_hash)
+                self._hard_expire(session, row.id, token_hash)
                 return None
             if row.grant_id is not None:
-                if not _grant_live(grant, now):
+                if grant is None or not grant_live:
                     return None
             return StoredToken(
                 token_id=row.id,
@@ -153,21 +215,10 @@ class SQLAlchemyOAuthTokenLookup(TokenLookup):
                 grant=None if grant is None else _stored_grant(grant),
             )
 
-    @staticmethod
-    def _load_from_db(session: Session, token_hash: str) -> tuple[OAuthAccessToken, OAuthGrant | None] | None:
-        found = session.execute(
-            select(OAuthAccessToken, OAuthGrant)
-            .outerjoin(OAuthGrant, OAuthGrant.id == OAuthAccessToken.grant_id)
-            .where(OAuthAccessToken.token_hash == token_hash, OAuthAccessToken.revoked_at.is_(None))
-        ).one_or_none()
-        return None if found is None else (found[0], found[1])
-
-    def hard_expire(self, session: Session, row_id: str, token_hash: str) -> None:
-        """Atomic CAS — only the worker that flips revoked_at emits audit;
-        replays are idempotent.
-        """
+    def _hard_expire(self, session: Session, row_id: str, token_hash: str) -> None:
+        """Atomic CAS: only the worker that flips revoked_at emits audit; replays are idempotent."""
         result = session.execute(
-            update(OAuthAccessToken)
+            sa.update(OAuthAccessToken)
             .where(OAuthAccessToken.id == row_id, OAuthAccessToken.revoked_at.is_(None))
             .values(revoked_at=utc_now(), token_hash=None)
         )
@@ -200,3 +251,15 @@ class SQLAlchemyOAuthTokenLookup(TokenLookup):
 
     def _cache_set_negative(self, token_hash: str) -> None:
         self._redis.setex(self._cache_key(token_hash), NEGATIVE_TTL_SECONDS, _NEGATIVE_ENTRY)
+
+
+def _snapshot(row: OAuthAccessToken) -> AccountSessionSnapshot:
+    return AccountSessionSnapshot(
+        id=row.id,
+        prefix=row.prefix,
+        client_id=row.client_id,
+        device_label=row.device_label,
+        created_at=row.created_at,
+        last_used_at=row.last_used_at,
+        expires_at=row.expires_at,
+    )

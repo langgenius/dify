@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any, Protocol, overload
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from constants.oauth_bearer import TokenType
@@ -389,39 +389,6 @@ class ConnectionDirectory(Protocol):
         A connection already revoked, or another account's, is not found; an expired one can still be ended.
         """
         ...
-
-
-class AuthorizationRedis(Protocol):
-    """The Redis commands the authorization server uses: authorization codes, rate counters, the token cache."""
-
-    def get(self, name: str, /) -> Any: ...
-
-    def set(self, name: str, value: str, /, *, ex: int, nx: bool) -> Any: ...
-
-    def setex(self, name: str, time: int, value: str, /) -> Any: ...
-
-    def delete(self, *names: str | bytes) -> int: ...
-
-    def incr(self, name: str, /) -> int: ...
-
-    def expire(self, name: str, time: int, /) -> Any: ...
-
-    def ttl(self, name: str, /) -> int: ...
-
-
-@overload
-def aware(value: datetime) -> datetime: ...
-
-
-@overload
-def aware(value: datetime | None) -> datetime | None: ...
-
-
-def aware(value: datetime | None) -> datetime | None:
-    """Dialects without zone-aware DATETIME (MySQL, SQLite) return naive values stored in UTC."""
-    if value is None:
-        return None
-    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 def is_loopback_url(url: str) -> bool:

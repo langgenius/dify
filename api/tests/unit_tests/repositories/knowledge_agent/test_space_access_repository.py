@@ -8,7 +8,7 @@ from typing import override
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.knowledge_fs import KnowledgeFSExternalAccessPolicy
-from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
+from repositories.knowledge_agent.space_access_repository import SQLAlchemyKnowledgeAgentSpaceAccess
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 
@@ -32,7 +32,7 @@ def test_readable_asks_rbac_with_the_arguments_the_port_declares(
 ) -> None:
     """Regression: a stray `session=` argument made every lookup raise TypeError."""
     rbac = StrictRBAC()
-    port = SQLKnowledgeAgentSpacePort(sqlite_session_factory, rbac=rbac)
+    port = SQLAlchemyKnowledgeAgentSpaceAccess(session_factory=sqlite_session_factory, rbac=rbac)
     unknown = "00000000-0000-7000-8000-000000000001"
     assert port.readable(tenant_id="tenant", account_id="account", control_space_ids=[unknown]) == set()
     assert rbac.lookups == [("tenant", "account", [])]
@@ -42,7 +42,7 @@ def test_readable_asks_rbac_with_the_arguments_the_port_declares(
 
 
 def test_blocked_is_empty_without_policies(sqlite_session_factory: sessionmaker[Session]) -> None:
-    port = SQLKnowledgeAgentSpacePort(sqlite_session_factory, rbac=StrictRBAC())
+    port = SQLAlchemyKnowledgeAgentSpaceAccess(session_factory=sqlite_session_factory, rbac=StrictRBAC())
     assert port.blocked(tenant_id="tenant") == set()
     assert port.blocked(tenant_id="tenant", control_space_ids=[]) == set()
 
@@ -65,7 +65,7 @@ def test_blocked_names_the_bases_switched_off_for_personal_agents_in_this_worksp
                 ),
             ]
         )
-    port = SQLKnowledgeAgentSpacePort(sqlite_session_factory, rbac=StrictRBAC())
+    port = SQLAlchemyKnowledgeAgentSpaceAccess(session_factory=sqlite_session_factory, rbac=StrictRBAC())
     assert port.blocked(tenant_id=tenant) == {off, also_off}
     # Asked about some bases only, the answer is limited to them, and never crosses workspaces.
     assert port.blocked(tenant_id=tenant, control_space_ids=[off, on, elsewhere]) == {off}

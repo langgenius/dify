@@ -8,25 +8,21 @@ Console; the token and revocation endpoints are called by the agent itself.
 
 from __future__ import annotations
 
-import json
 import secrets
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-import sqlalchemy as sa
-from sqlalchemy.orm import Session, sessionmaker
-
-from libs.helper import sha256_hex
+from constants.oauth_bearer import REFRESH_TOKEN_PREFIX, TokenType
+from libs.hashing import sha256_hex
 from libs.uuid_utils import uuidv7
-from models.account import Tenant
-from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant, OAuthRefreshToken
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import (
     CONNECTIONS_UNAVAILABLE,
     AccessError,
-    AuthorizationRedis,
     AuthorizationServerSettings,
     AuthorizationUrls,
     Clock,
@@ -37,22 +33,25 @@ from services.authorization_server.contracts import (
     ResourceSpec,
     RevocationReason,
     access_unavailable,
-    aware,
 )
 from services.authorization_server.oauth import (
-    AUTHORIZATION_CODE_TTL_SECONDS,
+    ACCESS_TOKEN_TTL_SECONDS,
     is_pkce_challenge,
     parse_requested_scopes,
     redirect_uri_matches,
     verify_pkce,
 )
+from services.authorization_server.ports import (
+    AuthorizationCodeStore,
+    GrantRepository,
+    NewGrant,
+    OAuthConnection,
+    RefreshRefusal,
+    RefreshRotation,
+    StoredSecret,
+    WorkspaceNames,
+)
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
-from services.authorization_server.tokens import member_active
-
-CODE_REPLAY_MEMORY_SECONDS = 600
-_CODE_KEY = "authorization_server:code:{ref}"
-_CODE_USED_KEY = "authorization_server:code_used:{ref}"
-_CODE_REPLAYED_KEY = "authorization_server:code_replayed:{ref}"
 
 
 def protected_resource_metadata(spec: ResourceSpec, urls: AuthorizationUrls, *, served_path: str) -> dict[str, Any]:
@@ -95,16 +94,18 @@ class AuthorizationServer:
         *,
         settings: AuthorizationServerSettings,
         resources: ResourceRegistry,
-        session_maker: sessionmaker[Session],
-        redis_client: AuthorizationRedis,
+        grants: GrantRepository,
+        codes: AuthorizationCodeStore,
         clients: ClientRegistry,
+        workspaces: WorkspaceNames,
         clock: Clock,
     ) -> None:
         self._settings = settings
         self._resources = resources
-        self._sessions = session_maker
-        self._redis = redis_client
+        self._grants = grants
+        self._codes = codes
         self._clients = clients
+        self._workspaces = workspaces
         self._now = clock
 
     # -- Discovery and registration ---------------------------------------------------------------
@@ -144,8 +145,7 @@ class AuthorizationServer:
         """What the consent page shows for a valid request: the resource's own fields, client, scopes, workspace."""
         request = self._parse_request(params, urls)
         entry: ProtectedResource = request["entry"]
-        with self._sessions() as session:
-            tenant_name = session.scalar(sa.select(Tenant.name).where(Tenant.id == tenant_id)) or ""
+        tenant_name = self._workspaces.names_by_ids([tenant_id]).get(tenant_id) or ""
         spec = entry.spec
         return {
             "resource": {"path": spec.path, "name": spec.name, "scopes": list(spec.scopes)},
@@ -191,7 +191,7 @@ class AuthorizationServer:
             "code_challenge": request["code_challenge"],
             "resource_path": entry.spec.path,
         }
-        self._redis.setex(_CODE_KEY.format(ref=sha256_hex(code)), AUTHORIZATION_CODE_TTL_SECONDS, json.dumps(payload))
+        self._codes.save(sha256_hex(code), payload)
         return {"redirect_to": _with_query(redirect, {"code": code})}
 
     def _parse_request(self, params: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
@@ -230,151 +230,159 @@ class AuthorizationServer:
             raise _unavailable()
         grant_type = form.get("grant_type")
         if grant_type == "authorization_code":
-            outcome = self._exchange_code(form, urls)
-        elif grant_type == "refresh_token":
-            outcome = self._refresh(form, urls)
-        else:
-            raise OAuthError("unsupported_grant_type", "grant_type must be authorization_code or refresh_token")
-        # Refusals are returned, not raised, inside the transactions above so revocations commit.
-        if isinstance(outcome, OAuthError):
-            raise outcome
-        return outcome
+            return self._exchange_code(form, urls)
+        if grant_type == "refresh_token":
+            return self._refresh(form, urls)
+        raise OAuthError("unsupported_grant_type", "grant_type must be authorization_code or refresh_token")
 
-    def _exchange_code(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any] | OAuthError:
+    def _exchange_code(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
         code = form.get("code") if isinstance(form.get("code"), str) else ""
         client_id = form.get("client_id")
         if not code or not isinstance(client_id, str):
             raise OAuthError("invalid_request", "code and client_id are required")
         code_ref = sha256_hex(code)
-        used_key = _CODE_USED_KEY.format(ref=code_ref)
-        raw = self._redis.get(_CODE_KEY.format(ref=code_ref))
-        if raw is None:
-            return self._refuse_spent_code(code_ref)
-        payload = json.loads(raw)
+        payload = self._codes.load(code_ref)
+        if payload is None:
+            raise self._refuse_spent_code(code_ref)
         entry = self._resources.by_path(payload["resource_path"])
         if entry is None or not entry.policy.enabled():
-            return _unavailable()
+            raise _unavailable()
         # Single use. The id of the connection this redemption will create is reserved under the
         # "used" marker atomically, and before the code itself goes away: any other presentation
         # of the code, however it interleaves with this one, finds the marker and so the grant.
         grant_id = str(uuidv7())
-        if not self._redis.set(used_key, grant_id, ex=CODE_REPLAY_MEMORY_SECONDS, nx=True):
-            return self._refuse_spent_code(code_ref)
-        self._redis.delete(_CODE_KEY.format(ref=code_ref))
+        if not self._codes.reserve(code_ref, grant_id):
+            raise self._refuse_spent_code(code_ref)
+        self._codes.discard(code_ref)
         rejection = _check_redemption(form, payload, client_id=client_id, entry=entry, urls=urls)
         if rejection is not None:
             # The code is burnt but nothing was issued for it: it is simply invalid from now on.
-            self._redis.delete(used_key)
-            return rejection
-        with self._sessions.begin() as session:
-            # Connecting the same client again with the same reach (one workspace, or all of them)
-            # replaces the earlier connection, once the new one has its limits.
-            previous = session.scalars(
-                sa.select(OAuthGrant.id).where(
-                    OAuthGrant.resource.in_(entry.spec.paths),
-                    OAuthGrant.account_id == payload["account_id"],
-                    OAuthGrant.tenant_id.is_not_distinct_from(payload["tenant_id"]),
-                    OAuthGrant.client_ref == payload["client_ref"],
-                    OAuthGrant.revoked_at.is_(None),
-                )
-            ).all()
-            grant = entry.tokens.create_grant(
-                session,
-                account_id=payload["account_id"],
-                tenant_id=payload["tenant_id"],
-                kind=GrantKind.OAUTH,
-                name=payload["client_name"],
-                scopes=payload["scopes"],
-                client_ref=payload["client_ref"],
-                expires_at=None,
-                grant_id=grant_id,
+            self._codes.release(code_ref)
+            raise rejection
+        now = self._now()
+        tokens = self._mint(now)
+        scope = " ".join(payload["scopes"]) or entry.spec.default_scope
+        # Three transactions, in this order: the new grant with its tokens, then the resource's
+        # limits in their own (a failure there ends only the new grant), then the end of the
+        # connections it replaces. Connecting the same client again with the same reach (one
+        # workspace, or all of them) replaces the earlier connection once the new one has its limits.
+        previous = self._grants.connect(
+            OAuthConnection(
+                spec=entry.spec,
+                grant=NewGrant(
+                    grant_id=grant_id,
+                    account_id=payload["account_id"],
+                    tenant_id=payload["tenant_id"],
+                    kind=GrantKind.OAUTH,
+                    name=payload["client_name"],
+                    scope=scope,
+                    client_ref=payload["client_ref"],
+                    expires_at=None,
+                ),
+                access=tokens.access,
+                refresh=tokens.refresh,
+                used_at=now,
             )
-            self._clients.mark_used(session, payload["client_ref"])
-            tokens = entry.tokens.issue_tokens(session, grant)
-        entry.store_limits(self._sessions, grant_id=grant_id, tenant_id=payload["tenant_id"], limits=payload["limits"])
-        with self._sessions.begin() as session:
-            for previous_id in previous:
-                entry.tokens.revoke_grant(session, previous_id, reason=RevocationReason.REPLACED)
-        if self._redis.get(_CODE_REPLAYED_KEY.format(ref=code_ref)) is not None:
+        )
+        entry.store_limits(self._grants, grant_id=grant_id, tenant_id=payload["tenant_id"], limits=payload["limits"])
+        self._grants.revoke(previous, resources=(entry.spec,), reason=RevocationReason.REPLACED)
+        if self._codes.was_replayed(code_ref):
             # The code was presented again while this redemption was in flight, before there was a
             # committed connection for that caller to revoke. End it here instead.
-            return self._revoke_replayed(grant_id)
-        return tokens
+            raise self._revoke_replayed(grant_id)
+        return tokens.response(scope)
 
     def _refuse_spent_code(self, code_ref: str) -> OAuthError:
         """Answer for a code that is gone; if it was redeemed, also end what that redemption issued."""
-        used = self._redis.get(_CODE_USED_KEY.format(ref=code_ref))
+        used = self._codes.redeemed_grant(code_ref)
         if used is None:
             return OAuthError("invalid_grant", "The authorization code is invalid or expired")
         # Tell a redemption that has not committed yet (its grant cannot be revoked here) to undo itself.
-        self._redis.setex(_CODE_REPLAYED_KEY.format(ref=code_ref), CODE_REPLAY_MEMORY_SECONDS, "1")
-        return self._revoke_replayed(used.decode() if isinstance(used, bytes) else str(used))
+        self._codes.mark_replayed(code_ref)
+        return self._revoke_replayed(used)
 
     def _revoke_replayed(self, grant_id: str) -> OAuthError:
         # A replayed code may be stolen: end what the first exchange issued (RFC 6749 §4.1.2).
-        with self._sessions.begin() as session:
-            # A redemption that has not committed has no row yet; it finds the replay marker and ends itself.
-            path = session.scalar(sa.select(OAuthGrant.resource).where(OAuthGrant.id == grant_id))
-            entry = self._resources.by_path(path) if path else None
-            if entry is not None:
-                entry.tokens.revoke_grant(session, grant_id, reason=RevocationReason.AUTHORIZATION_CODE_REPLAYED)
+        # A redemption that has not committed has no row yet; it finds the replay marker and ends itself.
+        self._grants.revoke(
+            (grant_id,), resources=self._resources.specs(), reason=RevocationReason.AUTHORIZATION_CODE_REPLAYED
+        )
         return OAuthError("invalid_grant", "The authorization code was already used")
 
-    def _refresh(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any] | OAuthError:
+    def _refresh(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
         refresh_token = form.get("refresh_token") if isinstance(form.get("refresh_token"), str) else ""
         # Clients are public (no client authentication), so RFC 6749 §6 binds the refresh token to
         # the client it was issued to: the client must name itself, as it does when redeeming a code.
         client_id = form.get("client_id")
         if not isinstance(client_id, str) or not client_id:
             raise OAuthError("invalid_request", "refresh_token and client_id are required")
-        with self._sessions.begin() as session:
-            row = session.scalar(
-                sa.select(OAuthRefreshToken)
-                .where(OAuthRefreshToken.token_hash == sha256_hex(refresh_token))
-                .with_for_update()
+        token_hash = sha256_hex(refresh_token)
+        # A grant's resource never changes, so which server it is for is read before the row lock.
+        path = self._grants.refresh_token_resource(token_hash)
+        entry = self._resources.by_path(path) if path else None
+        if entry is None:
+            raise RefreshRefusal.INVALID.oauth_error()
+        if not entry.policy.enabled():
+            raise _unavailable()
+        now = self._now()
+        tokens = self._mint(now)
+        outcome = self._grants.rotate_refresh(
+            RefreshRotation(
+                spec=entry.spec,
+                token_hash=token_hash,
+                client_id=client_id,
+                names_resource=_names_resource(form, entry, urls),
+                access=tokens.access,
+                refresh=tokens.refresh,
+                now=now,
             )
-            grant = session.get(OAuthGrant, row.grant_id) if row else None
-            entry = self._resources.by_path(grant.resource) if grant else None
-            if row is None or grant is None or entry is None:
-                return OAuthError("invalid_grant", "The refresh token is invalid")
-            if not entry.policy.enabled():
-                return _unavailable()
-            if grant.revoked_at is not None:
-                return OAuthError("invalid_grant", "The refresh token is invalid")
-            client = session.get(OAuthClient, grant.client_ref) if grant.client_ref else None
-            if client is None or client_id != client.client_id:
-                return OAuthError("invalid_grant", "The refresh token belongs to another client")
-            if row.rotated_at is not None:
-                # Refresh tokens rotate: a second use means a copy leaked. End the whole connection.
-                entry.tokens.revoke_grant(session, grant.id, reason=RevocationReason.REFRESH_TOKEN_REUSED)
-                return OAuthError("invalid_grant", "The refresh token was already used")
-            if aware(row.expires_at) <= self._now() or not member_active(session, grant):
-                return OAuthError("invalid_grant", "The refresh token is no longer valid")
-            if not _names_resource(form, entry, urls):
-                return OAuthError("invalid_target", "resource does not match the authorization")
-            row.rotated_at = self._now()
-            return entry.tokens.issue_tokens(session, grant)
+        )
+        if isinstance(outcome, RefreshRefusal):
+            raise outcome.oauth_error()
+        return tokens.response(outcome.scope)
 
     def revoke_token(self, form: dict[str, Any]) -> None:
         """RFC 7009: revoking any token of a connection ends the connection; unknown tokens are fine."""
         token = form.get("token") if isinstance(form.get("token"), str) else ""
         if not token:
             raise OAuthError("invalid_request", "token is required")
-        token_hash = sha256_hex(token)
-        with self._sessions.begin() as session:
-            grants = sa.select(OAuthGrant)
-            grant = session.scalar(
-                grants.join(OAuthAccessToken, OAuthAccessToken.grant_id == OAuthGrant.id).where(
-                    OAuthAccessToken.token_hash == token_hash
-                )
-            ) or session.scalar(
-                grants.join(OAuthRefreshToken, OAuthRefreshToken.grant_id == OAuthGrant.id).where(
-                    OAuthRefreshToken.token_hash == token_hash
-                )
-            )
-            entry = self._resources.by_path(grant.resource) if grant else None
-            if grant is not None and entry is not None:
-                entry.tokens.revoke_grant(session, grant.id, reason=RevocationReason.CLIENT_REVOCATION)
+        self._grants.revoke_by_token(
+            sha256_hex(token), resources=self._resources.specs(), reason=RevocationReason.CLIENT_REVOCATION
+        )
+
+    def _mint(self, now: datetime) -> _TokenPair:
+        access_token = f"{TokenType.OAUTH_ACCOUNT.prefix}{secrets.token_urlsafe(32)}"
+        refresh_token = f"{REFRESH_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
+        return _TokenPair(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            access=StoredSecret(
+                token_hash=sha256_hex(access_token), expires_at=now + timedelta(seconds=ACCESS_TOKEN_TTL_SECONDS)
+            ),
+            refresh=StoredSecret(
+                token_hash=sha256_hex(refresh_token), expires_at=now + self._settings.refresh_token_ttl
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _TokenPair:
+    """A fresh access and refresh token, and what storage keeps of each."""
+
+    access_token: str
+    refresh_token: str
+    access: StoredSecret
+    refresh: StoredSecret
+
+    def response(self, scope: str) -> dict[str, Any]:
+        """The RFC 6749 token response."""
+        return {
+            "access_token": self.access_token,
+            "token_type": "Bearer",
+            "expires_in": ACCESS_TOKEN_TTL_SECONDS,
+            "refresh_token": self.refresh_token,
+            "scope": scope,
+        }
 
 
 def _unavailable() -> OAuthError:

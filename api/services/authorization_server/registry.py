@@ -5,8 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy.orm import Session, sessionmaker
-
 from services.authorization_server.contracts import (
     AccessError,
     AuthorizationUrls,
@@ -15,14 +13,13 @@ from services.authorization_server.contracts import (
     RevocationReason,
 )
 from services.authorization_server.oauth import same_resource
-from services.authorization_server.tokens import GrantStore
+from services.authorization_server.ports import GrantRepository
 
 
 @dataclass(frozen=True, slots=True)
 class ProtectedResource:
     spec: ResourceSpec
     policy: ResourcePolicy
-    tokens: GrantStore
 
     def names(self, resource: object, urls: AuthorizationUrls) -> bool:
         """Whether ``resource`` is the URL of this resource, at its path or at one of its aliases."""
@@ -30,15 +27,12 @@ class ProtectedResource:
             return False
         return any(same_resource(resource, urls.resource_url(path)) for path in self.spec.paths)
 
-    def store_limits(
-        self, sessions: sessionmaker[Session], *, grant_id: str, tenant_id: str | None, limits: object
-    ) -> None:
+    def store_limits(self, grants: GrantRepository, *, grant_id: str, tenant_id: str | None, limits: object) -> None:
         """Hand a committed grant's limits to the resource; if it cannot store them, end the grant and re-raise."""
         try:
             self.policy.on_grant_created(grant_id=grant_id, tenant_id=tenant_id, limits=limits)
         except Exception:
-            with sessions.begin() as session:
-                self.tokens.revoke_grant(session, grant_id, reason=RevocationReason.GRANT_LIMITS_NOT_STORED)
+            grants.revoke((grant_id,), resources=(self.spec,), reason=RevocationReason.GRANT_LIMITS_NOT_STORED)
             raise
 
 
@@ -78,9 +72,9 @@ class ResourceRegistry:
             raise ValueError(f"{path} is not the path of a registered resource")
         return served
 
-    def paths(self) -> tuple[str, ...]:
-        """Every path and alias a stored grant of a registered resource may carry."""
-        return tuple(self._by_path)
+    def specs(self) -> tuple[ResourceSpec, ...]:
+        """Every registered resource, enabled or not."""
+        return tuple(entry.spec for entry in self._resources)
 
     def enabled(self) -> list[ProtectedResource]:
         """The resources this deployment offers, in the order they were registered."""

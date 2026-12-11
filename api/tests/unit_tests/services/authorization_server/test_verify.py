@@ -12,9 +12,9 @@ from sqlalchemy import update
 
 from constants.oauth_bearer import SubjectType, TokenType
 from libs.datetime_utils import utc_now
-from libs.helper import sha256_hex
+from libs.hashing import sha256_hex
 from models.oauth import OAuthAccessToken
-from repositories.oauth_token_repository import TOKEN_CACHE_KEY_FMT
+from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT
 from services.authorization_server.contracts import BearerVerifier, InvalidToken
 from tests.helpers.unit.knowledge_agent import DeploymentSwitch, World, revoke_form
 

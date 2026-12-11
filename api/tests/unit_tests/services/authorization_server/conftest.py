@@ -8,7 +8,6 @@ from typing import override
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from libs.datetime_utils import utc_now
 from services.authorization_server.contracts import (
     BearerVerifier,
     ConsentForm,
@@ -18,9 +17,7 @@ from services.authorization_server.contracts import (
     ResourceSpec,
 )
 from services.authorization_server.registry import ProtectedResource
-from services.authorization_server.tokens import GrantStore
 from tests.helpers.unit.knowledge_agent import (
-    SETTINGS,
     URLS,
     DeploymentSwitch,
     FakeRedis,
@@ -86,12 +83,8 @@ def world(
 ) -> Iterator[World]:
     redis = FakeRedis()
     resources = [
-        openapi_server(redis, switch=openapi),
-        ProtectedResource(
-            spec=NOTES,
-            policy=notes,
-            tokens=GrantStore(spec=NOTES, settings=SETTINGS, redis_client=redis, clock=utc_now),
-        ),
+        openapi_server(switch=openapi),
+        ProtectedResource(spec=NOTES, policy=notes),
     ]
     with knowledge_agent_world(sqlite_session_factory, redis, other_resources=resources) as built:
         yield built

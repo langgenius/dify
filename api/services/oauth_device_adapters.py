@@ -19,7 +19,8 @@ from libs.device_flow_security import (
     mint_approval_grant,
     verify_approval_grant,
 )
-from libs.helper import RateLimiter, sha256_hex
+from libs.hashing import sha256_hex
+from libs.helper import RateLimiter
 from libs.rate_limit import LIMIT_APPROVE_EXT_PER_EMAIL
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_application_service import (

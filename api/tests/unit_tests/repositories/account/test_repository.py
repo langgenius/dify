@@ -714,3 +714,19 @@ def test_has_active_email_is_case_insensitive_and_excludes_inactive_accounts(
     assert repository.has_active_email(" active@example.COM ") is True
     assert repository.has_active_email("banned@example.com") is False
     assert repository.has_active_email("") is False
+
+
+def test_names_and_emails_skips_unknown_ids_and_asks_nothing_for_none(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        account = Account(name="Mia", email="mia@example.com")
+        session.add(account)
+        session.flush()
+        account_id = account.id
+    repository = SQLAlchemyAccountRepository(session_factory=sqlite_session_factory)
+
+    assert repository.names_and_emails([account_id, "00000000-0000-7000-8000-000000000000"]) == {
+        account_id: ("Mia", "mia@example.com")
+    }
+    assert repository.names_and_emails([]) == {}

@@ -14,16 +14,10 @@ from __future__ import annotations
 import secrets
 from datetime import timedelta
 
-import sqlalchemy as sa
-from sqlalchemy.orm import Session, sessionmaker
-
-from libs.helper import sha256_hex
+from libs.hashing import sha256_hex
 from libs.rate_limit import enforce_bearer_rate_limit
-from models.account import Account, AccountStatus, TenantAccountJoin
-from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
-from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
-from services.authorization_server.contracts import BearerVerifier, Clock, InvalidToken, aware
-from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
+from services.authorization_server.contracts import BearerVerifier, Clock, InvalidToken
+from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal, KnowledgeConnections
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 
 _TOUCH_INTERVAL = timedelta(minutes=5)
@@ -35,88 +29,48 @@ class KnowledgeAgentBearerAuthentication:
     def __init__(
         self,
         *,
-        session_maker: sessionmaker[Session],
         verifier: BearerVerifier,
+        connections: KnowledgeConnections,
         clock: Clock,
     ) -> None:
-        self._sessions = session_maker
         self._verifier = verifier
+        self._connections = connections
         self._now = clock
 
     def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
         """Verify the bearer and re-check its connection; also records the connection's last use."""
         invalid = KnowledgeAgentAuthFailure(401, "invalid_token")
-        enforce_bearer_rate_limit(sha256_hex(token))
+        token_hash = sha256_hex(token)
+        enforce_bearer_rate_limit(token_hash)
         try:
             bearer = self._verifier.verify(token, resource=KNOWLEDGE_RESOURCE.path)
         except InvalidToken:
             return invalid
         now = self._now()
-        with self._sessions.begin() as session:
-            # One statement for everything that decides the request: the bearer row, its
-            # connection, the member's account and membership, the workspace switch and the
-            # client's name. Nothing here is cached, so a change applies to the next request.
-            found = session.execute(
-                sa.select(
-                    OAuthAccessToken,
-                    OAuthGrant,
-                    Account.status,
-                    TenantAccountJoin.id,
-                    KnowledgeAgentWorkspaceSetting.enabled,
-                    OAuthClient.name,
-                )
-                .join(OAuthGrant, OAuthGrant.id == OAuthAccessToken.grant_id)
-                .outerjoin(Account, Account.id == OAuthGrant.account_id)
-                .outerjoin(
-                    TenantAccountJoin,
-                    sa.and_(
-                        TenantAccountJoin.tenant_id == OAuthGrant.tenant_id,
-                        TenantAccountJoin.account_id == OAuthGrant.account_id,
-                    ),
-                )
-                .outerjoin(
-                    KnowledgeAgentWorkspaceSetting,
-                    KnowledgeAgentWorkspaceSetting.tenant_id == OAuthGrant.tenant_id,
-                )
-                .outerjoin(OAuthClient, OAuthClient.id == OAuthGrant.client_ref)
-                .where(OAuthAccessToken.id == bearer.token_id)
-                .limit(1)
-            ).first()
-            if found is None:
-                return invalid
-            row, grant, account_status, membership_id, workspace_enabled, registered_name = found
-            if (
-                # Read again here: a rotation since the lookup leaves the row holding another
-                # bearer (none once it is revoked).
-                row.token_hash is None
-                or not secrets.compare_digest(row.token_hash, sha256_hex(token))
-                or grant.revoked_at is not None
-                or (grant.expires_at is not None and aware(grant.expires_at) <= now)
-                or account_status != AccountStatus.ACTIVE
-                or membership_id is None
-            ):
-                return invalid
-            # A workspace without a settings row allows agents.
-            if workspace_enabled is not None and not workspace_enabled:
-                return KnowledgeAgentAuthFailure(403, "agent_access_disabled")
-            last_used = aware(grant.last_used_at)
-            if last_used is None or now - last_used > _TOUCH_INTERVAL:
-                grant.last_used_at = now
-                row.last_used_at = now
-            client_name = registered_name or grant.name
-            space_ids = tuple(
-                session.scalars(
-                    sa.select(KnowledgeAgentGrantSpace.control_space_id).where(
-                        KnowledgeAgentGrantSpace.grant_id == grant.id
-                    )
-                ).all()
+        found = self._connections.bearer(bearer.token_id, now=now)
+        if found is None:
+            return invalid
+        # Read again here: a rotation since the lookup leaves the row holding another bearer (none once it is revoked).
+        if found.token_hash is None or not secrets.compare_digest(found.token_hash, token_hash):
+            return invalid
+        if not found.grant_live:
+            return invalid
+        if not found.account_active:
+            return invalid
+        if not found.member or found.tenant_id is None:
+            return invalid
+        if not found.workspace_enabled:
+            return KnowledgeAgentAuthFailure(403, "agent_access_disabled")
+        if found.last_used_at is None or now - found.last_used_at > _TOUCH_INTERVAL:
+            self._connections.touch(
+                grant_id=found.grant_id, token_id=bearer.token_id, now=now, stale_before=now - _TOUCH_INTERVAL
             )
-            return KnowledgeAgentPrincipal(
-                account_id=grant.account_id,
-                tenant_id=grant.tenant_id,
-                grant_id=grant.id,
-                token_id=bearer.token_id,
-                kind=grant.kind,
-                client_name=client_name,
-                control_space_ids=space_ids,
-            )
+        return KnowledgeAgentPrincipal(
+            account_id=found.account_id,
+            tenant_id=found.tenant_id,
+            grant_id=found.grant_id,
+            token_id=bearer.token_id,
+            kind=found.kind,
+            client_name=found.client_name,
+            control_space_ids=found.control_space_ids,
+        )

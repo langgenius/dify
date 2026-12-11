@@ -14,7 +14,7 @@ from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
-from libs.helper import sha256_hex
+from libs.hashing import sha256_hex
 from libs.rate_limit import enforce_bearer_rate_limit
 from models.account import TenantStatus
 from models.enums import AppStatus

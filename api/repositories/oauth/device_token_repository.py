@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.ext_redis import RedisClientWrapper
 from models.oauth import OAuthAccessToken
-from repositories.oauth_token_repository import TOKEN_CACHE_KEY_FMT
+from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT
 from services.oauth_device_contracts import (
     OAuthDeviceTokenRotation,
     OAuthDeviceTokenWrite,

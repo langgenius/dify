@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from itertools import starmap
 
-import sqlalchemy as sa
-from sqlalchemy.orm import Session, sessionmaker
-
+from constants.oauth_bearer import TokenType
 from libs.datetime_utils import utc_now
-from models.oauth import OAuthClient, OAuthGrant
+from libs.hashing import sha256_hex
+from libs.uuid_utils import uuidv7
 from services.authorization_server.contracts import (
     AccessError,
     Clock,
@@ -20,92 +19,49 @@ from services.authorization_server.contracts import (
     GrantKind,
     IssuedToken,
     RevocationReason,
-    aware,
 )
+from services.authorization_server.ports import GrantRepository, NewGrant, StoredSecret
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 
 TOKEN_HINT_LENGTH = 4
 # The shared bearer table requires an expiry; a personal token that never expires gets this one.
 _NEVER_EXPIRES = datetime(2999, 12, 31, tzinfo=UTC)
-_LISTED_AT_MOST = 500
 
 
 class Connections(ConnectionDirectory):
-    """Reads and ends grants of every registered server; a grant is ended through its own server's store."""
+    """Reads and ends grants of every registered server."""
 
-    def __init__(
-        self, *, resources: ResourceRegistry, session_maker: sessionmaker[Session], clock: Clock = utc_now
-    ) -> None:
+    def __init__(self, *, resources: ResourceRegistry, grants: GrantRepository, clock: Clock = utc_now) -> None:
         self._resources = resources
-        self._sessions = session_maker
+        self._grants = grants
         self._now = clock
 
     def list_connections(self, *, account_id: str) -> tuple[Connection, ...]:
-        return self._listed(OAuthGrant.account_id == account_id, OAuthGrant.resource.in_(self._resources.paths()))
+        return self._grants.account_connections(
+            account_id=account_id, resources=self._resources.specs(), now=self._now()
+        )
 
     def list_workspace_connections(self, *, tenant_id: str, resource_path: str) -> tuple[Connection, ...]:
         served = self._resources.served(resource_path)
-        return self._listed(OAuthGrant.tenant_id == tenant_id, OAuthGrant.resource.in_(served.spec.paths))
+        return self._grants.workspace_connections(tenant_id=tenant_id, resources=(served.spec,), now=self._now())
 
     def revoke_connection(self, *, account_id: str, grant_id: str) -> None:
-        with self._sessions.begin() as session:
-            # An expired grant can still be ended, which also clears its token row.
-            grant = session.scalar(
-                sa.select(OAuthGrant)
-                .where(
-                    OAuthGrant.id == grant_id,
-                    OAuthGrant.account_id == account_id,
-                    OAuthGrant.resource.in_(self._resources.paths()),
-                    OAuthGrant.revoked_at.is_(None),
-                )
-                .with_for_update()
-            )
-            if grant is None:
-                raise AccessError(404, "connection_not_found", "Connection not found")
-            self._resources.served(grant.resource).tokens.revoke_grant(
-                session, grant.id, reason=RevocationReason.DISCONNECTED
-            )
-
-    def _listed(self, *where: sa.ColumnElement[bool]) -> tuple[Connection, ...]:
-        with self._sessions() as session:
-            rows = session.execute(
-                sa.select(OAuthGrant, OAuthClient.name)
-                .outerjoin(OAuthClient, OAuthClient.id == OAuthGrant.client_ref)
-                .where(
-                    *where,
-                    OAuthGrant.revoked_at.is_(None),
-                    sa.or_(OAuthGrant.expires_at.is_(None), OAuthGrant.expires_at > self._now()),
-                )
-                .order_by(OAuthGrant.created_at.desc(), OAuthGrant.id.desc())
-                .limit(_LISTED_AT_MOST)
-            ).tuples()
-            return tuple(starmap(self._connection, rows))
-
-    def _connection(self, grant: OAuthGrant, client_name: str | None) -> Connection:
-        served = self._resources.served(grant.resource)
-        return Connection(
-            grant_id=grant.id,
-            resource_path=served.spec.path,
-            resource_name=served.spec.name,
-            kind=GrantKind(grant.kind),
-            name=grant.name,
-            client_name=client_name,
-            account_id=grant.account_id,
-            tenant_id=grant.tenant_id,
-            scopes=tuple(grant.scope.split()),
-            created_at=aware(grant.created_at),
-            expires_at=aware(grant.expires_at),
-            last_used_at=aware(grant.last_used_at),
-            token_hint=grant.token_hint,
+        revoked = self._grants.revoke_owned(
+            account_id=account_id,
+            grant_id=grant_id,
+            resources=self._resources.specs(),
+            reason=RevocationReason.DISCONNECTED,
         )
+        if not revoked:
+            raise AccessError(404, "connection_not_found", "Connection not found")
 
 
 class PersonalTokenIssuer(GrantIssuer):
     """Mints personal tokens on one server: a grant, its one bearer row, then the server's limits."""
 
-    def __init__(self, *, resource: ProtectedResource, session_maker: sessionmaker[Session]) -> None:
+    def __init__(self, *, resource: ProtectedResource, grants: GrantRepository) -> None:
         self._resource = resource
-        self._sessions = session_maker
+        self._grants = grants
 
     def issue_personal_token(
         self,
@@ -117,21 +73,24 @@ class PersonalTokenIssuer(GrantIssuer):
         expires_at: datetime | None,
         limits: object,
     ) -> IssuedToken:
-        tokens = self._resource.tokens
-        with self._sessions.begin() as session:
-            grant = tokens.create_grant(
-                session,
+        spec = self._resource.spec
+        token = f"{TokenType.OAUTH_ACCOUNT.prefix}{secrets.token_urlsafe(32)}"
+        grant_id = str(uuidv7())
+        self._grants.issue_personal(
+            spec,
+            NewGrant(
+                grant_id=grant_id,
                 account_id=account_id,
                 tenant_id=tenant_id,
                 kind=GrantKind.PERSONAL,
                 name=name,
-                scopes=list(scopes),
+                scope=" ".join(scopes) or spec.default_scope,
                 client_ref=None,
                 expires_at=expires_at,
-            )
+                token_hint=token[-TOKEN_HINT_LENGTH:],
+            ),
             # The bearer row needs a date; the grant, which is also checked, carries "never".
-            token = tokens.upsert_bearer(session, grant, expires_at or _NEVER_EXPIRES)
-            grant.token_hint = token[-TOKEN_HINT_LENGTH:]
-            grant_id = grant.id
-        self._resource.store_limits(self._sessions, grant_id=grant_id, tenant_id=tenant_id, limits=limits)
+            StoredSecret(token_hash=sha256_hex(token), expires_at=expires_at or _NEVER_EXPIRES),
+        )
+        self._resource.store_limits(self._grants, grant_id=grant_id, tenant_id=tenant_id, limits=limits)
         return IssuedToken(grant_id=grant_id, token=token)

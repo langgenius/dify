@@ -6,7 +6,7 @@ import logging
 from dataclasses import replace
 
 from constants.oauth_bearer import TokenType
-from libs.helper import sha256_hex
+from libs.hashing import sha256_hex
 from services.authorization_server.contracts import (
     BearerVerifier,
     InvalidToken,

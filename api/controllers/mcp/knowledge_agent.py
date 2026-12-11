@@ -76,7 +76,7 @@ class KnowledgeAgentMcpApi(Resource):
                 401,
                 {"WWW-Authenticate": challenge(KNOWLEDGE_RESOURCE, urls, served_path=request.path)},
             )
-        auth = knowledge_agent.access.authenticate(token)
+        auth = knowledge_agent.authentication.authenticate(token)
         if isinstance(auth, KnowledgeAgentAuthFailure):
             if auth.status == 401:
                 refusal = challenge(

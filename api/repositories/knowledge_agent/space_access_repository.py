@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import override
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
@@ -16,23 +17,21 @@ from repositories.sqlalchemy_knowledge_fs_control_space_repository import (
     resolve_local_roles,
     visible_control_space_statement,
 )
+from services.knowledge_agent.contracts import KnowledgeAgentSpacePort
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
-from services.knowledge_fs.product_authorization import (
-    DifyKnowledgeFSProductRBACPort,
-    KnowledgeFSProductRBACPort,
-    effective_product_permissions,
-)
+from services.knowledge_fs.product_authorization import KnowledgeFSProductRBACPort, effective_product_permissions
 
 _MAX_IDS = 500
 
 
-class SQLKnowledgeAgentSpacePort:
+class SQLAlchemyKnowledgeAgentSpaceAccess(KnowledgeAgentSpacePort):
     """Same visibility, local roles and enterprise RBAC as the knowledge list in the Console."""
 
-    def __init__(self, session_maker: sessionmaker[Session], rbac: KnowledgeFSProductRBACPort | None = None) -> None:
-        self._sessions = session_maker
-        self._rbac = rbac or DifyKnowledgeFSProductRBACPort()
+    def __init__(self, *, session_factory: sessionmaker[Session], rbac: KnowledgeFSProductRBACPort) -> None:
+        self._sessions = session_factory
+        self._rbac = rbac
 
+    @override
     def readable(self, *, tenant_id: str, account_id: str, control_space_ids: Iterable[str]) -> set[str]:
         ids = list(dict.fromkeys(control_space_ids))[:_MAX_IDS]
         if not ids:
@@ -60,6 +59,7 @@ class SQLKnowledgeAgentSpacePort:
                 in effective_product_permissions(roles.get(space.id), rbac.get(space.id, frozenset()))
             }
 
+    @override
     def blocked(self, *, tenant_id: str, control_space_ids: Iterable[str] | None = None) -> set[str]:
         statement = sa.select(KnowledgeFSExternalAccessPolicy.control_space_id).where(
             KnowledgeFSExternalAccessPolicy.tenant_id == tenant_id,

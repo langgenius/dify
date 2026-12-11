@@ -5,6 +5,7 @@ import pytest
 
 from libs.datetime_utils import (
     Timing,
+    ensure_aware_utc,
     localize_datetime,
     measure_time,
     naive_utc_now,
@@ -24,6 +25,25 @@ def test_utc_now(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert utc_now() == expected
     assert utc_now().tzinfo is datetime.UTC
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, None),
+        (datetime.datetime(2026, 1, 1, 12), datetime.datetime(2026, 1, 1, 12, tzinfo=datetime.UTC)),
+        (
+            datetime.datetime(2026, 1, 1, 12, tzinfo=ZoneInfo("Asia/Shanghai")),
+            datetime.datetime(2026, 1, 1, 4, tzinfo=datetime.UTC),
+        ),
+    ],
+    ids=["none", "naive-read-as-utc", "aware-kept"],
+)
+def test_ensure_aware_utc(value: datetime.datetime | None, expected: datetime.datetime | None) -> None:
+    result = ensure_aware_utc(value)
+    assert result == expected
+    if value is not None and value.tzinfo is not None:
+        assert result is value
 
 
 def test_naive_utc_now(monkeypatch: pytest.MonkeyPatch) -> None:

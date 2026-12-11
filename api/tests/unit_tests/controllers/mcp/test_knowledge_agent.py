@@ -17,9 +17,14 @@ from werkzeug.test import EnvironBuilder
 import controllers.mcp.knowledge_agent as module
 from controllers.mcp import oauth
 from controllers.mcp._http import MAX_BODY
+from enums.account import TenantAccountRole
 from extensions.application_services.authorization_server import authorization_url_settings
-from extensions.application_services.knowledge_agent import build_knowledge_agent_policy
-from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, DCR_RATE_WINDOW_SECONDS
+from extensions.application_services.knowledge_agent import (
+    build_knowledge_agent_connections,
+    build_knowledge_agent_policy,
+)
+from services.authorization_server.adapters import DCR_RATE_WINDOW_SECONDS
+from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES
 from services.authorization_server.contracts import (
     CONNECTIONS_UNAVAILABLE,
     AccessError,
@@ -27,7 +32,7 @@ from services.authorization_server.contracts import (
     AuthorizationUrlSettings,
     OAuthError,
 )
-from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
+from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from tests.helpers.unit.knowledge_agent import (
@@ -43,9 +48,11 @@ from tests.helpers.unit.knowledge_agent import (
     World,
     authorize,
     code_form,
+    console,
     knowledge_agent_world,
     knowledge_fs_features,
     register,
+    token_request,
     world_application_services,
 )
 from tests.helpers.unit.knowledge_fs_documents import logical_document_page
@@ -122,7 +129,7 @@ class _StubAuthorizationServer:
 @dataclass(frozen=True)
 class _StubKnowledgeAgent:
     policy: KnowledgeAgentAccessPolicy
-    access: StubService
+    authentication: StubService
     create_mcp_server: Callable[[str], KnowledgeAgentMcpServer]
 
 
@@ -146,7 +153,10 @@ def service(
         CONSOLE_WEB_URL="https://cloud.dify.test",
     )
     monkeypatch.setattr(KNOWLEDGE_FS_FEATURES, lambda: knowledge_fs_features(enabled=True))
-    policy = build_knowledge_agent_policy(database_client=sqlite_session_factory)
+    policy = build_knowledge_agent_policy(
+        database_client=sqlite_session_factory,
+        connections=build_knowledge_agent_connections(database_client=sqlite_session_factory),
+    )
 
     def services() -> _StubServices:
         urls = authorization_url_settings()
@@ -154,7 +164,7 @@ def service(
             authorization_server=_StubAuthorizationServer(server=stub, urls=urls),
             knowledge_agent=_StubKnowledgeAgent(
                 policy=policy,
-                access=stub,
+                authentication=stub,
                 create_mcp_server=lambda root: stub.create_mcp_server(urls.console_web_url or root),
             ),
         )
@@ -325,10 +335,8 @@ def test_a_personal_token_reads_its_bases_and_nothing_else_until_it_is_revoked(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
     built, facade = world
-    created = built.grants.create_personal_token(
-        account_id=built.member, tenant_id=built.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-handbook"]}
-    )
-    token = created["token"]
+    created = built.agent_connections.create_personal_token(console(built), token_request("kb-handbook", name="CI"))
+    token = created.token
 
     listed = _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"})
     assert listed.status_code == 200
@@ -354,9 +362,7 @@ def test_a_personal_token_reads_its_bases_and_nothing_else_until_it_is_revoked(
         assert refused["isError"] is True
     assert len(facade.calls) == 1
 
-    built.grants.revoke_grant(
-        account_id=built.member, tenant_id=built.tenant, role="normal", grant_id=created["grant"]["id"]
-    )
+    built.agent_connections.revoke_grant(console(built), created.grant.id, role=TenantAccountRole.NORMAL)
     revoked = _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"})
     assert revoked.status_code == 401
     assert 'error="invalid_token"' in revoked.headers["WWW-Authenticate"]
@@ -630,12 +636,10 @@ def test_a_tool_call_costs_three_statements_and_two_permission_lookups(
     and the knowledge base's sharing are all still read on this very request.
     """
     built, facade = world
-    created = built.grants.create_personal_token(
-        account_id=built.member,
-        tenant_id=built.tenant,
-        body={"name": "CI", "knowledge_base_ids": ["kb-handbook", "kb-finance"]},
+    created = built.agent_connections.create_personal_token(
+        console(built), token_request("kb-handbook", "kb-finance", name="CI")
     )
-    token = created["token"]
+    token = created.token
     # The first request also stamps last use.
     assert _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).status_code == 200
 
@@ -674,9 +678,7 @@ def test_a_tool_call_costs_three_statements_and_two_permission_lookups(
     built.spaces.readable_ids.discard("kb-handbook")
     refused = json.loads(_call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).get_data())
     assert refused["result"]["isError"] is True
-    built.grants.revoke_grant(
-        account_id=built.member, tenant_id=built.tenant, role="normal", grant_id=created["grant"]["id"]
-    )
+    built.agent_connections.revoke_grant(console(built), created.grant.id, role=TenantAccountRole.NORMAL)
     assert _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).status_code == 401
 
 
@@ -831,9 +833,7 @@ def test_revocation_reports_a_missing_token_and_takes_json_too(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
     built, _ = world
-    token = built.grants.create_personal_token(
-        account_id=built.member, tenant_id=built.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-handbook"]}
-    )["token"]
+    token = built.agent_connections.create_personal_token(console(built), token_request("kb-handbook", name="CI")).token
     view = oauth.McpOAuthRevokeApi().post
 
     missing = _oauth_post(app, "revoke", view, "token_type_hint=access_token", "application/x-www-form-urlencoded")

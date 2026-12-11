@@ -11,9 +11,10 @@ import pytest
 from sqlalchemy import delete, event, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.account import TenantAccountRole
 from models.account import TenantAccountJoin
 from models.oauth import OAuthAccessToken, OAuthGrant
-from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, ClientRegistry
+from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES
 from services.authorization_server.contracts import (
     AccessError,
     ClientMetadataFetcher,
@@ -26,7 +27,14 @@ from services.authorization_server.oauth import (
     redirect_uri_matches,
     validate_redirect_uri,
 )
-from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
+from services.knowledge_agent.contracts import (
+    GrantAccount,
+    KnowledgeAgentAuthFailure,
+    KnowledgeAgentPrincipal,
+    PersonalToken,
+    WorkspaceConnections,
+)
+from services.knowledge_agent.oauth import PERSONAL_TOKEN_DEFAULT_DAYS
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     MCP_URL,
@@ -36,34 +44,20 @@ from tests.helpers.unit.knowledge_agent import (
     FakeRedis,
     World,
     authorize,
+    client_registry,
     code_form,
+    console,
     exchange,
     knowledge_agent_world,
     openapi_server,
     pkce,
     register,
+    token_request,
 )
 
 METADATA_URL = "https://agent.example/oauth/client.json"
 
 _HANDBOOK = {ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": ["kb-handbook"]}}
-
-
-class GrantView(TypedDict, total=False):
-    id: str
-    name: str
-    knowledge_base_ids: list[str]
-    account: dict[str, str]
-
-
-class CreatedToken(TypedDict):
-    grant: GrantView
-    token: str
-
-
-class WorkspaceView(TypedDict):
-    agent_access_enabled: bool
-    grants: list[GrantView]
 
 
 class ConsentView(TypedDict):
@@ -100,7 +94,7 @@ def world(
     sqlite_session_factory: sessionmaker[Session], clock: MovableClock, openapi: DeploymentSwitch
 ) -> Iterator[World]:
     redis = FakeRedis()
-    server = openapi_server(redis, switch=openapi, clock=clock)
+    server = openapi_server(switch=openapi)
     with knowledge_agent_world(sqlite_session_factory, redis, clock=clock, other_resources=[server]) as built:
         yield built
 
@@ -139,20 +133,27 @@ def _token_error(world: World, form: Mapping[str, object]) -> OAuthError:
     return error.value
 
 
-def _personal_token(world: World, **body: object) -> CreatedToken:
-    created = world.grants.create_personal_token(
-        account_id=world.member,
-        tenant_id=world.tenant,
-        body={"name": "CI", "knowledge_base_ids": ["kb-handbook"], **body},
+def _personal_token(
+    world: World,
+    *,
+    name: str = "CI",
+    knowledge_base_ids: tuple[str, ...] = ("kb-handbook",),
+    expires_in_days: int | None = PERSONAL_TOKEN_DEFAULT_DAYS,
+) -> PersonalToken:
+    return world.agent_connections.create_personal_token(
+        console(world), token_request(*knowledge_base_ids, name=name, expires_in_days=expires_in_days)
     )
-    # The response is the connection and the token, shown this once, and nothing else.
-    assert set(created) == {"grant", "token"}
-    return {"grant": created["grant"], "token": created["token"]}
 
 
-def _refused_token(world: World, **body: object) -> AccessError:
+def _refused_token(
+    world: World,
+    *,
+    name: str = "CI",
+    knowledge_base_ids: tuple[str, ...] = ("kb-handbook",),
+    expires_in_days: int | None = PERSONAL_TOKEN_DEFAULT_DAYS,
+) -> AccessError:
     with pytest.raises(AccessError) as error:
-        _personal_token(world, **body)
+        _personal_token(world, name=name, knowledge_base_ids=knowledge_base_ids, expires_in_days=expires_in_days)
     return error.value
 
 
@@ -290,7 +291,7 @@ def test_a_code_presented_with_the_wrong_details_is_burnt_and_issues_nothing(
 def test_a_code_is_redeemed_with_the_redirect_uri_it_was_issued_for(world: World) -> None:
     flow = authorize(world, client_id=register(world), spaces=["kb-handbook"])
     tokens = world.authorization.exchange_token({**code_form(flow), "redirect_uri": CALLBACK, "resource": ""}, URLS)
-    principal = world.service.authenticate(tokens["access_token"])
+    principal = world.authentication.authenticate(tokens["access_token"])
     assert isinstance(principal, KnowledgeAgentPrincipal)
     assert principal.control_space_ids == ("kb-handbook",)
     assert principal.client_name == "Claude Code"
@@ -308,7 +309,7 @@ def test_only_a_refresh_token_this_server_issued_and_still_holds_can_be_rotated(
     for foreign in (tokens["access_token"], "", None, "dfokr_never_issued"):
         invalid = _token_error(world, refresh(foreign))
         assert (invalid.error, invalid.description) == ("invalid_grant", "The refresh token is invalid")
-    assert isinstance(world.service.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
+    assert isinstance(world.authentication.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
 
     clock.advance(SETTINGS.refresh_token_ttl)
     expired = _token_error(world, refresh(tokens["refresh_token"]))
@@ -330,7 +331,7 @@ def test_a_member_who_left_the_workspace_cannot_refresh(world: World) -> None:
         world, {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}
     )
     assert (gone.error, gone.description) == ("invalid_grant", "The refresh token is no longer valid")
-    assert world.service.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
+    assert world.authentication.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
 
 
 def test_a_grant_of_another_resource_cannot_be_refreshed_here(world: World) -> None:
@@ -352,9 +353,9 @@ def test_revocation_needs_a_token_and_an_access_token_ends_the_connection_too(wo
         with pytest.raises(OAuthError) as error:
             world.authorization.revoke_token(form)
         assert (error.value.error, error.value.description) == ("invalid_request", "token is required")
-    assert isinstance(world.service.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
+    assert isinstance(world.authentication.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
     world.authorization.revoke_token({"token": tokens["access_token"]})
-    assert world.service.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
+    assert world.authentication.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
     assert _live_grants(world) == []
 
 
@@ -467,13 +468,7 @@ def _boom(_url: str) -> tuple[int, bytes]:
 def test_a_metadata_document_that_cannot_be_trusted_is_an_invalid_client_and_is_not_stored(
     sqlite_session_factory: sessionmaker[Session], fetcher: ClientMetadataFetcher | None, message: str
 ) -> None:
-    registry = ClientRegistry(
-        settings=SETTINGS,
-        session_maker=sqlite_session_factory,
-        redis_client=FakeRedis(),
-        fetch_client_metadata=fetcher,
-        clock=lambda: datetime.now(UTC),
-    )
+    registry = client_registry(sqlite_session_factory, fetch_client_metadata=fetcher)
     for _ in range(2):
         with pytest.raises(AccessError) as error:
             registry.resolve(METADATA_URL)
@@ -529,8 +524,8 @@ def test_only_https_urls_with_a_path_and_no_credentials_are_metadata_documents()
 # -- Personal tokens and the switches ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["", "   ", "n" * 101, None, 7])
-def test_a_personal_token_needs_a_name_of_at_most_100_characters(world: World, name: object) -> None:
+@pytest.mark.parametrize("name", ["", "   ", "n" * 101])
+def test_a_personal_token_needs_a_name_of_at_most_100_characters(world: World, name: str) -> None:
     refused = _refused_token(world, name=name)
     assert (refused.status, refused.code) == (422, "invalid_name")
     assert _live_grants(world) == []
@@ -538,8 +533,8 @@ def test_a_personal_token_needs_a_name_of_at_most_100_characters(world: World, n
 
 def test_a_personal_token_name_is_trimmed_and_its_lifetime_is_bounded(world: World) -> None:
     created = _personal_token(world, name="  Laptop  ", expires_in_days=365)
-    assert created["grant"]["name"] == "Laptop"
-    for days in (0, 366, True, "7", 1.5):
+    assert created.grant.name == "Laptop"
+    for days in (-1, 0, 366):
         refused = _refused_token(world, expires_in_days=days)
         assert (refused.status, refused.code) == (422, "invalid_expiry")
     assert len(_live_grants(world)) == 1
@@ -557,7 +552,10 @@ def test_a_personal_token_name_is_trimmed_and_its_lifetime_is_bounded(world: Wor
     ],
 )
 def test_the_chosen_knowledge_bases_must_be_one_to_a_hundred_ids(world: World, chosen: object, message: str) -> None:
-    refused = _refused_token(world, knowledge_base_ids=chosen)
+    # The consent page hands the policy the member's answer as it arrived.
+    with pytest.raises(AccessError) as error:
+        world.policy.check_knowledge_bases(account_id=world.member, tenant_id=world.tenant, raw=chosen)
+    refused = error.value
     assert (refused.status, refused.code, refused.message) == (422, "invalid_knowledge_bases", message)
     # Malformed choices are refused before anyone's permissions are looked up.
     assert world.spaces.calls == []
@@ -565,18 +563,18 @@ def test_the_chosen_knowledge_bases_must_be_one_to_a_hundred_ids(world: World, c
 
 
 def test_a_choice_names_the_bases_that_are_unavailable_and_repeats_are_chosen_once(world: World) -> None:
-    refused = _refused_token(world, knowledge_base_ids=["kb-handbook", "kb-unshared", "kb-gone"])
+    refused = _refused_token(world, knowledge_base_ids=("kb-handbook", "kb-unshared", "kb-gone"))
     assert (refused.status, refused.code) == (422, "invalid_knowledge_bases")
     assert refused.details == {"knowledge_base_ids": ["kb-unshared", "kb-gone"]}
-    created = _personal_token(world, knowledge_base_ids=["kb-finance", "kb-handbook", "kb-finance"])
-    assert sorted(created["grant"]["knowledge_base_ids"]) == ["kb-finance", "kb-handbook"]
+    created = _personal_token(world, knowledge_base_ids=("kb-finance", "kb-handbook", "kb-finance"))
+    assert sorted(created.grant.knowledge_base_ids) == ["kb-finance", "kb-handbook"]
 
 
 def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_are_refused(
     world: World, openapi: DeploymentSwitch
 ) -> None:
     client_id = register(world)
-    token = _personal_token(world)["token"]
+    token = _personal_token(world).token
     world.deployment.on = False
     openapi.on = False
 
@@ -594,59 +592,48 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_are_r
             urls=URLS,
         )
     assert decided.value.code == "agent_access_unavailable"
-    assert world.service.authenticate(token) == KnowledgeAgentAuthFailure(401, "invalid_token")
+    assert world.authentication.authenticate(token) == KnowledgeAgentAuthFailure(401, "invalid_token")
     # The member still sees their connection, and that the feature is off.
-    mine = world.grants.list_mine(account_id=world.member, tenant_id=world.tenant, urls=URLS)
-    assert mine["available"] is False
-    assert [grant["name"] for grant in mine["grants"]] == ["CI"]
+    mine = world.agent_connections.list_mine(console(world), urls=URLS)
+    assert mine.available is False
+    assert [grant.name for grant in mine.grants] == ["CI"]
     assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
     world.deployment.on = True
     openapi.on = True
     world.authorization.require_enabled()
-    assert isinstance(world.service.authenticate(token), KnowledgeAgentPrincipal)
+    assert isinstance(world.authentication.authenticate(token), KnowledgeAgentPrincipal)
 
 
 def test_only_workspace_admins_see_and_set_the_workspace_switch(world: World) -> None:
-    for role in ("normal", "editor", None):
+    for role in (TenantAccountRole.NORMAL, TenantAccountRole.EDITOR, None):
         with pytest.raises(AccessError) as read:
-            world.grants.workspace_settings(tenant_id=world.tenant, role=role)
+            world.agent_connections.workspace_settings(console(world, world.admin), role=role)
         assert (read.value.status, read.value.code) == (403, "permission_denied")
         with pytest.raises(AccessError) as write:
-            world.grants.update_workspace_settings(
-                account_id=world.member, tenant_id=world.tenant, role=role, body={"enabled": False}
-            )
+            world.agent_connections.update_workspace_settings(console(world), role=role, enabled=False)
         assert (write.value.status, write.value.code) == (403, "permission_denied")
-    for value in (None, "false", 0, 1):
-        with pytest.raises(AccessError) as invalid:
-            world.grants.update_workspace_settings(
-                account_id=world.admin, tenant_id=world.tenant, role="owner", body={"enabled": value}
-            )
-        assert (invalid.value.status, invalid.value.code) == (422, "invalid_agent_access")
-    assert world.grants.workspace_settings(tenant_id=world.tenant, role="admin") == {
-        "agent_access_enabled": True,
-        "grants": [],
-    }
+    assert world.agent_connections.workspace_settings(
+        console(world, world.admin), role=TenantAccountRole.ADMIN
+    ) == WorkspaceConnections(agent_access_enabled=True, grants=())
 
 
 def test_the_workspace_switch_stops_new_and_existing_connections_until_it_is_turned_back_on(world: World) -> None:
     client_id = register(world)
-    token = _personal_token(world, name="Laptop")["token"]
+    token = _personal_token(world, name="Laptop").token
 
-    def switch(enabled: bool) -> WorkspaceView:
-        settings = world.grants.update_workspace_settings(
-            account_id=world.admin, tenant_id=world.tenant, role="owner", body={"enabled": enabled}
+    def switch(enabled: bool) -> WorkspaceConnections:
+        return world.agent_connections.update_workspace_settings(
+            console(world, world.admin), role=TenantAccountRole.OWNER, enabled=enabled
         )
-        assert set(settings) == {"agent_access_enabled", "grants"}
-        return {"agent_access_enabled": settings["agent_access_enabled"], "grants": settings["grants"]}
 
     off = switch(False)
-    assert off["agent_access_enabled"] is False
+    assert off.agent_access_enabled is False
     # The admin view names every member's connection and whose it is.
-    assert [(grant["name"], grant["account"]) for grant in off["grants"]] == [
-        ("Laptop", {"id": world.member, "name": "Mia", "email": "mia@example.com"})
+    assert [(grant.name, grant.account) for grant in off.grants] == [
+        ("Laptop", GrantAccount(id=world.member, name="Mia", email="mia@example.com"))
     ]
-    assert world.service.authenticate(token) == KnowledgeAgentAuthFailure(403, "agent_access_disabled")
+    assert world.authentication.authenticate(token) == KnowledgeAgentAuthFailure(403, "agent_access_disabled")
     disabled = _refused_token(world)
     assert (disabled.status, disabled.code) == (403, "agent_access_disabled")
     # The consent page still opens, and says the switch is off; approving is what is refused.
@@ -660,36 +647,28 @@ def test_the_workspace_switch_stops_new_and_existing_connections_until_it_is_tur
         )
     assert (approved.value.status, approved.value.code) == (403, "agent_access_disabled")
     assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
-    assert (
-        world.grants.list_mine(account_id=world.member, tenant_id=world.tenant, urls=URLS)["agent_access_enabled"]
-        is False
-    )
+    assert world.agent_connections.list_mine(console(world), urls=URLS).agent_access_enabled is False
 
     # Turning it back on changes the same setting: the connection works again without reconnecting.
-    assert switch(True)["agent_access_enabled"] is True
-    assert isinstance(world.service.authenticate(token), KnowledgeAgentPrincipal)
-    assert _personal_token(world, name="Phone")["grant"]["name"] == "Phone"
+    assert switch(True).agent_access_enabled is True
+    assert isinstance(world.authentication.authenticate(token), KnowledgeAgentPrincipal)
+    assert _personal_token(world, name="Phone").grant.name == "Phone"
 
 
 def test_a_connection_ended_just_after_its_bases_were_changed_reads_as_not_found(world: World) -> None:
-    grant_id = _personal_token(world)["grant"]["id"]
+    grant_id = _personal_token(world).grant.id
     pending = [True]
 
     def disconnect_once(_session: Session) -> None:
         if pending:
             pending.clear()
-            world.grants.revoke_grant(account_id=world.admin, tenant_id=world.tenant, role="owner", grant_id=grant_id)
+            world.agent_connections.revoke_grant(console(world, world.admin), grant_id, role=TenantAccountRole.OWNER)
 
     # An admin disconnects the member between the write and the answer that would describe it.
     event.listen(world.sessions, "after_commit", disconnect_once)
     try:
         with pytest.raises(AccessError) as error:
-            world.grants.update_grant(
-                account_id=world.member,
-                tenant_id=world.tenant,
-                grant_id=grant_id,
-                body={"knowledge_base_ids": ["kb-finance"]},
-            )
+            world.agent_connections.update_grant(console(world), grant_id, knowledge_base_ids=("kb-finance",))
     finally:
         event.remove(world.sessions, "after_commit", disconnect_once)
     assert (error.value.status, error.value.code) == (404, "agent_grant_not_found")
@@ -704,44 +683,44 @@ def test_a_connection_ended_just_after_its_bases_were_changed_reads_as_not_found
 def test_a_live_knowledge_token_of_either_prefix_authenticates(
     world: World, tokens: dict[str, str], token_of: str
 ) -> None:
-    assert isinstance(world.service.authenticate(tokens[token_of]), KnowledgeAgentPrincipal)
+    assert isinstance(world.authentication.authenticate(tokens[token_of]), KnowledgeAgentPrincipal)
 
 
 @pytest.mark.parametrize("token_of", ["openapi_dfoa", "device_dfoa", "personal_dpat"])
 def test_a_token_of_another_server_is_401_on_knowledge(world: World, tokens: dict[str, str], token_of: str) -> None:
-    refused = world.service.authenticate(tokens[token_of])
+    refused = world.authentication.authenticate(tokens[token_of])
     assert isinstance(refused, KnowledgeAgentAuthFailure)
     assert refused.status == 401
 
 
 def test_a_bearer_whose_row_is_gone_is_refused_even_while_it_is_still_cached(world: World) -> None:
     created = _personal_token(world)
-    assert isinstance(world.service.authenticate(created["token"]), KnowledgeAgentPrincipal)
+    assert isinstance(world.authentication.authenticate(created.token), KnowledgeAgentPrincipal)
     with world.sessions.begin() as session:
-        session.execute(delete(OAuthAccessToken).where(OAuthAccessToken.grant_id == created["grant"]["id"]))
-    assert world.service.authenticate(created["token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
+        session.execute(delete(OAuthAccessToken).where(OAuthAccessToken.grant_id == created.grant.id))
+    assert world.authentication.authenticate(created.token) == KnowledgeAgentAuthFailure(401, "invalid_token")
 
 
 def test_the_bases_of_a_connection_are_narrowed_before_anything_is_looked_up(world: World) -> None:
-    created = _personal_token(world, knowledge_base_ids=["kb-handbook", "kb-finance"])
-    principal = world.service.authenticate(created["token"])
+    created = _personal_token(world, knowledge_base_ids=("kb-handbook", "kb-finance"))
+    principal = world.authentication.authenticate(created.token)
     assert isinstance(principal, KnowledgeAgentPrincipal)
     world.spaces.calls.clear()
 
     # A base the connection was not given is never asked about, readable or not.
-    assert world.service.knowledge_bases_for(principal, among=["kb-board", "kb-unknown"]) == set()
-    assert world.service.knowledge_bases_for(principal, among=[]) == set()
+    assert world.policy.knowledge_bases_for(principal, among=["kb-board", "kb-unknown"]) == set()
+    assert world.policy.knowledge_bases_for(principal, among=[]) == set()
     assert world.spaces.calls == []
 
-    assert world.service.knowledge_bases_for(principal, among=["kb-finance", "kb-board"]) == {"kb-finance"}
+    assert world.policy.knowledge_bases_for(principal, among=["kb-finance", "kb-board"]) == {"kb-finance"}
     assert world.spaces.calls == [("readable", ("kb-finance",)), ("blocked", ("kb-finance",))]
 
     # Nothing readable any more: the per-base switches are not consulted at all.
     world.spaces.calls.clear()
     world.spaces.readable_ids.clear()
-    assert world.service.knowledge_bases_for(principal) == set()
+    assert world.policy.knowledge_bases_for(principal) == set()
     assert world.spaces.calls == [("readable", ("kb-finance", "kb-handbook"))]
 
     world.spaces.readable_ids.update({"kb-handbook", "kb-finance"})
     world.spaces.blocked_ids.add("kb-finance")
-    assert world.service.knowledge_bases_for(principal) == {"kb-handbook"}
+    assert world.policy.knowledge_bases_for(principal) == {"kb-handbook"}

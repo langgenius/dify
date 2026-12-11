@@ -130,6 +130,16 @@ class SQLAlchemyAccountRepository(
                 self._to_snapshot(account), has_owned_tenant=has_owned_tenant, has_tenant=has_tenant
             )
 
+    def names_and_emails(self, account_ids: Sequence[str]) -> dict[str, tuple[str, str]]:
+        """The name and email of each account that exists, by id."""
+        if not account_ids:
+            return {}
+        with self._session_factory() as session:
+            rows = session.execute(
+                select(Account.id, Account.name, Account.email).where(Account.id.in_(account_ids))
+            ).tuples()
+            return {account_id: (name, email) for account_id, name, email in rows}
+
     def find_identity(self, email: str, *, case_fallback: bool = False) -> Account | None:
         """Prefer an exact email match, then the oldest normalized match when requested.
 

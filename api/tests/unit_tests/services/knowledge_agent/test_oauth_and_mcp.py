@@ -17,7 +17,7 @@ from services.authorization_server.oauth import (
     validate_redirect_uri,
     verify_pkce,
 )
-from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
+from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from services.knowledge_agent.mcp_server import TOOLS, KnowledgeAgentMcpServer
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse

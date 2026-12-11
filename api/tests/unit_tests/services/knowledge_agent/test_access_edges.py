@@ -15,20 +15,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.helper.ssrf_proxy import ResponseTooLargeError
-from libs.helper import sha256_hex
+from enums.account import TenantAccountRole
+from libs.hashing import sha256_hex
 from models.account import Tenant
 from models.knowledge_agent import KnowledgeAgentGrantSpace
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
-from repositories.oauth_token_repository import TOKEN_CACHE_KEY_FMT
+from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT
 from services.authorization_server import adapters
-from services.authorization_server.authorization import CODE_REPLAY_MEMORY_SECONDS
-from services.authorization_server.clients import (
-    CLIENT_METADATA_MAX_BYTES,
-    DCR_RATE_WINDOW_SECONDS,
-    ClientRegistry,
-)
+from services.authorization_server.adapters import CODE_REPLAY_MEMORY_SECONDS, DCR_RATE_WINDOW_SECONDS
+from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES
 from services.authorization_server.contracts import AccessError, ConsentSection, OAuthError
-from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
+from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     SETTINGS,
@@ -36,11 +33,14 @@ from tests.helpers.unit.knowledge_agent import (
     FakeRedis,
     World,
     authorize,
+    client_registry,
     code_form,
+    console,
     exchange,
     knowledge_agent_world,
     pkce,
     register,
+    token_request,
 )
 
 INVALID = KnowledgeAgentAuthFailure(401, "invalid_token")
@@ -81,10 +81,8 @@ def _live_grants(world: World) -> list[str]:
 
 def _personal_token(world: World, name: str = "CI") -> tuple[str, str]:
     """A personal token of the member for the handbook: its grant id and the token."""
-    created = world.grants.create_personal_token(
-        account_id=world.member, tenant_id=world.tenant, body={"name": name, "knowledge_base_ids": ["kb-handbook"]}
-    )
-    return created["grant"]["id"], created["token"]
+    created = world.agent_connections.create_personal_token(console(world), token_request("kb-handbook", name=name))
+    return created.grant.id, created.token
 
 
 # -- Dynamic client registration ---------------------------------------------------------------
@@ -222,7 +220,7 @@ def test_a_second_redemption_is_refused_and_revokes_the_grant_and_its_tokens(wor
     assert replay.value.error == "invalid_grant"
     assert replay.value.description == "The authorization code was already used"
     assert _live_grants(world) == []
-    assert world.service.authenticate(tokens["access_token"]) == INVALID
+    assert world.authentication.authenticate(tokens["access_token"]) == INVALID
     with world.sessions() as session:
         assert session.scalars(select(OAuthRefreshToken)).all() == []
         row = session.scalar(select(OAuthAccessToken).where(OAuthAccessToken.prefix == "dfoa_"))
@@ -289,33 +287,27 @@ def test_a_failed_redemption_burns_the_code_without_leaving_a_replay_marker(worl
 
 
 def test_only_the_owner_changes_a_connection_and_only_owner_or_admin_disconnects_it(world: World) -> None:
-    service = world.service
     grant_id, token = _personal_token(world)
 
     # Another member, even a workspace owner, cannot change which bases it reads.
     with pytest.raises(AccessError) as update:
-        world.grants.update_grant(
-            account_id=world.admin,
-            tenant_id=world.tenant,
-            grant_id=grant_id,
-            body={"knowledge_base_ids": ["kb-finance"]},
-        )
+        world.agent_connections.update_grant(console(world, world.admin), grant_id, knowledge_base_ids=("kb-finance",))
     assert (update.value.status, update.value.code) == (403, "permission_denied")
     # Another member without an admin role cannot disconnect it.
-    for role in ("normal", "editor", None):
+    for role in (TenantAccountRole.NORMAL, TenantAccountRole.EDITOR, None):
         with pytest.raises(AccessError) as revoke:
-            world.grants.revoke_grant(account_id=world.admin, tenant_id=world.tenant, role=role, grant_id=grant_id)
+            world.agent_connections.revoke_grant(console(world, world.admin), grant_id, role=role)
         assert (revoke.value.status, revoke.value.code) == (403, "permission_denied")
-    principal = service.authenticate(token)
+    principal = world.authentication.authenticate(token)
     assert isinstance(principal, KnowledgeAgentPrincipal)
     assert principal.control_space_ids == ("kb-handbook",)
 
     # A workspace admin can.
-    world.grants.revoke_grant(account_id=world.admin, tenant_id=world.tenant, role="admin", grant_id=grant_id)
-    assert service.authenticate(token) == INVALID
+    world.agent_connections.revoke_grant(console(world, world.admin), grant_id, role=TenantAccountRole.ADMIN)
+    assert world.authentication.authenticate(token) == INVALID
     # Gone means not found, for the owner as well.
     with pytest.raises(AccessError) as gone:
-        world.grants.revoke_grant(account_id=world.member, tenant_id=world.tenant, role="normal", grant_id=grant_id)
+        world.agent_connections.revoke_grant(console(world), grant_id, role=TenantAccountRole.NORMAL)
     assert (gone.value.status, gone.value.code) == (404, "agent_grant_not_found")
 
 
@@ -327,17 +319,16 @@ def test_connections_of_another_workspace_are_not_found(world: World) -> None:
         session.flush()
         other_tenant = other.id
     with pytest.raises(AccessError) as update:
-        world.grants.update_grant(
-            account_id=world.member,
-            tenant_id=other_tenant,
-            grant_id=grant_id,
-            body={"knowledge_base_ids": ["kb-handbook"]},
+        world.agent_connections.update_grant(
+            console(world, tenant_id=other_tenant), grant_id, knowledge_base_ids=("kb-handbook",)
         )
     assert (update.value.status, update.value.code) == (404, "agent_grant_not_found")
     with pytest.raises(AccessError) as revoke:
-        world.grants.revoke_grant(account_id=world.admin, tenant_id=other_tenant, role="owner", grant_id=grant_id)
+        world.agent_connections.revoke_grant(
+            console(world, world.admin, tenant_id=other_tenant), grant_id, role=TenantAccountRole.OWNER
+        )
     assert (revoke.value.status, revoke.value.code) == (404, "agent_grant_not_found")
-    assert isinstance(world.service.authenticate(token), KnowledgeAgentPrincipal)
+    assert isinstance(world.authentication.authenticate(token), KnowledgeAgentPrincipal)
 
 
 # -- Expiry ------------------------------------------------------------------------------------
@@ -351,12 +342,7 @@ def test_updating_an_expired_connection_is_a_clean_not_found(world: World) -> No
         assert grant is not None
         grant.expires_at = datetime.now(UTC) - timedelta(minutes=1)
     with pytest.raises(AccessError) as error:
-        world.grants.update_grant(
-            account_id=world.member,
-            tenant_id=world.tenant,
-            grant_id=grant_id,
-            body={"knowledge_base_ids": ["kb-handbook", "kb-finance"]},
-        )
+        world.agent_connections.update_grant(console(world), grant_id, knowledge_base_ids=("kb-handbook", "kb-finance"))
     assert (error.value.status, error.value.code) == (404, "agent_grant_not_found")
     assert error.value.message == "Connection not found"
     # Its bases were left alone, and its owner can still clear it away.
@@ -364,7 +350,7 @@ def test_updating_an_expired_connection_is_a_clean_not_found(world: World) -> No
         assert session.scalars(
             select(KnowledgeAgentGrantSpace.control_space_id).where(KnowledgeAgentGrantSpace.grant_id == grant_id)
         ).all() == ["kb-handbook"]
-    world.grants.revoke_grant(account_id=world.member, tenant_id=world.tenant, role="normal", grant_id=grant_id)
+    world.agent_connections.revoke_grant(console(world), grant_id, role=TenantAccountRole.NORMAL)
     assert _live_grants(world) == []
 
 
@@ -374,8 +360,8 @@ def test_updating_an_expired_connection_is_a_clean_not_found(world: World) -> No
 def test_blocked_knowledge_bases_are_only_those_the_member_can_read(world: World) -> None:
     """Regression: the consent page and the connection view listed every blocked base of the workspace."""
     world.spaces.blocked_ids.add("kb-secret")  # blocked, and not shared with the member
-    mine = world.grants.list_mine(account_id=world.member, tenant_id=world.tenant, urls=URLS)
-    assert mine["blocked_knowledge_base_ids"] == ["kb-board"]
+    mine = world.agent_connections.list_mine(console(world), urls=URLS)
+    assert mine.blocked_knowledge_base_ids == ("kb-board",)
     _, challenge = pkce()
     described = world.authorization.describe(
         account_id=world.member,
@@ -402,17 +388,12 @@ def test_a_connection_revoked_while_its_bases_are_being_checked_is_not_written_t
 
     def revoke_then_check(*, tenant_id: str, account_id: str, control_space_ids: Iterable[str]) -> set[str]:
         # Lands between the first look at the connection and the transaction that writes.
-        world.grants.revoke_grant(account_id=world.admin, tenant_id=world.tenant, role="owner", grant_id=grant_id)
+        world.agent_connections.revoke_grant(console(world, world.admin), grant_id, role=TenantAccountRole.OWNER)
         return check(tenant_id=tenant_id, account_id=account_id, control_space_ids=control_space_ids)
 
     monkeypatch.setattr(world.spaces, "readable", revoke_then_check)
     with pytest.raises(AccessError) as error:
-        world.grants.update_grant(
-            account_id=world.member,
-            tenant_id=world.tenant,
-            grant_id=grant_id,
-            body={"knowledge_base_ids": ["kb-finance"]},
-        )
+        world.agent_connections.update_grant(console(world), grant_id, knowledge_base_ids=("kb-finance",))
     assert (error.value.status, error.value.code) == (404, "agent_grant_not_found")
     with world.sessions() as session:
         assert session.scalars(
@@ -435,7 +416,7 @@ def test_a_rotated_access_token_is_refused_even_if_its_cache_entry_comes_back(
     """
     client_id = register(world)
     tokens = exchange(world, authorize(world, client_id=client_id, spaces=["kb-handbook"]))
-    assert isinstance(world.service.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
+    assert isinstance(world.authentication.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
     old_key = TOKEN_CACHE_KEY_FMT.format(hash=sha256_hex(tokens["access_token"]))
     assert old_key not in redis.values
     rotated = _refresh(world, tokens, client_id)
@@ -450,11 +431,11 @@ def test_a_rotated_access_token_is_refused_even_if_its_cache_entry_comes_back(
         "grant_id": None,
     }
     redis.setex(old_key, 60, json.dumps(stale))
-    assert world.service.authenticate(tokens["access_token"]) == INVALID
-    assert isinstance(world.service.authenticate(rotated["access_token"]), KnowledgeAgentPrincipal)
+    assert world.authentication.authenticate(tokens["access_token"]) == INVALID
+    assert isinstance(world.authentication.authenticate(rotated["access_token"]), KnowledgeAgentPrincipal)
     # Revocation still applies at once, cached bearer or not.
     world.authorization.revoke_token({"token": rotated["refresh_token"]})
-    assert world.service.authenticate(rotated["access_token"]) == INVALID
+    assert world.authentication.authenticate(rotated["access_token"]) == INVALID
 
 
 class CommitAwareRedis(FakeRedis):
@@ -485,7 +466,7 @@ def test_the_old_bearer_leaves_the_cache_only_after_the_rotation_is_committed(
         client_id = register(built)
         tokens = exchange(built, authorize(built, client_id=client_id, spaces=["kb-handbook"]))
         old_hash = sha256_hex(tokens["access_token"])
-        assert isinstance(built.service.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
+        assert isinstance(built.authentication.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
         rotated = _refresh(built, tokens, client_id)
         new_hash = sha256_hex(rotated["access_token"])
         old_key = next(key for key in redis.committed_when_dropped if key.endswith(old_hash))
@@ -510,7 +491,7 @@ def test_refreshing_requires_the_client_to_name_itself(world: World) -> None:
         _refresh(world, tokens, register(world, "Another client"))
     assert other.value.error == "invalid_grant"
     # None of the refusals spent the refresh token or ended the connection.
-    assert isinstance(world.service.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
+    assert isinstance(world.authentication.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
     assert _refresh(world, tokens, client_id)["access_token"].startswith("dfoa_")
 
 
@@ -559,13 +540,7 @@ def test_a_metadata_document_that_cannot_be_bounded_is_an_invalid_client(
         raise ResponseTooLargeError("response exceeded the limit")
 
     with knowledge_agent_world(sqlite_session_factory) as built:
-        registry = ClientRegistry(
-            settings=SETTINGS,
-            session_maker=sqlite_session_factory,
-            redis_client=built.redis,
-            fetch_client_metadata=too_large,
-            clock=lambda: datetime.now(UTC),
-        )
+        registry = client_registry(sqlite_session_factory, fetch_client_metadata=too_large, redis=built.redis)
         with pytest.raises(AccessError) as error:
             registry.resolve("https://agent.example/oauth/client.json")
     assert (error.value.status, error.value.code) == (422, "invalid_client")
@@ -592,11 +567,11 @@ def test_a_cache_outage_after_the_rotation_committed_neither_loses_the_new_token
     with knowledge_agent_world(sqlite_session_factory, redis) as built:
         client_id = register(built)
         tokens = exchange(built, authorize(built, client_id=client_id, spaces=["kb-handbook"]))
-        assert isinstance(built.service.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
+        assert isinstance(built.authentication.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
         redis.down = True
         rotated = _refresh(built, tokens, client_id)
         redis.down = False
         # Grant-bound bearers are never cached, so the lost invalidation leaves nothing behind.
         assert not any(key.endswith(sha256_hex(tokens["access_token"])) for key in redis.values)
-        assert built.service.authenticate(tokens["access_token"]) == INVALID
-        assert isinstance(built.service.authenticate(rotated["access_token"]), KnowledgeAgentPrincipal)
+        assert built.authentication.authenticate(tokens["access_token"]) == INVALID
+        assert isinstance(built.authentication.authenticate(rotated["access_token"]), KnowledgeAgentPrincipal)

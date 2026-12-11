@@ -12,8 +12,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from extensions.ext_redis import RedisClientWrapper
 from libs.datetime_utils import utc_now
-from repositories.oauth_token_repository import SQLAlchemyOAuthTokenLookup
-from services.authorization_server.adapters import fetch_client_metadata
+from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
+from repositories.oauth.client_repository import SQLAlchemyOAuthClientRepository
+from repositories.oauth.grant_repository import SQLAlchemyGrantRepository
+from services.authorization_server.adapters import (
+    RedisAuthorizationCodeStore,
+    RedisRegistrationRateLimit,
+    fetch_client_metadata,
+)
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.connections import Connections
@@ -23,9 +29,10 @@ from services.authorization_server.contracts import (
     BearerVerifier,
     ConnectionDirectory,
 )
+from services.authorization_server.ports import GrantRepository, WorkspaceNames
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
-from services.authorization_server.tokens import GrantStore
 from services.authorization_server.verify import TokenVerifier
+from services.knowledge_agent.contracts import KnowledgeConnections
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
@@ -37,6 +44,7 @@ class AuthorizationServerServices:
     verifier: BearerVerifier
     connections: ConnectionDirectory
     resources: ResourceRegistry
+    grants: GrantRepository
     urls: AuthorizationUrlSettings
 
 
@@ -63,12 +71,13 @@ def build_authorization_server_services(
     database_client: sessionmaker[Session],
     redis: RedisClientWrapper,
     knowledge_policy: KnowledgeAgentAccessPolicy,
+    knowledge_connections: KnowledgeConnections,
+    workspaces: WorkspaceNames,
 ) -> AuthorizationServerServices:
     settings = authorization_server_settings()
     knowledge = ProtectedResource(
         spec=KNOWLEDGE_RESOURCE,
-        policy=KnowledgeAgentResourcePolicy(policy=knowledge_policy, session_maker=database_client),
-        tokens=GrantStore(spec=KNOWLEDGE_RESOURCE, settings=settings, redis_client=redis, clock=utc_now),
+        policy=KnowledgeAgentResourcePolicy(policy=knowledge_policy, connections=knowledge_connections),
     )
     openapi = ProtectedResource(
         spec=OPENAPI_RESOURCE,
@@ -77,31 +86,33 @@ def build_authorization_server_services(
                 dify_config.OPENAPI_ENABLED and dify_config.ENABLE_OAUTH_BEARER and dify_config.OPENAPI_MCP_ENABLED
             )
         ),
-        tokens=GrantStore(spec=OPENAPI_RESOURCE, settings=settings, redis_client=redis, clock=utc_now),
     )
     resources = ResourceRegistry([knowledge, openapi], default=knowledge)
+    grants = SQLAlchemyGrantRepository(session_factory=database_client, redis_client=redis, clock=utc_now)
     return AuthorizationServerServices(
         server=AuthorizationServer(
             settings=settings,
             resources=resources,
-            session_maker=database_client,
-            redis_client=redis,
+            grants=grants,
+            codes=RedisAuthorizationCodeStore(redis),
             clients=ClientRegistry(
                 settings=settings,
-                session_maker=database_client,
-                redis_client=redis,
+                clients=SQLAlchemyOAuthClientRepository(session_factory=database_client),
+                rate_limit=RedisRegistrationRateLimit(redis),
                 fetch_client_metadata=fetch_client_metadata,
                 clock=utc_now,
             ),
+            workspaces=workspaces,
             clock=utc_now,
         ),
         # A token with no grant works only on openapi.
         verifier=TokenVerifier(
-            lookup=SQLAlchemyOAuthTokenLookup(session_maker=database_client, redis_client=redis),
+            lookup=SQLAlchemyOAuthAccessTokenRepository(session_factory=database_client, redis_client=redis),
             resources=resources,
             ungranted_path=OPENAPI_RESOURCE.path,
         ),
-        connections=Connections(resources=resources, session_maker=database_client),
+        connections=Connections(resources=resources, grants=grants, clock=utc_now),
         resources=resources,
+        grants=grants,
         urls=authorization_url_settings(),
     )

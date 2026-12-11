@@ -76,7 +76,7 @@ def openapi() -> DeploymentSwitch:
 @pytest.fixture
 def world(sqlite_session_factory: sessionmaker[Session], openapi: DeploymentSwitch) -> Iterator[World]:
     redis = FakeRedis()
-    server = openapi_server(redis, switch=openapi)
+    server = openapi_server(switch=openapi)
     with knowledge_agent_world(sqlite_session_factory, redis, other_resources=[server]) as built:
         yield built
 

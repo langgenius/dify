@@ -19,26 +19,20 @@ from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
-import sqlalchemy as sa
-from sqlalchemy.orm import Session, sessionmaker
-
-from libs.helper import sha256_hex
-from models.oauth import OAuthClient, OAuthGrant
 from services.authorization_server.contracts import (
     AccessError,
-    AuthorizationRedis,
     AuthorizationServerSettings,
     ClientKind,
     ClientMetadataFetcher,
     Clock,
     OAuthError,
-    aware,
 )
 from services.authorization_server.oauth import (
     client_display_name,
     is_client_metadata_url,
     validate_redirect_uri,
 )
+from services.authorization_server.ports import ClientRecord, ClientStore, RegistrationRateLimit
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +41,6 @@ _CLIENT_METADATA_TTL = timedelta(hours=24)
 # redirect URIs are not counted. 5 KiB is the client ID metadata document draft's maximum (section 6.6).
 CLIENT_METADATA_MAX_BYTES = 5 * 1024
 _DCR_IDLE_RETENTION = timedelta(days=30)
-DCR_RATE_WINDOW_SECONDS = 3600
-_DCR_RATE_KEY = "authorization_server:dcr:{ip}"
-# Not an address, so no caller's per-address key can collide with it.
-_DCR_GLOBAL_RATE_KEY = "authorization_server:dcr-global"
 # Prefix of the client ids that dynamic registration issues.
 DCR_CLIENT_ID_PREFIX = "dfokc_"
 
@@ -62,14 +52,14 @@ class ClientRegistry:
         self,
         *,
         settings: AuthorizationServerSettings,
-        session_maker: sessionmaker[Session],
-        redis_client: AuthorizationRedis,
+        clients: ClientStore,
+        rate_limit: RegistrationRateLimit,
         fetch_client_metadata: ClientMetadataFetcher | None,
         clock: Clock,
     ) -> None:
         self._settings = settings
-        self._sessions = session_maker
-        self._redis = redis_client
+        self._clients = clients
+        self._rate_limit = rate_limit
         self._fetch_client_metadata = fetch_client_metadata
         self._now = clock
 
@@ -83,18 +73,18 @@ class ClientRegistry:
         """
         if not self._settings.client_registration_enabled:
             raise OAuthError("access_denied", "Client registration is turned off", 403)
-        count, retry_after = self._count_attempt(_DCR_RATE_KEY.format(ip=ip_address or "unknown"))
-        if count > self._settings.client_registrations_per_ip_per_hour:
+        attempts = self._rate_limit.count_from(ip_address)
+        if attempts.count > self._settings.client_registrations_per_ip_per_hour:
             raise OAuthError(
-                "slow_down", "Too many client registrations; try again later", 429, retry_after=retry_after
+                "slow_down", "Too many client registrations; try again later", 429, retry_after=attempts.retry_after
             )
-        count, retry_after = self._count_attempt(_DCR_GLOBAL_RATE_KEY)
-        if count > self._settings.client_registrations_per_hour:
+        attempts = self._rate_limit.count_all()
+        if attempts.count > self._settings.client_registrations_per_hour:
             raise OAuthError(
                 "temporarily_unavailable",
                 "Client registration is temporarily unavailable; try again later",
                 429,
-                retry_after=retry_after,
+                retry_after=attempts.retry_after,
             )
         raw_uris = body.get("redirect_uris")
         uris = [validate_redirect_uri(uri) for uri in raw_uris] if isinstance(raw_uris, list) else []
@@ -106,30 +96,13 @@ class ClientRegistry:
         name = client_display_name(body.get("client_name"), "MCP client")
         client_id = f"{DCR_CLIENT_ID_PREFIX}{secrets.token_urlsafe(18)}"
         now = self._now()
-        with self._sessions.begin() as session:
-            session.add(
-                OAuthClient(
-                    client_id=client_id,
-                    client_id_hash=sha256_hex(client_id),
-                    kind=ClientKind.DCR,
-                    name=name,
-                    redirect_uris=[uri for uri in uris if uri],
-                )
-            )
-            # Registrations nobody used within the retention window are garbage.
-            active_grant = sa.exists().where(
-                OAuthGrant.client_ref == OAuthClient.id,
-                OAuthGrant.revoked_at.is_(None),
-            )
-            session.execute(
-                sa.delete(OAuthClient)
-                .where(
-                    OAuthClient.kind == ClientKind.DCR,
-                    sa.func.coalesce(OAuthClient.last_used_at, OAuthClient.created_at) < now - _DCR_IDLE_RETENTION,
-                    ~active_grant,
-                )
-                .execution_options(synchronize_session=False)
-            )
+        # Registrations nobody used within the retention window are garbage.
+        self._clients.register_dynamic(
+            client_id=client_id,
+            name=name,
+            redirect_uris=[uri for uri in uris if uri],
+            purge_idle_before=now - _DCR_IDLE_RETENTION,
+        )
         return {
             "client_id": client_id,
             "client_id_issued_at": int(now.timestamp()),
@@ -140,23 +113,8 @@ class ClientRegistry:
             "token_endpoint_auth_method": "none",
         }
 
-    def _count_attempt(self, key: str) -> tuple[int, int]:
-        """Count one attempt in the key's fixed window; returns the count and the seconds left.
-
-        ``SET NX EX`` creates the counter together with its expiry, so a crash between commands
-        cannot leave a counter that blocks its key forever. A counter still found without an
-        expiry (it lapsed between the two commands, or predates this scheme) is given one.
-        """
-        self._redis.set(key, "0", ex=DCR_RATE_WINDOW_SECONDS, nx=True)
-        count = self._redis.incr(key)
-        remaining = self._redis.ttl(key)
-        if remaining < 0:
-            self._redis.expire(key, DCR_RATE_WINDOW_SECONDS)
-            remaining = DCR_RATE_WINDOW_SECONDS
-        return count, max(remaining, 1)
-
-    def resolve(self, raw_client_id: object) -> OAuthClient:
-        """The client an authorization request names, as a detached row.
+    def resolve(self, raw_client_id: object) -> ClientRecord:
+        """The client an authorization request names.
 
         Registered ids must exist, and registration must be on. Metadata URLs must be on an allowed
         host; they are fetched, validated and cached for a day, and a stale copy keeps a known
@@ -164,10 +122,7 @@ class ClientRegistry:
         """
         if not isinstance(raw_client_id, str) or not raw_client_id:
             raise AccessError(422, "invalid_client", "client_id is required")
-        with self._sessions() as session:
-            cached = self._load(session, raw_client_id)
-            if cached is not None:
-                session.expunge(cached)
+        cached = self._clients.find(raw_client_id)
         if not is_client_metadata_url(raw_client_id):
             if cached is None or cached.kind != ClientKind.DCR or not self._settings.client_registration_enabled:
                 raise AccessError(422, "invalid_client", "Unknown client")
@@ -175,7 +130,7 @@ class ClientRegistry:
         allowed_hosts = self._settings.client_metadata_hosts
         if allowed_hosts and urlsplit(raw_client_id).hostname not in allowed_hosts:
             raise AccessError(422, "invalid_client", "Clients from this host are not allowed")
-        fetched_at = aware(cached.metadata_fetched_at) if cached else None
+        fetched_at = cached.metadata_fetched_at if cached else None
         if cached is not None and fetched_at is not None and self._now() - fetched_at < _CLIENT_METADATA_TTL:
             return cached
         try:
@@ -185,36 +140,9 @@ class ClientRegistry:
             if cached is not None:
                 return cached
             raise
-        with self._sessions.begin() as session:
-            row = self._load(session, raw_client_id)
-            if row is None:
-                row = OAuthClient(
-                    client_id=raw_client_id,
-                    client_id_hash=sha256_hex(raw_client_id),
-                    kind=ClientKind.CIMD,
-                    name=name,
-                    redirect_uris=uris,
-                )
-                session.add(row)
-            row.name = name
-            row.redirect_uris = uris
-            row.metadata_fetched_at = self._now()
-            session.flush()
-            session.expunge(row)
-            return row
-
-    def mark_used(self, session: Session, client_ref: str) -> None:
-        """Record that the client just completed a sign-in, which keeps its registration alive."""
-        session.execute(
-            sa.update(OAuthClient)
-            .where(OAuthClient.id == client_ref)
-            .values(last_used_at=self._now())
-            .execution_options(synchronize_session=False)
+        return self._clients.save_metadata(
+            client_id=raw_client_id, name=name, redirect_uris=uris, fetched_at=self._now()
         )
-
-    @staticmethod
-    def _load(session: Session, client_id: str) -> OAuthClient | None:
-        return session.scalar(sa.select(OAuthClient).where(OAuthClient.client_id_hash == sha256_hex(client_id)))
 
     def _fetch_metadata_document(self, client_id: str) -> tuple[str, list[str]]:
         if self._fetch_client_metadata is None:

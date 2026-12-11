@@ -43,7 +43,7 @@ OAUTH_ERROR_BODY = pytest.mark.allow_error_contract_violations
 @pytest.fixture
 def world(sqlite_session_factory: sessionmaker[Session]) -> Iterator[World]:
     redis = FakeRedis()
-    openapi = openapi_server(redis, switch=DeploymentSwitch())
+    openapi = openapi_server(switch=DeploymentSwitch())
     with knowledge_agent_world(sqlite_session_factory, redis, other_resources=[openapi]) as built:
         yield built
 

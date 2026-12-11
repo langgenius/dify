@@ -71,6 +71,7 @@ from extensions.application_services.knowledge import (
 )
 from extensions.application_services.knowledge_agent import (
     KnowledgeAgentServices,
+    build_knowledge_agent_connections,
     build_knowledge_agent_policy,
     build_knowledge_agent_services,
 )
@@ -127,7 +128,7 @@ from repositories.installation_state_repository import InstallationStateReposito
 from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
-from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
+from repositories.oauth.device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
 from repositories.oauth_server_repository import RedisOAuthServerTokenRepository, SQLAlchemyOAuthServerRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from repositories.run_job_result_repository import SQLAlchemyRunResultReader
@@ -749,9 +750,16 @@ def build_application_services(
     tags = TagApplicationService(tags=tag_repository)
     file_service = build_file_service(session_factory=database_client)
     knowledge_fs = build_knowledge_fs_services(database_client=database_client, files=file_service)
-    knowledge_agent_policy = build_knowledge_agent_policy(database_client=database_client)
+    knowledge_agent_connections = build_knowledge_agent_connections(database_client=database_client)
+    knowledge_agent_policy = build_knowledge_agent_policy(
+        database_client=database_client, connections=knowledge_agent_connections
+    )
     authorization_server = build_authorization_server_services(
-        database_client=database_client, redis=redis, knowledge_policy=knowledge_agent_policy
+        database_client=database_client,
+        redis=redis,
+        knowledge_policy=knowledge_agent_policy,
+        knowledge_connections=knowledge_agent_connections,
+        workspaces=workspace_repository,
     )
     agent_resource_store = AgentResourceCollectionRepository(session_factory=database_client)
     workflow_agent_retirement = build_workflow_agent_retirement_service(store=agent_resource_store)
@@ -1129,6 +1137,8 @@ def build_application_services(
         knowledge_agent=build_knowledge_agent_services(
             database_client=database_client,
             policy=knowledge_agent_policy,
+            connections=knowledge_agent_connections,
+            accounts=accounts,
             authorization_server=authorization_server,
             document_detail=knowledge_fs.document_detail,
             documents=knowledge_fs.documents,

@@ -4,12 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
-import sqlalchemy as sa
-from sqlalchemy.orm import Session, sessionmaker
-
-from models.knowledge_agent import KnowledgeAgentWorkspaceSetting
 from services.authorization_server.contracts import AccessError, access_unavailable
-from services.knowledge_agent.contracts import KnowledgeAgentPrincipal, KnowledgeAgentSpacePort
+from services.knowledge_agent.contracts import KnowledgeAgentPrincipal, KnowledgeAgentSpacePort, WorkspaceSwitch
 from services.knowledge_agent.oauth import MAX_GRANT_KNOWLEDGE_BASES
 
 # The space port checks at most this many ids per call; longer lists are checked in batches.
@@ -22,12 +18,12 @@ class KnowledgeAgentAccessPolicy:
     def __init__(
         self,
         *,
-        session_maker: sessionmaker[Session],
         spaces: KnowledgeAgentSpacePort,
+        switch: WorkspaceSwitch,
         enabled: Callable[[], bool],
     ) -> None:
-        self._sessions = session_maker
         self._spaces = spaces
+        self._switch = switch
         self._enabled = enabled
 
     def deployment_enabled(self) -> bool:
@@ -39,20 +35,9 @@ class KnowledgeAgentAccessPolicy:
         if not self._enabled():
             raise access_unavailable()
 
-    @staticmethod
-    def workspace_enabled_in(session: Session, tenant_id: str) -> bool:
-        """The workspace switch read in the caller's session; a workspace without a row allows agents."""
-        enabled = session.scalar(
-            sa.select(KnowledgeAgentWorkspaceSetting.enabled).where(
-                KnowledgeAgentWorkspaceSetting.tenant_id == tenant_id
-            )
-        )
-        return True if enabled is None else bool(enabled)
-
     def workspace_enabled(self, tenant_id: str) -> bool:
-        """The workspace switch, read in a short session of its own."""
-        with self._sessions() as session:
-            return self.workspace_enabled_in(session, tenant_id)
+        """The workspace switch; a workspace that never set it allows agents."""
+        return self._switch.enabled(tenant_id)
 
     def require_workspace_enabled(self, tenant_id: str) -> None:
         """Refuse to create a connection in a workspace whose admins turned agents off."""

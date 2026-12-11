@@ -370,10 +370,6 @@ def generate_text_hash(text: str) -> str:
     return sha256(hash_text.encode()).hexdigest()
 
 
-def sha256_hex(value: str) -> str:
-    return sha256(value.encode("utf-8")).hexdigest()
-
-
 def compact_generate_response(
     response: Mapping[str, Any] | Iterable[str],
 ) -> Response:

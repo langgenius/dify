@@ -10,15 +10,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.application_services.authorization_server import authorization_server_settings
+from libs.datetime_utils import ensure_aware_utc
 from models.oauth import OAuthRefreshToken
-from services.authorization_server.clients import ClientRegistry
-from services.authorization_server.contracts import AccessError, OAuthError, aware
+from services.authorization_server.contracts import AccessError, OAuthError
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
-    SETTINGS,
     URLS,
-    FakeRedis,
     authorize,
+    client_registry,
     exchange,
     knowledge_agent_world,
     register,
@@ -28,13 +27,9 @@ from tests.helpers.unit.knowledge_agent import (
 def test_with_registration_off_no_client_registers_or_signs_in_by_registration(
     sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
 ) -> None:
-    earlier = ClientRegistry(
-        settings=SETTINGS,
-        session_maker=sqlite_session_factory,
-        redis_client=FakeRedis(),
-        fetch_client_metadata=None,
-        clock=lambda: datetime.now(UTC),
-    ).register({"redirect_uris": [CALLBACK]}, ip_address=None)
+    earlier = client_registry(sqlite_session_factory, fetch_client_metadata=None).register(
+        {"redirect_uris": [CALLBACK]}, ip_address=None
+    )
     config_overrides(OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED=False)
     settings = authorization_server_settings()
 
@@ -64,12 +59,8 @@ def test_a_metadata_url_of_an_unlisted_host_is_refused_before_it_is_fetched(
         fetched.append(url)
         return 404, b""
 
-    registry = ClientRegistry(
-        settings=authorization_server_settings(),
-        session_maker=sqlite_session_factory,
-        redis_client=FakeRedis(),
-        fetch_client_metadata=fetch,
-        clock=lambda: datetime.now(UTC),
+    registry = client_registry(
+        sqlite_session_factory, fetch_client_metadata=fetch, settings=authorization_server_settings()
     )
     listed = "https://AGENT.example:8443/client.json"
     for url in ("https://evil.example/client.json", "https://sub.agent.example/client.json", listed):
@@ -106,6 +97,6 @@ def test_a_sign_in_lasts_as_many_days_as_configured(
         exchange(world, authorize(world, client_id=register(world), spaces=["kb-handbook"]))
         with world.sessions() as session:
             expires_at = session.scalars(select(OAuthRefreshToken.expires_at)).one()
-    assert aware(expires_at) == now + timedelta(days=3)
+    assert ensure_aware_utc(expires_at) == now + timedelta(days=3)
     config_overrides(OAUTH_TTL_DAYS=9)
     assert authorization_server_settings().refresh_token_ttl == timedelta(days=3)

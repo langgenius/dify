@@ -29,13 +29,13 @@ from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject
 from enums import DeploymentEdition
 from extensions.application_services.authorization_server import authorization_url_settings
 from libs.datetime_utils import utc_now
-from libs.helper import sha256_hex
+from libs.hashing import sha256_hex
 from machinery.scope import IdScope
 from models import Account, App, OAuthAccessToken, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import AppMode, IconType
-from repositories.oauth_token_repository import SQLAlchemyOAuthTokenLookup
+from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
 from services.authorization_server.contracts import AuthorizationUrlSettings, BearerVerifier, VerifiedBearer
 from services.authorization_server.registry import ResourceRegistry
 from services.authorization_server.verify import TokenVerifier
@@ -197,9 +197,9 @@ def openapi_verifier(sessions: sessionmaker[Session]) -> BearerVerifier:
     Only tokens with no grant (device tokens) pass it, as they do on openapi.
     """
     redis = FakeRedis()
-    openapi = openapi_server(redis, switch=DeploymentSwitch())
+    openapi = openapi_server(switch=DeploymentSwitch())
     return TokenVerifier(
-        lookup=SQLAlchemyOAuthTokenLookup(session_maker=sessions, redis_client=redis),
+        lookup=SQLAlchemyOAuthAccessTokenRepository(session_factory=sessions, redis_client=redis),
         resources=ResourceRegistry([openapi], default=openapi),
         ungranted_path=openapi.spec.path,
     )

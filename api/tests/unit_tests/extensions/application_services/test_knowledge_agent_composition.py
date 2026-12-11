@@ -11,11 +11,14 @@ from extensions.application_services.authorization_server import (
 )
 from extensions.application_services.knowledge_agent import (
     KnowledgeAgentServices,
+    build_knowledge_agent_connections,
     build_knowledge_agent_policy,
     build_knowledge_agent_services,
 )
 from extensions.application_services.knowledge_fs import build_knowledge_fs_services
 from extensions.ext_redis import redis_client
+from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError
 from services.openapi_resource.profile import OPENAPI_RESOURCE
@@ -25,9 +28,14 @@ from tests.unit_tests.controllers.console.knowledge_fs.uploads_cases import Reco
 
 
 def _build(sessions: sessionmaker[Session]) -> tuple[AuthorizationServerServices, KnowledgeAgentServices]:
-    policy = build_knowledge_agent_policy(database_client=sessions)
+    connections = build_knowledge_agent_connections(database_client=sessions)
+    policy = build_knowledge_agent_policy(database_client=sessions, connections=connections)
     authorization_server = build_authorization_server_services(
-        database_client=sessions, redis=redis_client, knowledge_policy=policy
+        database_client=sessions,
+        redis=redis_client,
+        knowledge_policy=policy,
+        knowledge_connections=connections,
+        workspaces=WorkspaceRepository(session_factory=sessions),
     )
     knowledge_fs = build_knowledge_fs_services(
         database_client=sessions, files=RecordingFileCreator(session_maker=sessions, storage=RecordingStorage())
@@ -35,6 +43,8 @@ def _build(sessions: sessionmaker[Session]) -> tuple[AuthorizationServerServices
     knowledge_agent = build_knowledge_agent_services(
         database_client=sessions,
         policy=policy,
+        connections=connections,
+        accounts=SQLAlchemyAccountRepository(session_factory=sessions),
         authorization_server=authorization_server,
         document_detail=knowledge_fs.document_detail,
         documents=knowledge_fs.documents,

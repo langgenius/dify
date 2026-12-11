@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 import controllers.console.auth.mcp_authorize as module
 from controllers.console import bp, flask_admission, wraps
 from libs.login import AccountWithTenant
-from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
+from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     MCP_URL,
@@ -38,7 +38,7 @@ def world(sqlite_session_factory: sessionmaker[Session]) -> Iterator[World]:
     """Both MCP servers; ``world.deployment`` switches only the knowledge server."""
     redis = FakeRedis()
     with knowledge_agent_world(
-        sqlite_session_factory, redis, other_resources=[openapi_server(redis, switch=DeploymentSwitch())]
+        sqlite_session_factory, redis, other_resources=[openapi_server(switch=DeploymentSwitch())]
     ) as world:
         yield world
 
@@ -135,7 +135,7 @@ def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(
         },
         URLS,
     )
-    principal = world.service.authenticate(tokens["access_token"])
+    principal = world.authentication.authenticate(tokens["access_token"])
     assert isinstance(principal, KnowledgeAgentPrincipal)
     assert (principal.account_id, principal.control_space_ids) == (world.member, ("kb-finance",))
 

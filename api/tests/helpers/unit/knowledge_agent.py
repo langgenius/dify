@@ -1,6 +1,6 @@
 """Test doubles and flows for knowledge-agent connections, shared by service and controller tests.
 
-The service under test is always the real ``KnowledgeAgentAccessService`` over the SQLite schema;
+The services under test are always the real ones over real repositories and the SQLite schema;
 only Redis and the knowledge-base permission port are replaced. Routes read the same services through
 the composition root's groups (``world_application_services``).
 """
@@ -31,17 +31,24 @@ from extensions.application_services.authorization_server import (
 )
 from extensions.application_services.knowledge_agent import (
     KnowledgeAgentServices,
+    build_knowledge_agent_connections,
     build_knowledge_agent_policy,
     build_knowledge_agent_services,
 )
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from libs.datetime_utils import utc_now
-from libs.helper import sha256_hex
+from libs.hashing import sha256_hex
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from models.oauth import OAuthAccessToken
-from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
-from repositories.oauth_token_repository import SQLAlchemyOAuthTokenLookup
+from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.knowledge_agent.connection_repository import SQLAlchemyKnowledgeAgentConnectionRepository
+from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
+from repositories.oauth.client_repository import SQLAlchemyOAuthClientRepository
+from repositories.oauth.device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
+from repositories.oauth.grant_repository import SQLAlchemyGrantRepository
+from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.authorization_server.adapters import RedisAuthorizationCodeStore, RedisRegistrationRateLimit
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.connections import Connections, PersonalTokenIssuer
@@ -50,14 +57,16 @@ from services.authorization_server.contracts import (
     AuthorizationUrls,
     AuthorizationUrlSettings,
     BearerVerifier,
+    ClientMetadataFetcher,
     Clock,
     ConsentSection,
 )
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
-from services.authorization_server.tokens import GrantStore
 from services.authorization_server.verify import TokenVerifier
-from services.knowledge_agent.access_service import KnowledgeAgentAccessService
-from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
+from services.knowledge_agent.authentication import KnowledgeAgentBearerAuthentication
+from services.knowledge_agent.connections import KnowledgeAgentConnectionService
+from services.knowledge_agent.contracts import PersonalTokenRequest
+from services.knowledge_agent.oauth import PERSONAL_TOKEN_DEFAULT_DAYS
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.profile import KNOWLEDGE_ORIGINAL_PATH, KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
@@ -502,11 +511,14 @@ class AuthorizationServerApplicationServices:
 
 def deployment_application_services(sessions: sessionmaker[Session]) -> AuthorizationServerApplicationServices:
     """The authorization server exactly as the composition root builds it from the current configuration."""
+    connections = build_knowledge_agent_connections(database_client=sessions)
     return AuthorizationServerApplicationServices(
         authorization_server=build_authorization_server_services(
             database_client=sessions,
             redis=redis_client,
-            knowledge_policy=build_knowledge_agent_policy(database_client=sessions),
+            knowledge_policy=build_knowledge_agent_policy(database_client=sessions, connections=connections),
+            knowledge_connections=connections,
+            workspaces=WorkspaceRepository(session_factory=sessions),
         )
     )
 
@@ -524,6 +536,7 @@ def world_application_services(
         verifier=world.verifier,
         connections=world.connections,
         resources=world.registry,
+        grants=world.grant_store,
         urls=urls,
     )
     return KnowledgeAgentApplicationServices(
@@ -531,6 +544,8 @@ def world_application_services(
         knowledge_agent=build_knowledge_agent_services(
             database_client=world.sessions,
             policy=world.policy,
+            connections=world.knowledge_connections,
+            accounts=SQLAlchemyAccountRepository(session_factory=world.sessions),
             authorization_server=authorization_server,
             document_detail=FakeKnowledgeDocumentDetail(facade),
             documents=FakeKnowledgeDocuments(facade),
@@ -587,10 +602,12 @@ class World:
     admin: str
     member_account: Account
     admin_account: Account
-    service: KnowledgeAgentAccessService
+    authentication: KnowledgeAgentBearerAuthentication
     policy: KnowledgeAgentAccessPolicy
-    grants: KnowledgeAgentGrantConsole
+    agent_connections: KnowledgeAgentConnectionService
     connections: Connections
+    grant_store: SQLAlchemyGrantRepository
+    knowledge_connections: SQLAlchemyKnowledgeAgentConnectionRepository
     verifier: BearerVerifier
     authorization: AuthorizationServer
     registry: ResourceRegistry
@@ -601,12 +618,26 @@ class World:
     deployment: DeploymentSwitch
 
 
-def openapi_server(redis: FakeRedis, *, switch: DeploymentSwitch, clock: Clock = utc_now) -> ProtectedResource:
-    """The openapi MCP server, on while ``switch`` is, for ``other_resources`` of a world sharing ``redis``."""
-    return ProtectedResource(
-        spec=OPENAPI_RESOURCE,
-        policy=OpenApiResourcePolicy(enabled=lambda: switch.on),
-        tokens=GrantStore(spec=OPENAPI_RESOURCE, settings=SETTINGS, redis_client=redis, clock=clock),
+def openapi_server(*, switch: DeploymentSwitch) -> ProtectedResource:
+    """The openapi MCP server, on while ``switch`` is, for a world's ``other_resources``."""
+    return ProtectedResource(spec=OPENAPI_RESOURCE, policy=OpenApiResourcePolicy(enabled=lambda: switch.on))
+
+
+def client_registry(
+    session_factory: sessionmaker[Session],
+    *,
+    fetch_client_metadata: ClientMetadataFetcher | None,
+    redis: FakeRedis | None = None,
+    clock: Clock = utc_now,
+    settings: AuthorizationServerSettings = SETTINGS,
+) -> ClientRegistry:
+    """The client registry over the test database, with registration counted in ``redis``."""
+    return ClientRegistry(
+        settings=settings,
+        clients=SQLAlchemyOAuthClientRepository(session_factory=session_factory),
+        rate_limit=RedisRegistrationRateLimit(redis or FakeRedis()),
+        fetch_client_metadata=fetch_client_metadata,
+        clock=clock,
     )
 
 
@@ -646,41 +677,41 @@ def knowledge_agent_world(
     def fetch_client_metadata(url: str) -> tuple[int, bytes]:
         return (200, json.dumps(documents[url]).encode()) if url in documents else (404, b"")
 
-    policy = KnowledgeAgentAccessPolicy(session_maker=session_factory, spaces=spaces, enabled=lambda: deployment.on)
-    tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, settings=settings, redis_client=redis, clock=clock)
-    clients = ClientRegistry(
-        settings=settings,
-        session_maker=session_factory,
-        redis_client=redis,
-        fetch_client_metadata=fetch_client_metadata,
-        clock=clock,
+    knowledge_connections = SQLAlchemyKnowledgeAgentConnectionRepository(
+        session_factory=session_factory, resource=KNOWLEDGE_RESOURCE
+    )
+    policy = KnowledgeAgentAccessPolicy(spaces=spaces, switch=knowledge_connections, enabled=lambda: deployment.on)
+    grant_store = SQLAlchemyGrantRepository(session_factory=session_factory, redis_client=redis, clock=clock)
+    clients = client_registry(
+        session_factory, fetch_client_metadata=fetch_client_metadata, redis=redis, clock=clock, settings=settings
     )
     knowledge = ProtectedResource(
         spec=KNOWLEDGE_RESOURCE,
-        policy=KnowledgeAgentResourcePolicy(policy=policy, session_maker=session_factory),
-        tokens=tokens,
+        policy=KnowledgeAgentResourcePolicy(policy=policy, connections=knowledge_connections),
     )
     registry = ResourceRegistry([knowledge, *other_resources], default=knowledge)
     verifier = TokenVerifier(
-        lookup=SQLAlchemyOAuthTokenLookup(session_maker=session_factory, redis_client=redis),
+        lookup=SQLAlchemyOAuthAccessTokenRepository(session_factory=session_factory, redis_client=redis),
         resources=registry,
         ungranted_path=OPENAPI_RESOURCE.path,
     )
-    service = KnowledgeAgentAccessService(session_maker=session_factory, verifier=verifier, policy=policy, clock=clock)
-    connections = Connections(resources=registry, session_maker=session_factory, clock=clock)
-    grants = KnowledgeAgentGrantConsole(
-        session_maker=session_factory,
-        issuer=PersonalTokenIssuer(resource=knowledge, session_maker=session_factory),
-        connections=connections,
+    connections = Connections(resources=registry, grants=grant_store, clock=clock)
+    agent_connections = KnowledgeAgentConnectionService(
+        issuer=PersonalTokenIssuer(resource=knowledge, grants=grant_store),
+        directory=connections,
+        connections=knowledge_connections,
+        switch=knowledge_connections,
+        accounts=SQLAlchemyAccountRepository(session_factory=session_factory),
         policy=policy,
         clock=clock,
     )
     authorization = AuthorizationServer(
         settings=settings,
         resources=registry,
-        session_maker=session_factory,
-        redis_client=redis,
+        grants=grant_store,
+        codes=RedisAuthorizationCodeStore(redis),
         clients=clients,
+        workspaces=WorkspaceRepository(session_factory=session_factory),
         clock=clock,
     )
     yield World(
@@ -689,10 +720,14 @@ def knowledge_agent_world(
         admin=admin.id,
         member_account=member,
         admin_account=admin,
-        service=service,
+        authentication=KnowledgeAgentBearerAuthentication(
+            verifier=verifier, connections=knowledge_connections, clock=clock
+        ),
         policy=policy,
-        grants=grants,
+        agent_connections=agent_connections,
         connections=connections,
+        grant_store=grant_store,
+        knowledge_connections=knowledge_connections,
         verifier=verifier,
         authorization=authorization,
         registry=registry,
@@ -702,6 +737,23 @@ def knowledge_agent_world(
         documents=documents,
         deployment=deployment,
     )
+
+
+def console(world: World, account_id: str | None = None, *, tenant_id: str | None = None) -> RequestContext:
+    """A Console request of ``account_id`` (default: the member) in ``tenant_id`` (default: the world's workspace)."""
+    return RequestContext(
+        request_id="console-request",
+        trace_id=None,
+        account_id=account_id or world.member,
+        active_workspace_id=tenant_id or world.tenant,
+    )
+
+
+def token_request(
+    *knowledge_base_ids: str, name: str = "CI", expires_in_days: int | None = PERSONAL_TOKEN_DEFAULT_DAYS
+) -> PersonalTokenRequest:
+    """A personal token request as the Console sends it; the expiry defaults as the Console payload does."""
+    return PersonalTokenRequest(name=name, knowledge_base_ids=knowledge_base_ids, expires_in_days=expires_in_days)
 
 
 def pkce() -> tuple[str, str]:

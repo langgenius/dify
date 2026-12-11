@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import override
 
 from pydantic import TypeAdapter
-from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import Scope
-from models.knowledge_agent import KnowledgeAgentGrantSpace
 from services.authorization_server.contracts import ConsentForm, ConsentSection, Reach, ResourcePolicy, ResourceSpec
-from services.knowledge_agent.contracts import AUDIT_GRANT_CREATED, AUDIT_GRANT_REVOKED
+from services.knowledge_agent.contracts import AUDIT_GRANT_CREATED, AUDIT_GRANT_REVOKED, KnowledgeConnections
 from services.knowledge_agent.oauth import TOKEN_ROW_CLIENT_ID
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 
@@ -33,20 +31,12 @@ KNOWLEDGE_RESOURCE = ResourceSpec(
 _LIMITS: TypeAdapter[dict[ConsentSection, list[str]]] = TypeAdapter(dict[ConsentSection, list[str]])
 
 
-def add_grant_spaces(session: Session, *, grant_id: str, tenant_id: str, space_ids: Iterable[str]) -> None:
-    """Add the knowledge bases chosen for a connection, in the caller's transaction."""
-    session.add_all(
-        KnowledgeAgentGrantSpace(grant_id=grant_id, control_space_id=space_id, tenant_id=tenant_id)
-        for space_id in space_ids
-    )
-
-
 class KnowledgeAgentResourcePolicy(ResourcePolicy):
     """Consent to the knowledge endpoint: the deployment and workspace switches and the chosen knowledge bases."""
 
-    def __init__(self, *, policy: KnowledgeAgentAccessPolicy, session_maker: sessionmaker[Session]) -> None:
+    def __init__(self, *, policy: KnowledgeAgentAccessPolicy, connections: KnowledgeConnections) -> None:
         self._policy = policy
-        self._sessions = session_maker
+        self._connections = connections
 
     @override
     def enabled(self) -> bool:
@@ -76,5 +66,4 @@ class KnowledgeAgentResourcePolicy(ResourcePolicy):
         if tenant_id is None:
             raise ValueError("A knowledge connection belongs to one workspace")
         space_ids = _LIMITS.validate_python(limits)[ConsentSection.KNOWLEDGE_BASES]
-        with self._sessions.begin() as session:
-            add_grant_spaces(session, grant_id=grant_id, tenant_id=tenant_id, space_ids=space_ids)
+        self._connections.add_spaces(grant_id=grant_id, tenant_id=tenant_id, space_ids=space_ids)
