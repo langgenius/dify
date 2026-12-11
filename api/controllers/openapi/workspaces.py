@@ -119,7 +119,7 @@ class WorkspaceByIdApi(Resource):
         row = application_services().workspaces.management.find_membership(str(ctx.subject.account_id), workspace_id)
         if row is None:
             raise NotFound("workspace not found")
-        if row.member_status == TenantAccountJoinStatus.DISABLED:
+        if row.member_status != TenantAccountJoinStatus.ACTIVE:
             raise WorkspaceMemberDisabled()
 
         return _workspace_detail(row)
