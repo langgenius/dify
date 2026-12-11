@@ -179,9 +179,9 @@ describe('Tracing node status placement', () => {
     ])
 
     const statuses = screen.getByRole('status')
-    const iterTrigger = screen.getByRole('button', { name: '1 Iteration' })
-    const loopTrigger = screen.getByRole('button', { name: '1 Loop' })
-    const retryTrigger = screen.getByRole('button', { name: '1 Retries' })
+    const iterTrigger = screen.getByRole('button', { name: 'Iterations 1' })
+    const loopTrigger = screen.getByRole('button', { name: 'Loops 1' })
+    const retryTrigger = screen.getByRole('button', { name: 'Retries 1' })
 
     await expect.element(statuses.nth(0)).toMatchTextContent(/Alice/)
     await expect.element(statuses.nth(1)).toBeVisible()
