@@ -57,8 +57,7 @@ const { mockInitiateOAuth, mockCreateBuilder, mockBuildSubscription, mockGetOAut
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
@@ -68,8 +67,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       },
       'workspaces.current.triggerProvider.byProvider.subscriptions.builder.logs.bySubscriptionBuilderId.get':
         async () => ({ logs: [] }),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.triggerProvider.byProvider.subscriptions.oauth.authorize.get':
         mockInitiateOAuth,
       'workspaces.current.triggerProvider.byProvider.subscriptions.builder.create.post':
@@ -162,7 +159,7 @@ describe('CreateSubscriptionButton', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
-  it('uses the real select to choose among multiple methods', async () => {
+  it('uses a popover to choose among multiple methods', async () => {
     const user = userEvent.setup()
     mockProviderInfo = providerInfo([
       SupportedCreationMethods.MANUAL,
@@ -171,9 +168,9 @@ describe('CreateSubscriptionButton', () => {
     render(<CreateSubscriptionButton />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.empty\.button/ }))
-    const listbox = await screen.findByRole('listbox')
+    const popover = await screen.findByRole('dialog', { name: /subscription\.empty\.button/ })
     await user.click(
-      within(listbox).getByRole('option', {
+      within(popover).getByRole('button', {
         name: /subscription\.addType\.options\.apikey\.title/,
       }),
     )
@@ -197,9 +194,11 @@ describe('CreateSubscriptionButton', () => {
     render(<CreateSubscriptionButton />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
-    const listbox = await screen.findByRole('listbox')
+    const popover = await screen.findByRole('dialog', {
+      name: /subscription\.createButton\.oauth/,
+    })
     await user.click(
-      within(listbox).getByRole('option', {
+      within(popover).getByRole('button', {
         name: /subscription\.addType\.options\.oauth\.title/,
       }),
     )
@@ -216,9 +215,11 @@ describe('CreateSubscriptionButton', () => {
     render(<CreateSubscriptionButton />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
-    const listbox = await screen.findByRole('listbox')
+    const popover = await screen.findByRole('dialog', {
+      name: /subscription\.createButton\.oauth/,
+    })
     await user.click(
-      within(listbox).getByLabelText(
+      within(popover).getByLabelText(
         'pluginTrigger.subscription.addType.options.oauth.clientSettings',
       ),
     )
@@ -251,8 +252,11 @@ describe('CreateSubscriptionButton', () => {
     render(<CreateSubscriptionButton />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
+    const popover = await screen.findByRole('dialog', {
+      name: /subscription\.createButton\.oauth/,
+    })
     await user.click(
-      within(await screen.findByRole('listbox')).getByRole('option', {
+      within(popover).getByRole('button', {
         name: /subscription\.addType\.options\.oauth\.title/,
       }),
     )
@@ -296,8 +300,11 @@ describe('CreateSubscriptionButton', () => {
     render(<CreateSubscriptionButton />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
+    const popover = await screen.findByRole('dialog', {
+      name: /subscription\.createButton\.oauth/,
+    })
     await user.click(
-      within(await screen.findByRole('listbox')).getByRole('option', {
+      within(popover).getByRole('button', {
         name: /subscription\.addType\.options\.oauth\.title/,
       }),
     )
@@ -315,6 +322,26 @@ describe('CreateSubscriptionButton', () => {
     render(<CreateSubscriptionButton buttonType={CreateButtonType.ICON_BUTTON} />)
 
     const createButton = screen.getByLabelText(/subscription\.createButton\.manual/)
+    await user.click(createButton)
+    createButton.focus()
+
+    expect(createButton).toHaveAttribute('aria-disabled', 'true')
+    expect(createButton).toHaveFocus()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the icon popover trigger disabled, focusable, and closed at the subscription limit', async () => {
+    const user = userEvent.setup()
+    mockProviderInfo = providerInfo([
+      SupportedCreationMethods.MANUAL,
+      SupportedCreationMethods.APIKEY,
+    ])
+    mockSubscriptions.push(
+      ...Array.from({ length: 10 }, (_, index) => ({ id: `${index}` }) as TriggerSubscription),
+    )
+    render(<CreateSubscriptionButton buttonType={CreateButtonType.ICON_BUTTON} />)
+
+    const createButton = screen.getByLabelText(/subscription\.empty\.button/)
     await user.click(createButton)
     createButton.focus()
 

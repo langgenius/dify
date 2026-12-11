@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -22,21 +21,21 @@ import { usePluginStore } from './store'
 import { SubscriptionList } from './subscription-list'
 import { TriggerEventsList } from './trigger/event-list'
 
-type Props = Readonly<{
+type Props = {
   canDeletePlugin?: boolean
   canUpdatePlugin?: boolean
   detail?: PluginDetail
   onUpdate: () => void
   onHide: () => void
-}>
+}
 
-const PluginDetailPanel: FC<Props> = ({
+const PluginDetailPanel = ({
   canDeletePlugin = true,
   canUpdatePlugin = true,
   detail,
   onUpdate,
   onHide,
-}) => {
+}: Props) => {
   const handleUpdate = useCallback(
     (isDelete = false) => {
       if (isDelete) onHide()

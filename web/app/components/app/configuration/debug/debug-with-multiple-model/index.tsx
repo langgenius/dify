@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { DebugWithMultipleModelContextType } from './context'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
@@ -40,7 +39,7 @@ const DebugWithMultipleModel = () => {
           message,
           files,
         },
-      } as any)
+      })
     },
     [canTestAndRun, eventEmitter, checkCanSend],
   )
@@ -147,13 +146,13 @@ const DebugWithMultipleModel = () => {
 
 const DebugWithMultipleModelMemoed = memo(DebugWithMultipleModel)
 
-const DebugWithMultipleModelWrapper: FC<DebugWithMultipleModelContextType> = ({
+const DebugWithMultipleModelWrapper = ({
   onMultipleModelConfigsChange,
   multipleModelConfigs,
   onDebugWithMultipleModelChange,
   checkCanSend,
   onOpenLog,
-}) => {
+}: DebugWithMultipleModelContextType) => {
   return (
     <DebugWithMultipleModelContextProvider
       onMultipleModelConfigsChange={onMultipleModelConfigsChange}

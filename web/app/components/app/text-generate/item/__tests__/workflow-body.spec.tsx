@@ -25,7 +25,7 @@ const form = createHumanInputFormFixture({
 })
 
 describe('WorkflowBody', () => {
-  it('should render workflow information and allow tab switching', async () => {
+  it('should render workflow information and allow click and keyboard tab switching', async () => {
     const user = userEvent.setup()
     function Scenario() {
       const [tab, setTab] = useState('RESULT')
@@ -50,12 +50,51 @@ describe('WorkflowBody', () => {
 
     expect(screen.getByRole('button', { name: /workflowProcessSucceeded/ })).toBeInTheDocument()
     expect(screen.getByText('task-1-1')).toBeInTheDocument()
+    expect(screen.getByRole('tablist')).toBeInTheDocument()
+
+    const resultTab = screen.getByRole('tab', { name: /(?:^|\.)result(?=$|:)/ })
+    const detailTab = screen.getByRole('tab', { name: /(?:^|\.)detail(?=$|:)/ })
+    expect(resultTab).toHaveAttribute('aria-selected', 'true')
+    expect(detailTab).toHaveAttribute('aria-selected', 'false')
+    expect(screen.getByRole('tabpanel', { name: /(?:^|\.)result(?=$|:)/ })).toBeInTheDocument()
     expect(await screen.findByText('done')).toBeInTheDocument()
 
-    await user.click(screen.getByText(/(?:^|\.)detail(?=$|:)/))
+    await user.click(detailTab)
 
+    expect(detailTab).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tabpanel', { name: /(?:^|\.)detail(?=$|:)/ })).toBeInTheDocument()
     const detailEditor = await screen.findByRole('textbox')
     expect(screen.queryByText('done')).not.toBeInTheDocument()
+    expect(detailEditor).toHaveAttribute('readonly')
+    expect(detailEditor).toHaveValue(JSON.stringify('detail', null, 2))
+
+    await user.keyboard('{ArrowLeft}{Enter}')
+
+    expect(resultTab).toHaveFocus()
+    expect(resultTab).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tabpanel', { name: /(?:^|\.)result(?=$|:)/ })).toBeInTheDocument()
+    expect(await screen.findByText('done')).toBeInTheDocument()
+  })
+
+  it('should omit tab roles when result tabs are hidden', async () => {
+    render(
+      <WorkflowBody
+        content="detail"
+        currentTab="DETAIL"
+        depth={1}
+        isError={false}
+        onSubmitHumanInputForm={mockSubmit}
+        onSwitchTab={mockSwitchTab}
+        showResultTabs={false}
+        siteInfo={null}
+        workflowProcessData={createWorkflowProcessFixture()}
+      />,
+    )
+
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
+    const detailEditor = await screen.findByRole('textbox')
     expect(detailEditor).toHaveAttribute('readonly')
     expect(detailEditor).toHaveValue(JSON.stringify('detail', null, 2))
   })

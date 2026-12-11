@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -12,6 +11,7 @@ import {
   AlertDialogTitle,
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
@@ -44,7 +44,7 @@ const POLLING_INTERVAL = 2500
 const TERMINAL_INDEXING_STATUSES = new Set(['completed', 'paused', 'error'])
 const FORCED_POLLING_STATUSES = new Set(['queuing', 'indexing', 'paused'])
 
-const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
+const Documents = ({ datasetId }: IDocumentsProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const describeRequestError = useRequestErrorDescriber()
   const listRef = useRef<HTMLDivElement>(null)
@@ -133,6 +133,7 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
 
   // Invalidation hooks
   const queryClient = useQueryClient()
+  const refreshSegmentsTimeout = useTimeout()
   const invalidDocumentList = useCallback(
     () =>
       invalidateQueryKeys(queryClient, [
@@ -154,7 +155,7 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
           consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
         ])
       }
-      setTimeout(() => {
+      refreshSegmentsTimeout.start(5000, () => {
         const params = { dataset_id: datasetId }
         void invalidateQueryKeys(queryClient, [
           consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
@@ -164,9 +165,9 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
             { input: { params } },
           ),
         ])
-      }, 5000)
+      })
     },
-    [queryClient, datasetId],
+    [queryClient, datasetId, refreshSegmentsTimeout],
   )
 
   // Metadata editing hook
@@ -202,7 +203,9 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
 
   // Render content based on loading and data state
   const renderContent = () => {
-    if (isListLoading && !documentsRes) return <LoadingPlaceholder className="h-full" />
+    // An empty result kept from the previous filter says nothing about the next one.
+    if ((isListLoading && !documentsRes) || (isPlaceholderData && total === 0))
+      return <LoadingPlaceholder className="h-full" />
 
     if (total > 0) {
       return (

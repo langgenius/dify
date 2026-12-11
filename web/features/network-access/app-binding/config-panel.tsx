@@ -131,7 +131,7 @@ export function AccessControlConfigPanel({
           className="flex w-full flex-col gap-1"
           aria-describedby={showPolicyError ? policyErrorId : undefined}
         >
-          <FieldsetLegend className="mb-0 py-0">
+          <FieldsetLegend>
             {t(($) => $['studio.accessControl.ipPolicy'], { ns: 'deployments' })}
           </FieldsetLegend>
           <AccessControlPolicyField
@@ -169,7 +169,7 @@ export function AccessControlConfigPanel({
           className="flex w-full flex-col gap-1"
           aria-describedby={showAccessPointError ? accessPointErrorId : undefined}
         >
-          <FieldsetLegend className="mb-0 py-0">
+          <FieldsetLegend>
             {t(($) => $['studio.accessControl.applyTo'], { ns: 'deployments' })}
           </FieldsetLegend>
           <p className="system-xs-regular text-text-tertiary">

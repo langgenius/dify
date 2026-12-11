@@ -94,9 +94,9 @@ describe('MarketplaceDetailDialog', () => {
       </ThemeProvider>,
     )
 
-    const frame = screen.getByTitle(
+    const frame = screen.getByTitle<HTMLIFrameElement>(
       'Plugin A · plugin.detailPanel.operation.detail',
-    ) as HTMLIFrameElement
+    )
     const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage')
     const installRequest = {
       type: 'dify-marketplace:install-plugin',
@@ -164,9 +164,9 @@ describe('MarketplaceDetailDialog', () => {
       </PluginInstallPermissionProvider>,
     )
 
-    const frame = screen.getByTitle(
+    const frame = screen.getByTitle<HTMLIFrameElement>(
       'Plugin A · plugin.detailPanel.operation.detail',
-    ) as HTMLIFrameElement
+    )
     expect(new URL(frame.getAttribute('src')!).searchParams.get('canInstall')).toBe('false')
     const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage')
     fireEvent(
@@ -211,9 +211,9 @@ describe('MarketplaceDetailDialog', () => {
         </ThemeProvider>,
       )
 
-      const frame = screen.getByTitle(
+      const frame = screen.getByTitle<HTMLIFrameElement>(
         'Plugin A · plugin.detailPanel.operation.detail',
-      ) as HTMLIFrameElement
+      )
       const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage')
       fireEvent(
         window,

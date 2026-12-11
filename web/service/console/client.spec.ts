@@ -268,7 +268,7 @@ describe('consoleQuery transport context', () => {
       mutation.mutate({
         params: { agent_id: 'agent-1' },
         body: { file, page_session_id: 'page-1' },
-      } as Parameters<typeof mutation.mutate>[0]),
+      }),
     ).resolves.toEqual(response)
     const outgoing = request.mock.calls[0]?.[2]?.request as Request
     expect(outgoing.url).toContain('/external-agents/agent-1/test-files')
@@ -1088,33 +1088,36 @@ describe('consoleQuery app mutation defaults', () => {
     expect(synchronized).toBe(true)
   })
 
-  it.each(['success', 'failure'] as const)(
-    'settles the workflow deletion guard after the initiating observer leaves on %s',
-    async (outcome) => {
-      const query = await loadConsoleQuery()
-      const { isAppDeletingOrDeleted } = await import('@/service/app-deletion')
-      const client = createQueryClient()
-      const result = createDeferred<void>()
-      const mutation = new MutationObserver(client, {
-        ...query.apps.byAppId.delete.mutationOptions(),
-        mutationFn: () => result.promise,
-      })
-      const unsubscribe = mutation.subscribe(() => {})
-      const appId = 'deleted-from-another-surface'
-      const completion = mutation.mutate({ params: { app_id: appId } })
-      await vi.waitFor(() => expect(isAppDeletingOrDeleted(appId)).toBe(true))
-      unsubscribe()
-      if (outcome === 'success') {
-        result.resolve()
-        await completion
-        expect(isAppDeletingOrDeleted(appId)).toBe(true)
-      } else {
-        result.reject(new Error('Delete failed'))
-        await expect(completion).rejects.toThrow('Delete failed')
-        expect(isAppDeletingOrDeleted(appId)).toBe(false)
-      }
-    },
-  )
+  async function startWorkflowDeletionGuard() {
+    const query = await loadConsoleQuery()
+    const { isAppDeletingOrDeleted } = await import('@/service/app-deletion')
+    const client = createQueryClient()
+    const result = createDeferred<void>()
+    const mutation = new MutationObserver(client, {
+      ...query.apps.byAppId.delete.mutationOptions(),
+      mutationFn: () => result.promise,
+    })
+    const unsubscribe = mutation.subscribe(() => {})
+    const appId = 'deleted-from-another-surface'
+    const completion = mutation.mutate({ params: { app_id: appId } })
+    await vi.waitFor(() => expect(isAppDeletingOrDeleted(appId)).toBe(true))
+    unsubscribe()
+    return { appId, completion, isAppDeletingOrDeleted, result }
+  }
+
+  it('settles the workflow deletion guard after the initiating observer leaves on success', async () => {
+    const { appId, completion, isAppDeletingOrDeleted, result } = await startWorkflowDeletionGuard()
+    result.resolve()
+    await completion
+    expect(isAppDeletingOrDeleted(appId)).toBe(true)
+  })
+
+  it('clears the workflow deletion guard after the initiating observer leaves on failure', async () => {
+    const { appId, completion, isAppDeletingOrDeleted, result } = await startWorkflowDeletionGuard()
+    result.reject(new Error('Delete failed'))
+    await expect(completion).rejects.toThrow('Delete failed')
+    expect(isAppDeletingOrDeleted(appId)).toBe(false)
+  })
 
   it('should wait for deleted app lists to synchronize without waiting for quota', async () => {
     const consoleQuery = await loadConsoleQuery()
@@ -1151,9 +1154,12 @@ describe('consoleQuery app mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.starred.get.key(),
     })
-    // Recent apps and the quota refresh through the fallback, which is never awaited.
+    // Recent apps, quota, and log export results refresh through the fallback, which is never awaited.
     expect(invalidateQueries).toHaveBeenCalledTimes(2)
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['features'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual([
+      'features',
+      'workspaces.current.logExports',
+    ])
 
     invalidationResolvers.forEach((resolve) => resolve())
     await synchronization
@@ -1865,7 +1871,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(queryClient.getQueryData(composerQueryKey)).toEqual(savedComposerState)
   })
 
-  it('should clear deleted agent queries and declare tag catalogs for the fallback', async () => {
+  it('should clear deleted agent queries and declare tag catalogs and log export results for the fallback', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = createQueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
@@ -1912,7 +1918,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.inviteOptions.get.key(),
     })
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['tags'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['tags', 'workspaces.current.logExports'])
     expect(queryClient.getQueryData(deletedAgentDetailQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(deletedAgentComposerQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(otherAgentDetailQueryKey)).toEqual(otherAgent)
@@ -2057,38 +2063,44 @@ describe('consoleQuery App Deploy cache behavior', () => {
 
       try {
         const access = consoleQuery.enterprise.appDeploy.accessService
-        if (accessPoint === 'api') {
-          const saved = { enabled: false, base_url: 'https://api.example.com/v1', api_key_count: 1 }
-          await new MutationObserver(
-            client,
-            access.updateEnvironmentApi.mutationOptions({
-              mutationFn: async () => saved,
-            }),
-          ).mutate({ params, body: { enabled: false } })
-          expect(
-            client.getQueryData(
-              access.getEnvironmentApi.queryOptions({ input: { params } }).queryKey,
-            ),
-          ).toEqual(saved)
-        } else {
-          const saved = {
-            enabled: false,
-            code: 'site-1',
-            app_base_url: 'https://app.example.com',
-            access_mode: 'public',
-          }
-          await new MutationObserver(
-            client,
-            access.updateEnvironmentSite.mutationOptions({
-              mutationFn: async () => saved,
-            }),
-          ).mutate({ params, body: { enabled: false } })
-          expect(
-            client.getQueryData(
-              access.getEnvironmentSite.queryOptions({ input: { params } }).queryKey,
-            ),
-          ).toEqual(saved)
+        const savedApi = {
+          enabled: false,
+          base_url: 'https://api.example.com/v1',
+          api_key_count: 1,
         }
+        const savedSite = {
+          enabled: false,
+          code: 'site-1',
+          app_base_url: 'https://app.example.com',
+          access_mode: 'public',
+        }
+        const accessTarget =
+          accessPoint === 'api'
+            ? {
+                saved: savedApi,
+                runMutation: () =>
+                  new MutationObserver(
+                    client,
+                    access.updateEnvironmentApi.mutationOptions({
+                      mutationFn: async () => savedApi,
+                    }),
+                  ).mutate({ params, body: { enabled: false } }),
+                queryKey: access.getEnvironmentApi.queryOptions({ input: { params } }).queryKey,
+              }
+            : {
+                saved: savedSite,
+                runMutation: () =>
+                  new MutationObserver(
+                    client,
+                    access.updateEnvironmentSite.mutationOptions({
+                      mutationFn: async () => savedSite,
+                    }),
+                  ).mutate({ params, body: { enabled: false } }),
+                queryKey: access.getEnvironmentSite.queryOptions({ input: { params } }).queryKey,
+              }
+
+        await accessTarget.runMutation()
+        expect(client.getQueryData(accessTarget.queryKey)).toEqual(accessTarget.saved)
 
         if (view === 'reopened') {
           unsubscribe.push(

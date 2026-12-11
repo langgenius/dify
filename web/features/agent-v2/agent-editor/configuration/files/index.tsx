@@ -269,7 +269,7 @@ function AgentFileItem({
               aria-current={selected ? 'true' : undefined}
               disabled={file.isMissing}
               className={cn(
-                'group/file-tree-row relative flex h-full min-w-0 flex-1 items-center rounded-md ps-2 text-start select-none focus-visible:ring-inset',
+                'group/file-tree-row relative flex h-full min-w-0 flex-1 items-center rounded-md ps-2 text-start select-none focus-visible:-outline-offset-2',
                 file.isMissing && 'cursor-default pe-6',
               )}
             />
@@ -378,7 +378,7 @@ function AgentBuildNoteBadge() {
   const { t } = useTranslation(['agentV2'])
 
   return (
-    <FileTreeBadge className="ms-0 gap-0.5 px-1 py-0.5">
+    <FileTreeBadge className="ms-0">
       <span aria-hidden className="i-ri-sparkling-line size-3 shrink-0" />
       <span>{t(($) => $['agentDetail.configure.files.buildNote.generated'])}</span>
     </FileTreeBadge>

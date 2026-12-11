@@ -53,7 +53,7 @@ from graphon.engine_events import (
     NodeRunStartedEvent,
 )
 from graphon.entities import WorkflowNodeExecution
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file.runtime import use_workflow_file_runtime
 from graphon.runtime.container_state import CustomContainerRunState
@@ -132,6 +132,7 @@ class WorkflowRunAgg:
         self._pending_forms = {
             default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)[1]: reason
             for reason in self._runtime_state.graph_execution.pause_reasons
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             if isinstance(reason, HitlRequired)
             and default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)[0] == "1"
         }
@@ -346,6 +347,7 @@ class WorkflowRunAgg:
         form_ids = tuple(
             form_id
             for reason in event.reasons
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             if isinstance(reason, HitlRequired)
             for version, form_id in [
                 default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)
@@ -365,6 +367,7 @@ class WorkflowRunAgg:
                 if default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)[0] == "1"
                 else resolve_human_input_v2_pause_reason(reason=reason, forms=self._human_input_v2_forms)
             )
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             if isinstance(reason, HitlRequired)
             else reason
             for reason in event.reasons

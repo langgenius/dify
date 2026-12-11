@@ -3,7 +3,7 @@ import type { ReasoningConfigValue } from '../components/reasoning-config-form'
 import type { ToolParameter } from '@/app/components/tools/types'
 import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow/block-selector/types'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
@@ -16,7 +16,7 @@ import {
 } from '@/app/components/tools/utils/to-form-schema'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { consoleQuery } from '@/service/console'
-import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { usePluginInstalledCheck } from './use-plugin-installed-check'
 
@@ -53,7 +53,7 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
   const { data: customTools } = customToolsQuery
   const { data: workflowTools } = workflowToolsQuery
   const { data: mcpTools } = mcpToolsQuery
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
+  const queryClient = useQueryClient()
 
   const currentProvider = useMemo(() => {
     const mergedTools = [
@@ -252,11 +252,11 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
 
   const handleInstall = useCallback(async () => {
     try {
-      await invalidateInstalledPluginList(PluginCategoryEnum.tool)
+      await invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
     } catch (error) {
       console.error('Failed to invalidate installed plugin list cache', error)
     }
-  }, [invalidateInstalledPluginList])
+  }, [queryClient])
 
   const settingsValue = useMemo((): ResourceVarInputs => {
     return getPlainValue(

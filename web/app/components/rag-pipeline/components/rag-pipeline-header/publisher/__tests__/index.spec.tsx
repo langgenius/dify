@@ -1,5 +1,4 @@
 import type { RagPipelineWorkflowPublishResponse } from '@dify/contracts/api/console/rag/types.gen'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
 import type { Node } from '@/app/components/workflow/types'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -11,14 +10,12 @@ import codeDefault from '@/app/components/workflow/nodes/code/default'
 import datasourceDefault from '@/app/components/workflow/nodes/data-source/default'
 import { DataSourceClassification } from '@/app/components/workflow/nodes/data-source/types'
 import knowledgeDefault from '@/app/components/workflow/nodes/knowledge-base/default'
-import {
-  ChunkStructureEnum,
-  IndexMethodEnum,
-} from '@/app/components/workflow/nodes/knowledge-base/types'
+import { ChunkStructureEnum } from '@/app/components/workflow/nodes/knowledge-base/types'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -210,7 +207,7 @@ function renderPipeline({
     {
       queryClient,
       resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
       initialStoreState: {
         isWorkflowDataLoaded: true,
         knowledgeName: 'Documentation',

@@ -2,14 +2,13 @@
 import type { Tool } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getPluginLanguage } from '@/i18n/metadata'
 
-type Props = Readonly<{
+type Props = {
   tool: Tool
-}>
+}
 
 const MCPToolItem = ({ tool }: Props) => {
   const locale = useLocale()

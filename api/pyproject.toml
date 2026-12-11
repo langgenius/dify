@@ -1,6 +1,6 @@
 [project]
 name = "dify-api"
-version = "1.20.0"
+version = "1.21.0"
 requires-python = "~=3.13.0"
 
 dependencies = [
@@ -57,7 +57,7 @@ dependencies = [
     "botbuilder-schema>=4.17.0,<5.0.0",
     "botframework-connector>=4.17.0,<5.0.0",
     "fastopenapi[flask]==0.7.0",
-    "graphon==0.8.0",
+    "graphon==0.9.0",
     "httpx-sse==0.4.3",
     "json-repair==0.60.1",
     "lark-oapi==1.7.2",
@@ -79,8 +79,8 @@ exclude = ["providers/vdb/__pycache__", "providers/trace/__pycache__"]
 [tool.uv.sources]
 dify-agent = { path = "../dify-agent", editable = true }
 flask-restx = { git = "https://github.com/asukaminato0721/flask-restx", rev = "e44a2861b854" }
-# Use the upstream 0.8 compatibility commit until Dify adopts a release with external waits.
-graphon = { git = "https://github.com/langgenius/graphon", rev = "7ca07f52b603ea0bfd2170bb52d240f8829a40bf" }
+# Draft only: use the upstream ExternalWait implementation until a release contains it.
+graphon = { url = "https://github.com/langgenius/graphon/archive/58e5c313c8518b25d7db353c0a3262eebfb00186.tar.gz" }
 dify-vdb-alibabacloud-mysql = { workspace = true }
 dify-vdb-analyticdb = { workspace = true }
 dify-vdb-baidu = { workspace = true }
@@ -129,9 +129,11 @@ package = false
 exclude-dependencies = ["diskcache"]
 override-dependencies = [
     "litellm>=1.100.4,<2.0.0",
-    "pyarrow>=23.0.1,<24.0.0",
+    "pyarrow>=26.0.1,<27.0.0",
     "cryptography>=50.0.0,<51.0.0",
     "setuptools>=84.0.0,<85",
+    # Remediate GHSA-x9r9-c232-4q39 (CVE-2026-80047), fixed in transformers 5.17.0.
+    "transformers>=5.17.0,<6.0.0",
     # `tos` hard-pins `wrapt==1.16.0` without importing it, which blocks
     # `unstructured>=0.24.0` (requires `wrapt>=2.1.1`).
     "wrapt>=2.1.1,<3.0.0",

@@ -52,7 +52,7 @@ it('retains member and external recipients through additions, deletions and work
   await userEvent.click(page.getByRole('button', { name: /Member One/ }))
   await expect.element(page.getByRole('button', { name: /Member One/ })).not.toBeInTheDocument()
   await expect.element(page.getByText('member-1@example.com')).toBeVisible()
-  const input = page.getByRole('textbox')
+  const input = page.getByRole('combobox', { name: /memberSelector\.title/ })
   await input.fill('external@example.com')
   await userEvent.keyboard('{Enter}')
   await expect.element(page.getByText('external@example.com')).toBeVisible()

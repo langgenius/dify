@@ -10,6 +10,7 @@ import type { ConsolePolicies, ConsoleQuery } from './types'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { humanInputPolicies } from './human-input'
 import { workspacePluginPolicies } from './plugins'
+import { removeLogExportResult } from './shared'
 import { skillPolicies } from './skills'
 
 // Resources whose details show the permission sets they are bound to.
@@ -30,6 +31,20 @@ const humanInputContactPaths = [
 ]
 
 export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['workspaces'] {
+  // Each returns once the resource's access settings have refreshed.
+  const refreshAppAccess = (client: QueryClient, appId: string) =>
+    invalidateQueryKeys(client, [
+      consoleQuery.workspaces.current.rbac.apps.byAppId.key({
+        input: { params: { app_id: appId } },
+      }),
+    ])
+  const refreshDatasetAccess = (client: QueryClient, datasetId: string) =>
+    invalidateQueryKeys(client, [
+      consoleQuery.workspaces.current.rbac.datasets.byDatasetId.key({
+        input: { params: { dataset_id: datasetId } },
+      }),
+    ])
+
   return {
     byWorkspaceId: {
       members: {
@@ -60,6 +75,40 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
       },
     },
     current: {
+      logExports: {
+        results: {
+          byExportKind: {
+            byTargetId: {
+              byTaskId: {
+                delete: {
+                  mutationOptions: {
+                    onSuccess: (_data, { params }, _result, { client }) =>
+                      removeLogExportResult(consoleQuery, client, params.task_id),
+                  },
+                },
+                post: {
+                  mutationOptions: {
+                    onSuccess: (_data, { params }, _result, { client }) => {
+                      const key =
+                        params.export_kind === 'agent'
+                          ? consoleQuery.agent.byAgentId.logExports.latest.get.key({
+                              input: { params: { agent_id: params.target_id } },
+                            })
+                          : consoleQuery.apps.byAppId[
+                              params.export_kind === 'workflow'
+                                ? 'workflowLogExports'
+                                : 'conversationLogExports'
+                            ].latest.get.key({ input: { params: { app_id: params.target_id } } })
+                      void invalidateQueryKeys(client, [key])
+                      return removeLogExportResult(consoleQuery, client, params.task_id)
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       customizedSnippets: {
         post: {
           mutationOptions: {
@@ -371,6 +420,96 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
                   onSettled: (_data, error, _variables, _result, context) => {
                     if (error) return
                     return invalidateAccessPolicyQueries(consoleQuery, context.client)
+                  },
+                },
+              },
+            },
+          },
+        },
+        apps: {
+          byAppId: {
+            whitelist: {
+              put: {
+                mutationOptions: {
+                  onSettled: (_data, error, variables, _result, context) => {
+                    if (error) return
+                    // The access page shows the pending scope toggle until the refreshed config lands.
+                    return refreshAppAccess(context.client, variables.params.app_id)
+                  },
+                },
+              },
+            },
+            users: {
+              byTargetAccountId: {
+                accessPolicies: {
+                  put: {
+                    mutationOptions: {
+                      onSettled: (_data, error, variables, _result, context) => {
+                        if (error) return
+                        // The access page keeps the member row and add menu busy until the refreshed list lands.
+                        return refreshAppAccess(context.client, variables.params.app_id)
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            accessPolicies: {
+              byPolicyId: {
+                memberBindings: {
+                  delete: {
+                    mutationOptions: {
+                      onSettled: (_data, error, variables, _result, context) => {
+                        if (error) return
+                        // The access page keeps removed rows busy until the refreshed list lands.
+                        return refreshAppAccess(context.client, variables.params.app_id)
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        datasets: {
+          byDatasetId: {
+            whitelist: {
+              put: {
+                mutationOptions: {
+                  onSettled: (_data, error, variables, _result, context) => {
+                    if (error) return
+                    // The access page shows the pending scope toggle until the refreshed config lands.
+                    return refreshDatasetAccess(context.client, variables.params.dataset_id)
+                  },
+                },
+              },
+            },
+            users: {
+              byTargetAccountId: {
+                accessPolicies: {
+                  put: {
+                    mutationOptions: {
+                      onSettled: (_data, error, variables, _result, context) => {
+                        if (error) return
+                        // The access page keeps the member row and add menu busy until the refreshed list lands.
+                        return refreshDatasetAccess(context.client, variables.params.dataset_id)
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            accessPolicies: {
+              byPolicyId: {
+                memberBindings: {
+                  delete: {
+                    mutationOptions: {
+                      onSettled: (_data, error, variables, _result, context) => {
+                        if (error) return
+                        // The access page keeps removed rows busy until the refreshed list lands.
+                        return refreshDatasetAccess(context.client, variables.params.dataset_id)
+                      },
+                    },
                   },
                 },
               },

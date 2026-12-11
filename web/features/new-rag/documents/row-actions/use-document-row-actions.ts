@@ -116,7 +116,7 @@ export function useRenameDocumentAction(document: LogicalDocument) {
         })
         return true
       } catch (error) {
-        if (getHttpErrorStatus(error) === 403) onWriteDenied()
+        if (getHttpErrorStatus(error) === 403) void onWriteDenied()
         else
           toast.error(
             getErrorMessage(error) ?? t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
@@ -204,7 +204,7 @@ export function useToggleDocumentAvailabilityAction(
       })
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else if (getHttpErrorStatus(error) === 409) {
         invalidateDocuments()
         toast.warning(t(($) => $.taskActionFailed))
@@ -265,7 +265,7 @@ export function useRemoveDocumentAction() {
       onDocumentRemoved(documentId)
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
       return false
     } finally {
@@ -310,7 +310,7 @@ export function useRetryDocumentTaskAction(
         onTaskUpdated(updated as DocumentProcessingTask)
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else {
         const messageKey = await knowledgeFsRequestFailureMessageKey(error)
         toast.error(
@@ -380,7 +380,7 @@ export function useReindexDocumentAction(document: LogicalDocument, status: Docu
       } else toast.success(t(($) => $.documentsReindexStarted, { ns: 'knowledgeDocuments' }))
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else {
         const messageKey = await knowledgeFsRequestFailureMessageKey(error)
         toast.error(

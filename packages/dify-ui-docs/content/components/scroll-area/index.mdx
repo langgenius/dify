@@ -1,0 +1,100 @@
+---
+title: Scroll Area
+description: A native scroll container with Dify overlay scrollbars.
+---
+
+import { ScrollAreaBothAxesDemo } from './demos/both-axes'
+import { ScrollAreaHeroDemo } from './demos/hero'
+import { ScrollAreaHorizontalDemo } from './demos/horizontal'
+import { ScrollAreaScrollFadeDemo } from './demos/scroll-fade'
+import { ScrollAreaTruncationDemo } from './demos/truncation'
+
+<Demo preview={<ScrollAreaHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `ScrollArea` for a fixed-size panel, list or code block whose content can overflow. Let the page itself scroll natively.
+- `ScrollAreaViewport` is the element that scrolls and takes focus. Put scroll refs, `onScroll`, `role`, the accessible name and overscroll behavior on the viewport, not on the root.
+- The viewport becomes a `Tab` stop whenever its content overflows, so name what it scrolls: add `role="region"` with `aria-labelledby` pointing at a visible title, otherwise with `aria-label`.
+- Wrap the content in `ScrollAreaContent`. It keeps the scrollbars in sync when the content changes size.
+- Base UI sets the viewport's `overflow` and the content's `min-width` inline. Override them with `style`, such as `style={{ minWidth: 0 }}` on `ScrollAreaContent` so a vertical list truncates long text; `min-w-0` and `overflow-*` utilities do not apply.
+- Render one `ScrollAreaScrollbar` per scrolling axis. Add `ScrollAreaCorner` when both axes scroll.
+- `ScrollAreaScrollbar` stays hidden at rest and reveals while hovering the scroll area, scrolling, or keyboard-focusing the viewport. Override `className` with `pointer-events-auto opacity-100` if a surface requires a persistent scrollbar.
+
+## Anatomy
+
+```tsx
+import {
+  ScrollArea,
+  ScrollAreaContent,
+  ScrollAreaCorner,
+  ScrollAreaScrollbar,
+  ScrollAreaThumb,
+  ScrollAreaViewport,
+} from '@langgenius/dify-ui/scroll-area'
+```
+
+```tsx
+<ScrollArea>
+  <ScrollAreaViewport>
+    <ScrollAreaContent />
+  </ScrollAreaViewport>
+  <ScrollAreaScrollbar>
+    <ScrollAreaThumb />
+  </ScrollAreaScrollbar>
+  <ScrollAreaCorner />
+</ScrollArea>
+```
+
+The root draws the focus ring above the content when the viewport has keyboard focus, so the ring is not clipped or masked by the scrolling content.
+
+## Examples
+
+### Truncating a vertical list
+
+`style={{ minWidth: 0 }}` on `ScrollAreaContent` lets long file names truncate instead of adding a horizontal scroll.
+
+<Demo preview={<ScrollAreaTruncationDemo />}>
+  <include meta='title="truncation.tsx"'>./demos/truncation.tsx</include>
+</Demo>
+
+### Horizontal
+
+Set `orientation="horizontal"` on the scrollbar for a row that overflows sideways.
+
+<Demo preview={<ScrollAreaHorizontalDemo />}>
+  <include meta='title="horizontal.tsx"'>./demos/horizontal.tsx</include>
+</Demo>
+
+### Scroll fade
+
+The viewport exposes `--scroll-area-overflow-y-start` and `--scroll-area-overflow-y-end`. Use them in a mask so the edges fade only when there is more content in that direction, and give each `var()` a fallback so the mask is valid before hydration.
+
+<Demo preview={<ScrollAreaScrollFadeDemo />}>
+  <include meta='title="scroll-fade.tsx"'>./demos/scroll-fade.tsx</include>
+</Demo>
+
+### Both axes
+
+Render a vertical and a horizontal `ScrollAreaScrollbar` together with `ScrollAreaCorner` when content overflows in both directions, such as a wide log table.
+
+<Demo preview={<ScrollAreaBothAxesDemo />}>
+  <include meta='title="both-axes.tsx"'>./demos/both-axes.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                        | Action                                                                                                           |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `Tab`                      | Moves focus to the viewport when its content overflows. The root draws the focus ring and reveals the scrollbar. |
+| `ArrowDown`, `ArrowUp`     | Scrolls the focused viewport down or up.                                                                         |
+| `ArrowRight`, `ArrowLeft`  | Scrolls the focused viewport right or left.                                                                      |
+| `PageDown`, `PageUp`       | Scrolls down or up by about one viewport height.                                                                 |
+| `Space`, `Shift` + `Space` | Scrolls down or up by about one viewport height.                                                                 |
+| `Home`, `End`              | Scrolls to the top or bottom.                                                                                    |
+
+## API reference
+
+<ApiReference module="scroll-area" />

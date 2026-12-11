@@ -10,7 +10,7 @@ describe('HomeSearch shortcut', () => {
     const user = userEvent.setup()
     const { rerender } = render(
       <>
-        <button>Outside</button>
+        <button type="button">Outside</button>
         <HomeSearch>
           <input aria-label="Marketplace search" />
         </HomeSearch>
@@ -22,7 +22,7 @@ describe('HomeSearch shortcut', () => {
     fireEvent.keyUp(document.activeElement!, { key: 'k', ...modifier })
     rerender(
       <>
-        <button>Outside</button>
+        <button type="button">Outside</button>
         <HomeSearch enableSearchShortcut={false}>
           <input aria-label="Marketplace search" />
         </HomeSearch>

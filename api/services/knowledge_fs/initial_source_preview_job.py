@@ -79,7 +79,7 @@ class KnowledgeFSInitialSourcePreviewJobService:
         account: Account,
         payload: KnowledgeFSInitialWebsiteSourcePreviewPayload,
     ) -> KnowledgeFSInitialSourcePreviewJobCreateResponse:
-        self._preview_service.require_visible_credential(tenant_id=tenant_id, account=account, payload=payload)
+        self._preview_service.require_visible_credential(tenant_id=tenant_id, account_id=account.id, payload=payload)
         job_id = str(uuid.uuid4())
         active_job_key = _active_job_key(tenant_id=tenant_id, account_id=account.id)
         if not redis_client.set(active_job_key, job_id, ex=_JOB_TTL_SECONDS, nx=True):

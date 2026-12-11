@@ -127,7 +127,9 @@ describe('utils', () => {
       vi.stubGlobal('Image', MockImageElement)
       MockImageElement.nextEvent = 'error'
 
-      await expect(createImage('https://example.com/broken.png')).rejects.toBeInstanceOf(Event)
+      await expect(createImage('https://example.com/broken.png')).rejects.toThrow(
+        'Failed to load image',
+      )
     })
   })
 
@@ -336,7 +338,7 @@ describe('utils', () => {
         },
       )
 
-      await expect(checkIsAnimatedImage(file)).rejects.toBeInstanceOf(ProgressEvent)
+      await expect(checkIsAnimatedImage(file)).rejects.toThrow('Failed to read image file')
     })
   })
 })

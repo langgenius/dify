@@ -1,10 +1,9 @@
-import type { FC } from 'react'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 
 type CardProps = {
   log: { role: string; text: string }[]
 }
-const Card: FC<CardProps> = ({ log }) => {
+const Card = ({ log }: CardProps) => {
   return (
     <>
       {log.length === 1 && (

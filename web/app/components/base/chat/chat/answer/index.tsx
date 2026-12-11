@@ -1,4 +1,4 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { ChatConfig, ChatItem } from '../../types'
 import type { HumanInputFormSubmitData } from './human-input-content/type'
 import type { AnswerActionPosition } from './operation'
@@ -10,7 +10,7 @@ import { EditTitle } from '@/app/components/app/annotation/edit-annotation-modal
 import AnswerIcon from '@/app/components/base/answer-icon'
 import Citation from '@/app/components/base/chat/chat/citation'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
-import { FileList } from '@/app/components/base/file-uploader'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import ContentSwitch from '../content-switch'
 import { useChatContextSelector } from '../context'
 import { areMessagePropsEqual } from '../utils'
@@ -50,7 +50,7 @@ type AnswerProps = {
   humanInputFormDisabled?: boolean
   onHumanInputFormSubmit?: (formToken: string, formData: HumanInputFormSubmitData) => Promise<void>
 }
-const Answer: FC<AnswerProps> = ({
+const Answer = ({
   footer,
   renderMessageFooter,
   answerActionPosition,
@@ -69,7 +69,7 @@ const Answer: FC<AnswerProps> = ({
   renderAgentContent,
   humanInputFormDisabled,
   onHumanInputFormSubmit,
-}) => {
+}: AnswerProps) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
   const {
     content,

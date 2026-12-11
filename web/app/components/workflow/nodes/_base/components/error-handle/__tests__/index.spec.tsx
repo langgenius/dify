@@ -35,7 +35,7 @@ const originalDOMMatrixReadOnly = window.DOMMatrixReadOnly
 const baseData = (overrides: Partial<CommonNodeType> = {}): CommonNodeType => ({
   title: 'Code',
   desc: '',
-  type: 'code' as CommonNodeType['type'],
+  type: 'code',
   ...overrides,
 })
 
@@ -254,7 +254,7 @@ describe('error-handle path', () => {
       await user.paste('next')
 
       expect(
-        JSON.parse(screen.getByRole('status', { name: 'Saved defaults' }).textContent!),
+        JSON.parse(screen.getByRole('status', { name: 'Saved defaults' }).textContent),
       ).toEqual([
         { key: 'answer', type: VarType.string, value: 'next' },
         { key: 'count', type: VarType.number, value: 7 },

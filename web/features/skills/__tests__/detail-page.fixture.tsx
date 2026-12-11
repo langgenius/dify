@@ -842,7 +842,9 @@ export function resetDetailPageFixture() {
         ...nextDetail,
         files: mocks.skillDetail?.files ?? nextDetail.files,
       }
-      return nextDetail
+      // Like the API, a metadata write returns the skill without its files.
+      const { files: _files, ...skill } = nextDetail
+      return skill
     },
   )
   mocks.publishSkillMutationFn.mockImplementation(async () => {

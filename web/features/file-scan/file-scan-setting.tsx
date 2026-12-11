@@ -14,11 +14,13 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery } from '@tanstack/react-query'
@@ -121,7 +123,7 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
   const layout = layoutClassNames[product]
   const rowClassName = cn('flex min-w-0 flex-col items-stretch gap-2', layout.row)
   const labelClassName = cn(
-    'mb-0 flex min-h-7 shrink-0 items-center py-0 pt-1 system-sm-semibold text-text-secondary',
+    'flex min-h-7 shrink-0 items-center py-0 pt-1 system-sm-semibold text-text-secondary',
     layout.label,
   )
 
@@ -201,20 +203,27 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
                 </SelectLabel>
                 <div className="min-w-0 flex-1">
                   <SelectTrigger>
-                    {selectedProvider ? (
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate">{selectedProvider.name}</span>
-                        {selectedProvider.status === 'error' && (
-                          <span className="shrink-0 system-xs-medium text-text-destructive">
-                            {t(($) => $['scanner.status.error'])}
-                          </span>
-                        )}
-                      </span>
-                    ) : (
-                      <span className="text-components-input-text-placeholder">
-                        {t(($) => $['policy.scannerPlaceholder'])}
-                      </span>
-                    )}
+                    <SelectValue
+                      className={
+                        selectedProvider
+                          ? 'flex items-center gap-2'
+                          : 'text-components-input-text-placeholder'
+                      }
+                    >
+                      {selectedProvider ? (
+                        <>
+                          <span className="truncate">{selectedProvider.name}</span>
+                          {selectedProvider.status === 'error' && (
+                            <span className="shrink-0 system-xs-medium text-text-destructive">
+                              {t(($) => $['scanner.status.error'])}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        t(($) => $['policy.scannerPlaceholder'])
+                      )}
+                    </SelectValue>
+                    <SelectIcon />
                   </SelectTrigger>
                   {scannerMissing && (
                     <p role="alert" className="mt-1 system-xs-regular text-text-destructive">

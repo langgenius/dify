@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -10,6 +11,7 @@ import {
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 
@@ -85,7 +87,7 @@ function Chip<T extends ItemValue>({
               : triggerLabel || t(($) => $['placeholder.select'], { ns: 'common' })
           }
           className={cn(
-            'h-auto min-h-8 w-fit max-w-full items-center rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal px-2 py-1 hover:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt! data-popup-open:hover:bg-state-base-hover-alt [&>*:last-child]:hidden',
+            'h-auto min-h-8 w-fit max-w-full gap-1 border-[0.5px] border-transparent px-2 py-1 data-popup-open:bg-state-base-hover-alt! data-popup-open:hover:bg-state-base-hover-alt',
             hasValue &&
               'border-components-button-secondary-border! bg-components-button-secondary-bg! pe-6 shadow-xs hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover! data-popup-open:border-components-button-secondary-border-hover! data-popup-open:bg-components-button-secondary-bg-hover! data-popup-open:hover:border-components-button-secondary-border-hover data-popup-open:hover:bg-components-button-secondary-bg-hover!',
             className,
@@ -114,30 +116,25 @@ function Chip<T extends ItemValue>({
               {label && (
                 <span className="shrink-0 system-sm-regular text-text-tertiary">{label}</span>
               )}
-              <span
+              <SelectValue
                 className={cn(
                   'system-sm-regular text-text-tertiary',
                   hasValue && 'text-text-secondary',
-                  label && 'truncate system-sm-medium',
+                  label && 'system-sm-medium',
                 )}
               >
                 {triggerContent}
-              </span>
+              </SelectValue>
             </span>
-            {!hasValue && (
-              <span
-                aria-hidden
-                className="i-ri-arrow-down-s-line block size-4 text-text-tertiary"
-              />
-            )}
           </span>
+          {!hasValue && <SelectIcon />}
         </SelectTrigger>
         {hasValue && (
           <button
             type="button"
             disabled={disabled}
             aria-label={clearLabel}
-            className="group/clear absolute inset-e-1.5 top-1/2 flex size-5 -translate-y-1/2 touch-manipulation items-center justify-center rounded-md border-none bg-transparent p-0 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
+            className="group/clear absolute inset-e-1.5 top-1/2 flex size-5 -translate-y-1/2 touch-manipulation items-center justify-center rounded-md border-none bg-transparent p-0 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50"
             onClick={onClear}
           >
             <span

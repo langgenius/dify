@@ -5,14 +5,20 @@ type AuthorizationOptions = {
   callbackOrigin?: string
 }
 
+function abortReason(signal?: AbortSignal): Error {
+  const reason: unknown = signal?.reason
+  if (reason instanceof Error) return reason
+  return new DOMException(
+    typeof reason === 'string' && reason ? reason : 'Authorization cancelled.',
+    'AbortError',
+  )
+}
+
 export function authorizeConnection(
   getAuthorizationUrl: () => Promise<{ authorization_url: string }>,
   { signal, callbackOrigin }: AuthorizationOptions = {},
 ): Promise<string | null> {
-  if (signal?.aborted)
-    return Promise.reject(
-      signal.reason ?? new DOMException('Authorization cancelled.', 'AbortError'),
-    )
+  if (signal?.aborted) return Promise.reject(abortReason(signal))
 
   return new Promise((resolve, reject) => {
     const width = 600
@@ -52,10 +58,10 @@ export function authorizeConnection(
       if (settled) return
       settled = true
       cleanup()
-      reject(error)
+      reject(error instanceof Error ? error : new Error('Failed to open popup.', { cause: error }))
     }
     function handleAbort() {
-      fail(signal?.reason ?? new DOMException('Authorization cancelled.', 'AbortError'))
+      fail(abortReason(signal))
     }
     function handleMessage(event: MessageEvent<unknown>) {
       if (event.source !== popup || event.origin !== expectedOrigin) return

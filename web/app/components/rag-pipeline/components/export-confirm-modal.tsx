@@ -12,8 +12,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type PipelineExportConfirmModalProps = {
@@ -32,7 +31,7 @@ const PipelineExportConfirmContent = ({
   const { t } = useTranslation(['common', 'workflow'])
 
   const [exportSecrets, setExportSecrets] = useState<boolean>(false)
-  const exportButtonLabelId = React.useId()
+  const exportButtonLabelId = useId()
 
   const submit = useCallback(async () => {
     if (isExporting) return
@@ -89,9 +88,11 @@ const PipelineExportConfirmContent = ({
                     )}
                   >
                     <div className="truncate system-xs-regular text-text-secondary">
-                      {typeof env.value === 'object'
-                        ? JSON.stringify(env.value)
-                        : String(env.value)}
+                      {typeof env.value === 'string' ||
+                      typeof env.value === 'number' ||
+                      typeof env.value === 'boolean'
+                        ? String(env.value)
+                        : JSON.stringify(env.value)}
                     </div>
                   </td>
                 </tr>

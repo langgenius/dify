@@ -10,8 +10,8 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
@@ -60,12 +60,12 @@ export const TagItemEditor = ({ tag, tags, onTagsChange }: TagItemEditorProps) =
       },
     )
   }
-  const { run: handleRemove } = useDebounceFn(
-    () => {
+  const removeTimeout = useTimeout()
+  const handleRemove = () => {
+    removeTimeout.start(200, () => {
       removeTag(tag.id)
-    },
-    { wait: 200 },
-  )
+    })
+  }
   return (
     <>
       <div className="flex max-w-full items-center gap-0.5 rounded-lg border border-components-panel-border py-1 ps-2 pe-1 text-sm/5 text-text-secondary">
@@ -83,7 +83,7 @@ export const TagItemEditor = ({ tag, tags, onTagsChange }: TagItemEditorProps) =
             <button
               type="button"
               aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${tag.name}`}
-              className="group/edit shrink-0 rounded-md border-none bg-transparent p-1 hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="group/edit shrink-0 rounded-md border-none bg-transparent p-1 hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={() => setIsEditing(true)}
             >
               <span
@@ -94,7 +94,7 @@ export const TagItemEditor = ({ tag, tags, onTagsChange }: TagItemEditorProps) =
             <button
               type="button"
               aria-label={`${t(($) => $['operation.remove'], { ns: 'common' })} ${tag.name}`}
-              className="group/remove shrink-0 rounded-md border-none bg-transparent p-1 hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="group/remove shrink-0 rounded-md border-none bg-transparent p-1 hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={() => {
                 if (Number(tag.binding_count ?? 0) > 0) setShowRemoveModal(true)
                 else handleRemove()
@@ -112,7 +112,7 @@ export const TagItemEditor = ({ tag, tags, onTagsChange }: TagItemEditorProps) =
             tag={tag}
             tags={tags}
             label={`${t(($) => $['operation.rename'])} ${tag.name}`}
-            inputClassName="min-w-0 max-w-full appearance-none caret-primary-600 outline-hidden placeholder:text-text-quaternary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            inputClassName="min-w-0 max-w-full appearance-none caret-primary-600 outline-hidden placeholder:text-text-quaternary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-state-accent-solid"
             pending={updateTagMutation.isPending}
             onSave={(name) =>
               updateTagMutation.mutateAsync(

@@ -1,3 +1,4 @@
+import type { MouseEvent, SyntheticEvent } from 'react'
 import type { OperationName } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -6,8 +7,7 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isDownloadableFileDocument } from '@/app/components/datasets/documents/document-source'
 import { toast } from '@/app/notifications'
@@ -199,7 +199,7 @@ const Operations = ({
     },
     [archived, canEdit, enabled, isLocalStatusMutationPending, onOperate],
   )
-  const stopPropagation = useCallback((e: React.SyntheticEvent) => {
+  const stopPropagation = useCallback((e: SyntheticEvent) => {
     e.stopPropagation()
   }, [])
   const handleDownload = useCallback(async () => {
@@ -231,7 +231,7 @@ const Operations = ({
     onDelete()
   }, [canDelete, onDelete])
   const handleDownloadClick = useCallback(
-    (evt: React.MouseEvent<HTMLElement>) => {
+    (evt: MouseEvent<HTMLElement>) => {
       evt.preventDefault()
       evt.stopPropagation()
       evt.nativeEvent.stopImmediatePropagation?.()
@@ -244,7 +244,7 @@ const Operations = ({
   const menuActionClassName = 'h-9 w-[calc(100%-8px)] gap-2 px-3 py-2 text-start'
   const menuDeleteActionClassName = cn(menuActionClassName, 'group')
   const handleSettingsClick = useCallback(
-    (evt: React.MouseEvent<HTMLElement>) => {
+    (evt: MouseEvent<HTMLElement>) => {
       evt.preventDefault()
       evt.stopPropagation()
       evt.nativeEvent.stopImmediatePropagation?.()
@@ -311,8 +311,12 @@ const Operations = ({
   }
 
   return (
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Only stops child control events from reaching row navigation.
-    <div className="flex items-center" onClick={stopPropagation} onKeyDown={stopPropagation}>
+    <div
+      role="presentation"
+      className="flex items-center"
+      onClick={stopPropagation}
+      onKeyDown={stopPropagation}
+    >
       {isListScene && !embeddingAvailable && (
         <Switch
           aria-label={enabledLabel}
@@ -475,4 +479,4 @@ const Operations = ({
     </div>
   )
 }
-export default React.memo(Operations)
+export default memo(Operations)

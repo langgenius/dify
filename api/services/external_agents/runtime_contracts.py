@@ -20,6 +20,9 @@ from .contracts import ExternalOrigin
 from .io_contracts import ExternalActorRole, JsonObject, OutputField
 from .protocol import ConnectionSpec, GatewayReceipt, ResponseIssue, SendRequest
 
+# Server-owned Overview job option. Its absence identifies existing snapshots.
+OVERVIEW_TEST_FILE_RESULTS = "overview_test_file_results"
+
 
 class RuntimeError(ValueError):
     """Safe use-case failure; code carries no HTTP status or framework object."""
@@ -68,6 +71,13 @@ class CancelState(StrEnum):
 class CancelTrigger(StrEnum):
     TIMEOUT = "timeout"
     USER = "user"
+    WORKFLOW_STOP = "workflow_stop"
+
+
+class WorkflowExecutionFence(StrEnum):
+    ACTIVE = "active"
+    USER_STOPPED = "user_stopped"
+    INACTIVE = "inactive"
 
 
 class TimeoutPolicy(StrEnum):
@@ -235,6 +245,9 @@ class Invocation:
     wait_deadline: datetime | None = None
     cancellation_deadline: datetime | None = None
     cancel_trigger: CancelTrigger | None = None
+    # Admission fences command redelivery. A received HTTP response proves the request was sent.
+    cancel_request_started: bool = False
+    cancel_request_sent: bool = False
     tracking_deadline: datetime | None = None
     outputs: JsonObject | None = None
     terminal_receipt: GatewayReceipt | None = None
@@ -305,8 +318,14 @@ class InvocationStore(Protocol):
         """Return highest sequence for this exact execution/frame, not only graph node_id."""
         ...
 
-    def execution_stopped(self, scope: RuntimeScope, identity: ExecutionIdentity) -> bool:
-        """Rebuild the owning run's stop/terminal fence before asynchronous work."""
+    def list_workflow_run_invocations(
+        self, *, tenant_id: str, app_id: str, workflow_run_id: str
+    ) -> tuple[Invocation, ...]:
+        """Return non-deleted invocations belonging to one workflow run for eager stop fencing."""
+        ...
+
+    def execution_fence(self, scope: RuntimeScope, identity: ExecutionIdentity) -> WorkflowExecutionFence:
+        """Distinguish a user Stop from other terminal or missing owners before asynchronous work."""
         ...
 
     def acquire_dispatch(self, scope: RuntimeScope, invocation_id: str, *, now: datetime) -> Invocation | None:

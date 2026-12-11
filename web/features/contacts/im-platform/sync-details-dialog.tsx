@@ -323,7 +323,9 @@ function SyncDetailsContent({ runId }: { runId: string }) {
                 disabled={!itemsQuery.hasNextPage}
                 focusableWhenDisabled
                 loading={itemsQuery.isFetchingNextPage}
-                onClick={() => itemsQuery.fetchNextPage()}
+                onClick={() => {
+                  void itemsQuery.fetchNextPage()
+                }}
               >
                 {itemsQuery.isFetchNextPageError
                   ? t(($) => $['imPlatform.action.retry'])

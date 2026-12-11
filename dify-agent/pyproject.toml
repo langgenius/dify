@@ -1,15 +1,16 @@
 [project]
 name = "dify-agent"
-version = "1.20.0"
+version = "1.21.0"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13,<4.0"
 dependencies = [
     "httpx==0.28.1",
     "httpx2>=2.5.0,<3.0.0",
-    "pydantic>=2.12.5,<2.13",
-    "pydantic-ai-harness>=0.20.0,<0.21.0",
-    "pydantic-ai-slim==2.53.0",
+    "pydantic>=2.12.5,<2.13; python_version < '3.15'",
+    "pydantic>=2.14,<2.15; python_version >= '3.15'",
+    "pydantic-ai-harness>=0.78.0,<0.79.0",
+    "pydantic-ai-slim==2.78.0",
     "typing-extensions>=4.12.2,<5.0.0",
 ]
 
@@ -22,7 +23,7 @@ server = [
     "pillow>=13.0.0,<14",
     "e2b>=2.55.1,<3.0.0",
     "fastapi==0.136.0",
-    "graphon==0.8.0",
+    "graphon==0.9.0",
     # Explicit constraint because this package imports grpc directly for the
     # generated openshell stubs.
     "grpcio>=1.60.0,<2.0.0",
@@ -31,13 +32,17 @@ server = [
     "jwcrypto>=1.5.6,<2",
     "logfire[fastapi,httpx,redis]>=4.37.0,<5.0.0",
     "openshell>=0.1.3,<0.2.0",
-    "pydantic-ai-slim[anthropic,google,openai]==2.53.0",
+    "pydantic-ai-slim[anthropic,google,openai]==2.78.0",
     "pydantic-settings>=2.12.0,<3.0.0",
     "redis>=7.4.0,<8.0.0",
     "referencing>=0.37.0,<0.38.0",
     "uvicorn[standard]==0.46.0",
     "websockets>=15.0,<17.0",
 ]
+
+[tool.uv.sources]
+# Draft only: use the upstream ExternalWait implementation until a release contains it.
+graphon = { url = "https://github.com/langgenius/graphon/archive/58e5c313c8518b25d7db353c0a3262eebfb00186.tar.gz" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -67,12 +72,6 @@ markers = ["integration: requires a real external service or exercises multiple 
 line-length = 120
 target-version = "py312"
 include = ["src/**/*.py", "examples/**/*.py", "tests/**/*.py", "docs/**/*.py"]
-
-[tool.uv]
-# unstructured caps filelock<4; Agent FileLock/WeakFileLock compatibility was verified with 4.2.1.
-# Override the stale upper bound to take the required security fixes.
-# TODO: Remove this override once unstructured permits filelock>=4.2.1.
-override-dependencies = ["filelock==4.2.1"]
 
 [dependency-groups]
 dev = [

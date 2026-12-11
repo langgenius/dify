@@ -2,22 +2,22 @@ import type { RagPipelineDatasourceProviderResponse } from '@dify/contracts/api/
 import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
 import type { MarketplacePlugin } from '@dify/contracts/marketplace'
 import type { Edge as ReactFlowEdge, Node as ReactFlowNode, Viewport, XYPosition } from 'reactflow'
-import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { PluginMeta } from '@/app/components/plugins/types'
-import type { Collection, Tool } from '@/app/components/tools/types'
 import type {
   BlockClassification,
   BlockDefaultValue,
   PluginDefaultValue,
-} from '@/app/components/workflow/block-selector/types'
+} from './block-selector/types'
 import type {
   DefaultValueForm,
   ErrorHandleTypeEnum,
-} from '@/app/components/workflow/nodes/_base/components/error-handle/types'
-import type { WorkflowRetryConfig } from '@/app/components/workflow/nodes/_base/components/retry/types'
-import type { VarKindType } from '@/app/components/workflow/nodes/_base/types'
-import type { StructuredOutput } from '@/app/components/workflow/nodes/llm/types'
-import type { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
+} from './nodes/_base/components/error-handle/types'
+import type { WorkflowRetryConfig } from './nodes/_base/components/retry/types'
+import type { VarKindType } from './nodes/_base/types'
+import type { StructuredOutput } from './nodes/llm/types'
+import type { ChatVarType } from './panel/chat-variable-panel/type'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
+import type { PluginMeta } from '@/app/components/plugins/types'
+import type { Collection, Tool } from '@/app/components/tools/types'
 import type { Resolution, TransferMethod } from '@/types/app'
 import type {
   FileResponse,
@@ -85,7 +85,7 @@ export type Branch = {
   name: string
 }
 
-export type CommonNodeType<T = {}> = {
+export type CommonNodeType<T = unknown> = {
   _connectedSourceHandleIds?: string[]
   _connectedTargetHandleIds?: string[]
   _targetBranches?: Branch[]
@@ -151,7 +151,7 @@ export type CommonEdgeType = {
   _isTemp?: boolean
 }
 
-export type Node<T = {}> = ReactFlowNode<CommonNodeType<T>>
+export type Node<T = unknown> = ReactFlowNode<CommonNodeType<T>>
 export type NodeProps<T = unknown> = { id: string; data: CommonNodeType<T> }
 export type NodePanelProps<T> = {
   id: string
@@ -371,7 +371,7 @@ export type WorkflowPluginCatalogs = {
   dataSourceList?: RagPipelineDatasourceProviderResponse[]
 }
 
-export type NodeDefault<T = {}> = {
+export type NodeDefault<T = object> = {
   metaData: {
     classification: BlockClassification
     sort: number
