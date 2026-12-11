@@ -944,8 +944,39 @@ class TestWorkspaceRepositoryCases:
             result = WorkspaceQueryService(workspaces=seeded, plans=plans).list_for_account(context)
             assert result[0].current
             assert result[0].plan == "team"
+            assert result[0].member_status == TenantAccountJoinStatus.ACTIVE
             assert result[1].plan == "sandbox"
+            assert result[1].member_status == TenantAccountJoinStatus.ACTIVE
             assert not checked_out
         finally:
             event.remove(sqlite_engine, "checkout", checkout)
             event.remove(sqlite_engine, "checkin", checkin)
+
+    @staticmethod
+    def test_list_for_account_exposes_disabled_member_status(
+        seeded: WorkspaceRepository, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        with sqlite_session_factory.begin() as session:
+            join = session.scalar(
+                select(TenantAccountJoin).where(
+                    TenantAccountJoin.tenant_id == "w2",
+                    TenantAccountJoin.account_id == "a1",
+                )
+            )
+            assert join is not None
+            join.status = TenantAccountJoinStatus.DISABLED
+
+        records = seeded.list_for_account("a1")
+        assert [(row.id, row.member_status) for row in records] == [
+            ("w1", TenantAccountJoinStatus.ACTIVE),
+            ("w2", TenantAccountJoinStatus.DISABLED),
+        ]
+        plans = Mock()
+        plans.resolve_many.return_value = {"w1": "team", "w2": "sandbox"}
+        summaries = WorkspaceQueryService(workspaces=seeded, plans=plans).list_for_account(
+            RequestContext("request", None, "a1", "w1")
+        )
+        assert [(row.id, row.member_status) for row in summaries] == [
+            ("w1", TenantAccountJoinStatus.ACTIVE),
+            ("w2", TenantAccountJoinStatus.DISABLED),
+        ]

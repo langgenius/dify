@@ -218,6 +218,7 @@ class WorkspaceQueryService:
                 created_at=record.created_at,
                 last_opened_at=record.last_opened_at,
                 current=record.id == context.active_workspace_id,
+                member_status=record.member_status,
             )
             for record in records
         )

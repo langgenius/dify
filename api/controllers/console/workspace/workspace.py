@@ -16,6 +16,7 @@ from controllers.common.errors import (
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
+    register_enum_models,
     register_response_schema_models,
     register_schema_models,
 )
@@ -33,7 +34,7 @@ from controllers.console.flask_admission import console_account_admission, conso
 from controllers.console.workspace.error import CurrentWorkspaceArchivedError
 from controllers.console.wraps import model_validate
 from enums import CloudPlan, DeploymentEdition
-from enums.account import TenantAccountRole
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -142,6 +143,10 @@ class TenantListItemResponse(ResponseModel):
     created_at: int | None = None
     last_opened_at: int | None = None
     current: bool
+    member_status: TenantAccountJoinStatus = Field(
+        default=TenantAccountJoinStatus.ACTIVE,
+        description="Plan-based seat availability for the current account in this workspace ('active' or 'disabled').",
+    )
 
     @field_validator("status", mode="before")
     @classmethod
@@ -229,6 +234,7 @@ register_schema_models(
     WorkspaceInfoPayload,
     WorkspaceActivationPayload,
 )
+register_enum_models(console_ns, TenantAccountJoinStatus)
 register_response_schema_models(
     console_ns,
     CurrentWorkspaceSummaryResponse,

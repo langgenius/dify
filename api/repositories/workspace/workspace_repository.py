@@ -245,6 +245,7 @@ class WorkspaceRepository(
                 Tenant.status,
                 Tenant.created_at,
                 TenantAccountJoin.last_opened_at,
+                TenantAccountJoin.status,
             )
             .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
             .where(
@@ -263,8 +264,9 @@ class WorkspaceRepository(
                     status=status.value,
                     created_at=created_at,
                     last_opened_at=last_opened_at,
+                    member_status=TenantAccountJoinStatus(member_status),
                 )
-                for workspace_id, name, status, created_at, last_opened_at in rows
+                for workspace_id, name, status, created_at, last_opened_at, member_status in rows
             )
 
     @override
