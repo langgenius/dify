@@ -109,6 +109,7 @@ it('shows a loading indicator until the workspace is ready', async () => {
     role: 'owner',
     plan: null,
     credits: null,
+    max_active_requests: 0,
   })
   await expect.element(page.getByRole('heading', { name: 'Monitoring', exact: true })).toBeVisible()
   await expect.element(indicator).not.toBeInTheDocument()

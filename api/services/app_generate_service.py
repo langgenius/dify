@@ -17,12 +17,13 @@ from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.app.features.rate_limiting import RateLimit
+from core.app.features.rate_limiting import RateLimit, RateLimitLease
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
 from enums import DeploymentEdition, QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
+from models.account import Tenant
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
 from services.app_definition_query_service import require_service_api_end_user_workflow_access
@@ -161,8 +162,9 @@ class AppGenerateService:
         used_at = naive_utc_now()
         result = self._run_with_guardrails(
             app_model=app_model,
+            session=session,
             streaming=streaming,
-            action=lambda rate_limit, request_id: self._dispatch_generate(
+            action=lambda rate_limit_lease: self._dispatch_generate(
                 app_model=app_model,
                 user=user,
                 args=args,
@@ -170,8 +172,7 @@ class AppGenerateService:
                 streaming=streaming,
                 root_node_id=root_node_id,
                 session=session,
-                rate_limit=rate_limit,
-                request_id=request_id,
+                rate_limit_lease=rate_limit_lease,
                 streamed_run_id=streamed_run_id,
                 stream_idle_timeout=stream_idle_timeout,
             ),
@@ -203,9 +204,18 @@ class AppGenerateService:
         cls,
         *,
         app_model: App,
+        session: Session,
         streaming: bool,
-        action: Callable[[RateLimit, str], Any],
+        action: Callable[[RateLimitLease], Any],
     ):
+        """Admit once per scope and hand the acquired slots to the action.
+
+        Preconditions: the admitted app has a trusted tenant, the session can read
+        its settings, and the action wraps streaming results with the supplied lease.
+        Postconditions: blocking returns release both slots; streaming retains them
+        until termination. Admission or action failures after lease setup refund the
+        quota and release acquired slots once before propagating the error.
+        """
         quota_charge = unlimited()
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
             try:
@@ -215,22 +225,26 @@ class AppGenerateService:
                     f"Workflow execution quota limit reached for tenant {app_model.tenant_id}"
                 ) from caught_error
 
-        # app level rate limiter
+        workspace_rate_limit = RateLimit(
+            f"workspace:{app_model.tenant_id}", cls._get_workspace_max_active_requests(app_model, session=session)
+        )
         max_active_request = cls.get_max_active_requests(app_model)
-        rate_limit = RateLimit(app_model.id, max_active_request)
-        request_id = RateLimit.gen_request_key()
+        app_rate_limit = RateLimit(app_model.id, max_active_request)
+        rate_limit_lease = RateLimitLease()
         try:
-            request_id = rate_limit.enter(request_id)
+            workspace_request_id = workspace_rate_limit.enter()
+            rate_limit_lease.add(workspace_rate_limit, workspace_request_id)
+            app_request_id = app_rate_limit.enter()
+            rate_limit_lease.add(app_rate_limit, app_request_id)
             quota_charge.commit()
-            return action(rate_limit, request_id)
+            return action(rate_limit_lease)
         except Exception:
             quota_charge.refund()
-            if streaming:
-                rate_limit.exit(request_id)
+            rate_limit_lease.close()
             raise
         finally:
             if not streaming:
-                rate_limit.exit(request_id)
+                rate_limit_lease.close()
 
     def _dispatch_generate(
         self,
@@ -242,11 +256,19 @@ class AppGenerateService:
         streaming: bool,
         root_node_id: str | None,
         session: Session,
-        rate_limit: RateLimit,
-        request_id: str,
+        rate_limit_lease: RateLimitLease,
         streamed_run_id: str | None = None,
         stream_idle_timeout: float | None = None,
     ):
+        """Dispatch an admitted request while its workspace and app slots are held.
+
+        For a blocking workflow, the caller session must contain only admission
+        and workflow reads. Release its connection before execution and leave
+        the loaded workflow usable. The caller releases the lease for a blocking
+        result or an exception, and a streaming result owns it until termination.
+
+        Streaming workflow and chatflow runs honor a supplied run ID and idle timeout.
+        """
         # Passed only when given, so every other caller makes the call it made before.
         idle_timeout = {} if stream_idle_timeout is None else {"idle_timeout": stream_idle_timeout}
         effective_mode = (
@@ -256,7 +278,7 @@ class AppGenerateService:
         )
         match effective_mode:
             case AppMode.COMPLETION:
-                return rate_limit.generate(
+                return rate_limit_lease.generate(
                     CompletionAppGenerator.convert_to_event_stream(
                         CompletionAppGenerator(knowledge_retrieval=self._knowledge_retrieval).generate(
                             session=session,
@@ -267,10 +289,9 @@ class AppGenerateService:
                             streaming=streaming,
                         ),
                     ),
-                    request_id=request_id,
                 )
             case AppMode.AGENT_CHAT:
-                return rate_limit.generate(
+                return rate_limit_lease.generate(
                     AgentChatAppGenerator.convert_to_event_stream(
                         AgentChatAppGenerator(
                             execution_driver=WorkflowRunAgg.run,
@@ -284,10 +305,9 @@ class AppGenerateService:
                             streaming=streaming,
                         ),
                     ),
-                    request_id,
                 )
             case AppMode.AGENT:
-                return rate_limit.generate(
+                return rate_limit_lease.generate(
                     AgentAppGenerator.convert_to_event_stream(
                         AgentAppGenerator().generate(
                             app_model=app_model,
@@ -298,10 +318,9 @@ class AppGenerateService:
                             streaming=streaming,
                         ),
                     ),
-                    request_id,
                 )
             case AppMode.CHAT:
-                return rate_limit.generate(
+                return rate_limit_lease.generate(
                     ChatAppGenerator.convert_to_event_stream(
                         ChatAppGenerator(knowledge_retrieval=self._knowledge_retrieval).generate(
                             session=session,
@@ -312,7 +331,6 @@ class AppGenerateService:
                             streaming=streaming,
                         ),
                     ),
-                    request_id=request_id,
                 )
             case AppMode.ADVANCED_CHAT:
                 workflow_id = (
@@ -369,7 +387,7 @@ class AppGenerateService:
                         workflow_based_app_execution_task.delay(payload_json)
 
                     on_subscribe = self._build_streaming_task_on_subscribe(on_subscribe)
-                    return rate_limit.generate(
+                    return rate_limit_lease.generate(
                         AdvancedChatAppGenerator.convert_to_event_stream(
                             AdvancedChatAppGenerator.retrieve_events(
                                 AppMode.ADVANCED_CHAT,
@@ -378,7 +396,6 @@ class AppGenerateService:
                                 **idle_timeout,
                             ),
                         ),
-                        request_id=request_id,
                     )
 
                 # Blocking mode: run synchronously and return JSON instead of SSE
@@ -391,7 +408,7 @@ class AppGenerateService:
                     execution_driver=WorkflowRunAgg.run,
                     knowledge_retrieval=self._knowledge_retrieval,
                 )
-                return rate_limit.generate(
+                return rate_limit_lease.generate(
                     advanced_generator.convert_to_event_stream(
                         advanced_generator.generate(
                             app_model=app_model,
@@ -406,7 +423,6 @@ class AppGenerateService:
                             session=session,
                         )
                     ),
-                    request_id=request_id,
                 )
             case AppMode.WORKFLOW:
                 workflow_id = (
@@ -463,7 +479,7 @@ class AppGenerateService:
                         workflow_based_app_execution_task.delay(payload_json)
 
                     on_subscribe = self._build_streaming_task_on_subscribe(on_subscribe)
-                    return rate_limit.generate(
+                    return rate_limit_lease.generate(
                         WorkflowAppGenerator.convert_to_event_stream(
                             MessageBasedAppGenerator.retrieve_events(
                                 AppMode.WORKFLOW,
@@ -472,7 +488,6 @@ class AppGenerateService:
                                 **idle_timeout,
                             ),
                         ),
-                        request_id,
                     )
 
                 pause_config = PauseStateLayerConfig(
@@ -481,7 +496,7 @@ class AppGenerateService:
                 )
                 # A blocking run executes inside this call and opens its own sessions.
                 _release_session_connection(session)
-                return rate_limit.generate(
+                return rate_limit_lease.generate(
                     WorkflowAppGenerator.convert_to_event_stream(
                         WorkflowAppGenerator(
                             execution_driver=WorkflowRunAgg.run,
@@ -501,7 +516,6 @@ class AppGenerateService:
                             pause_state_config=pause_config,
                         ),
                     ),
-                    request_id,
                 )
             case _:
                 raise ValueError(f"Invalid app mode {app_model.mode}")
@@ -543,6 +557,14 @@ class AppGenerateService:
         Postcondition: returns the same limit as the public helper without side effects.
         """
         return AppGenerateService.get_max_active_requests(app)
+
+    @staticmethod
+    def _get_workspace_max_active_requests(app: App, *, session: Session) -> int:
+        """Return the workspace limit, where zero means unlimited."""
+        tenant = session.get(Tenant, app.tenant_id)
+        if tenant is None:
+            return 0
+        return tenant.max_active_requests or 0
 
     def generate_single_iteration(
         self,
