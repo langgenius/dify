@@ -131,6 +131,10 @@ class AppDefinitionUnavailableError(ValueError):
     """Raised when an app definition is unavailable."""
 
 
+class AppExecutionUnavailableError(AppDefinitionUnavailableError):
+    """A previously admitted execution target is no longer available."""
+
+
 class AppDefinitionNotPublishedError(AppDefinitionUnavailableError):
     """Raised when a public Agent App has not been published."""
 

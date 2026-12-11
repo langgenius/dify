@@ -220,6 +220,8 @@ class TriggerScheduleService:
         attempts a refund and raises ScheduleExecutionError if the refund succeeds.
         """
         execution = self._schedules.get_for_execution(schedule_id)
+        if execution is None:
+            return
         schedule = execution.schedule
         try:
             charge = self._reserve(schedule.tenant_id)

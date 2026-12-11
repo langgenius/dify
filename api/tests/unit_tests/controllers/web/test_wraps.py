@@ -25,7 +25,7 @@ from libs.passport import PassportService
 from models import App as _wraps_App
 from models import EndUser as _wraps_EndUser
 from models.account import Tenant
-from models.enums import EndUserType
+from models.enums import AppStatus, EndUserType
 from models.model import App as _public_app_admission_App
 from models.model import AppMode, AppModelConfig, CustomizeTokenStrategy, Message, Site
 from models.model import EndUser as _public_app_admission_EndUser
@@ -236,7 +236,7 @@ ROUTES = (
 class TestPublicAppAdmissionCases:
     @staticmethod
     @pytest.mark.parametrize("route", ROUTES)
-    @pytest.mark.parametrize("missing", [False, True], ids=["unpublished", "missing"])
+    @pytest.mark.parametrize("state", ["unpublished", "missing", "quota-disabled"])
     def test_all_bootstrap_routes_share_404_before_user_or_metadata_side_effects(
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
@@ -244,7 +244,7 @@ class TestPublicAppAdmissionCases:
         mocker: MockerFixture,
         account_application_services: ApplicationServices,
         route: str,
-        missing: bool,
+        state: str,
     ) -> None:
         h = _harness(
             sqlite_session,
@@ -252,9 +252,12 @@ class TestPublicAppAdmissionCases:
             monkeypatch,
             mocker,
             account_application_services,
-            published=False,
-            missing=missing,
+            published=state == "quota-disabled",
+            missing=state == "missing",
         )
+        if state == "quota-disabled":
+            h.app.status = AppStatus.DISABLED
+            sqlite_session.commit()
         response = h.client.get(
             "/api" + route,
             headers={"X-App-Code": "fixture-code"},
@@ -274,7 +277,7 @@ class TestPublicAppAdmissionCases:
         h.login_verify.assert_not_called()
         h.session_verify.assert_not_called()
         assert sqlite_session.scalar(select(func.count()).select_from(_public_app_admission_EndUser)) == (
-            0 if missing else 1
+            0 if state == "missing" else 1
         )
         assert sqlite_session.scalar(select(func.count()).select_from(WorkflowRun)) == 0
         assert sqlite_session.scalar(select(func.count()).select_from(Message)) == 0
@@ -339,6 +342,27 @@ class TestPublicAppAdmissionCases:
         assert response.get_json()["code"] == "app_not_found"
         assert response.get_json()["client_ip"] == "203.0.113.42"
         assert all(call.call_count == 0 for call in h.metadata_calls)
+
+    @staticmethod
+    def test_restoring_quota_does_not_open_a_manually_closed_webapp(
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+        account_application_services: ApplicationServices,
+    ) -> None:
+        h = _harness(
+            sqlite_session, sqlite_session_factory, monkeypatch, mocker, account_application_services, published=True
+        )
+        h.app.enable_site = False
+        h.app.status = AppStatus.DISABLED
+        sqlite_session.commit()
+        h.app.status = AppStatus.NORMAL
+        sqlite_session.commit()
+        assert not h.access_repo.is_app_available(h.app.id)
+        response = h.client.get("/api/site", headers={"X-App-Code": "fixture-code"})
+        assert response.status_code == 404
+        assert response.get_json()["code"] == "app_not_found"
 
     @staticmethod
     @pytest.mark.parametrize("changed_owner", ["site-app", "end-user-app", "end-user-tenant"])
@@ -509,7 +533,9 @@ class TestWrapsCases:
         assert result_end_user.id == end_user.id
 
     @staticmethod
-    @pytest.mark.parametrize("missing", ["app", "site", "code", "disabled", "unpublished", "end_user", "resource"])
+    @pytest.mark.parametrize(
+        "missing", ["app", "site", "code", "disabled", "unpublished", "end_user", "resource", "late_disable"]
+    )
     def test_post_missing_app_is_canonical_but_other_not_found_keeps_its_owner(
         sqlite_session: Session,
         monkeypatch: pytest.MonkeyPatch,
@@ -550,7 +576,7 @@ class TestWrapsCases:
                     customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
                 )
             )
-        if missing == "resource":
+        if missing in {"resource", "late_disable"}:
             sqlite_session.add(
                 _wraps_EndUser(
                     id=end_user_id,
@@ -572,6 +598,8 @@ class TestWrapsCases:
         class ProtectedResource(wraps.WebApiResource):
             def post(self, _app: _wraps_App, _end_user: _wraps_EndUser) -> Never:
                 calls.append("view")
+                if missing == "late_disable":
+                    raise wraps.AppExecutionUnavailableError("App unavailable")
                 raise NotFound("Conversation not found.")
 
         api.add_resource(ProtectedResource, "/chat-messages")
@@ -596,7 +624,7 @@ class TestWrapsCases:
             )
 
         assert response.status_code == 404
-        if missing in {"app", "site", "code", "disabled", "unpublished"}:
+        if missing in {"app", "site", "code", "disabled", "unpublished", "late_disable"}:
             assert (
                 response.data
                 == b'{"client_ip":"203.0.113.42","code":"app_not_found","message":"App not found.","status":404}'
@@ -609,7 +637,7 @@ class TestWrapsCases:
             assert "Cache-Control" not in response.headers
             if missing == "resource":
                 assert response.get_json()["message"] == "Conversation not found."
-        assert calls == (["view"] if missing == "resource" else [])
+        assert calls == (["view"] if missing in {"resource", "late_disable"} else [])
 
     @staticmethod
     @pytest.mark.usefixtures("app_query_services")

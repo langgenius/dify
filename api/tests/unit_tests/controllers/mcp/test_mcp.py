@@ -16,8 +16,9 @@ from sqlalchemy import inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.mcp.mcp as module
+from models.agent import Agent
 from models.engine import db
-from models.enums import EndUserType
+from models.enums import AppStatus, EndUserType
 from models.model import App, AppAnnotationSetting, AppMCPServer, AppModelConfig, EndUser, IconType
 from models.workflow import Workflow, WorkflowType
 from tests.helpers.unit.model_factories import make_end_user
@@ -32,6 +33,7 @@ def app() -> Iterator[Flask]:
     with app.app_context():
         for table in (
             App.__table__,
+            Agent.__table__,
             AppAnnotationSetting.__table__,
             AppMCPServer.__table__,
             AppModelConfig.__table__,
@@ -602,6 +604,42 @@ def test_execution_reloads_attached_orm_objects_after_identity_preflight(
         response = api.post("server-1")
     assert response.status_code == 200
     assert len(snapshots) == 2
+
+
+@pytest.mark.parametrize("phase", ["preflight", "dispatch", "generation"])
+def test_disabled_app_is_indistinguishable_from_missing_before_mcp_dispatch(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    target = _app(module.AppMode.CHAT, with_model_config=True)
+    target.status = AppStatus.DISABLED if phase == "preflight" else AppStatus.NORMAL
+    db.session.add_all([target, _server(module.AppMCPServerStatus.ACTIVE)])
+    db.session.commit()
+    api = module.MCPAppApi()
+    parse = api._parse_mcp_request
+
+    def parse_and_disable(payload):
+        target.status = AppStatus.DISABLED
+        db.session.commit()
+        return parse(payload)
+
+    if phase == "dispatch":
+        monkeypatch.setattr(api, "_parse_mcp_request", parse_and_disable)
+    if phase == "generation":
+
+        def reject_generation(*_args: object) -> None:
+            raise module.AppExecutionUnavailableError("App unavailable")
+
+        monkeypatch.setattr(module, "handle_call_tool", reject_generation)
+    else:
+        monkeypatch.setattr(api, "_process_mcp_message", lambda *_: pytest.fail("Disabled app reached MCP dispatch"))
+    payload = _tools_call_payload()
+    fake_payload(payload)
+    with app.test_request_context("/", method="POST", json=payload):
+        missing = api.post("unknown-server")
+    with app.test_request_context("/", method="POST", json=payload):
+        denied = api.post("server-1")
+        assert denied.status_code == missing.status_code == 404
+        assert denied.get_json() == missing.get_json()
 
 
 @pytest.mark.usefixtures("app")

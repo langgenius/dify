@@ -7,15 +7,35 @@ from datetime import datetime
 
 from sqlalchemy import case, select
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.sql.elements import ColumnElement
 
 from core.workflow.nodes.trigger_schedule.entities import ScheduleConfig
 from core.workflow.nodes.trigger_schedule.exc import ScheduleNotFoundError
 from libs.datetime_utils import ensure_naive_utc
 from models.account import Account, TenantAccountJoin, TenantAccountRole
-from models.enums import AppTriggerStatus, AppTriggerType
+from models.enums import AppStatus, AppTriggerStatus, AppTriggerType
+from models.model import App
 from models.trigger import AppTrigger, WorkflowSchedulePlan
 from services.account_errors import AccountNotFoundError
 from services.trigger.schedule_store import ClaimedSchedules, ScheduleExecution, TriggerSchedule
+
+
+def _runnable_schedule() -> ColumnElement[bool]:
+    """Match an available owner and an enabled trigger, both at claim time and on delivery."""
+    return (
+        select(AppTrigger.id)
+        .join(App, (App.id == AppTrigger.app_id) & (App.tenant_id == AppTrigger.tenant_id))
+        .where(
+            AppTrigger.tenant_id == WorkflowSchedulePlan.tenant_id,
+            AppTrigger.app_id == WorkflowSchedulePlan.app_id,
+            AppTrigger.node_id == WorkflowSchedulePlan.node_id,
+            AppTrigger.trigger_type == AppTriggerType.TRIGGER_SCHEDULE,
+            AppTrigger.status == AppTriggerStatus.ENABLED,
+            App.status == AppStatus.NORMAL,
+        )
+        .correlate(WorkflowSchedulePlan)
+        .exists()
+    )
 
 
 def _record(plan: WorkflowSchedulePlan) -> TriggerSchedule:
@@ -102,15 +122,7 @@ class TriggerScheduleRepository:
                 select(WorkflowSchedulePlan)
                 .where(
                     WorkflowSchedulePlan.next_run_at <= ensure_naive_utc(now),
-                    select(AppTrigger.id)
-                    .where(
-                        AppTrigger.tenant_id == WorkflowSchedulePlan.tenant_id,
-                        AppTrigger.app_id == WorkflowSchedulePlan.app_id,
-                        AppTrigger.node_id == WorkflowSchedulePlan.node_id,
-                        AppTrigger.trigger_type == AppTriggerType.TRIGGER_SCHEDULE,
-                        AppTrigger.status == AppTriggerStatus.ENABLED,
-                    )
-                    .exists(),
+                    _runnable_schedule(),
                 )
                 .order_by(WorkflowSchedulePlan.next_run_at.asc())
                 .with_for_update(skip_locked=True)
@@ -120,15 +132,20 @@ class TriggerScheduleRepository:
             # when legacy app_triggers contains more than one matching row.
             yield _ClaimedSchedules(plans)
 
-    def get_for_execution(self, schedule_id: str) -> ScheduleExecution:
+    def get_for_execution(self, schedule_id: str) -> ScheduleExecution | None:
         """Return a detached schedule and its tenant owner or admin account ID.
 
-        Raise ScheduleNotFoundError or AccountNotFoundError when either is missing.
+        Return None when the App or its trigger is unavailable; missing schedules/accounts retain their errors.
         """
         with self._session_factory() as session:
-            schedule = session.get(WorkflowSchedulePlan, schedule_id)
-            if schedule is None:
+            row = session.execute(
+                select(WorkflowSchedulePlan, _runnable_schedule()).where(WorkflowSchedulePlan.id == schedule_id)
+            ).one_or_none()
+            if row is None:
                 raise ScheduleNotFoundError(f"Schedule {schedule_id} not found")
+            schedule, runnable = row
+            if not runnable:
+                return None
             membership = session.scalar(
                 select(TenantAccountJoin)
                 .where(

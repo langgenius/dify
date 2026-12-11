@@ -23,8 +23,8 @@ from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from enums import DeploymentEdition
 from extensions.ext_storage import storage
 from graphon.file.runtime import use_workflow_file_runtime
-from models.enums import AppTriggerStatus, AppTriggerType, EndUserType, WorkflowTriggerStatus
-from models.model import AppMode, EndUser
+from models.enums import AppStatus, AppTriggerStatus, AppTriggerType, EndUserType, WorkflowTriggerStatus
+from models.model import App, AppMode, EndUser
 from models.tools import ToolFile
 from models.trigger import AppTrigger, WorkflowTriggerLog, WorkflowWebhookTrigger
 from models.workflow import Workflow
@@ -319,10 +319,16 @@ def test_invalid_stored_webhook_configuration_does_not_expose_details(
 
 
 @pytest.mark.parametrize("debug", [False, True])
-def test_unknown_webhook_is_opaque_noncacheable_404(harness: _Harness, webhook: _Webhook, debug: bool) -> None:
+@pytest.mark.parametrize("disabled", [False, True], ids=["missing", "quota-disabled"])
+def test_unknown_webhook_is_opaque_noncacheable_404(
+    harness: _Harness, webhook: _Webhook, debug: bool, disabled: bool
+) -> None:
     url = webhook.debug_url if debug else webhook.url
     with harness.session_factory.begin() as session:
-        session.execute(delete(WorkflowWebhookTrigger))
+        if disabled:
+            session.get_one(App, webhook.app_id).status = AppStatus.DISABLED
+        else:
+            session.execute(delete(WorkflowWebhookTrigger))
     response = Context().run(harness.client.post, url, json={})
     assert response.status_code == HTTPStatus.NOT_FOUND
     assert response.content_type == "text/html; charset=utf-8"

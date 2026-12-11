@@ -381,6 +381,20 @@ def test_setting_access_is_committed_before_event_and_notifies_only_on_change(ha
         assert not app.enable_api
 
 
+def test_quota_disabled_agent_is_not_reported_as_missing(harness: Harness) -> None:
+    agent_id, _ = harness.create_agent()
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, agent_id).status = AgentStatus.DISABLED
+
+    response = harness.get(agent_id)
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    assert response.get_json() == {
+        "code": "agent_disabled",
+        "message": "Agent disabled by quota.",
+        "status": HTTPStatus.FORBIDDEN,
+    }
+
+
 def test_unpublished_cannot_enable_and_foreign_agents_are_not_found(harness: Harness) -> None:
     agent_id, app_id = harness.create_agent()
     assert harness.get(agent_id).get_json()["access_ready"] is False

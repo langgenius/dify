@@ -58,6 +58,7 @@ from models.agent import AgentScope, WorkflowAgentBindingType, WorkflowAgentNode
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import AppModelConfig, AppModelConfigDict, IconType, load_annotation_reply_config
 from models.workflow import Workflow
+from repositories.app.availability import available_app
 from repositories.app_quota_repository import create_app_record
 from repositories.external_agents.workflow_bindings import _target
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
@@ -671,7 +672,7 @@ class AppDslService:
             .where(
                 App.id == app_id,
                 App.tenant_id == account.current_tenant_id,
-                App.status == "normal",
+                available_app(),
             )
             .execution_options(populate_existing=True)
         )

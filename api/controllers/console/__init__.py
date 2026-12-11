@@ -17,10 +17,12 @@ from controllers.common.errors import (
     register_moderation_error_handlers,
     register_permission_error_handler,
 )
+from controllers.console.app.error import AppQuotaDisabledError
 from controllers.console.error import NotInitValidateError, NotSetupError, UnauthorizedAndForceLogout
 from controllers.console.workspace.error import AccountNotInitializedError
 from libs.external_api import ExternalApi
 from machinery.errors import ActiveWorkspaceRequiredError
+from services.agent.errors import AgentQuotaDisabledError
 from services.retention.workflow_run.archive_log_service import (
     WorkflowRunArchiveDownloadNotReadyError,
     WorkflowRunArchiveDownloadTaskNotFoundError,
@@ -117,6 +119,8 @@ api.document_error_handler(WorkflowRunArchiveInvalidMonthError, status=HTTPStatu
 api.document_error_handler(WorkflowRunArchiveNotFoundError, status=HTTPStatus.NOT_FOUND, code="not_found")
 api.document_error_handler(WorkflowRunArchiveDownloadTaskNotFoundError, status=HTTPStatus.NOT_FOUND, code="not_found")
 api.document_error_handler(WorkflowRunArchiveDownloadNotReadyError, status=HTTPStatus.CONFLICT, code="conflict")
+# Any resource-scoped Console route can reject quota-locked use.
+api.document_generic_errors(AppQuotaDisabledError, AgentQuotaDisabledError)
 
 
 console_ns = Namespace("console", description="Console management API operations", path="/")

@@ -68,6 +68,7 @@ def test_host_context_preserves_each_engine_file_runtime(monkeypatch: pytest.Mon
                 partial(
                     WorkflowToolContainerHandler,
                     sources=sources,
+                    require_available_app=lambda *_: None,
                     execution_context_factory=host.enter_context,
                 ),
             ),

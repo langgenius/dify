@@ -15,7 +15,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
-from werkzeug.exceptions import BadRequest, NotFound, TooManyRequests
+from werkzeug.exceptions import BadRequest, Forbidden, NotFound, TooManyRequests
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi import app_run
@@ -45,6 +45,7 @@ from libs.oauth_bearer import AuthContext
 from models import Account
 from models.enums import CreatorUserRole
 from models.model import App, AppMode, EndUser, UploadFile
+from services.app_definition_query_service import AppExecutionUnavailableError
 from services.app_task_service import AppTaskControlService
 from services.entities.upload_file import FileUploadActor
 from services.errors.app import (
@@ -88,6 +89,14 @@ def test_translate_maps_trigger_workflow_to_stable_unavailable_error() -> None:
             raise TriggerWorkflowServiceModeUnavailableServiceError()
     assert exc.value.error_code == "trigger_workflow_service_mode_unavailable"
     assert exc.value.code == 403
+
+
+@pytest.mark.parametrize("resource_token", [False, True])
+def test_translate_preserves_unavailable_target_contract(resource_token: bool) -> None:
+    with pytest.raises(Forbidden if resource_token else NotFound) as exc:
+        with _translate_service_errors(resource_token=resource_token):
+            raise AppExecutionUnavailableError("App unavailable")
+    assert exc.value.description == ("resource_not_authorized" if resource_token else "app not found")
 
 
 def test_translate_maps_value_error_to_a_fixed_bad_request() -> None:

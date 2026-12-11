@@ -1,0 +1,5 @@
+Separate three concepts: resource identity for authorization, permission for the requested operation, and availability for new use. Export/delete relax only the third. A Roster Agent owns its status; never mirror it onto an App. Public failures keep the native missing-resource contract.
+
+For an ordinary App (including legacy Agent Chat), use the App status. For a Roster Agent, check its own status even when the backing App is normal. Workflow-only Agents do not acquire an independent quota state; a disabled parent cannot provision or run their hidden Apps. Never use a Billing request, old ORM row, passport or pinned snapshot as execution authorization. Export has its own explicit opt-in because the same serializers are used for copying and publishing.
+
+Filter each trigger producer before its first target-specific side effect, including fan-out and schedule publication. Re-read in the consumer from the persisted owner and settle already accepted work through its existing lifecycle. Do not cancel an executing segment or refund previously committed charges on redelivery. Deploy these readers and workers before enabling downgrade writes.

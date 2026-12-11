@@ -21,6 +21,12 @@ class AppNotFoundError(BaseHTTPException):
     code = 404
 
 
+class AppQuotaDisabledError(BaseHTTPException):
+    error_code = "app_disabled"
+    description = "App disabled by quota."
+    code = HTTPStatus.FORBIDDEN
+
+
 class AppTriggerNotFoundError(BaseHTTPException):
     error_code = "app_trigger_not_found"
     description = "Trigger not found."

@@ -18,7 +18,7 @@ from extensions.ext_database import db
 from libs.external_api import document_errors
 from libs.login import current_account_with_tenant
 from models import App, AppMode
-from models.agent import AgentScope
+from models.agent import AgentScope, AgentStatus
 from models.enums import AppStatus
 
 __all__ = [
@@ -41,7 +41,9 @@ def _load_app_model(session: Session | scoped_session, app_id: str) -> App | Non
     )
     if app_model is not None:
         binding = app_model.agent_app_binding_with_session(session=session, include_archived=True)
-        if binding is not None and binding.scope == AgentScope.WORKFLOW_ONLY:
+        if binding is not None and (
+            binding.scope == AgentScope.WORKFLOW_ONLY or binding.status == AgentStatus.DISABLED
+        ):
             return None
     return app_model
 

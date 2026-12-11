@@ -2,6 +2,7 @@
 
 from uuid import UUID
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from typing_extensions import TypedDict
@@ -13,6 +14,7 @@ from models.agent import (
     AgentDebugConversation,
     AgentScope,
     AgentSource,
+    AgentStatus,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
@@ -20,6 +22,7 @@ from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.model import App, AppMode, Conversation
 from models.workflow import Workflow
 from repositories.workflow_agent_composer_queries import read_workflow_composer_state
+from services.agent.app_composer_store import AgentComposerAgentMissingError
 from services.agent.composer_service import AgentComposerService
 from services.entities.agent_entities import ComposerSavePayload
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
@@ -101,6 +104,28 @@ def test_composer_mode_changes_are_persisted_and_never_restore_an_old_generation
     )
     assert WorkflowNodeJobConfig.model_validate(reloaded.node_job) == enabled
     assert workflow.graph_dict["nodes"][0]["data"]["agent_session_generation"] == enabled.session_generation
+
+
+@pytest.mark.parametrize("snapshot_id", [None, "snapshot-1"])
+def test_composer_rejects_disabled_owner_without_replacing_binding(
+    sqlite_session: Session, snapshot_id: str | None
+) -> None:
+    _, binding = _create_composer_target(sqlite_session)
+    agent = sqlite_session.get_one(Agent, "agent-1")
+    agent.status = AgentStatus.DISABLED
+    sqlite_session.commit()
+    with pytest.raises(AgentComposerAgentMissingError):
+        read_workflow_composer_state(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            app_id="app-1",
+            node_id="node-1",
+            snapshot_id=snapshot_id,
+            account_id="account-1",
+        )
+    assert binding.agent_id == agent.id
+    assert binding.current_snapshot_id == "snapshot-1"
+    assert sqlite_session.scalar(select(AgentDebugConversation.id)) is None
 
 
 def test_legacy_composer_save_preserves_existing_chat_session_identity(sqlite_session: Session) -> None:

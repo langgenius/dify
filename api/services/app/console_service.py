@@ -49,6 +49,14 @@ class ConsoleAppNotFoundError(Exception):
     pass
 
 
+class ConsoleResourceQuotaDisabledError(ConsoleAppNotFoundError):
+    """A visible resource is locked by quota rather than missing."""
+
+    def __init__(self, resource_type: Literal["app", "agent"] = "app") -> None:
+        self.resource_type = resource_type
+        super().__init__(f"{resource_type.capitalize()} disabled by quota")
+
+
 class AppExportAgentNotFoundError(ConsoleAppNotFoundError):
     pass
 
@@ -98,6 +106,8 @@ class ConsoleAppAccess(Protocol):
 
 
 class ConsoleApps(Protocol):
+    def require_available_target(self, workspace_id: str, *, app_id: str | None, agent_id: str | None) -> None: ...
+
     def list_apps(self, context: RequestContext, params: AppListParams | StarredAppListParams) -> AppPage: ...
 
     def recent(self, context: RequestContext, params: AppListParams) -> list[RecentAppListItem]: ...
@@ -124,7 +134,7 @@ class ConsoleApps(Protocol):
 
     def set_starred(self, context: RequestContext, app_id: str, starred: bool) -> None: ...
 
-    def get_reference(self, context: RequestContext, app_id: str) -> AppReference: ...
+    def get_reference(self, context: RequestContext, app_id: str, *, for_export: bool = False) -> AppReference: ...
 
     def get_trace(self, context: RequestContext, app_id: str) -> AppTraceSettings: ...
 
@@ -165,14 +175,16 @@ class AppTransfers(Protocol):
         self, context: RequestContext, *, app_id: str, tool: PackagedWorkflowTool, target: WorkflowToolTarget
     ) -> None: ...
 
-    def export_dsl(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str: ...
+    def export_dsl(
+        self, context: RequestContext, app_id: str, options: AppExportOptions, *, include_disabled: bool = False
+    ) -> str: ...
 
     def export_app_package(
-        self, context: RequestContext, app_id: str, options: AppExportOptions
+        self, context: RequestContext, app_id: str, options: AppExportOptions, *, include_disabled: bool = False
     ) -> RosterAgentPackageExport: ...
 
     def export_agent_package(
-        self, *, workspace_id: str, agent_id: str, version_id: UUID | None
+        self, *, workspace_id: str, agent_id: str, version_id: UUID | None, include_disabled: bool = False
     ) -> RosterAgentPackageExport: ...
 
 
@@ -225,6 +237,10 @@ class ConsoleAppService:
         self._creators = creators
         self._tracing = tracing
         self._lifecycle = lifecycle
+
+    def require_available_target(self, context: RequestContext, *, app_id: str | None, agent_id: str | None) -> None:
+        """Check target availability after authorization without granting access to a missing or foreign target."""
+        self._apps.require_available_target(context.active_workspace_id, app_id=app_id, agent_id=agent_id)
 
     def access_ready(self, context: RequestContext, app_id: str) -> bool:
         """Whether an agent app has a published version its web app and Service API can serve."""
@@ -523,18 +539,18 @@ class ConsoleAppService:
         return result, self._lifecycle.present(context, app)
 
     def export(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str | RosterAgentPackageExport:
-        app = self._apps.get_reference(context, app_id)
+        app = self._apps.get_reference(context, app_id, for_export=True)
         if options.version_id is not None:
             if app.mode != "agent":
                 raise InvalidAppExportError("version_id is only available for Agent Apps")
             if not self._access.can_export_version(context.active_workspace_id):
                 raise AppExportPaidPlanRequiredError("This feature requires a paid plan.")
         if options.format == "yaml":
-            return self._transfers.export_dsl(context, app.id, options)
-        return self._export_package(context, app, options)
+            return self._transfers.export_dsl(context, app.id, options, include_disabled=True)
+        return self._export_package(context, app, options, include_disabled=True)
 
     def _export_package(
-        self, context: RequestContext, app: AppReference, options: AppExportOptions
+        self, context: RequestContext, app: AppReference, options: AppExportOptions, *, include_disabled: bool = False
     ) -> RosterAgentPackageExport:
         if app.mode == "agent":
             if app.bound_agent_id is None:
@@ -543,8 +559,9 @@ class ConsoleAppService:
                 workspace_id=context.active_workspace_id,
                 agent_id=app.bound_agent_id,
                 version_id=options.version_id,
+                include_disabled=include_disabled,
             )
-        return self._transfers.export_app_package(context, app.id, options)
+        return self._transfers.export_app_package(context, app.id, options, include_disabled=include_disabled)
 
     def publish(self, context: RequestContext, app_id: str) -> str:
         # Validate ownership before producing external effects, including feature rejection.

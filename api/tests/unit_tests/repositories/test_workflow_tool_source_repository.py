@@ -487,6 +487,7 @@ def test_running_tool_keeps_materialized_definition_after_republication(
             partial(
                 WorkflowToolContainerHandler,
                 sources=sources,
+                require_available_app=lambda *_: None,
                 event_listener_factory=lambda *_: completed_nodes.append,
             ),
         ),

@@ -512,9 +512,11 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         )
 
     @override
-    def export_dsl(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str:
+    def export_dsl(
+        self, context: RequestContext, app_id: str, options: AppExportOptions, *, include_disabled: bool = False
+    ) -> str:
         with self._session_factory() as session:
-            app = require_console_app(session, context, app_id)
+            app = require_console_app(session, context, app_id, include_disabled=include_disabled)
             dsl = self._dsl_factory(session)
             prepared = dsl.load_export_data(
                 app_model=app,
@@ -528,10 +530,10 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
 
     @override
     def export_app_package(
-        self, context: RequestContext, app_id: str, options: AppExportOptions
+        self, context: RequestContext, app_id: str, options: AppExportOptions, *, include_disabled: bool = False
     ) -> RosterAgentPackageExport:
         with self._session_factory() as session:
-            app = require_console_app(session, context, app_id)
+            app = require_console_app(session, context, app_id, include_disabled=include_disabled)
         return self._packages.export_app(
             app_model=app,
             include_secret=options.include_secret,
@@ -556,9 +558,11 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
 
     @override
     def export_agent_package(
-        self, *, workspace_id: str, agent_id: str, version_id: UUID | None
+        self, *, workspace_id: str, agent_id: str, version_id: UUID | None, include_disabled: bool = False
     ) -> RosterAgentPackageExport:
-        return self._agent_packages.export(tenant_id=workspace_id, agent_id=agent_id, version_id=version_id)
+        return self._agent_packages.export(
+            tenant_id=workspace_id, agent_id=agent_id, version_id=version_id, include_disabled=include_disabled
+        )
 
 
 def notify_agent_app_updated(tenant_id: str, app_id: str) -> None:
@@ -660,7 +664,7 @@ class AppLifecycleGateway(AppLifecycle):
     @override
     def delete(self, context: RequestContext, app_id: str) -> AppDeletion:
         with self._session_factory.begin() as session:
-            app = require_console_app(session, context, app_id)
+            app = require_console_app(session, context, app_id, include_disabled=True)
             return ConsoleAppRepository.delete_app_record(
                 app,
                 account_id=context.account_id,

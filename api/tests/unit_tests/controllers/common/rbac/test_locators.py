@@ -124,9 +124,12 @@ def test_app_owner_resolution_preserves_normal_app_requirement(
         identity = locators.ResourceIdentity(RBACResourceScope.APP, "app")
         assert locator.owner_id("workspace", identity) == ("owner" if normal else None)
         assert locator.owner_id("other-workspace", identity) is None
+        management = locators.PlainApp(include_disabled=True)
+        assert management.owner_id("workspace", identity) == "owner"
+        assert management.owner_id("other-workspace", identity) is None
 
 
-@pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.ARCHIVED])
+@pytest.mark.parametrize("status", list(AgentStatus))
 def test_agent_owner_resolution_is_workspace_scoped(rbac_domain: RBACDomain, status: AgentStatus) -> None:
     with rbac_domain.sessions.begin() as session:
         session.add(
@@ -142,7 +145,7 @@ def test_agent_owner_resolution_is_workspace_scoped(rbac_domain: RBACDomain, sta
         )
     locator = locators.AgentId()
     identity = locators.ResourceIdentity(RBACResourceScope.AGENT, "agent")
-    assert locator.owner_id("workspace", identity) == ("owner" if status == AgentStatus.ACTIVE else None)
+    assert locator.owner_id("workspace", identity) == ("owner" if status != AgentStatus.ARCHIVED else None)
     assert locator.owner_id("other-workspace", identity) is None
     assert locator.owner_id("workspace", locators.ResourceIdentity(RBACResourceScope.AGENT, "missing")) is None
 

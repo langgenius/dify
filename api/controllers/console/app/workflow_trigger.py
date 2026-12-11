@@ -10,7 +10,11 @@ from configs import dify_config
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.error import AppNotFoundError, AppTriggerNotFoundError, WebhookTriggerNotFoundError
+from controllers.console.app.error import (
+    AppNotFoundError,
+    AppTriggerNotFoundError,
+    WebhookTriggerNotFoundError,
+)
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, model_validate
 from enums.account import TenantAccountRole

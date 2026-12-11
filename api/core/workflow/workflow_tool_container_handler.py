@@ -152,6 +152,7 @@ class WorkflowToolContainerHandler:
         frame_registry: FrameRegistry,
         *,
         sources: Mapping[str, WorkflowToolSource],
+        require_available_app: Callable[[str, str], None],
         hidden_event_listener: Callable[[NodeEvent], None] | None = None,
         event_listener_factory: WorkflowToolEventListenerFactory | None = None,
         event_listeners: dict[str, Callable[[NodeEvent], None]] | None = None,
@@ -160,6 +161,7 @@ class WorkflowToolContainerHandler:
     ) -> None:
         self._frame_registry = frame_registry
         self._sources = sources
+        self._require_available_app = require_available_app
         self._hidden_event_listener = hidden_event_listener
         self._event_listener_factory = event_listener_factory
         self._event_listeners = event_listeners if event_listeners is not None else {}
@@ -330,6 +332,8 @@ class WorkflowToolContainerHandler:
         source = self._sources.get(payload.source_workflow_id)
         if source is None or source.app_id != payload.source_app_id:
             raise ValueError("Workflow Tool source was not found")
+        # The snapshot pins code, not permission to start (or restore) this child.
+        self._require_available_app(run_context.tenant_id, source.app_id)
         graph_config = source.graph_config
         root_node_id = get_default_root_node_id(graph_config)
 

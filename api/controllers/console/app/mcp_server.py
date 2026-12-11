@@ -10,7 +10,7 @@ from werkzeug.exceptions import Conflict, NotFound
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.error import AppNotFoundError, AppQuotaDisabledError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, validate_request
 from extensions.ext_application_services import application_services
@@ -19,6 +19,7 @@ from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerAppNotFoundError,
@@ -89,6 +90,8 @@ class AppMCPServerController(Resource):
     def get(self, request_context: RequestContext, app_id: UUID):
         try:
             server = application_services().app_mcp_servers.get(request_context, str(app_id))
+        except ConsoleResourceQuotaDisabledError as error:
+            raise AppQuotaDisabledError() from error
         except AppMCPServerAppNotFoundError as error:
             raise AppNotFoundError() from error
         if server is None:
@@ -112,6 +115,8 @@ class AppMCPServerController(Resource):
             server = application_services().app_mcp_servers.create(
                 request_context, str(app_id), description=payload.description, parameters=payload.parameters
             )
+        except ConsoleResourceQuotaDisabledError as error:
+            raise AppQuotaDisabledError() from error
         except AppMCPServerAppNotFoundError as error:
             raise AppNotFoundError() from error
         except AppMCPServerAlreadyExistsError as error:
@@ -140,6 +145,8 @@ class AppMCPServerController(Resource):
                 parameters=payload.parameters,
                 status=payload.status,
             )
+        except ConsoleResourceQuotaDisabledError as error:
+            raise AppQuotaDisabledError() from error
         except AppMCPServerAppNotFoundError as error:
             raise AppNotFoundError() from error
         except AppMCPServerNotFoundError as error:
@@ -160,6 +167,8 @@ class AppMCPServerRefreshController(Resource):
     def post(self, request_context: RequestContext, app_id: UUID):
         try:
             server = application_services().app_mcp_servers.refresh(request_context, str(app_id))
+        except ConsoleResourceQuotaDisabledError as error:
+            raise AppQuotaDisabledError() from error
         except AppMCPServerAppNotFoundError as error:
             raise AppNotFoundError() from error
         except AppMCPServerNotFoundError as error:

@@ -10,6 +10,7 @@ from werkzeug.exceptions import Forbidden
 
 from controllers.console import flask_admission
 from controllers.console.app import advanced_prompt_template, agent_app_access, agent_app_feature
+from extensions.ext_application_services import ApplicationServices
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
@@ -90,13 +91,18 @@ def test_features_parse_full_state_and_drop_soul_fields(app: Flask, services: Se
 
 @pytest.mark.parametrize("role", list(TenantAccountRole))
 def test_feature_admission_enforces_editing_roles(
-    app: Flask, services: Services, monkeypatch: pytest.MonkeyPatch, role: TenantAccountRole
+    app: Flask,
+    services: Services,
+    monkeypatch: pytest.MonkeyPatch,
+    role: TenantAccountRole,
+    application_service_graph: ApplicationServices,
 ) -> None:
     apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
     account = make_account(account_id="actor", name="Editor", email="editor@example.com", role=role)
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: AccountWithTenant(account, "tenant"))
     monkeypatch.setattr(flask_admission, "get_request_id", lambda: "request")
     monkeypatch.setattr(flask_admission, "get_trace_id", lambda: None)
+    monkeypatch.setattr(flask_admission, "application_services", lambda: application_service_graph)
     # Exercise the declared admission policy after setup/login/initialization.
     view = unwrap(
         agent_app_feature.AgentAppFeatureConfigResource.post,

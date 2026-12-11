@@ -39,7 +39,7 @@ from libs.datetime_utils import naive_utc_now
 from libs.flask_utils import set_login_user
 from libs.helper import to_timestamp
 from models.account import Account
-from models.enums import WorkflowRunTriggeredFrom
+from models.enums import AppStatus, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from repositories.end_user_connection_repository import EndUserConnectionRepository
@@ -253,6 +253,14 @@ class _AppRunner:
         their surfaces; no credentials or workflow state change on policy denial.
         """
         exec_params = self._exec_params
+        if (
+            app.status != AppStatus.NORMAL
+            or app.tenant_id != exec_params.tenant_id
+            or app.id != exec_params.app_id
+            or workflow.tenant_id != app.tenant_id
+            or workflow.app_id != app.id
+        ):
+            raise ValueError("App unavailable")
         if exec_params.invoke_from == InvokeFrom.SERVICE_API:
             require_service_api_end_user_workflow_access(workflow.graph_dict)
         if (
@@ -653,13 +661,14 @@ def _resume_app_execution(
             return
 
         workflow = session.get(Workflow, workflow_run.workflow_id)
-        if workflow is None:
+        if workflow is None or workflow.app_id != workflow_run.app_id or workflow.tenant_id != workflow_run.tenant_id:
             logger.warning("Workflow %s not found during resume", workflow_run.workflow_id)
             return
 
         app_model = session.get(App, workflow_run.app_id)
-        if app_model is None:
-            logger.warning("App %s not found during resume", workflow_run.app_id)
+        if app_model is None or app_model.tenant_id != workflow_run.tenant_id or app_model.status != AppStatus.NORMAL:
+            # Leave the pause intact; restoring availability must not start execution by itself.
+            logger.info("App %s unavailable during resume", workflow_run.app_id)
             return
 
         user = _resolve_user_for_run(session, workflow_run)

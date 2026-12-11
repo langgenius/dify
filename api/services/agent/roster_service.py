@@ -459,7 +459,9 @@ class AgentRosterService:
         the caller to decide how to treat it.
         """
 
-        agent = find_runtime_resolvable_agent(self._session, tenant_id=tenant_id, agent_id=agent_id)
+        agent = find_runtime_resolvable_agent(
+            self._session, tenant_id=tenant_id, agent_id=agent_id, include_disabled=True
+        )
         if agent is None:
             return None
         return agent.app_id

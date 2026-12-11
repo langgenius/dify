@@ -61,6 +61,7 @@ from controllers.console.app.app import CreateAppPayload
 from controllers.console.app.completion import ChatMessagePayload, CompletionMessagePayload
 from controllers.console.app.error import (
     AppNotFoundError,
+    AppQuotaDisabledError,
     TracingConfigNotFoundError,
     TracingConfigVerificationFailedError,
 )
@@ -94,6 +95,7 @@ from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app.console_service import (
     AppExportPaidPlanRequiredError,
     ConsoleAppNotFoundError,
+    ConsoleResourceQuotaDisabledError,
     CreatorsPlatformDisabledError,
     InvalidAppExportError,
 )
@@ -1593,6 +1595,7 @@ class TestConsoleAppApiCases:
         ("error", "expected"),
         [
             (ConsoleAppNotFoundError(), AppNotFoundError),
+            (ConsoleResourceQuotaDisabledError(), AppQuotaDisabledError),
             (InvalidAppExportError("invalid version"), BadRequest),
             (AppExportPaidPlanRequiredError("paid plan required"), Forbidden),
         ],

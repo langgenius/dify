@@ -46,6 +46,7 @@ from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
 from models.account import Account
 from models.enums import (
+    AppStatus,
     AppTriggerType,
     ConversationFromSource,
     WorkflowRunTriggeredFrom,
@@ -214,6 +215,7 @@ def _make_app(*, app_id: str = "app-id", tenant_id: str = "resource-tenant-id") 
         id=app_id,
         tenant_id=tenant_id,
         name="Test App",
+        status=AppStatus.NORMAL,
         mode=AppMode.ADVANCED_CHAT,
         enable_site=True,
         enable_api=True,
@@ -484,7 +486,7 @@ def test_app_runner_forwards_knowledge_retrieval_to_generator(
     exec_params = AppExecutionParams(
         app_id="app-id",
         workflow_id="workflow-id",
-        tenant_id="tenant-id",
+        tenant_id="resource-tenant-id",
         app_mode=app_mode,
         user={"TYPE": "account", "user_id": "user-id"},
         args={"inputs": {}, "query": "test"},
@@ -1219,7 +1221,9 @@ def test_app_runner_streaming_success_calls_publish_streaming_response_with_full
     )
 
 
-def test_resume_app_execution_queries_message_by_conversation_and_workflow_run(
+@pytest.mark.parametrize("disabled", [False, True])
+def test_resume_app_execution_queries_message_only_for_an_available_run(
+    disabled: bool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
@@ -1232,6 +1236,9 @@ def test_resume_app_execution_queries_message_by_conversation_and_workflow_run(
         workflow_run_id=workflow_run_id,
         conversation_id=conversation_id,
     )
+    if disabled:
+        with sqlite_session_factory.begin() as session:
+            session.get_one(App, "app-id").status = AppStatus.DISABLED
 
     monkeypatch.setattr("tasks.app_generate.workflow_execute_task.db", SimpleNamespace(engine=sqlite_engine))
 
@@ -1267,6 +1274,11 @@ def test_resume_app_execution_queries_message_by_conversation_and_workflow_run(
 
     _resume_app_execution({"workflow_run_id": workflow_run_id}, knowledge_retrieval=knowledge_retrieval)
 
+    if disabled:
+        workflow_run_repo.resume_workflow_pause.assert_not_called()
+        workflow_run_repo.delete_workflow_pause.assert_not_called()
+        resume_advanced_chat.assert_not_called()
+        return
     workflow_run_repo.resume_workflow_pause.assert_called_once_with(workflow_run_id, pause_entity, before_resume=ANY)
     resume_advanced_chat.assert_called_once()
     assert resume_advanced_chat.call_args.kwargs["conversation"].id == conversation_id

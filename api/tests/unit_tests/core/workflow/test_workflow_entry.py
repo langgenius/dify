@@ -1056,7 +1056,10 @@ class TestWorkflowEntryHelpersCases:
         def test_hidden_workflow_tool_nodes_count_toward_execution_limit(self):
             tool, _, _ = _workflow_tool_node()
             source = _workflow_tool_source()
-            with config_overrides_context(WORKFLOW_MAX_EXECUTION_STEPS=2, GRAPH_ENGINE_MAX_WORKERS=1):
+            with (
+                config_overrides_context(WORKFLOW_MAX_EXECUTION_STEPS=2, GRAPH_ENGINE_MAX_WORKERS=1),
+                patch("core.workflow.workflow_entry.is_app_available", return_value=True),
+            ):
                 entry = workflow_entry.WorkflowEntry(
                     graph_config=tool.init_params.graph_config,
                     graph=_outer_graph(tool),

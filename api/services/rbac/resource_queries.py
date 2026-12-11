@@ -33,8 +33,8 @@ class ResourceQueryService:
     def get_agent_creator(self, workspace_id: str, agent_id: str) -> str | None:
         return self._apps.get_agent_creator_id(workspace_id, agent_id)
 
-    def get_app_maintainer(self, workspace_id: str, app_id: str) -> str | None:
-        return self._apps.get_maintainer_id(workspace_id, app_id, normal_only=True)
+    def get_app_maintainer(self, workspace_id: str, app_id: str, *, include_disabled: bool = False) -> str | None:
+        return self._apps.get_maintainer_id(workspace_id, app_id, normal_only=not include_disabled)
 
     def get_dataset_maintainer(self, workspace_id: str, dataset_id: str) -> str | None:
         return self._datasets.get_maintainer_id(workspace_id, dataset_id)

@@ -64,6 +64,18 @@ def test_roster_agent_app_requires_a_normal_owned_agent_app(
     assert get_roster_agent_app(sqlite_session, tenant_id="tenant-1", agent_id=agent.id) is None
 
 
+def test_disabled_roster_agent_retains_identity_but_only_resolves_its_app_for_deletion(sqlite_session: Session) -> None:
+    app, agent = _add_app_and_agent(sqlite_session)
+    agent.status = AgentStatus.DISABLED
+    sqlite_session.flush()
+    assert get_roster_agent_app(sqlite_session, tenant_id="tenant-1", agent_id=agent.id) is None
+    assert get_roster_agent_app(sqlite_session, tenant_id="tenant-1", agent_id=agent.id, include_disabled=True) is app
+    assert (
+        get_roster_agent_app(sqlite_session, tenant_id="other-tenant", agent_id=agent.id, include_disabled=True) is None
+    )
+    assert get_app_backing_agent(sqlite_session, tenant_id="tenant-1", app_id=app.id) is agent
+
+
 def test_roster_agent_app_rejects_historical_non_normal_app(sqlite_session: Session) -> None:
     app, agent = _add_app_and_agent(sqlite_session)
     sqlite_session.execute(text("UPDATE apps SET status = 'archived' WHERE id = :app_id"), {"app_id": app.id})

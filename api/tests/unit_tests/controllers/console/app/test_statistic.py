@@ -34,6 +34,7 @@ from models import Account, DifySetup, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole
 from models.agent import Agent, AgentScope, AgentSource
 from models.engine import db
+from models.enums import AppStatus
 from models.model import App, AppMode
 from tests.helpers.unit.config_override import config_overrides_context
 
@@ -228,6 +229,22 @@ def test_statistics_reject_inaccessible_apps(harness: _Harness, endpoint: _Endpo
     assert body["code"] == "app_not_found"
     assert response.content_type == "application/json"
     assert harness.sessions
+
+
+@pytest.mark.parametrize("endpoint", _ENDPOINTS, ids=lambda endpoint: endpoint.path)
+def test_statistics_distinguish_quota_disabled_apps(harness: _Harness, endpoint: _Endpoint) -> None:
+    app_id = harness.create_app(endpoint.mode)
+    with harness.session_factory.begin() as session:
+        session.get_one(App, app_id).status = AppStatus.DISABLED
+
+    response = harness.get(endpoint, app_id)
+
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    assert response.get_json() == {
+        "code": "app_disabled",
+        "message": "App disabled by quota.",
+        "status": HTTPStatus.FORBIDDEN,
+    }
 
 
 @pytest.mark.parametrize("endpoint", _ENDPOINTS, ids=lambda endpoint: endpoint.path)

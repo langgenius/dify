@@ -31,7 +31,7 @@ from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.base import TypeBase
 from models.engine import db
-from models.enums import EndUserType
+from models.enums import AppStatus, EndUserType
 from models.model import App, AppMode, EndUser
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowRun, WorkflowType
@@ -761,6 +761,20 @@ def test_resolve_user_from_database_returns_account(sqlite_tool_db: SqliteToolDb
     assert resolved.id == account.id
     assert resolved.current_tenant_id == tenant.id
     assert inspect(resolved).detached is True
+
+
+@pytest.mark.parametrize("restriction", ["disabled", "foreign"])
+def test_legacy_tool_rechecks_source_app_before_invoking_pinned_workflow(
+    sqlite_tool_db: SqliteToolDb, restriction: str
+) -> None:
+    app = _persist_app(sqlite_tool_db)
+    _persist_workflow(sqlite_tool_db, version="1")
+    if restriction == "disabled":
+        app.status = AppStatus.DISABLED
+        sqlite_tool_db.caller_session.commit()
+    tool = _build_tool(tenant_id=OTHER_TENANT_ID if restriction == "foreign" else TENANT_ID, workflow_app_id=APP_ID)
+    with pytest.raises(ValueError, match="app not found"):
+        list(tool._invoke(sqlite_tool_db.caller_session, ACCOUNT_ID, {}))
 
 
 def test_get_workflow_and_get_app_db_branches(sqlite_tool_db: SqliteToolDb):

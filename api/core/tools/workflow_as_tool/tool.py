@@ -31,6 +31,7 @@ from graphon.enums import WorkflowExecutionStatus
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod
 from graphon.model_runtime.entities.llm_entities import LLMUsage, LLMUsageMetadata
 from models import Account, Tenant
+from models.enums import AppStatus
 from models.model import App, EndUser
 from models.utils.file_input_compat import build_file_from_stored_mapping
 from models.workflow import Workflow
@@ -349,12 +350,18 @@ class WorkflowTool(Tool):
             if not version:
                 stmt = (
                     select(Workflow)
-                    .where(Workflow.app_id == app_id, Workflow.version != Workflow.VERSION_DRAFT)
+                    .where(
+                        Workflow.tenant_id == self.runtime.tenant_id,
+                        Workflow.app_id == app_id,
+                        Workflow.version != Workflow.VERSION_DRAFT,
+                    )
                     .order_by(Workflow.created_at.desc())
                 )
                 workflow = session.scalars(stmt).first()
             else:
-                stmt = select(Workflow).where(Workflow.app_id == app_id, Workflow.version == version)
+                stmt = select(Workflow).where(
+                    Workflow.tenant_id == self.runtime.tenant_id, Workflow.app_id == app_id, Workflow.version == version
+                )
                 workflow = session.scalar(stmt)
 
             if not workflow:
@@ -367,7 +374,9 @@ class WorkflowTool(Tool):
         """
         get the app by app id
         """
-        stmt = select(App).where(App.id == app_id)
+        stmt = select(App).where(
+            App.id == app_id, App.tenant_id == self.runtime.tenant_id, App.status == AppStatus.NORMAL
+        )
         with session_factory.create_session() as session, session.begin():
             app = session.scalar(stmt)
             if not app:

@@ -21,7 +21,7 @@ from models.enums import CustomizeTokenStrategy, EndUserType
 from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconType, Site
 from models.workflow import Workflow, WorkflowType
 from repositories.app.console_repository import ConsoleAppRepository
-from services.app.console_service import ConsoleAppNotFoundError
+from services.app.console_service import ConsoleAppNotFoundError, ConsoleResourceQuotaDisabledError
 from services.app_tracing_config_service import AppTraceSettings
 from services.consumer_service import ConsumerIdentity
 from services.entities.app_entities import (
@@ -200,7 +200,7 @@ def test_all_single_app_operations_preserve_visibility(
                 )
             )
         sqlite_session.commit()
-    with pytest.raises(ConsoleAppNotFoundError):
+    with pytest.raises(ConsoleResourceQuotaDisabledError if visibility == "disabled" else ConsoleAppNotFoundError):
         operation(repository, context, app.id)
     assert sqlite_session.scalar(select(App.id).where(App.id == app.id)) is not None
     assert sqlite_session.scalar(select(func.count()).select_from(AppStar)) == 0

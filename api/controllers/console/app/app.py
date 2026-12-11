@@ -19,6 +19,7 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.app.error import (
     AppNotFoundError,
+    AppQuotaDisabledError,
     InvalidTracingConfigError,
     TracingConfigConflictError,
     TracingConfigNotFoundError,
@@ -27,7 +28,7 @@ from controllers.console.app.error import (
     UnsupportedTracingProviderError,
 )
 from controllers.console.app.response import app_detail_response
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import ConsoleTargetPolicy, console_account_admission
 from controllers.console.workspace.models import LoadBalancingPayload
 from controllers.console.wraps import (
     RBACPermission,
@@ -65,6 +66,7 @@ from services.app.console_service import (
     AppExportAgentNotFoundError,
     AppExportPaidPlanRequiredError,
     ConsoleAppNotFoundError,
+    ConsoleResourceQuotaDisabledError,
     CreatorsPlatformDisabledError,
     InvalidAppAccessModesError,
     InvalidAppExportError,
@@ -321,6 +323,8 @@ class AppResource(Resource):
             return super().dispatch_request(*args, **kwargs)
         except AppExportAgentNotFoundError as error:
             raise NotFound(str(error)) from error
+        except ConsoleResourceQuotaDisabledError as error:
+            raise AppQuotaDisabledError() from error
         except ConsoleAppNotFoundError as error:
             raise AppNotFoundError() from error
         except (InvalidAppExportError, InvalidAppAccessModesError) as error:
@@ -462,9 +466,10 @@ class AppApi(AppResource):
     @console_ns.response(HTTPStatus.NO_CONTENT, "App deleted successfully")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        target_policy=ConsoleTargetPolicy.EXPORT_OR_DELETE,
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
-            RBACCheck(RBACPermission.APP_DELETE, PlainApp()),
+            RBACCheck(RBACPermission.APP_DELETE, PlainApp(include_disabled=True)),
             RBACCheck(RBACPermission.AGENT_DELETE, AgentBehindApp()),
         ],
     )
@@ -515,9 +520,10 @@ class AppExportApi(AppResource):
     @console_ns.response(HTTPStatus.OK, "App exported successfully", console_ns.models[AppExportResponse.__name__])
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        target_policy=ConsoleTargetPolicy.EXPORT_OR_DELETE,
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
-            RBACCheck(RBACPermission.APP_IMPORT_EXPORT_DSL, PlainApp()),
+            RBACCheck(RBACPermission.APP_IMPORT_EXPORT_DSL, PlainApp(include_disabled=True)),
             RBACCheck(RBACPermission.AGENT_IMPORT_EXPORT_DSL, AgentBehindApp()),
         ],
     )

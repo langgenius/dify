@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.public_runtime import published_app_filter
 from models.enums import AppStatus
 from models.model import App, EndUser, Site
+from repositories.app.availability import available_app
 from services.entities.authentication_entities import WebAppSessionRecord
 from services.web_authentication_service import WebAppSessionQuery
 from services.webapp_access_query_service import WebAppAccessQuery, WebAppAccessUnavailableError
@@ -82,7 +83,7 @@ class WebAppAccessQueryRepository(WebAppAccessQuery, WebAppSessionQuery):
                 Site.code == app_code,
                 App.id == app_id,
                 App.enable_site.is_(True),
-                App.status == AppStatus.NORMAL,
+                available_app(),
                 Site.status == AppStatus.NORMAL,
                 EndUser.id == end_user_id,
                 EndUser.tenant_id == App.tenant_id,

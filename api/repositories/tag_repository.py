@@ -18,6 +18,7 @@ from models.knowledge_fs import KnowledgeFSSpaceTagBinding
 from models.model import App, Tag, TagBinding
 from models.skill import Skill
 from models.snippet import CustomizedSnippet
+from repositories.app.availability import available_app
 from repositories.knowledge.dataset_read_repository import lock_dataset_row_for_child_write
 from services.tag_application_service import (
     CreateTagInput,
@@ -452,9 +453,9 @@ class TagRepository(TagStore):
 
         Agent targets are active Native or External roster identities, independent
         of publication and their backing App ids. External targets additionally
-        need an owned, saved, non-deleted head and a non-retired workspace; being
-        disabled does not prevent classification. Missing, archived and workflow-only Agents raise
-        TagBindingTargetNotFoundError without changing any tags or bindings. The
+        need an owned, saved, non-deleted head and a non-retired workspace. The
+        head's manual execution switch does not govern tags. Missing, archived,
+        workflow-only or quota-disabled Agents raise TagBindingTargetNotFoundError. The
         Agent row is locked through the binding write so archival can coordinate
         its cleanup before changing the same identity's lifecycle.
         """
@@ -470,7 +471,7 @@ class TagRepository(TagStore):
                 raise TagBindingTargetNotFoundError(binding.type)
             return
         elif binding.type == "app":
-            stmt = select(App.id).where(App.tenant_id == workspace_id, App.id == binding.target_id)
+            stmt = select(App.id).where(App.tenant_id == workspace_id, App.id == binding.target_id, available_app())
         elif binding.type == "agent":
             stmt = (
                 select(Agent.id)
@@ -499,7 +500,7 @@ class TagRepository(TagStore):
                         ),
                     ),
                     Agent.scope == AgentScope.ROSTER,
-                    Agent.status != AgentStatus.ARCHIVED,
+                    Agent.status == AgentStatus.ACTIVE,
                 )
                 .with_for_update()
             )

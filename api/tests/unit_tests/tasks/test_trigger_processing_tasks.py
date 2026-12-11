@@ -24,10 +24,10 @@ from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
-from models.enums import AppTriggerStatus, AppTriggerType, EndUserType, WorkflowTriggerStatus
+from models.enums import AppStatus, AppTriggerStatus, AppTriggerType, EndUserType, WorkflowTriggerStatus
 from models.model import App, AppMode, EndUser
 from models.trigger import AppTrigger, WorkflowPluginTrigger, WorkflowTriggerLog
-from models.workflow import WorkflowRun
+from models.workflow import Workflow, WorkflowRun
 from services.trigger.subscription_query_service import TriggerSubscriptionRuntime
 from services.trigger.trigger_request_service import TriggerHttpRequestCachingService
 from tasks.async_workflow_tasks import _SANDBOX_QUEUE, execute_workflow_sandbox
@@ -231,17 +231,21 @@ def test_dispatch_skips_request_loading_when_no_workflows_subscribe(
         assert session.scalar(select(WorkflowTriggerLog)) is None
 
 
-def test_dispatch_skips_when_workflow_missing(
-    harness: _Harness, daemon: _Daemon, billing: _Billing, dispatch: _Dispatch
+@pytest.mark.parametrize("disabled", [False, True], ids=["unpublished", "quota-disabled"])
+def test_dispatch_skips_unavailable_target(
+    harness: _Harness, daemon: _Daemon, billing: _Billing, dispatch: _Dispatch, disabled: bool
 ) -> None:
     with harness.session_factory.begin() as session:
         app = session.get(App, dispatch.app_id)
         assert app is not None
-        app.workflow_id = None
+        if disabled:
+            app.status = AppStatus.DISABLED
+        else:
+            app.workflow_id = None
 
     assert dispatch.run(harness) == 0
 
-    assert [sent.method for sent in daemon.requests] == ["GET"]
+    assert daemon.requests == []
     assert billing.requests == []
     with harness.session_factory() as session:
         assert session.scalar(select(WorkflowTriggerLog)) is None
@@ -265,6 +269,40 @@ def test_dispatch_marks_rate_limited_when_quota_exceeded(
 def test_dispatch_commits_quota_and_publishes_actual_workflow_task(
     harness: _Harness, daemon: _Daemon, billing: _Billing, dispatch: _Dispatch
 ) -> None:
+    # The same plugin event also has a published, enabled subscriber with a disabled owning App.
+    other_id = str(uuid4())
+    with harness.session_factory.begin() as session:
+        source = session.scalars(select(Workflow).where(Workflow.app_id == dispatch.app_id)).one()
+        other = make_workflow(
+            app_id=other_id, tenant_id=harness.tenant_id, version=source.version, graph=source.graph_dict
+        )
+        session.add_all(
+            [
+                other,
+                make_app(
+                    app_id=other_id,
+                    tenant_id=harness.tenant_id,
+                    workflow_id=other.id,
+                    mode=AppMode.WORKFLOW,
+                    status=AppStatus.DISABLED,
+                ),
+                AppTrigger(
+                    tenant_id=harness.tenant_id,
+                    app_id=other_id,
+                    node_id="push-node",
+                    trigger_type=AppTriggerType.TRIGGER_PLUGIN,
+                    title="Other",
+                ),
+                WorkflowPluginTrigger(
+                    tenant_id=harness.tenant_id,
+                    app_id=other_id,
+                    node_id="push-node",
+                    provider_id=_PROVIDER,
+                    event_name="push",
+                    subscription_id=dispatch.subscription.id,
+                ),
+            ]
+        )
     daemon.response_data = {"variables": {"ref": "main"}, "cancelled": False}
     previous_app = execute_workflow_sandbox.app
     celery_app = Celery("trigger-worker-dispatch-test", broker="memory://", set_as_current=False)
@@ -282,6 +320,12 @@ def test_dispatch_commits_quota_and_publishes_actual_workflow_task(
                         log = session.scalar(select(WorkflowTriggerLog))
                         end_user = session.scalar(select(EndUser).where(EndUser.app_id == dispatch.app_id))
                         assert log is not None
+                        assert log.app_id == dispatch.app_id
+                        assert (
+                            session.scalar(select(WorkflowTriggerLog.id).where(WorkflowTriggerLog.app_id == other_id))
+                            is None
+                        )
+                        assert session.scalar(select(EndUser.id).where(EndUser.app_id == other_id)) is None
                         assert end_user is not None
                         assert end_user.type == EndUserType.TRIGGER
                         assert log.status == WorkflowTriggerStatus.QUEUED
