@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
@@ -5,7 +6,13 @@ import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app
 
 const placeholderCardIds = Array.from({ length: 16 }, (_, index) => `empty-card-${index}`)
 
-export function ExternalAgentEmptyState({ onClearFilters }: { onClearFilters?: () => void }) {
+export function ExternalAgentEmptyState({
+  onClearFilters,
+  actions,
+}: {
+  onClearFilters?: () => void
+  actions?: ReactNode
+}) {
   const { t } = useTranslation(['agentRoster'])
 
   return (
@@ -38,10 +45,14 @@ export function ExternalAgentEmptyState({ onClearFilters }: { onClearFilters?: (
           </p>
           {onClearFilters && <p>{t(($) => $['roster.emptySearchDescription'])}</p>}
         </div>
-        {onClearFilters && (
+        {onClearFilters ? (
           <Button size="small" variant="secondary" onClick={onClearFilters}>
             {t(($) => $['roster.clearFilters'])}
           </Button>
+        ) : (
+          actions !== undefined && (
+            <div className="flex flex-wrap items-center justify-center gap-2">{actions}</div>
+          )
         )}
       </div>
     </div>
