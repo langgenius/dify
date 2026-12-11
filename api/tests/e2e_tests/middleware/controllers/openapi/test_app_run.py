@@ -216,7 +216,7 @@ def test_run_with_insufficient_scope_returns_403(
     flask_app: Flask, auth_headers, app_in_workspace, monkeypatch: pytest.MonkeyPatch
 ):
     """Admit the real token, then give its context no scopes."""
-    from libs.oauth_bearer import AuthContext
+    from controllers.openapi.auth.data import AuthContext
 
     monkeypatch.setattr(AuthContext, "scopes", property(lambda _self: frozenset()))
 

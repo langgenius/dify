@@ -9,9 +9,11 @@ from werkzeug.exceptions import HTTPException, NotFound, Unauthorized
 
 from configs import dify_config
 from constants.oauth_bearer import TokenType
+from controllers.common.wraps import assert_bearer_feature_enabled
 from controllers.openapi import api
 from controllers.openapi._audit import emit_personal_request, personal_audit_targets
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.grant_access import authenticate_oauth_token
 from controllers.openapi.auth.personal_access import authenticate_personal_token
 from controllers.openapi.auth.pipelines import pipeline_for_subject
@@ -22,7 +24,7 @@ from controllers.openapi.auth.subjects import subject_from_auth
 from core.db.session_factory import session_factory
 from core.logging.context import get_trace_id
 from enums import DeploymentEdition
-from libs.oauth_bearer import AuthContext, assert_bearer_feature_enabled, extract_bearer
+from libs.token import extract_bearer_token
 from services.authorization_server.contracts import InvalidToken
 
 # One answer for every rejection reason - unknown prefix, no live row, expired, another server's
@@ -52,7 +54,7 @@ def admit_bearer() -> AuthContext:
         assert_license_valid()
     assert_bearer_feature_enabled()
 
-    token = extract_bearer(request)
+    token = extract_bearer_token(request)
     if not token:
         raise Unauthorized("bearer required")
     token_type = TokenType.for_token(token)

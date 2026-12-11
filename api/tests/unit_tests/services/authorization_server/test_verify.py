@@ -10,9 +10,12 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import update
 
-from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT, SubjectType, TokenType
+from constants.oauth_bearer import SubjectType, TokenType
+from libs.datetime_utils import utc_now
+from libs.helper import sha256_hex
 from models.oauth import OAuthAccessToken
-from services.authorization_server.contracts import BearerVerifier, InvalidToken, sha256_hex, utcnow
+from repositories.oauth_token_repository import TOKEN_CACHE_KEY_FMT
+from services.authorization_server.contracts import BearerVerifier, InvalidToken
 from tests.helpers.unit.knowledge_agent import DeploymentSwitch, World, revoke_form
 
 
@@ -115,7 +118,7 @@ def test_a_row_whose_account_binding_disagrees_with_its_type_is_refused(
                 client_id="difyctl",
                 device_label="laptop",
                 prefix=token_type.prefix,
-                expires_at=utcnow() + timedelta(days=1),
+                expires_at=utc_now() + timedelta(days=1),
                 subject_issuer="https://idp.example.test",
                 account_id=None if token_type.subject.bound_to_account else world.member,
                 token_hash=sha256_hex(token),

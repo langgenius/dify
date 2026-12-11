@@ -20,28 +20,23 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
 import libs.rate_limit as rate_limit_module
-from constants.oauth_bearer import SubjectType, TokenType
+from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, SubjectType, TokenType
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext, GrantLimits
 from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, Subject
 from enums import DeploymentEdition
 from extensions.application_services.authorization_server import authorization_url_settings
-from libs.oauth_bearer import AuthContext, GrantLimits
+from libs.datetime_utils import utc_now
+from libs.helper import sha256_hex
 from machinery.scope import IdScope
 from models import Account, App, OAuthAccessToken, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import AppMode, IconType
 from repositories.oauth_token_repository import SQLAlchemyOAuthTokenLookup
-from services.authorization_server.contracts import (
-    ACCOUNT_ISSUER_SENTINEL,
-    AuthorizationUrlSettings,
-    BearerVerifier,
-    VerifiedBearer,
-    sha256_hex,
-    utcnow,
-)
+from services.authorization_server.contracts import AuthorizationUrlSettings, BearerVerifier, VerifiedBearer
 from services.authorization_server.registry import ResourceRegistry
 from services.authorization_server.verify import TokenVerifier
 from services.enterprise.enterprise_service import WebAppSettings
@@ -222,7 +217,7 @@ def seed_token(sessions: sessionmaker[Session], auth: AuthContext, *, token: str
         client_id=auth.client_id or CLIENT_ID,
         device_label="laptop",
         prefix=auth.token_type.prefix,
-        expires_at=auth.expires_at or utcnow() + timedelta(days=1),
+        expires_at=auth.expires_at or utc_now() + timedelta(days=1),
         subject_issuer=auth.subject_issuer or ACCOUNT_ISSUER_SENTINEL,
         account_id=str(auth.account_id) if auth.account_id else None,
         token_hash=sha256_hex(token),

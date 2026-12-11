@@ -17,11 +17,12 @@ from datetime import timedelta
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from libs.helper import sha256_hex
 from libs.rate_limit import enforce_bearer_rate_limit
 from models.account import Account, AccountStatus, TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
-from services.authorization_server.contracts import BearerVerifier, Clock, InvalidToken, aware, sha256_hex
+from services.authorization_server.contracts import BearerVerifier, Clock, InvalidToken, aware
 from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 

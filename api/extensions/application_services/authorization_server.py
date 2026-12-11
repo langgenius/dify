@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from extensions.ext_redis import RedisClientWrapper
+from libs.datetime_utils import utc_now
 from repositories.oauth_token_repository import SQLAlchemyOAuthTokenLookup
 from services.authorization_server.adapters import fetch_client_metadata
 from services.authorization_server.authorization import AuthorizationServer
@@ -21,7 +22,6 @@ from services.authorization_server.contracts import (
     AuthorizationUrlSettings,
     BearerVerifier,
     ConnectionDirectory,
-    utcnow,
 )
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.tokens import GrantStore
@@ -68,7 +68,7 @@ def build_authorization_server_services(
     knowledge = ProtectedResource(
         spec=KNOWLEDGE_RESOURCE,
         policy=KnowledgeAgentResourcePolicy(policy=knowledge_policy, session_maker=database_client),
-        tokens=GrantStore(spec=KNOWLEDGE_RESOURCE, settings=settings, redis_client=redis, clock=utcnow),
+        tokens=GrantStore(spec=KNOWLEDGE_RESOURCE, settings=settings, redis_client=redis, clock=utc_now),
     )
     openapi = ProtectedResource(
         spec=OPENAPI_RESOURCE,
@@ -77,7 +77,7 @@ def build_authorization_server_services(
                 dify_config.OPENAPI_ENABLED and dify_config.ENABLE_OAUTH_BEARER and dify_config.OPENAPI_MCP_ENABLED
             )
         ),
-        tokens=GrantStore(spec=OPENAPI_RESOURCE, settings=settings, redis_client=redis, clock=utcnow),
+        tokens=GrantStore(spec=OPENAPI_RESOURCE, settings=settings, redis_client=redis, clock=utc_now),
     )
     resources = ResourceRegistry([knowledge, openapi], default=knowledge)
     return AuthorizationServerServices(
@@ -91,9 +91,9 @@ def build_authorization_server_services(
                 session_maker=database_client,
                 redis_client=redis,
                 fetch_client_metadata=fetch_client_metadata,
-                clock=utcnow,
+                clock=utc_now,
             ),
-            clock=utcnow,
+            clock=utc_now,
         ),
         # A token with no grant works only on openapi.
         verifier=TokenVerifier(

@@ -18,10 +18,10 @@ from constants.oauth_bearer import GRANT_BOUND_SCOPES, Scope, TokenType
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for, iter_handlers
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import CatalogMeta, Effect, EndpointSpec, Kind, spec_of
 from extensions.ext_application_services import ApplicationServices
-from libs.oauth_bearer import AuthContext
 from machinery.context import AccountRequestContext
 from machinery.scope import UNRESTRICTED
 from models.account import TenantAccountJoin, TenantAccountRole

@@ -10,6 +10,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, Unauthorized
 
+from constants.oauth_bearer import Scope, TokenType
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import CheckScope, CheckSubject
@@ -22,7 +23,6 @@ from enums.creator import CreatorUserRole
 from extensions.application_services.app import AppServices
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.ext_application_services import ApplicationServices
-from libs.oauth_bearer import Scope, TokenType
 from models.account import Tenant, TenantStatus
 from models.enums import EndUserType
 from models.model import App, AppMode, AppStar, EndUser

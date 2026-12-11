@@ -5,7 +5,6 @@ Nothing here touches the database or Redis, so a resource's own contracts can im
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -19,10 +18,6 @@ ClientMetadataFetcher = Callable[[str], tuple[int, bytes]]
 Clock = Callable[[], datetime]
 
 CONNECTIONS_UNAVAILABLE = "MCP connections are not enabled"
-
-# PostgreSQL partial unique indexes treat NULLs as distinct. Account tokens use
-# a non-null issuer so the active-token uniqueness key remains stable.
-ACCOUNT_ISSUER_SENTINEL = "dify:account"
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
 
@@ -414,11 +409,6 @@ class AuthorizationRedis(Protocol):
     def ttl(self, name: str, /) -> int: ...
 
 
-def utcnow() -> datetime:
-    """The default clock of the authorization server."""
-    return datetime.now(UTC)
-
-
 @overload
 def aware(value: datetime) -> datetime: ...
 
@@ -432,10 +422,6 @@ def aware(value: datetime | None) -> datetime | None:
     if value is None:
         return None
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-
-
-def sha256_hex(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def is_loopback_url(url: str) -> bool:

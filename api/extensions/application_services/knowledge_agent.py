@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from extensions.application_services.authorization_server import AuthorizationServerServices
+from libs.datetime_utils import utc_now
 from services.authorization_server.connections import PersonalTokenIssuer
-from services.authorization_server.contracts import utcnow
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
 from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
@@ -83,7 +83,7 @@ def build_knowledge_agent_services(
                 ),
                 connections=authorization_server.connections,
                 policy=policy,
-                clock=utcnow,
+                clock=utc_now,
             )
         ),
         create_mcp_server=create_mcp_server,

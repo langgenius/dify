@@ -37,7 +37,7 @@ from controllers.openapi.auth.grant_access import openapi_challenge
 from controllers.openapi.auth.router import admit_bearer
 from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
-from libs.oauth_bearer import extract_bearer
+from libs.token import extract_bearer_token
 from services.dsl_content import DSL_MAX_SIZE
 
 PROTOCOL_VERSION_HEADER: Final = "MCP-Protocol-Version"
@@ -211,7 +211,7 @@ class OpenApiMcpApi(Resource):
             return _accepted()
         caller = McpCaller(
             authorization=request.headers.get(AUTHORIZATION_HEADER),
-            token=extract_bearer(request),
+            token=extract_bearer_token(request),
             trace_id=request.headers.get(TRACE_ID_HEADER),
             protocol_version=protocol_version,
         )

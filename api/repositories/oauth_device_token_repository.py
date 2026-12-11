@@ -1,17 +1,15 @@
-"""SQLAlchemy persistence adapter for OAuth device tokens and sessions."""
+"""SQLAlchemy persistence adapter for OAuth device tokens."""
 
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT
 from extensions.ext_redis import RedisClientWrapper
 from models.oauth import OAuthAccessToken
+from repositories.oauth_token_repository import TOKEN_CACHE_KEY_FMT
 from services.oauth_device_contracts import (
-    OAuthDeviceSession,
-    OAuthDeviceSessionPage,
     OAuthDeviceTokenRotation,
     OAuthDeviceTokenWrite,
 )
@@ -118,76 +116,4 @@ class SQLAlchemyOAuthDeviceTokenRepository:
                 self._redis.delete(*cache_keys)
             except Exception:
                 logger.exception("failed to invalidate rolled-back OAuth token caches")
-        return True
-
-    def list_account_sessions(
-        self,
-        *,
-        account_id: str,
-        page: int,
-        limit: int,
-    ) -> OAuthDeviceSessionPage:
-        now = datetime.now(UTC)
-        filters = (
-            OAuthAccessToken.account_id == account_id,
-            OAuthAccessToken.revoked_at.is_(None),
-            OAuthAccessToken.token_hash.is_not(None),
-            OAuthAccessToken.expires_at > now,
-        )
-        with self._session_factory() as session:
-            total = session.scalar(select(func.count()).select_from(OAuthAccessToken).where(*filters)) or 0
-            records = session.scalars(
-                select(OAuthAccessToken)
-                .where(*filters)
-                .order_by(OAuthAccessToken.created_at.desc())
-                .offset((page - 1) * limit)
-                .limit(limit)
-            ).all()
-
-        return OAuthDeviceSessionPage(
-            page=page,
-            limit=limit,
-            total=total,
-            items=tuple(
-                OAuthDeviceSession(
-                    id=record.id,
-                    prefix=record.prefix,
-                    client_id=record.client_id,
-                    device_label=record.device_label,
-                    created_at=record.created_at,
-                    last_used_at=record.last_used_at,
-                    expires_at=record.expires_at,
-                )
-                for record in records
-            ),
-        )
-
-    def revoke_account_session(self, *, account_id: str, token_id: str) -> bool:
-        old_hash: str | None
-        with self._session_factory() as session:
-            prior = session.execute(
-                select(OAuthAccessToken.id, OAuthAccessToken.token_hash)
-                .where(
-                    OAuthAccessToken.id == token_id,
-                    OAuthAccessToken.account_id == account_id,
-                    OAuthAccessToken.revoked_at.is_(None),
-                )
-                .with_for_update()
-            ).first()
-            if prior is None:
-                return False
-
-            old_hash = prior.token_hash
-            session.execute(
-                update(OAuthAccessToken)
-                .where(
-                    OAuthAccessToken.id == prior.id,
-                    OAuthAccessToken.revoked_at.is_(None),
-                )
-                .values(revoked_at=datetime.now(UTC), token_hash=None)
-            )
-            session.commit()
-
-        if old_hash:
-            self._redis.delete(TOKEN_CACHE_KEY_FMT.format(hash=old_hash))
         return True

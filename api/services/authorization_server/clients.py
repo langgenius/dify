@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from libs.helper import sha256_hex
 from models.oauth import OAuthClient, OAuthGrant
 from services.authorization_server.contracts import (
     AccessError,
@@ -32,7 +33,6 @@ from services.authorization_server.contracts import (
     Clock,
     OAuthError,
     aware,
-    sha256_hex,
 )
 from services.authorization_server.oauth import (
     client_display_name,

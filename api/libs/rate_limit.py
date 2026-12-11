@@ -1,9 +1,8 @@
 """Typed rate-limit decorator over ``libs.helper.RateLimiter`` (sliding-
-window Redis ZSET). Apply after auth decorators so account/email/token-id
-scopes can read the openapi auth ContextVar (see
-:func:`libs.oauth_bearer.try_get_auth_ctx`). Use :func:`enforce` when the
-bucket key is computed in-handler. RFC-8628 ``slow_down`` is inline — its
-response shape isn't generic 429.
+window Redis ZSET). The decorator keys IP and session scopes from the request;
+use :func:`enforce` when the bucket key is computed in-handler (account,
+email and token scopes). RFC-8628 ``slow_down`` is inline — its response
+shape isn't generic 429.
 """
 
 from __future__ import annotations
@@ -55,7 +54,6 @@ LIMIT_DEVICE_FLOW_APPROVE = RateLimit(
 )
 LIMIT_LOOKUP_PUBLIC = RateLimit(60, timedelta(minutes=5), (RateLimitScope.IP,))
 LIMIT_ME_PER_ACCOUNT = RateLimit(60, timedelta(minutes=1), (RateLimitScope.ACCOUNT,))
-LIMIT_ME_PER_EMAIL = RateLimit(60, timedelta(minutes=1), (RateLimitScope.SUBJECT_EMAIL,))
 LIMIT_BEARER_PER_TOKEN = RateLimit(
     limit=dify_config.OPENAPI_RATE_LIMIT_PER_TOKEN,
     window=timedelta(minutes=1),
@@ -69,27 +67,8 @@ def _one_key(scope: RateLimitScope) -> str:
             return f"ip:{extract_remote_ip(request) or 'unknown'}"
         case RateLimitScope.SESSION:
             return f"session:{session.get('_id', 'anon')}"
-        case RateLimitScope.ACCOUNT:
-            from libs.oauth_bearer import try_get_auth_ctx
-
-            ctx = try_get_auth_ctx()
-            if ctx and ctx.account_id:
-                return f"account:{ctx.account_id}"
-            return "account:anon"
-        case RateLimitScope.SUBJECT_EMAIL:
-            from libs.oauth_bearer import try_get_auth_ctx
-
-            ctx = try_get_auth_ctx()
-            if ctx and ctx.subject_email:
-                return f"subject:{ctx.subject_email}"
-            return "subject:anon"
-        case RateLimitScope.TOKEN_ID:
-            from libs.oauth_bearer import try_get_auth_ctx
-
-            ctx = try_get_auth_ctx()
-            if ctx and ctx.token_id:
-                return f"token:{ctx.token_id}"
-            return "token:anon"
+        case RateLimitScope.ACCOUNT | RateLimitScope.SUBJECT_EMAIL | RateLimitScope.TOKEN_ID:
+            raise ValueError(f"the {scope} rate-limit key is composed by the caller; use enforce()")
 
 
 def _composite_key(scopes: tuple[RateLimitScope, ...]) -> str:

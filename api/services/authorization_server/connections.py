@@ -9,6 +9,7 @@ from itertools import starmap
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from libs.datetime_utils import utc_now
 from models.oauth import OAuthClient, OAuthGrant
 from services.authorization_server.contracts import (
     AccessError,
@@ -20,7 +21,6 @@ from services.authorization_server.contracts import (
     IssuedToken,
     RevocationReason,
     aware,
-    utcnow,
 )
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 
@@ -34,7 +34,7 @@ class Connections(ConnectionDirectory):
     """Reads and ends grants of every registered server; a grant is ended through its own server's store."""
 
     def __init__(
-        self, *, resources: ResourceRegistry, session_maker: sessionmaker[Session], clock: Clock = utcnow
+        self, *, resources: ResourceRegistry, session_maker: sessionmaker[Session], clock: Clock = utc_now
     ) -> None:
         self._resources = resources
         self._sessions = session_maker

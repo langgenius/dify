@@ -10,13 +10,14 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT, TokenType
+from constants.oauth_bearer import TokenType
 from extensions.ext_redis import RedisClientWrapper
 from models.account import Account, AccountStatus
 from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.oauth_token_repository import (
     NEGATIVE_TTL_SECONDS,
     POSITIVE_TTL_SECONDS,
+    TOKEN_CACHE_KEY_FMT,
     SQLAlchemyOAuthTokenLookup,
 )
 from services.authorization_server.contracts import StoredToken

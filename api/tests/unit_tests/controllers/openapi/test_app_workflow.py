@@ -51,11 +51,11 @@ from controllers.openapi.app_workflow import (
     run_draft_node,
 )
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from core.helper import encrypter
 from extensions.ext_application_services import ApplicationServices
 from graphon.variables import SecretVariable, StringVariable, VariableBase
-from libs.oauth_bearer import AuthContext
 from models.account import Account, Tenant
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType

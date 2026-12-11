@@ -11,13 +11,14 @@ from werkzeug.exceptions import Forbidden
 
 from constants.oauth_bearer import Scope
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext, GrantLimits
 from controllers.openapi.auth.loaders import load_app, load_workspace, route_has_app, route_has_workspace
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
-from libs.oauth_bearer import AuthContext, GrantLimits
+from libs.helper import sha256_hex
 from libs.rate_limit import enforce_bearer_rate_limit
-from services.authorization_server.contracts import ChallengeError, VerifiedBearer, challenge, sha256_hex
+from services.authorization_server.contracts import ChallengeError, VerifiedBearer, challenge
 from services.openapi_resource.profile import OPENAPI_RESOURCE
 
 if TYPE_CHECKING:

@@ -8,8 +8,8 @@ from collections.abc import Sequence
 from hashlib import sha256
 from typing import Protocol
 
+from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL
 from machinery.context import RequestContext
-from services.authorization_server.contracts import ACCOUNT_ISSUER_SENTINEL
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_contracts import (
     DEFAULT_POLL_INTERVAL_SECONDS,
@@ -46,8 +46,6 @@ from services.oauth_device_contracts import (
     InvalidTransitionError,
     InvalidUserCodeError,
     IssuedOAuthToken,
-    OAuthDeviceSessionNotFoundError,
-    OAuthDeviceSessionPage,
     OAuthDeviceSSOConfigurationError,
     OAuthDeviceSSOInitiationError,
     OAuthDeviceTokenRotation,
@@ -130,18 +128,6 @@ class OAuthDeviceTokenIssuer(Protocol):
     def rollback_token(self, token: IssuedOAuthToken) -> bool: ...
 
 
-class OAuthDeviceSessionRepository(Protocol):
-    def list_account_sessions(
-        self,
-        *,
-        account_id: str,
-        page: int,
-        limit: int,
-    ) -> OAuthDeviceSessionPage: ...
-
-    def revoke_account_session(self, *, account_id: str, token_id: str) -> bool: ...
-
-
 class OAuthDeviceTokenPersistence(Protocol):
     def rotate_token(self, token: OAuthDeviceTokenWrite) -> OAuthDeviceTokenRotation: ...
 
@@ -200,7 +186,6 @@ class OAuthDeviceApplicationService:
         accounts: OAuthDeviceAccountQuery,
         workspaces: DeviceWorkspaceQuery,
         tokens: OAuthDeviceTokenIssuer,
-        sessions: OAuthDeviceSessionRepository,
         sso: OAuthDeviceSSOGateway,
         external_approval_limiter: ExternalApprovalLimiter,
         settings: OAuthDeviceSettings,
@@ -209,18 +194,9 @@ class OAuthDeviceApplicationService:
         self._accounts = accounts
         self._workspaces = workspaces
         self._tokens = tokens
-        self._sessions = sessions
         self._sso = sso
         self._external_approval_limiter = external_approval_limiter
         self._settings = settings
-
-    def list_account_sessions(self, *, account_id: str, page: int, limit: int) -> OAuthDeviceSessionPage:
-        return self._sessions.list_account_sessions(account_id=account_id, page=page, limit=limit)
-
-    def revoke_account_session(self, *, account_id: str, token_id: str) -> DeviceMutation:
-        if not self._sessions.revoke_account_session(account_id=account_id, token_id=token_id):
-            raise OAuthDeviceSessionNotFoundError(token_id)
-        return DeviceMutation(status="revoked")
 
     def start(
         self,

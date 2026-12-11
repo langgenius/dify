@@ -18,6 +18,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from libs.helper import sha256_hex
 from libs.uuid_utils import uuidv7
 from models.account import Tenant
 from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant, OAuthRefreshToken
@@ -37,7 +38,6 @@ from services.authorization_server.contracts import (
     RevocationReason,
     access_unavailable,
     aware,
-    sha256_hex,
 )
 from services.authorization_server.oauth import (
     AUTHORIZATION_CODE_TTL_SECONDS,

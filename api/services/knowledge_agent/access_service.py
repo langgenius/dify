@@ -22,7 +22,8 @@ from collections.abc import Iterable
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from services.authorization_server.contracts import BearerVerifier, Clock, utcnow
+from libs.datetime_utils import utc_now
+from services.authorization_server.contracts import BearerVerifier, Clock
 from services.knowledge_agent.authentication import KnowledgeAgentBearerAuthentication
 from services.knowledge_agent.contracts import (
     AUDIT_GRANT_CREATED,
@@ -52,7 +53,7 @@ class KnowledgeAgentAccessService:
         session_maker: sessionmaker[Session],
         verifier: BearerVerifier,
         policy: KnowledgeAgentAccessPolicy,
-        clock: Clock = utcnow,
+        clock: Clock = utc_now,
     ) -> None:
         self._policy = policy
         self._authentication = KnowledgeAgentBearerAuthentication(

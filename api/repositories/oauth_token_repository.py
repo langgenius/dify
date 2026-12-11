@@ -12,7 +12,7 @@ import json
 import logging
 import uuid
 from datetime import datetime
-from typing import NotRequired
+from typing import NotRequired, Protocol
 
 from pydantic import TypeAdapter
 from sqlalchemy import select, update
@@ -20,19 +20,13 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
-from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT
+from libs.datetime_utils import utc_now
 from models.oauth import OAuthAccessToken, OAuthGrant
-from services.authorization_server.contracts import (
-    AuthorizationRedis,
-    StoredGrant,
-    StoredToken,
-    TokenLookup,
-    aware,
-    utcnow,
-)
+from services.authorization_server.contracts import AuthorizationRedis, StoredGrant, StoredToken, TokenLookup, aware
 
 logger = logging.getLogger(__name__)
 
+TOKEN_CACHE_KEY_FMT = "auth:token:{hash}"
 POSITIVE_TTL_SECONDS = 60
 NEGATIVE_TTL_SECONDS = 10
 AUDIT_OAUTH_EXPIRED = "oauth.token_expired"
@@ -103,6 +97,15 @@ def _grant_live(grant: OAuthGrant | None, now: datetime) -> bool:
     return aware(grant.expires_at) > now
 
 
+class _TokenCacheClient(Protocol):
+    def delete(self, *names: str | bytes) -> object: ...
+
+
+def invalidate_oauth_token_cache(client: _TokenCacheClient, token_hash: str) -> None:
+    """Drop the cached lookup of ``token_hash``; every writer that revokes or rotates a row calls it."""
+    client.delete(TOKEN_CACHE_KEY_FMT.format(hash=token_hash))
+
+
 class SQLAlchemyOAuthTokenLookup(TokenLookup):
     def __init__(self, *, session_maker: sessionmaker[Session], redis_client: AuthorizationRedis) -> None:
         self._sessions = session_maker
@@ -115,7 +118,7 @@ class SQLAlchemyOAuthTokenLookup(TokenLookup):
         cached = self._cache_get(raw)
         if cached is not None:
             # An entry outlives its row's expiry by up to its TTL; past it, the database decides.
-            if not _expired(cached.expires_at, utcnow()):
+            if not _expired(cached.expires_at, utc_now()):
                 return cached
         stored = self._load(token_hash)
         if stored is None:
@@ -131,7 +134,7 @@ class SQLAlchemyOAuthTokenLookup(TokenLookup):
                 self._cache_set_negative(token_hash)
                 return None
             row, grant = found
-            now = utcnow()
+            now = utc_now()
             expires_at = aware(row.expires_at)
             if _expired(expires_at, now):
                 self.hard_expire(session, row.id, token_hash)
@@ -166,7 +169,7 @@ class SQLAlchemyOAuthTokenLookup(TokenLookup):
         result = session.execute(
             update(OAuthAccessToken)
             .where(OAuthAccessToken.id == row_id, OAuthAccessToken.revoked_at.is_(None))
-            .values(revoked_at=utcnow(), token_hash=None)
+            .values(revoked_at=utc_now(), token_hash=None)
         )
         session.commit()
         if isinstance(result, CursorResult) and result.rowcount == 1:

@@ -10,11 +10,11 @@ from constants.oauth_bearer import TokenType
 from controllers.openapi import node_types
 from controllers.openapi._models import NodeTypeDetailResponse
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.code import CodeNode
 from graphon.nodes.http_request import HttpRequestNode
-from libs.oauth_bearer import AuthContext
 from services.workflow_service import WorkflowService
 
 

@@ -5,9 +5,9 @@ from collections.abc import Sequence
 
 from sqlalchemy import select, update
 
+from libs.helper import sha256_hex
 from models.account import Tenant
 from models.oauth import OAuthAccessToken, OAuthRefreshToken
-from services.authorization_server.contracts import sha256_hex
 from services.authorization_server.tokens import TOKEN_ROW_LABEL_INDEXED
 from tests.helpers.unit.knowledge_agent import OPENAPI_URL, URLS, World, authorize, exchange, register
 

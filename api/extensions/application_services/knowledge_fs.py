@@ -5,12 +5,12 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.ext_storage import storage
+from libs.datetime_utils import utc_now
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from repositories.knowledge_fs.staged_upload_repository import SQLAlchemyStagedUploadRepository
 from repositories.sqlalchemy_knowledge_fs_capability_issuance_auditor import (
     SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor,
 )
-from services.authorization_server.contracts import utcnow
 from services.feature_service import FeatureService
 from services.file_scan import FileScanService
 from services.file_service import UploadFileCreator
@@ -200,6 +200,6 @@ def build_knowledge_fs_services(
                 knowledge_file_size_limit=FeatureService.get_knowledge_file_size_limit
             ),
             readiness=RuntimeKnowledgeFSReadiness(load_runtime=load_runtime),
-            clock=utcnow,
+            clock=utc_now,
         ),
     )

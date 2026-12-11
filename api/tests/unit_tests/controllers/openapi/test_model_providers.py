@@ -21,6 +21,7 @@ from controllers.openapi._models import (
 )
 from controllers.openapi._search import matches
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.model_providers import (
     ModelCredentialsApi,
@@ -41,7 +42,6 @@ from graphon.model_runtime.entities.provider_entities import (
     FormType,
     ProviderCredentialSchema,
 )
-from libs.oauth_bearer import AuthContext
 from services.entities.model_provider_entities import (
     CustomConfigurationResponse,
     CustomConfigurationStatus,

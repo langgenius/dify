@@ -571,7 +571,6 @@ def _build_oauth_device_service(
             tokens=token_repository,
             ttl_policy=EnvironmentOAuthDeviceTokenTTLPolicy(),
         ),
-        sessions=token_repository,
         sso=EnterpriseOAuthDeviceSSOGateway(
             redis=redis,
             enterprise_service=EnterpriseService(),

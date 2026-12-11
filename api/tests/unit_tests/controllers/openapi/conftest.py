@@ -14,10 +14,10 @@ from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import TokenType
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.spec import EndpointSpec
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
-from libs.oauth_bearer import AuthContext
 from models import Account, App, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus

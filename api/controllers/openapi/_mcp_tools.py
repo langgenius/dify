@@ -139,7 +139,7 @@ class McpCaller:
     """Who sent the MCP request, read once from its headers."""
 
     authorization: str | None  # the raw Authorization header, forwarded to the op as is
-    token: str | None  # the bearer token in ``authorization`` (``extract_bearer``), which decides the visible ops
+    token: str | None  # the bearer token in ``authorization`` (``extract_bearer_token``), which decides the visible ops
     trace_id: str | None
     protocol_version: str  # the negotiated MCP version, which decides whether results carry structuredContent
 

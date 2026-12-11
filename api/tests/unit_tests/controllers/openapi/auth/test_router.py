@@ -86,7 +86,7 @@ def test_endpoint_edition_gate_404s_before_the_bearer_is_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-    monkeypatch.setattr(f"{ROUTER}.extract_bearer", never_reached)
+    monkeypatch.setattr(f"{ROUTER}.extract_bearer_token", never_reached)
     view = _guard(_nothing, edition=ENTERPRISE_ONLY)
 
     with app.test_request_context("/openapi/v1/permitted-external-apps"):
@@ -100,12 +100,12 @@ def test_a_dead_licence_403s_an_unauthenticated_caller_on_every_route_in_enterpr
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The licence is a fact about the deployment, so the router checks it once,
-    for every route, before `extract_bearer` - a caller with no bearer at all
+    for every route, before `extract_bearer_token` - a caller with no bearer at all
     sees 403, not 401.
     """
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
     monkeypatch.setattr(FEATURES, lambda: system_features(license_status=LicenseStatus.EXPIRED))
-    monkeypatch.setattr(f"{ROUTER}.extract_bearer", never_reached)
+    monkeypatch.setattr(f"{ROUTER}.extract_bearer_token", never_reached)
     view = _guard(_nothing)
 
     with app.test_request_context("/openapi/v1/account"):
@@ -122,7 +122,7 @@ def test_a_disabled_bearer_feature_503s_before_the_bearer_is_read(
     the device endpoints do instead of a 500 from the unbound authenticator.
     """
     config_overrides(ENABLE_OAUTH_BEARER=False)
-    monkeypatch.setattr(f"{ROUTER}.extract_bearer", never_reached)
+    monkeypatch.setattr(f"{ROUTER}.extract_bearer_token", never_reached)
     view = _guard(_nothing)
 
     with app.test_request_context("/openapi/v1/account"):

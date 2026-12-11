@@ -9,7 +9,7 @@ from typing import Protocol, override
 from pydantic import BaseModel, Field, ValidationError
 
 from configs import dify_config
-from constants.oauth_bearer import TokenType
+from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, TokenType
 from extensions.ext_redis import RedisClientWrapper
 from libs import jws
 from libs.device_flow_security import (
@@ -19,9 +19,8 @@ from libs.device_flow_security import (
     mint_approval_grant,
     verify_approval_grant,
 )
-from libs.helper import RateLimiter
+from libs.helper import RateLimiter, sha256_hex
 from libs.rate_limit import LIMIT_APPROVE_EXT_PER_EMAIL
-from services.authorization_server.contracts import ACCOUNT_ISSUER_SENTINEL, sha256_hex
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_application_service import (
     ExternalApprovalLimiter,

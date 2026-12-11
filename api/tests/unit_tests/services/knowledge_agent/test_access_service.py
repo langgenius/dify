@@ -12,11 +12,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TokenType
+from libs.helper import sha256_hex
 from models.account import TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.oauth_access_token_repository import SQLAlchemyOAuthAccessTokenRepository
-from services.authorization_server.contracts import AccessError, ConsentSection, OAuthError, sha256_hex
+from services.authorization_server.contracts import AccessError, ConsentSection, OAuthError
 from services.knowledge_agent.access_service import (
     KnowledgeAgentAuthFailure,
     KnowledgeAgentPrincipal,

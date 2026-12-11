@@ -14,11 +14,12 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT
 from core.helper.ssrf_proxy import ResponseTooLargeError
+from libs.helper import sha256_hex
 from models.account import Tenant
 from models.knowledge_agent import KnowledgeAgentGrantSpace
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
+from repositories.oauth_token_repository import TOKEN_CACHE_KEY_FMT
 from services.authorization_server import adapters
 from services.authorization_server.authorization import CODE_REPLAY_MEMORY_SECONDS
 from services.authorization_server.clients import (
@@ -26,7 +27,7 @@ from services.authorization_server.clients import (
     DCR_RATE_WINDOW_SECONDS,
     ClientRegistry,
 )
-from services.authorization_server.contracts import AccessError, ConsentSection, OAuthError, sha256_hex
+from services.authorization_server.contracts import AccessError, ConsentSection, OAuthError
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,

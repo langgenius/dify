@@ -14,6 +14,7 @@ from configs import dify_config
 from controllers.openapi._catalog import CATALOG_HEADER, current_catalog
 from controllers.openapi._errors import CatalogStale
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext, reset_auth_ctx, set_auth_ctx
 from controllers.openapi.auth.grant_access import CheckGrant
 from controllers.openapi.auth.loaders import load_caller
 from controllers.openapi.auth.personal_access import CheckPersonalAccess
@@ -26,7 +27,6 @@ from controllers.openapi.auth.resource_access import CheckResourceAccess
 from controllers.openapi.auth.spec import EndpointSpec
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
 from enums import DeploymentEdition
-from libs.oauth_bearer import AuthContext, reset_auth_ctx, set_auth_ctx
 from machinery.context import AppRequestContext
 from models.account import Account
 from models.model import EndUser

@@ -19,7 +19,7 @@ from werkzeug.exceptions import Forbidden, ImATeapot, NotFound
 from werkzeug.routing import Rule
 from werkzeug.test import TestResponse
 
-import libs.oauth_bearer as oauth_bearer_module
+import controllers.openapi.auth.data as auth_data_module
 import libs.rate_limit as rate_limit_module
 from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import Scope, TokenType
@@ -78,13 +78,13 @@ from controllers.openapi.human_input_form import CheckFormSurface
 from enums import DeploymentEdition
 from enums import WebAppAccessMode as _auth_matrix_WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
+from libs.helper import sha256_hex
 from models import AppMode as _requirements_AppMode
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import EndUserType
 from models.model import App, EndUser
 from models.model import AppMode as _auth_matrix_AppMode
 from models.oauth import OAuthAccessToken
-from services.authorization_server.contracts import sha256_hex
 from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
 from services.enterprise.enterprise_service import WebAppAccessMode as _requirements_WebAppAccessMode
 from services.entities.feature_entities import (
@@ -2522,7 +2522,7 @@ def _run_case(
         # the subject, so the only way to reach the refusal is to blank them here.
         # Keep these rows: they are what catches a third token kind routed
         # somewhere it was not scoped for.
-        monkeypatch.setattr(oauth_bearer_module.AuthContext, "scopes", property(lambda _self: frozenset()))
+        monkeypatch.setattr(auth_data_module.AuthContext, "scopes", property(lambda _self: frozenset()))
 
     features = _system_features(
         edition=edition, webapp_auth=scenario.webapp_auth, license_status=scenario.license_status

@@ -11,10 +11,10 @@ from sqlalchemy.orm import Session
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.loaders import PathParam, load_app
 from controllers.openapi.auth.requirements import Requirement, ResolveCaller
 from controllers.openapi.auth.subjects import subject_from_auth
-from libs.oauth_bearer import AuthContext
 from models import Account, Tenant
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
 from tests.e2e_tests.containers.helpers import generate_valid_password

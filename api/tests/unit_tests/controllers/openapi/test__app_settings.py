@@ -11,10 +11,10 @@ from controllers.openapi._app_settings import WebAppPath
 from controllers.openapi._errors import WebAppAccessModeConsoleOnly, WebAppAccessUnavailable, WebAppPublicAccessDisabled
 from controllers.openapi._models import WebAppAccessPayload
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from enums import WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
-from libs.oauth_bearer import AuthContext
 from models import AppMode
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings

@@ -6,11 +6,11 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT
 from extensions.ext_redis import RedisClientWrapper
+from libs.helper import sha256_hex
 from models.oauth import OAuthAccessToken
 from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
-from services.authorization_server.contracts import sha256_hex
+from repositories.oauth_token_repository import TOKEN_CACHE_KEY_FMT
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_adapters import OAuthDeviceTokenIssuanceGateway
 
@@ -173,55 +173,6 @@ def test_rollback_does_not_restore_predecessor_after_later_rotation(
     first_record = sqlite_session.get(OAuthAccessToken, first.token_id)
     assert first_record is not None
     assert first_record.revoked_at is not None
-
-
-def test_list_account_sessions_pages_only_live_owned_tokens(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    issuer, repository, _redis, _ttl_policy = _repository(sqlite_session_factory)
-    account = _account()
-    for device_label in ("Laptop", "Desktop"):
-        issuer.issue_account_token(
-            account=account,
-            workspace_id="workspace-1",
-            client_id="difyctl",
-            device_label=device_label,
-        )
-    issuer.issue_account_token(
-        account=_account("account-2", "grace@example.com"),
-        workspace_id="workspace-2",
-        client_id="difyctl",
-        device_label="Other",
-    )
-
-    page = repository.list_account_sessions(account_id="account-1", page=1, limit=1)
-
-    assert page.total == 2
-    assert len(page.items) == 1
-    assert page.items[0].device_label in {"Laptop", "Desktop"}
-
-
-def test_revoke_account_session_scopes_update_and_invalidates_cache(
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    issuer, repository, redis, _ttl_policy = _repository(sqlite_session_factory)
-    issued = issuer.issue_account_token(
-        account=_account(),
-        workspace_id="workspace-1",
-        client_id="difyctl",
-        device_label="Laptop",
-    )
-
-    assert repository.revoke_account_session(account_id="account-2", token_id=issued.token_id) is False
-    assert repository.revoke_account_session(account_id="account-1", token_id=issued.token_id) is True
-
-    sqlite_session.expire_all()
-    record = sqlite_session.get(OAuthAccessToken, issued.token_id)
-    assert record is not None
-    assert record.revoked_at is not None
-    assert record.token_hash is None
-    assert redis.deleted == [TOKEN_CACHE_KEY_FMT.format(hash=sha256_hex(issued.token))]
 
 
 def test_issue_external_token_rejects_empty_issuer(sqlite_session_factory: sessionmaker[Session]) -> None:

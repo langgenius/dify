@@ -23,7 +23,7 @@ from pydantic import JsonValue
 from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
-from constants.oauth_bearer import TokenType
+from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, TokenType
 from enums.account import TenantAccountRole
 from extensions.application_services.authorization_server import (
     AuthorizationServerServices,
@@ -35,6 +35,8 @@ from extensions.application_services.knowledge_agent import (
     build_knowledge_agent_services,
 )
 from extensions.ext_redis import RedisClientWrapper, redis_client
+from libs.datetime_utils import utc_now
+from libs.helper import sha256_hex
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from models.oauth import OAuthAccessToken
@@ -44,15 +46,12 @@ from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.connections import Connections, PersonalTokenIssuer
 from services.authorization_server.contracts import (
-    ACCOUNT_ISSUER_SENTINEL,
     AuthorizationServerSettings,
     AuthorizationUrls,
     AuthorizationUrlSettings,
     BearerVerifier,
     Clock,
     ConsentSection,
-    sha256_hex,
-    utcnow,
 )
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.tokens import GrantStore
@@ -602,7 +601,7 @@ class World:
     deployment: DeploymentSwitch
 
 
-def openapi_server(redis: FakeRedis, *, switch: DeploymentSwitch, clock: Clock = utcnow) -> ProtectedResource:
+def openapi_server(redis: FakeRedis, *, switch: DeploymentSwitch, clock: Clock = utc_now) -> ProtectedResource:
     """The openapi MCP server, on while ``switch`` is, for ``other_resources`` of a world sharing ``redis``."""
     return ProtectedResource(
         spec=OPENAPI_RESOURCE,
@@ -616,7 +615,7 @@ def knowledge_agent_world(
     session_factory: sessionmaker[Session],
     redis: FakeRedis | None = None,
     *,
-    clock: Callable[[], datetime] = utcnow,
+    clock: Callable[[], datetime] = utc_now,
     settings: AuthorizationServerSettings = SETTINGS,
     other_resources: Iterable[ProtectedResource] = (),
 ) -> Generator[World]:
@@ -839,7 +838,7 @@ def _device_token(world: World, token_type: TokenType, *, account_id: str | None
             device_label="laptop",
             prefix=token_type.prefix,
             token_hash=sha256_hex(token),
-            expires_at=utcnow() + timedelta(days=1),
+            expires_at=utc_now() + timedelta(days=1),
         )
     )
     return token

@@ -22,6 +22,7 @@ from controllers.mcp._http import BodyTooLargeError, json_response, read_body, t
 from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
 from extensions.ext_application_services import application_services
+from libs.token import extract_bearer_token
 from services.authorization_server.contracts import (
     CONNECTIONS_UNAVAILABLE,
     AuthorizationUrlSettings,
@@ -68,15 +69,14 @@ class KnowledgeAgentMcpApi(Resource):
         urls = authorization_server.urls.for_request(request.host_url)
         if not knowledge_agent.policy.deployment_enabled():
             return json_response({"error": "not_found", "error_description": CONNECTIONS_UNAVAILABLE}, 404)
-        header = request.headers.get("Authorization", "")
-        scheme, _, token = header.partition(" ")
-        if scheme.lower() != "bearer" or not token.strip():
+        token = extract_bearer_token(request)
+        if not token:
             return json_response(
                 {"error": "unauthorized", "error_description": "Sign in to use the knowledge base"},
                 401,
                 {"WWW-Authenticate": challenge(KNOWLEDGE_RESOURCE, urls, served_path=request.path)},
             )
-        auth = knowledge_agent.access.authenticate(token.strip())
+        auth = knowledge_agent.access.authenticate(token)
         if isinstance(auth, KnowledgeAgentAuthFailure):
             if auth.status == 401:
                 refusal = challenge(

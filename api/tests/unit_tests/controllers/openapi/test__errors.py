@@ -49,6 +49,7 @@ from controllers.openapi._errors import (
     RecipientSurfaceMismatch,
 )
 from controllers.openapi._models import Hint
+from controllers.openapi.auth.data import AuthContext
 from controllers.service_api.app.error import (
     AgentNotPublishedError,
     AppUnavailableError,
@@ -59,7 +60,6 @@ from controllers.service_api.app.error import (
     ProviderQuotaExceededError,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from libs.oauth_bearer import AuthContext
 from models.account import Account, AccountStatus
 from services.oauth_device_contracts import ExpiredTokenError
 from tests.helpers.unit.controllers.openapi.auth._world import MOUNT, admit_for_real

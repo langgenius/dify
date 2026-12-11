@@ -7,9 +7,9 @@ from unittest.mock import create_autospec, patch
 
 import pytest
 
-from constants.oauth_bearer import TokenType
+from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, TokenType
+from libs.helper import sha256_hex
 from machinery.context import RequestContext
-from services.authorization_server.contracts import ACCOUNT_ISSUER_SENTINEL, sha256_hex
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_adapters import OAuthDeviceTokenIssuanceGateway
 from services.oauth_device_application_service import (
@@ -44,9 +44,6 @@ from services.oauth_device_contracts import (
     InvalidTransitionError,
     InvalidUserCodeError,
     IssuedOAuthToken,
-    OAuthDeviceSession,
-    OAuthDeviceSessionNotFoundError,
-    OAuthDeviceSessionPage,
     OAuthDeviceSSOConfigurationError,
     OAuthDeviceSSOInitiationError,
     OAuthDeviceTokenRotation,
@@ -186,8 +183,6 @@ class FakeTokens:
     external_issues: int = 0
     account_issues: int = 0
     rollbacks: list[str] = field(default_factory=list)
-    sessions: tuple[OAuthDeviceSession, ...] = ()
-    revoke_allowed: bool = True
 
     def issue_account_token(
         self,
@@ -216,14 +211,6 @@ class FakeTokens:
     def rollback_token(self, token: IssuedOAuthToken) -> bool:
         self.rollbacks.append(token.token_id)
         return True
-
-    def list_account_sessions(self, *, account_id: str, page: int, limit: int) -> OAuthDeviceSessionPage:
-        _ = account_id
-        return OAuthDeviceSessionPage(page=page, limit=limit, total=len(self.sessions), items=self.sessions)
-
-    def revoke_account_session(self, *, account_id: str, token_id: str) -> bool:
-        _ = (account_id, token_id)
-        return self.revoke_allowed
 
 
 @dataclass
@@ -358,7 +345,6 @@ def _harness(*, settings: FakeSettings | None = None) -> Harness:
         accounts=accounts,
         workspaces=workspaces,
         tokens=tokens,
-        sessions=tokens,
         sso=sso,
         external_approval_limiter=limiter,
         settings=settings or FakeSettings(),
@@ -414,33 +400,6 @@ def test_cross_ip_audit_uses_real_token_id_from_poll_payload(caplog: pytest.LogC
 
     assert "token_id=token-1" in caplog.text
     assert "transition:approve-1" not in caplog.text
-
-
-def test_account_sessions_delegate_to_token_repository() -> None:
-    harness = _harness()
-    session = OAuthDeviceSession(
-        id="token-1",
-        prefix="dfoa_",
-        client_id="difyctl",
-        device_label="CLI",
-        created_at=None,
-        last_used_at=None,
-        expires_at=None,
-    )
-    harness.tokens.sessions = (session,)
-
-    result = harness.service.list_account_sessions(account_id="account-1", page=2, limit=10)
-
-    assert result.items == (session,)
-    assert result.page == 2
-
-
-def test_revoke_account_session_hides_missing_or_foreign_token() -> None:
-    harness = _harness()
-    harness.tokens.revoke_allowed = False
-
-    with pytest.raises(OAuthDeviceSessionNotFoundError):
-        harness.service.revoke_account_session(account_id="account-1", token_id="foreign-token")
 
 
 def test_approve_mints_and_publishes_account_payload() -> None:

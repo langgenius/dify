@@ -23,6 +23,7 @@ from controllers.openapi._models import (
     DocumentUpdateResponse,
 )
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.datasets import (
     DatasetApi,
@@ -34,7 +35,6 @@ from controllers.openapi.datasets import (
     _display_status,
     _document_row,
 )
-from libs.oauth_bearer import AuthContext
 from services.knowledge.documents.application import DocumentTextUpload
 from tests.helpers.unit.model_factories import make_account, make_tenant
 

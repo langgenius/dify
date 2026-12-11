@@ -22,20 +22,19 @@ from redis.exceptions import RedisError
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from constants.oauth_bearer import REFRESH_TOKEN_PREFIX, TokenType
-from libs.oauth_bearer import invalidate_oauth_token_cache
+from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, REFRESH_TOKEN_PREFIX, TokenType
+from libs.helper import sha256_hex
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
 from repositories.oauth_grant_repository import revoke_oauth_grant
+from repositories.oauth_token_repository import invalidate_oauth_token_cache
 from services.authorization_server.contracts import (
-    ACCOUNT_ISSUER_SENTINEL,
     AuthorizationRedis,
     AuthorizationServerSettings,
     Clock,
     GrantKind,
     ResourceSpec,
     RevocationReason,
-    sha256_hex,
 )
 from services.authorization_server.oauth import ACCESS_TOKEN_TTL_SECONDS
 

@@ -107,5 +107,6 @@ class TokenType(StrEnum):
 # hash, so refresh tokens issued under the old `dfokr_` prefix still redeem.
 REFRESH_TOKEN_PREFIX: Final = "dfor_"
 
-
-TOKEN_CACHE_KEY_FMT = "auth:token:{hash}"
+# PostgreSQL partial unique indexes treat NULLs as distinct. Account tokens use
+# a non-null issuer so the active-token uniqueness key remains stable.
+ACCOUNT_ISSUER_SENTINEL: Final = "dify:account"
