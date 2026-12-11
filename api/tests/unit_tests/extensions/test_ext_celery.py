@@ -1,3 +1,4 @@
+import os
 import ssl
 import sys
 import threading
@@ -138,6 +139,29 @@ def test_worker_factory_same_selection_remains_idempotent_after_initialization(
         first.close()
         if second is not None:
             second.close()
+
+
+def test_spawn_reconstruction_initializes_only_the_child_application(
+    external_worker_application_factory: type[Celery], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = sys.modules[external_worker_application_factory.__module__]
+    app = module.__dict__["app"]
+    celery_app = module.__dict__["celery"]
+    initialize_calls: list[DifyApp] = []
+
+    def initialize(application: DifyApp) -> None:
+        assert os.environ["FORKED_BY_MULTIPROCESSING"] == "1"
+        initialize_calls.append(application)
+
+    monkeypatch.setattr(module, "initialize_external_agent_task_runtime", initialize)
+    monkeypatch.setenv("FORKED_BY_MULTIPROCESSING", "parent")
+    reconstruct, args = celery_app.__reduce__()
+    assert args == (os.getpid(),)
+    assert reconstruct(*args) is celery_app
+    assert os.environ["FORKED_BY_MULTIPROCESSING"] == "parent"
+    assert not initialize_calls
+    assert reconstruct(-1) is celery_app
+    assert initialize_calls == [app]
 
 
 @pytest.mark.parametrize(

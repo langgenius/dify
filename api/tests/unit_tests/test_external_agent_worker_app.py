@@ -5,6 +5,195 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+import redis
+from celery import Celery
+from celery.contrib.testing.app import TestApp, setup_default_app
+from kombu.simple import SimpleQueue
+
+from adapters.external_agents.secret_codec import WorkspaceExternalSecretCodec
+from configs import dify_config
+from context import execution_context
+from core.db import session_factory
+from dify_app import DifyApp
+from extensions import ext_celery, ext_key_provider, ext_logstore, ext_otel, ext_redis
+from extensions.application_services.external_agents import _resume_from_worker, _TaskObservationAccess
+from extensions.ext_database import db
+from extensions.ext_storage import storage
+from extensions.otel import runtime as otel_runtime
+from external_agent_worker_app import (
+    create_external_agent_worker_app,
+    external_agent_task_services,
+    initialize_external_agent_task_runtime,
+)
+from libs import rsa
+from machinery.context import RequestContext
+from models.account import Tenant
+from models.base import TypeBase
+from services.external_agents.observability import InvocationObservationOwner, ObservationAccessDeniedError
+from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.redis_commands import RedisCommandEmulator
+
+
+def test_ordinary_app_cannot_initialize_dedicated_runtime() -> None:
+    app = DifyApp("ordinary")
+    with pytest.raises(RuntimeError, match="requires the dedicated worker app"):
+        initialize_external_agent_task_runtime(app)
+    assert not app.extensions
+
+
+@pytest.mark.parametrize("secret_key", ["external-worker-test", ""], ids=["configured", "persisted-fallback"])
+def test_external_agent_worker_in_process_initialization(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, secret_key: str
+) -> None:
+    """Run the real narrow composition against local storage and an isolated SQLite engine."""
+    apply_config_overrides(
+        monkeypatch,
+        SECRET_KEY=secret_key,
+        STORAGE_TYPE="local",
+        STORAGE_LOCAL_PATH=str(tmp_path),
+        KEY_PROVIDER_TYPE="local",
+        CELERY_BROKER_URL="memory://",
+        CELERY_BACKEND="disabled",
+        DISABLE_TELEMETRY=True,
+        ENABLE_OTEL=not secret_key,
+        SENTRY_DSN="",
+        REDIS_USE_SENTINEL=False,
+        REDIS_USE_CLUSTERS=False,
+        PUBSUB_REDIS_URL="",
+        PUBSUB_REDIS_USE_CLUSTERS=False,
+        CELERY_USE_SENTINEL=False,
+        KNOWLEDGE_FS_BACKGROUND_WORKER_ENABLED=False,
+        LOG_FILE="",
+    )
+    # Restore process-wide adapter state after exercising the supports-spawn runtime.
+    monkeypatch.setattr(ext_celery, "_celery_application_factory", Celery)
+    monkeypatch.setattr(ext_celery, "_celery_application_created", False)
+    monkeypatch.setattr(storage, "storage_runner", None, raising=False)
+    redis_wrapper = ext_redis.RedisClientWrapper()
+    monkeypatch.setattr(ext_redis, "redis_client", redis_wrapper)
+    monkeypatch.setattr(rsa, "redis_client", redis_wrapper)
+    monkeypatch.setattr(ext_redis, "_pubsub_redis_client", None)
+    monkeypatch.setattr(ext_key_provider.key_provider_manager, "_provider", None)
+    monkeypatch.setattr(session_factory, "_session_maker", None)
+    monkeypatch.setattr(execution_context, "_capturer", None)
+
+    # The real SQL/file/key/service graph still initializes. Intercept only the
+    # external telemetry boot hooks to verify their order without installing
+    # process-global instrumentation or connecting to a remote LogStore.
+    telemetry: list[str] = []
+
+    def init_logstore(app: DifyApp) -> None:
+        assert "sqlalchemy" in app.extensions
+        telemetry.append("logstore")
+
+    def init_otel(app: DifyApp) -> None:
+        assert "external_agent_task_services" not in app.extensions
+        telemetry.append("otel")
+
+    def init_celery_otel() -> None:
+        telemetry.append("celery")
+
+    monkeypatch.setattr(ext_logstore, "is_enabled", lambda: not secret_key)
+    monkeypatch.setattr(ext_logstore, "init_app", init_logstore)
+    monkeypatch.setattr(ext_otel, "init_app", init_otel)
+    monkeypatch.setattr(otel_runtime, "init_celery_worker", init_celery_otel)
+
+    with setup_default_app(TestApp()):
+        app, celery = create_external_agent_worker_app()
+        try:
+            assert "sqlalchemy" not in app.extensions
+            assert "redis" not in app.extensions
+            assert ("workflow_file_runtime" in app.extensions) is (not secret_key)
+            if not secret_key:
+                assert app.secret_key == (tmp_path / ".dify_secret_key").read_text().strip()
+                assert app.secret_key == dify_config.SECRET_KEY
+            with app.app_context(), pytest.raises(RuntimeError, match="not initialized"):
+                external_agent_task_services()
+
+            app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite://"
+            engine_options: dict[str, object] = {}
+            app.config["SQLALCHEMY_ENGINE_OPTIONS"] = engine_options
+            initialize_external_agent_task_runtime(app)
+            with app.app_context():
+                services = external_agent_task_services()
+                native_storage = storage.storage_runner
+                initialize_external_agent_task_runtime(app)
+                assert external_agent_task_services() is services
+                assert storage.storage_runner is native_storage
+                assert app.extensions["redis"] is ext_redis.redis_client
+                assert "workflow_file_runtime" in app.extensions
+                assert telemetry == (["logstore", "otel", "celery"] if not secret_key else [])
+
+                # Round-trip through the production tenant RSA codec. Only the
+                # Redis wire commands are emulated, not encryption or storage.
+                TypeBase.metadata.create_all(db.engine, tables=[TypeBase.metadata.tables[Tenant.__tablename__]])
+                tenant = Tenant(name="test-workspace")
+                db.session.add(tenant)
+                db.session.flush()
+                tenant.encrypt_public_key = ext_key_provider.key_provider_manager.provider.generate_key_pair(tenant.id)
+                db.session.commit()
+                client = redis_wrapper._client
+                assert isinstance(client, redis.Redis)
+                monkeypatch.setattr(client, "execute_command", RedisCommandEmulator())
+                codec = WorkspaceExternalSecretCodec()
+                encrypted = codec.encrypt(tenant.id, "synthetic-test-token")
+                assert codec.decrypt(tenant.id, encrypted) == "synthetic-test-token"
+                assert codec.matches(tenant.id, encrypted, "synthetic-test-token")
+                assert not codec.matches(tenant.id, encrypted, "different-token")
+
+            with (
+                celery.connection_for_write() as connection,
+                SimpleQueue(connection, "workflow_based_app_execution") as inbox,
+            ):
+                _resume_from_worker("local-run")
+                message = inbox.get(block=False)
+                assert message.headers["task"] == "resume_app_execution"
+                assert message.payload[1] == {"payload": {"workflow_run_id": "local-run"}}
+                message.ack()
+        finally:
+            if "sqlalchemy" in app.extensions:
+                with app.app_context():
+                    db.engine.dispose()
+            if redis_wrapper._client is not None:
+                redis_wrapper._client.close()
+            if ext_redis._pubsub_redis_client is not None:
+                ext_redis._pubsub_redis_client.close()
+            celery.close()
+
+
+def test_task_observation_access_rejects_every_public_operation() -> None:
+    access = _TaskObservationAccess()
+    context = RequestContext("test", None, "account", "tenant")
+    owner = InvocationObservationOwner(
+        tenant_id="tenant",
+        id="invocation",
+        agent_id="agent",
+        app_id=None,
+        workflow_run_id=None,
+        node_execution_id=None,
+        message_id=None,
+        origin="overview_test",
+        initiator_id="account",
+        connection_revision_id="revision",
+        tracing_enabled=False,
+        started_at=None,
+        dispatched_at=None,
+        ended_at=None,
+        local_wait_ended_at=None,
+        retention_expires_at=None,
+        test_expires_at=None,
+        deleted_at=None,
+        local_state="failed",
+        remote_state=None,
+    )
+    with pytest.raises(ObservationAccessDeniedError, match="Console admission"):
+        access.trace_read(context, owner)
+    with pytest.raises(ObservationAccessDeniedError, match="Console admission"):
+        access.monitor(context, owner.agent_id)
+    with pytest.raises(ObservationAccessDeniedError, match="Console admission"):
+        access.manage(context, owner.agent_id)
+
 
 def test_external_agent_worker_bootstrap_and_real_empty_drain(tmp_path: Path) -> None:
     """The broker parent stays lean; child reconstruction binds the actual task services.
@@ -33,6 +222,7 @@ assert not app.blueprints
 assert "extensions.ext_application_services" not in sys.modules
 assert "core.workflow.node_factory" not in sys.modules
 assert "extensions.ext_storage" not in sys.modules
+assert "extensions.workflow_warm_shutdown" not in sys.modules
 
 # Reproduce child reconstruction with a real local database; no remote I/O.
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite://"
@@ -45,6 +235,7 @@ assert "extensions.ext_application_services" not in sys.modules
 assert "core.workflow.node_factory" not in sys.modules
 assert "adapters.external_agents.workflow_node" not in sys.modules
 assert "tasks.app_generate" not in sys.modules
+assert "extensions.workflow_warm_shutdown" not in sys.modules
 assert not app.blueprints
 assert all(name.startswith(("celery.", "tasks.external_agent_task.")) for name in celery.tasks)
 

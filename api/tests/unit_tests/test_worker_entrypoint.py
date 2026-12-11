@@ -119,6 +119,15 @@ def test_external_worker_rejects_invalid_recycle_limits(variable: str, value: st
     assert "External Agent max" in result.stderr
 
 
+def test_external_worker_rejects_zero_task_recycle_limit() -> None:
+    result = worker_configuration(
+        {"MODE": "external_agent_worker", "EXTERNAL_AGENTS_MAX_TASKS_PER_CHILD": "0"},
+        include_recycling=True,
+    )
+    assert result.returncode != 0
+    assert "max tasks per child must be a positive integer" in result.stderr
+
+
 def test_ordinary_worker_recycling_remains_unchanged() -> None:
     result = worker_configuration(
         {

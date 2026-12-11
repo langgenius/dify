@@ -354,6 +354,13 @@ def test_reconcile_batches_orphans_without_counting_active_leases(domain: Domain
     assert repo.reconcile(scope, now=at, limit=1) == 0
 
 
+@pytest.mark.parametrize("limit", [0, -1])
+def test_reconcile_rejects_nonpositive_batch(domain: Domain, limit: int) -> None:
+    repo, _, scope, _, _ = domain
+    with pytest.raises(ValueError, match="batch must be positive"):
+        repo.reconcile(scope, now=NOW, limit=limit)
+
+
 def test_save_cas_rejects_stale_updates_and_output_resurrection(domain: Domain) -> None:
     repo, _, scope, agent, _ = domain
     queued = repo.create(scope, draft(agent), now=NOW)

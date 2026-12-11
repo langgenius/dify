@@ -175,6 +175,15 @@ def get_celery_redis_global_keyprefix() -> str | None:
     return f"{normalized_prefix}:"
 
 
+def setup_workflow_warm_shutdown_handler() -> None:
+    """Keep the ordinary shutdown hook available without loading workflow code in BYOA."""
+    from extensions.workflow_warm_shutdown import (
+        setup_workflow_warm_shutdown_handler as _setup_workflow_warm_shutdown_handler,
+    )
+
+    _setup_workflow_warm_shutdown_handler()
+
+
 def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
     """Register Celery routes and the periodic tasks enabled by deployment settings.
 
@@ -257,8 +266,6 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
     if external_agent_worker:
         celery_app.conf.update(imports=("tasks.external_agent_task",), beat_schedule={})
         return celery_app
-
-    from extensions.workflow_warm_shutdown import setup_workflow_warm_shutdown_handler
 
     setup_workflow_warm_shutdown_handler()
 
