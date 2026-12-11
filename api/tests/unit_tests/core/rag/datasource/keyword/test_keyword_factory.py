@@ -1,16 +1,19 @@
 import sys
 import types
-from typing import override
+from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy.orm import Session
 
-from core.rag.datasource.keyword.keyword_base import BaseKeyword
+from core.rag.datasource.keyword.jieba import jieba
 from core.rag.datasource.keyword.keyword_factory import Keyword
 from core.rag.datasource.keyword.keyword_type import KeyWordType
 from core.rag.models.document import Document
-from models.dataset import Dataset
+from extensions.storage.opendal_storage import OpenDALStorage
+from models.dataset import Dataset, DocumentSegment
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_dataset
 
@@ -50,111 +53,71 @@ def test_keyword_initialization_uses_configured_factory(monkeypatch: pytest.Monk
     assert keyword._keyword_processor is fake_processor
 
 
-class _RecordingKeyword(BaseKeyword):
-    """Record the calls received by the processor selected for a dataset."""
-
-    def __init__(self, dataset: Dataset) -> None:
-        """Bind the supplied dataset and start with no recorded calls."""
-        super().__init__(dataset)
-        self.create_calls: list[tuple[list[Document], Session, dict[str, object]]] = []
-        self.add_texts_calls: list[tuple[list[Document], Session, dict[str, object]]] = []
-        self.text_exists_calls: list[tuple[str, Session]] = []
-        self.delete_by_ids_calls: list[tuple[list[str], Session, dict[str, object]]] = []
-        self.delete_calls: list[Session] = []
-        self.search_calls: list[tuple[str, Session, dict[str, object]]] = []
-
-    @override
-    def create(self, texts: list[Document], session: Session, **kwargs: object) -> BaseKeyword:
-        """Record the index creation inputs and return this processor."""
-        self.create_calls.append((texts, session, kwargs))
-        return self
-
-    @override
-    def add_texts(self, texts: list[Document], session: Session, **kwargs: object) -> None:
-        """Record the texts, session and indexing options."""
-        self.add_texts_calls.append((texts, session, kwargs))
-
-    @override
-    def text_exists(self, id: str, *, session: Session) -> bool:
-        """Record the lookup and report whether the sample document matches."""
-        self.text_exists_calls.append((id, session))
-        return id == "doc-1"
-
-    @override
-    def delete_by_ids(self, ids: list[str], session: Session, **kwargs: object) -> None:
-        """Record the IDs and options passed for deletion."""
-        self.delete_by_ids_calls.append((ids, session, kwargs))
-
-    @override
-    def delete(self, *, session: Session) -> None:
-        """Record the session supplied for deleting the index."""
-        self.delete_calls.append(session)
-
-    @override
-    def search(self, query: str, *, session: Session, **kwargs: object) -> list[Document]:
-        """Record the query inputs and return a fresh sample result."""
-        self.search_calls.append((query, session, kwargs))
-        return [Document(page_content="matched", metadata={"doc_id": "doc-1"})]
-
-    def custom(self) -> str:
-        """Return a known result from a method defined only on the processor."""
-        return "ok"
-
-
-@pytest.fixture
-def created_processors(monkeypatch: pytest.MonkeyPatch) -> list[_RecordingKeyword]:
-    """Configure the Jieba factory and collect the instances it constructs in this test."""
-    from core.rag.datasource.keyword.jieba import jieba as jieba_module
-
-    created: list[_RecordingKeyword] = []
-
-    class RecordingJieba(_RecordingKeyword):
-        def __init__(self, dataset: Dataset) -> None:
-            """Record this instance after binding the dataset passed by the factory."""
-            super().__init__(dataset)
-            created.append(self)
-
-    apply_config_overrides(monkeypatch, KEYWORD_STORE=KeyWordType.JIEBA)
-    monkeypatch.setattr(jieba_module, "Jieba", RecordingJieba)
-    return created
-
-
+@pytest.mark.parametrize("storage_type", ["database", "file"])
 def test_keyword_methods_forward_to_processor(
-    created_processors: list[_RecordingKeyword], unbound_session: Session
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, tmp_path: Path, storage_type: str
 ) -> None:
-    """Construct one processor for the caller's dataset and forward each method's inputs and results."""
+    """Index, rank and delete two uncommitted segments through the wrapper in the caller's session."""
+    apply_config_overrides(monkeypatch, KEYWORD_STORE=KeyWordType.JIEBA, KEYWORD_DATA_SOURCE_TYPE=storage_type)
+    monkeypatch.setattr(jieba, "storage", OpenDALStorage(scheme="fs", root=str(tmp_path)))
     dataset = make_dataset()
     keyword = Keyword(dataset)
-    assert len(created_processors) == 1
-    processor = created_processors[0]
+    processor = keyword._keyword_processor
+    assert isinstance(processor, jieba.Jieba)
     assert processor.dataset is dataset
 
-    docs = [Document(page_content="doc", metadata={"doc_id": "doc-1"})]
-    session = unbound_session
-    keyword.create(docs, session, foo="bar")
-    keyword.add_texts(docs, session, batch=True, keywords_list=[["kw"]])
-    assert keyword.text_exists("doc-1", session=session) is True
-    assert keyword.text_exists("missing", session=session) is False
-    keyword.delete_by_ids(["doc-1"], session)
-    keyword.delete(session=session)
-    assert keyword.search("query", session=session, top_k=1) == [
-        Document(page_content="matched", metadata={"doc_id": "doc-1"})
-    ]
+    first = Document(page_content="alpha", metadata={"doc_id": "node-1"})
+    second = Document(page_content="manual keywords", metadata={"doc_id": "node-2"})
+    sqlite_session.add(dataset)
+    for position, doc in enumerate((first, second), start=1):
+        sqlite_session.add(
+            DocumentSegment(
+                tenant_id=dataset.tenant_id,
+                dataset_id=dataset.id,
+                document_id="document-1",
+                position=position,
+                content=doc.page_content,
+                word_count=len(doc.page_content.split()),
+                tokens=0,
+                created_by=dataset.created_by,
+                index_node_id=doc.metadata["doc_id"],
+            )
+        )
+    sqlite_session.flush()
 
-    assert processor.create_calls == [(docs, session, {"foo": "bar"})]
-    assert processor.add_texts_calls == [(docs, session, {"batch": True, "keywords_list": [["kw"]]})]
-    assert processor.text_exists_calls == [("doc-1", session), ("missing", session)]
-    assert processor.delete_by_ids_calls == [(["doc-1"], session, {})]
-    assert processor.delete_calls == [session]
-    assert processor.search_calls == [("query", session, {"top_k": 1})]
+    keyword.create([first], sqlite_session)
+    keyword.add_texts([second], sqlite_session, keywords_list=[["alpha", "beta"]])
+    assert keyword.text_exists("node-1", session=sqlite_session) is True
+    assert keyword.text_exists("missing", session=sqlite_session) is False
+
+    matches = keyword.search("alpha beta", session=sqlite_session, top_k=1)
+    assert [(doc.metadata["doc_id"], doc.page_content) for doc in matches] == [("node-2", "manual keywords")]
+
+    keyword.delete_by_ids(["node-2"], sqlite_session)
+    assert keyword.text_exists("node-2", session=sqlite_session) is False
+    assert keyword.text_exists("node-1", session=sqlite_session) is True
+    keyword.delete(session=sqlite_session)
+    assert keyword.text_exists("node-1", session=sqlite_session) is False
 
 
-@pytest.mark.usefixtures("created_processors")
-def test_keyword_getattr_returns_callable_and_raises_for_invalid_attributes() -> None:
-    """Expose a configured processor's extension method and reject its data and missing attributes."""
+def test_keyword_getattr_returns_callable_and_raises_for_invalid_attributes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Call Jieba's index update through the wrapper and reject data and missing attributes with AttributeError."""
+    apply_config_overrides(monkeypatch, KEYWORD_STORE=KeyWordType.JIEBA)
     keyword = Keyword(make_dataset())
+    writes: list[Mapping[str, Sequence[str]]] = []
 
-    assert keyword.custom() == "ok"
+    def record_write(_storage_type: str, _data: str, keywords: Mapping[str, Sequence[str]]) -> None:
+        """Collect the keyword assignments produced by the index update."""
+        writes.append(keywords)
+
+    keyword.update_texts(
+        [Document(page_content="doc", metadata={"doc_id": "node-1"})],
+        read=lambda: ("database", None),
+        write=record_write,
+        lock=nullcontext(),
+        keywords_list=[["alpha"]],
+    )
+    assert writes == [{"node-1": ["alpha"]}]
 
     with pytest.raises(AttributeError):
         _ = keyword.dataset
