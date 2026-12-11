@@ -14,8 +14,9 @@ import { bootstrapMarketplacePlugins } from './marketplace-plugins.ts'
  * its requests elsewhere, and none of them is changed.
  */
 const fakeModelPort = Number(process.env.E2E_FAKE_MODEL_PORT || 4010)
-const fakeModelListenHost = process.env.E2E_FAKE_MODEL_HOST || '0.0.0.0'
-const fakeModelHostForPlugins = process.env.E2E_FAKE_MODEL_PLUGIN_HOST || 'host.docker.internal'
+export const fakeModelListenHost = process.env.E2E_FAKE_MODEL_HOST || '0.0.0.0'
+export const fakeModelHostForPlugins =
+  process.env.E2E_FAKE_MODEL_PLUGIN_HOST || 'host.docker.internal'
 const fakeModelPluginId = 'langgenius/openai_api_compatible'
 
 export const fakeModel = {
