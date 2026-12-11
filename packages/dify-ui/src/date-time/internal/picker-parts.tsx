@@ -609,11 +609,11 @@ type PickerValueProps = Omit<React.ComponentProps<'span'>, 'children' | 'id'> & 
  * default when given no children.
  * Renders a `<span>` element.
  */
-function PickerValue({ children, ...props }: PickerValueProps) {
+function PickerValue({ className, children, ...props }: PickerValueProps) {
   const field = usePickerContext()
   const displayValue = field.serializedValue ? field.displayValue : (field.placeholder ?? '')
   return (
-    <span {...props} id={field.valueId}>
+    <span {...props} id={field.valueId} className={cn('min-w-0 grow truncate', className)}>
       {typeof children === 'function' ? children(displayValue) : (children ?? displayValue)}
     </span>
   )

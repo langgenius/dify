@@ -59,7 +59,7 @@ export function LogTimeRangePicker<T extends string>(props: LogTimeRangePickerPr
   const dateTriggerClassName = isField
     ? 'w-full justify-start gap-1.5 px-2'
     : 'h-8 w-auto gap-1 px-2'
-  const dateIcon = isField && <DatePickerIcon className="text-text-tertiary" />
+  const dateIcon = isField && <DatePickerIcon />
 
   function dateLabel(dateValue: string) {
     if (isField) {
@@ -132,9 +132,7 @@ export function LogTimeRangePicker<T extends string>(props: LogTimeRangePickerPr
               </DatePickerLabel>
               <DatePickerTrigger className={dateTriggerClassName}>
                 {dateIcon}
-                <DatePickerValue className="min-w-0 truncate">
-                  {dateLabel(range.start)}
-                </DatePickerValue>
+                <DatePickerValue>{dateLabel(range.start)}</DatePickerValue>
               </DatePickerTrigger>
             </div>
             <DatePickerContent />
@@ -159,9 +157,7 @@ export function LogTimeRangePicker<T extends string>(props: LogTimeRangePickerPr
               </DatePickerLabel>
               <DatePickerTrigger className={dateTriggerClassName}>
                 {dateIcon}
-                <DatePickerValue className="min-w-0 truncate">
-                  {dateLabel(range.end)}
-                </DatePickerValue>
+                <DatePickerValue>{dateLabel(range.end)}</DatePickerValue>
               </DatePickerTrigger>
             </div>
             <DatePickerContent />
