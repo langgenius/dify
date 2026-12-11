@@ -311,7 +311,7 @@ class TestPersistActivation:
                 ("account-2", "workspace-2", TenantAccountRole.NORMAL, True),
             ]
 
-    def test_locks_account_and_membership_while_switching_current_workspace(
+    def test_locks_workspace_account_and_membership_while_switching_current_workspace(
         self,
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
@@ -331,10 +331,17 @@ class TestPersistActivation:
 
         assert result is not None
         queries = [str(statement.compile(dialect=postgresql.dialect())) for statement in statements]
-        for table in ("accounts", "tenant_account_joins"):
-            reads = [query for query in queries if query.startswith("SELECT") and f"FROM {table}" in query]
+        lock_positions: list[int] = []
+        for table in ("tenants", "accounts", "tenant_account_joins"):
+            reads = [
+                (index, query)
+                for index, query in enumerate(queries)
+                if query.startswith("SELECT") and f"FROM {table}" in query
+            ]
             assert len(reads) == 1
-            assert "FOR UPDATE" in reads[0]
+            assert "FOR UPDATE" in reads[0][1]
+            lock_positions.append(reads[0][0])
+        assert lock_positions == sorted(lock_positions)
 
     def test_creates_membership_initializes_account_and_switches_workspace(
         self,
