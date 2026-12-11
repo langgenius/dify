@@ -15,8 +15,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/langgenius/dify/dify-agent-runtime/internal/envvar"
+	"github.com/langgenius/dify/dify-agent-runtime/internal/landlock"
 	"github.com/langgenius/dify/dify-agent-runtime/internal/server"
 )
+
+// Overridden in tests.
+var checkLandlockSupport = landlock.CheckSupport
 
 func main() {
 	if err := run(); err != nil {
@@ -56,6 +61,22 @@ func parseServeConfig(args []string) (*server.Config, error) {
 	return config, nil
 }
 
+// warnIfLandlockUnavailable logs a startup warning when path isolation is
+// enabled on a kernel that does not support Landlock. Startup continues so
+// non-Linux environments and /healthz contracts remain unchanged.
+func warnIfLandlockUnavailable() {
+	if !envvar.PathIsolationEnabled() {
+		return
+	}
+	if err := checkLandlockSupport(); err != nil {
+		log.Printf(
+			"warning: Landlock path isolation is enabled but unavailable on this kernel (%v); "+
+				"jobs will abort with exit code 125 unless %s=false is configured",
+			err, envvar.EnvEnablePathIsolation,
+		)
+	}
+}
+
 func run() error {
 	if len(os.Args) < 2 || os.Args[1] != "serve" {
 		fmt.Fprintf(os.Stderr, "Usage: shellctl serve [flags]\n")
@@ -70,6 +91,7 @@ func run() error {
 	if err := server.HardenProcess(); err != nil {
 		log.Printf("warning: failed to harden shellctl process: %v", err)
 	}
+	warnIfLandlockUnavailable()
 
 	// Initialize service
 	svc := server.NewService(config)

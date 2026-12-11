@@ -172,9 +172,12 @@ class ShellctlClient:
         """Create a new job and wait for initial output or completion.
 
         `cwd` and `env` preset the script's working directory and environment
-        overlay on the server side. `mode="stdio"` provides stdout-only public
-        output for non-interactive commands; the default PTY mode remains
-        interactive and merges stdout with stderr. When `tunnel_id` is supplied,
+        overlay on the server side. `mode="stdio"` keeps post-exec user script
+        stdout (`output.log`) and stderr (`stderr.log`) separate for
+        non-interactive commands, while mirroring pre-exec runner setup errors
+        (such as Landlock setup failures) to both `output.log` and `stderr.log`;
+        the default PTY mode remains interactive and merges stdout with stderr.
+        When `tunnel_id` is supplied,
         shellctl binds the job to that reverse proxy tunnel, injects the UDS
         `DIFY_AGENT_STUB_API_BASE_URL` endpoint, strips any caller-supplied
         `DIFY_AGENT_STUB_AUTH_JWE`, and grants Landlock read-only access solely

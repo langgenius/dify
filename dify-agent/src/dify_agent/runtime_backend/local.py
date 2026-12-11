@@ -33,6 +33,7 @@ from dify_agent.runtime_backend.protocols import (
 from dify_agent.runtime_backend.shellctl import (
     ShellctlRuntimeLease,
     create_shellctl_lease,
+    format_control_command_error,
     run_shellctl_control_command,
 )
 
@@ -78,7 +79,7 @@ class LocalHomeSnapshotBackend:
         try:
             result = await run_shellctl_control_command(lease.commands, script)
             if result.exit_code != 0:
-                raise HomeSnapshotCreateError(result.output)
+                raise HomeSnapshotCreateError(format_control_command_error(result))
             return snapshot_ref
         except BaseException as exc:
             await _remove_partial(lease.commands, target=target, resource_ref=snapshot_ref)
@@ -99,7 +100,7 @@ class LocalHomeSnapshotBackend:
                 f"rm -rf -- {shlex.quote(self._snapshot_dir(normalized))}",
             )
             if result.exit_code != 0:
-                raise BindingDestroyError(result.output)
+                raise BindingDestroyError(format_control_command_error(result))
         except BaseException:
             await _close_best_effort(lease, resource_ref=normalized)
             raise
@@ -162,7 +163,7 @@ class LocalExecutionBindingBackend:
         try:
             result = await run_shellctl_control_command(lease.commands, script)
             if result.exit_code != 0:
-                raise BindingCreateError(result.output)
+                raise BindingCreateError(format_control_command_error(result))
             if snapshot_dir is not None and result.output.strip() == "home_snapshot_missing":
                 logger.warning("Local Home Snapshot %r is missing; starting with an empty Home", spec.home_snapshot_ref)
             return ExecutionBindingAllocation(binding_ref=binding_ref, workspace_ref=workspace_ref)
@@ -233,7 +234,7 @@ class LocalExecutionBindingBackend:
                 "rm -rf -- " + " ".join(shlex.quote(target) for target in targets),
             )
             if result.exit_code != 0:
-                raise BindingDestroyError(result.output)
+                raise BindingDestroyError(format_control_command_error(result))
         except BaseException:
             await _close_best_effort(lease, resource_ref=spec.binding_ref)
             raise
@@ -318,9 +319,19 @@ async def _remove_partial(
         target_words = target if target_is_shell_words else shlex.quote(target)
         result = await run_shellctl_control_command(commands, f"rm -rf -- {target_words}")
         if result.exit_code != 0:
-            logger.warning("failed to remove partial local resource", extra={"resource_ref": resource_ref})
+            logger.warning(
+                "failed to remove partial local resource %s: %s",
+                resource_ref,
+                format_control_command_error(result),
+                extra={"resource_ref": resource_ref},
+            )
     except BaseException:
-        logger.warning("failed to remove partial local resource", exc_info=True, extra={"resource_ref": resource_ref})
+        logger.warning(
+            "failed to remove partial local resource %s",
+            resource_ref,
+            exc_info=True,
+            extra={"resource_ref": resource_ref},
+        )
 
 
 async def _close_best_effort(lease: ShellctlRuntimeLease, *, resource_ref: str) -> None:
