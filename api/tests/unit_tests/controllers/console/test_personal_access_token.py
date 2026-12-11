@@ -2362,3 +2362,131 @@ def test_pat_hmac_rejects_forgery_and_account_reassignment(
         stored = session.get(PersonalAccessToken, token["id"])
         assert stored is not None
         assert stored.last_used_at is None
+
+
+def test_disabled_workspace_member_marks_pat_grants_disabled_and_hides_candidates(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    from sqlalchemy import select
+
+    from enums.account import TenantAccountJoinStatus
+
+    account = client.application.config["TEST_BROWSER_ACCOUNT"]
+    workspace = make_tenant(tenant_id=str(uuid4()), name="Restricted Workspace")
+    active_workspace = make_tenant(tenant_id=str(uuid4()), name="Active Workspace")
+    app_model = make_app(app_id=str(uuid4()), tenant_id=workspace.id, name="Restricted App", mode=AppMode.WORKFLOW)
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                workspace,
+                active_workspace,
+                app_model,
+                TenantAccountJoin(
+                    tenant_id=workspace.id,
+                    account_id=account.id,
+                    role=TenantAccountRole.EDITOR,
+                    current=True,
+                ),
+                TenantAccountJoin(
+                    tenant_id=active_workspace.id,
+                    account_id=account.id,
+                    role=TenantAccountRole.OWNER,
+                    current=False,
+                ),
+            ]
+        )
+
+    created = client.post(
+        BASE,
+        json={
+            "name": "workspace-scoped",
+            "resource_scope": {
+                "mode": "selected",
+                "resources": [{"resource_type": "app", "resource_id": app_model.id}],
+            },
+            "workspace_scope": {
+                "mode": "selected",
+                "workspace_ids": [workspace.id, active_workspace.id],
+            },
+        },
+    )
+    assert created.status_code == 201, created.get_json()
+    token_id = created.get_json()["id"]
+
+    # Disable the account's seat in the restricted workspace.
+    with sqlite_session_factory.begin() as session:
+        join = session.scalar(
+            select(TenantAccountJoin).where(
+                TenantAccountJoin.tenant_id == workspace.id,
+                TenantAccountJoin.account_id == account.id,
+            )
+        )
+        assert join is not None
+        join.status = TenantAccountJoinStatus.DISABLED
+
+    detail_resp = client.get(f"{BASE}/{token_id}")
+    assert detail_resp.status_code == 200, detail_resp.get_json()
+    detail = detail_resp.get_json()
+    assert detail["token"]["status"] == "access_issue"
+    assert detail["token"]["unavailable_count"] == 2
+
+    ws_by_id = {row["workspace_id"]: row for row in detail["workspaces"]}
+    assert ws_by_id[workspace.id]["available"] is False
+    assert ws_by_id[workspace.id]["reason"] == "workspace_member_disabled"
+    assert ws_by_id[workspace.id]["display_name"] == "Restricted Workspace"
+    assert ws_by_id[workspace.id]["role"] == TenantAccountRole.EDITOR.value
+    assert ws_by_id[active_workspace.id]["available"] is True
+    assert ws_by_id[active_workspace.id]["reason"] is None
+
+    assert detail["resources"][0]["available"] is False
+    assert detail["resources"][0]["reason"] == "workspace_member_disabled"
+
+    # Candidate pickers exclude disabled workspaces and their resources.
+    ws_candidates = client.get("/console/api/account/personal-access-token-workspaces").get_json()["data"]
+    assert [row["workspace_id"] for row in ws_candidates] == [active_workspace.id]
+    res_candidates = client.get("/console/api/account/personal-access-token-resources").get_json()["data"]
+    assert all(row["workspace_id"] != workspace.id for row in res_candidates)
+
+    # Creating a new PAT selecting the disabled workspace or its app is refused.
+    assert (
+        client.post(
+            BASE,
+            json={
+                "name": "disabled-ws",
+                "workspace_scope": {"mode": "selected", "workspace_ids": [workspace.id]},
+                "resource_scope": {"mode": "none"},
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            BASE,
+            json={
+                "name": "disabled-app",
+                "workspace_scope": {"mode": "none"},
+                "resource_scope": {
+                    "mode": "selected",
+                    "resources": [{"resource_type": "app", "resource_id": app_model.id}],
+                },
+            },
+        ).status_code
+        == 403
+    )
+
+    # Removing the membership entirely still reports not_a_member / access_removed.
+    with sqlite_session_factory.begin() as session:
+        session.execute(
+            delete(TenantAccountJoin).where(
+                TenantAccountJoin.tenant_id == workspace.id,
+                TenantAccountJoin.account_id == account.id,
+            )
+        )
+    after_remove = client.get(f"{BASE}/{token_id}").get_json()
+    removed_ws = next(row for row in after_remove["workspaces"] if row["workspace_id"] == workspace.id)
+    assert removed_ws["available"] is False
+    assert removed_ws["reason"] == "not_a_member"
+    assert removed_ws["role"] is None
+    assert after_remove["resources"][0]["available"] is False
+    assert after_remove["resources"][0]["reason"] == "access_removed"

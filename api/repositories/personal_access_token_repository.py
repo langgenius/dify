@@ -36,6 +36,7 @@ from services.personal_access_token_service import (
 
 _RESOURCE_TYPE = TypeAdapter(Literal["app", "dataset", "app_deployment"])
 _SCOPE_MODE = TypeAdapter(Literal["all", "selected", "none"])
+_WORKSPACE_MEMBER_DISABLED_REASON = "workspace_member_disabled"
 
 
 class PersonalAccessTokenRepository:
@@ -497,9 +498,9 @@ class PersonalAccessTokenRepository:
         )
         workspaces = (
             {
-                workspace.id: (workspace, role)
-                for workspace, role in session.execute(
-                    select(Tenant, TenantAccountJoin.role)
+                workspace.id: (workspace, role, TenantAccountJoinStatus(member_status))
+                for workspace, role, member_status in session.execute(
+                    select(Tenant, TenantAccountJoin.role, TenantAccountJoin.status)
                     .join(
                         TenantAccountJoin,
                         TenantAccountJoin.tenant_id == Tenant.id,
@@ -507,7 +508,6 @@ class PersonalAccessTokenRepository:
                     .where(
                         Tenant.id.in_(workspace_ids),
                         TenantAccountJoin.account_id == account_id,
-                        TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
                         Tenant.status == TenantStatus.NORMAL,
                     )
                 )
@@ -534,9 +534,13 @@ class PersonalAccessTokenRepository:
                 else None
             )
             workspace_entry = workspaces.get(row.workspace_id)
-            workspace = workspace_entry[0] if workspace_entry else None
-            available = workspace is not None and (
+            workspace_active = workspace_entry is not None and workspace_entry[2] == TenantAccountJoinStatus.ACTIVE
+            workspace_disabled = workspace_entry is not None and workspace_entry[2] != TenantAccountJoinStatus.ACTIVE
+            available = workspace_active and (
                 row.resource_type == "app_deployment" or (app is not None and app.tenant_id == row.workspace_id)
+            )
+            reason = (
+                None if available else _WORKSPACE_MEMBER_DISABLED_REASON if workspace_disabled else "access_removed"
             )
             resources_by_token[row.token_id].append(
                 PersonalAccessTokenResourceView(
@@ -548,7 +552,7 @@ class PersonalAccessTokenRepository:
                     # itself still exists. Keep showing its live name in authorization details.
                     workspace_name=workspace_names.get(row.workspace_id, row.workspace_name_snapshot),
                     available=available,
-                    reason=None if available else "access_removed",
+                    reason=reason,
                     maintainer=app.maintainer if app else None,
                     display_name_snapshot=row.display_name_snapshot,
                     workspace_name_snapshot=row.workspace_name_snapshot,
@@ -557,12 +561,21 @@ class PersonalAccessTokenRepository:
         for row in workspace_rows:
             workspace_entry = workspaces.get(row.workspace_id)
             workspace = workspace_entry[0] if workspace_entry else None
+            workspace_active = workspace_entry is not None and workspace_entry[2] == TenantAccountJoinStatus.ACTIVE
+            workspace_disabled = workspace_entry is not None and workspace_entry[2] != TenantAccountJoinStatus.ACTIVE
+            reason = (
+                None
+                if workspace_active
+                else _WORKSPACE_MEMBER_DISABLED_REASON
+                if workspace_disabled
+                else "not_a_member"
+            )
             workspaces_by_token[row.token_id].append(
                 PersonalAccessTokenWorkspaceView(
                     workspace_id=row.workspace_id,
                     display_name=workspace.name if workspace else row.display_name_snapshot,
-                    available=workspace is not None,
-                    reason=None if workspace else "not_a_member",
+                    available=workspace_active,
+                    reason=reason,
                     role=workspace_entry[1] if workspace_entry else None,
                 )
             )
