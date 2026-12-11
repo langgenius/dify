@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from enum import StrEnum
+from itertools import batched
 
 import click
 from sqlalchemy import select
@@ -24,7 +25,7 @@ from models import (
     TenantAccountJoin,
     TenantAccountRole,
 )
-from services.enterprise.rbac_service import RBACService
+from services.enterprise.rbac_service import RBACService, sync_creator_access_policy_member_bindings
 from services.rbac.contracts import (
     AgentRoleMigration,
     ListOption,
@@ -494,22 +495,40 @@ def _workspace_non_admin_account_id_batches(
     bindings in batches instead of relying on the legacy workspace role column.
     """
     for batch in _workspace_member_account_id_batches(tenant_id, batch_size):
-        member_roles = RBACService.MemberRoles.batch_get(
-            tenant_id=tenant_id,
-            account_id=operator_account_id,
-            member_account_ids=batch,
-        )
-        protected_account_ids = {
-            member.account_id
-            for member in member_roles
-            if any(
-                role.is_builtin and role.category == "global_system_default" and role.role_tag in {"owner", "admin"}
-                for role in member.roles
-            )
-        }
+        protected_account_ids = _protected_resource_policy_accounts(tenant_id, operator_account_id, batch)
         writable_batch = [account_id for account_id in batch if account_id not in protected_account_ids]
         if writable_batch:
             yield writable_batch
+
+
+def _protected_resource_policy_accounts(
+    tenant_id: str, operator_account_id: str, account_ids: list[str], *, include_ui_admins: bool = False
+) -> set[str]:
+    """Read the requested accounts' roles and return those protected from resource policy writes.
+
+    Use the builtin Owner/Admin rule for legacy callers. Include roles locked by the UI when requested.
+    """
+    member_roles = RBACService.MemberRoles.batch_get(
+        tenant_id=tenant_id,
+        account_id=operator_account_id,
+        member_account_ids=account_ids,
+    )
+    return {
+        member.account_id
+        for member in member_roles
+        if any(
+            (role.is_builtin and role.category == "global_system_default" and role.role_tag in {"owner", "admin"})
+            or (
+                include_ui_admins
+                and role.type == "workspace"
+                and (
+                    role.role_tag == "admin"
+                    or (role.is_builtin and role.category == "global_system_default" and role.name.lower() == "admin")
+                )
+            )
+            for role in member.roles
+        )
+    }
 
 
 def _replace_resource_whitelist(
@@ -643,6 +662,232 @@ def _iter_selected_rbac_resource_rows(
         )
 
 
+@dataclass(frozen=True)
+class _ResourcePolicyTarget:
+    """An app or dataset and the workspace account operating on its RBAC configuration."""
+
+    resource_type: str
+    tenant_id: str
+    resource_id: str
+    operator_account_id: str
+
+    @property
+    def access(self) -> type[RBACService.AppAccess] | type[RBACService.DatasetAccess]:
+        """Return the RBAC adapter for this app or dataset."""
+        return RBACService.AppAccess if self.resource_type == "app" else RBACService.DatasetAccess
+
+    def read_policies(self) -> dict[str, set[str]]:
+        """Return the current nonempty bindings only after verifying that all member pages were read."""
+        policies: dict[str, set[str]] = {}
+        seen_accounts: set[str] = set()
+        page_number = 1
+        requested_page_size = 100
+        page_size = requested_page_size
+        total_pages = 1
+        total_count: int | None = None
+        incomplete_snapshot = f"Could not read all user access policies for {self.resource_type} {self.resource_id}"
+        while page_number <= total_pages:
+            page = self.access.user_access_policies(
+                self.tenant_id,
+                self.operator_account_id,
+                self.resource_id,
+                options=ListOption(page_number=page_number, results_per_page=requested_page_size),
+            )
+            pagination = page.pagination
+            if page_number == 1:
+                if pagination is None or pagination.total_pages < 0:
+                    raise click.ClickException(incomplete_snapshot)
+                page_size = max(1, pagination.per_page or len(page.data))
+                total_pages = pagination.total_pages
+                if total_pages == 0:
+                    if "total_count" not in pagination.model_fields_set:
+                        raise click.ClickException(incomplete_snapshot)
+                    total_pages = max(1, (pagination.total_count + page_size - 1) // page_size)
+            if pagination is not None:
+                if pagination.current_page not in (0, page_number) or pagination.total_pages not in (0, total_pages):
+                    raise click.ClickException(incomplete_snapshot)
+                if "total_count" in pagination.model_fields_set:
+                    if total_count is not None and pagination.total_count != total_count:
+                        raise click.ClickException(incomplete_snapshot)
+                    total_count = pagination.total_count
+            if (page_number < total_pages and len(page.data) != page_size) or (page_number > 1 and not page.data):
+                raise click.ClickException(incomplete_snapshot)
+            for member in page.data:
+                account_id = member.account.account_id
+                if account_id in seen_accounts:
+                    raise click.ClickException(incomplete_snapshot)
+                seen_accounts.add(account_id)
+                if member.access_policies:
+                    policies[account_id] = {policy.id for policy in member.access_policies}
+            page_number += 1
+        if total_count is not None and len(seen_accounts) != total_count:
+            raise click.ClickException(incomplete_snapshot)
+        return policies
+
+    def protected_accounts(self, account_ids: Collection[str], batch_size: int) -> set[str]:
+        """Read current workspace roles for the affected accounts before any binding write."""
+        protected: set[str] = set()
+        for batch in batched(sorted(account_ids), batch_size, strict=False):
+            protected.update(
+                _protected_resource_policy_accounts(
+                    self.tenant_id, self.operator_account_id, list(batch), include_ui_admins=True
+                )
+            )
+        return protected
+
+    def _write_policy(self, account_id: str, policy_ids: list[str]) -> None:
+        """Replace one writable account's policy bindings, propagating write errors to the caller."""
+        self.access.replace_user_access_policies(
+            self.tenant_id,
+            self.operator_account_id,
+            self.resource_id,
+            account_id,
+            ReplaceUserAccessPolicies(access_policy_ids=policy_ids),
+        )
+
+    def _restore(self, policies: dict[str, set[str]], automatic_include: bool) -> None:
+        """Restore the saved whitelist setting and attempt every saved account, reporting each write failure."""
+        event = {
+            "tenant_id": self.tenant_id,
+            "operator_account_id": self.operator_account_id,
+            "resource_type": self.resource_type,
+            "resource_id": self.resource_id,
+        }
+        try:
+            self.access.replace_whitelist(
+                self.tenant_id,
+                self.operator_account_id,
+                self.resource_id,
+                ReplaceMemberBindings(automatic_include_workspace_members=automatic_include),
+            )
+        except Exception as exc:
+            _emit_resource_whitelist_scope_migration_event(
+                {
+                    **event,
+                    "event": "resource_whitelist_restore_failed",
+                    "automatic_include_workspace_members": automatic_include,
+                    "error": str(exc),
+                }
+            )
+        for account_id, policy_ids in sorted(policies.items()):
+            sorted_policy_ids = sorted(policy_ids)
+            try:
+                self._write_policy(account_id, sorted_policy_ids)
+            except Exception as exc:
+                _emit_resource_whitelist_scope_migration_event(
+                    {
+                        **event,
+                        "event": "resource_user_access_policy_restore_failed",
+                        "account_id": account_id,
+                        "policy_ids": sorted_policy_ids,
+                        "error": str(exc),
+                    }
+                )
+
+    def turn_off(
+        self,
+        current_policies: dict[str, set[str]],
+        retained_policies: dict[str, set[str]],
+        *,
+        recover_automatic_include: bool | None = None,
+        creator_to_sync: str | None = None,
+    ) -> None:
+        """Turn off inclusion and replay writable bindings using a complete snapshot for recovery.
+
+        Read the original inclusion setting before writing if the caller has not already read it.
+        On any write error, attempt recovery and propagate the original error.
+        """
+        if recover_automatic_include is None:
+            config = self.access.whitelist_config(self.tenant_id, self.operator_account_id, self.resource_id)
+            recover_automatic_include = config.automatic_include_workspace_members
+        try:
+            self.access.replace_whitelist(
+                self.tenant_id,
+                self.operator_account_id,
+                self.resource_id,
+                ReplaceMemberBindings(automatic_include_workspace_members=False),
+            )
+            for account_id, policy_ids in sorted(retained_policies.items()):
+                self._write_policy(account_id, sorted(policy_ids))
+            if creator_to_sync is not None:
+                sync_creator_access_policy_member_bindings(
+                    self.tenant_id, creator_to_sync, self.resource_type, self.resource_id
+                )
+        except Exception:
+            self._restore(current_policies, recover_automatic_include)
+            raise
+
+
+def _keep_off_migration_policies(
+    target: _ResourcePolicyTarget, default_accounts: list[str], batch_size: int
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """Snapshot writable policies and add default for the selected legacy members and maintainer."""
+    before = target.read_policies()
+    protected = target.protected_accounts(before.keys() | set(default_accounts), batch_size)
+    before = {account_id: policy_ids for account_id, policy_ids in before.items() if account_id not in protected}
+    after = before.copy()
+    for account_id in set(default_accounts) - protected:
+        after[account_id] = before.get(account_id, set()) | {_RBAC_DEFAULT_ACCESS_POLICY_ID}
+    return before, after
+
+
+def _legacy_default_policy_accounts(
+    scope: RBACResourceWhitelistScope | None, account_ids: list[str], maintainer_account_id: str | None
+) -> list[str]:
+    """Return the maintainer and any members explicitly selected by legacy specific scope."""
+    members = set(account_ids) if scope is RBACResourceWhitelistScope.SPECIFIC else set()
+    if maintainer_account_id is not None:
+        members.add(maintainer_account_id)
+    return sorted(members)
+
+
+def _policy_event_payload(policies: dict[str, set[str]]) -> dict[str, list[str]]:
+    """Render each account's policy IDs in stable order for JSON events."""
+    return {account_id: sorted(policy_ids) for account_id, policy_ids in policies.items()}
+
+
+def _emit_dataset_policy_migration_preview(
+    target: _ResourcePolicyTarget,
+    permission: DatasetPermissionEnum,
+    account_id: str,
+    payload: ReplaceUserAccessPolicies,
+    *,
+    current_policy_ids: set[str] | None,
+) -> None:
+    """Preview a dataset binding write. A missing snapshot indicates the legacy partial-member migration."""
+    before: dict[str, object] = {"legacy_dataset_permission": permission.value}
+    if current_policy_ids is None:
+        before["legacy_partial_member_id"] = account_id
+    else:
+        before["rbac_user_access_policy_ids"] = sorted(current_policy_ids)
+    _emit_dataset_permission_migration_event(
+        {
+            "event": "dataset_permission_migration_proposed_change",
+            "action": "replace_user_access_policies",
+            "dry_run": True,
+            "tenant_id": target.tenant_id,
+            "dataset_id": target.resource_id,
+            "operator_account_id": target.operator_account_id,
+            "target_account_id": account_id,
+            "before": before,
+            "after": {"rbac_user_access_policy_ids": payload.access_policy_ids},
+            "call": {
+                "method": "RBACService.DatasetAccess.replace_user_access_policies",
+                "kwargs": {
+                    "tenant_id": target.tenant_id,
+                    "account_id": target.operator_account_id,
+                    "dataset_id": target.resource_id,
+                    "target_account_id": account_id,
+                    "payload": payload.model_dump(mode="json", exclude_unset=True),
+                },
+            },
+        }
+    )
+
+
+_KEEP_AUTOMATIC_INCLUDE_OFF_HELP = "Keep automatic workspace inclusion off and preserve existing member policies."
+
+
 @click.command(
     "rbac-migrate-resource-whitelist-scopes",
     help=(
@@ -673,6 +918,7 @@ def _iter_selected_rbac_resource_rows(
     show_default=True,
     help="Preview the migration without writing RBAC bindings. Use --apply to write changes.",
 )
+@click.option("--keep-automatic-include-off", is_flag=True, help=_KEEP_AUTOMATIC_INCLUDE_OFF_HELP)
 def migrate_resource_whitelist_scopes_to_automatic_include(
     tenant_id: str | None,
     resource_type: str,
@@ -680,8 +926,9 @@ def migrate_resource_whitelist_scopes_to_automatic_include(
     batch_size: int,
     member_batch_size: int,
     dry_run: bool,
+    keep_automatic_include_off: bool = False,
 ) -> None:
-    """Backfill RBAC app/dataset automatic workspace-member inclusion from old RBAC scope."""
+    """Backfill app/dataset inclusion from legacy RBAC scope, or preserve member policies with inclusion off."""
     if resource_id and resource_type == "all":
         raise click.BadParameter("--resource-id requires --resource-type app or dataset", param_hint="--resource-id")
 
@@ -717,7 +964,7 @@ def migrate_resource_whitelist_scopes_to_automatic_include(
             resource_id=current_resource_id,
         )
         scope = _normalize_rbac_whitelist_scope(legacy_config.rbac_whitelist_scope)
-        if scope is None:
+        if scope is None and not keep_automatic_include_off:
             _emit_resource_whitelist_scope_migration_event(
                 {
                     "event": "resource_whitelist_scope_migration_skipped",
@@ -730,8 +977,22 @@ def migrate_resource_whitelist_scopes_to_automatic_include(
             )
             continue
 
-        automatic_include_workspace_members = scope is RBACResourceWhitelistScope.ALL
-        if scope is RBACResourceWhitelistScope.SPECIFIC:
+        automatic_include_workspace_members = not keep_automatic_include_off and scope is RBACResourceWhitelistScope.ALL
+        preserved_policies: dict[str, object] = {}
+        keep_off = None
+        if keep_automatic_include_off:
+            target = _ResourcePolicyTarget(
+                current_resource_type, workspace_id, current_resource_id, operator_account_id
+            )
+            member_account_ids = _legacy_default_policy_accounts(
+                scope, legacy_config.account_ids, maintainer_account_id
+            )
+            before, after = _keep_off_migration_policies(target, member_account_ids, member_batch_size)
+            keep_off = (target, before, after)
+            member_account_ids = [account_id for account_id in member_account_ids if account_id in after]
+            member_source = "legacy_specific_members_and_maintainer"
+            preserved_policies = {"user_access_policy_ids": _policy_event_payload(after)}
+        elif scope is RBACResourceWhitelistScope.SPECIFIC:
             member_account_ids = sorted(set(legacy_config.account_ids))
             member_source = "legacy_specific_members"
         elif scope is RBACResourceWhitelistScope.ONLY_ME:
@@ -750,13 +1011,14 @@ def migrate_resource_whitelist_scopes_to_automatic_include(
                 "resource_type": current_resource_type,
                 "resource_id": current_resource_id,
                 "before": {
-                    "rbac_whitelist_scope": scope.value,
+                    "rbac_whitelist_scope": scope.value if scope is not None else None,
                     "legacy_account_ids": sorted(set(legacy_config.account_ids)),
                 },
                 "after": {
                     "automatic_include_workspace_members": automatic_include_workspace_members,
                     "default_policy_member_source": member_source,
                     "default_policy_account_ids": member_account_ids,
+                    **preserved_policies,
                 },
             }
         )
@@ -764,35 +1026,42 @@ def migrate_resource_whitelist_scopes_to_automatic_include(
         if dry_run:
             continue
 
-        _replace_resource_whitelist(
-            current_resource_type,
-            tenant_id=workspace_id,
-            operator_account_id=operator_account_id,
-            resource_id=current_resource_id,
-            automatic_include_workspace_members=automatic_include_workspace_members,
-        )
         migrated_count += 1
+        if keep_off is not None:
+            target, before, after = keep_off
+            target.turn_off(before, after)
+            member_policy_batch_count += len(after)
+        else:
+            _replace_resource_whitelist(
+                current_resource_type,
+                tenant_id=workspace_id,
+                operator_account_id=operator_account_id,
+                resource_id=current_resource_id,
+                automatic_include_workspace_members=automatic_include_workspace_members,
+            )
 
-        if scope is RBACResourceWhitelistScope.ALL:
-            for batch in _workspace_non_admin_account_id_batches(workspace_id, operator_account_id, member_batch_size):
+            if scope is RBACResourceWhitelistScope.ALL:
+                for batch in _workspace_non_admin_account_id_batches(
+                    workspace_id, operator_account_id, member_batch_size
+                ):
+                    _replace_resource_default_access_policies(
+                        current_resource_type,
+                        tenant_id=workspace_id,
+                        operator_account_id=operator_account_id,
+                        resource_id=current_resource_id,
+                        account_ids=batch,
+                    )
+                    member_policy_batch_count += 1
+            else:
                 _replace_resource_default_access_policies(
                     current_resource_type,
                     tenant_id=workspace_id,
                     operator_account_id=operator_account_id,
                     resource_id=current_resource_id,
-                    account_ids=batch,
+                    account_ids=member_account_ids,
                 )
-                member_policy_batch_count += 1
-        else:
-            _replace_resource_default_access_policies(
-                current_resource_type,
-                tenant_id=workspace_id,
-                operator_account_id=operator_account_id,
-                resource_id=current_resource_id,
-                account_ids=member_account_ids,
-            )
-            if member_account_ids:
-                member_policy_batch_count += 1
+                if member_account_ids:
+                    member_policy_batch_count += 1
 
     if scanned_count == 0:
         click.echo(click.style("No RBAC resources found for migration.", fg="yellow"))
@@ -806,11 +1075,12 @@ def migrate_resource_whitelist_scopes_to_automatic_include(
             )
         )
     else:
+        policy_write_label = "user policy bindings" if keep_automatic_include_off else "default-policy batches"
         click.echo(
             click.style(
                 "RBAC resource whitelist scope migration completed. "
                 f"Scanned {scanned_count} resources, migrated {migrated_count}, "
-                f"wrote {member_policy_batch_count} default-policy batches.",
+                f"wrote {member_policy_batch_count} {policy_write_label}.",
                 fg="green",
             )
         )
@@ -846,6 +1116,7 @@ def migrate_resource_whitelist_scopes_to_automatic_include(
     show_default=True,
     help="Preview the migration without writing RBAC bindings. Use --apply to write changes.",
 )
+@click.option("--keep-automatic-include-off", is_flag=True, help=_KEEP_AUTOMATIC_INCLUDE_OFF_HELP)
 def migrate_only_me_resource_whitelist_scopes_to_automatic_include(
     tenant_id: str | None,
     resource_type: str,
@@ -853,8 +1124,9 @@ def migrate_only_me_resource_whitelist_scopes_to_automatic_include(
     batch_size: int,
     member_batch_size: int,
     dry_run: bool,
+    keep_automatic_include_off: bool = False,
 ) -> None:
-    """Backfill automatic workspace-member inclusion for old RBAC only_me resource scopes."""
+    """Enable inclusion for old only_me resources, or disable it while preserving policies on selected resources."""
     if resource_id and resource_type == "all":
         raise click.BadParameter("--resource-id requires --resource-type app or dataset", param_hint="--resource-id")
 
@@ -891,10 +1163,28 @@ def migrate_only_me_resource_whitelist_scopes_to_automatic_include(
             resource_id=current_resource_id,
         )
         scope = _normalize_rbac_whitelist_scope(legacy_config.rbac_whitelist_scope)
-        if scope is not RBACResourceWhitelistScope.ONLY_ME:
+        if scope is not RBACResourceWhitelistScope.ONLY_ME and not keep_automatic_include_off:
             continue
 
-        only_me_count += 1
+        if scope is RBACResourceWhitelistScope.ONLY_ME:
+            only_me_count += 1
+        after_event: dict[str, object] = {
+            "automatic_include_workspace_members": not keep_automatic_include_off,
+            "default_policy_member_source": "workspace_members",
+        }
+        keep_off = None
+        if keep_automatic_include_off:
+            target = _ResourcePolicyTarget(
+                current_resource_type, workspace_id, current_resource_id, operator_account_id
+            )
+            default_accounts = _legacy_default_policy_accounts(scope, legacy_config.account_ids, maintainer_account_id)
+            before, after = _keep_off_migration_policies(target, default_accounts, member_batch_size)
+            keep_off = (target, before, after)
+            after_event.update(
+                default_policy_member_source="legacy_specific_members_and_maintainer",
+                default_policy_account_ids=[account_id for account_id in default_accounts if account_id in after],
+                user_access_policy_ids=_policy_event_payload(after),
+            )
         _emit_resource_whitelist_scope_migration_event(
             {
                 "event": "only_me_resource_whitelist_scope_migration_proposed_change",
@@ -904,37 +1194,39 @@ def migrate_only_me_resource_whitelist_scopes_to_automatic_include(
                 "resource_type": current_resource_type,
                 "resource_id": current_resource_id,
                 "before": {
-                    "rbac_whitelist_scope": scope.value,
+                    "rbac_whitelist_scope": scope.value if scope is not None else None,
                     "legacy_account_ids": sorted(set(legacy_config.account_ids)),
                 },
-                "after": {
-                    "automatic_include_workspace_members": True,
-                    "default_policy_member_source": "workspace_members",
-                },
+                "after": after_event,
             }
         )
 
         if dry_run:
             continue
 
-        _replace_resource_whitelist(
-            current_resource_type,
-            tenant_id=workspace_id,
-            operator_account_id=operator_account_id,
-            resource_id=current_resource_id,
-            automatic_include_workspace_members=True,
-        )
         migrated_count += 1
-
-        for batch in _workspace_non_admin_account_id_batches(workspace_id, operator_account_id, member_batch_size):
-            _replace_resource_default_access_policies(
+        if keep_off is not None:
+            target, before, after = keep_off
+            target.turn_off(before, after)
+            member_policy_batch_count += len(after)
+        else:
+            _replace_resource_whitelist(
                 current_resource_type,
                 tenant_id=workspace_id,
                 operator_account_id=operator_account_id,
                 resource_id=current_resource_id,
-                account_ids=batch,
+                automatic_include_workspace_members=True,
             )
-            member_policy_batch_count += 1
+
+            for batch in _workspace_non_admin_account_id_batches(workspace_id, operator_account_id, member_batch_size):
+                _replace_resource_default_access_policies(
+                    current_resource_type,
+                    tenant_id=workspace_id,
+                    operator_account_id=operator_account_id,
+                    resource_id=current_resource_id,
+                    account_ids=batch,
+                )
+                member_policy_batch_count += 1
 
     if scanned_count == 0:
         click.echo(click.style("No RBAC resources found for migration.", fg="yellow"))
@@ -949,11 +1241,12 @@ def migrate_only_me_resource_whitelist_scopes_to_automatic_include(
             )
         )
     else:
+        policy_write_label = "user policy bindings" if keep_automatic_include_off else "default-policy batches"
         click.echo(
             click.style(
                 "RBAC only_me resource whitelist scope migration completed. "
                 f"Scanned {scanned_count} resources, migrated {migrated_count}, "
-                f"wrote {member_policy_batch_count} default-policy batches.",
+                f"wrote {member_policy_batch_count} {policy_write_label}.",
                 fg="green",
             )
         )
@@ -976,11 +1269,13 @@ def migrate_only_me_resource_whitelist_scopes_to_automatic_include(
     show_default=True,
     help="Preview the migration without writing RBAC bindings. Use --apply to write changes.",
 )
+@click.option("--keep-automatic-include-off", is_flag=True, help=_KEEP_AUTOMATIC_INCLUDE_OFF_HELP)
 def migrate_dataset_permissions_to_rbac(
     tenant_id: str | None,
     dataset_id: str | None,
     batch_size: int,
     dry_run: bool,
+    keep_automatic_include_off: bool = False,
 ) -> None:
     """Backfill RBAC dataset access config from legacy `Dataset.permission`.
 
@@ -994,6 +1289,8 @@ def migrate_dataset_permissions_to_rbac(
     existing per-user policy bindings during that replace, then this command
     recreates the legacy partial-member default bindings. Re-running it is
     therefore idempotent for a dataset's current legacy configuration.
+    With the opt-in flag, inclusion stays off and the existing writable policies
+    are replayed along with default for the maintainer and legacy partial members.
     """
     click.echo(click.style("Starting RBAC dataset permission migration.", fg="green"))
 
@@ -1010,6 +1307,8 @@ def migrate_dataset_permissions_to_rbac(
                 .order_by(Dataset.id.asc())
                 .limit(batch_size)
             )
+            if keep_automatic_include_off:
+                stmt = stmt.add_columns(Dataset.maintainer)
             if tenant_id:
                 stmt = stmt.where(Dataset.tenant_id == tenant_id)
             if dataset_id:
@@ -1035,8 +1334,11 @@ def migrate_dataset_permissions_to_rbac(
             workspace_id = str(dataset.tenant_id)
             current_dataset_id = str(dataset.id)
             operator_account_id = str(dataset.created_by)
+            target = _ResourcePolicyTarget("dataset", workspace_id, current_dataset_id, operator_account_id)
             permission_value = _dataset_permission_enum(dataset.permission)
             scope = _rbac_dataset_scope_for_legacy_permission(permission_value)
+            if keep_automatic_include_off:
+                scope = RBACResourceWhitelistScope.SPECIFIC
             partial_member_ids = sorted(set(partial_members_by_dataset_id[current_dataset_id]))
             should_bind_partial_members = permission_value is DatasetPermissionEnum.PARTIAL_TEAM
 
@@ -1066,6 +1368,7 @@ def migrate_dataset_permissions_to_rbac(
                         },
                         "after": {
                             "rbac_whitelist_scope": scope.value,
+                            **({"automatic_include_workspace_members": False} if keep_automatic_include_off else {}),
                         },
                         "call": {
                             "method": "RBACService.DatasetAccess.replace_whitelist",
@@ -1078,7 +1381,26 @@ def migrate_dataset_permissions_to_rbac(
                         },
                     }
                 )
-            if not dry_run:
+            if keep_automatic_include_off:
+                maintainer_account_id = str(dataset.maintainer or dataset.created_by)
+                default_accounts = [maintainer_account_id, *(partial_member_ids if should_bind_partial_members else [])]
+                before, after = _keep_off_migration_policies(
+                    target, default_accounts, _RBAC_RESOURCE_ACCESS_POLICY_BATCH_SIZE
+                )
+                if dry_run:
+                    for account_id, policy_ids in sorted(after.items()):
+                        _emit_dataset_policy_migration_preview(
+                            target,
+                            permission_value,
+                            account_id,
+                            ReplaceUserAccessPolicies(access_policy_ids=sorted(policy_ids)),
+                            current_policy_ids=before.get(account_id, set()),
+                        )
+                else:
+                    target.turn_off(before, after)
+                    scope_migrated_count += 1
+                    user_policy_migrated_count += len(after)
+            elif not dry_run:
                 RBACService.DatasetAccess.replace_whitelist(
                     tenant_id=workspace_id,
                     account_id=operator_account_id,
@@ -1089,40 +1411,18 @@ def migrate_dataset_permissions_to_rbac(
 
             if should_bind_partial_members:
                 partial_dataset_count += 1
+            if should_bind_partial_members and not keep_automatic_include_off:
                 for member_account_id in partial_member_ids:
                     replace_user_access_policies_payload = ReplaceUserAccessPolicies(
                         access_policy_ids=[_RBAC_DEFAULT_ACCESS_POLICY_ID],
                     )
                     if dry_run:
-                        _emit_dataset_permission_migration_event(
-                            {
-                                "event": "dataset_permission_migration_proposed_change",
-                                "action": "replace_user_access_policies",
-                                "dry_run": True,
-                                "tenant_id": workspace_id,
-                                "dataset_id": current_dataset_id,
-                                "operator_account_id": operator_account_id,
-                                "target_account_id": member_account_id,
-                                "before": {
-                                    "legacy_dataset_permission": permission_value.value,
-                                    "legacy_partial_member_id": member_account_id,
-                                },
-                                "after": {
-                                    "rbac_user_access_policy_ids": [_RBAC_DEFAULT_ACCESS_POLICY_ID],
-                                },
-                                "call": {
-                                    "method": "RBACService.DatasetAccess.replace_user_access_policies",
-                                    "kwargs": {
-                                        "tenant_id": workspace_id,
-                                        "account_id": operator_account_id,
-                                        "dataset_id": current_dataset_id,
-                                        "target_account_id": member_account_id,
-                                        "payload": replace_user_access_policies_payload.model_dump(
-                                            mode="json", exclude_unset=True
-                                        ),
-                                    },
-                                },
-                            }
+                        _emit_dataset_policy_migration_preview(
+                            target,
+                            permission_value,
+                            member_account_id,
+                            replace_user_access_policies_payload,
+                            current_policy_ids=None,
                         )
                         continue
                     RBACService.DatasetAccess.replace_user_access_policies(
@@ -1152,14 +1452,141 @@ def migrate_dataset_permissions_to_rbac(
             )
         )
     else:
+        policy_write_label = "user policy bindings" if keep_automatic_include_off else "user default-policy bindings"
         click.echo(
             click.style(
                 "RBAC dataset permission migration completed. "
                 f"Scanned {scanned_count} datasets, migrated {scope_migrated_count} scopes, "
-                f"wrote {user_policy_migrated_count} user default-policy bindings.",
+                f"wrote {user_policy_migrated_count} {policy_write_label}.",
                 fg="green",
             )
         )
+
+
+def _turn_off_resource_automatic_include(
+    target: _ResourcePolicyTarget,
+    maintainer_account_id: str | None,
+    *,
+    dry_run: bool,
+) -> dict[str, object]:
+    """Plan or apply repair for a resource with inclusion enabled, retaining explicit access where possible.
+
+    Legacy member IDs are kept only for scope specific. For scope all they list every workspace member.
+    """
+    current = target.read_policies()
+    legacy = target.access.legacy_whitelist_config(target.tenant_id, target.operator_account_id, target.resource_id)
+    scope = _normalize_rbac_whitelist_scope(legacy.rbac_whitelist_scope)
+    legacy_accounts = set(legacy.account_ids) if scope is RBACResourceWhitelistScope.SPECIFIC else set()
+    retained_accounts = legacy_accounts.copy()
+    if maintainer_account_id is not None:
+        retained_accounts.add(maintainer_account_id)
+
+    protected = target.protected_accounts(current.keys() | retained_accounts, _RBAC_RESOURCE_ACCESS_POLICY_BATCH_SIZE)
+    writable = {account_id: policy_ids for account_id, policy_ids in current.items() if account_id not in protected}
+    kept = {
+        account_id: policy_ids
+        for account_id, policy_ids in writable.items()
+        if account_id in retained_accounts or policy_ids - {_RBAC_DEFAULT_ACCESS_POLICY_ID}
+    }
+    for account_id in legacy_accounts - protected - kept.keys():
+        kept[account_id] = {_RBAC_DEFAULT_ACCESS_POLICY_ID}
+
+    creator_to_sync = None
+    if (
+        maintainer_account_id is not None
+        and maintainer_account_id not in protected
+        and maintainer_account_id not in kept
+    ):
+        creator_to_sync = maintainer_account_id
+    if not dry_run:
+        target.turn_off(writable, kept, recover_automatic_include=True, creator_to_sync=creator_to_sync)
+
+    return {
+        "before": {
+            "automatic_include_workspace_members": True,
+            "rbac_whitelist_scope": scope.value if scope is not None else None,
+        },
+        "after": {
+            "automatic_include_workspace_members": False,
+            "user_access_policy_ids": _policy_event_payload(kept),
+            "creator_account_id_to_sync": creator_to_sync,
+        },
+    }
+
+
+@click.command("rbac-turn-off-automatic-include", help="Turn off automatic workspace inclusion for apps and datasets.")
+@click.option("--tenant-id", help="Only repair resources in a single workspace.")
+@click.option("--resource-type", type=click.Choice(["app", "dataset", "all"]), default="all", show_default=True)
+@click.option("--resource-id", help="Only repair a single resource. Requires --resource-type app or dataset.")
+@click.option("--batch-size", default=500, show_default=True, type=click.IntRange(min=1))
+@click.option("--dry-run/--apply", default=True, show_default=True, help="Preview changes. Use --apply to write them.")
+def turn_off_automatic_include(
+    tenant_id: str | None,
+    resource_type: str,
+    resource_id: str | None,
+    batch_size: int,
+    dry_run: bool,
+) -> None:
+    """Repair selected resources with inclusion enabled. Report failed resources and finish scanning before exiting."""
+    if resource_id is not None and resource_type == "all":
+        raise click.BadParameter("--resource-id requires --resource-type app or dataset", param_hint="--resource-id")
+    if resource_id is not None and not resource_id.strip():
+        raise click.BadParameter("--resource-id must be nonempty", param_hint="--resource-id")
+
+    event_prefix = "resource_automatic_include_turn_off"
+    outcome = "proposed_change" if dry_run else "applied"
+    target_count = 0
+    changed_count = 0
+    failed_count = 0
+    owner_account_ids: dict[str, str] = {}
+    click.echo(click.style("Starting RBAC automatic inclusion repair.", fg="green"))
+    for kind, workspace_id, current_resource_id, maintainer_account_id in _iter_selected_rbac_resource_rows(
+        resource_type, tenant_id=tenant_id, resource_id=resource_id, batch_size=batch_size
+    ):
+        event: dict[str, object] = {
+            "dry_run": dry_run,
+            "tenant_id": workspace_id,
+            "resource_type": kind,
+            "resource_id": current_resource_id,
+        }
+        try:
+            operator_account_id = maintainer_account_id or owner_account_ids.get(workspace_id)
+            if not operator_account_id:
+                with session_factory.create_session() as session:
+                    operator_account_id = _owner_account_id(workspace_id, session=session)
+                owner_account_ids[workspace_id] = operator_account_id
+            event["operator_account_id"] = operator_account_id
+            target = _ResourcePolicyTarget(kind, workspace_id, current_resource_id, operator_account_id)
+            config = target.access.whitelist_config(workspace_id, operator_account_id, current_resource_id)
+            if config.automatic_include_workspace_members:
+                target_count += 1
+                changes = _turn_off_resource_automatic_include(
+                    target,
+                    maintainer_account_id,
+                    dry_run=dry_run,
+                )
+                if not dry_run:
+                    changed_count += 1
+                _emit_resource_whitelist_scope_migration_event(
+                    {**event, **changes, "event": f"{event_prefix}_{outcome}"}
+                )
+        except Exception as exc:
+            failed_count += 1
+            _emit_resource_whitelist_scope_migration_event(
+                {**event, "event": f"{event_prefix}_failed", "error": str(exc)}
+            )
+
+    _emit_resource_whitelist_scope_migration_event(
+        {
+            "event": f"{event_prefix}_summary",
+            "dry_run": dry_run,
+            "target_count": target_count,
+            "changed_count": changed_count,
+            "failed_count": failed_count,
+        }
+    )
+    if failed_count:
+        raise click.exceptions.Exit(1)
 
 
 _AgentRow = tuple[str, str | None, str | None]
