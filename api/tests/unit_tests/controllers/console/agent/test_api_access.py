@@ -1,7 +1,7 @@
 """Exercise Agent Console routes with real admission and persistence."""
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from csv import DictReader
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -9,6 +9,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from typing import Self
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -3067,12 +3068,37 @@ class _AgentGenerationCall:
     streaming: bool
 
 
+class _ClosableAgentStream:
+    """Iterator wrapper that counts only explicit ``close()`` calls rather than generator exhaustion or GC."""
+
+    def __init__(self, chunks: Generator[str], on_close: Callable[[], None]) -> None:
+        self._chunks = chunks
+        self._on_close = on_close
+        self._closed = False
+
+    def __iter__(self) -> Self:
+        return self
+
+    def __next__(self) -> str:
+        return next(self._chunks)
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._on_close()
+        self._chunks.close()
+
+
 @dataclass
 class _AgentGenerator:
     calls: list[_AgentGenerationCall] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
     closed_streams: int = 0
     collected_bindings: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
+    custom_chunks: list[str] | None = None
+
+    def _record_stream_close(self) -> None:
+        self.closed_streams += 1
 
     def __call__(
         self,
@@ -3089,20 +3115,20 @@ class _AgentGenerator:
         assert isinstance(conversation_id, str)
         self.calls.append(_AgentGenerationCall(app_model.id, user.id, dict(args), invoke_from, streaming))
         session.get_one(Conversation, conversation_id).name = f"Generation {len(self.calls)}"
-        return self._stream(conversation_id)
+        return _ClosableAgentStream(self._stream(conversation_id), self._record_stream_close)
 
-    def _stream(self, conversation_id: str) -> Iterator[str]:
+    def _stream(self, conversation_id: str) -> Generator[str]:
         """Emit a complete SSE reply and distinguish draining through the terminal event from exhaustion."""
-        try:
-            self.events.append("ping")
-            yield "event: ping\n\n"
-            for event_name in ("message", "message_end"):
-                self.events.append(event_name)
-                payload = {"event": event_name, "conversation_id": conversation_id}
-                yield f"data: {json.dumps(payload)}\n\n"
-            self.events.append("exhausted")
-        finally:
-            self.closed_streams += 1
+        if self.custom_chunks is not None:
+            yield from self.custom_chunks
+            return
+        self.events.append("ping")
+        yield "event: ping\n\n"
+        for event_name in ("message", "message_end"):
+            self.events.append(event_name)
+            payload = {"event": event_name, "conversation_id": conversation_id}
+            yield f"data: {json.dumps(payload)}\n\n"
+        self.events.append("exhausted")
 
 
 @pytest.fixture
@@ -3367,6 +3393,97 @@ def test_agent_build_finalize_reuses_build_conversation_and_drains_message(
     assert agent_generator.closed_streams == closed_streams + 1
     with harness.sessions() as session:
         assert session.get_one(Conversation, conversation_id).name == "Generation 2"
+
+
+def test_agent_build_finalize_returns_502_with_resolved_conversation_id_on_premature_eof(
+    harness: Harness, agent_generator: _AgentGenerator
+) -> None:
+    """Return 502 agent_stream_incomplete with the resolved build conversation ID when EOF precedes any JSON frame."""
+    agent_id, _ = harness.create_agent()
+    agent_generator.custom_chunks = ["event: ping\n\n"]
+
+    response = harness.client.post(
+        f"/console/api/agent/{agent_id}/build-chat/finalize",
+        headers={**harness.headers, "X-Trace-Id": "finalize-eof-trace"},
+    )
+
+    with harness.sessions() as session:
+        build = session.scalars(select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)).one()
+        conversation_id = build.conversation_id
+
+    assert response.status_code == HTTPStatus.BAD_GATEWAY
+    body = response.get_json()
+    assert body["code"] == "agent_stream_incomplete"
+    assert body["status"] == HTTPStatus.BAD_GATEWAY
+    assert body["message"] == "Build chat finalization did not complete."
+    assert body["details"]["conversation_id"] == conversation_id
+    assert body["details"]["trace_id"] == "finalize-eof-trace"
+    assert agent_generator.closed_streams == 1
+
+
+def test_agent_build_finalize_relays_sse_error_status_code_and_details(
+    harness: Harness, agent_generator: _AgentGenerator
+) -> None:
+    """Relay downstream SSE error status, code, message, and correlation IDs from build-chat finalize."""
+    agent_id, _ = harness.create_agent()
+    agent_generator.custom_chunks = [
+        "event: ping\n\n",
+        (
+            'data: {"event":"error","status":503,"code":"backend_unavailable",'
+            '"message":"Upstream overloaded","message_id":"msg-1","task_id":"task-1"}\n\n'
+        ),
+    ]
+
+    response = harness.client.post(
+        f"/console/api/agent/{agent_id}/build-chat/finalize",
+        headers={**harness.headers, "X-Trace-Id": "finalize-error-trace"},
+    )
+
+    with harness.sessions() as session:
+        build = session.scalars(select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)).one()
+        conversation_id = build.conversation_id
+
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    body = response.get_json()
+    assert body["code"] == "backend_unavailable"
+    assert body["status"] == HTTPStatus.SERVICE_UNAVAILABLE
+    assert body["message"] == "Upstream overloaded"
+    assert body["details"]["conversation_id"] == conversation_id
+    assert body["details"]["message_id"] == "msg-1"
+    assert body["details"]["task_id"] == "task-1"
+    assert body["details"]["trace_id"] == "finalize-error-trace"
+    assert agent_generator.closed_streams == 1
+
+
+def test_agent_chat_messages_preflight_relays_sse_error_before_streaming(
+    harness: Harness, agent_chat_target: _AgentChatTarget, agent_generator: _AgentGenerator
+) -> None:
+    """Relay an immediate post-ping SSE error as a JSON HTTP error before committing text/event-stream."""
+    agent_generator.custom_chunks = [
+        "event: ping\n\n",
+        (
+            'data: {"event":"error","status":503,"code":"backend_unavailable",'
+            '"message":"Upstream overloaded","conversation_id":"conv-1","message_id":"msg-1","task_id":"task-1"}\n\n'
+        ),
+    ]
+
+    response = harness.client.post(
+        agent_chat_target.path,
+        headers={**harness.headers, "X-Trace-Id": "chat-error-trace"},
+        json={"inputs": {}, "query": "Build", "draft_type": "debug_build"},
+    )
+
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert response.mimetype == "application/json"
+    body = response.get_json()
+    assert body["code"] == "backend_unavailable"
+    assert body["status"] == HTTPStatus.SERVICE_UNAVAILABLE
+    assert body["message"] == "Upstream overloaded"
+    assert body["details"]["conversation_id"] == "conv-1"
+    assert body["details"]["message_id"] == "msg-1"
+    assert body["details"]["task_id"] == "task-1"
+    assert body["details"]["trace_id"] == "chat-error-trace"
+    assert agent_generator.closed_streams == 1
 
 
 @pytest.mark.parametrize("foreign_agent", [False, True], ids=["missing-agent", "foreign-workspace"])

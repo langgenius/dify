@@ -68,6 +68,7 @@ def _request() -> AgentLLMInvokeRequest:
             invoke_from="debugger",
             agent_mode="workflow_run",
             agent_config_version_kind="draft",
+            trace_id="trace-1",
         ),
         target=AgentLLMInvokeTarget(
             provider="openai",
@@ -233,7 +234,9 @@ def test_post_streams_plugin_compatible_envelope(harness: _Harness, requested_st
 
 
 @pytest.mark.parametrize("stream_error", [False, True], ids=["completed", "provider-error"])
-def test_post_preserves_raw_prompts_without_serializing_them(harness: _Harness, stream_error: bool) -> None:
+def test_post_preserves_raw_prompts_without_serializing_them(
+    harness: _Harness, stream_error: bool, caplog: pytest.LogCaptureFixture
+) -> None:
     prompt_messages: list[dict[str, JsonValue]] = [
         {
             "role": "assistant",
@@ -330,9 +333,48 @@ def test_post_preserves_raw_prompts_without_serializing_them(harness: _Harness, 
             "error_type": "ValueError",
             "message": "provider stream failed",
         }
+        caller = harness.resolver.requests[0].caller
+        record = next(
+            record for record in caplog.records if "Unexpected Agent LLM invocation failure" in record.message
+        )
+        for field in (
+            f"agent_run_id={caller.agent_run_id}",
+            f"invocation_id={caller.invocation_id}",
+            f"app_id={caller.app_id}",
+            "provider=openai",
+            "model=gpt-test",
+            f"trace_id={caller.trace_id}",
+        ):
+            assert field in record.message
+        assert record.exc_info
+        assert isinstance(record.exc_info[1], ValueError)
     else:
         assert envelopes[-1]["data"]["delta"]["usage"] == usage.model_dump(mode="json")
         assert envelopes[-1]["data"]["delta"]["finish_reason"] == "tool_calls"
+
+
+def test_post_logs_unexpected_preparation_failure(harness: _Harness, caplog: pytest.LogCaptureFixture) -> None:
+    error = RuntimeError("model resolution failed")
+    harness.resolver.failure = error
+
+    response = harness.client.post(_ROUTE, json=harness.request.model_dump(mode="json"), headers=_HEADERS)
+
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert harness.resolver.requests == [harness.request]
+    assert harness.provider.messages == []
+    caller = harness.request.caller
+    record = next(record for record in caplog.records if "Unexpected Agent LLM preparation failure" in record.message)
+    for field in (
+        f"agent_run_id={caller.agent_run_id}",
+        f"invocation_id={caller.invocation_id}",
+        f"app_id={caller.app_id}",
+        "provider=openai",
+        "model=gpt-test",
+        f"trace_id={caller.trace_id}",
+    ):
+        assert field in record.message
+    assert record.exc_info
+    assert record.exc_info[1] is error
 
 
 def test_post_rejects_invalid_body_before_model_resolution(harness: _Harness) -> None:
