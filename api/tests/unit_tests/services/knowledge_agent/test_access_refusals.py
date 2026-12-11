@@ -26,9 +26,7 @@ from services.authorization_server.oauth import (
     redirect_uri_matches,
     validate_redirect_uri,
 )
-from services.knowledge_agent import knowledge_agent_origin_allowed
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
-from services.mcp_authorization import DCR_CLIENT_ID_PREFIX
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     MCP_URL,
@@ -474,7 +472,6 @@ def test_a_metadata_document_that_cannot_be_trusted_is_an_invalid_client_and_is_
         session_maker=sqlite_session_factory,
         redis_client=FakeRedis(),
         fetch_client_metadata=fetcher,
-        client_id_prefix=DCR_CLIENT_ID_PREFIX,
         clock=lambda: datetime.now(UTC),
     )
     for _ in range(2):
@@ -527,18 +524,6 @@ def test_only_https_urls_with_a_path_and_no_credentials_are_metadata_documents()
         "https://agent.example",
     ):
         assert not is_client_metadata_url(refused), refused
-
-
-def test_an_unparseable_origin_is_not_a_loopback_origin(monkeypatch: pytest.MonkeyPatch) -> None:
-    from services import knowledge_agent
-
-    monkeypatch.setattr(knowledge_agent.dify_config, "SERVICE_API_URL", "")
-    monkeypatch.setattr(knowledge_agent.dify_config, "CONSOLE_WEB_URL", "")
-    assert knowledge_agent_origin_allowed("http://[::1]:3000")
-    assert not knowledge_agent_origin_allowed("http://[::1")
-    assert not knowledge_agent_origin_allowed("null")
-    assert knowledge_agent_origin_allowed("")
-    assert knowledge_agent_origin_allowed(None)
 
 
 # -- Personal tokens and the switches ----------------------------------------------------------------

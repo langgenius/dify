@@ -19,7 +19,7 @@ from core.helper.ssrf_proxy import ResponseTooLargeError
 from models.account import Tenant
 from models.knowledge_agent import KnowledgeAgentGrantSpace
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
-from services import mcp_authorization
+from services.authorization_server import adapters
 from services.authorization_server.authorization import CODE_REPLAY_MEMORY_SECONDS
 from services.authorization_server.clients import (
     CLIENT_METADATA_MAX_BYTES,
@@ -28,7 +28,6 @@ from services.authorization_server.clients import (
 )
 from services.authorization_server.contracts import AccessError, ConsentSection, OAuthError, sha256_hex
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
-from services.mcp_authorization import DCR_CLIENT_ID_PREFIX
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     SETTINGS,
@@ -540,16 +539,16 @@ def test_an_oversized_client_metadata_document_is_refused_without_being_read_to_
         requests.append({"method": method, "url": url, **kwargs})
         return httpx.Response(200, stream=body)
 
-    monkeypatch.setattr(mcp_authorization.ssrf_proxy, "make_request", make_request)
+    monkeypatch.setattr(adapters.ssrf_proxy, "make_request", make_request)
     with pytest.raises(ResponseTooLargeError):
-        mcp_authorization.fetch_client_metadata("https://agent.example/client.json")
+        adapters.fetch_client_metadata("https://agent.example/client.json")
     assert body.served <= CLIENT_METADATA_MAX_BYTES // body.size + 1
     assert requests[0]["stream_response"] is True
     assert requests[0]["follow_redirects"] is False
 
     small = httpx.Response(200, content=b'{"client_id": "x"}')
-    monkeypatch.setattr(mcp_authorization.ssrf_proxy, "make_request", lambda *_args, **_kwargs: small)
-    assert mcp_authorization.fetch_client_metadata("https://agent.example/client.json") == (200, b'{"client_id": "x"}')
+    monkeypatch.setattr(adapters.ssrf_proxy, "make_request", lambda *_args, **_kwargs: small)
+    assert adapters.fetch_client_metadata("https://agent.example/client.json") == (200, b'{"client_id": "x"}')
 
 
 def test_a_metadata_document_that_cannot_be_bounded_is_an_invalid_client(
@@ -564,7 +563,6 @@ def test_a_metadata_document_that_cannot_be_bounded_is_an_invalid_client(
             session_maker=sqlite_session_factory,
             redis_client=built.redis,
             fetch_client_metadata=too_large,
-            client_id_prefix=DCR_CLIENT_ID_PREFIX,
             clock=lambda: datetime.now(UTC),
         )
         with pytest.raises(AccessError) as error:

@@ -9,10 +9,10 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.application_services.authorization_server import authorization_server_settings
 from models.oauth import OAuthRefreshToken
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import AccessError, OAuthError, aware
-from services.mcp_authorization import DCR_CLIENT_ID_PREFIX, authorization_server_settings
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     SETTINGS,
@@ -33,7 +33,6 @@ def test_with_registration_off_no_client_registers_or_signs_in_by_registration(
         session_maker=sqlite_session_factory,
         redis_client=FakeRedis(),
         fetch_client_metadata=None,
-        client_id_prefix=DCR_CLIENT_ID_PREFIX,
         clock=lambda: datetime.now(UTC),
     ).register({"redirect_uris": [CALLBACK]}, ip_address=None)
     config_overrides(OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED=False)
@@ -70,7 +69,6 @@ def test_a_metadata_url_of_an_unlisted_host_is_refused_before_it_is_fetched(
         session_maker=sqlite_session_factory,
         redis_client=FakeRedis(),
         fetch_client_metadata=fetch,
-        client_id_prefix=DCR_CLIENT_ID_PREFIX,
         clock=lambda: datetime.now(UTC),
     )
     listed = "https://AGENT.example:8443/client.json"

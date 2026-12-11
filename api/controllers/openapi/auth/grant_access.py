@@ -14,10 +14,10 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.loaders import load_app, load_workspace, route_has_app, route_has_workspace
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
+from extensions.ext_application_services import application_services
 from libs.oauth_bearer import AuthContext, GrantLimits
 from libs.rate_limit import enforce_bearer_rate_limit
 from services.authorization_server.contracts import ChallengeError, VerifiedBearer, challenge, sha256_hex
-from services.mcp_authorization import authorization_urls, bearer_verifier
 from services.openapi_resource.profile import OPENAPI_RESOURCE
 
 if TYPE_CHECKING:
@@ -30,7 +30,7 @@ _WORKSPACE_NOT_GRANTED: Final = "workspace_not_granted"
 
 def openapi_challenge(*, error: ChallengeError | None = None, scope: str | None = None) -> dict[str, str]:
     """The ``WWW-Authenticate`` header that sends an MCP client to sign in to the openapi server."""
-    urls = authorization_urls(request.host_url)
+    urls = application_services().authorization_server.urls.for_request(request.host_url)
     value = challenge(OPENAPI_RESOURCE, urls, served_path=OPENAPI_RESOURCE.path, error=error, scope=scope)
     return {WWW_AUTHENTICATE: value}
 
@@ -41,7 +41,7 @@ def authenticate_oauth_token(token: str) -> AuthContext:
     Whether it is bound to a grant is read from its row, never from its prefix.
     """
     enforce_bearer_rate_limit(sha256_hex(token))
-    verified = bearer_verifier().verify(token, resource=OPENAPI_RESOURCE.path)
+    verified = application_services().authorization_server.verifier.verify(token, resource=OPENAPI_RESOURCE.path)
     return AuthContext(
         token_type=verified.token_type,
         subject_email=verified.subject_email,

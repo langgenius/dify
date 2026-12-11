@@ -30,8 +30,8 @@ from services.authorization_server.contracts import BearerVerifier, InvalidToken
 from services.personal_access_token_service import PersonalAccessTokenScopes
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
-    BEARER_VERIFIER,
     CALL_READ_OP,
+    GRANT_ACCESS_SERVICES,
     MOUNT,
     OTHER_TENANT_ID,
     PROBE,
@@ -49,6 +49,7 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     persist,
     seen_workspace_scope,
     unlimited_bearers,
+    verifying_with,
 )
 from tests.helpers.unit.knowledge_agent import (
     INITIALIZE,
@@ -97,7 +98,7 @@ def app(
     config_overrides(SERVICE_API_URL=URLS.issuer, RBAC_ENABLED=False)
     persist(sqlite_session, make_account(), make_tenant(), make_tenant(tenant_id=OTHER_TENANT_ID))
     unlimited_bearers(monkeypatch)
-    monkeypatch.setattr(BEARER_VERIFIER, lambda: world.verifier)
+    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(world.verifier))
     monkeypatch.setattr(MOUNT, lambda _user: None)
     monkeypatch.setattr("controllers.openapi.account.application_services", lambda: account_application_services)
     built = create_flask_app_with_configs()
@@ -460,6 +461,6 @@ def test_a_known_bearer_is_counted_against_its_limit_before_it_is_verified(
     monkeypatch.setattr(
         "controllers.openapi.auth.grant_access.enforce_bearer_rate_limit", lambda _hash: seen.append("limit")
     )
-    with patch(BEARER_VERIFIER, return_value=_RecordingVerifier(seen)):
+    with patch(GRANT_ACCESS_SERVICES, return_value=verifying_with(_RecordingVerifier(seen))):
         assert app.test_client().get(PROBE, headers=bearer(token)).status_code == 401
     assert seen == steps

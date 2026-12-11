@@ -20,6 +20,7 @@ from tests.helpers.unit.blueprints import BLUEPRINT_MODULES, replace_blueprints
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     INITIALIZE,
+    KNOWLEDGE_FS_RUNTIME,
     URLS,
     DeploymentSwitch,
     FakeKnowledgeFacade,
@@ -31,9 +32,8 @@ from tests.helpers.unit.knowledge_agent import (
     code_form,
     issue_tokens,
     knowledge_agent_world,
-    knowledge_application_services,
-    knowledge_fs_features,
     openapi_server,
+    world_application_services,
 )
 
 # The knowledge route answers RFC 6750 bodies (`error`, `error_description`), not the surface's error model.
@@ -56,17 +56,14 @@ def tokens(world: World) -> dict[str, str]:
 @pytest.fixture
 def app(world: World, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]) -> Flask:
     """The deployment's blueprints with openapi off; the knowledge and OAuth routes run over the world's services."""
-    config_overrides(OPENAPI_ENABLED=False, KNOWLEDGE_AGENT_ACCESS_ENABLED=True, SERVICE_API_URL=URLS.issuer)
+    config_overrides(OPENAPI_ENABLED=False)
     replace_blueprints(monkeypatch, (module for module in BLUEPRINT_MODULES if module != "controllers.mcp"))
     monkeypatch.setattr("services.knowledge_agent.authentication.enforce_bearer_rate_limit", lambda _hash: None)
     facade = FakeKnowledgeFacade()
-    monkeypatch.setattr(knowledge_route, "knowledge_agent_access_service", lambda: world.service)
-    monkeypatch.setattr(oauth_route, "mcp_authorization_server", lambda: world.authorization)
-    monkeypatch.setattr(
-        "services.knowledge_agent.get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True)
-    )
-    monkeypatch.setattr(knowledge_route, "get_knowledge_fs_runtime", lambda _maker: FakeKnowledgeRuntime(facade=facade))
-    monkeypatch.setattr(knowledge_route, "application_services", lambda: knowledge_application_services(facade))
+    monkeypatch.setattr(KNOWLEDGE_FS_RUNTIME, lambda _maker: FakeKnowledgeRuntime(facade=facade))
+    services = world_application_services(world, facade)
+    for route in (knowledge_route, oauth_route):
+        monkeypatch.setattr(route, "application_services", lambda: services)
     built = DifyApp(__name__)
     built.config["TESTING"] = True
     ext_blueprints.init_app(built)

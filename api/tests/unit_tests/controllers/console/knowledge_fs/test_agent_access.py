@@ -5,7 +5,6 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from typing import TypedDict
 
 import pytest
@@ -21,29 +20,14 @@ from libs.exception import RelayedHTTPError
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
-from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections
 from tests.helpers.unit.knowledge_agent import (
+    FakeKnowledgeFacade,
     World,
     console_account,
     knowledge_agent_world,
     knowledge_fs_features,
+    world_application_services,
 )
-
-
-@dataclass(frozen=True)
-class _KnowledgeFS:
-    agent_connections: KnowledgeAgentConnections
-
-
-@dataclass(frozen=True)
-class _Services:
-    knowledge_fs: _KnowledgeFS
-
-
-def _knowledge_fs(world: World) -> _KnowledgeFS:
-    """The console use cases over the same records, Redis and spaces as the world's MCP service."""
-    return _KnowledgeFS(agent_connections=KnowledgeAgentConnections(grants=world.grants))
-
 
 # -- End to end: the real service behind the routes ------------------------------------------------
 
@@ -69,7 +53,8 @@ def signed_in(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest
     monkeypatch.setattr(request_checks, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
     with knowledge_agent_world(sqlite_session_factory) as world:
         session = SignedIn(world)
-        services = _Services(knowledge_fs=_knowledge_fs(world))
+        # The console use cases over the same records, Redis and spaces as the world's MCP service.
+        services = world_application_services(world, FakeKnowledgeFacade())
         monkeypatch.setattr(module, "application_services", lambda: services)
         monkeypatch.setattr(module, "current_account_with_tenant", session.current)
         yield session

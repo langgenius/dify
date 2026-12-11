@@ -26,7 +26,7 @@ from services.entities.feature_entities import (
 )
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
-    BEARER_VERIFIER,
+    GRANT_ACCESS_SERVICES,
     MOUNT,
     PROBE,
     admit_for_real,
@@ -38,6 +38,7 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     seed_token,
     system_features,
     unlimited_bearers,
+    verifying_with,
 )
 
 ROUTER = "controllers.openapi.auth.router"
@@ -51,7 +52,7 @@ def never_reached(*_args: object, **_kwargs: object) -> NoReturn:
 
 def _verifies_for_real(monkeypatch: pytest.MonkeyPatch, sessions: sessionmaker[Session]) -> None:
     unlimited_bearers(monkeypatch)
-    monkeypatch.setattr(BEARER_VERIFIER, lambda: openapi_verifier(sessions))
+    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sessions)))
 
 
 def _guard(

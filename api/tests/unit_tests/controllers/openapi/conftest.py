@@ -22,7 +22,13 @@ from models import Account, App, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import AppMode, IconType
-from tests.helpers.unit.controllers.openapi.auth._world import MOUNT, admit_for_real
+from tests.helpers.unit.controllers.openapi.auth._world import (
+    GRANT_ACCESS_SERVICES,
+    MOUNT,
+    admit_for_real,
+    openapi_verifier,
+    verifying_with,
+)
 
 # The bearer `admitted_bearer` seeds, fixed so tests that build their own Authorization header can name it.
 ADMITTED_TOKEN: Final = "dfoa_admitted"
@@ -53,8 +59,9 @@ def openapi_endpoint_spec(view: Callable[..., object]) -> EndpointSpec:
 
 
 @pytest.fixture
-def openapi_app() -> Flask:
+def openapi_app(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]) -> Flask:
     # the real factory: flask-restx wire behaviour (404 route suggestions) is app config
+    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sqlite_session_factory)))
     app = create_flask_app_with_configs()
     app.config["TESTING"] = True
     app.register_blueprint(openapi_bp)

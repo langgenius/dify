@@ -15,10 +15,10 @@ from flask_restx import Resource
 
 from controllers.mcp import api, mcp_ns, shared_bp
 from controllers.mcp._http import BodyTooLargeError, json_response, read_body, too_large
+from extensions.ext_application_services import application_services
 from libs.helper import extract_remote_ip
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES
 from services.authorization_server.contracts import AccessError, OAuthError
-from services.mcp_authorization import authorization_urls, mcp_authorization_server
 
 
 def _oauth_error(exc: OAuthError) -> Response:
@@ -49,7 +49,7 @@ class McpOAuthRegisterApi(Resource):
     @mcp_ns.doc("mcp_oauth_register_client")
     def post(self):
         # response-contract:ignore RFC 7591 registration response
-        server = mcp_authorization_server()
+        server = application_services().authorization_server.server
         try:
             server.require_enabled()
             try:
@@ -78,7 +78,10 @@ class McpOAuthTokenApi(Resource):
     def post(self):
         # response-contract:ignore RFC 6749 token response
         try:
-            tokens = mcp_authorization_server().exchange_token(_form(), authorization_urls(request.host_url))
+            authorization_server = application_services().authorization_server
+            tokens = authorization_server.server.exchange_token(
+                _form(), authorization_server.urls.for_request(request.host_url)
+            )
         except OAuthError as exc:
             return _oauth_error(exc)
         return json_response(tokens, 200, {"Pragma": "no-cache"})
@@ -93,7 +96,7 @@ class McpOAuthRevokeApi(Resource):
     def post(self):
         # response-contract:ignore RFC 7009 revocation response
         try:
-            mcp_authorization_server().revoke_token(_form())
+            application_services().authorization_server.server.revoke_token(_form())
         except OAuthError as exc:
             return _oauth_error(exc)
         return Response("", status=200)

@@ -14,10 +14,6 @@ from services.authorization_server.contracts import utcnow
 from services.feature_service import FeatureService
 from services.file_scan import FileScanService
 from services.file_service import UploadFileCreator
-from services.knowledge_agent import knowledge_agent_policy
-from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
-from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections
-from services.knowledge_fs.agent_access.contracts import AgentConnections
 from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
 from services.knowledge_fs.app_bindings.contracts import AppBindingRecords
 from services.knowledge_fs.buffered_upload_admission import DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION
@@ -80,12 +76,10 @@ from services.knowledge_fs.uploads.adapters import (
 )
 from services.knowledge_fs.uploads.application import UploadsService
 from services.knowledge_fs_capability import create_configured_knowledge_fs_capability_issuer
-from services.mcp_authorization import build_connections, knowledge_token_issuer
 
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeFSServices:
-    agent_connections: AgentConnections
     app_bindings: AppBindingRecords
     capability_keys: PublicKeySource
     document_detail: DocumentDetailService
@@ -128,15 +122,6 @@ def build_knowledge_fs_services(
         finisher=CeleryImportFinisher(),
     )
     return KnowledgeFSServices(
-        agent_connections=KnowledgeAgentConnections(
-            grants=KnowledgeAgentGrantConsole(
-                session_maker=database_client,
-                issuer=knowledge_token_issuer(database_client),
-                connections=build_connections(database_client),
-                policy=knowledge_agent_policy(database_client),
-                clock=utcnow,
-            )
-        ),
         capability_keys=ConfiguredPublicKeySource(
             load_issuer=lambda: create_configured_knowledge_fs_capability_issuer(
                 audit=SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor(database_client)

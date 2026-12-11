@@ -51,6 +51,8 @@ DCR_RATE_WINDOW_SECONDS = 3600
 _DCR_RATE_KEY = "authorization_server:dcr:{ip}"
 # Not an address, so no caller's per-address key can collide with it.
 _DCR_GLOBAL_RATE_KEY = "authorization_server:dcr-global"
+# Prefix of the client ids that dynamic registration issues.
+DCR_CLIENT_ID_PREFIX = "dfokc_"
 
 
 class ClientRegistry:
@@ -63,14 +65,12 @@ class ClientRegistry:
         session_maker: sessionmaker[Session],
         redis_client: AuthorizationRedis,
         fetch_client_metadata: ClientMetadataFetcher | None,
-        client_id_prefix: str,
         clock: Clock,
     ) -> None:
         self._settings = settings
         self._sessions = session_maker
         self._redis = redis_client
         self._fetch_client_metadata = fetch_client_metadata
-        self._client_id_prefix = client_id_prefix
         self._now = clock
 
     def register(self, body: dict[str, Any], *, ip_address: str | None) -> dict[str, Any]:
@@ -104,7 +104,7 @@ class ClientRegistry:
         if grant_types is not None and (not isinstance(grant_types, list) or "authorization_code" not in grant_types):
             raise OAuthError("invalid_client_metadata", "grant_types must include authorization_code")
         name = client_display_name(body.get("client_name"), "MCP client")
-        client_id = f"{self._client_id_prefix}{secrets.token_urlsafe(18)}"
+        client_id = f"{DCR_CLIENT_ID_PREFIX}{secrets.token_urlsafe(18)}"
         now = self._now()
         with self._sessions.begin() as session:
             session.add(

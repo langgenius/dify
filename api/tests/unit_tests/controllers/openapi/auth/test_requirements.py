@@ -95,8 +95,8 @@ from services.system_feature_service import SystemFeatureService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.openapi.auth._world import (
     APP_ID,
-    BEARER_VERIFIER,
     CLIENT_ID,
+    GRANT_ACCESS_SERVICES,
     TOKEN_ID,
     account_subject,
     make_account,
@@ -109,6 +109,7 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     persist,
     sso_subject,
     system_features,
+    verifying_with,
     webapp_settings,
 )
 
@@ -2514,7 +2515,7 @@ def _run_case(
         DeploymentEdition.ENTERPRISE if Trait.ENTERPRISE_ONLY in route.traits else DeploymentEdition.COMMUNITY
     )
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=edition, RBAC_ENABLED=scenario.rbac_enabled)
-    monkeypatch.setattr(BEARER_VERIFIER, lambda: openapi_verifier(sessions))
+    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sessions)))
     if scenario.narrow_scopes:
         # No shipped token can fail `CheckScope`: `dfoa_` carries `Scope.FULL` and
         # `dfoe_` exactly the scopes its routes ask for. Scopes are a constant of

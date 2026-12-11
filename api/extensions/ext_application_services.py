@@ -43,6 +43,10 @@ from extensions.application_services.agent import (
 )
 from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
 from extensions.application_services.app import AppServices, build_app_api_key_service, build_app_services
+from extensions.application_services.authorization_server import (
+    AuthorizationServerServices,
+    build_authorization_server_services,
+)
 from extensions.application_services.consumer import build_consumer_service
 from extensions.application_services.data_sources import (
     DataSourceServices,
@@ -64,6 +68,11 @@ from extensions.application_services.knowledge import (
     KnowledgeServices,
     build_dataset_api_key_service,
     build_knowledge_services,
+)
+from extensions.application_services.knowledge_agent import (
+    KnowledgeAgentServices,
+    build_knowledge_agent_policy,
+    build_knowledge_agent_services,
 )
 from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
 from extensions.application_services.moderation import build_moderation_service
@@ -473,6 +482,8 @@ class ApplicationServices:
     data_sources: DataSourceServices
     knowledge: KnowledgeServices
     knowledge_fs: KnowledgeFSServices
+    knowledge_agent: KnowledgeAgentServices
+    authorization_server: AuthorizationServerServices
     app_scoped_end_users: AppScopedEndUserServices
     webapp_access: WebAppAccessQueryService
     web_authentication: WebAuthenticationService
@@ -738,6 +749,11 @@ def build_application_services(
     tag_repository = TagRepository(session_factory=database_client)
     tags = TagApplicationService(tags=tag_repository)
     file_service = build_file_service(session_factory=database_client)
+    knowledge_fs = build_knowledge_fs_services(database_client=database_client, files=file_service)
+    knowledge_agent_policy = build_knowledge_agent_policy(database_client=database_client)
+    authorization_server = build_authorization_server_services(
+        database_client=database_client, redis=redis, knowledge_policy=knowledge_agent_policy
+    )
     agent_resource_store = AgentResourceCollectionRepository(session_factory=database_client)
     workflow_agent_retirement = build_workflow_agent_retirement_service(store=agent_resource_store)
     knowledge = build_knowledge_services(
@@ -1110,7 +1126,16 @@ def build_application_services(
         ),
         data_sources=data_sources,
         knowledge=knowledge,
-        knowledge_fs=build_knowledge_fs_services(database_client=database_client, files=file_service),
+        knowledge_fs=knowledge_fs,
+        knowledge_agent=build_knowledge_agent_services(
+            database_client=database_client,
+            policy=knowledge_agent_policy,
+            authorization_server=authorization_server,
+            document_detail=knowledge_fs.document_detail,
+            documents=knowledge_fs.documents,
+            tidy=knowledge_fs.tidy,
+        ),
+        authorization_server=authorization_server,
         app_scoped_end_users=app_scoped_end_users,
         webapp_access=webapp_access,
         web_authentication=WebAuthenticationService(

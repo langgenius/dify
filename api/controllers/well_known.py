@@ -14,8 +14,8 @@ from typing import Any
 
 from flask import Blueprint, Response, request
 
+from extensions.ext_application_services import application_services
 from services.knowledge_agent.profile import KNOWLEDGE_ORIGINAL_PATH
-from services.mcp_authorization import authorization_urls, authorization_urls_configured, mcp_authorization_server
 
 bp = Blueprint("well_known", __name__)
 
@@ -24,7 +24,8 @@ def _metadata(body: dict[str, Any] | None) -> Response:
     if body is None:
         return Response(json.dumps({"error": "not_found"}), status=404, mimetype="application/json")
     response = Response(json.dumps(body), status=200, mimetype="application/json")
-    response.headers["Cache-Control"] = "public, max-age=3600" if authorization_urls_configured() else "no-store"
+    configured = application_services().authorization_server.urls.configured
+    response.headers["Cache-Control"] = "public, max-age=3600" if configured else "no-store"
     # Browser-based MCP inspectors read discovery documents cross-origin; they carry no secrets.
     response.headers["Access-Control-Allow-Origin"] = "*"
     return response
@@ -32,9 +33,9 @@ def _metadata(body: dict[str, Any] | None) -> Response:
 
 @bp.get("/.well-known/oauth-protected-resource/<path:resource_path>")
 def oauth_protected_resource(resource_path: str) -> Response:
-    return _metadata(
-        mcp_authorization_server().resource_metadata(f"/{resource_path}", authorization_urls(request.host_url))
-    )
+    authorization_server = application_services().authorization_server
+    urls = authorization_server.urls.for_request(request.host_url)
+    return _metadata(authorization_server.server.resource_metadata(f"/{resource_path}", urls))
 
 
 @bp.get("/.well-known/oauth-protected-resource")
@@ -48,4 +49,7 @@ def oauth_protected_resource_root() -> Response:
 
 @bp.get("/.well-known/oauth-authorization-server")
 def oauth_authorization_server() -> Response:
-    return _metadata(mcp_authorization_server().server_metadata(authorization_urls(request.host_url)))
+    authorization_server = application_services().authorization_server
+    return _metadata(
+        authorization_server.server.server_metadata(authorization_server.urls.for_request(request.host_url))
+    )

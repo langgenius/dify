@@ -5,13 +5,16 @@ from unittest.mock import patch
 
 import pytest
 from flask import Flask, Response
+from sqlalchemy.orm import Session, sessionmaker
 
+from controllers.console.workspace import account
 from controllers.console.workspace.account import AccountMcpServerApi
 from dify_app import DifyApp
 from extensions import ext_login
 from machinery.context import RequestContext
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import narrowed
+from tests.helpers.unit.knowledge_agent import deployment_application_services
 
 _get = inspect.unwrap(AccountMcpServerApi.get)
 _MCP_URL = "https://api.dify.test/openapi/v1/mcp"
@@ -25,7 +28,11 @@ def _details() -> dict[str, object]:
 
 
 @pytest.fixture(autouse=True)
-def _deployment(monkeypatch: pytest.MonkeyPatch) -> None:
+def _deployment(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]) -> None:
+    """The deployment's own composition, rebuilt per request so a test can reconfigure it."""
+    monkeypatch.setattr(
+        account, "application_services", lambda: deployment_application_services(sqlite_session_factory)
+    )
     apply_config_overrides(
         monkeypatch,
         SERVICE_API_URL="https://api.dify.test",

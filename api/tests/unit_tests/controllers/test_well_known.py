@@ -12,8 +12,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
 from controllers import well_known
-from services.mcp_authorization import build_authorization_server
-from tests.helpers.unit.knowledge_agent import knowledge_fs_features
+from tests.helpers.unit.knowledge_agent import (
+    KNOWLEDGE_FS_FEATURES,
+    deployment_application_services,
+    knowledge_fs_features,
+)
 
 
 @pytest.fixture
@@ -22,12 +25,11 @@ def client(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
 ) -> FlaskClient:
+    """Discovery over the deployment's own composition, rebuilt per request so a test can reconfigure it."""
     monkeypatch.setattr(
-        well_known, "mcp_authorization_server", lambda: build_authorization_server(sqlite_session_factory)
+        well_known, "application_services", lambda: deployment_application_services(sqlite_session_factory)
     )
-    monkeypatch.setattr(
-        "services.knowledge_agent.get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True)
-    )
+    monkeypatch.setattr(KNOWLEDGE_FS_FEATURES, lambda: knowledge_fs_features(enabled=True))
     config_overrides(
         KNOWLEDGE_AGENT_ACCESS_ENABLED=True,
         SERVICE_API_URL="https://dify.test",
@@ -82,9 +84,7 @@ def test_knowledge_discovery_is_a_404_while_agent_knowledge_base_is_off(
     client: FlaskClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Regression: with KnowledgeFS off, clients were sent to a consent page with no knowledge bases to list."""
-    monkeypatch.setattr(
-        "services.knowledge_agent.get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=False)
-    )
+    monkeypatch.setattr(KNOWLEDGE_FS_FEATURES, lambda: knowledge_fs_features(enabled=False))
     for path in ("oauth-protected-resource/mcp/knowledge", "oauth-protected-resource/openapi/v1/mcp/knowledge"):
         assert client.get(f"/.well-known/{path}").status_code == 404
     assert client.get("/.well-known/oauth-authorization-server").status_code == 200

@@ -24,7 +24,7 @@ from extensions.ext_application_services import ApplicationServices
 from libs.rate_limit import _BearerRateLimited
 from services.authorization_server.contracts import BearerVerifier, VerifiedBearer
 from services.entities.feature_entities import LicenseStatus
-from tests.helpers.unit.controllers.openapi.auth._world import BEARER_VERIFIER, system_features
+from tests.helpers.unit.controllers.openapi.auth._world import GRANT_ACCESS_SERVICES, system_features, verifying_with
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
 MCP_PATH = "/openapi/v1/mcp"
@@ -327,8 +327,8 @@ class _CountingVerifier:
 def test_each_request_authenticates_exactly_once(
     admitted_bearer: AdmittedWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    counter = _CountingVerifier(grant_access_module.bearer_verifier())
-    monkeypatch.setattr(BEARER_VERIFIER, lambda: counter)
+    counter = _CountingVerifier(grant_access_module.application_services().authorization_server.verifier)
+    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(counter))
     call = _rpc("tools/call", {"name": "dify_read", "arguments": {"op": "get.workspace", "input": {}}})
 
     for message in (_initialize(), _rpc("tools/list"), call):

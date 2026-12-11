@@ -22,7 +22,6 @@ from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from services.authorization_server.contracts import AuthorizationUrls
 from services.knowledge_fs.agent_access.contracts import KnowledgeAgentGrantKind, PersonalTokenRequest
-from services.mcp_authorization import authorization_urls
 
 
 class KnowledgeAgentGrantAccountResponse(ResponseModel):
@@ -106,7 +105,7 @@ def _role() -> TenantAccountRole | None:
 
 
 def _urls() -> AuthorizationUrls:
-    return authorization_urls(request.host_url)
+    return application_services().authorization_server.urls.for_request(request.host_url)
 
 
 @console_ns.route("/knowledge-fs/agent-access")
@@ -120,7 +119,7 @@ class KnowledgeAgentMineApi(Resource):
     def get(self, request_context: RequestContext):
         """Your agent connections in the current workspace, the MCP URL and both switches."""
         with relayed_access_errors():
-            connections = application_services().knowledge_fs.agent_connections.list_mine(
+            connections = application_services().knowledge_agent.connections.list_mine(
                 workspace_id=request_context.active_workspace_id, account_id=request_context.account_id, urls=_urls()
             )
         return dump_response(KnowledgeAgentMineResponse, connections)
@@ -140,7 +139,7 @@ class KnowledgeAgentTokensApi(Resource):
         # A bad body is a 400 invalid_param here, as the agent connection pages expect.
         payload = KnowledgeAgentTokenPayload.model_validate(console_ns.payload or {})
         with relayed_access_errors():
-            created = application_services().knowledge_fs.agent_connections.create_personal_token(
+            created = application_services().knowledge_agent.connections.create_personal_token(
                 workspace_id=request_context.active_workspace_id,
                 account_id=request_context.account_id,
                 request=PersonalTokenRequest(
@@ -163,7 +162,7 @@ class KnowledgeAgentGrantApi(Resource):
         """Change which knowledge bases your connection may read."""
         payload = KnowledgeAgentGrantUpdatePayload.model_validate(console_ns.payload or {})
         with relayed_access_errors():
-            grant = application_services().knowledge_fs.agent_connections.update_grant(
+            grant = application_services().knowledge_agent.connections.update_grant(
                 workspace_id=request_context.active_workspace_id,
                 account_id=request_context.account_id,
                 grant_id=grant_id,
@@ -178,7 +177,7 @@ class KnowledgeAgentGrantApi(Resource):
     def delete(self, request_context: RequestContext, grant_id: str):
         """Disconnect: yours, or any member's for workspace admins. Takes effect at once."""
         with relayed_access_errors():
-            application_services().knowledge_fs.agent_connections.revoke_grant(
+            application_services().knowledge_agent.connections.revoke_grant(
                 workspace_id=request_context.active_workspace_id,
                 account_id=request_context.account_id,
                 role=_role(),
@@ -198,7 +197,7 @@ class KnowledgeAgentWorkspaceApi(Resource):
     def get(self, request_context: RequestContext):
         """The workspace switch and every member's connections (workspace admins)."""
         with relayed_access_errors():
-            settings = application_services().knowledge_fs.agent_connections.workspace_settings(
+            settings = application_services().knowledge_agent.connections.workspace_settings(
                 workspace_id=request_context.active_workspace_id, role=_role()
             )
         return dump_response(KnowledgeAgentWorkspaceResponse, settings)
@@ -214,7 +213,7 @@ class KnowledgeAgentWorkspaceApi(Resource):
         """Turn personal agents on or off for the whole workspace (workspace admins)."""
         payload = KnowledgeAgentWorkspacePayload.model_validate(console_ns.payload or {})
         with relayed_access_errors():
-            settings = application_services().knowledge_fs.agent_connections.update_workspace_settings(
+            settings = application_services().knowledge_agent.connections.update_workspace_settings(
                 workspace_id=request_context.active_workspace_id,
                 account_id=request_context.account_id,
                 role=_role(),

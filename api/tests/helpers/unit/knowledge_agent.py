@@ -1,7 +1,8 @@
 """Test doubles and flows for knowledge-agent connections, shared by service and controller tests.
 
 The service under test is always the real ``KnowledgeAgentAccessService`` over the SQLite schema;
-only Redis and the knowledge-base permission port are replaced.
+only Redis and the knowledge-base permission port are replaced. Routes read the same services through
+the composition root's groups (``world_application_services``).
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, NoReturn, Unpack, override
+from typing import Any, Final, NoReturn, Unpack, override
 from urllib.parse import parse_qs, urlsplit
 
 import sqlalchemy as sa
@@ -24,7 +25,16 @@ from typing_extensions import TypedDict
 
 from constants.oauth_bearer import TokenType
 from enums.account import TenantAccountRole
-from extensions.ext_redis import RedisClientWrapper
+from extensions.application_services.authorization_server import (
+    AuthorizationServerServices,
+    build_authorization_server_services,
+)
+from extensions.application_services.knowledge_agent import (
+    KnowledgeAgentServices,
+    build_knowledge_agent_policy,
+    build_knowledge_agent_services,
+)
+from extensions.ext_redis import RedisClientWrapper, redis_client
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from models.oauth import OAuthAccessToken
@@ -37,6 +47,7 @@ from services.authorization_server.contracts import (
     ACCOUNT_ISSUER_SENTINEL,
     AuthorizationServerSettings,
     AuthorizationUrls,
+    AuthorizationUrlSettings,
     BearerVerifier,
     Clock,
     ConsentSection,
@@ -77,7 +88,6 @@ from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPa
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.tidy.application import TidyService
 from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySummary
-from services.mcp_authorization import DCR_CLIENT_ID_PREFIX
 from services.oauth_device_contracts import OAuthDeviceTokenWrite
 from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
@@ -90,6 +100,8 @@ URLS = AuthorizationUrls(
     register="https://dify.test/openapi/v1/oauth/register",
     revocation="https://dify.test/openapi/v1/oauth/revoke",
 )
+# The deployment's configured public bases, from which ``URLS`` is built.
+CONFIGURED_URLS = AuthorizationUrlSettings(service_api_url=URLS.issuer, console_web_url="https://cloud.dify.test")
 MCP_URL = URLS.resource_url(KNOWLEDGE_RESOURCE.path)
 LEGACY_MCP_URL = URLS.resource_url(KNOWLEDGE_ORIGINAL_PATH)
 OPENAPI_URL = URLS.resource_url(OPENAPI_RESOURCE.path)
@@ -468,30 +480,63 @@ class FakeKnowledgeRuntime:
     product: object = None
 
 
-@dataclass(frozen=True)
-class FakeKnowledgeFSServices:
-    """The KnowledgeFS use-case groups the Agent Knowledge Base transports reach."""
-
-    document_detail: FakeKnowledgeDocumentDetail
-    documents: FakeKnowledgeDocuments
-    tidy: FakeKnowledgeTidy
+# Where the knowledge MCP server resolves the KnowledgeFS runtime.
+KNOWLEDGE_FS_RUNTIME: Final = "extensions.application_services.knowledge_agent.get_knowledge_fs_runtime"
+# What the composition root reads Agent Knowledge Base availability from.
+KNOWLEDGE_FS_FEATURES: Final = "extensions.application_services.knowledge_agent.get_knowledge_fs_features"
 
 
 @dataclass(frozen=True)
-class FakeKnowledgeApplicationServices:
-    """The part of the application services the Agent Knowledge Base transports read."""
+class KnowledgeAgentApplicationServices:
+    """The application-service groups the MCP, sign-in, discovery and console connection routes read."""
 
-    knowledge_fs: FakeKnowledgeFSServices
+    authorization_server: AuthorizationServerServices
+    knowledge_agent: KnowledgeAgentServices
 
 
-def knowledge_application_services(facade: FakeKnowledgeFacade) -> FakeKnowledgeApplicationServices:
-    """Application services whose Document detail, Documents and Tidy use cases answer from the fake facade."""
-    return FakeKnowledgeApplicationServices(
-        knowledge_fs=FakeKnowledgeFSServices(
+@dataclass(frozen=True)
+class AuthorizationServerApplicationServices:
+    """The application-service group the discovery and account routes read."""
+
+    authorization_server: AuthorizationServerServices
+
+
+def deployment_application_services(sessions: sessionmaker[Session]) -> AuthorizationServerApplicationServices:
+    """The authorization server exactly as the composition root builds it from the current configuration."""
+    return AuthorizationServerApplicationServices(
+        authorization_server=build_authorization_server_services(
+            database_client=sessions,
+            redis=redis_client,
+            knowledge_policy=build_knowledge_agent_policy(database_client=sessions),
+        )
+    )
+
+
+def world_application_services(
+    world: World, facade: FakeKnowledgeFacade, *, urls: AuthorizationUrlSettings = CONFIGURED_URLS
+) -> KnowledgeAgentApplicationServices:
+    """The composition root's groups over the world's services; the MCP tools answer from ``facade``.
+
+    The MCP server resolves its runtime through ``KNOWLEDGE_FS_RUNTIME``, which a test points at a
+    ``FakeKnowledgeRuntime``.
+    """
+    authorization_server = AuthorizationServerServices(
+        server=world.authorization,
+        verifier=world.verifier,
+        connections=world.connections,
+        resources=world.registry,
+        urls=urls,
+    )
+    return KnowledgeAgentApplicationServices(
+        authorization_server=authorization_server,
+        knowledge_agent=build_knowledge_agent_services(
+            database_client=world.sessions,
+            policy=world.policy,
+            authorization_server=authorization_server,
             document_detail=FakeKnowledgeDocumentDetail(facade),
             documents=FakeKnowledgeDocuments(facade),
             tidy=FakeKnowledgeTidy(facade),
-        )
+        ),
     )
 
 
@@ -544,6 +589,7 @@ class World:
     member_account: Account
     admin_account: Account
     service: KnowledgeAgentAccessService
+    policy: KnowledgeAgentAccessPolicy
     grants: KnowledgeAgentGrantConsole
     connections: Connections
     verifier: BearerVerifier
@@ -608,7 +654,6 @@ def knowledge_agent_world(
         session_maker=session_factory,
         redis_client=redis,
         fetch_client_metadata=fetch_client_metadata,
-        client_id_prefix=DCR_CLIENT_ID_PREFIX,
         clock=clock,
     )
     knowledge = ProtectedResource(
@@ -646,6 +691,7 @@ def knowledge_agent_world(
         member_account=member,
         admin_account=admin,
         service=service,
+        policy=policy,
         grants=grants,
         connections=connections,
         verifier=verifier,

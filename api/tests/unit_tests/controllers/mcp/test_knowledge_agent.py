@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import pytest
@@ -16,25 +17,36 @@ from werkzeug.test import EnvironBuilder
 import controllers.mcp.knowledge_agent as module
 from controllers.mcp import oauth
 from controllers.mcp._http import MAX_BODY
+from extensions.application_services.authorization_server import authorization_url_settings
+from extensions.application_services.knowledge_agent import build_knowledge_agent_policy
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, DCR_RATE_WINDOW_SECONDS
 from services.authorization_server.contracts import (
     CONNECTIONS_UNAVAILABLE,
     AccessError,
     AuthorizationUrls,
+    AuthorizationUrlSettings,
     OAuthError,
 )
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
+from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
+from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from tests.helpers.unit.knowledge_agent import (
+    KNOWLEDGE_FS_FEATURES,
+    KNOWLEDGE_FS_RUNTIME,
     SETTINGS,
+    FakeKnowledgeDocumentDetail,
+    FakeKnowledgeDocuments,
     FakeKnowledgeFacade,
     FakeKnowledgeRuntime,
+    FakeKnowledgeTidy,
+    SpaceListing,
     World,
     authorize,
     code_form,
     knowledge_agent_world,
-    knowledge_application_services,
     knowledge_fs_features,
     register,
+    world_application_services,
 )
 from tests.helpers.unit.knowledge_fs_documents import logical_document_page
 
@@ -53,11 +65,16 @@ PRINCIPAL = KnowledgeAgentPrincipal(
 
 
 class StubService:
+    """Stands in for the knowledge access service, the authorization server and the MCP server's factory."""
+
     def __init__(self) -> None:
         self.auth: KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure = PRINCIPAL
         self.tokens: list[str] = []
         self.exchanges: list[tuple[dict[str, object], AuthorizationUrls]] = []
         self.revoked: list[dict[str, object]] = []
+        self.servers_built: list[str] = []
+        self.name_lookups: list[dict[str, object]] = []
+        self.facade = FakeKnowledgeFacade()
 
     def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
         self.tokens.append(token)
@@ -79,21 +96,71 @@ class StubService:
     def revoke_token(self, form: dict[str, object]) -> None:
         self.revoked.append(form)
 
+    def list_spaces(self, **query: object) -> SpaceListing:
+        self.name_lookups.append(query)
+        return SpaceListing()
+
+    def create_mcp_server(self, console_url: str) -> KnowledgeAgentMcpServer:
+        self.servers_built.append(console_url)
+        return KnowledgeAgentMcpServer(
+            facade=self.facade,
+            document_detail=FakeKnowledgeDocumentDetail(self.facade),
+            documents=FakeKnowledgeDocuments(self.facade),
+            tidy=FakeKnowledgeTidy(self.facade),
+            spaces=self,
+            names=self,
+            console_url=console_url,
+        )
+
+
+@dataclass(frozen=True)
+class _StubAuthorizationServer:
+    server: StubService
+    urls: AuthorizationUrlSettings
+
+
+@dataclass(frozen=True)
+class _StubKnowledgeAgent:
+    policy: KnowledgeAgentAccessPolicy
+    access: StubService
+    create_mcp_server: Callable[[str], KnowledgeAgentMcpServer]
+
+
+@dataclass(frozen=True)
+class _StubServices:
+    authorization_server: _StubAuthorizationServer
+    knowledge_agent: _StubKnowledgeAgent
+
 
 @pytest.fixture
-def service(monkeypatch: pytest.MonkeyPatch) -> StubService:
+def service(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    sqlite_session_factory: sessionmaker[Session],
+) -> StubService:
+    """The routes over the stub, behind the deployment's own switches and public URLs as configured per request."""
     stub = StubService()
-    monkeypatch.setattr(module, "knowledge_agent_access_service", lambda: stub)
-    monkeypatch.setattr(oauth, "mcp_authorization_server", lambda: stub)
-    monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", True)
-    monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "https://dify.test")
-    monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
-    monkeypatch.setattr(
-        "services.knowledge_agent.get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True)
+    config_overrides(
+        KNOWLEDGE_AGENT_ACCESS_ENABLED=True,
+        SERVICE_API_URL="https://dify.test",
+        CONSOLE_WEB_URL="https://cloud.dify.test",
     )
-    facade = FakeKnowledgeFacade()
-    monkeypatch.setattr(module, "get_knowledge_fs_runtime", lambda _maker: FakeKnowledgeRuntime(facade=facade))
-    monkeypatch.setattr(module, "application_services", lambda: knowledge_application_services(facade))
+    monkeypatch.setattr(KNOWLEDGE_FS_FEATURES, lambda: knowledge_fs_features(enabled=True))
+    policy = build_knowledge_agent_policy(database_client=sqlite_session_factory)
+
+    def services() -> _StubServices:
+        urls = authorization_url_settings()
+        return _StubServices(
+            authorization_server=_StubAuthorizationServer(server=stub, urls=urls),
+            knowledge_agent=_StubKnowledgeAgent(
+                policy=policy,
+                access=stub,
+                create_mcp_server=lambda root: stub.create_mcp_server(urls.console_web_url or root),
+            ),
+        )
+
+    for route in (module, oauth):
+        monkeypatch.setattr(route, "application_services", services)
     return stub
 
 
@@ -161,8 +228,10 @@ def test_foreign_origins_get_and_delete_are_refused(app: Flask) -> None:
 
 
 @pytest.mark.usefixtures("service")
-def test_the_endpoint_disappears_when_the_deployment_switch_is_off(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", False)
+def test_the_endpoint_disappears_when_the_deployment_switch_is_off(
+    app: Flask, config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(KNOWLEDGE_AGENT_ACCESS_ENABLED=False)
     response = _post(app, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, {"Authorization": "Bearer dfok_x"})
     assert response.status_code == 404
 
@@ -231,17 +300,11 @@ def world(
     """The routes wired to the real access service over the service tests' doubles."""
     facade = _document_facade()
     monkeypatch.setattr("services.knowledge_agent.authentication.enforce_bearer_rate_limit", lambda _hash: None)
-    monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", True)
-    monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "https://dify.test")
-    monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
-    monkeypatch.setattr(
-        "services.knowledge_agent.get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True)
-    )
-    monkeypatch.setattr(module, "get_knowledge_fs_runtime", lambda _maker: FakeKnowledgeRuntime(facade=facade))
-    monkeypatch.setattr(module, "application_services", lambda: knowledge_application_services(facade))
+    monkeypatch.setattr(KNOWLEDGE_FS_RUNTIME, lambda _maker: FakeKnowledgeRuntime(facade=facade))
     with knowledge_agent_world(sqlite_session_factory) as built:
-        monkeypatch.setattr(module, "knowledge_agent_access_service", lambda: built.service)
-        monkeypatch.setattr(oauth, "mcp_authorization_server", lambda: built.authorization)
+        services = world_application_services(built, facade)
+        for route in (module, oauth):
+            monkeypatch.setattr(route, "application_services", lambda: services)
         yield built, facade
 
 
@@ -435,7 +498,7 @@ def _post_from(app: Flask, *, host: str, origin: str | None) -> Response:
 
 
 @pytest.mark.usefixtures("service")
-def test_the_request_host_never_enters_the_origin_allow_list(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_request_host_never_enters_the_origin_allow_list(app: Flask, config_overrides: Callable[..., None]) -> None:
     """Regression: the Host header was allow-listed, so a rebinding page (Origin == Host) got through."""
     # Configured: only the configured origins, whatever host the request names.
     rebinding = _post_from(app, host="http://attacker.example:5001", origin="http://attacker.example:5001")
@@ -446,8 +509,7 @@ def test_the_request_host_never_enters_the_origin_allow_list(app: Flask, monkeyp
     assert _post_from(app, host="https://dify.test", origin="http://localhost:3000").status_code == 403
 
     # Nothing configured: still not the request host; loopback origins and CLI agents keep working.
-    monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "")
-    monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "")
+    config_overrides(SERVICE_API_URL="", CONSOLE_WEB_URL="")
     assert (
         _post_from(app, host="http://attacker.example:5001", origin="http://attacker.example:5001").status_code == 403
     )
@@ -455,6 +517,9 @@ def test_the_request_host_never_enters_the_origin_allow_list(app: Flask, monkeyp
     for local in ("http://localhost:3000", "http://127.0.0.1:6274", "http://[::1]:3000"):
         assert _post_from(app, host="http://localhost:5001", origin=local).status_code == 200
     assert _post_from(app, host="http://192.168.1.20:5001", origin=None).status_code == 200
+    # An origin that does not parse, or the opaque one, is not a loopback origin.
+    for opaque in ("http://[::1", "null"):
+        assert _post_from(app, host="http://localhost:5001", origin=opaque).status_code == 403
 
 
 # -- Request body cap --------------------------------------------------------------------------------
@@ -710,15 +775,11 @@ def test_an_unsupported_protocol_version_header_is_refused_except_on_initialize(
 def test_the_endpoint_answers_404_while_agent_knowledge_base_is_off(
     app: Flask, service: StubService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    built: list[object] = []
-    monkeypatch.setattr(
-        "services.knowledge_agent.get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=False)
-    )
-    monkeypatch.setattr(module, "get_knowledge_fs_runtime", built.append)
+    monkeypatch.setattr(KNOWLEDGE_FS_FEATURES, lambda: knowledge_fs_features(enabled=False))
     response = _post_raw(app, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
     assert response.status_code == 404
     assert json.loads(response.get_data()) == {"error": "not_found", "error_description": CONNECTIONS_UNAVAILABLE}
-    assert built == []
+    assert service.servers_built == []
     assert service.tokens == []
 
 

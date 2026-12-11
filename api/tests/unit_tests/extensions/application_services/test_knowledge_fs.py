@@ -11,7 +11,6 @@ from extensions.application_services.knowledge_fs import (
     build_knowledge_fs_services,
 )
 from machinery.context import RequestContext
-from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections
 from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
 from services.knowledge_fs.capability_keys.adapters import ConfiguredPublicKeySource
 from services.knowledge_fs.document_detail.application import DocumentDetailService
@@ -33,7 +32,6 @@ from tests.helpers.unit.knowledge_fs_console import RecordingStorage
 from tests.unit_tests.controllers.console.knowledge_fs.uploads_cases import RecordingFileCreator
 
 _SERVICE_TYPES: dict[str, type] = {
-    "agent_connections": KnowledgeAgentConnections,
     "app_bindings": ManagedAppBindings,
     "capability_keys": ConfiguredPublicKeySource,
     "document_detail": DocumentDetailService,
@@ -66,7 +64,6 @@ def test_services_are_built_without_a_configured_deployment_and_fail_only_when_u
 
     assert isinstance(services, KnowledgeFSServices)
     wired: dict[str, object] = {
-        "agent_connections": services.agent_connections,
         "app_bindings": services.app_bindings,
         "capability_keys": services.capability_keys,
         "document_detail": services.document_detail,

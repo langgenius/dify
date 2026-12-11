@@ -3,32 +3,56 @@
 Stateless Streamable HTTP (POST only, JSON responses). Bearers are `dfoa_` tokens bound to a
 knowledge connection (grant); the general openapi authenticator never resolves them, and this
 endpoint resolves nothing else.
+
+The Origin allow-list (the DNS-rebinding defence) holds configured origins only. With no public
+URL configured it admits only loopback origins, which a rebinding page, whose origin is its own
+host name, cannot present. The request's host is never added to it.
 """
 
 from __future__ import annotations
 
 import json
+from urllib.parse import urlsplit
 
 from flask import Response, request
 from flask_restx import Resource
 
-from configs import dify_config
 from controllers.mcp import api, mcp_ns, shared_bp
 from controllers.mcp._http import BodyTooLargeError, json_response, read_body, too_large
-from core.db.session_factory import session_factory
 from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
 from extensions.ext_application_services import application_services
-from services.authorization_server.contracts import CONNECTIONS_UNAVAILABLE, ChallengeError, challenge
-from services.knowledge_agent import (
-    KnowledgeAgentAuthFailure,
-    knowledge_agent_enabled,
-    knowledge_agent_origin_allowed,
+from services.authorization_server.contracts import (
+    CONNECTIONS_UNAVAILABLE,
+    AuthorizationUrlSettings,
+    ChallengeError,
+    challenge,
+    is_loopback_url,
 )
-from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
+from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
-from services.knowledge_fs.runtime import get_knowledge_fs_runtime
-from services.mcp_authorization import authorization_urls, knowledge_agent_access_service
+
+
+def _origin_allowed(origin: str | None, configured: AuthorizationUrlSettings) -> bool:
+    """Whether a request carrying this ``Origin`` may reach the MCP endpoint (DNS-rebinding defence).
+
+    Browsers send Origin; CLI agents do not, and are admitted. A browser origin must be one of the
+    configured public origins. The request's own host is never consulted: a rebinding page makes
+    that host equal to its origin. A deployment with no public URL configured admits loopback
+    origins only, which keeps a local setup usable from a local browser tool.
+    """
+    if not origin:
+        return True
+    bases = (configured.console_web_url, configured.service_api_url)
+    origins = {_origin_of(value) for value in bases if value}
+    if origins:
+        return origin.rstrip("/") in origins
+    return is_loopback_url(origin)
+
+
+def _origin_of(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
 
 
 @mcp_ns.route("/knowledge")
@@ -37,11 +61,12 @@ class KnowledgeAgentMcpApi(Resource):
     @mcp_ns.doc(description="Model Context Protocol endpoint for personal agents reading Agent Knowledge Bases")
     def post(self):
         # response-contract:ignore MCP route returns a Flask Response carrying JSON-RPC
-        if not knowledge_agent_origin_allowed(request.headers.get("Origin")):
+        authorization_server = application_services().authorization_server
+        knowledge_agent = application_services().knowledge_agent
+        if not _origin_allowed(request.headers.get("Origin"), authorization_server.urls):
             return json_response({"error": "forbidden_origin", "error_description": "Origin not allowed"}, 403)
-        service = knowledge_agent_access_service()
-        urls = authorization_urls(request.host_url)
-        if not knowledge_agent_enabled():
+        urls = authorization_server.urls.for_request(request.host_url)
+        if not knowledge_agent.policy.deployment_enabled():
             return json_response({"error": "not_found", "error_description": CONNECTIONS_UNAVAILABLE}, 404)
         header = request.headers.get("Authorization", "")
         scheme, _, token = header.partition(" ")
@@ -51,7 +76,7 @@ class KnowledgeAgentMcpApi(Resource):
                 401,
                 {"WWW-Authenticate": challenge(KNOWLEDGE_RESOURCE, urls, served_path=request.path)},
             )
-        auth = service.authenticate(token.strip())
+        auth = knowledge_agent.access.authenticate(token.strip())
         if isinstance(auth, KnowledgeAgentAuthFailure):
             if auth.status == 401:
                 refusal = challenge(
@@ -97,17 +122,7 @@ class KnowledgeAgentMcpApi(Resource):
                 },
                 400,
             )
-        runtime = get_knowledge_fs_runtime(session_factory.get_session_maker())
-        server = KnowledgeAgentMcpServer(
-            facade=runtime.facade,
-            document_detail=application_services().knowledge_fs.document_detail,
-            documents=application_services().knowledge_fs.documents,
-            tidy=application_services().knowledge_fs.tidy,
-            spaces=service,
-            names=runtime.product,
-            console_url=dify_config.CONSOLE_WEB_URL or request.host_url,
-        )
-        reply = server.handle(auth, message)
+        reply = knowledge_agent.create_mcp_server(request.host_url).handle(auth, message)
         if reply is None:
             return Response("", status=202)
         return json_response(reply)

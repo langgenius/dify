@@ -20,12 +20,14 @@ from tests.helpers.unit.knowledge_agent import (
     OPENAPI_URL,
     URLS,
     DeploymentSwitch,
+    FakeKnowledgeFacade,
     FakeRedis,
     World,
     knowledge_agent_world,
     openapi_server,
     pkce,
     register,
+    world_application_services,
 )
 
 AUTHORIZE = "/console/api/mcp/authorize"
@@ -44,12 +46,13 @@ def world(sqlite_session_factory: sessionmaker[Session]) -> Iterator[World]:
 @pytest.fixture
 def console(world: World, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]) -> FlaskClient:
     """A Console session of the world's member, in the world's workspace."""
-    config_overrides(LOGIN_DISABLED=True, SERVICE_API_URL=URLS.issuer, CONSOLE_WEB_URL="https://cloud.dify.test")
+    config_overrides(LOGIN_DISABLED=True)
     signed_in = AccountWithTenant(world.member_account, world.tenant)
     monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
     monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: signed_in)
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: signed_in)
-    monkeypatch.setattr(module, "mcp_authorization_server", lambda: world.authorization)
+    services = world_application_services(world, FakeKnowledgeFacade())
+    monkeypatch.setattr(module, "application_services", lambda: services)
     app = Flask(__name__)
     app.register_blueprint(bp)
     return app.test_client()

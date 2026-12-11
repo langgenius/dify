@@ -197,6 +197,38 @@ class AuthorizationUrls:
         return f"{self.issuer}/.well-known/oauth-protected-resource{path}"
 
 
+@dataclass(frozen=True, slots=True)
+class AuthorizationUrlSettings:
+    """The configured public bases: the issuer, MCP servers and token endpoints on the API host, consent on the web.
+
+    A base left empty is taken from the request's own host, which is whatever the caller put in the
+    ``Host`` header. That is good enough to answer the caller but never trusted for a security
+    decision: a discovery document built from it must not be publicly cacheable. Production
+    deployments should set both.
+    """
+
+    service_api_url: str
+    console_web_url: str
+
+    @property
+    def configured(self) -> bool:
+        """Whether every public URL comes from configuration, none from the request's ``Host`` header."""
+        return bool(self.service_api_url and self.console_web_url)
+
+    def for_request(self, request_root: str) -> AuthorizationUrls:
+        """The public URLs, with ``request_root`` standing in for a base that is not configured."""
+        api_base = (self.service_api_url or request_root).rstrip("/")
+        web_base = (self.console_web_url or request_root).rstrip("/")
+        oauth_base = f"{api_base}/openapi/v1/oauth"
+        return AuthorizationUrls(
+            issuer=api_base,
+            authorize=f"{web_base}/account/mcp/authorize",
+            token=f"{oauth_base}/token",
+            register=f"{oauth_base}/register",
+            revocation=f"{oauth_base}/revoke",
+        )
+
+
 class ChallengeError(StrEnum):
     """The RFC 6750 error a 401 or 403 challenge names."""
 
