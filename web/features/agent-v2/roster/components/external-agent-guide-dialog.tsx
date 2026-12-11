@@ -247,30 +247,20 @@ function SampleAgentPopover({
         <p className="system-xs-regular text-text-tertiary">
           {t(($) => $['external.guide.sample.note'])}
         </p>
-        <dl className="mt-3 flex flex-col gap-2">
-          <div className="flex flex-col gap-1">
-            <dt className="system-xs-medium text-text-secondary">
-              {t(($) => $['external.connection.endpoint'])}
-            </dt>
-            <dd className="flex items-center gap-1 rounded-lg bg-components-input-bg-normal py-1 ps-2 pe-1">
-              <code className="min-w-0 flex-1 system-xs-regular break-all text-text-secondary">
-                {endpoint}
-              </code>
-              <CopyFeedback
-                content={endpoint}
-                copyLabel={t(($) => $['external.guide.sample.copy'])}
-                onClick={() => track({ action: 'sandbox_url_copied' })}
-              />
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <dt className="system-xs-medium text-text-secondary">
-              {t(($) => $['external.connection.authentication'])}
-            </dt>
-            <dd className="system-xs-regular text-text-tertiary">
-              {t(($) => $['external.connection.none'])}
-            </dd>
-          </div>
+        <dl className="mt-3 flex flex-col gap-1">
+          <dt className="system-xs-medium text-text-secondary">
+            {t(($) => $['external.connection.endpoint'])}
+          </dt>
+          <dd className="flex items-center gap-1 rounded-lg bg-components-input-bg-normal py-1 ps-2 pe-1">
+            <code className="min-w-0 flex-1 truncate system-xs-regular text-text-secondary">
+              {endpoint}
+            </code>
+            <CopyFeedback
+              content={endpoint}
+              copyLabel={t(($) => $['external.guide.sample.copy'])}
+              onClick={() => track({ action: 'sandbox_url_copied' })}
+            />
+          </dd>
         </dl>
       </PopoverContent>
     </Popover>
