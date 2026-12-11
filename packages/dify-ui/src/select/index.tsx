@@ -1,8 +1,8 @@
 'use client'
 
 import type { BaseUIComponentProps } from '@base-ui/react/internals/types'
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Select as BaseSelect } from '@base-ui/react/select'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -96,7 +96,7 @@ const selectTriggerVariants = cva(
   },
 )
 
-type SelectSize = NonNullable<VariantProps<typeof selectTriggerVariants>['size']>
+type SelectSize = NonNullable<NonNullableVariantProps<typeof selectTriggerVariants>['size']>
 type SelectTriggerProps = BaseSelect.Trigger.Props & {
   /**
    * The height, padding, and type scale of the trigger.
