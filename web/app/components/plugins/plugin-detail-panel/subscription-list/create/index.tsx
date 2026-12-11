@@ -298,12 +298,12 @@ export const CreateSubscriptionButton = ({
           render={<div />}
           nativeButton={false}
           className={cn(
-            'h-8 border-0 bg-transparent px-0 hover:bg-transparent focus-visible:bg-transparent [&>*:last-child]:hidden',
-            buttonType === CreateButtonType.FULL_BUTTON && 'grow',
+            'bg-transparent px-0 hover:bg-transparent focus-visible:bg-transparent',
+            buttonType === CreateButtonType.FULL_BUTTON ? 'grow' : 'justify-end',
           )}
         >
           {buttonType === CreateButtonType.FULL_BUTTON ? (
-            <div className="flex h-8 w-full items-center rounded-lg bg-components-button-primary-bg text-components-button-primary-text shadow-primary-button inset-ring-[0.5px] inset-ring-components-button-primary-border">
+            <div className="flex h-8 w-full min-w-0 items-center rounded-lg bg-components-button-primary-bg text-components-button-primary-text shadow-primary-button inset-ring-[0.5px] inset-ring-components-button-primary-border">
               <Button
                 variant="primary"
                 size="medium"
@@ -368,7 +368,6 @@ export const CreateSubscriptionButton = ({
                     disabled={subscriptionCount >= MAX_COUNT}
                     focusableWhenDisabled
                     className={cn(
-                      'float-end',
                       subscriptionCount >= MAX_COUNT &&
                         shape === 'square' &&
                         'data-disabled:hover:bg-state-base-hover',
