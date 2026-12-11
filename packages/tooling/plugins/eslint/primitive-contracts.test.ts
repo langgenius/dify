@@ -424,3 +424,150 @@ it('enforces contracts through cn(), spreads, and wrappers while ignoring unrela
     ),
   ).toBe(true)
 })
+
+it('allows valid Select, Picker, Menu, and ContextMenu part contracts', () => {
+  const diagnostics = lintFixture(`
+    import { AutocompleteIcon, AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
+    import { ComboboxIcon, ComboboxSeparator } from '@langgenius/dify-ui/combobox'
+    import {
+      ContextMenuCheckboxItemIndicator,
+      ContextMenuGroupLabel,
+      ContextMenuRadioItemIndicator,
+      ContextMenuSeparator,
+    } from '@langgenius/dify-ui/context-menu'
+    import { DatePickerIcon } from '@langgenius/dify-ui/date-picker'
+    import { DateTimePickerIcon } from '@langgenius/dify-ui/date-time-picker'
+    import { MenuCheckboxItemIndicator, MenuRadioItemIndicator } from '@langgenius/dify-ui/menu'
+    import {
+      SelectGroupLabel,
+      SelectIcon,
+      SelectItemIndicator,
+      SelectSeparator,
+      SelectTrigger,
+    } from '@langgenius/dify-ui/select'
+    import { TimePickerIcon } from '@langgenius/dify-ui/time-picker'
+    const examples = <>
+      <SelectTrigger className="h-12 w-fit bg-transparent px-3 py-1.5 focus-visible:-outline-offset-2" />
+      <SelectIcon />
+      <ComboboxIcon />
+      <AutocompleteIcon />
+      <DatePickerIcon />
+      <TimePickerIcon />
+      <DateTimePickerIcon />
+      <SelectItemIndicator />
+      <SelectItemIndicator className="ms-2 self-start" />
+      <MenuCheckboxItemIndicator className="me-1" />
+      <MenuRadioItemIndicator className="ms-auto" />
+      <ContextMenuCheckboxItemIndicator className="ms-1" />
+      <ContextMenuRadioItemIndicator />
+      <SelectSeparator />
+      <ComboboxSeparator />
+      <AutocompleteSeparator />
+      <ContextMenuSeparator />
+      <SelectGroupLabel>Group</SelectGroupLabel>
+      <ContextMenuGroupLabel>Group</ContextMenuGroupLabel>
+    </>
+  `)
+  expect(diagnostics).toEqual([])
+})
+
+it('rejects restyling on Picker icons, item indicators, separators, group labels, and SelectTrigger selector hacks', () => {
+  const iconRejected = ['text-text-tertiary', 'size-4', 'hidden']
+  const indicatorRejected = [
+    'text-text-secondary',
+    'text-text-primary',
+    'forced-colors:text-[CanvasText]',
+    'size-5',
+    'w-4',
+    'hidden',
+    'invisible',
+    'block',
+    "before:content-['']",
+    '[&>span]:hidden',
+  ]
+  const separatorRejected = ['mx-0', 'my-1', 'bg-divider-regular']
+  const groupLabelRejected = ['px-1', 'text-text-secondary', 'system-xs-medium']
+  const triggerRejected = [
+    'focus-visible:outline-none',
+    'ring-2',
+    '*:last:hidden',
+    '*:last:invisible',
+    '[&>*:last-child]:hidden',
+    'hover:[&>span]:hidden',
+    "before:content-['']",
+  ]
+  const diagnostics = lintFixture(`
+    import { AutocompleteIcon, AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
+    import { ComboboxIcon, ComboboxSeparator } from '@langgenius/dify-ui/combobox'
+    import {
+      ContextMenuCheckboxItemIndicator,
+      ContextMenuGroupLabel,
+      ContextMenuRadioItemIndicator,
+      ContextMenuSeparator,
+    } from '@langgenius/dify-ui/context-menu'
+    import { DatePickerIcon } from '@langgenius/dify-ui/date-picker'
+    import { DateTimePickerIcon } from '@langgenius/dify-ui/date-time-picker'
+    import { MenuCheckboxItemIndicator, MenuRadioItemIndicator } from '@langgenius/dify-ui/menu'
+    import {
+      SelectGroupLabel,
+      SelectIcon,
+      SelectItemIndicator,
+      SelectSeparator,
+      SelectTrigger,
+    } from '@langgenius/dify-ui/select'
+    import { TimePickerIcon } from '@langgenius/dify-ui/time-picker'
+    const examples = <>
+      <SelectTrigger className="${triggerRejected.join(' ')}" />
+      <SelectIcon className="${iconRejected.join(' ')}" />
+      <ComboboxIcon className="text-text-quaternary" />
+      <AutocompleteIcon className="text-text-tertiary" />
+      <DatePickerIcon className="size-3" />
+      <TimePickerIcon className="text-text-secondary" />
+      <DateTimePickerIcon className="opacity-50" />
+      <SelectItemIndicator className="${indicatorRejected.join(' ')}" />
+      <MenuCheckboxItemIndicator className="text-text-secondary" />
+      <MenuRadioItemIndicator className="text-util-colors-blue-light-blue-light-600" />
+      <ContextMenuCheckboxItemIndicator className="hidden" />
+      <ContextMenuRadioItemIndicator className="invisible" />
+      <SelectSeparator className="${separatorRejected.join(' ')}" />
+      <ComboboxSeparator className="my-2" />
+      <AutocompleteSeparator className="bg-divider-regular" />
+      <ContextMenuSeparator className="mx-1" />
+      <SelectGroupLabel className="${groupLabelRejected.join(' ')}" />
+      <ContextMenuGroupLabel className="px-3" />
+    </>
+  `)
+  const expected: Array<[string, string[]]> = [
+    ['SelectTrigger', triggerRejected],
+    ['SelectIcon', iconRejected],
+    ['ComboboxIcon', ['text-text-quaternary']],
+    ['AutocompleteIcon', ['text-text-tertiary']],
+    ['DatePickerIcon', ['size-3']],
+    ['TimePickerIcon', ['text-text-secondary']],
+    ['DateTimePickerIcon', ['opacity-50']],
+    ['SelectItemIndicator', indicatorRejected],
+    ['MenuCheckboxItemIndicator', ['text-text-secondary']],
+    ['MenuRadioItemIndicator', ['text-util-colors-blue-light-blue-light-600']],
+    ['ContextMenuCheckboxItemIndicator', ['hidden']],
+    ['ContextMenuRadioItemIndicator', ['invisible']],
+    ['SelectSeparator', separatorRejected],
+    ['ComboboxSeparator', ['my-2']],
+    ['AutocompleteSeparator', ['bg-divider-regular']],
+    ['ContextMenuSeparator', ['mx-1']],
+    ['SelectGroupLabel', groupLabelRejected],
+    ['ContextMenuGroupLabel', ['px-3']],
+  ]
+  expect(diagnostics).toHaveLength(expected.reduce((sum, [, items]) => sum + items.length, 0))
+  for (const [component, classes] of expected) {
+    for (const className of classes) {
+      expect(
+        diagnostics.some(
+          ({ message }) =>
+            message.includes(`"${className}"`) &&
+            message.includes(`is outside the ${component} styling contract.`),
+        ),
+        `Expected ${component} diagnostic for "${className}"`,
+      ).toBe(true)
+    }
+  }
+})
