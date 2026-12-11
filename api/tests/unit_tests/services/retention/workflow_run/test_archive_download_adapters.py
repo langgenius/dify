@@ -4,10 +4,8 @@ from types import ModuleType
 
 import pytest
 
-from libs import archive_storage
-from libs.archive_storage import ArchiveStorage
-from services.retention.workflow_run import archive_download_adapters
 from services.retention.workflow_run.archive_download_adapters import (
+    ArchiveDownloadSigningOptions,
     dispatch_workflow_run_archive_download_task,
     sign_workflow_run_archive_download_url,
 )
@@ -15,7 +13,6 @@ from services.retention.workflow_run.archive_download_task import (
     WorkflowRunArchiveDownloadTask,
     build_pending_archive_download_task,
 )
-from tests.helpers.unit.config_override import apply_config_overrides
 
 
 def _task(*, celery_task_id: str | None = "celery-task-1") -> WorkflowRunArchiveDownloadTask:
@@ -92,55 +89,44 @@ def test_dispatch_workflow_run_archive_download_task_propagates_enqueue_error(
     assert raised.value is failure
 
 
-def test_sign_workflow_run_archive_download_url_resolves_export_storage_lazily(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Resolve export storage on demand and pass the download options to S3 signing."""
-    apply_config_overrides(
-        monkeypatch,
-        ARCHIVE_STORAGE_ENABLED=True,
-        ARCHIVE_STORAGE_ENDPOINT="https://storage.example.com",
-        ARCHIVE_STORAGE_ACCESS_KEY="access",
-        ARCHIVE_STORAGE_SECRET_KEY="secret",
-    )
+def test_sign_workflow_run_archive_download_url_resolves_export_storage_lazily() -> None:
+    """Resolve injected export storage once on demand and forward the ZIP signing options."""
     signed_url = "https://download.example/archive.zip"
-    bucket_checks: list[str] = []
-    signing_calls: list[dict[str, object]] = []
+    signing_calls: list[tuple[str, ArchiveDownloadSigningOptions]] = []
+    resolution_calls: list[None] = []
 
-    class ArchiveS3Client:
-        def head_bucket(self, **kwargs: str) -> None:
-            bucket_checks.append(kwargs["Bucket"])
-
-        def generate_presigned_url(self, **kwargs: object) -> str:
-            signing_calls.append(kwargs)
+    class SigningStorage:
+        def generate_presigned_url(self, key: str, *, expires_in: int, filename: str, content_type: str) -> str:
+            signing_calls.append(
+                (
+                    key,
+                    ArchiveDownloadSigningOptions(expires_in=expires_in, filename=filename, content_type=content_type),
+                )
+            )
             return signed_url
 
-    monkeypatch.setattr(archive_storage.boto3, "client", lambda *_args, **_kwargs: ArchiveS3Client())
+    def resolve_storage() -> SigningStorage:
+        resolution_calls.append(None)
+        return SigningStorage()
 
-    def get_export_storage() -> ArchiveStorage:
-        return ArchiveStorage(bucket="export-bucket")
-
-    monkeypatch.setattr(archive_download_adapters, "get_export_storage", get_export_storage)
-
-    assert bucket_checks == []
+    assert resolution_calls == []
 
     result = sign_workflow_run_archive_download_url(
         "downloads/archive.zip",
         expires_in=900,
         filename="workflow-run-logs-2025-03.zip",
+        resolve_storage=resolve_storage,
     )
 
     assert result == signed_url
-    assert bucket_checks == ["export-bucket"]
+    assert resolution_calls == [None]
     assert signing_calls == [
-        {
-            "ClientMethod": "get_object",
-            "Params": {
-                "Bucket": "export-bucket",
-                "Key": "downloads/archive.zip",
-                "ResponseContentDisposition": "attachment; filename*=UTF-8''workflow-run-logs-2025-03.zip",
-                "ResponseContentType": "application/zip",
-            },
-            "ExpiresIn": 900,
-        }
+        (
+            "downloads/archive.zip",
+            ArchiveDownloadSigningOptions(
+                expires_in=900,
+                filename="workflow-run-logs-2025-03.zip",
+                content_type="application/zip",
+            ),
+        )
     ]
