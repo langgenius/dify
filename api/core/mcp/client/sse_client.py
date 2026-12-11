@@ -12,6 +12,7 @@ from sseclient import SSEClient
 
 from core.mcp import types
 from core.mcp.error import MCPAuthError, MCPConnectionError
+from core.mcp.session.base_session import RequestHTTPStatusError
 from core.mcp.types import SessionMessage
 from core.mcp.utils import create_ssrf_proxy_mcp_http_client, ssrf_proxy_sse_connect
 
@@ -171,31 +172,34 @@ class SSETransport:
         message: SessionMessage | None,
         exc: Exception,
     ) -> None:
-        """Forward POST write failures to read_queue so waiting requests abort immediately."""
+        """Forward POST write failure for the active request and terminate the read stream."""
         if read_queue is None:
             return
 
-        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 401:
-            read_queue.put(exc)
-            return
+        try:
+            if message is not None and isinstance(message.message.root, types.JSONRPCRequest):
+                request_id = message.message.root.id
+                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 401:
+                    read_queue.put(RequestHTTPStatusError(exc, request_id))
+                    return
 
-        if message is not None and isinstance(message.message.root, types.JSONRPCRequest):
-            code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 500
-            error_message = str(exc) or type(exc).__name__
-            read_queue.put(
-                SessionMessage(
-                    types.JSONRPCMessage(
-                        types.JSONRPCError(
-                            jsonrpc="2.0",
-                            id=message.message.root.id,
-                            error=types.ErrorData(code=code, message=error_message),
+                code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 500
+                error_message = str(exc) or type(exc).__name__
+                read_queue.put(
+                    SessionMessage(
+                        types.JSONRPCMessage(
+                            types.JSONRPCError(
+                                jsonrpc="2.0",
+                                id=request_id,
+                                error=types.ErrorData(code=code, message=error_message),
+                            )
                         )
                     )
                 )
-            )
-            return
-
-        read_queue.put(exc)
+        finally:
+            # The writer thread exits on failure; close the session's read stream so any other
+            # queued or subsequent requests fail immediately rather than hanging until timeout.
+            read_queue.put(None)
 
     def post_writer(
         self,
