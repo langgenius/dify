@@ -2,6 +2,7 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -58,12 +59,9 @@ const HumanInputFieldRenderer = ({ field, label, value, onChange }: Props) => {
           onChange(nextValue)
         }}
       >
-        <SelectTrigger
-          size="large"
-          className="w-full"
-          aria-label={label ?? field.output_variable_name}
-        >
+        <SelectTrigger size="large" aria-label={label ?? field.output_variable_name}>
           <SelectValue />
+          <SelectIcon />
         </SelectTrigger>
         <SelectPortal>
           <SelectPositioner>

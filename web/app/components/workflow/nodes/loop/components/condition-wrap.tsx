@@ -141,7 +141,7 @@ const ConditionWrap = ({
                 <SelectTrigger
                   render={<div />}
                   nativeButton={false}
-                  className="border-0 bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent [&>*:last-child]:hidden"
+                  className="bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent"
                 >
                   <Button size="small" disabled={readOnly}>
                     <span aria-hidden="true" className="i-ri-add-line size-3.5" />

@@ -2,6 +2,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -136,11 +137,9 @@ const InputsFormContent = ({ showTip }: Props) => {
               value={(inputsFormValue?.[form.variable] ?? form.default ?? '') || null}
               onValueChange={(value) => value && handleFormChange(form.variable, value)}
             >
-              <SelectTrigger
-                aria-labelledby={`${baseId}-${form.variable}-label`}
-                className="w-full"
-              >
+              <SelectTrigger aria-labelledby={`${baseId}-${form.variable}-label`}>
                 <SelectValue placeholder={form.label} />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 {form.options.map((option: string) => (
