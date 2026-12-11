@@ -64,13 +64,9 @@ PRUNED_DIRS = frozenset(
 )
 
 # The check's own tests contain example references inside string fixtures.
-EXCLUDED_FILES = frozenset(
-    {"api/tests/e2e_tests/contracts/commands/test_check_openspec_coverage.py"}
-)
+EXCLUDED_FILES = frozenset({"api/tests/e2e_tests/contracts/commands/test_check_openspec_coverage.py"})
 
-_TEST_FILE = re.compile(
-    r"(^test_.*\.py$)|(_test\.py$)|(\.(spec|test)\.(ts|tsx|js|jsx|mts)$)|(\.steps\.ts$)"
-)
+_TEST_FILE = re.compile(r"(^test_.*\.py$)|(_test\.py$)|(\.(spec|test)\.(ts|tsx|js|jsx|mts)$)|(\.steps\.ts$)")
 _MARKER = re.compile(r"^\s*(?://|#)\s*spec:\s*(\S+)\s*$")
 _REFERENCE = re.compile(r"^([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)$")
 _TEST_DECLARATION = re.compile(
@@ -145,9 +141,7 @@ def _outside_fences(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
         opening = _FENCE.match(line)
         if opening:
             fence = opening.group(1)
-            closing = re.compile(
-                rf"^ {{0,3}}{re.escape(fence[0])}{{{len(fence)},}}[ \t]*$"
-            )
+            closing = re.compile(rf"^ {{0,3}}{re.escape(fence[0])}{{{len(fence)},}}[ \t]*$")
             continue
         yield number, line
 
@@ -190,18 +184,12 @@ def read_gaps(root: Path, result: Result) -> None:
         path = root / SPECS_DIR / capability / GAPS_FILE
         relative = path.relative_to(root)
         seen: set[str] = set()
-        for number, line in enumerate(
-            path.read_text(encoding="utf-8").splitlines(), start=1
-        ):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
             row = _TABLE_ROW.match(line)
             if not row:
                 continue
             cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", row.group(1))]
-            if (
-                len(cells) < 3
-                or cells[0].lower() == "scenario"
-                or set(cells[0]) <= {"-", ":", " "}
-            ):
+            if len(cells) < 3 or cells[0].lower() == "scenario" or set(cells[0]) <= {"-", ":", " "}:
                 continue
             title, status_text, note = (
                 cells[0],
@@ -212,21 +200,15 @@ def read_gaps(root: Path, result: Result) -> None:
                 status = GapStatus(status_text)
             except ValueError:
                 allowed = ", ".join(status.value for status in GapStatus)
-                result.errors.append(
-                    f"{relative}:{number}: unknown status {cells[1]!r}; use one of {allowed}"
-                )
+                result.errors.append(f"{relative}:{number}: unknown status {cells[1]!r}; use one of {allowed}")
                 continue
             slug = slugify(title)
             if slug in seen:
-                result.errors.append(
-                    f"{relative}:{number}: scenario {title!r} is listed twice"
-                )
+                result.errors.append(f"{relative}:{number}: scenario {title!r} is listed twice")
                 continue
             seen.add(slug)
             if not note or note in {"-", "—"}:
-                result.errors.append(
-                    f"{relative}:{number}: gap for {title!r} needs a note"
-                )
+                result.errors.append(f"{relative}:{number}: gap for {title!r} needs a note")
             result.gaps.append(Gap(capability, title, slug, status, note, number))
 
 
@@ -236,9 +218,7 @@ def iter_test_files(root: Path) -> Iterator[Path]:
         if not base.is_dir():
             continue
         for current, directories, files in os.walk(base):
-            directories[:] = sorted(
-                name for name in directories if name not in PRUNED_DIRS
-            )
+            directories[:] = sorted(name for name in directories if name not in PRUNED_DIRS)
             for name in sorted(files):
                 if _TEST_FILE.search(name):
                     yield Path(current) / name
@@ -263,18 +243,14 @@ def read_references(root: Path, result: Result) -> None:
             reference = marker.group(1)
             location = f"{relative}:{index + 1}"
             if not _REFERENCE.match(reference):
-                result.errors.append(
-                    f"{location}: malformed spec reference {reference!r}; use <capability>/<slug>"
-                )
+                result.errors.append(f"{location}: malformed spec reference {reference!r}; use <capability>/<slug>")
                 continue
             following = next(
                 (later for later in lines[index + 1 :] if not _SKIPPABLE.match(later)),
                 "",
             )
             if not _TEST_DECLARATION.match(following):
-                result.errors.append(
-                    f"{location}: spec reference {reference} is not directly above a test"
-                )
+                result.errors.append(f"{location}: spec reference {reference} is not directly above a test")
                 continue
             result.references.append(TestReference(reference, relative, index + 1))
 
@@ -293,21 +269,15 @@ def cross_check(result: Result) -> None:
                 "(was the scenario renamed or removed?)"
             )
         else:
-            result.errors.append(
-                f"{ref.path}:{ref.line}: no capability {capability!r} under openspec/specs/"
-            )
+            result.errors.append(f"{ref.path}:{ref.line}: no capability {capability!r} under openspec/specs/")
 
     gaps = {f"{gap.capability}/{gap.slug}": gap for gap in result.gaps}
     for key, gap in gaps.items():
         location = f"{SPECS_DIR.as_posix()}/{gap.capability}/{GAPS_FILE}:{gap.line}"
         if key not in by_reference:
-            result.errors.append(
-                f"{location}: {gap.title!r} is not a scenario of {gap.capability}"
-            )
+            result.errors.append(f"{location}: {gap.title!r} is not a scenario of {gap.capability}")
         elif gap.status is GapStatus.PARTIAL and key not in referenced:
-            result.errors.append(
-                f"{location}: {gap.title!r} is 'partial' but no test references it"
-            )
+            result.errors.append(f"{location}: {gap.title!r} is 'partial' but no test references it")
         elif gap.status is not GapStatus.PARTIAL and key in referenced:
             result.errors.append(
                 f"{location}: {gap.title!r} is '{gap.status.value}' but a test references it; "
@@ -340,19 +310,12 @@ def render_summary(result: Result) -> str:
         "|---|---:|---:|---:|---:|---:|",
     ]
     for capability in sorted(result.opted_in):
-        scenarios = [
-            scenario
-            for scenario in result.scenarios
-            if scenario.capability == capability
-        ]
+        scenarios = [scenario for scenario in result.scenarios if scenario.capability == capability]
         counts = {status: 0 for status in GapStatus}
         for gap in result.gaps:
             if gap.capability == capability:
                 counts[gap.status] += 1
-        tested = (
-            sum(1 for scenario in scenarios if result.tests_for(scenario))
-            - counts[GapStatus.PARTIAL]
-        )
+        tested = sum(1 for scenario in scenarios if result.tests_for(scenario)) - counts[GapStatus.PARTIAL]
         lines.append(
             f"| {capability} | {len(scenarios)} | {tested} | {counts[GapStatus.PARTIAL]} "
             f"| {counts[GapStatus.UPSTREAM]} | {counts[GapStatus.UNTESTED]} |"
@@ -373,17 +336,10 @@ def render_report(result: Result) -> str:
         for scenario in result.scenarios:
             if scenario.capability != capability:
                 continue
-            tests = (
-                "<br>".join(
-                    f"`{ref.path}:{ref.line}`" for ref in result.tests_for(scenario)
-                )
-                or "—"
-            )
+            tests = "<br>".join(f"`{ref.path}:{ref.line}`" for ref in result.tests_for(scenario)) or "—"
             gap = gaps.get(scenario.reference)
             note = f"{gap.status.value}: {gap.note}" if gap else "—"
-            lines.append(
-                f"| {scenario.requirement} | {scenario.title} | {tests} | {note} |"
-            )
+            lines.append(f"| {scenario.requirement} | {scenario.title} | {tests} | {note} |")
         lines.append("")
     return "\n".join(lines)
 
@@ -396,15 +352,11 @@ def main(argv: list[str] | None = None) -> int:
         default=REPO_ROOT,
         help="Repository root (default: this checkout).",
     )
-    parser.add_argument(
-        "--report", action="store_true", help="Print the scenario-to-test table."
-    )
+    parser.add_argument("--report", action="store_true", help="Print the scenario-to-test table.")
     args = parser.parse_args(argv)
 
     result = check(args.root.resolve())
-    sys.stdout.write(
-        (render_report(result) if args.report else render_summary(result)) + "\n"
-    )
+    sys.stdout.write((render_report(result) if args.report else render_summary(result)) + "\n")
     if result.errors:
         sys.stderr.write(f"\n{len(result.errors)} OpenSpec coverage problem(s):\n")
         for error in result.errors:
