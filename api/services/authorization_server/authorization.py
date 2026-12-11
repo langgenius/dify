@@ -9,7 +9,7 @@ Console; the token and revocation endpoints are called by the agent itself.
 from __future__ import annotations
 
 import secrets
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -19,16 +19,27 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from constants.oauth_bearer import REFRESH_TOKEN_PREFIX, TokenType
 from libs.hashing import sha256_hex
 from libs.uuid_utils import uuidv7
+from machinery.context import RequestContext
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import (
+    AuthorizationRequest,
     AuthorizationServerSettings,
     AuthorizationUrls,
     Clock,
+    ConsentAnswer,
+    ConsentClient,
+    ConsentPage,
+    ConsentRedirect,
     ConsentSection,
+    ConsentWorkspace,
     GrantKind,
+    OAuthTokens,
     Reach,
+    RegisteredClient,
+    ResourceMetadata,
     ResourceSpec,
     RevocationReason,
+    ServerMetadata,
 )
 from services.authorization_server.errors import (
     CONNECTIONS_UNAVAILABLE,
@@ -46,6 +57,7 @@ from services.authorization_server.oauth import (
 )
 from services.authorization_server.ports import (
     AuthorizationCodeStore,
+    ClientRecord,
     GrantRepository,
     NewGrant,
     OAuthConnection,
@@ -55,38 +67,6 @@ from services.authorization_server.ports import (
     WorkspaceNames,
 )
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
-
-
-def protected_resource_metadata(spec: ResourceSpec, urls: AuthorizationUrls, *, served_path: str) -> dict[str, Any]:
-    """RFC 9728 metadata for the resource as served at ``served_path``, its path or an alias."""
-    return {
-        "resource": urls.resource_url(served_path),
-        "authorization_servers": [urls.issuer],
-        "bearer_methods_supported": ["header"],
-        "resource_name": spec.name,
-        "scopes_supported": list(spec.scopes),
-    }
-
-
-def authorization_server_metadata(
-    specs: Iterable[ResourceSpec], urls: AuthorizationUrls, settings: AuthorizationServerSettings
-) -> dict[str, Any]:
-    """RFC 8414 metadata: PKCE S256 only, public clients, metadata documents and, if enabled, registration."""
-    return {
-        "issuer": urls.issuer,
-        "authorization_endpoint": urls.authorize,
-        "token_endpoint": urls.token,
-        **({"registration_endpoint": urls.register} if settings.client_registration_enabled else {}),
-        "revocation_endpoint": urls.revocation,
-        "response_types_supported": ["code"],
-        "grant_types_supported": ["authorization_code", "refresh_token"],
-        "code_challenge_methods_supported": ["S256"],
-        "token_endpoint_auth_methods_supported": ["none"],
-        "revocation_endpoint_auth_methods_supported": ["none"],
-        "scopes_supported": list(dict.fromkeys(scope for spec in specs for scope in spec.scopes)),
-        "client_id_metadata_document_supported": True,
-        "authorization_response_iss_parameter_supported": True,
-    }
 
 
 class AuthorizationServer:
@@ -113,7 +93,7 @@ class AuthorizationServer:
 
     # -- Discovery and registration ---------------------------------------------------------------
 
-    def resource_metadata(self, path: str, urls: AuthorizationUrls) -> dict[str, Any] | None:
+    def resource_metadata(self, path: str, urls: AuthorizationUrls) -> ResourceMetadata | None:
         """The RFC 9728 document of the resource at ``path``, if this deployment offers one there.
 
         ``path`` is the resource's path or an alias; the document's ``resource`` is the URL of ``path``.
@@ -121,21 +101,35 @@ class AuthorizationServer:
         entry = self._resources.by_path(path)
         if entry is None or not entry.policy.enabled():
             return None
-        return protected_resource_metadata(entry.spec, urls, served_path=path)
+        spec = entry.spec
+        return ResourceMetadata(
+            resource=urls.resource_url(path), issuer=urls.issuer, name=spec.name, scopes=spec.scopes
+        )
 
-    def server_metadata(self, urls: AuthorizationUrls) -> dict[str, Any] | None:
+    def root_resource_metadata(self, urls: AuthorizationUrls) -> ResourceMetadata | None:
+        """The RFC 9728 document clients saved at the root, if the registry serves one there and it is on."""
+        root_path = self._resources.root_path
+        if root_path is None:
+            return None
+        return self.resource_metadata(root_path, urls)
+
+    def server_metadata(self, urls: AuthorizationUrls) -> ServerMetadata | None:
         """The RFC 8414 document, unless this deployment offers no resource at all."""
         enabled = self._resources.enabled()
         if not enabled:
             return None
-        return authorization_server_metadata([entry.spec for entry in enabled], urls, self._settings)
+        return ServerMetadata(
+            urls=urls,
+            registration_enabled=self._settings.client_registration_enabled,
+            scopes=tuple(dict.fromkeys(scope for entry in enabled for scope in entry.spec.scopes)),
+        )
 
     def require_enabled(self) -> None:
         """Raise ``ResourceUnavailableError`` when this deployment offers no resource at all."""
         if not self._resources.enabled():
             raise ResourceUnavailableError()
 
-    def register_client(self, body: dict[str, Any], *, ip_address: str | None) -> dict[str, Any]:
+    def register_client(self, body: Mapping[str, object], *, ip_address: str | None) -> RegisteredClient:
         """Dynamic client registration (RFC 7591); a client may then ask for any resource."""
         self.require_enabled()
         return self._clients.register(body, ip_address=ip_address)
@@ -143,97 +137,90 @@ class AuthorizationServer:
     # -- Consent page ---------------------------------------------------------------------------
 
     def describe(
-        self, *, account_id: str, tenant_id: str, params: dict[str, Any], urls: AuthorizationUrls
-    ) -> dict[str, Any]:
+        self, context: RequestContext, request: AuthorizationRequest, *, urls: AuthorizationUrls
+    ) -> ConsentPage:
         """What the consent page shows for a valid request: the resource's own fields, client, scopes, workspace."""
-        request = self._parse_request(params, urls)
-        entry: ProtectedResource = request["entry"]
-        tenant_name = self._workspaces.names_by_ids([tenant_id]).get(tenant_id) or ""
-        spec = entry.spec
-        return {
-            "resource": {"path": spec.path, "name": spec.name, "scopes": list(spec.scopes)},
-            "form": {"reaches": list(spec.consent.reaches), "sections": list(spec.consent.sections)},
-            "client": {
-                "kind": request["client"].kind,
-                "name": request["client"].name,
-                "redirect_host": urlsplit(request["redirect_uri"]).netloc,
-            },
-            "scopes": request["scopes"],
-            "workspace": {"id": tenant_id, "name": tenant_name},
-            "sections": entry.policy.describe_consent(account_id=account_id, tenant_id=tenant_id),
-        }
+        valid = self._validate(request, urls)
+        tenant_id = context.active_workspace_id
+        return ConsentPage(
+            resource=valid.entry.spec,
+            client=ConsentClient(
+                kind=valid.client.kind, name=valid.client.name, redirect_host=urlsplit(valid.redirect_uri).netloc
+            ),
+            scopes=tuple(valid.scopes),
+            workspace=ConsentWorkspace(
+                id=tenant_id, name=self._workspaces.names_by_ids([tenant_id]).get(tenant_id) or ""
+            ),
+            sections=valid.entry.policy.describe_consent(account_id=context.account_id, tenant_id=tenant_id),
+        )
 
     def decide(
-        self, *, account_id: str, tenant_id: str, body: dict[str, Any], urls: AuthorizationUrls
-    ) -> dict[str, str]:
-        """The member's answer: where the browser goes next, with a code on approval or `access_denied`.
-
-        The answer is ``reach`` (absent: this workspace), ``scopes`` (absent: the resource's least
-        access) and ``sections``, one answer per section of the resource's consent form.
-        """
-        request = self._parse_request(body, urls)
-        entry: ProtectedResource = request["entry"]
+        self, context: RequestContext, request: AuthorizationRequest, answer: ConsentAnswer, *, urls: AuthorizationUrls
+    ) -> ConsentRedirect:
+        """The member's answer: where the browser goes next, with a code on approval or `access_denied`."""
+        valid = self._validate(request, urls)
+        entry = valid.entry
         redirect = _with_query(
-            request["redirect_uri"], {"iss": urls.issuer, **({"state": request["state"]} if request["state"] else {})}
+            valid.redirect_uri, {"iss": urls.issuer, **({"state": valid.state} if valid.state else {})}
         )
-        if body.get("approve") is not True:
-            return {"redirect_to": _with_query(redirect, {"error": "access_denied"})}
-        reach = _chosen_reach(body.get("reach"), entry.spec)
-        scopes = _chosen_scopes(body.get("scopes"), entry.spec)
-        limits = _consent_limits(entry, body.get("sections"), account_id=account_id, tenant_id=tenant_id)
+        if not answer.approve:
+            return ConsentRedirect(redirect_to=_with_query(redirect, {"error": "access_denied"}))
+        account_id = context.account_id
+        tenant_id = context.active_workspace_id
+        reach = _chosen_reach(answer.reach, entry.spec)
+        scopes = _chosen_scopes(answer.scopes, entry.spec)
+        limits = _consent_limits(entry, answer.sections, account_id=account_id, tenant_id=tenant_id)
         code = secrets.token_urlsafe(32)
         payload = {
-            "client_ref": request["client"].id,
-            "client_id": request["client"].client_id,
-            "client_name": request["client"].name,
+            "client_ref": valid.client.id,
+            "client_id": valid.client.client_id,
+            "client_name": valid.client.name,
             "account_id": account_id,
             "tenant_id": reach.grant_tenant_id(tenant_id),
             "scopes": scopes,
             "limits": limits,
-            "redirect_uri": request["redirect_uri"],
-            "code_challenge": request["code_challenge"],
+            "redirect_uri": valid.redirect_uri,
+            "code_challenge": valid.code_challenge,
             "resource_path": entry.spec.path,
         }
         self._codes.save(sha256_hex(code), payload)
-        return {"redirect_to": _with_query(redirect, {"code": code})}
+        return ConsentRedirect(redirect_to=_with_query(redirect, {"code": code}))
 
-    def _parse_request(self, params: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
+    def _validate(self, request: AuthorizationRequest, urls: AuthorizationUrls) -> _ValidRequest:
         self.require_enabled()
-        if params.get("response_type") != "code":
+        if request.response_type != "code":
             raise InvalidAuthorizationRequestError(
                 OAuthErrorCode.UNSUPPORTED_RESPONSE_TYPE, "response_type must be code"
             )
-        client = self._clients.resolve(params.get("client_id"))
-        redirect_uri = params.get("redirect_uri")
-        if not isinstance(redirect_uri, str) or not redirect_uri_matches(list(client.redirect_uris), redirect_uri):
+        client = self._clients.resolve(request.client_id)
+        redirect_uri = request.redirect_uri
+        if redirect_uri is None or not redirect_uri_matches(list(client.redirect_uris), redirect_uri):
             raise InvalidAuthorizationRequestError(
                 OAuthErrorCode.INVALID_REDIRECT_URI, "redirect_uri is not registered for this client"
             )
-        if params.get("code_challenge_method") != "S256" or not is_pkce_challenge(params.get("code_challenge")):
+        code_challenge = request.code_challenge
+        if request.code_challenge_method != "S256" or code_challenge is None or not is_pkce_challenge(code_challenge):
             raise InvalidAuthorizationRequestError(
                 OAuthErrorCode.INVALID_REQUEST, "PKCE with code_challenge_method=S256 is required"
             )
-        scope = params.get("scope")
-        entry = self._resources.requested(resource=params.get("resource"), scope=scope, urls=urls)
+        entry = self._resources.requested(resource=request.resource, scope=request.scope, urls=urls)
         if not entry.policy.enabled():
             raise ResourceUnavailableError()
-        state = params.get("state") if isinstance(params.get("state"), str) and params.get("state") else None
+        state = request.state or None
         if state and len(state) > 1024:
             raise InvalidAuthorizationRequestError(OAuthErrorCode.INVALID_REQUEST, "state is too long")
-        return {
-            "entry": entry,
-            "client": client,
-            "redirect_uri": redirect_uri,
-            "code_challenge": params["code_challenge"],
-            "state": state,
-            "scopes": parse_requested_scopes(
-                scope if isinstance(scope, str) else None, entry.spec.scopes, entry.spec.default_scope
-            ),
-        }
+        return _ValidRequest(
+            entry=entry,
+            client=client,
+            redirect_uri=redirect_uri,
+            code_challenge=code_challenge,
+            state=state,
+            scopes=parse_requested_scopes(request.scope, entry.spec.scopes, entry.spec.default_scope),
+        )
 
     # -- Token endpoint -------------------------------------------------------------------------
 
-    def exchange_token(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
+    def exchange_token(self, form: dict[str, Any], urls: AuthorizationUrls) -> OAuthTokens:
         """RFC 6749 token endpoint: redeem an authorization code or rotate a refresh token."""
         if not self._resources.enabled():
             raise _unavailable()
@@ -246,7 +233,7 @@ class AuthorizationServer:
             OAuthErrorCode.UNSUPPORTED_GRANT_TYPE, "grant_type must be authorization_code or refresh_token"
         )
 
-    def _exchange_code(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
+    def _exchange_code(self, form: dict[str, Any], urls: AuthorizationUrls) -> OAuthTokens:
         code = form.get("code") if isinstance(form.get("code"), str) else ""
         client_id = form.get("client_id")
         if not code or not isinstance(client_id, str):
@@ -301,7 +288,7 @@ class AuthorizationServer:
             # The code was presented again while this redemption was in flight, before there was a
             # committed connection for that caller to revoke. End it here instead.
             raise self._revoke_replayed(grant_id)
-        return tokens.response(scope)
+        return tokens.issued(scope)
 
     def _refuse_spent_code(self, code_ref: str) -> OAuthError:
         """Answer for a code that is gone; if it was redeemed, also end what that redemption issued."""
@@ -320,7 +307,7 @@ class AuthorizationServer:
         )
         return OAuthError(OAuthErrorCode.INVALID_GRANT, "The authorization code was already used")
 
-    def _refresh(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
+    def _refresh(self, form: dict[str, Any], urls: AuthorizationUrls) -> OAuthTokens:
         refresh_token = form.get("refresh_token") if isinstance(form.get("refresh_token"), str) else ""
         # Clients are public (no client authentication), so RFC 6749 §6 binds the refresh token to
         # the client it was issued to: the client must name itself, as it does when redeeming a code.
@@ -350,7 +337,7 @@ class AuthorizationServer:
         )
         if isinstance(outcome, RefreshRefusal):
             raise outcome.oauth_error()
-        return tokens.response(outcome.scope)
+        return tokens.issued(outcome.scope)
 
     def revoke_token(self, form: dict[str, Any]) -> None:
         """RFC 7009: revoking any token of a connection ends the connection; unknown tokens are fine."""
@@ -377,6 +364,19 @@ class AuthorizationServer:
 
 
 @dataclass(frozen=True, slots=True)
+class _ValidRequest:
+    """An authorization request that passed validation, with the resource and client it names."""
+
+    entry: ProtectedResource
+    client: ClientRecord
+    redirect_uri: str
+    code_challenge: str
+    # None when the request carried no state, or an empty one.
+    state: str | None
+    scopes: list[str]
+
+
+@dataclass(frozen=True, slots=True)
 class _TokenPair:
     """A fresh access and refresh token, and what storage keeps of each."""
 
@@ -385,15 +385,13 @@ class _TokenPair:
     access: StoredSecret
     refresh: StoredSecret
 
-    def response(self, scope: str) -> dict[str, Any]:
-        """The RFC 6749 token response."""
-        return {
-            "access_token": self.access_token,
-            "token_type": "Bearer",
-            "expires_in": ACCESS_TOKEN_TTL_SECONDS,
-            "refresh_token": self.refresh_token,
-            "scope": scope,
-        }
+    def issued(self, scope: str) -> OAuthTokens:
+        return OAuthTokens(
+            access_token=self.access_token,
+            refresh_token=self.refresh_token,
+            expires_in=ACCESS_TOKEN_TTL_SECONDS,
+            scope=scope,
+        )
 
 
 def _unavailable() -> OAuthError:
@@ -427,7 +425,7 @@ def _check_redemption(
     return None
 
 
-def _offered[Option: StrEnum](raw: object, options: tuple[Option, ...], *, field: str) -> Option:
+def _offered[Option: StrEnum](raw: str, options: tuple[Option, ...], *, field: str) -> Option:
     """The option of the consent form that ``raw`` names; anything else is refused, never widened."""
     chosen = next((option for option in options if option == raw), None)
     if chosen is None:
@@ -437,17 +435,15 @@ def _offered[Option: StrEnum](raw: object, options: tuple[Option, ...], *, field
     return chosen
 
 
-def _chosen_reach(raw: object, spec: ResourceSpec) -> Reach:
+def _chosen_reach(raw: Reach | None, spec: ResourceSpec) -> Reach:
     """The reach the member picked; none picked means this workspace."""
     return _offered(Reach.WORKSPACE if raw is None else raw, spec.consent.reaches, field="reach")
 
 
-def _chosen_scopes(raw: object, spec: ResourceSpec) -> list[str]:
+def _chosen_scopes(raw: tuple[str, ...] | None, spec: ResourceSpec) -> list[str]:
     """The scopes the member picked, in the resource's order; none picked means the least access."""
     if raw is None:
         return [spec.default_scope]
-    if not isinstance(raw, list):
-        raise InvalidAuthorizationRequestError(OAuthErrorCode.INVALID_SCOPE, "scopes must be a list")
     if not raw:
         raise InvalidAuthorizationRequestError(OAuthErrorCode.INVALID_SCOPE, "Choose at least one scope")
     if any(scope not in spec.scopes for scope in raw):
@@ -456,15 +452,9 @@ def _chosen_scopes(raw: object, spec: ResourceSpec) -> list[str]:
 
 
 def _consent_limits(
-    entry: ProtectedResource, raw: object, *, account_id: str, tenant_id: str
+    entry: ProtectedResource, raw: Mapping[ConsentSection, object], *, account_id: str, tenant_id: str
 ) -> dict[ConsentSection, object]:
     """What the resource's policy made of the answer to each section of its consent form."""
-    if raw is None:
-        raw = {}
-    if not isinstance(raw, Mapping):
-        raise InvalidAuthorizationRequestError(
-            OAuthErrorCode.INVALID_REQUEST, "sections must map each section to its answer"
-        )
     declared = entry.spec.consent.sections
     answers = {_offered(key, declared, field="section"): answer for key, answer in raw.items()}
     if set(answers) != set(declared):

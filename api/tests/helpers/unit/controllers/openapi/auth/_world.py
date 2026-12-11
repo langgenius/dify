@@ -22,7 +22,7 @@ from werkzeug.test import TestResponse
 from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, SubjectType, TokenType
 from controllers.common import bearer_rate_limit
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext, GrantLimits
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, Subject
@@ -46,6 +46,7 @@ from services.entities.feature_entities import (
     SystemFeatureModel,
     WebAppAuthModel,
 )
+from services.openapi_resource.grant_policy import GrantLimits
 from tests.helpers.unit.knowledge_agent import DeploymentSwitch, FakeRedis, openapi_server
 
 APP_ID = "00000000-0000-0000-0000-000000000001"
@@ -140,7 +141,7 @@ def persist(session: Session, *models: object) -> None:
 
 
 def make_ctx(session: Session, subject: Subject | None = None, **view_args: str) -> Context:
-    return Context(subject or account_subject(), session, dict(view_args))
+    return Context(subject or account_subject(), session, dict(view_args), grant_scopes=frozenset())
 
 
 def system_features(
@@ -290,7 +291,7 @@ def mount_probe(app: Flask) -> None:
 
 def call_route(app: Flask, *, auth: AuthContext, method: str, path: str) -> TestResponse:
     """``method`` on ``path`` with a bearer that admission verifies as ``auth``."""
-    with patch(GRANT_ACCESS_SERVICES, return_value=verifying_with(AdmittingVerifier(auth))):
+    with patch(GRANT_ACCESS_SERVICES, lambda: verifying_with(AdmittingVerifier(auth))):
         return app.test_client().open(
             path, method=method, headers={"Authorization": f"Bearer {auth.token_type.prefix}admitted"}
         )

@@ -22,12 +22,12 @@ from services.knowledge_agent.contracts import (
     GrantOwnership,
     KnowledgeAgentGrantKind,
     KnowledgeConnections,
+    MemberRoles,
     MyConnections,
     PersonalToken,
     PersonalTokenRequest,
     WorkspaceConnections,
     WorkspaceSwitch,
-    is_workspace_admin,
 )
 from services.knowledge_agent.errors import (
     ConnectionPermissionDeniedError,
@@ -51,6 +51,7 @@ class KnowledgeAgentConnectionService:
         connections: KnowledgeConnections,
         switch: WorkspaceSwitch,
         accounts: AccountNames,
+        roles: MemberRoles,
         policy: KnowledgeAgentAccessPolicy,
         clock: Clock,
     ) -> None:
@@ -59,6 +60,7 @@ class KnowledgeAgentConnectionService:
         self._connections = connections
         self._switch = switch
         self._accounts = accounts
+        self._roles = roles
         self._policy = policy
         self._now = clock
 
@@ -126,22 +128,39 @@ class KnowledgeAgentConnectionService:
         )
         return self._live_grant(context, grant_id)
 
-    def revoke_grant(self, context: RequestContext, grant_id: str, *, role: TenantAccountRole | None) -> None:
+    def revoke_grant(self, context: RequestContext, grant_id: str) -> None:
         """Disconnect a connection: the owner's own, or any member's for a workspace admin."""
         ownership = self._connections.ownership(
             tenant_id=context.active_workspace_id, grant_id=grant_id, now=self._now()
         )
         if ownership is None:
             raise GrantNotFoundError()
-        if ownership.account_id != context.account_id and not is_workspace_admin(role):
+        if ownership.account_id != context.account_id and not self._is_admin(context):
             raise ConnectionPermissionDeniedError("Only the owner or a workspace admin can disconnect this")
         self._directory.revoke_connection(account_id=ownership.account_id, grant_id=grant_id)
 
-    def workspace_settings(self, context: RequestContext, *, role: TenantAccountRole | None) -> WorkspaceConnections:
+    def workspace_settings(self, context: RequestContext) -> WorkspaceConnections:
         """The workspace switch and every member's live connections (workspace admins only)."""
-        if not is_workspace_admin(role):
+        self._require_admin(context)
+        return self._admin_view(context.active_workspace_id)
+
+    def update_workspace_settings(self, context: RequestContext, *, enabled: bool) -> WorkspaceConnections:
+        """Turn personal agents on or off for the workspace and return the admin view."""
+        self._require_admin(context)
+        self._switch.set(tenant_id=context.active_workspace_id, enabled=enabled, account_id=context.account_id)
+        return self._admin_view(context.active_workspace_id)
+
+    def _is_admin(self, context: RequestContext) -> bool:
+        """Whether the caller may manage other members' connections in the active workspace."""
+        return TenantAccountRole.is_privileged_role(
+            self._roles.member_role(context.active_workspace_id, context.account_id)
+        )
+
+    def _require_admin(self, context: RequestContext) -> None:
+        if not self._is_admin(context):
             raise ConnectionPermissionDeniedError("Only workspace admins can do this")
-        tenant_id = context.active_workspace_id
+
+    def _admin_view(self, tenant_id: str) -> WorkspaceConnections:
         connections = self._directory.list_workspace_connections(
             tenant_id=tenant_id, resource_path=KNOWLEDGE_RESOURCE.path
         )
@@ -150,15 +169,6 @@ class KnowledgeAgentConnectionService:
             agent_access_enabled=self._policy.workspace_enabled(tenant_id),
             grants=self._grants(connections, accounts=accounts),
         )
-
-    def update_workspace_settings(
-        self, context: RequestContext, *, role: TenantAccountRole | None, enabled: bool
-    ) -> WorkspaceConnections:
-        """Turn personal agents on or off for the workspace and return the admin view."""
-        if not is_workspace_admin(role):
-            raise ConnectionPermissionDeniedError("Only workspace admins can do this")
-        self._switch.set(tenant_id=context.active_workspace_id, enabled=enabled, account_id=context.account_id)
-        return self.workspace_settings(context, role=role)
 
     def _mine(self, context: RequestContext) -> tuple[Connection, ...]:
         """The member's live knowledge connections in this workspace, newest first."""

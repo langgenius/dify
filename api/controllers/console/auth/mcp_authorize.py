@@ -22,7 +22,13 @@ from libs.exception import RelayedHTTPError
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from services.authorization_server.contracts import ClientKind, ConsentSection, Reach
+from services.authorization_server.contracts import (
+    AuthorizationRequest,
+    ClientKind,
+    ConsentAnswer,
+    ConsentSection,
+    Reach,
+)
 
 
 class McpAuthorizationResourceResponse(ResponseModel):
@@ -86,6 +92,18 @@ class McpAuthorizationQuery(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
+    def authorization_request(self) -> AuthorizationRequest:
+        return AuthorizationRequest(
+            response_type=self.response_type,
+            client_id=self.client_id,
+            redirect_uri=self.redirect_uri,
+            code_challenge=self.code_challenge,
+            code_challenge_method=self.code_challenge_method,
+            state=self.state,
+            scope=self.scope,
+            resource=self.resource,
+        )
+
 
 class McpAuthorizationPayload(McpAuthorizationQuery):
     approve: bool
@@ -94,6 +112,14 @@ class McpAuthorizationPayload(McpAuthorizationQuery):
     sections: dict[ConsentSection, KnowledgeBasesConsentAnswer] = Field(
         default_factory=dict, description="The answer to each section of the form"
     )
+
+    def consent_answer(self) -> ConsentAnswer:
+        return ConsentAnswer(
+            approve=self.approve,
+            reach=self.reach,
+            scopes=None if self.scopes is None else tuple(self.scopes),
+            sections={section: answer.model_dump(mode="json") for section, answer in self.sections.items()},
+        )
 
 
 register_schema_models(console_ns, McpAuthorizationQuery, McpAuthorizationPayload)
@@ -112,9 +138,8 @@ class McpAuthorizeApi(Resource):
         with relayed_access_errors():
             authorization_server = application_services().authorization_server
             described = authorization_server.server.describe(
-                account_id=request_context.account_id,
-                tenant_id=request_context.active_workspace_id,
-                params=query.model_dump(exclude_none=True),
+                request_context,
+                query.authorization_request(),
                 urls=authorization_server.urls.for_request(request.host_url),
             )
         return dump_response(McpAuthorizationResponse, described)
@@ -131,9 +156,9 @@ class McpAuthorizeApi(Resource):
         with relayed_access_errors():
             authorization_server = application_services().authorization_server
             decision = authorization_server.server.decide(
-                account_id=request_context.account_id,
-                tenant_id=request_context.active_workspace_id,
-                body=payload.model_dump(mode="json", exclude_none=True),
+                request_context,
+                payload.authorization_request(),
+                payload.consent_answer(),
                 urls=authorization_server.urls.for_request(request.host_url),
             )
         return dump_response(McpAuthorizationDecisionResponse, decision)

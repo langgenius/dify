@@ -49,8 +49,8 @@ class Context:
     trace_id: str | None = field(default_factory=get_trace_id)
     # None means the endpoint has not opted into PAT access; PAT admission must deny it.
     pat_policy: PersonalAccessTokenPolicy | None = field(default=None, kw_only=True)
-    # The grant scopes the request needs, set by the router; None means it did not say, and grant admission must deny.
-    grant_scopes: frozenset[Scope] | None = field(default=None, kw_only=True)
+    # The grant scopes the request needs, from the route's spec.
+    grant_scopes: frozenset[Scope] = field(kw_only=True)
     resource_app_ids: frozenset[str] | None = field(default=None, init=False)
     personal_workspace_ids: IdScope = field(default=UNRESTRICTED, init=False)
     personal_app_ids: IdScope = field(default=UNRESTRICTED, init=False)

@@ -644,7 +644,7 @@ def test_the_read_transaction_is_ended_before_a_transfer_is_loaded(
 
     monkeypatch.setattr(world.service, "load", watched_load)
     sqlite_session.execute(text("SELECT 1"))
-    ctx = Context(AccountSubject(_OWNER_AUTH), sqlite_session, {})
+    ctx = Context(AccountSubject(_OWNER_AUTH), sqlite_session, {}, grant_scopes=frozenset())
 
     def parsed(*, ctx: Context, body: FileUploadPayload) -> FileUploadPayload:
         del ctx

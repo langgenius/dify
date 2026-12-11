@@ -194,28 +194,113 @@ class AuthorizationUrlSettings:
         )
 
 
-class ChallengeError(StrEnum):
-    """The RFC 6750 error a 401 or 403 challenge names."""
+@dataclass(frozen=True, slots=True)
+class ResourceMetadata:
+    """What a resource's RFC 9728 document states, for the resource as served at one of its paths."""
 
-    INVALID_TOKEN = "invalid_token"
-    INSUFFICIENT_SCOPE = "insufficient_scope"
+    # The URL of the path the document was asked for.
+    resource: str
+    issuer: str
+    name: str
+    scopes: tuple[str, ...]
 
 
-def challenge(
-    spec: ResourceSpec,
-    urls: AuthorizationUrls,
-    *,
-    served_path: str,
-    error: ChallengeError | None = None,
-    scope: str | None = None,
-) -> str:
-    """The ``WWW-Authenticate`` value of a resource served at ``served_path``; ``scope`` None asks for its default."""
-    value = (
-        f'Bearer resource_metadata="{urls.resource_metadata_url(served_path)}", scope="{scope or spec.default_scope}"'
-    )
-    if error is not None:
-        value += f', error="{error}"'
-    return value
+@dataclass(frozen=True, slots=True)
+class ServerMetadata:
+    """What the RFC 8414 document states beyond the protocol choices every deployment makes."""
+
+    urls: AuthorizationUrls
+    registration_enabled: bool
+    # Every scope of the resources that are on, each once, in registration order.
+    scopes: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RegisteredClient:
+    """A client dynamic registration (RFC 7591) created."""
+
+    client_id: str
+    issued_at: datetime
+    name: str
+    redirect_uris: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class OAuthTokens:
+    """What a code redemption or a refresh issues (RFC 6749 section 5.1)."""
+
+    access_token: str
+    refresh_token: str
+    # Seconds the access token lives.
+    expires_in: int
+    scope: str
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorizationRequest:
+    """The OAuth authorization request the agent opened the consent page with; any parameter may be absent."""
+
+    response_type: str | None
+    client_id: str | None
+    redirect_uri: str | None
+    code_challenge: str | None
+    code_challenge_method: str | None
+    state: str | None
+    scope: str | None
+    resource: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ConsentAnswer:
+    """The member's answer on the consent page.
+
+    ``reach`` None means this workspace and ``scopes`` None the resource's least access.
+    ``sections`` holds the JSON-shaped answer to each section of the resource's consent form.
+    """
+
+    approve: bool
+    reach: Reach | None
+    scopes: tuple[str, ...] | None
+    sections: Mapping[ConsentSection, object]
+
+
+@dataclass(frozen=True, slots=True)
+class ConsentClient:
+    kind: ClientKind
+    name: str
+    # The host the browser is sent back to.
+    redirect_host: str
+
+
+@dataclass(frozen=True, slots=True)
+class ConsentWorkspace:
+    id: str
+    # Empty when the workspace has no name.
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class ConsentPage:
+    """What the consent page shows for a valid authorization request."""
+
+    resource: ResourceSpec
+    client: ConsentClient
+    # The scopes the agent asked for.
+    scopes: tuple[str, ...]
+    workspace: ConsentWorkspace
+    # What each section of the resource's consent form shows.
+    sections: Mapping[ConsentSection, Mapping[str, object]]
+
+    @property
+    def form(self) -> ConsentForm:
+        return self.resource.consent
+
+
+@dataclass(frozen=True, slots=True)
+class ConsentRedirect:
+    """Where the browser goes after the member answered: the client's redirect URI with a code or an error."""
+
+    redirect_to: str
 
 
 class InvalidToken(Exception):  # noqa: N818

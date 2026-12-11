@@ -61,7 +61,7 @@ def _ctx(session: Session) -> Context:
         token_id=uuid.uuid4(),
         expires_at=None,
     )
-    ctx = Context(AccountSubject(auth), session, {"workspace_id": "ws-1"})
+    ctx = Context(AccountSubject(auth), session, {"workspace_id": "ws-1"}, grant_scopes=frozenset())
     ctx._workspace = make_tenant(tenant_id="ws-1")
     ctx._caller = make_account(account_id="acct-1")
     return ctx

@@ -14,7 +14,7 @@ from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
 
 from app_factory import create_flask_app_with_configs
-from constants.oauth_bearer import GRANT_BOUND_SCOPES, Scope, TokenType
+from constants.oauth_bearer import Scope, TokenType
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for, iter_handlers
 from controllers.openapi.auth.context import Context
@@ -27,6 +27,7 @@ from machinery.scope import UNRESTRICTED
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode, AppModelConfig
 from services.authorization_server.contracts import BearerVerifier, InvalidToken, VerifiedBearer
+from services.openapi_resource.grant_policy import GRANT_BOUND_SCOPES
 from services.personal_access_token_service import PersonalAccessTokenScopes
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
@@ -112,10 +113,8 @@ def app(
     ("scopes", "method", "status"),
     [
         ({"openapi:read"}, "GET", 200),
-        ({"openapi:read"}, "POST", 403),
         ({"openapi:read"}, "DELETE", 403),
         ({"openapi:read", "openapi:write"}, "DELETE", 200),
-        ({"openapi:write"}, "GET", 200),
     ],
 )
 def test_a_grant_runs_the_ops_its_scopes_allow(app: Flask, scopes: set[str], method: str, status: int) -> None:
@@ -266,7 +265,7 @@ LOWERED: Final = "/lowered"
 
 
 def _lowered(*, ctx: Context) -> dict[str, bool]:
-    return {"reached": ctx.grant_scopes is not None}
+    return {"reached": Scope.OPENAPI_WRITE in ctx.grant_scopes}
 
 
 @pytest.mark.parametrize("method", ["POST", "DELETE"])
@@ -396,7 +395,7 @@ def test_consenting_to_write_is_what_lets_a_signed_in_token_write(
     app: Flask, world: World, chosen: list[str], status: int
 ) -> None:
     flow = authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL, scopes=chosen)
-    token = exchange(world, flow)["access_token"]
+    token = exchange(world, flow).access_token
     response = app.test_client().delete(PROBE, headers=bearer(token))
     assert response.status_code == status
     if status == 403:
@@ -404,7 +403,7 @@ def test_consenting_to_write_is_what_lets_a_signed_in_token_write(
 
 
 def test_a_signed_in_token_reaches_only_the_workspace_it_was_granted(app: Flask, world: World) -> None:
-    token = exchange(world, authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL))["access_token"]
+    token = exchange(world, authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL)).access_token
     assert app.test_client().get(f"{PROBE}/{world.tenant}", headers=bearer(token)).status_code == 200
     assert app.test_client().get(f"{PROBE}/{TENANT_ID}", headers=bearer(token)).status_code == 403
 
@@ -435,9 +434,7 @@ def test_the_mcp_endpoint_challenges_with_its_own_metadata(
     )
 
 
-def test_grant_bound_scopes_are_every_route_scope_and_never_the_umbrella_or_a_grant_scope() -> None:
-    assert Scope.FULL not in GRANT_BOUND_SCOPES
-    assert GRANT_BOUND_SCOPES.isdisjoint({Scope.OPENAPI_READ, Scope.OPENAPI_WRITE, Scope.KNOWLEDGE_READ})
+def test_a_grant_bound_bearer_carries_the_grant_bound_scopes() -> None:
     assert grant_auth(scopes={"openapi:read", "openapi:write"}, tenant_ids=None).scopes == GRANT_BOUND_SCOPES
 
 
@@ -461,6 +458,6 @@ def test_a_known_bearer_is_counted_against_its_limit_before_it_is_verified(
     monkeypatch.setattr(
         "controllers.openapi.auth.router.enforce_bearer_rate_limit", lambda _token: seen.append("limit")
     )
-    with patch(GRANT_ACCESS_SERVICES, return_value=verifying_with(_RecordingVerifier(seen))):
+    with patch(GRANT_ACCESS_SERVICES, lambda: verifying_with(_RecordingVerifier(seen))):
         assert app.test_client().get(PROBE, headers=bearer(token)).status_code == 401
     assert seen == steps

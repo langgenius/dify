@@ -17,7 +17,6 @@ from werkzeug.test import EnvironBuilder
 import controllers.mcp.knowledge_agent as module
 from controllers.mcp import oauth
 from controllers.mcp._http import MAX_BODY
-from enums.account import TenantAccountRole
 from extensions.application_services.authorization_server import authorization_url_settings
 from extensions.application_services.knowledge_agent import (
     build_knowledge_agent_connections,
@@ -25,8 +24,9 @@ from extensions.application_services.knowledge_agent import (
 )
 from services.authorization_server.adapters import DCR_RATE_WINDOW_SECONDS
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES
-from services.authorization_server.contracts import AuthorizationUrls, AuthorizationUrlSettings
+from services.authorization_server.contracts import AuthorizationUrls, AuthorizationUrlSettings, OAuthTokens
 from services.authorization_server.errors import CONNECTIONS_UNAVAILABLE, OAuthError, OAuthErrorCode
+from services.authorization_server.oauth import ACCESS_TOKEN_TTL_SECONDS
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from services.knowledge_agent.errors import AgentAccessDisabledError, InvalidBearerError, KnowledgeAgentError
 from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
@@ -100,7 +100,7 @@ class StubService:
     def require_enabled(self) -> None:
         return None
 
-    def exchange_token(self, form: dict[str, object], urls: AuthorizationUrls) -> dict[str, object]:
+    def exchange_token(self, form: dict[str, object], urls: AuthorizationUrls) -> OAuthTokens:
         self.exchanges.append((form, urls))
         raise OAuthError(OAuthErrorCode.INVALID_GRANT, "The authorization code is invalid")
 
@@ -385,7 +385,7 @@ def test_a_personal_token_reads_its_bases_and_nothing_else_until_it_is_revoked(
         assert refused["isError"] is True
     assert len(facade.calls) == 1
 
-    built.agent_connections.revoke_grant(console(built), created.grant.id, role=TenantAccountRole.NORMAL)
+    built.agent_connections.revoke_grant(console(built), created.grant.id)
     revoked = _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"})
     assert revoked.status_code == 401
     assert 'error="invalid_token"' in revoked.headers["WWW-Authenticate"]
@@ -404,7 +404,9 @@ def test_the_token_endpoint_redeems_a_code_once_and_a_replay_ends_the_connection
     assert issued.headers["Cache-Control"] == "no-store"
     assert issued.headers["Pragma"] == "no-cache"
     tokens = json.loads(issued.get_data())
+    assert list(tokens) == ["access_token", "token_type", "expires_in", "refresh_token", "scope"]
     assert tokens["token_type"] == "Bearer"
+    assert tokens["expires_in"] == ACCESS_TOKEN_TTL_SECONDS
     assert tokens["scope"] == "knowledge:read"
     assert (
         _call_tool(app, tokens["access_token"], "list_documents", {"knowledgeBaseId": "kb-handbook"}).status_code == 200
@@ -435,7 +437,15 @@ def test_registration_answers_201_and_reports_bad_metadata_and_the_rate_limit(ap
     assert created.status_code == 201
     registered = json.loads(created.get_data())
     assert registered["client_id"].startswith("dfokc_")
-    assert registered["client_name"] == "Codex"
+    assert isinstance(registered["client_id_issued_at"], int)
+    assert {key: value for key, value in registered.items() if key not in {"client_id", "client_id_issued_at"}} == {
+        "client_name": "Codex",
+        "redirect_uris": ["http://localhost/callback"],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    }
+    assert list(registered)[:2] == ["client_id", "client_id_issued_at"]
 
     bad = post({"redirect_uris": ["http://evil.example/cb"]})
     assert bad.status_code == 400
@@ -701,7 +711,7 @@ def test_a_tool_call_costs_three_statements_and_two_permission_lookups(
     built.spaces.readable_ids.discard("kb-handbook")
     refused = json.loads(_call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).get_data())
     assert refused["result"]["isError"] is True
-    built.agent_connections.revoke_grant(console(built), created.grant.id, role=TenantAccountRole.NORMAL)
+    built.agent_connections.revoke_grant(console(built), created.grant.id)
     assert _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).status_code == 401
 
 

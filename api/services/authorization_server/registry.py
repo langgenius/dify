@@ -39,7 +39,10 @@ class ProtectedResource:
 class ResourceRegistry:
     """Finds the resource a sign-in is for, or the one a stored grant's path (or alias) belongs to."""
 
-    def __init__(self, resources: Iterable[ProtectedResource], *, default: ProtectedResource) -> None:
+    def __init__(
+        self, resources: Iterable[ProtectedResource], *, default: ProtectedResource, root_path: str | None = None
+    ) -> None:
+        """``root_path`` is the path whose RFC 9728 document is also served at the root; None serves none there."""
         self._resources = tuple(resources)
         self._default = default
         self._by_path: dict[str, ProtectedResource] = {}
@@ -48,6 +51,9 @@ class ResourceRegistry:
                 claimed = self._by_path.setdefault(path, entry)
                 if claimed is not entry:
                     raise ValueError(f"{path} is claimed by both {claimed.spec.name} and {entry.spec.name}")
+        if root_path is not None and root_path not in self._by_path:
+            raise ValueError(f"{root_path} is not the path of a registered resource")
+        self.root_path = root_path
 
     def requested(self, *, resource: object, scope: object, urls: AuthorizationUrls) -> ProtectedResource:
         """The resource a ``resource`` parameter (RFC 8707) names; without one, the one the scopes belong to.

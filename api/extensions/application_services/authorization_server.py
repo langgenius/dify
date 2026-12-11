@@ -34,8 +34,9 @@ from services.authorization_server.registry import ProtectedResource, ResourceRe
 from services.authorization_server.verify import TokenVerifier
 from services.knowledge_agent.contracts import KnowledgeConnections
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
-from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
+from services.knowledge_agent.profile import KNOWLEDGE_ORIGINAL_PATH, KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
+from services.openapi_resource.server import OpenApiMcpDirectory
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +47,7 @@ class AuthorizationServerServices:
     resources: ResourceRegistry
     grants: GrantRepository
     urls: AuthorizationUrlSettings
+    openapi_mcp: OpenApiMcpDirectory
 
 
 def authorization_server_settings() -> AuthorizationServerSettings:
@@ -87,7 +89,8 @@ def build_authorization_server_services(
             )
         ),
     )
-    resources = ResourceRegistry([knowledge, openapi], default=knowledge)
+    resources = ResourceRegistry([knowledge, openapi], default=knowledge, root_path=KNOWLEDGE_ORIGINAL_PATH)
+    urls = authorization_url_settings()
     grants = SQLAlchemyGrantRepository(session_factory=database_client, redis_client=redis, clock=utc_now)
     return AuthorizationServerServices(
         server=AuthorizationServer(
@@ -114,5 +117,6 @@ def build_authorization_server_services(
         connections=Connections(resources=resources, grants=grants, clock=utc_now),
         resources=resources,
         grants=grants,
-        urls=authorization_url_settings(),
+        urls=urls,
+        openapi_mcp=OpenApiMcpDirectory(policy=openapi.policy, urls=urls),
     )

@@ -8,13 +8,14 @@ the composition root's groups (``world_application_services``).
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import json
 import secrets
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final, NoReturn, Unpack, override
 from urllib.parse import parse_qs, urlsplit
 
@@ -24,8 +25,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
 from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, TokenType
-from controllers.common.authorization_server import authorization_server_status
-from controllers.console.knowledge_fs.agent_access import knowledge_agent_status
 from enums.account import TenantAccountRole
 from extensions.application_services.authorization_server import (
     AuthorizationServerServices,
@@ -42,7 +41,7 @@ from libs.datetime_utils import utc_now
 from libs.hashing import sha256_hex
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
-from models.oauth import OAuthAccessToken
+from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.knowledge_agent.connection_repository import SQLAlchemyKnowledgeAgentConnectionRepository
 from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
@@ -55,15 +54,19 @@ from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.connections import Connections, PersonalTokenIssuer
 from services.authorization_server.contracts import (
+    AuthorizationRequest,
     AuthorizationServerSettings,
     AuthorizationUrls,
     AuthorizationUrlSettings,
     BearerVerifier,
     ClientMetadataFetcher,
     Clock,
+    ConsentAnswer,
     ConsentSection,
+    OAuthTokens,
+    Reach,
 )
-from services.authorization_server.errors import AuthorizationServerError
+from services.authorization_server.errors import OAuthError
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.verify import TokenVerifier
 from services.knowledge_agent.authentication import KnowledgeAgentBearerAuthentication
@@ -102,6 +105,7 @@ from services.knowledge_fs.tidy.application import TidyService
 from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySummary
 from services.oauth_device_contracts import OAuthDeviceTokenWrite
 from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
+from services.openapi_resource.server import OpenApiMcpDirectory
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
 from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
@@ -211,6 +215,19 @@ class FakeSpaces:
         ids = tuple(control_space_ids)
         self.calls.append(("blocked", tuple(sorted(ids))))
         return {space_id for space_id in ids if space_id in self.blocked_ids}
+
+
+class MovableClock:
+    """The services' clock: starts now and moves only when a test says so."""
+
+    def __init__(self) -> None:
+        self.now = datetime.now(UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, by: timedelta) -> None:
+        self.now += by
 
 
 class DeploymentSwitch:
@@ -535,6 +552,7 @@ def world_application_services(
     The MCP server resolves its runtime through ``KNOWLEDGE_FS_RUNTIME``, which a test points at a
     ``FakeKnowledgeRuntime``.
     """
+    openapi = world.registry.by_path(OPENAPI_RESOURCE.path)
     authorization_server = AuthorizationServerServices(
         server=world.authorization,
         verifier=world.verifier,
@@ -542,6 +560,10 @@ def world_application_services(
         resources=world.registry,
         grants=world.grant_store,
         urls=urls,
+        # A world that does not register the openapi server does not offer it.
+        openapi_mcp=OpenApiMcpDirectory(
+            policy=openapi.policy if openapi else OpenApiResourcePolicy(enabled=lambda: False), urls=urls
+        ),
     )
     return KnowledgeAgentApplicationServices(
         authorization_server=authorization_server,
@@ -550,6 +572,7 @@ def world_application_services(
             policy=world.policy,
             connections=world.knowledge_connections,
             accounts=SQLAlchemyAccountRepository(session_factory=world.sessions),
+            roles=WorkspaceRepository(session_factory=world.sessions),
             authorization_server=authorization_server,
             document_detail=FakeKnowledgeDocumentDetail(facade),
             documents=FakeKnowledgeDocuments(facade),
@@ -589,12 +612,16 @@ def json_rows(value: object) -> list[dict[str, Any]]:
     return value
 
 
-def console_account(account_id: str, role: TenantAccountRole | None) -> Account:
-    """A signed-in Console account with its role in the current workspace."""
-    account = Account(name="Member", email=f"{account_id}@example.com", status=AccountStatus.ACTIVE)
-    account.id = account_id
-    account.role = role
-    return account
+def set_role(world: World, account_id: str, role: TenantAccountRole | None) -> None:
+    """Make ``role`` the account's role in the world's workspace; None removes it from the workspace."""
+    with world.sessions.begin() as session:
+        session.execute(
+            sa.delete(TenantAccountJoin).where(
+                TenantAccountJoin.tenant_id == world.tenant, TenantAccountJoin.account_id == account_id
+            )
+        )
+        if role is not None:
+            session.add(TenantAccountJoin(tenant_id=world.tenant, account_id=account_id, role=role))
 
 
 @dataclass
@@ -693,7 +720,7 @@ def knowledge_agent_world(
         spec=KNOWLEDGE_RESOURCE,
         policy=KnowledgeAgentResourcePolicy(policy=policy, connections=knowledge_connections),
     )
-    registry = ResourceRegistry([knowledge, *other_resources], default=knowledge)
+    registry = ResourceRegistry([knowledge, *other_resources], default=knowledge, root_path=KNOWLEDGE_ORIGINAL_PATH)
     verifier = TokenVerifier(
         lookup=SQLAlchemyOAuthAccessTokenRepository(session_factory=session_factory, redis_client=redis),
         resources=registry,
@@ -706,6 +733,7 @@ def knowledge_agent_world(
         connections=knowledge_connections,
         switch=knowledge_connections,
         accounts=SQLAlchemyAccountRepository(session_factory=session_factory),
+        roles=WorkspaceRepository(session_factory=session_factory),
         policy=policy,
         clock=clock,
     )
@@ -743,13 +771,6 @@ def knowledge_agent_world(
     )
 
 
-def http_status(error: AuthorizationServerError | KnowledgeAgentError) -> int:
-    """The status the Console and OAuth routes answer ``error`` with."""
-    if isinstance(error, KnowledgeAgentError):
-        return knowledge_agent_status(error)
-    return authorization_server_status(error)
-
-
 def bearer_refusal(world: World, token: str) -> type[KnowledgeAgentError] | None:
     """The refusal the knowledge endpoint's authentication raises for ``token``; None when it is admitted."""
     try:
@@ -783,40 +804,66 @@ def pkce() -> tuple[str, str]:
     return verifier, challenge
 
 
+_NO_PARAMETERS = AuthorizationRequest(
+    response_type=None,
+    client_id=None,
+    redirect_uri=None,
+    code_challenge=None,
+    code_challenge_method=None,
+    state=None,
+    scope=None,
+    resource=None,
+)
+
+
+def authorization_request(**params: str | None) -> AuthorizationRequest:
+    """An authorization request carrying ``params``; every other parameter is absent."""
+    return dataclasses.replace(_NO_PARAMETERS, **params)
+
+
+def consent_answer(
+    *,
+    approve: bool = True,
+    reach: Reach | None = None,
+    scopes: Iterable[str] | None = None,
+    sections: Mapping[ConsentSection, object] | None = None,
+) -> ConsentAnswer:
+    """The member's answer as the consent page sends it; ``None`` leaves that answer out."""
+    return ConsentAnswer(
+        approve=approve,
+        reach=reach,
+        scopes=None if scopes is None else tuple(scopes),
+        sections=sections or {},
+    )
+
+
 def decide(
     world: World,
     *,
     client_id: str,
     resource: str | None,
-    redirect_uri: object = CALLBACK,
-    scope: object = None,
-    **answer: object,
+    redirect_uri: str = CALLBACK,
+    scope: str | None = None,
+    answer: ConsentAnswer | None = None,
 ) -> dict[str, str]:
-    """The member approves a client's authorization request with ``answer`` as the consent fields.
+    """The member approves a client's authorization request with ``answer``, by default an empty approval.
 
     Returns the code, its verifier and resource. ``resource`` or ``scope`` None leaves that
     parameter out of the request.
     """
     verifier, challenge = pkce()
-    params: dict[str, object] = {
-        "response_type": "code",
-        "client_id": client_id,
-        "redirect_uri": redirect_uri,
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
-        "state": "s-1",
-    }
-    if resource is not None:
-        params["resource"] = resource
-    if scope is not None:
-        params["scope"] = scope
-    decided = world.authorization.decide(
-        account_id=world.member,
-        tenant_id=world.tenant,
-        body={**params, "approve": True, **answer},
-        urls=URLS,
+    request = authorization_request(
+        response_type="code",
+        client_id=client_id,
+        redirect_uri=redirect_uri,
+        code_challenge=challenge,
+        code_challenge_method="S256",
+        state="s-1",
+        resource=resource,
+        scope=scope,
     )
-    query = parse_qs(urlsplit(decided["redirect_to"]).query)
+    decided = world.authorization.decide(console(world), request, answer or consent_answer(), urls=URLS)
+    query = parse_qs(urlsplit(decided.redirect_to).query)
     assert query["state"] == ["s-1"]
     assert query["iss"] == [URLS.issuer]
     flow = {"code": query["code"][0], "verifier": verifier, "client_id": client_id}
@@ -833,7 +880,7 @@ def authorize(
     redirect_uri: str = CALLBACK,
     resource: str | None = MCP_URL,
     scope: str | None = None,
-    reach: str | None = None,
+    reach: Reach | None = None,
     scopes: list[str] | None = None,
 ) -> dict[str, str]:
     """The member approves a client's authorization request; returns the code, its verifier and resource.
@@ -841,23 +888,31 @@ def authorize(
     ``spaces`` are the knowledge bases chosen on the consent page; ``reach`` and ``scopes`` the
     member's other answers. Each left None is left out of the answer.
     """
-    answer: dict[str, object] = {}
-    if spaces is not None:
-        answer["sections"] = {ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": spaces}}
-    if reach is not None:
-        answer["reach"] = reach
-    if scopes is not None:
-        answer["scopes"] = scopes
-    return decide(world, client_id=client_id, resource=resource, redirect_uri=redirect_uri, scope=scope, **answer)
+    sections = None if spaces is None else {ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": spaces}}
+    answer = consent_answer(reach=reach, scopes=scopes, sections=sections)
+    return decide(world, client_id=client_id, resource=resource, redirect_uri=redirect_uri, scope=scope, answer=answer)
+
+
+def sign_in_request(client_id: str | None, **overrides: str | None) -> AuthorizationRequest:
+    """A valid authorization request of ``client_id`` for the default server, with ``overrides`` replaced."""
+    _, challenge = pkce()
+    return authorization_request(
+        **{
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": CALLBACK,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            **overrides,
+        }
+    )
 
 
 def register(world: World, name: str = "Claude Code") -> str:
     """Dynamically register a loopback client and return its client id."""
-    registered = world.authorization.register_client(
+    return world.authorization.register_client(
         {"client_name": name, "redirect_uris": ["http://127.0.0.1/callback"]}, ip_address="10.0.0.1"
-    )
-    assert registered["token_endpoint_auth_method"] == "none"
-    return registered["client_id"]
+    ).client_id
 
 
 def code_form(flow: dict[str, str]) -> dict[str, str]:
@@ -873,9 +928,24 @@ def code_form(flow: dict[str, str]) -> dict[str, str]:
     return form
 
 
-def exchange(world: World, flow: dict[str, str]) -> dict[str, str]:
+def exchange(world: World, flow: dict[str, str]) -> OAuthTokens:
     """Redeem an authorization code at the token endpoint."""
     return world.authorization.exchange_token(code_form(flow), URLS)
+
+
+def token_error(world: World, form: Mapping[str, object]) -> OAuthError:
+    """The token endpoint's refusal of ``form``; fails the test when it is accepted."""
+    try:
+        world.authorization.exchange_token(dict(form), URLS)
+    except OAuthError as refused:
+        return refused
+    raise AssertionError("the token endpoint accepted the form")
+
+
+def live_grants(world: World) -> list[str]:
+    """The ids of the grants not revoked."""
+    with world.sessions() as session:
+        return list(session.scalars(sa.select(OAuthGrant.id).where(OAuthGrant.revoked_at.is_(None))))
 
 
 def revoke_form(token: str) -> dict[str, str]:
@@ -939,10 +1009,10 @@ def issue_tokens(world: World) -> dict[str, str]:
     legacy = exchange(world, authorize(world, client_id=register(world, "Codex"), spaces=["kb-handbook"]))
     openapi = exchange(world, authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL))
     return {
-        "knowledge_dfoa": knowledge["access_token"],
-        "knowledge_dfok": _relabel(world, legacy["access_token"], "dfok_"),
-        "openapi_dfoa": openapi["access_token"],
-        "refresh_dfor": openapi["refresh_token"],
+        "knowledge_dfoa": knowledge.access_token,
+        "knowledge_dfok": _relabel(world, legacy.access_token, "dfok_"),
+        "openapi_dfoa": openapi.access_token,
+        "refresh_dfor": openapi.refresh_token,
         "device_dfoa": _device_token(
             world, TokenType.OAUTH_ACCOUNT, account_id=world.member, subject_issuer=ACCOUNT_ISSUER_SENTINEL
         ),

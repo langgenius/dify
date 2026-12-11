@@ -15,8 +15,8 @@ from __future__ import annotations
 import json
 import logging
 import secrets
+from collections.abc import Mapping
 from datetime import timedelta
-from typing import Any
 from urllib.parse import urlsplit
 
 from services.authorization_server.contracts import (
@@ -24,6 +24,7 @@ from services.authorization_server.contracts import (
     ClientKind,
     ClientMetadataFetcher,
     Clock,
+    RegisteredClient,
 )
 from services.authorization_server.errors import (
     InvalidAuthorizationRequestError,
@@ -68,7 +69,7 @@ class ClientRegistry:
         self._fetch_client_metadata = fetch_client_metadata
         self._now = clock
 
-    def register(self, body: dict[str, Any], *, ip_address: str | None) -> dict[str, Any]:
+    def register(self, body: Mapping[str, object], *, ip_address: str | None) -> RegisteredClient:
         """RFC 7591 registration of a public client (secret-based methods are replaced, §3.2.1).
 
         Every attempt, valid or not, counts against the caller address; attempts the address
@@ -93,8 +94,9 @@ class ClientRegistry:
                 retry_after=attempts.retry_after,
             )
         raw_uris = body.get("redirect_uris")
-        uris = [validate_redirect_uri(uri) for uri in raw_uris] if isinstance(raw_uris, list) else []
-        if not uris or any(uri is None for uri in uris):
+        checked = [validate_redirect_uri(uri) for uri in raw_uris] if isinstance(raw_uris, list) else []
+        uris = [uri for uri in checked if uri is not None]
+        if not uris or len(uris) != len(checked):
             raise OAuthError(OAuthErrorCode.INVALID_REDIRECT_URI, "redirect_uris must list HTTPS or loopback HTTP URLs")
         grant_types = body.get("grant_types")
         if grant_types is not None and (not isinstance(grant_types, list) or "authorization_code" not in grant_types):
@@ -104,29 +106,18 @@ class ClientRegistry:
         now = self._now()
         # Registrations nobody used within the retention window are garbage.
         self._clients.register_dynamic(
-            client_id=client_id,
-            name=name,
-            redirect_uris=[uri for uri in uris if uri],
-            purge_idle_before=now - _DCR_IDLE_RETENTION,
+            client_id=client_id, name=name, redirect_uris=uris, purge_idle_before=now - _DCR_IDLE_RETENTION
         )
-        return {
-            "client_id": client_id,
-            "client_id_issued_at": int(now.timestamp()),
-            "client_name": name,
-            "redirect_uris": uris,
-            "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"],
-            "token_endpoint_auth_method": "none",
-        }
+        return RegisteredClient(client_id=client_id, issued_at=now, name=name, redirect_uris=tuple(uris))
 
-    def resolve(self, raw_client_id: object) -> ClientRecord:
+    def resolve(self, raw_client_id: str | None) -> ClientRecord:
         """The client an authorization request names.
 
         Registered ids must exist, and registration must be on. Metadata URLs must be on an allowed
         host; they are fetched, validated and cached for a day, and a stale copy keeps a known
         client working while its metadata host is down.
         """
-        if not isinstance(raw_client_id, str) or not raw_client_id:
+        if not raw_client_id:
             raise InvalidAuthorizationRequestError(OAuthErrorCode.INVALID_CLIENT, "client_id is required")
         cached = self._clients.find(raw_client_id)
         if not is_client_metadata_url(raw_client_id):

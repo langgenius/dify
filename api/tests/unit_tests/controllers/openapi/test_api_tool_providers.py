@@ -50,7 +50,7 @@ def _context(session: Session) -> Context:
             expires_at=None,
         )
     )
-    ctx = Context(subject, session, {"workspace_id": "ws"})
+    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
     ctx._workspace = make_tenant(tenant_id="ws")
     ctx._caller = make_account(interface_language="en-US")
     return ctx

@@ -14,13 +14,11 @@ from controllers.common.schema import register_response_schema_models, register_
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.knowledge_fs.request_checks import knowledge_fs_enabled
-from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.exception import RelayedHTTPError
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from services.authorization_server.contracts import AuthorizationUrls
 from services.knowledge_agent.contracts import KnowledgeAgentGrantKind, PersonalTokenRequest
@@ -143,11 +141,6 @@ def _relayed_errors() -> Generator[None]:
             ) from error
 
 
-def _role() -> TenantAccountRole | None:
-    """The caller's role in the current workspace, which decides whether they may manage others' connections."""
-    return current_account_with_tenant().account.current_role or None
-
-
 def _urls() -> AuthorizationUrls:
     return application_services().authorization_server.urls.for_request(request.host_url)
 
@@ -215,7 +208,7 @@ class KnowledgeAgentGrantApi(Resource):
     def delete(self, request_context: RequestContext, grant_id: str):
         """Disconnect: yours, or any member's for workspace admins. Takes effect at once."""
         with _relayed_errors():
-            application_services().knowledge_agent.connections.revoke_grant(request_context, grant_id, role=_role())
+            application_services().knowledge_agent.connections.revoke_grant(request_context, grant_id)
         return "", HTTPStatus.NO_CONTENT
 
 
@@ -230,9 +223,7 @@ class KnowledgeAgentWorkspaceApi(Resource):
     def get(self, request_context: RequestContext):
         """The workspace switch and every member's connections (workspace admins)."""
         with _relayed_errors():
-            settings = application_services().knowledge_agent.connections.workspace_settings(
-                request_context, role=_role()
-            )
+            settings = application_services().knowledge_agent.connections.workspace_settings(request_context)
         return dump_response(KnowledgeAgentWorkspaceResponse, settings)
 
     @error_responses(RelayedHTTPError)
@@ -247,6 +238,6 @@ class KnowledgeAgentWorkspaceApi(Resource):
         payload = KnowledgeAgentWorkspacePayload.model_validate(console_ns.payload or {})
         with _relayed_errors():
             settings = application_services().knowledge_agent.connections.update_workspace_settings(
-                request_context, role=_role(), enabled=payload.enabled
+                request_context, enabled=payload.enabled
             )
         return dump_response(KnowledgeAgentWorkspaceResponse, settings)

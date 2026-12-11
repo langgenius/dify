@@ -112,7 +112,9 @@ def _context(session: Session, account_id: uuid.UUID, workspace_id: str) -> Cont
     subject, the request's session and its path params, plus the workspace and
     caller these routes' requirements load off the same rows.
     """
-    ctx = Context(AccountSubject(_auth_ctx(account_id)), session, {"workspace_id": workspace_id})
+    ctx = Context(
+        AccountSubject(_auth_ctx(account_id)), session, {"workspace_id": workspace_id}, grant_scopes=frozenset()
+    )
     load_workspace(ctx)
     load_caller(ctx)
     return ctx

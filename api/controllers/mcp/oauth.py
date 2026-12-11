@@ -20,6 +20,7 @@ from controllers.mcp._http import BodyTooLargeError, json_response, read_body, t
 from extensions.ext_application_services import application_services
 from libs.helper import extract_remote_ip
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES
+from services.authorization_server.contracts import OAuthTokens, RegisteredClient
 from services.authorization_server.errors import AuthorizationServerError, OAuthError, OAuthErrorCode
 
 
@@ -29,6 +30,30 @@ def _oauth_error(error: AuthorizationServerError) -> Response:
     headers = {"Retry-After": str(retry_after)} if retry_after is not None else None
     body = {"error": error.code, "error_description": error.message}
     return json_response(body, authorization_server_status(error), headers)
+
+
+def _registration(client: RegisteredClient) -> dict[str, object]:
+    """The RFC 7591 registration response of a public client."""
+    return {
+        "client_id": client.client_id,
+        "client_id_issued_at": int(client.issued_at.timestamp()),
+        "client_name": client.name,
+        "redirect_uris": list(client.redirect_uris),
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    }
+
+
+def _token_response(tokens: OAuthTokens) -> dict[str, object]:
+    """The RFC 6749 token response."""
+    return {
+        "access_token": tokens.access_token,
+        "token_type": "Bearer",
+        "expires_in": tokens.expires_in,
+        "refresh_token": tokens.refresh_token,
+        "scope": tokens.scope,
+    }
 
 
 def _body_too_large() -> Response:
@@ -66,7 +91,8 @@ class McpOAuthRegisterApi(Resource):
                 body = None
             if not isinstance(body, dict):
                 raise OAuthError(OAuthErrorCode.INVALID_CLIENT_METADATA, "Body must be a JSON object")
-            return json_response(server.register_client(body, ip_address=extract_remote_ip(request)), 201)
+            registered = server.register_client(body, ip_address=extract_remote_ip(request))
+            return json_response(_registration(registered), 201)
         except AuthorizationServerError as exc:
             return _oauth_error(exc)
 
@@ -88,7 +114,7 @@ class McpOAuthTokenApi(Resource):
             return _body_too_large()
         except OAuthError as exc:
             return _oauth_error(exc)
-        return json_response(tokens, 200, {"Pragma": "no-cache"})
+        return json_response(_token_response(tokens), 200, {"Pragma": "no-cache"})
 
 
 shared_bp.add_url_rule("/oauth/token", view_func=McpOAuthTokenApi.as_view("oauth_token", api))

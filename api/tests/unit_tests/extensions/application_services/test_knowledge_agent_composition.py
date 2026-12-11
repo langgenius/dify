@@ -45,6 +45,7 @@ def _build(sessions: sessionmaker[Session]) -> tuple[AuthorizationServerServices
         policy=policy,
         connections=connections,
         accounts=SQLAlchemyAccountRepository(session_factory=sessions),
+        roles=WorkspaceRepository(session_factory=sessions),
         authorization_server=authorization_server,
         document_detail=knowledge_fs.document_detail,
         documents=knowledge_fs.documents,
@@ -93,9 +94,12 @@ def test_the_openapi_server_is_offered_while_every_switch_is_on(
     authorization_server, _ = _build(sqlite_session_factory)
     openapi = authorization_server.resources.served(OPENAPI_RESOURCE.path).policy
 
-    assert openapi.enabled()
+    def offered() -> tuple[bool, bool]:
+        return openapi.enabled(), authorization_server.openapi_mcp.describe("https://dify.test/").available
+
+    assert offered() == (True, True)
     config_overrides(**{switch: False})
-    assert not openapi.enabled()
+    assert offered() == (False, False)
 
 
 @pytest.mark.parametrize(

@@ -42,7 +42,7 @@ def describe(
     )
 
     def run(node_type: str) -> NodeTypeDetailResponse:
-        ctx = Context(AccountSubject(auth), sqlite_session, {"node_type": node_type})
+        ctx = Context(AccountSubject(auth), sqlite_session, {"node_type": node_type}, grant_scopes=frozenset())
         api = node_types.NodeTypeDetailApi()
         with app.test_request_context(f"/openapi/v1/node-types/{node_type}"):
             return cast(NodeTypeDetailResponse, cast(_EndpointView, api.get).__handler__(api, ctx, node_type))

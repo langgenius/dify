@@ -2,74 +2,48 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
-from urllib.parse import parse_qs, urlsplit
-
 import pytest
 from sqlalchemy import select
 
 from models.oauth import OAuthGrant
-from services.authorization_server.errors import AuthorizationServerError, OAuthError
+from services.authorization_server.errors import AuthorizationServerError, InvalidAuthorizationRequestError, OAuthError
 from tests.helpers.unit.knowledge_agent import (
-    CALLBACK,
     MCP_URL,
     URLS,
     DeploymentSwitch,
     World,
     authorize,
     code_form,
+    console,
+    decide,
     exchange,
-    http_status,
-    pkce,
     register,
+    sign_in_request,
 )
 from tests.unit_tests.services.authorization_server.conftest import NOTES, NOTES_URL, NotesPolicy
 
 
-def _request(client_id: str, resource: str | None) -> tuple[dict[str, object], str]:
-    verifier, challenge = pkce()
-    params: dict[str, object] = {
-        "response_type": "code",
-        "client_id": client_id,
-        "redirect_uri": CALLBACK,
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
-        "resource": resource,
-    }
-    return params, verifier
-
-
-class ConsentView(TypedDict):
-    resource: dict[str, str]
-    scopes: list[str]
-
-
-def _describe(world: World, client_id: str, resource: str | None) -> ConsentView:
-    params, _ = _request(client_id, resource)
-    described = world.authorization.describe(account_id=world.member, tenant_id=world.tenant, params=params, urls=URLS)
-    return {"resource": described["resource"], "scopes": described["scopes"]}
+def _describe(world: World, client_id: str, resource: str | None) -> tuple[str, tuple[str, ...]]:
+    """The path of the server the consent page is for, and the scopes it shows."""
+    page = world.authorization.describe(console(world), sign_in_request(client_id, resource=resource), urls=URLS)
+    return page.resource.path, page.scopes
 
 
 def _notes_code(world: World, client_id: str) -> dict[str, str]:
-    params, verifier = _request(client_id, NOTES_URL)
-    decided = world.authorization.decide(
-        account_id=world.member, tenant_id=world.tenant, body={**params, "approve": True}, urls=URLS
-    )
-    code = parse_qs(urlsplit(decided["redirect_to"]).query)["code"][0]
-    return {**code_form({"code": code, "verifier": verifier, "client_id": client_id}), "resource": NOTES_URL}
+    flow = decide(world, client_id=client_id, resource=NOTES_URL)
+    return {**code_form(flow), "resource": NOTES_URL}
 
 
 def test_the_resource_parameter_picks_the_server_and_without_one_it_is_knowledge(world: World) -> None:
     client_id = register(world)
     knowledge = _describe(world, client_id, MCP_URL)
-    assert (knowledge["resource"]["path"], knowledge["scopes"]) == ("/openapi/v1/mcp/knowledge", ["knowledge:read"])
-    described = _describe(world, client_id, NOTES_URL)
-    assert (described["resource"]["path"], described["scopes"]) == ("/mcp/notes", ["notes:read"])
+    assert knowledge == ("/openapi/v1/mcp/knowledge", ("knowledge:read",))
+    assert _describe(world, client_id, NOTES_URL) == ("/mcp/notes", ("notes:read",))
     for absent in (None, ""):
         assert _describe(world, client_id, absent) == knowledge
     with pytest.raises(AuthorizationServerError) as refused:
         _describe(world, client_id, URLS.resource_url("/mcp/other"))
-    assert (http_status(refused.value), refused.value.code) == (422, "invalid_target")
+    assert (type(refused.value), refused.value.code) == (InvalidAuthorizationRequestError, "invalid_target")
 
 
 def test_a_code_or_refresh_token_never_yields_a_token_of_another_resource(world: World) -> None:
@@ -84,17 +58,17 @@ def test_a_code_or_refresh_token_never_yields_a_token_of_another_resource(world:
     # Without a resource parameter the code alone decides.
     del form["resource"]
     issued = world.authorization.exchange_token(form, URLS)
-    assert issued["scope"] == "notes:read"
+    assert issued.scope == "notes:read"
     # The same client now holds one connection to each server; neither replaced the other.
     with world.sessions() as session:
         live = session.scalars(select(OAuthGrant.resource).where(OAuthGrant.revoked_at.is_(None))).all()
     assert sorted(live) == ["/mcp/notes", "/openapi/v1/mcp/knowledge"]
 
-    refresh = {"grant_type": "refresh_token", "refresh_token": knowledge["refresh_token"], "client_id": client_id}
+    refresh = {"grant_type": "refresh_token", "refresh_token": knowledge.refresh_token, "client_id": client_id}
     with pytest.raises(OAuthError) as crossed:
         world.authorization.exchange_token({**refresh, "resource": NOTES_URL}, URLS)
     assert crossed.value.code == "invalid_target"
-    assert world.authorization.exchange_token(refresh, URLS)["access_token"].startswith("dfoa_")
+    assert world.authorization.exchange_token(refresh, URLS).access_token.startswith("dfoa_")
 
 
 def test_the_server_document_covers_the_resources_that_are_on(
@@ -102,16 +76,9 @@ def test_the_server_document_covers_the_resources_that_are_on(
 ) -> None:
     server = world.authorization.server_metadata(URLS)
     assert server is not None
-    assert server["scopes_supported"] == [
-        "knowledge:read",
-        "openapi:read",
-        "openapi:write",
-        "notes:read",
-        "notes:write",
-    ]
-    assert server["token_endpoint"] == "https://dify.test/openapi/v1/oauth/token"
-    assert server["registration_endpoint"] == "https://dify.test/openapi/v1/oauth/register"
-    assert server["revocation_endpoint"] == "https://dify.test/openapi/v1/oauth/revoke"
+    assert server.scopes == ("knowledge:read", "openapi:read", "openapi:write", "notes:read", "notes:write")
+    assert server.urls == URLS
+    assert server.registration_enabled is True
 
     client_id = register(world)
     code = _notes_code(world, client_id)
@@ -119,11 +86,11 @@ def test_the_server_document_covers_the_resources_that_are_on(
     openapi.on = False
     remaining = world.authorization.server_metadata(URLS)
     assert remaining is not None
-    assert remaining["scopes_supported"] == ["knowledge:read"]
+    assert remaining.scopes == ("knowledge:read",)
     assert world.authorization.resource_metadata(NOTES.path, URLS) is None
     with pytest.raises(OAuthError):
         world.authorization.exchange_token(code, URLS)
-    assert exchange(world, authorize(world, client_id=client_id, spaces=["kb-handbook"]))["access_token"]
+    assert exchange(world, authorize(world, client_id=client_id, spaces=["kb-handbook"])).access_token
 
     world.deployment.on = False
     assert world.authorization.server_metadata(URLS) is None

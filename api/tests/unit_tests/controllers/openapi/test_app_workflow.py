@@ -115,7 +115,7 @@ def _app_context(session: Session, **view_args: str) -> Context:
         token_id=uuid.uuid4(),
         expires_at=None,
     )
-    ctx = Context(AccountSubject(auth), session, {"app_id": APP_ID, **view_args})
+    ctx = Context(AccountSubject(auth), session, {"app_id": APP_ID, **view_args}, grant_scopes=frozenset())
     ctx._workspace = Tenant(name="w")
     ctx._workspace.id = WORKSPACE_ID
     ctx._app = App(

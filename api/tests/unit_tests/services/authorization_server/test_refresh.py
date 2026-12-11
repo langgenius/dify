@@ -17,7 +17,7 @@ from repositories.oauth.client_repository import SQLAlchemyOAuthClientRepository
 from services.authorization_server.adapters import RedisAuthorizationCodeStore, RedisRegistrationRateLimit
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
-from services.authorization_server.contracts import Connection, ResourceSpec, RevocationReason
+from services.authorization_server.contracts import Connection, OAuthTokens, ResourceSpec, RevocationReason
 from services.authorization_server.errors import CONNECTIONS_UNAVAILABLE, OAuthError
 from services.authorization_server.ports import (
     GrantRepository,
@@ -38,7 +38,6 @@ from tests.helpers.unit.knowledge_agent import (
     World,
     authorize,
     exchange,
-    http_status,
     openapi_server,
     register,
 )
@@ -122,7 +121,7 @@ def _server(sessions: sessionmaker[Session], grants: GrantRepository, notes: Not
     )
 
 
-def _refresh(server: AuthorizationServer, **form: str) -> dict[str, object]:
+def _refresh(server: AuthorizationServer, **form: str) -> OAuthTokens:
     return server.exchange_token({"grant_type": "refresh_token", "refresh_token": "dfor_x", **form}, URLS)
 
 
@@ -154,10 +153,10 @@ def test_each_refusal_of_the_store_is_answered_with_its_oauth_error(
     grants = RefreshOnlyGrants(path=NOTES.path, outcome=refusal)
     with pytest.raises(OAuthError) as refused:
         _refresh(_server(sqlite_session_factory, grants, notes), client_id=CLIENT_ID)
-    assert (refused.value.code, refused.value.message, http_status(refused.value)) == (
+    assert (refused.value.code, refused.value.message, type(refused.value)) == (
         refusal.code,
         refusal.message,
-        400,
+        OAuthError,
     )
 
 
@@ -178,9 +177,9 @@ def test_a_rotation_hands_the_store_the_new_pair_and_whether_the_request_names_t
         CLIENT_ID,
         names_resource,
     )
-    assert reply["scope"] == "notes:read"
-    assert rotation.access.token_hash == sha256_hex(str(reply["access_token"]))
-    assert rotation.refresh.token_hash == sha256_hex(str(reply["refresh_token"]))
+    assert reply.scope == "notes:read"
+    assert rotation.access.token_hash == sha256_hex(reply.access_token)
+    assert rotation.refresh.token_hash == sha256_hex(reply.refresh_token)
 
 
 def test_a_legacy_refresh_token_is_upgraded_to_the_new_pair(world: World) -> None:
@@ -193,6 +192,6 @@ def test_a_legacy_refresh_token_is_upgraded_to_the_new_pair(world: World) -> Non
     rotated = world.authorization.exchange_token(
         {"grant_type": "refresh_token", "refresh_token": legacy, "client_id": client_id}, URLS
     )
-    assert rotated["access_token"].startswith("dfoa_")
-    assert rotated["refresh_token"].startswith("dfor_")
-    assert issued["access_token"].startswith("dfoa_")
+    assert rotated.access_token.startswith("dfoa_")
+    assert rotated.refresh_token.startswith("dfor_")
+    assert issued.access_token.startswith("dfoa_")

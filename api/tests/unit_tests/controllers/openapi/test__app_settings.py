@@ -36,7 +36,7 @@ def _context(session: Session) -> Context:
             expires_at=None,
         )
     )
-    ctx = Context(subject, session, {"app_id": "app-1"})
+    ctx = Context(subject, session, {"app_id": "app-1"}, grant_scopes=frozenset())
     ctx._app = make_app(app_id="app-1")
     return ctx
 

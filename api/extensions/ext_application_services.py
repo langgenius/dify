@@ -1139,6 +1139,7 @@ def build_application_services(
             policy=knowledge_agent_policy,
             connections=knowledge_agent_connections,
             accounts=accounts,
+            roles=workspace_repository,
             authorization_server=authorization_server,
             document_detail=knowledge_fs.document_detail,
             documents=knowledge_fs.documents,

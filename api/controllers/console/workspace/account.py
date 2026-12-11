@@ -75,7 +75,6 @@ from services import account_errors
 from services.account_education_service import EDUCATION_EDITIONS
 from services.entities.account_entities import AccountSnapshot
 from services.errors.billing import BillingUpstreamError
-from services.openapi_resource.profile import OPENAPI_RESOURCE
 from services.upload_file_delivery_service import UploadFileDeliveryNotFoundError
 
 
@@ -322,13 +321,8 @@ class AccountMcpServerApi(Resource):
     @console_account_admission(require_active_workspace=False)
     def get(self, _request_context: RequestContext):
         """Where an agent connects to the openapi MCP server, and whether this deployment offers it."""
-        authorization_server = application_services().authorization_server
         return dump_response(
-            AccountMcpServerResponse,
-            {
-                "available": authorization_server.resources.served(OPENAPI_RESOURCE.path).policy.enabled(),
-                "mcp_url": authorization_server.urls.for_request(request.host_url).resource_url(OPENAPI_RESOURCE.path),
-            },
+            AccountMcpServerResponse, application_services().authorization_server.openapi_mcp.describe(request.host_url)
         )
 
 

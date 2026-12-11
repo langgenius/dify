@@ -10,20 +10,26 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
 
 from constants.oauth_bearer import Scope
+from controllers.common.authorization_server import ChallengeError, challenge
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext, GrantLimits
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.loaders import load_app, load_workspace, route_has_app, route_has_workspace
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
-from services.authorization_server.contracts import ChallengeError, VerifiedBearer, challenge
+from services.authorization_server.contracts import VerifiedBearer
+from services.openapi_resource.grant_policy import (
+    GrantLimits,
+    GrantScopeInsufficientError,
+    GrantWorkspaceNotReachedError,
+    authorize_grant,
+)
 from services.openapi_resource.profile import OPENAPI_RESOURCE
 
 if TYPE_CHECKING:
     from _typeshed.wsgi import WSGIEnvironment
 
 WWW_AUTHENTICATE: Final = "WWW-Authenticate"
-_SCOPE_UNDECLARED: Final = "grant_scope_undeclared"
 _WORKSPACE_NOT_GRANTED: Final = "workspace_not_granted"
 
 
@@ -73,13 +79,7 @@ class InsufficientGrantScope(Forbidden):
 
 
 class CheckGrant(Requirement):
-    """Hold a grant-bound bearer to its grant: write ops and ops that reveal a secret need write access,
-    and only its workspaces are reached.
-
-    Write access includes read. A grant that names its workspaces narrows workspace listings to
-    them, as a personal access token's do; one that reaches every workspace leaves the account's
-    memberships as they are.
-    """
+    """Hold a grant-bound bearer to what ``authorize_grant`` allows, and narrow its workspace listings."""
 
     rank = Rank.EARLY
 
@@ -88,23 +88,14 @@ class CheckGrant(Requirement):
         grant = subject.auth.grant
         if grant is None:
             return
-        if ctx.grant_scopes is None:
-            raise Forbidden(_SCOPE_UNDECLARED)
-        if not all(_allows(grant, scope) for scope in ctx.grant_scopes):
-            raise InsufficientGrantScope()
-        if grant.tenant_ids is None:
-            return
-        workspace_id = _addressed_workspace_id(ctx)
-        if workspace_id is not None:
-            if workspace_id not in grant.tenant_ids:
-                raise Forbidden(_WORKSPACE_NOT_GRANTED)
-        ctx.personal_workspace_ids = grant.tenant_ids
-
-
-def _allows(grant: GrantLimits, scope: Scope) -> bool:
-    if scope in grant.scopes:
-        return True
-    return Scope.OPENAPI_WRITE in grant.scopes
+        try:
+            ctx.personal_workspace_ids = authorize_grant(
+                grant, needed=ctx.grant_scopes, addressed_workspace_id=lambda: _addressed_workspace_id(ctx)
+            )
+        except GrantScopeInsufficientError:
+            raise InsufficientGrantScope() from None
+        except GrantWorkspaceNotReachedError:
+            raise Forbidden(_WORKSPACE_NOT_GRANTED) from None
 
 
 def _addressed_workspace_id(ctx: Context) -> str | None:

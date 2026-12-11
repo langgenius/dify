@@ -20,8 +20,8 @@ class Scope(StrEnum):
     `FULL` is the catch-all carried by `dfoa_` account tokens with no grant — it
     satisfies any per-route scope requirement. `dfoe_` tokens carry the
     per-feature scopes (`APPS_RUN`, `APPS_READ_PERMITTED_EXTERNAL`). A
-    grant-bound token carries `GRANT_BOUND_SCOPES`; its grant scopes are read
-    off the grant.
+    grant-bound token carries `GRANT_BOUND_SCOPES` (`services.openapi_resource.grant_policy`);
+    its grant scopes are read off the grant.
     """
 
     FULL = "full"
@@ -33,12 +33,6 @@ class Scope(StrEnum):
     OPENAPI_READ = GrantScope.OPENAPI_READ.value
     OPENAPI_WRITE = GrantScope.OPENAPI_WRITE.value
     KNOWLEDGE_READ = GrantScope.KNOWLEDGE_READ.value
-
-
-# What a token bound to an OAuth grant carries on openapi: every per-route scope, never the `FULL`
-# umbrella, and not the grant scopes themselves, which `CheckGrant` reads off the grant. A new
-# `Scope` member joins it unless it is a `GrantScope`.
-GRANT_BOUND_SCOPES: Final[frozenset[Scope]] = frozenset(Scope) - {Scope.FULL, *(Scope(scope) for scope in GrantScope)}
 
 
 class SubjectType(StrEnum):

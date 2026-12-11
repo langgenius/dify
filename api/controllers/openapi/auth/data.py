@@ -9,7 +9,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from constants.oauth_bearer import GRANT_BOUND_SCOPES, Scope, SubjectType, TokenType
+from constants.oauth_bearer import Scope, SubjectType, TokenType
+from services.openapi_resource.grant_policy import GRANT_BOUND_SCOPES, GrantLimits
 
 
 class ExternalIdentity(BaseModel):
@@ -17,16 +18,6 @@ class ExternalIdentity(BaseModel):
 
     email: str
     issuer: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class GrantLimits:
-    """The OAuth grant a bearer is bound to: its consented scopes and the workspaces it reaches."""
-
-    grant_id: uuid.UUID
-    scopes: frozenset[str]
-    # None means every workspace the account belongs to.
-    tenant_ids: frozenset[str] | None
 
 
 @dataclass(frozen=True, slots=True)

@@ -91,11 +91,6 @@ class PersonalTokenRequest:
     expires_in_days: int | None
 
 
-def is_workspace_admin(role: TenantAccountRole | None) -> bool:
-    """Whether a workspace role may manage other members' connections."""
-    return role is not None and TenantAccountRole.is_privileged_role(role)
-
-
 class KnowledgeAgentSpacePort(Protocol):
     """The member's current view of the workspace's knowledge bases."""
 
@@ -186,6 +181,12 @@ class KnowledgeConnections(Protocol):
 
     def spaces_by_grant(self, grant_ids: Sequence[str]) -> dict[str, tuple[str, ...]]:
         """The knowledge bases of each connection that has any."""
+        ...
+
+
+class MemberRoles(Protocol):
+    def member_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None:
+        """The account's role in the workspace; None when it is not a member."""
         ...
 
 

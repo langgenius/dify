@@ -12,14 +12,19 @@ from sqlalchemy.orm import Session, sessionmaker
 from extensions.application_services.authorization_server import authorization_server_settings
 from libs.datetime_utils import ensure_aware_utc
 from models.oauth import OAuthRefreshToken
-from services.authorization_server.errors import AuthorizationServerError, OAuthError
+from services.authorization_server.errors import (
+    AuthorizationServerError,
+    InvalidAuthorizationRequestError,
+    OAuthError,
+    RegistrationClosedError,
+    RegistrationThrottledError,
+)
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     URLS,
     authorize,
     client_registry,
     exchange,
-    http_status,
     knowledge_agent_world,
     register,
 )
@@ -37,17 +42,17 @@ def test_with_registration_off_no_client_registers_or_signs_in_by_registration(
     with knowledge_agent_world(sqlite_session_factory, settings=settings) as world:
         with pytest.raises(OAuthError) as refused:
             register(world)
-        assert (http_status(refused.value), refused.value.code) == (403, "access_denied")
+        assert (type(refused.value), refused.value.code) == (RegistrationClosedError, "access_denied")
         with pytest.raises(AuthorizationServerError) as unknown:
-            authorize(world, client_id=earlier["client_id"], spaces=["kb-handbook"])
-        assert (http_status(unknown.value), unknown.value.code, unknown.value.message) == (
-            422,
+            authorize(world, client_id=earlier.client_id, spaces=["kb-handbook"])
+        assert (type(unknown.value), unknown.value.code, unknown.value.message) == (
+            InvalidAuthorizationRequestError,
             "invalid_client",
             "Unknown client",
         )
         metadata = world.authorization.server_metadata(URLS)
         assert metadata is not None
-        assert "registration_endpoint" not in metadata
+        assert metadata.registration_enabled is False
 
 
 def test_a_metadata_url_of_an_unlisted_host_is_refused_before_it_is_fetched(
@@ -67,7 +72,7 @@ def test_a_metadata_url_of_an_unlisted_host_is_refused_before_it_is_fetched(
     for url in ("https://evil.example/client.json", "https://sub.agent.example/client.json", listed):
         with pytest.raises(AuthorizationServerError) as refused:
             registry.resolve(url)
-        assert (http_status(refused.value), refused.value.code) == (422, "invalid_client")
+        assert (type(refused.value), refused.value.code) == (InvalidAuthorizationRequestError, "invalid_client")
     assert fetched == [listed]
 
 
@@ -80,10 +85,10 @@ def test_registration_limits_follow_the_configuration(
     body = {"redirect_uris": [CALLBACK]}
     with knowledge_agent_world(sqlite_session_factory, settings=authorization_server_settings()) as world:
         world.authorization.register_client(body, ip_address="10.0.0.1")
-        with pytest.raises(OAuthError, match="Too many client registrations"):
+        with pytest.raises(RegistrationThrottledError, match="Too many client registrations"):
             world.authorization.register_client(body, ip_address="10.0.0.1")
         world.authorization.register_client(body, ip_address="10.0.0.2")
-        with pytest.raises(OAuthError, match="temporarily unavailable"):
+        with pytest.raises(RegistrationThrottledError, match="temporarily unavailable"):
             world.authorization.register_client(body, ip_address="10.0.0.3")
 
 

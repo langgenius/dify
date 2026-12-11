@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from flask import Response, request
 from flask_restx import Resource
 
-from controllers.common.authorization_server import status_for
+from controllers.common.authorization_server import ChallengeError, challenge, status_for
 from controllers.common.bearer_rate_limit import enforce_bearer_rate_limit
 from controllers.mcp import api, mcp_ns, shared_bp
 from controllers.mcp._http import BodyTooLargeError, json_response, read_body, too_large
@@ -27,13 +27,7 @@ from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
 from extensions.ext_application_services import application_services
 from libs.token import extract_bearer_token
-from services.authorization_server.contracts import (
-    AuthorizationUrls,
-    AuthorizationUrlSettings,
-    ChallengeError,
-    challenge,
-    is_loopback_url,
-)
+from services.authorization_server.contracts import AuthorizationUrls, AuthorizationUrlSettings, is_loopback_url
 from services.authorization_server.errors import CONNECTIONS_UNAVAILABLE
 from services.knowledge_agent.errors import AgentAccessDisabledError, InvalidBearerError, KnowledgeAgentError
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE

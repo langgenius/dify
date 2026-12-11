@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
 from controllers import well_known
+from services.openapi_resource.profile import OPENAPI_RESOURCE
 from tests.helpers.unit.knowledge_agent import (
     KNOWLEDGE_FS_FEATURES,
     deployment_application_services,
@@ -117,3 +118,34 @@ def test_discovery_built_from_the_host_header_is_not_cacheable(
     resource, server = discover()
     assert json.loads(resource.get_data())["resource"] == "http://localhost:5001/mcp/knowledge"
     assert json.loads(server.get_data())["issuer"] == "http://localhost:5001"
+
+
+def test_the_documents_keep_their_fields_in_order(client: FlaskClient) -> None:
+    resource = client.get("/.well-known/oauth-protected-resource/openapi/v1/mcp")
+    assert resource.get_data(as_text=True) == json.dumps(
+        {
+            "resource": "https://dify.test/openapi/v1/mcp",
+            "authorization_servers": ["https://dify.test"],
+            "bearer_methods_supported": ["header"],
+            "resource_name": OPENAPI_RESOURCE.name,
+            "scopes_supported": ["openapi:read", "openapi:write"],
+        }
+    )
+    server = client.get("/.well-known/oauth-authorization-server")
+    assert server.get_data(as_text=True) == json.dumps(
+        {
+            "issuer": "https://dify.test",
+            "authorization_endpoint": "https://cloud.dify.test/account/mcp/authorize",
+            "token_endpoint": "https://dify.test/openapi/v1/oauth/token",
+            "registration_endpoint": "https://dify.test/openapi/v1/oauth/register",
+            "revocation_endpoint": "https://dify.test/openapi/v1/oauth/revoke",
+            "response_types_supported": ["code"],
+            "grant_types_supported": ["authorization_code", "refresh_token"],
+            "code_challenge_methods_supported": ["S256"],
+            "token_endpoint_auth_methods_supported": ["none"],
+            "revocation_endpoint_auth_methods_supported": ["none"],
+            "scopes_supported": ["knowledge:read", "openapi:read", "openapi:write"],
+            "client_id_metadata_document_supported": True,
+            "authorization_response_iss_parameter_supported": True,
+        }
+    )

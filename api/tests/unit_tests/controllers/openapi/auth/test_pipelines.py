@@ -396,7 +396,7 @@ def test_personal_access_check_skips_oauth_without_loading_resources(
     sqlite_session: Session, policy: PersonalAccessTokenPolicy | None
 ) -> None:
     subject = account_subject()
-    ctx = Context(subject, sqlite_session, {}, pat_policy=policy)
+    ctx = Context(subject, sqlite_session, {}, pat_policy=policy, grant_scopes=frozenset())
 
     # No Flask request, account, or resource is needed for a non-PAT credential.
     CheckPersonalAccess().run(subject, ctx, sqlite_session)

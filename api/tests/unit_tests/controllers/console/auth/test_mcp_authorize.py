@@ -132,7 +132,7 @@ def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(conso
         },
         URLS,
     )
-    principal = world.authentication.authenticate(tokens["access_token"])
+    principal = world.authentication.authenticate(tokens.access_token)
     assert isinstance(principal, KnowledgeAgentPrincipal)
     assert (principal.account_id, principal.control_space_ids) == (world.member, ("kb-finance",))
 

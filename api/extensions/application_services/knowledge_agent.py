@@ -13,7 +13,7 @@ from repositories.knowledge_agent.space_access_repository import SQLAlchemyKnowl
 from services.authorization_server.connections import PersonalTokenIssuer
 from services.knowledge_agent.authentication import KnowledgeAgentBearerAuthentication
 from services.knowledge_agent.connections import KnowledgeAgentConnectionService
-from services.knowledge_agent.contracts import AccountNames
+from services.knowledge_agent.contracts import AccountNames, MemberRoles
 from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
@@ -63,6 +63,7 @@ def build_knowledge_agent_services(
     policy: KnowledgeAgentAccessPolicy,
     connections: SQLAlchemyKnowledgeAgentConnectionRepository,
     accounts: AccountNames,
+    roles: MemberRoles,
     authorization_server: AuthorizationServerServices,
     document_detail: DocumentDetailService,
     documents: DocumentsService,
@@ -96,6 +97,7 @@ def build_knowledge_agent_services(
             connections=connections,
             switch=connections,
             accounts=accounts,
+            roles=roles,
             policy=policy,
             clock=utc_now,
         ),

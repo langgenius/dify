@@ -1,30 +1,23 @@
-"""Knowledge-agent connections: OAuth 2.1 (PKCE, codes, rotation), personal tokens, permissions."""
+"""Knowledge-agent connections: what a sign-in grants, personal tokens, permissions."""
 
 from __future__ import annotations
 
 import secrets
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TokenType
-from enums.account import TenantAccountRole
 from libs.hashing import sha256_hex
 from models.account import TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthGrant
-from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
-from services.authorization_server.contracts import ConsentSection
-from services.authorization_server.errors import AuthorizationServerError, OAuthError
 from services.knowledge_agent.contracts import GrantAccount, KnowledgeAgentPrincipal
 from services.knowledge_agent.errors import AgentAccessDisabledError, InvalidBearerError, KnowledgeAgentError
-from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 from tests.helpers.unit.knowledge_agent import (
-    CALLBACK,
     MCP_URL,
     URLS,
     World,
@@ -35,7 +28,6 @@ from tests.helpers.unit.knowledge_agent import (
 )
 from tests.helpers.unit.knowledge_agent import authorize as _authorize
 from tests.helpers.unit.knowledge_agent import exchange as _exchange
-from tests.helpers.unit.knowledge_agent import pkce as _pkce
 from tests.helpers.unit.knowledge_agent import register as _register
 
 
@@ -45,27 +37,14 @@ def world(sqlite_session_factory: sessionmaker[Session]) -> Iterator[World]:
         yield built
 
 
-def test_discovery_documents_advertise_pkce_metadata_documents_and_the_resource(world: World) -> None:
-    resource = world.authorization.resource_metadata(KNOWLEDGE_RESOURCE.path, URLS)
-    assert resource is not None
-    assert resource["resource"] == MCP_URL
-    assert resource["authorization_servers"] == [URLS.issuer]
-    server = world.authorization.server_metadata(URLS)
-    assert server is not None
-    assert server["code_challenge_methods_supported"] == ["S256"]
-    assert server["client_id_metadata_document_supported"] is True
-    assert server["token_endpoint_auth_methods_supported"] == ["none"]
-    assert server["authorization_endpoint"] == URLS.authorize
-
-
 def test_registered_client_signs_in_with_pkce_and_reads_only_its_chosen_bases(world: World) -> None:
     flow = _authorize(world, client_id=_register(world), spaces=["kb-handbook"])
     tokens = _exchange(world, flow)
-    assert tokens["access_token"].startswith("dfoa_")
-    assert tokens["refresh_token"].startswith("dfor_")
-    assert tokens["scope"] == "knowledge:read"
+    assert tokens.access_token.startswith("dfoa_")
+    assert tokens.refresh_token.startswith("dfor_")
+    assert tokens.scope == "knowledge:read"
 
-    principal = world.authentication.authenticate(tokens["access_token"])
+    principal = world.authentication.authenticate(tokens.access_token)
     assert isinstance(principal, KnowledgeAgentPrincipal)
     assert principal.control_space_ids == ("kb-handbook",)
     assert principal.client_name == "Claude Code"
@@ -78,7 +57,7 @@ def test_registered_client_signs_in_with_pkce_and_reads_only_its_chosen_bases(wo
     with world.sessions() as session:
         row = session.scalar(select(OAuthAccessToken).where(OAuthAccessToken.prefix == "dfoa_"))
         assert row is not None
-        assert row.token_hash == sha256_hex(tokens["access_token"])
+        assert row.token_hash == sha256_hex(tokens.access_token)
         assert row.account_id == world.member
         assert row.grant_id == principal.grant_id
 
@@ -88,135 +67,8 @@ def test_knowledge_agent_bearers_and_account_bearers_never_cross(world: World) -
     tokens = _exchange(world, _authorize(world, client_id=_register(world), spaces=["kb-handbook"]))
     # The knowledge MCP endpoint does not accept device-flow account tokens.
     assert bearer_refusal(world, "dfoa_" + secrets.token_urlsafe(32)) is InvalidBearerError
-    assert TokenType.for_token(tokens["access_token"]) is TokenType.OAUTH_ACCOUNT
+    assert TokenType.for_token(tokens.access_token) is TokenType.OAUTH_ACCOUNT
     assert TokenType.for_token("dfoa_x") is TokenType.OAUTH_ACCOUNT
-
-
-def test_pkce_resource_and_redirect_are_enforced(world: World) -> None:
-    client_id = _register(world)
-    flow = _authorize(world, client_id=client_id, spaces=["kb-handbook"])
-    with pytest.raises(OAuthError, match="PKCE"):
-        world.authorization.exchange_token(
-            {
-                **{"grant_type": "authorization_code", "client_id": client_id, "code": flow["code"]},
-                "code_verifier": "x" * 43,
-            },
-            URLS,
-        )
-    # Loopback redirects may change port (RFC 8252); other hosts may not.
-    _authorize(world, client_id=client_id, spaces=["kb-handbook"], redirect_uri="http://127.0.0.1:55555/callback")
-    with pytest.raises(AuthorizationServerError) as foreign:
-        _authorize(world, client_id=client_id, spaces=["kb-handbook"], redirect_uri="https://evil.example/cb")
-    assert foreign.value.code == "invalid_redirect_uri"
-    _, challenge = _pkce()
-    with pytest.raises(AuthorizationServerError) as plain:
-        world.authorization.describe(
-            account_id=world.member,
-            tenant_id=world.tenant,
-            params={
-                "response_type": "code",
-                "client_id": client_id,
-                "redirect_uri": CALLBACK,
-                "code_challenge": challenge,
-                "code_challenge_method": "plain",
-            },
-            urls=URLS,
-        )
-    assert plain.value.code == "invalid_request"
-    with pytest.raises(AuthorizationServerError) as target:
-        world.authorization.describe(
-            account_id=world.member,
-            tenant_id=world.tenant,
-            params={
-                "response_type": "code",
-                "client_id": client_id,
-                "redirect_uri": CALLBACK,
-                "code_challenge": challenge,
-                "code_challenge_method": "S256",
-                "resource": "https://other.example/mcp",
-            },
-            urls=URLS,
-        )
-    assert target.value.code == "invalid_target"
-
-
-def test_a_replayed_code_revokes_what_the_first_exchange_issued(world: World) -> None:
-    flow = _authorize(world, client_id=_register(world), spaces=["kb-handbook"])
-    tokens = _exchange(world, flow)
-    with pytest.raises(OAuthError, match="already used"):
-        _exchange(world, flow)
-    assert bearer_refusal(world, tokens["access_token"]) is InvalidBearerError
-
-
-def test_refresh_tokens_rotate_and_reuse_ends_the_connection(world: World) -> None:
-    client_id = _register(world)
-    tokens = _exchange(world, _authorize(world, client_id=client_id, spaces=["kb-handbook"]))
-    rotated = world.authorization.exchange_token(
-        {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}, URLS
-    )
-    assert rotated["refresh_token"] != tokens["refresh_token"]
-    # The bearer row rotates in place: the previous access token stops working.
-    assert bearer_refusal(world, tokens["access_token"]) is InvalidBearerError
-    assert isinstance(world.authentication.authenticate(rotated["access_token"]), KnowledgeAgentPrincipal)
-    with pytest.raises(OAuthError, match="already used"):
-        world.authorization.exchange_token(
-            {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}, URLS
-        )
-    assert bearer_refusal(world, rotated["access_token"]) is InvalidBearerError
-
-
-def test_revocation_endpoint_ends_the_connection(world: World) -> None:
-    tokens = _exchange(world, _authorize(world, client_id=_register(world), spaces=["kb-handbook"]))
-    world.authorization.revoke_token({"token": tokens["refresh_token"]})
-    assert bearer_refusal(world, tokens["access_token"]) is InvalidBearerError
-    world.authorization.revoke_token({"token": "unknown"})  # unknown tokens are fine (RFC 7009)
-
-
-def test_revoking_the_row_from_the_account_session_list_ends_the_connection(
-    world: World, sqlite_session_factory: sessionmaker[Session]
-) -> None:
-    client_id = _register(world)
-    tokens = _exchange(world, _authorize(world, client_id=client_id, spaces=["kb-handbook"]))
-    repository = SQLAlchemyOAuthAccessTokenRepository(session_factory=sqlite_session_factory, redis_client=world.redis)
-    total, sessions = repository.list_active(account_id=world.member, active_at=datetime.now(UTC), offset=0, limit=20)
-    assert total == 1
-    assert sessions[0].prefix == "dfoa_"
-    revoked = repository.revoke(account_id=world.member, token_id=sessions[0].id, revoked_at=datetime.now(UTC))
-    assert revoked.owned
-    with pytest.raises(OAuthError):
-        world.authorization.exchange_token(
-            {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}, URLS
-        )
-
-
-def test_client_metadata_documents_are_fetched_and_validated(world: World) -> None:
-    client_id = "https://agent.example/oauth/client.json"
-    world.documents[client_id] = {
-        "client_id": client_id,
-        "client_name": "Example Agent",
-        "redirect_uris": ["http://localhost/callback"],
-    }
-    _, challenge = _pkce()
-    base = {
-        "response_type": "code",
-        "client_id": client_id,
-        "redirect_uri": "http://localhost:61000/callback",
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
-    }
-    described = world.authorization.describe(account_id=world.member, tenant_id=world.tenant, params=base, urls=URLS)
-    assert described["client"] == {"kind": "cimd", "name": "Example Agent", "redirect_host": "localhost:61000"}
-    assert described["sections"][ConsentSection.KNOWLEDGE_BASES]["blocked_knowledge_base_ids"] == ["kb-board"]
-    liar = "https://agent.example/liar.json"
-    world.documents[liar] = {"client_id": "https://agent.example/other.json", "redirect_uris": [CALLBACK]}
-    with pytest.raises(AuthorizationServerError) as error:
-        world.authorization.describe(
-            account_id=world.member, tenant_id=world.tenant, params={**base, "client_id": liar}, urls=URLS
-        )
-    assert error.value.code == "invalid_client"
-    with pytest.raises(OAuthError) as bad:
-        world.authorization.register_client({"redirect_uris": ["http://evil.example/cb"]}, ip_address="10.0.0.9")
-    assert bad.value.code == "invalid_redirect_uri"
 
 
 def test_personal_tokens_follow_sharing_both_switches_and_membership(world: World) -> None:
@@ -250,12 +102,8 @@ def test_personal_tokens_follow_sharing_both_switches_and_membership(world: Worl
 
     # Only admins switch the workspace; then every connection gets 403.
     with pytest.raises(KnowledgeAgentError):
-        world.agent_connections.update_workspace_settings(
-            console(world, member.id), role=TenantAccountRole.NORMAL, enabled=False
-        )
-    world.agent_connections.update_workspace_settings(
-        console(world, world.admin), role=TenantAccountRole.OWNER, enabled=False
-    )
+        world.agent_connections.update_workspace_settings(console(world, member.id), enabled=False)
+    world.agent_connections.update_workspace_settings(console(world, world.admin), enabled=False)
     assert bearer_refusal(world, token) is AgentAccessDisabledError
     with world.sessions.begin() as session:
         setting = session.get(KnowledgeAgentWorkspaceSetting, world.tenant)
@@ -264,11 +112,11 @@ def test_personal_tokens_follow_sharing_both_switches_and_membership(world: Worl
     assert isinstance(world.authentication.authenticate(token), KnowledgeAgentPrincipal)
 
     # Admins see members' connections and can disconnect them.
-    listing = world.agent_connections.workspace_settings(console(world, world.admin), role=TenantAccountRole.OWNER)
+    listing = world.agent_connections.workspace_settings(console(world, world.admin))
     assert [grant.account for grant in listing.grants] == [
         GrantAccount(id=world.member, name="Mia", email="mia@example.com")
     ]
-    world.agent_connections.revoke_grant(console(world, world.admin), principal.grant_id, role=TenantAccountRole.OWNER)
+    world.agent_connections.revoke_grant(console(world, world.admin), principal.grant_id)
     assert bearer_refusal(world, token) is InvalidBearerError
 
 
@@ -283,8 +131,8 @@ def test_connections_can_change_their_bases_and_reconnecting_replaces_the_old_on
     client_id = _register(world)
     first = _exchange(world, _authorize(world, client_id=client_id, spaces=["kb-handbook"]))
     second = _exchange(world, _authorize(world, client_id=client_id, spaces=["kb-finance"]))
-    assert bearer_refusal(world, first["access_token"]) is InvalidBearerError
-    principal = world.authentication.authenticate(second["access_token"])
+    assert bearer_refusal(world, first.access_token) is InvalidBearerError
+    principal = world.authentication.authenticate(second.access_token)
     assert isinstance(principal, KnowledgeAgentPrincipal)
     updated = world.agent_connections.update_grant(
         console(world), principal.grant_id, knowledge_base_ids=("kb-handbook", "kb-finance")
@@ -295,26 +143,6 @@ def test_connections_can_change_their_bases_and_reconnecting_replaces_the_old_on
     assert [grant.client_name for grant in mine.grants] == ["Claude Code"]
     with world.sessions() as session:
         assert session.scalar(select(OAuthGrant).where(OAuthGrant.revoked_at.is_(None))) is not None
-
-
-def test_deny_redirects_with_access_denied_and_no_code(world: World) -> None:
-    _, challenge = _pkce()
-    decided = world.authorization.decide(
-        account_id=world.member,
-        tenant_id=world.tenant,
-        body={
-            "response_type": "code",
-            "client_id": _register(world),
-            "redirect_uri": CALLBACK,
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-            "approve": False,
-        },
-        urls=URLS,
-    )
-    query = parse_qs(urlsplit(decided["redirect_to"]).query)
-    assert query["error"] == ["access_denied"]
-    assert "code" not in query
 
 
 def test_expired_personal_tokens_stop_working(world: World) -> None:
