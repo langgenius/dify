@@ -159,7 +159,7 @@ describe('CreateSubscriptionButton', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
-  it('uses the real select to choose among multiple methods', async () => {
+  it('uses the real menu to choose among multiple methods', async () => {
     const user = userEvent.setup()
     mockProviderInfo = providerInfo([
       SupportedCreationMethods.MANUAL,
@@ -168,9 +168,9 @@ describe('CreateSubscriptionButton', () => {
     render(<CreateSubscriptionButton />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.empty\.button/ }))
-    const listbox = await screen.findByRole('listbox')
+    const menu = await screen.findByRole('menu')
     await user.click(
-      within(listbox).getByRole('option', {
+      within(menu).getByRole('menuitem', {
         name: /subscription\.addType\.options\.apikey\.title/,
       }),
     )
@@ -194,9 +194,9 @@ describe('CreateSubscriptionButton', () => {
     render(<CreateSubscriptionButton />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
-    const listbox = await screen.findByRole('listbox')
+    const menu = await screen.findByRole('menu')
     await user.click(
-      within(listbox).getByRole('option', {
+      within(menu).getByRole('menuitem', {
         name: /subscription\.addType\.options\.oauth\.title/,
       }),
     )
@@ -213,9 +213,9 @@ describe('CreateSubscriptionButton', () => {
     render(<CreateSubscriptionButton />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
-    const listbox = await screen.findByRole('listbox')
+    const menu = await screen.findByRole('menu')
     await user.click(
-      within(listbox).getByLabelText(
+      within(menu).getByLabelText(
         'pluginTrigger.subscription.addType.options.oauth.clientSettings',
       ),
     )
@@ -249,7 +249,7 @@ describe('CreateSubscriptionButton', () => {
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
     await user.click(
-      within(await screen.findByRole('listbox')).getByRole('option', {
+      within(await screen.findByRole('menu')).getByRole('menuitem', {
         name: /subscription\.addType\.options\.oauth\.title/,
       }),
     )
@@ -294,7 +294,7 @@ describe('CreateSubscriptionButton', () => {
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
     await user.click(
-      within(await screen.findByRole('listbox')).getByRole('option', {
+      within(await screen.findByRole('menu')).getByRole('menuitem', {
         name: /subscription\.addType\.options\.oauth\.title/,
       }),
     )
