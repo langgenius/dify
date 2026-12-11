@@ -10,6 +10,7 @@ import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTranslation } from 'react-i18next'
 import { useTimeline } from '@/app/components/base/timeline/use-timeline'
+import { sampleAgent } from './external-agent-guide-sample'
 import { useSceneHovered, useSceneTarget, within } from './external-agent-guide-scene-context'
 import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
 
@@ -30,13 +31,9 @@ const secondaryHoverClassName = 'bg-components-button-secondary-bg-hover'
 
 /** Opening the test drawer from an agent's Overview and filling the task from a sample request. */
 export function ExternalAgentGuideTestScene({
-  sampleName,
-  sampleRequest,
   playback,
   onPlaybackChange,
 }: {
-  sampleName: string
-  sampleRequest: string
   playback: ExternalAgentGuidePlayback
   onPlaybackChange: (playback: ExternalAgentGuidePlayback) => void
 }) {
@@ -47,7 +44,7 @@ export function ExternalAgentGuideTestScene({
       onPlaybackChange={onPlaybackChange}
     >
       <OverviewOutline />
-      <TestDrawer sampleName={sampleName} sampleRequest={sampleRequest} />
+      <TestDrawer />
     </ExternalAgentGuideSceneFrame>
   )
 }
@@ -105,7 +102,7 @@ function OverviewOutline() {
   )
 }
 
-function TestDrawer({ sampleName, sampleRequest }: { sampleName: string; sampleRequest: string }) {
+function TestDrawer() {
   const { t } = useTranslation(['agentRoster', 'common'])
   const open = useTimeline(within(drawerOpensAt))
   const filled = useTimeline(within(filledAt))
@@ -155,7 +152,7 @@ function TestDrawer({ sampleName, sampleRequest }: { sampleName: string; sampleR
               <Textarea
                 key={filled ? 'filled' : 'empty'}
                 readOnly
-                defaultValue={filled ? sampleRequest : ''}
+                defaultValue={filled ? sampleAgent.request : ''}
                 placeholder={t(($) => $['external.overview.testRequestPlaceholder'])}
                 // oxlint-disable-next-line shadcn/no-restyle -- An inert replay cannot focus; it draws the ring the autofocused field shows.
                 className="h-30 min-h-30 resize-y bg-components-input-bg-active outline-2 outline-solid"
@@ -174,7 +171,7 @@ function TestDrawer({ sampleName, sampleRequest }: { sampleName: string; sampleR
                   exampleHovered && secondaryHoverClassName,
                 )}
               >
-                {sampleName}
+                {sampleAgent.skill}
               </Button>
             </div>
           </div>

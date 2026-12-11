@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { ReactNode, RefObject } from 'react'
 import type { ExternalAgentGuideEntryPoint } from './external-agent-guide-analytics'
 import type { ExternalAgentGuidePlayback } from './external-agent-guide-scene-context'
@@ -23,32 +24,10 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { useExternalAgentGuideTracking } from './external-agent-guide-analytics'
+import { sampleAgent } from './external-agent-guide-sample'
 
 const steps = ['connect', 'test', 'orchestrate'] as const
-const sampleEndpoint =
-  'https://byoa-template.dify.ai/t/b2b-lead-scoring/.well-known/agent-card.json'
 const lastStep = steps.length - 1
-const sampleAgent = {
-  name: 'B2B Lead Scoring Agent',
-  skill: 'Score & Qualify B2B Lead',
-  request:
-    'Lead: Sarah Chen, VP of Engineering at Acme FinTech (450 employees). Budget: $45,000/year. Looking to roll out an enterprise platform into production this quarter with SSO and SOC 2 compliance.',
-}
-const sampleDifyAgents = [
-  {
-    name: 'Support Assistant',
-    role: 'Customer support',
-    icon: '🎧',
-    background: 'var(--color-components-icon-bg-blue-soft)',
-  },
-  {
-    name: 'Research Analyst',
-    role: 'Market research',
-    icon: '🔎',
-    background: 'var(--color-components-icon-bg-indigo-soft)',
-  },
-] as const
-
 function SceneLoading() {
   return (
     <div className="aspect-video w-full rounded-xl bg-background-section @max-[480px]:hidden" />
@@ -85,29 +64,19 @@ type ExternalAgentGuideDialogContentProps = {
   connection: ExternalAgentGuideConnection
   onConnect: () => void
   onClose: () => void
+  /** Whether closing returns focus to the opener; false while handing off to another dialog. */
+  finalFocus: DialogContentProps['finalFocus']
 }
 
 export function ExternalAgentGuideDialogContent({
-  onConnect,
+  finalFocus,
   ...props
 }: ExternalAgentGuideDialogContentProps) {
   const primaryRef = useRef<HTMLButtonElement>(null)
-  const handingOffRef = useRef(false)
 
   return (
-    <DialogContent
-      className="w-145"
-      initialFocus={primaryRef}
-      finalFocus={() => !handingOffRef.current}
-    >
-      <GuideSession
-        {...props}
-        primaryRef={primaryRef}
-        onConnect={() => {
-          handingOffRef.current = true
-          onConnect()
-        }}
-      />
+    <DialogContent className="w-145" initialFocus={primaryRef} finalFocus={finalFocus}>
+      <GuideSession {...props} primaryRef={primaryRef} />
     </DialogContent>
   )
 }
@@ -118,7 +87,9 @@ function GuideSession({
   onConnect,
   onClose,
   primaryRef,
-}: ExternalAgentGuideDialogContentProps & { primaryRef: RefObject<HTMLButtonElement | null> }) {
+}: Omit<ExternalAgentGuideDialogContentProps, 'finalFocus'> & {
+  primaryRef: RefObject<HTMLButtonElement | null>
+}) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const [step, setStep] = useState(0)
   const [playback, setPlayback] = useState<ExternalAgentGuidePlayback>('auto')
@@ -195,7 +166,7 @@ function GuideSession({
           <StepStack step={step} as="div" className="mt-1.5">
             {(key) =>
               key === 'connect' ? (
-                <SampleAgentPopover track={track} />
+                <SampleAgentPopover />
               ) : key === 'orchestrate' && connection === 'admin_required' ? (
                 <p className="system-xs-regular text-text-secondary">
                   {t(($) => $['external.guide.adminRequired'])}
@@ -212,29 +183,13 @@ function GuideSession({
       </DialogHeader>
       <DialogBody className="@container">
         {step === 0 && (
-          <ExternalAgentGuideConnectScene
-            endpoint={sampleEndpoint}
-            agentName={sampleAgent.name}
-            skill={sampleAgent.skill}
-            playback={playback}
-            onPlaybackChange={setPlayback}
-          />
+          <ExternalAgentGuideConnectScene playback={playback} onPlaybackChange={setPlayback} />
         )}
         {step === 1 && (
-          <ExternalAgentGuideTestScene
-            sampleName={sampleAgent.skill}
-            sampleRequest={sampleAgent.request}
-            playback={playback}
-            onPlaybackChange={setPlayback}
-          />
+          <ExternalAgentGuideTestScene playback={playback} onPlaybackChange={setPlayback} />
         )}
         {step === 2 && (
-          <ExternalAgentGuideOrchestrateScene
-            agentName={sampleAgent.name}
-            difyAgents={sampleDifyAgents}
-            playback={playback}
-            onPlaybackChange={setPlayback}
-          />
+          <ExternalAgentGuideOrchestrateScene playback={playback} onPlaybackChange={setPlayback} />
         )}
       </DialogBody>
       <DialogFooter>
@@ -282,12 +237,9 @@ function StepStack({
   )
 }
 
-function SampleAgentPopover({
-  track,
-}: {
-  track: ReturnType<typeof useExternalAgentGuideTracking>
-}) {
+function SampleAgentPopover() {
   const { t } = useTranslation(['agentRoster'])
+  const track = useExternalAgentGuideTracking()
 
   return (
     <Popover
@@ -313,10 +265,10 @@ function SampleAgentPopover({
           <Field>
             <FieldLabel>{t(($) => $['external.connection.endpoint'])}</FieldLabel>
             <InputGroup>
-              <InputGroupInput value={sampleEndpoint} readOnly />
+              <InputGroupInput value={sampleAgent.endpoint} readOnly />
               <InputGroupAddon align="inline-end">
                 <CopyFeedback
-                  content={sampleEndpoint}
+                  content={sampleAgent.endpoint}
                   copyLabel={t(($) => $['external.guide.sample.copy'])}
                   onClick={() => track({ action: 'sandbox_url_copied' })}
                 />

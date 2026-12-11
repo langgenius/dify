@@ -8,6 +8,7 @@ import AppIcon from '@/app/components/base/app-icon'
 import { useTimeline } from '@/app/components/base/timeline/use-timeline'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { sampleAgent, sampleDifyAgents } from './external-agent-guide-sample'
 import { useSceneHovered, useSceneTarget, within } from './external-agent-guide-scene-context'
 import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
 
@@ -39,13 +40,9 @@ const searchControlClassName =
 
 /** Hovering Agent in the add-node menu and picking an external agent from its selector. */
 export function ExternalAgentGuideOrchestrateScene({
-  agentName,
-  difyAgents,
   playback,
   onPlaybackChange,
 }: {
-  agentName: string
-  difyAgents: readonly { name: string; role: string; icon: string; background: string }[]
   playback: ExternalAgentGuidePlayback
   onPlaybackChange: (playback: ExternalAgentGuidePlayback) => void
 }) {
@@ -64,7 +61,7 @@ export function ExternalAgentGuideOrchestrateScene({
         }}
       >
         <BlockMenu />
-        <AgentSelector agentName={agentName} difyAgents={difyAgents} />
+        <AgentSelector />
       </div>
     </ExternalAgentGuideSceneFrame>
   )
@@ -140,13 +137,7 @@ function BlockMenu() {
   )
 }
 
-function AgentSelector({
-  agentName,
-  difyAgents,
-}: {
-  agentName: string
-  difyAgents: readonly { name: string; role: string; icon: string; background: string }[]
-}) {
+function AgentSelector() {
   const { t } = useTranslation(['agentRoster', 'navigation'])
   const open = useTimeline(within(selectorOpensAt))
   const externalTab = useTimeline(within(externalFrom))
@@ -218,14 +209,16 @@ function AgentSelector({
               }}
             />
             <span className="flex min-w-0 flex-1 items-center gap-2">
-              <span className="truncate system-sm-medium text-text-secondary">{agentName}</span>
+              <span className="truncate system-sm-medium text-text-secondary">
+                {sampleAgent.name}
+              </span>
               <span className="shrink-0 system-xs-regular text-text-quaternary">
                 {t(($) => $['roster.nodeSelector.source.external'])}
               </span>
             </span>
           </div>
         ) : (
-          difyAgents.map((agent) => (
+          sampleDifyAgents.map((agent) => (
             <div
               key={agent.name}
               className="flex min-h-8 items-center gap-2 rounded-lg py-1.5 ps-3 pe-2"

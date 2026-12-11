@@ -13,6 +13,7 @@ import { Select, SelectLabel, SelectTrigger, SelectValue } from '@langgenius/dif
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { useTimeline } from '@/app/components/base/timeline/use-timeline'
+import { sampleAgent } from './external-agent-guide-sample'
 import { useSceneHovered, useSceneTarget, within } from './external-agent-guide-scene-context'
 import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
 import { ExternalConnectionSteps } from './external-connection-steps'
@@ -44,15 +45,9 @@ const focusedControlClassName = 'bg-components-input-bg-active outline-2 outline
  * paste an endpoint, verify it and land on the agent's verified card.
  */
 export function ExternalAgentGuideConnectScene({
-  endpoint,
-  agentName,
-  skill,
   playback,
   onPlaybackChange,
 }: {
-  endpoint: string
-  agentName: string
-  skill: string
   playback: ExternalAgentGuidePlayback
   onPlaybackChange: (playback: ExternalAgentGuidePlayback) => void
 }) {
@@ -64,7 +59,7 @@ export function ExternalAgentGuideConnectScene({
     >
       <Camera>
         <AgentsPage />
-        <ConnectDialog endpoint={endpoint} agentName={agentName} skill={skill} />
+        <ConnectDialog />
       </Camera>
     </ExternalAgentGuideSceneFrame>
   )
@@ -164,15 +159,7 @@ function AgentsPage() {
   )
 }
 
-function ConnectDialog({
-  endpoint,
-  agentName,
-  skill,
-}: {
-  endpoint: string
-  agentName: string
-  skill: string
-}) {
+function ConnectDialog() {
   const { t } = useTranslation(['agentRoster', 'common'])
   const open = useTimeline(within(dialogOpensAt))
 
@@ -202,30 +189,18 @@ function ConnectDialog({
         <span className="absolute inset-e-5 top-5 flex size-8 items-center justify-center text-text-tertiary">
           <span aria-hidden className="i-ri-close-line size-4.5" />
         </span>
-        <ConnectBody endpoint={endpoint} agentName={agentName} skill={skill} />
+        <ConnectBody />
       </div>
     </div>
   )
 }
 
-function ConnectBody({
-  endpoint,
-  agentName,
-  skill,
-}: {
-  endpoint: string
-  agentName: string
-  skill: string
-}) {
+function ConnectBody() {
   const details = useTimeline(within(detailsFrom))
-  return details ? (
-    <VerifiedDetails agentName={agentName} skill={skill} />
-  ) : (
-    <ConnectionForm endpoint={endpoint} />
-  )
+  return details ? <VerifiedDetails /> : <ConnectionForm />
 }
 
-function ConnectionForm({ endpoint }: { endpoint: string }) {
+function ConnectionForm() {
   const { t } = useTranslation(['agentRoster', 'common'])
   const verifying = useTimeline(within(verifyingFrom))
   const verifyRef = useSceneTarget('verify')
@@ -242,7 +217,7 @@ function ConnectionForm({ endpoint }: { endpoint: string }) {
               <InfotipTrigger aria-label={t(($) => $['external.connection.endpoint'])} />
             </Infotip>
           </div>
-          <TypedEndpoint endpoint={endpoint} focused={!verifying} />
+          <TypedEndpoint focused={!verifying} />
         </Field>
         <div className="h-px bg-divider-subtle" />
         <Field className="flex flex-col gap-1.5">
@@ -281,7 +256,8 @@ function ConnectionForm({ endpoint }: { endpoint: string }) {
 }
 
 /** The endpoint typed in keystroke by keystroke; only this field renders as it changes. */
-function TypedEndpoint({ endpoint, focused }: { endpoint: string; focused: boolean }) {
+function TypedEndpoint({ focused }: { focused: boolean }) {
+  const { endpoint } = sampleAgent
   const [from, to] = typing
   const typed = useTimeline(({ seconds }) =>
     Math.round(endpoint.length * Math.min(1, Math.max(0, (seconds - from) / (to - from)))),
@@ -296,7 +272,7 @@ function TypedEndpoint({ endpoint, focused }: { endpoint: string; focused: boole
   )
 }
 
-function VerifiedDetails({ agentName, skill }: { agentName: string; skill: string }) {
+function VerifiedDetails() {
   const { t } = useTranslation(['agentRoster', 'common'])
 
   return (
@@ -313,7 +289,9 @@ function VerifiedDetails({ agentName, skill }: { agentName: string; skill: strin
             }}
           />
           <div className="min-w-0 flex-1">
-            <p className="system-sm-semibold wrap-break-word text-text-primary">{agentName}</p>
+            <p className="system-sm-semibold wrap-break-word text-text-primary">
+              {sampleAgent.name}
+            </p>
             <p className="system-xs-regular text-text-tertiary">A2A 1.0</p>
           </div>
           <Badge tone="success" size="md">
@@ -330,13 +308,13 @@ function VerifiedDetails({ agentName, skill }: { agentName: string; skill: strin
           </p>
           <Badge size="md">
             <span aria-hidden className="i-ri-box-3-line size-3 shrink-0" />
-            <span className="wrap-break-word">{skill}</span>
+            <span className="wrap-break-word">{sampleAgent.skill}</span>
           </Badge>
         </div>
       </section>
       <Field className="flex flex-col gap-1.5">
         <FieldLabel>{t(($) => $['roster.createForm.nameLabel'])}</FieldLabel>
-        <Input readOnly value={agentName} />
+        <Input readOnly value={sampleAgent.name} />
       </Field>
     </div>
   )

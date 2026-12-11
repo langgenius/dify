@@ -7,6 +7,7 @@ import type {
   SceneContextValue,
   SceneScript,
 } from './external-agent-guide-scene-context'
+import type { Timeline } from '@/app/components/base/timeline/timeline'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -37,6 +38,21 @@ type ExternalAgentGuideSceneFrameProps<Target extends string> = {
  * guide session, and the final frame under reduced motion. The stage is decorative; the step's
  * text carries the same instructions.
  */
+const reducedMotionQueryOptions = {}
+
+/** Plays only while the frame is visible and the viewer has not paused or asked for less motion. */
+function applyPlayback(
+  timeline: Timeline,
+  visible: boolean,
+  playback: ExternalAgentGuidePlayback,
+  reducedMotion: boolean,
+) {
+  if (visible && (playback === 'playing' || (playback === 'auto' && !reducedMotion)))
+    timeline.play()
+  else if (playback === 'auto' && reducedMotion) timeline.skip()
+  else timeline.pause()
+}
+
 export function ExternalAgentGuideSceneFrame<Target extends string>({
   script,
   playback,
@@ -45,18 +61,14 @@ export function ExternalAgentGuideSceneFrame<Target extends string>({
 }: ExternalAgentGuideSceneFrameProps<Target>) {
   const [timeline] = useState(() => createTimeline(script.duration, { loop: true }))
   const [scene] = useState<SceneContextValue>(() => ({ script, targets: new Map() }))
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', {})
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', reducedMotionQueryOptions)
   const frameRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const visibleRef = useRef(false)
 
-  function syncPlayback() {
-    if (visibleRef.current && (playback === 'playing' || (playback === 'auto' && !reducedMotion)))
-      timeline.play()
-    else if (playback === 'auto' && reducedMotion) timeline.skip()
-    else timeline.pause()
-  }
-  const onResize = useEffectEvent(syncPlayback)
+  const onResize = useEffectEvent(() =>
+    applyPlayback(timeline, visibleRef.current, playback, reducedMotion),
+  )
 
   useEffect(() => {
     const frame = frameRef.current
@@ -75,7 +87,9 @@ export function ExternalAgentGuideSceneFrame<Target extends string>({
     }
   }, [timeline, script.stage.width])
 
-  useEffect(syncPlayback)
+  useEffect(() => {
+    applyPlayback(timeline, visibleRef.current, playback, reducedMotion)
+  }, [timeline, playback, reducedMotion])
 
   return (
     <TimelineContext value={timeline}>
