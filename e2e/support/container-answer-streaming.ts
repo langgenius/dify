@@ -4,6 +4,7 @@ import type { Response } from '@playwright/test'
 import type { startGatedModel } from './gated-model.ts'
 import { randomUUID } from 'node:crypto'
 import { fakeModel } from './fake-model.ts'
+import { roundFirstToken } from './gated-model.ts'
 
 export type AnswerContainer = 'Loop' | 'Iteration'
 export type AnswerTemplate = 'simple' | 'skipped outer value'
@@ -11,16 +12,18 @@ export type AnswerTemplate = 'simple' | 'skipped outer value'
 /** Script unique selected content with a separately gated first frame and tail. */
 export function scriptContainerReplies(server: LLMock) {
   for (const round of [0, 1, 2]) {
+    const firstToken = roundFirstToken(round)
     server.prependFixture({
       match: { userMessage: `container-stream:producer:${round}` },
-      response: { content: `round-${round} tail` },
-      chunkSize: 7,
+      response: { content: `${firstToken} tail` },
+      chunkSize: firstToken.length,
       latency: 0,
     })
   }
 }
 
 export type ContainerAnswerStreamingScenario = {
+  container: AnswerContainer
   model: Awaited<ReturnType<typeof startGatedModel>>
   capture: { response?: Response }
 }

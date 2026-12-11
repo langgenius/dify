@@ -4,29 +4,59 @@ import { createServer } from 'node:http'
 import { buffer } from 'node:stream/consumers'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { z } from 'zod'
+import { fakeModelHostForPlugins, fakeModelListenHost } from './fake-model.ts'
 
 const modelChunk = z.object({
   choices: z.array(z.object({ delta: z.object({ content: z.string().nullish() }) })),
 })
 
+export const roundFirstToken = (round: number) => `round-${round}`
+
+const resolveUpstreamHost = (listenHost: string) => {
+  if (listenHost === '0.0.0.0') return '127.0.0.1'
+  if (listenHost === '::') return '[::1]'
+  return listenHost.includes(':') && !listenHost.startsWith('[') ? `[${listenHost}]` : listenHost
+}
+
+const waitForGate = (completion: Promise<void>, signal: AbortSignal) => {
+  const abortError = () =>
+    signal.reason instanceof Error
+      ? signal.reason
+      : new Error('Client disconnected while waiting at model gate.')
+  if (signal.aborted) return Promise.reject(abortError())
+  let onAbort = () => {}
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => {
+      reject(abortError())
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  return Promise.race([completion, aborted]).finally(() => {
+    signal.removeEventListener('abort', onAbort)
+  })
+}
+
 /** Gate the external model transport, leaving Dify, its plugin, and Graphon streams untouched. */
-export async function startGatedModel(upstream: LLMock) {
+export async function startGatedModel(upstream: Pick<LLMock, 'port'>) {
   const gates = [0, 1, 2].map((round) => {
     let release = () => {}
     const completion = new Promise<void>((resolve) => {
       release = resolve
     })
-    return { round, entered: false, returned: false, completion, release }
+    return { round, entered: false, completion, release }
   })
   const errors: string[] = []
   const requests = new Set<AbortController>()
   let closing = false
+  const upstreamHost = resolveUpstreamHost(fakeModelListenHost)
   const server = createServer((request, response) => {
     const controller = new AbortController()
     requests.add(controller)
-    response.on('close', () => controller.abort())
+    response.on('close', () => {
+      if (!response.writableEnded) controller.abort()
+    })
     const forward = async () => {
-      const result = await fetch(`http://127.0.0.1:${upstream.port}${request.url}`, {
+      const result = await fetch(`http://${upstreamHost}:${upstream.port}${request.url}`, {
         method: request.method,
         headers: { 'content-type': 'application/json' },
         body: await buffer(request),
@@ -46,22 +76,23 @@ export async function startGatedModel(upstream: LLMock) {
           new EventSourceParserStream({ maxBufferSize: 1_048_576, onError: 'terminate' }),
         )
       for await (const message of stream) {
+        if (message.data === '[DONE]') {
+          response.end('data: [DONE]\n\n')
+          break
+        }
         response.write(`data: ${message.data}\n\n`)
-        if (message.data !== '[DONE]') {
-          const parsed = modelChunk.safeParse(JSON.parse(message.data))
-          const content = parsed.success ? parsed.data.choices[0]?.delta.content : undefined
-          const gate = gates.find((candidate) => content === `round-${candidate.round}`)
-          if (gate) {
-            if (gate.entered) throw new Error(`Producer round ${gate.round} was invoked twice.`)
-            gate.entered = true
-            // The first content frame has reached the model plugin. The tail and terminal
-            // frames cannot cross this boundary until the browser has displayed that token.
-            await gate.completion
-            gate.returned = true
-          }
+        const parsed = modelChunk.safeParse(JSON.parse(message.data))
+        const content = parsed.success ? parsed.data.choices[0]?.delta.content : undefined
+        const gate = gates.find((candidate) => content === roundFirstToken(candidate.round))
+        if (gate) {
+          if (gate.entered) throw new Error(`Producer round ${gate.round} was invoked twice.`)
+          gate.entered = true
+          // The first content frame has reached the model plugin. The tail and terminal
+          // frames cannot cross this boundary until the browser has displayed that token.
+          await waitForGate(gate.completion, controller.signal)
         }
       }
-      response.end()
+      if (!response.writableEnded && !response.destroyed) response.end()
     }
     void forward()
       .catch((error: unknown) => {
@@ -70,7 +101,7 @@ export async function startGatedModel(upstream: LLMock) {
       })
       .finally(() => requests.delete(controller))
   })
-  server.listen(0, '0.0.0.0')
+  server.listen(0, fakeModelListenHost)
   await once(server, 'listening')
   const address = server.address()
   if (!address || typeof address === 'string')
@@ -78,7 +109,7 @@ export async function startGatedModel(upstream: LLMock) {
   return {
     gates,
     errors,
-    endpointURL: `http://${process.env.E2E_FAKE_MODEL_PLUGIN_HOST || 'host.docker.internal'}:${address.port}/v1`,
+    endpointURL: `http://${fakeModelHostForPlugins}:${address.port}/v1`,
     stop: async () => {
       closing = true
       gates.forEach((gate) => gate.release())

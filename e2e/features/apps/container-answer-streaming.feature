@@ -1,4 +1,4 @@
-@apps @chatflow @web-app-runtime @core @fake-model @container-answer-streaming @unauthenticated
+@apps @chatflow @web-app-runtime @core @fake-model @unauthenticated
 Feature: Live replies from repeated Chatflow Answers
   # spec: webapp-runtime-and-conversations/loop-and-iteration-replies-stream-in-order
   Scenario Outline: A published <container> streams a <template> reply before its producer finishes

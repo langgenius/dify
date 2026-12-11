@@ -45,6 +45,12 @@ In legacy Agent (`agent-chat`) conversations, completing a tool step SHALL prese
 - **THEN** the file remains available for download from that step
 - **AND** the answer continues to display
 
+### Requirement: Stream repeated Chatflow Answers progressively inside containers
+
+Published Chatflow executions SHALL display each eligible `Answer` progressively while its upstream model is still producing text and the reply is next in container order.
+Each reply SHALL appear once, including when it references an unexecuted outer branch.
+A following root `Answer` SHALL appear after the container completes and its replies have been delivered, before workflow completion.
+
 #### Scenario: Loop and Iteration replies stream in order
 
 - **GIVEN** a published Chatflow with an `Answer` inside a Loop or Iteration and a final `Answer` after it
