@@ -441,3 +441,35 @@ def test_account_pipeline_rejects_disabled_workspace_member_for_pat_with_403(
     assert caught.value.code == 403
     assert caught.value.error_code == OpenApiErrorCode.WORKSPACE_MEMBER_DISABLED
     assert try_get_auth_ctx() is None
+
+
+def test_account_app_guards_reject_disabled_member_before_service_api_disabled(
+    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """App-scoped account routes reject a disabled seat with 403 workspace_member_disabled
+    even when the target app's Service API switch is turned off."""
+    from constants.oauth_bearer import Scope
+    from controllers.common.rbac import RBACPermission
+    from controllers.openapi.auth.requirements import account_app_guards
+    from models.account import TenantAccountJoin
+
+    disabled_join = TenantAccountJoin(
+        tenant_id=TENANT_ID,
+        account_id=ACCOUNT_ID,
+        current=True,
+        role=TenantAccountRole.EDITOR,
+        status=TenantAccountJoinStatus.DISABLED,
+    )
+    persist(sqlite_session, make_app(enable_api=False), make_tenant(), make_account(), disabled_join)
+    monkeypatch.setattr(MOUNT, never_reached)
+    subject = account_subject()
+    ctx = make_ctx(sqlite_session, subject, app_id=APP_ID)
+    guards = account_app_guards(RBACPermission.APP_VIEW_LAYOUT, scope=Scope.APPS_READ, roles=None)
+
+    with app.test_request_context(f"/openapi/v1/apps/{APP_ID}", headers=_current_catalog(app)):
+        with pytest.raises(WorkspaceMemberDisabled) as caught:
+            _run(AccountPipeline(), subject, ctx, sqlite_session, requirements=guards, call=never_reached)
+
+    assert caught.value.code == 403
+    assert caught.value.error_code == OpenApiErrorCode.WORKSPACE_MEMBER_DISABLED
+    assert try_get_auth_ctx() is None

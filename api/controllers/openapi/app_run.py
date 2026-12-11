@@ -158,8 +158,8 @@ def _translate_service_errors() -> Generator[None]:
 
 _RUN_GUARDS: Final = (
     CheckSubject(allowed=(AccountSubject, ExternalSsoSubject, ResourceAccessSubject)),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
+    CheckAppApiEnabled(),
     CheckScope(Scope.APPS_RUN),
     CheckAppAccess(),
 )

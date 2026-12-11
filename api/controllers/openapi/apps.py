@@ -108,8 +108,8 @@ class AppDescribeApi(Resource):
         ),
         requirements=(
             CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)),
-            CheckAppApiEnabled(),
             CheckWorkspaceMember(),
+            CheckAppApiEnabled(),
             CheckScope(Scope.APPS_READ),
             CheckRBACPermission(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())),
         ),
