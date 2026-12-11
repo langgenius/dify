@@ -1628,14 +1628,18 @@ def test_pre_filter_pause_finishes_the_original_run(sqlite_session: Session) -> 
     state = RuntimeState.from_snapshot(saved.serialized_graph_runtime_state)
     queue = WorkflowAppQueueManager(entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
     runner = _workflow_app_runner(queue_manager=queue, app_id=entity.app_config.app_id)
+    graph_config = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "start", "variables": []}},
+            {"id": "done", "data": {"type": "answer", "title": "done", "answer": "done"}},
+        ],
+        "edges": [{"source": "start", "target": "done"}],
+    }
+    root_node_id = saved.legacy_workflow_root_node_id(graph_config)
+    assert root_node_id == "start"
     graph = runner._init_graph(
-        graph_config={
-            "nodes": [
-                {"id": "start", "data": {"type": "start", "title": "start", "variables": []}},
-                {"id": "done", "data": {"type": "answer", "title": "done", "answer": "done"}},
-            ],
-            "edges": [{"source": "start", "target": "done"}],
-        },
+        graph_config=graph_config,
+        root_node_id=root_node_id,
         graph_runtime_state=state,
         workflow_id=entity.app_config.workflow_id,
         tenant_id=entity.app_config.tenant_id,

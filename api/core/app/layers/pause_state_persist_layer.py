@@ -1,5 +1,7 @@
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
+from graphlib import TopologicalSorter
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
@@ -13,6 +15,8 @@ from core.app.entities.app_invoke_entities import (
     WorkflowAppGenerateEntity,
 )
 from graphon.engine.filter import ResponseStreamFilter
+from graphon.enums import NodeState
+from graphon.graph.scoping import resolve_container_id
 from models.model import AppMode
 from repositories.entities.workflow_execution import WorkflowExecutionTiming
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
@@ -147,6 +151,26 @@ class WorkflowResumptionContext(BaseModel):
 
     def get_generate_entity(self) -> WorkflowAppGenerateEntity | AdvancedChatAppGenerateEntity:
         return self.generate_entity.entity
+
+    def legacy_workflow_root_node_id(self, graph: Mapping[str, Any]) -> str | None:
+        """Recover the original entry from a validated legacy snapshot and its workflow DAG.
+
+        Every executed top-level node is reachable from the entry, so the first
+        taken node in topological order is the original entry. Child graphs have
+        their own entries. Return None if no top-level node was scheduled.
+        """
+        runtime = json.loads(self.serialized_graph_runtime_state)
+        states = runtime["graph_state"]["nodes"] if runtime["version"] == "1.0" else runtime["graph_node_states"]
+        nodes = {node["id"]: node for node in graph.get("nodes", ()) if node.get("type") != "custom-note"}
+        predecessors: dict[str, list[str]] = {
+            node_id: [] for node_id, node in nodes.items() if not resolve_container_id(node, nodes_by_id=nodes)
+        }
+        for edge in graph.get("edges", ()):
+            source, target = edge["source"], edge["target"]
+            if source in predecessors and target in predecessors:
+                predecessors[target].append(source)
+        order = TopologicalSorter(predecessors).static_order()
+        return next((node_id for node_id in order if states.get(node_id) == NodeState.TAKEN), None)
 
     def get_response_stream_filter(self) -> ResponseStreamFilter:
         if self.serialized_response_stream_filter_state is None:
