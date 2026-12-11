@@ -354,6 +354,7 @@ it('preserves required tool parameter validation with an App user test credentia
           form: 'llm',
           required: true,
           multiple: false,
+          dynamic_select_lazy_load: false,
         },
       ],
     },

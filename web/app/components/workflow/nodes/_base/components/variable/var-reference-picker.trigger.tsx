@@ -19,6 +19,7 @@ import {
 } from '@langgenius/dify-ui/preview-card'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
+import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { VarBlockIcon } from '@/app/components/workflow/block-icon'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
 import RemoveButton from '../remove-button'
@@ -61,6 +62,8 @@ type Props = {
   placeholder?: string
   readonly: boolean
   schemaWithDynamicSelect?: Partial<Omit<FormInputSchema, 'default'>>
+  /** Lazy-load tool dynamic-select options when the constant-mode select opens. */
+  onConstantFieldOpenChange?: (open: boolean) => void
   setControlFocus: (value: number) => void
   setOpen: (value: boolean) => void
   showErrorIcon?: boolean
@@ -105,6 +108,7 @@ const VarReferencePickerTrigger = ({
   placeholder,
   readonly,
   schemaWithDynamicSelect,
+  onConstantFieldOpenChange,
   setControlFocus,
   setOpen,
   showErrorIcon = false,
@@ -353,10 +357,20 @@ const VarReferencePickerTrigger = ({
             )}
             {isConstant ? (
               <ConstantField
-                value={value as string}
+                value={
+                  schemaWithDynamicSelect?.type === FormTypeEnum.dynamicTreeSelect
+                    ? Array.isArray(value)
+                      ? value
+                      : typeof value === 'string'
+                        ? value
+                        : ''
+                    : typeof value === 'string'
+                      ? value
+                      : ''
+                }
                 onChange={
                   onChange as (
-                    value: string | number,
+                    value: string | number | string[],
                     varKindType: VarKindType,
                     varInfo?: Var,
                   ) => void
@@ -364,6 +378,7 @@ const VarReferencePickerTrigger = ({
                 schema={schemaWithDynamicSelect as CredentialFormSchemaSelect}
                 readonly={readonly}
                 isLoading={isLoading}
+                onOpenChange={onConstantFieldOpenChange}
               />
             ) : (
               resolvedVariablePicker
