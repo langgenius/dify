@@ -42,12 +42,27 @@ type ExternalAgentGuideDialogContentProps = {
   onClose: () => void
 }
 
-export function ExternalAgentGuideDialogContent(props: ExternalAgentGuideDialogContentProps) {
+export function ExternalAgentGuideDialogContent({
+  onConnect,
+  ...props
+}: ExternalAgentGuideDialogContentProps) {
   const primaryRef = useRef<HTMLButtonElement>(null)
+  const handingOffRef = useRef(false)
 
   return (
-    <DialogContent className="w-145" initialFocus={primaryRef}>
-      <GuideSession {...props} primaryRef={primaryRef} />
+    <DialogContent
+      className="w-145"
+      initialFocus={primaryRef}
+      finalFocus={() => !handingOffRef.current}
+    >
+      <GuideSession
+        {...props}
+        primaryRef={primaryRef}
+        onConnect={() => {
+          handingOffRef.current = true
+          onConnect()
+        }}
+      />
     </DialogContent>
   )
 }

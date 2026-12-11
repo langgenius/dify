@@ -128,6 +128,24 @@ it('hands an owner from the last step to the connect dialog', async () => {
     .toHaveFocus()
 })
 
+it('hands focus to the connect dialog when the guide was opened from the header', async () => {
+  await setup({ pageOwner: true, searchParams: '?agent_type=external' })
+  await headerTrigger().click()
+  await next().click()
+  await next().click()
+
+  await guide().getByRole('button', { name: 'Connect external agent', exact: true }).click()
+
+  const endpoint = page
+    .getByRole('dialog', { name: 'Connect external agent' })
+    .getByRole('textbox', { name: 'A2A endpoint' })
+  await expect.element(endpoint).toHaveFocus()
+  await expect
+    .element(page.getByRole('dialog', { name: 'Use in Workflows and Chatflows' }))
+    .not.toBeInTheDocument()
+  expect(document.activeElement).toBe(endpoint.element())
+})
+
 it('closes for an editor and offers templates only with app creation permission', async () => {
   await setup({
     pageOwner: true,
