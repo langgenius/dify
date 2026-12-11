@@ -1976,3 +1976,62 @@ def test_import_creates_an_app_the_list_mode_shows(
     )
 
     assert (result.status, result.app_mode) == (ImportStatus.COMPLETED, mode)
+
+
+def test_import_reports_node_schema_problems_as_warnings(
+    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+) -> None:
+    service = AppDslService(unbound_session)
+    monkeypatch.setattr(service, "_check_app_quota", lambda _account: None)
+    monkeypatch.setattr(service, "_create_or_update_app", lambda **_kwargs: _app(mode=AppMode.WORKFLOW))
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
+        lambda *_args, **_kwargs: None,
+    )
+
+    dsl_yaml = """
+version: 0.7.0
+kind: app
+app:
+  name: invalid-tool-node
+  mode: workflow
+workflow:
+  graph:
+    nodes:
+      - id: start-1
+        data:
+          type: start
+          title: Start
+      - id: tool-1
+        data:
+          type: tool
+          title: Web Scraper
+          provider_id: webscraper
+          provider_type: builtin
+          provider_name: webscraper
+          tool_name: webscraper
+          tool_label: Web Scraper
+          tool_configurations:
+            generate_summary: null
+          tool_parameters: {}
+    edges:
+      - id: e1
+        source: start-1
+        target: tool-1
+"""
+
+    result = service.import_app(
+        account=_account(),
+        import_mode="yaml-content",
+        yaml_content=dsl_yaml,
+    )
+
+    assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS
+    assert any(
+        w.code == "node_data_invalid"
+        and "tool-1" in w.path
+        and "tool_configurations" in w.path
+        and "generate_summary" in w.message
+        and w.details.get("node_id") == "tool-1"
+        for w in result.warnings
+    )
