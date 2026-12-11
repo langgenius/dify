@@ -440,7 +440,7 @@ def account_app_guards(
     permission: RBACPermission, *, scope: Scope, roles: Roles, modes: Collection[AppMode] = ()
 ) -> tuple[Requirement, ...]:
     """Guards for an account-only op on one app; `modes` limits it to apps of those modes."""
-    head = (CheckSubject(allowed=(AccountSubject,)), CheckAppApiEnabled(), CheckWorkspaceMember())
+    head = (CheckSubject(allowed=(AccountSubject,)), CheckWorkspaceMember(), CheckAppApiEnabled())
     return _app_guards(head, RBACCheck(permission, PlainApp()), scope=scope, modes=modes, roles=roles)
 
 
