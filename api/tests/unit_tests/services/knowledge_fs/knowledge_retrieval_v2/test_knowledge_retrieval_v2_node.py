@@ -790,6 +790,7 @@ def test_workflow_query_attachment_selector_is_part_of_the_variable_mapping() ->
     }
 
 
+# spec: knowledge-retrieval/nothing-to-ask
 def test_node_data_requires_a_query_text_or_a_query_image_variable() -> None:
     image_only = KnowledgeRetrievalV2NodeData.model_validate(
         {

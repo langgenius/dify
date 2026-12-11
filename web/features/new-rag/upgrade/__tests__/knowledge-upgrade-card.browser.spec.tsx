@@ -85,6 +85,8 @@ beforeEach(async () => {
 })
 afterEach(() => vi.useRealTimers())
 
+// spec: knowledge-upgrade/card-of-a-running-upgrade
+// spec: knowledge-upgrade/upgrade-completes-while-the-list-is-open
 it('replaces live progress with the completed total and a usable knowledge link after polling settles', async () => {
   const response = createDeferred<KnowledgeFsUpgradeJobResponse>()
   fake.console.datasets.byDatasetId.knowledgeFsUpgrades.byJobId.get.mockReturnValue(
@@ -152,6 +154,7 @@ it.each(['failed', 'succeeded'] as const)(
   },
 )
 
+// spec: knowledge-upgrade/upgrade-fails-while-the-list-is-open
 it('shows the backend failure and exposes retry only when discovery permits it', async () => {
   const failedUpgrade: KnowledgeUpgrade = {
     ...upgrade,

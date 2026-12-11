@@ -29,6 +29,7 @@ describe('Sources: list-browsing', () => {
       })
   })
 
+  // spec: knowledge-sources/no-sources-yet
   it('renders the designed empty state and exposes source-type shortcuts', async () => {
     sourceResponses.data = { pages: [{ items: [] }] }
 
@@ -55,6 +56,7 @@ describe('Sources: list-browsing', () => {
       .toHaveAttribute('href', '/datasets/new/space-1/sources/new')
   })
 
+  // spec: knowledge-sources/what-the-page-and-each-row-show
   it('renders real source statuses and filters by status and search text', async () => {
     sourceResponses.data = {
       pages: [
@@ -141,6 +143,7 @@ describe('Sources: list-browsing', () => {
     await expect.element(rowsDescending[1]!.getByText('Alpha docs')).toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/default-order
   it('places the newest source first until the user selects a name sort', async () => {
     sourceResponses.data = {
       pages: [
@@ -160,6 +163,7 @@ describe('Sources: list-browsing', () => {
     await expect.element(rows[1]!.getByText('Older source')).toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/abandoned-preview
   it('keeps provisional crawl sources out of the source list', async () => {
     sourceResponses.data = {
       pages: [

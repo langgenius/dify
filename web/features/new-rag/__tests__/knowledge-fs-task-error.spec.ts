@@ -21,6 +21,7 @@ const failure = (
 })
 
 describe('KnowledgeFS task error presentation', () => {
+  // spec: knowledge-documents/original-file-is-missing
   it('asks the user to upload a missing original file again instead of checking permissions', async () => {
     const i18n = createInstance()
     await i18n.init({
@@ -169,6 +170,9 @@ describe('KnowledgeFS task error presentation', () => {
     ).toBe('taskFailure.modelService')
   })
 
+  // spec: knowledge-sources/credential-expired
+  // spec: knowledge-sources/failure-kinds-are-told-apart
+  // spec: knowledge-sources/partial-import
   it('distinguishes document, parser, source, and upload failures', () => {
     expect(knowledgeFsTaskFailureMessageKey(failure({ code: 'DOCUMENT_COMPILATION_FAILED' }))).toBe(
       'taskFailure.documentProcessing',
@@ -196,6 +200,7 @@ describe('KnowledgeFS task error presentation', () => {
     )
   })
 
+  // spec: knowledge-sources/unknown-failure-code
   it('provides safe compatibility behavior for legacy error codes', () => {
     expect(knowledgeFsTaskFailureMessageKey(undefined, 'SOURCE_OPERATION_FAILED')).toBe(
       'taskFailure.source',
@@ -237,6 +242,9 @@ describe('KnowledgeFS task error presentation', () => {
     expect(knowledgeFsTaskFailureDetail(undefined, t)).toBeUndefined()
   })
 
+  // spec: knowledge-documents/failure-requires-another-action
+  // spec: knowledge-documents/original-file-is-missing
+  // spec: knowledge-sources/unknown-failure-code
   it('routes re-upload and source configuration actions to bounded product paths', () => {
     expect(
       knowledgeFsTaskRecoveryPath(

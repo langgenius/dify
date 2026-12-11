@@ -480,4 +480,4 @@ Running queries, starting and canceling research tasks, and opening a record's d
 
 ## Verification References
 
-- [verification.md](./verification.md) maps every scenario to the automated tests that exist today and lists the end-to-end candidates.
+- [coverage-gaps.md](./coverage-gaps.md) lists the scenarios that no test fully verifies; every other scenario is referenced by the test that verifies it (`python scripts/check_openspec_coverage.py --report`).

@@ -31,13 +31,13 @@ Tidy SHALL be off for every knowledge base until an editor turns on "Enable Tidy
 #### Scenario: Conflict detection requested without acknowledgment
 
 - **WHEN** an API caller enables Tidy with conflict detection and does not acknowledge token usage
-- **THEN** the request is rejected as invalid (HTTP 400) and the settings are unchanged
+- **THEN** the request is rejected as invalid and the settings are unchanged
 
 #### Scenario: Settings changed by someone else
 
 - **GIVEN** two editors have the Tidy page open, and every settings change carries the settings revision its editor last saw
 - **WHEN** the second editor saves a switch after the first one already changed the settings
-- **THEN** the second save is refused as a conflict (HTTP 409) because the settings changed in the meantime, and the page says the evidence or document changed and asks to refresh
+- **THEN** the second save is refused as a conflict because the settings changed in the meantime, and the page says the evidence or document changed and asks to refresh
 
 #### Scenario: Saving fails in the consent dialog
 
@@ -116,7 +116,7 @@ A failure that is not caused by one document SHALL pause scanning for the whole 
 #### Scenario: Retry while Tidy is off
 
 - **WHEN** Tidy is off
-- **THEN** the Retry button in "Scan progress" is disabled, and a retry sent to the API is refused as a conflict (HTTP 409)
+- **THEN** the Retry button in "Scan progress" is disabled, and a retry sent to the API is refused as a conflict
 
 #### Scenario: A reader sees the pause
 
@@ -343,7 +343,7 @@ For each finding awaiting review, an editor SHALL be able to dismiss it, mark it
 
 - **GIVEN** two editors see the same open finding
 - **WHEN** the second one acts after the first one's decision was saved
-- **THEN** the second action is refused (HTTP 409), nothing changes, and the page says the evidence or document changed and asks to refresh
+- **THEN** the second action is refused, nothing changes, and the page says the evidence or document changed and asks to refresh
 
 #### Scenario: Stale evidence
 
@@ -648,7 +648,7 @@ Members who can read the knowledge base SHALL be able to open Tidy, see the sett
 #### Scenario: Feature off
 
 - **WHEN** any Tidy endpoint is called while Agent Knowledge Base is disabled for the deployment
-- **THEN** it answers 404
+- **THEN** the request is answered as not found
 
 #### Scenario: Finding outside the addressed knowledge base
 
@@ -662,7 +662,7 @@ The API SHALL refuse unknown query parameters and malformed cursors on the findi
 #### Scenario: Unknown query parameter
 
 - **WHEN** an API caller lists findings with a query parameter the endpoint does not define, or with a malformed cursor
-- **THEN** the request is answered 400 and nothing is forwarded to the knowledge service
+- **THEN** the request is rejected as invalid and nothing is forwarded to the knowledge service
 
 #### Scenario: Linked deeper page
 

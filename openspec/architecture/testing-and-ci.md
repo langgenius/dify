@@ -275,3 +275,30 @@ sharing that environment; a trigger that names a branch nobody pushes to silentl
 deployment revision gates"). Gap: the deployment branch is spelled `deploy/konwledge` in the
 workflow triggers; a correctly spelled branch would run no gate. Proposed: a test that compares
 the branch names in `on.push.branches` with those in the `deploy-*.yml` workflows.
+
+### DIFY-TEST-11 — A test names the behaviour it verifies; a document never names a test
+
+**Rule.** The link between a specified scenario and its test MUST be written in the test, as a
+`spec: <capability>/<scenario-slug>` comment directly above it, and MUST be checked by a gate.
+A specification, README or review note MUST NOT list test files or test titles as the proof of a
+behaviour. What is knowingly unverified is listed explicitly, with a reason, in the capability's
+`coverage-gaps.md`; a generated report is produced on demand and is not committed.
+
+**Why.** A hand-written table of "scenario → test" is correct only on the day it is written.
+Tests are renamed, merged into table-driven cases or deleted, the table still says "covered", and
+a reader trusts a guarantee that no longer exists.
+
+**Evidence.**
+- The first version of the knowledge-base specs kept a hand-written `verification.md` per
+  capability. When the references were converted to `spec:` comments, 25 of the tests it cited
+  could not be found in the repository: several had been folded into the table-driven
+  `test_route_behaves_as_recorded` in `api/tests/unit_tests/controllers/console/knowledge_fs/test_tidy.py`,
+  others did not exist under the cited name. Nothing had reported it.
+- `scripts/check_openspec_coverage.py` and `openspec/README.md` › "How a scenario is verified".
+
+**Test case.** `python scripts/check_openspec_coverage.py` (workflow `openspec-coverage.yml`);
+`api/tests/e2e_tests/contracts/commands/test_check_openspec_coverage.py` ›
+`test_a_reference_to_a_renamed_scenario_fails`,
+`test_a_scenario_without_a_test_or_a_gap_entry_fails`,
+`test_a_stale_or_invalid_gap_entry_fails`. Gap: the check proves that a test claims a scenario,
+not that its assertions cover it.

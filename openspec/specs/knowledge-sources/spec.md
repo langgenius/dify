@@ -236,7 +236,7 @@ The system SHALL let the member choose, when adding or editing a source, how it 
 
 When a member adds a source, the system SHALL first verify that the knowledge base's models are ready for ingestion (see [knowledge-space-settings](../knowledge-space-settings/spec.md)), then accept the source with its name, selection and sync policy in one step and return the member to the Sources page without waiting for documents to be processed. Submitting the same add twice, including after a lost response, SHALL create one source.
 
-#### Scenario: Models are not configured
+#### Scenario: Models are not configured when adding a source
 
 - **WHEN** a member submits a new source in a knowledge base whose models are not ready
 - **THEN** the model setup prompt is shown and no source is added
@@ -283,7 +283,7 @@ The system SHALL let a member with write permission start a sync with "Sync now"
 - **WHEN** the member presses Retry
 - **THEN** that same import is retried, the source shows as Syncing, and Edit and Disable stay unavailable until the first import has succeeded
 
-#### Scenario: Models are not configured
+#### Scenario: Models are not configured when syncing
 
 - **WHEN** a member chooses "Sync now" in a knowledge base whose models are not ready
 - **THEN** the model setup prompt is shown and no sync starts

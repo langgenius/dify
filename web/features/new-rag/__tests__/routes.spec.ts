@@ -7,6 +7,7 @@ import {
 } from '../routes'
 
 describe('New RAG routes', () => {
+  // spec: knowledge-space-settings/tampered-return-address
   it('adds only a validated same-knowledge return path and capability', () => {
     expect(
       newKnowledgeSettingsReturnPath('space-1', {

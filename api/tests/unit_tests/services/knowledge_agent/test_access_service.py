@@ -53,6 +53,7 @@ def test_discovery_documents_advertise_pkce_metadata_documents_and_the_resource(
     assert server["authorization_endpoint"] == URLS.authorize
 
 
+# spec: knowledge-agent-access/approve-chosen-knowledge-bases
 def test_registered_client_signs_in_with_pkce_and_reads_only_its_chosen_bases(world: World) -> None:
     flow = _authorize(world, client_id=_register(world), spaces=["kb-handbook"])
     tokens = _exchange(world, flow)
@@ -78,6 +79,7 @@ def test_registered_client_signs_in_with_pkce_and_reads_only_its_chosen_bases(wo
         assert row.grant_id == principal.grant_id
 
 
+# spec: knowledge-agent-access/token-of-another-kind
 def test_knowledge_agent_bearers_and_account_bearers_never_cross(
     world: World, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
@@ -94,6 +96,7 @@ def test_knowledge_agent_bearers_and_account_bearers_never_cross(
     assert TokenType.for_token("dfoa_x") is TokenType.OAUTH_ACCOUNT
 
 
+# spec: knowledge-agent-access/invalid-or-expired-request
 def test_pkce_resource_and_redirect_are_enforced(world: World) -> None:
     client_id = _register(world)
     flow = _authorize(world, client_id=client_id, spaces=["kb-handbook"])
@@ -142,6 +145,7 @@ def test_pkce_resource_and_redirect_are_enforced(world: World) -> None:
     assert target.value.code == "invalid_target"
 
 
+# spec: knowledge-agent-access/authorization-code-replayed
 def test_a_replayed_code_revokes_what_the_first_exchange_issued(world: World) -> None:
     flow = _authorize(world, client_id=_register(world), spaces=["kb-handbook"])
     tokens = _exchange(world, flow)
@@ -150,6 +154,8 @@ def test_a_replayed_code_revokes_what_the_first_exchange_issued(world: World) ->
     assert world.service.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
 
 
+# spec: knowledge-agent-access/refresh-rotates-both-tokens
+# spec: knowledge-agent-access/refresh-token-used-twice
 def test_refresh_tokens_rotate_and_reuse_ends_the_connection(world: World) -> None:
     client_id = _register(world)
     tokens = _exchange(world, _authorize(world, client_id=client_id, spaces=["kb-handbook"]))
@@ -167,6 +173,7 @@ def test_refresh_tokens_rotate_and_reuse_ends_the_connection(world: World) -> No
     assert world.service.authenticate(rotated["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
 
 
+# spec: knowledge-agent-access/agent-revokes-its-own-token
 def test_revocation_endpoint_ends_the_connection(world: World) -> None:
     tokens = _exchange(world, _authorize(world, client_id=_register(world), spaces=["kb-handbook"]))
     world.service.revoke_token({"token": tokens["refresh_token"]})
@@ -221,6 +228,11 @@ def test_client_metadata_documents_are_fetched_and_validated(world: World) -> No
     assert bad.value.error == "invalid_redirect_uri"
 
 
+# spec: knowledge-agent-access/a-change-applies-to-the-next-request
+# spec: knowledge-agent-access/a-chosen-knowledge-base-has-personal-agents-turned-off
+# spec: knowledge-agent-access/condition-restored
+# spec: knowledge-agent-access/personal-agents-turned-off-for-one-knowledge-base
+# spec: knowledge-agent-access/sharing-is-withdrawn
 def test_personal_tokens_follow_sharing_both_switches_and_membership(world: World) -> None:
     service = world.service
     member = world.member_account
@@ -279,6 +291,7 @@ def test_personal_tokens_follow_sharing_both_switches_and_membership(world: Worl
     assert service.authenticate(token) == KnowledgeAgentAuthFailure(401, "invalid_token")
 
 
+# spec: knowledge-agent-access/member-leaves-the-workspace
 def test_leaving_the_workspace_ends_connections_on_the_next_request(world: World) -> None:
     service = world.service
     created = world.grants.create_personal_token(
@@ -291,6 +304,7 @@ def test_leaving_the_workspace_ends_connections_on_the_next_request(world: World
     assert service.authenticate(created["token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
 
 
+# spec: knowledge-agent-access/authorize-again-with-a-different-choice
 def test_connections_can_change_their_bases_and_reconnecting_replaces_the_old_one(world: World) -> None:
     service = world.service
     client_id = _register(world)
@@ -313,6 +327,7 @@ def test_connections_can_change_their_bases_and_reconnecting_replaces_the_old_on
         assert session.scalar(select(OAuthGrant).where(OAuthGrant.revoked_at.is_(None))) is not None
 
 
+# spec: knowledge-agent-access/deny
 def test_deny_redirects_with_access_denied_and_no_code(world: World) -> None:
     _, challenge = _pkce()
     decided = world.authorization.decide(
@@ -333,6 +348,7 @@ def test_deny_redirects_with_access_denied_and_no_code(world: World) -> None:
     assert "code" not in query
 
 
+# spec: knowledge-agent-access/expired-token
 def test_expired_personal_tokens_stop_working(world: World) -> None:
     service = world.service
     created = world.grants.create_personal_token(
@@ -347,6 +363,7 @@ def test_expired_personal_tokens_stop_working(world: World) -> None:
     assert service.authenticate(created["token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
 
 
+# spec: knowledge-agent-access/never-expiring-token
 def test_personal_tokens_may_never_expire_or_take_a_custom_lifetime(world: World) -> None:
     service = world.service
 

@@ -588,6 +588,7 @@ describe('AddSourcePage', () => {
     vi.unstubAllGlobals()
   })
 
+  // spec: knowledge-sources/read-only-member-opens-the-add-source-address-directly
   it('redirects a direct route visit without document-write permission', async () => {
     knowledgeSpacePermissionState.keys = []
 
@@ -668,6 +669,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeSpace.crawlAndPreview' })).toBeDisabled()
   })
 
+  // spec: knowledge-sources/connection-needs-attention
   it('offers replacement setup when the saved provider connection is revoked', async () => {
     server.connections.data = [{ items: [connection('revoked')] }]
 
@@ -711,6 +713,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByRole('spinbutton', { name: 'knowledgeSources.maxPages' })).toHaveValue(25)
   })
 
+  // spec: knowledge-sources/requested-provider-is-not-installed
   it('falls back to an installed website provider when the requested provider is not installed', async () => {
     await renderPage(
       <AddSourcePage
@@ -734,6 +737,7 @@ describe('AddSourcePage', () => {
     expect(screen.queryByText('workflow.nodes.common.pluginNotInstalled')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/requested-provider-is-not-installed
   it('clears provider-specific draft fields when falling back to another website provider', async () => {
     const user = userEvent.setup()
     server.connections.data = [{ items: [connection('active')] }]
@@ -766,6 +770,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByRole('spinbutton', { name: 'knowledgeSources.maxPages' })).toHaveValue(100)
   })
 
+  // spec: knowledge-sources/no-credential-configured
   it('keeps crawl fields hidden until the selected website provider is configured', async () => {
     await renderPage(
       <AddSourcePage
@@ -799,6 +804,7 @@ describe('AddSourcePage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/nothing-selected
   it('restores online document configuration and keeps Add disabled until a resource is selected', async () => {
     enableConnectedSources()
     await renderPage(
@@ -1120,6 +1126,7 @@ describe('AddSourcePage', () => {
     )
   })
 
+  // spec: knowledge-sources/no-credential-configured
   it('opens Data Source settings when Dify has no Firecrawl credential', async () => {
     const user = userEvent.setup()
     server.providers.data = { items: [difyManagedFirecrawlProvider] }
@@ -1157,6 +1164,7 @@ describe('AddSourcePage', () => {
     })
   })
 
+  // spec: knowledge-sources/credential-was-deleted-after-connecting
   it('treats an active managed connection as unconfigured after its credential is deleted', async () => {
     server.providers.data = { items: [difyManagedFirecrawlProvider] }
     server.datasourceAuth.data = {
@@ -1237,6 +1245,7 @@ describe('AddSourcePage', () => {
     await screen.findByText(/knowledgeSources\.providerConnected/)
   })
 
+  // spec: knowledge-sources/recognised-providers
   it('discovers installed website providers and keeps the provider-management action', async () => {
     server.datasourcePlugins.data = [firecrawlDatasourcePlugin, customCrawlerDatasourcePlugin]
     await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />)
@@ -1252,6 +1261,7 @@ describe('AddSourcePage', () => {
     expect(moreProvidersLink).toHaveAttribute('rel', 'noopener noreferrer')
   })
 
+  // spec: knowledge-sources/no-integration-installed
   it('prompts for provider installation when no datasource integration is installed', async () => {
     server.datasourcePlugins.data = []
 
@@ -1303,6 +1313,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByText('knowledgeSources.providerUnavailable')).toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/connection-attempt-fails
   it('clears sensitive input but retains non-sensitive input after a connection error', async () => {
     const user = userEvent.setup()
     clientMock.createConnection.mockRejectedValue(new Error('provider unavailable'))
@@ -1426,6 +1437,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByLabelText('Stealth')).toHaveAccessibleDescription('Use stealth mode')
   })
 
+  // spec: knowledge-sources/connection-needs-attention
   it('refreshes an errored connection using its current version', async () => {
     const user = userEvent.setup()
     server.connections.data = [{ items: [connection('error')] }]
@@ -1470,6 +1482,7 @@ describe('AddSourcePage', () => {
     await screen.findByText(/knowledgeSources\.providerConnected/)
   })
 
+  // spec: knowledge-sources/connection-refresh-fails
   it('shows a failed connection refresh once, with the translated reason next to the retry button', async () => {
     const user = userEvent.setup()
     const message = 'The Firecrawl credential was revoked'
@@ -1693,6 +1706,7 @@ describe('AddSourcePage', () => {
     },
   )
 
+  // spec: knowledge-sources/requested-provider-is-not-installed
   it('does not expose an uninstalled website provider from a shortcut URL', async () => {
     await renderPage(
       <AddSourcePage
@@ -1706,6 +1720,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByRole('radio', { name: 'Firecrawl' })).toBeChecked()
   })
 
+  // spec: knowledge-sources/no-integration-installed
   it('disables the final Add source action while its backend dependency is missing', async () => {
     const user = userEvent.setup()
     await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />)
@@ -1716,6 +1731,7 @@ describe('AddSourcePage', () => {
     expect(toastInfoMock).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-sources/provider-catalog-unavailable
   it('shows catalog unavailability instead of offering a fake connection', async () => {
     server.providers.data = {
       items: [{ ...firecrawlProvider, available: false, unavailableReason: 'Disabled by admin' }],

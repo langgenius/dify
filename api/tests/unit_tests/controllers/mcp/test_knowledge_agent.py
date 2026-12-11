@@ -99,6 +99,7 @@ def _post(app: Flask, body: dict[str, object], headers: dict[str, str] | None = 
         return module.KnowledgeAgentMcpApi().post()
 
 
+# spec: knowledge-agent-access/no-token
 def test_unauthenticated_requests_get_a_discovery_challenge(app: Flask, service: StubService) -> None:
     response = _post(app, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert response.status_code == 401
@@ -119,6 +120,8 @@ def test_invalid_tokens_and_disabled_workspaces_are_refused(app: Flask, service:
     assert response.status_code == 403
 
 
+# spec: knowledge-agent-access/list-tools
+# spec: knowledge-agent-access/messages-notifications-and-other-methods
 def test_tools_list_over_stateless_http(app: Flask, service: StubService) -> None:
     response = _post(
         app,
@@ -136,6 +139,8 @@ def test_tools_list_over_stateless_http(app: Flask, service: StubService) -> Non
     assert notification.status_code == 202
 
 
+# spec: knowledge-agent-access/allowed-origins
+# spec: knowledge-agent-access/browser-page-from-another-site
 @pytest.mark.usefixtures("service")
 def test_foreign_origins_get_and_delete_are_refused(app: Flask) -> None:
     foreign = _post(app, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, {"Origin": "https://evil.example"})
@@ -151,6 +156,7 @@ def test_foreign_origins_get_and_delete_are_refused(app: Flask) -> None:
         assert module.KnowledgeAgentMcpApi().delete().status_code == 405
 
 
+# spec: knowledge-agent-access/feature-disabled
 @pytest.mark.usefixtures("service")
 def test_the_endpoint_disappears_when_the_deployment_switch_is_off(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", False)
@@ -191,6 +197,7 @@ def test_discovery_documents(app: Flask, monkeypatch: pytest.MonkeyPatch) -> Non
         assert well_known.oauth_authorization_server().status_code == 404
 
 
+# spec: knowledge-agent-access/agent-revokes-its-own-token
 def test_revocation_always_answers_200(app: Flask, service: StubService) -> None:
     with app.test_request_context(
         "/mcp/knowledge/oauth/revoke",
@@ -261,6 +268,9 @@ def _token_request(app: Flask, form: dict[str, str]) -> Response:
         return module.KnowledgeAgentTokenApi().post()
 
 
+# spec: knowledge-agent-access/a-knowledge-base-the-member-can-read-but-did-not-choose
+# spec: knowledge-agent-access/delete-a-personal-token
+# spec: knowledge-agent-access/revoked-personal-token
 def test_a_personal_token_reads_its_bases_and_nothing_else_until_it_is_revoked(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
@@ -304,6 +314,7 @@ def test_a_personal_token_reads_its_bases_and_nothing_else_until_it_is_revoked(
     assert len(facade.calls) == 1
 
 
+# spec: knowledge-agent-access/authorization-code-replayed
 def test_the_token_endpoint_redeems_a_code_once_and_a_replay_ends_the_connection(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
@@ -331,6 +342,7 @@ def test_the_token_endpoint_redeems_a_code_once_and_a_replay_ends_the_connection
     assert after.status_code == 401
 
 
+# spec: knowledge-agent-access/plain-http-redirect-to-a-remote-host
 @pytest.mark.usefixtures("world")
 def test_registration_answers_201_and_reports_bad_metadata_and_the_rate_limit(app: Flask) -> None:
     def post(body: object) -> Response:
@@ -365,6 +377,7 @@ def test_registration_answers_201_and_reports_bad_metadata_and_the_rate_limit(ap
     assert "Retry-After" not in bad.headers
 
 
+# spec: knowledge-agent-access/deployment-ceiling
 def test_registration_reports_the_deployment_wide_ceiling_with_retry_after(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
@@ -437,6 +450,8 @@ def _post_from(app: Flask, *, host: str, origin: str | None) -> Response:
         return module.KnowledgeAgentMcpApi().post()
 
 
+# spec: knowledge-agent-access/allowed-origins
+# spec: knowledge-agent-access/browser-page-from-another-site
 @pytest.mark.usefixtures("service")
 def test_the_request_host_never_enters_the_origin_allow_list(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     """Regression: the Host header was allow-listed, so a rebinding page (Origin == Host) got through."""
@@ -529,6 +544,7 @@ def _oversized(
         return view(), body
 
 
+# spec: knowledge-agent-access/oversized-body
 @pytest.mark.usefixtures("service")
 @pytest.mark.parametrize("declared", [True, False], ids=["content-length", "chunked"])
 def test_oversized_bodies_are_refused_without_being_loaded(app: Flask, declared: bool) -> None:
@@ -555,6 +571,7 @@ def test_oversized_bodies_are_refused_without_being_loaded(app: Flask, declared:
         assert json.loads(response.get_data())["error"] in {"payload_too_large", "invalid_request"}
 
 
+# spec: knowledge-agent-access/oversized-body
 def test_a_body_of_exactly_the_cap_is_still_read(app: Flask, service: StubService) -> None:
     padding = " " * (module._MAX_BODY - len('{"jsonrpc":"2.0","id":1,"method":"ping"}'))
     with app.test_request_context(
@@ -649,6 +666,7 @@ def _post_raw(app: Flask, data: str, headers: dict[str, str] | None = None) -> R
     ("header", "token"),
     [("Basic dfok_x", None), ("Bearer", None), ("Bearer    ", None), ("dfok_x", None), ("bearer   dfok_x  ", "dfok_x")],
 )
+# spec: knowledge-agent-access/no-token
 def test_only_a_bearer_token_is_authenticated(app: Flask, service: StubService, header: str, token: str | None) -> None:
     response = _post_raw(app, '{"jsonrpc":"2.0","id":1,"method":"ping"}', {"Authorization": header})
     if token is None:
@@ -687,6 +705,8 @@ def test_a_bearer_refused_because_the_feature_is_off_is_not_asked_to_sign_in_aga
         ('[{"jsonrpc": "2.0", "id": 1, "method": "ping"}]', -32600, "Invalid request"),
     ],
 )
+# spec: knowledge-agent-access/malformed-body
+# spec: knowledge-agent-access/unknown-tool-or-method
 def test_a_body_that_is_not_one_json_rpc_message_is_a_400(
     app: Flask, service: StubService, body: str, code: int, message: str
 ) -> None:
@@ -701,6 +721,7 @@ def test_a_body_that_is_not_one_json_rpc_message_is_a_400(
     assert service.tokens == ["dfok_x"]
 
 
+# spec: knowledge-agent-access/unsupported-protocol-version
 def test_an_unsupported_protocol_version_header_is_refused_except_on_initialize(
     app: Flask, service: StubService
 ) -> None:
@@ -723,6 +744,7 @@ def test_an_unsupported_protocol_version_header_is_refused_except_on_initialize(
     assert len(service.tokens) == 6
 
 
+# spec: knowledge-agent-access/feature-disabled
 def test_the_endpoint_answers_404_while_agent_knowledge_base_is_off(
     app: Flask, service: StubService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -739,6 +761,7 @@ def test_the_endpoint_answers_404_while_agent_knowledge_base_is_off(
     assert service.tokens == ["dfok_x"]
 
 
+# spec: knowledge-agent-access/messages-notifications-and-other-methods
 def test_get_and_delete_say_which_method_to_use(app: Flask) -> None:
     with app.test_request_context("/mcp/knowledge", method="GET"):
         for response in (module.KnowledgeAgentMcpApi().get(), module.KnowledgeAgentMcpApi().delete()):
@@ -823,6 +846,7 @@ def test_registration_takes_a_json_object_and_nothing_else(app: Flask, data: str
     }
 
 
+# spec: knowledge-agent-access/feature-disabled
 def test_registration_is_a_404_while_the_deployment_switch_is_off(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:

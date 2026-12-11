@@ -56,7 +56,7 @@ convention source (document, lint rule, guard script, configuration).
 | [external-services-and-contracts.md](external-services-and-contracts.md) | `DIFY-EXT` | 7 | Typed registered clients, ownership of work across services, relayed failures and stable codes, schemas derived from models, generated and pinned artefacts, optional dependencies, deadlines and connection reuse |
 | [web-data-and-state.md](web-data-and-state.md) | `DIFY-WEB` | 13 | Generated clients, one request per action, complete groups, derived state, polling, cache policies, error ownership, server-side search, URL state, counts, save-then-close, client timers, secure-context APIs |
 | [web-components-and-i18n.md](web-components-and-i18n.md) | `DIFY-UI` | 12 | Confirmations, dialog lifecycle, focus, draft dialogs and forms, component structure, typed registries, translations, semantic controls and primitives, exports and cycles, lazy loading, responsive layout |
-| [testing-and-ci.md](testing-and-ci.md) | `DIFY-TEST` | 10 | Local gates, real objects and faithful fakes, behaviour-level tests, interleaving tests, determinism, browser spec data, skipped tests, suppressions, staging, deployment branches |
+| [testing-and-ci.md](testing-and-ci.md) | `DIFY-TEST` | 11 | Spec-to-test links, local gates, real objects and faithful fakes, behaviour-level tests, interleaving tests, determinism, browser spec data, skipped tests, suppressions, staging, deployment branches |
 
 ## Workflow obligations
 

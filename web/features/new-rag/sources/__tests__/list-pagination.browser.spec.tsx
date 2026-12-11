@@ -31,6 +31,7 @@ describe('Source list pagination and recovery', () => {
       .not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/sources-cannot-be-loaded
   it('recovers the source list through its retry action', async () => {
     sourceResponses.error = apiError({
       status: 503,
@@ -80,6 +81,7 @@ describe('Source list pagination and recovery', () => {
     await expect.element(page.getByRole('row', { name: /Later page/ })).toBeVisible()
   })
 
+  // spec: knowledge-sources/search-matches-a-source-that-is-not-loaded-yet
   it('finds a matching source on a later cursor page before declaring a search empty', async () => {
     sourceResponses.data = {
       pages: [
@@ -96,6 +98,7 @@ describe('Source list pagination and recovery', () => {
       .not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/search-matches-a-source-that-is-not-loaded-yet
   it('limits automatic filtered pagination and lets the user continue manually', async () => {
     sourceResponses.data = {
       pages: [

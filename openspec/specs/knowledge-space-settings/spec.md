@@ -409,4 +409,4 @@ For members with the delete permission, Settings SHALL end with a **Danger zone*
 
 ## Verification References
 
-- [Verification map](./verification.md) lists the automated test that covers each scenario and the remaining gaps.
+- [Coverage gaps](./coverage-gaps.md) lists the scenarios that no test fully verifies; every other scenario is referenced by the test that verifies it (`python scripts/check_openspec_coverage.py --report`).

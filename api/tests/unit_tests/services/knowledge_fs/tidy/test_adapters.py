@@ -110,6 +110,7 @@ def test_settings_are_read_and_changed_with_only_the_fields_the_caller_set() -> 
     )
 
 
+# spec: knowledge-tidy/progress-line
 def test_the_summary_reports_counts_progress_and_the_document_being_scanned() -> None:
     gateway, remote = _gateway(
         {
@@ -213,6 +214,8 @@ def test_an_action_names_the_finding_in_the_path_and_sends_further_actions_witho
     }
 
 
+# spec: knowledge-tidy/documents-failed
+# spec: knowledge-tidy/one-press-resumes-up-to-100-documents
 def test_retry_reports_how_many_scans_were_resumed() -> None:
     gateway, remote = _gateway({"resumed": 1})
 
