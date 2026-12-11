@@ -22,14 +22,14 @@ BUCKET = f"rl:token_id:token:{sha256_hex(TOKEN)}"
 
 
 @pytest.fixture
-def redis_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[Redis]:
+def redis_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[Redis[bytes]]:
     """A real client whose execute_command each test replaces; the limiter reaches it through dify's wrapper."""
     apply_config_overrides(monkeypatch, REDIS_KEY_PREFIX="")
     with Redis() as client:
         yield client
 
 
-def _wrapped(client: Redis) -> RedisClientWrapper:
+def _wrapped(client: Redis[bytes]) -> RedisClientWrapper:
     wrapper = RedisClientWrapper()
     wrapper.initialize(client)
     return wrapper
@@ -45,7 +45,7 @@ def test_limit_bearer_per_token_uses_500_per_minute_default() -> None:
 
 
 def test_enforce_bearer_rate_limit_counts_the_token_hash_under_limit(
-    redis_client: Redis, monkeypatch: pytest.MonkeyPatch
+    redis_client: Redis[bytes], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     commands: list[tuple[object, ...]] = []
 
@@ -75,7 +75,7 @@ def test_enforce_bearer_rate_limit_counts_the_token_hash_under_limit(
 
 
 def test_enforce_bearer_rate_limit_raises_429_with_retry_after(
-    redis_client: Redis, monkeypatch: pytest.MonkeyPatch
+    redis_client: Redis[bytes], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     commands: list[tuple[object, ...]] = []
 
