@@ -24,6 +24,7 @@ import AccessPoint from '..'
 import { seedAccessPointQueries } from './access-point-query-fixtures'
 
 let currentToggle = false
+let failNextRead = false
 let failNextToggle = false
 
 const fake = setupFakeApi({
@@ -31,7 +32,16 @@ const fake = setupFakeApi({
     apps: {
       byAppId: {
         apiLogDeletionEnable: {
-          get: () => ({ enable_api_log_deletion: currentToggle }),
+          get: () => {
+            if (failNextRead) {
+              failNextRead = false
+              throw new ORPCError('INTERNAL_SERVER_ERROR', {
+                status: 500,
+                message: 'Temporary read failure',
+              })
+            }
+            return { enable_api_log_deletion: currentToggle }
+          },
           post: ({ body }) => {
             if (failNextToggle) {
               failNextToggle = false
@@ -177,6 +187,7 @@ async function renderAgentServiceApiCard({
 describe('Service API log deletion toggle', () => {
   beforeEach(() => {
     currentToggle = false
+    failNextRead = false
     failNextToggle = false
   })
 
@@ -328,5 +339,25 @@ describe('Service API log deletion toggle', () => {
         body: { enable_api_log_deletion: true },
       })
     })
+  })
+
+  it('shows load failure with retry instead of an off switch when reading the setting fails', async () => {
+    currentToggle = true
+    failNextRead = true
+    await renderAppAccessPoint({ edition: 'COMMUNITY', role: 'owner' })
+
+    await expect.element(page.getByRole('alert')).toHaveTextContent('deployments.common.loadFailed')
+    await expect
+      .element(page.getByRole('switch', { name: LOG_DELETION_SWITCH_NAME }))
+      .not.toBeInTheDocument()
+
+    const retryButton = page.getByRole('button', { name: 'common.operation.retry' })
+    await expect.element(retryButton).toBeVisible()
+    await userEvent.click(retryButton)
+
+    const toggle = page.getByRole('switch', { name: LOG_DELETION_SWITCH_NAME })
+    await expect.element(toggle).toBeVisible()
+    await expect.element(toggle).toHaveAttribute('aria-checked', 'true')
+    await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
   })
 })

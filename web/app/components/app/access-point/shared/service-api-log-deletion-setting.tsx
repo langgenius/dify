@@ -1,5 +1,6 @@
 'use client'
 
+import { Button } from '@langgenius/dify-ui/button'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
@@ -20,7 +21,7 @@ export function ServiceApiLogDeletionSetting({
   appId,
   canManage,
 }: ServiceApiLogDeletionSettingProps) {
-  const { t } = useTranslation(['appOverview', 'common'])
+  const { t } = useTranslation(['appOverview', 'common', 'deployments'])
   const labelId = useId()
   const planState = useCloudSandboxPlanStatus()
 
@@ -86,20 +87,47 @@ export function ServiceApiLogDeletionSetting({
   return (
     <div className="-mt-1 px-4 pb-3" aria-busy={isLoading || undefined}>
       <div className="flex min-h-9 items-center justify-between gap-3 rounded-lg border-[0.5px] border-divider-subtle bg-background-section px-2.5 py-2">
-        <div id={labelId} className="min-w-0 flex-1 system-xs-medium text-text-secondary">
-          {t(($) => $['overview.apiInfo.logDeletion.title'], { ns: 'appOverview' })}
+        <div className="min-w-0 flex-1">
+          <div id={labelId} className="system-xs-medium text-text-secondary">
+            {t(($) => $['overview.apiInfo.logDeletion.title'], { ns: 'appOverview' })}
+          </div>
+          {settingsQuery.isError && (
+            <p role="alert" className="mt-0.5 system-xs-regular text-text-destructive">
+              {t(($) => $['common.loadFailed'], { ns: 'deployments' })}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {planState === 'sandbox' && <UpgradeBtn isShort size="s" loc="api-log-deletion-toggle" />}
-          {enableBlockedByPlan ? (
-            <Tooltip>
-              <TooltipTrigger render={switchControl} />
-              <TooltipContent>
-                {t(($) => $['overview.apiInfo.logDeletion.paidPlanTooltip'], { ns: 'appOverview' })}
-              </TooltipContent>
-            </Tooltip>
+          {settingsQuery.isError ? (
+            <Button
+              variant="secondary"
+              size="small"
+              loading={settingsQuery.isFetching}
+              onClick={() => {
+                void settingsQuery.refetch()
+              }}
+            >
+              <span aria-hidden className="i-ri-refresh-line size-3.5" />
+              {t(($) => $['operation.retry'], { ns: 'common' })}
+            </Button>
           ) : (
-            switchControl
+            <>
+              {planState === 'sandbox' && (
+                <UpgradeBtn isShort size="s" loc="api-log-deletion-toggle" />
+              )}
+              {enableBlockedByPlan ? (
+                <Tooltip>
+                  <TooltipTrigger render={switchControl} />
+                  <TooltipContent>
+                    {t(($) => $['overview.apiInfo.logDeletion.paidPlanTooltip'], {
+                      ns: 'appOverview',
+                    })}
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                switchControl
+              )}
+            </>
           )}
         </div>
       </div>
