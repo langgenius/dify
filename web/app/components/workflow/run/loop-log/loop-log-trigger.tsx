@@ -1,4 +1,5 @@
 import type { LoopDurationMap, LoopVariableMap, NodeTracing } from '@/types/workflow'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { useTranslation } from 'react-i18next'
 import { LogSubItemTrigger } from '../log-sub-item-trigger'
 
@@ -39,14 +40,17 @@ const LoopLogTrigger = ({ nodeInfo, onShowLoopResultList }: LoopLogTriggerProps)
   const errorCount = getErrorCount(nodeInfo.details)
 
   return (
-    <LogSubItemTrigger icon="i-custom-vender-workflow-loop" onClick={handleOnShowLoopDetail}>
-      {t(($) => $['nodes.loop.loop'], { ns: 'workflowLogic', count: displayLoopCount })}
-      {errorCount > 0 && (
-        <>
-          {t(($) => $['nodes.loop.comma'], { ns: 'workflowLogic' })}
-          {t(($) => $['nodes.loop.error'], { ns: 'workflowLogic', count: errorCount })}
-        </>
-      )}
+    <LogSubItemTrigger
+      icon="i-custom-vender-workflow-loop"
+      meta={
+        errorCount > 0
+          ? t(($) => $['tracing.errorCount'], { ns: 'workflow', count: errorCount })
+          : undefined
+      }
+      onClick={handleOnShowLoopDetail}
+    >
+      {t(($) => $['nodes.loop.loops'], { ns: 'workflowLogic' })}
+      <Badge size="xs">{displayLoopCount}</Badge>
     </LogSubItemTrigger>
   )
 }
