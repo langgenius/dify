@@ -17,7 +17,6 @@ import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { LogSelectField } from '@/features/logs/filters/log-select-field'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
-import { defaultLogQueryParams } from './list-query'
 import { toLogFilters } from './log-filters'
 
 const exportsApi = consoleQuery.apps.byAppId.conversationLogExports
@@ -123,7 +122,6 @@ function ConversationLogExportSession({
             variant="field"
             value={selection}
             options={filterOptions.periods}
-            clearedPeriod={defaultLogQueryParams.period}
             onChange={(timeRange) => setSelection((previous) => ({ ...previous, ...timeRange }))}
             timezone={timezone}
             disabled={disabled}

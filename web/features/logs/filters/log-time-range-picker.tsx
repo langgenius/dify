@@ -18,30 +18,32 @@ import { logDayjs } from './log-time-range'
 
 type LogTimeSelection<T extends string> = { period: T | 'custom'; customRange?: LogCustomDateRange }
 
-type LogTimeRangePickerProps<T extends string> = {
-  variant: 'field' | 'toolbar'
+type LogTimeRangePickerBaseProps<T extends string> = {
   value: LogTimeSelection<T>
   options: { value: T; label: string }[]
   onChange: (value: LogTimeSelection<T>) => void
   timezone: string
   disabled?: boolean
   allowCustom?: boolean
-  clearedPeriod: T
 }
 
-export function LogTimeRangePicker<T extends string>({
-  variant,
-  value,
-  options,
-  onChange,
-  timezone,
-  disabled = false,
-  clearedPeriod,
-  allowCustom = true,
-}: LogTimeRangePickerProps<T>) {
+type LogTimeRangePickerProps<T extends string> = LogTimeRangePickerBaseProps<T> &
+  (
+    | {
+        variant: 'field'
+        clearedPeriod?: never
+      }
+    | {
+        variant: 'toolbar'
+        clearedPeriod: T
+      }
+  )
+
+export function LogTimeRangePicker<T extends string>(props: LogTimeRangePickerProps<T>) {
+  const { value, options, onChange, timezone, disabled = false, allowCustom = true } = props
   const { t } = useTranslation(['appLog', 'time'])
   const locale = useLocale()
-  const isField = variant === 'field'
+  const isField = props.variant === 'field'
   const label = t(($) => $['export.timeRange'], { ns: 'appLog' })
   const items = allowCustom
     ? [
@@ -89,7 +91,7 @@ export function LogTimeRangePicker<T extends string>({
 
   return (
     <div className={isField ? 'space-y-2' : 'flex flex-wrap items-center gap-2'}>
-      {isField ? (
+      {props.variant === 'field' ? (
         <LogSelectField<T | 'custom'>
           label={label}
           value={value.period}
@@ -108,7 +110,7 @@ export function LogTimeRangePicker<T extends string>({
             name: itemLabel,
           }))}
           onSelect={({ value: nextPeriod }) => selectPeriod(nextPeriod)}
-          onClear={() => selectPeriod(clearedPeriod)}
+          onClear={() => selectPeriod(props.clearedPeriod)}
           disabled={disabled}
         />
       )}

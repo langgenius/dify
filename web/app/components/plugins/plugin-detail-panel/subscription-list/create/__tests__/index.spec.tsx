@@ -320,6 +320,27 @@ describe('CreateSubscriptionButton', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('keeps the icon menu trigger disabled, focusable, and closed at the subscription limit', async () => {
+    const user = userEvent.setup()
+    mockProviderInfo = providerInfo([
+      SupportedCreationMethods.MANUAL,
+      SupportedCreationMethods.APIKEY,
+    ])
+    mockSubscriptions.push(
+      ...Array.from({ length: 10 }, (_, index) => ({ id: `${index}` }) as TriggerSubscription),
+    )
+    render(<CreateSubscriptionButton buttonType={CreateButtonType.ICON_BUTTON} />)
+
+    const createButton = screen.getByLabelText(/subscription\.empty\.button/)
+    await user.click(createButton)
+    createButton.focus()
+
+    expect(createButton).toHaveAttribute('aria-disabled', 'true')
+    expect(createButton).toHaveFocus()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('exposes the OAuth client settings control as a sibling native button reachable by keyboard', async () => {
     const user = userEvent.setup()
     mockProviderInfo = providerInfo([SupportedCreationMethods.OAUTH])

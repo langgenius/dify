@@ -264,11 +264,11 @@ export const CreateSubscriptionButton = ({
       return
     }
 
-    if (shouldAllowSelect) return
+    if (!methodType || methodType === DEFAULT_METHOD) return
 
     e.stopPropagation()
     e.preventDefault()
-    void onChooseCreateType(methodType!)
+    void onChooseCreateType(methodType)
   }
 
   if (!supportedMethods.length) return null
@@ -317,7 +317,7 @@ export const CreateSubscriptionButton = ({
       <Menu
         open={shouldAllowSelect && subscriptionCount < MAX_COUNT ? isMenuOpen : false}
         onOpenChange={(nextOpen) => {
-          if (subscriptionCount >= MAX_COUNT) return
+          if (nextOpen && (!shouldAllowSelect || subscriptionCount >= MAX_COUNT)) return
           setIsMenuOpen(nextOpen)
         }}
       >
@@ -376,9 +376,12 @@ export const CreateSubscriptionButton = ({
         {shouldAllowSelect && (
           <MenuContent align={buttonType === CreateButtonType.FULL_BUTTON ? 'start' : 'end'}>
             {visibleOptions.map((option) => (
-              <div key={option.value} className="flex items-center gap-1">
+              <div
+                key={option.value}
+                className={cn('flex items-center gap-1', option.extra && 'pe-2')}
+              >
                 <MenuItem
-                  className="min-w-0 flex-1"
+                  className={cn('min-w-0 flex-1', option.extra && 'me-0')}
                   onClick={() => handleCreateTypeSelect(option.value)}
                 >
                   <span className="me-8 flex grow items-center gap-1 truncate px-1">

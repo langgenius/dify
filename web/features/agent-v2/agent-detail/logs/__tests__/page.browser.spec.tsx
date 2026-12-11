@@ -258,7 +258,8 @@ it('keeps identities selectable after narrowing the list and exports both select
     const timeRange = dialog.getByRole('combobox', { name: 'Time range' })
     await expect.element(timeRange).toHaveTextContent('All time')
 
-    await dialog.getByRole('button', { name: 'Clear Time range' }).click()
+    await timeRange.click()
+    await page.getByRole('option', { name: 'Last 7 days' }).click()
     await expect.element(timeRange).toHaveTextContent('Last 7 days')
     await expect.poll(previewQuery).toMatchObject({
       ...identities,
