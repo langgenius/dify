@@ -22,14 +22,14 @@ from repositories.agent.console_visibility import resolve_console_agent
 
 
 def find_roster_package_source(
-    session: Session, *, tenant_id: str, agent_id: str, include_disabled: bool = False
+    session: Session, *, tenant_id: str, agent_id: str, app_id: str | None = None, include_disabled: bool = False
 ) -> tuple[Agent, App] | None:
     """Load the tenant's non-archived app-backed roster Agent and matching normal App for export.
 
     A distinct backing App identifies an incompatible package source. Return
     None for an unavailable source. The caller owns the loaded rows and session.
     """
-    row = session.execute(
+    stmt = (
         select(Agent, App)
         .join(App, (App.id == Agent.app_id) & (App.tenant_id == Agent.tenant_id))
         .where(
@@ -43,7 +43,10 @@ def find_roster_package_source(
             App.status == AppStatus.NORMAL,
         )
         .limit(1)
-    ).one_or_none()
+    )
+    if app_id is not None:
+        stmt = stmt.where(App.id == app_id)
+    row = session.execute(stmt).one_or_none()
     return (row[0], row[1]) if row is not None else None
 
 

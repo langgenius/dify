@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from typing import Any, BinaryIO, Final, Literal, override
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -42,6 +42,7 @@ from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.roster_package_importer import RosterAgentPackageImporter
 from services.app.access import AppAccessFilter, resolve_app_access_filter
 from services.app.console_service import (
+    AppExportAgentNotFoundError,
     AppLifecycle,
     AppPermissions,
     AppTransfers,
@@ -518,11 +519,22 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         )
 
     @override
-    def export_dsl(
-        self, context: RequestContext, app_id: str, options: AppExportOptions, *, include_disabled: bool = False
-    ) -> str:
+    def copy_source_dsl(self, context: RequestContext, app_id: str) -> str:
+        return self._serialize_dsl(
+            lambda session: require_console_app(session, context, app_id),
+            AppExportOptions(include_secret=True, preserve_agent_bindings=True),
+        )
+
+    @override
+    def export_dsl(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str:
+        return self._serialize_dsl(
+            lambda session: require_console_app(session, context, app_id, include_disabled=True), options
+        )
+
+    def _serialize_dsl(self, load_source: Callable[[Session], App], options: AppExportOptions) -> str:
+        """Read the operation's source and DSL in one session; serialize after releasing it."""
         with self._session_factory() as session:
-            app = require_console_app(session, context, app_id, include_disabled=include_disabled)
+            app = load_source(session)
             dsl = self._dsl_factory(session)
             prepared = dsl.load_export_data(
                 app_model=app,
@@ -534,12 +546,40 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             )
         return dsl.serialize_export_data(prepared)
 
+    @staticmethod
+    def _package_agent_id(session: Session, app: App) -> str | None:
+        if app.mode != AppMode.AGENT:
+            return None
+        agent_id = app.bound_agent_id_with_session(session=session)
+        if agent_id is None:
+            raise AppExportAgentNotFoundError("Agent not found")
+        return agent_id
+
     @override
-    def export_app_package(
-        self, context: RequestContext, app_id: str, options: AppExportOptions, *, include_disabled: bool = False
+    def export_package(
+        self, context: RequestContext, app_id: str, options: AppExportOptions
     ) -> RosterAgentPackageExport:
         with self._session_factory() as session:
-            app = require_console_app(session, context, app_id, include_disabled=include_disabled)
+            source = require_console_app(session, context, app_id, include_disabled=True)
+            agent_id = self._package_agent_id(session, source)
+        if agent_id is not None:
+            return self._agent_packages.export_for_download(
+                tenant_id=context.active_workspace_id, app_id=app_id, agent_id=agent_id, version_id=options.version_id
+            )
+        return self._package_app(context, source, options)
+
+    @override
+    def prepare_publication(self, context: RequestContext, app_id: str) -> RosterAgentPackageExport:
+        with self._session_factory() as session:
+            source = require_console_app(session, context, app_id)
+            agent_id = self._package_agent_id(session, source)
+        if agent_id is not None:
+            return self._agent_packages.export(
+                tenant_id=context.active_workspace_id, app_id=app_id, agent_id=agent_id, version_id=None
+            )
+        return self._package_app(context, source, AppExportOptions(format="ifpkg", include_secret=False))
+
+    def _package_app(self, context: RequestContext, app: App, options: AppExportOptions) -> RosterAgentPackageExport:
         return self._packages.export_app(
             app_model=app,
             include_secret=options.include_secret,
@@ -560,14 +600,6 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             scene=RBACPermission.APP_IMPORT_EXPORT_DSL,
             resource_type=RBACResourceScope.APP,
             resource_id=app.id,
-        )
-
-    @override
-    def export_agent_package(
-        self, *, workspace_id: str, agent_id: str, version_id: UUID | None, include_disabled: bool = False
-    ) -> RosterAgentPackageExport:
-        return self._agent_packages.export(
-            tenant_id=workspace_id, agent_id=agent_id, version_id=version_id, include_disabled=include_disabled
         )
 
 

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from contextlib import AbstractContextManager, closing
 from dataclasses import replace
 from typing import BinaryIO, Literal, Protocol
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from machinery.context import RequestContext
 from models.model import AppMode
@@ -173,17 +173,15 @@ class AppTransfers(Protocol):
         self, context: RequestContext, *, app_id: str, tool: PackagedWorkflowTool, target: WorkflowToolTarget
     ) -> None: ...
 
-    def export_dsl(
-        self, context: RequestContext, app_id: str, options: AppExportOptions, *, include_disabled: bool = False
-    ) -> str: ...
+    def copy_source_dsl(self, context: RequestContext, app_id: str) -> str: ...
 
-    def export_app_package(
-        self, context: RequestContext, app_id: str, options: AppExportOptions, *, include_disabled: bool = False
+    def export_dsl(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str: ...
+
+    def export_package(
+        self, context: RequestContext, app_id: str, options: AppExportOptions
     ) -> RosterAgentPackageExport: ...
 
-    def export_agent_package(
-        self, *, workspace_id: str, agent_id: str, version_id: UUID | None, include_disabled: bool = False
-    ) -> RosterAgentPackageExport: ...
+    def prepare_publication(self, context: RequestContext, app_id: str) -> RosterAgentPackageExport: ...
 
 
 class CreatorsPlatform(Protocol):
@@ -517,9 +515,7 @@ class ConsoleAppService:
         self._apps.set_starred(context, app_id, starred)
 
     def copy(self, context: RequestContext, app_id: str, params: CopyAppParams) -> tuple[Import, AppRecord | None]:
-        dsl = self._transfers.export_dsl(
-            context, app_id, AppExportOptions(include_secret=True, preserve_agent_bindings=True)
-        )
+        dsl = self._transfers.copy_source_dsl(context, app_id)
         result = self._transfers.import_copy(
             context, AppImportParams(mode="yaml-content", yaml_content=dsl, **params.model_dump())
         )
@@ -533,35 +529,21 @@ class ConsoleAppService:
         return result, self._lifecycle.present(context, app)
 
     def export(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str | RosterAgentPackageExport:
-        app = self._apps.get_reference(context, app_id, for_export=True)
         if options.version_id is not None:
+            app = self._apps.get_reference(context, app_id, for_export=True)
             if app.mode != "agent":
                 raise InvalidAppExportError("version_id is only available for Agent Apps")
             if not self._access.can_export_version(context.active_workspace_id):
                 raise AppExportPaidPlanRequiredError("This feature requires a paid plan.")
         if options.format == "yaml":
-            return self._transfers.export_dsl(context, app.id, options, include_disabled=True)
-        return self._export_package(context, app, options, include_disabled=True)
-
-    def _export_package(
-        self, context: RequestContext, app: AppReference, options: AppExportOptions, *, include_disabled: bool = False
-    ) -> RosterAgentPackageExport:
-        if app.mode == "agent":
-            if app.bound_agent_id is None:
-                raise AppExportAgentNotFoundError("Agent not found")
-            return self._transfers.export_agent_package(
-                workspace_id=context.active_workspace_id,
-                agent_id=app.bound_agent_id,
-                version_id=options.version_id,
-                include_disabled=include_disabled,
-            )
-        return self._transfers.export_app_package(context, app.id, options, include_disabled=include_disabled)
+            return self._transfers.export_dsl(context, app_id, options)
+        return self._transfers.export_package(context, app_id, options)
 
     def publish(self, context: RequestContext, app_id: str) -> str:
         # Validate ownership before producing external effects, including feature rejection.
         app = self._apps.get_reference(context, app_id)
         self._creators.require_enabled()
-        with self._export_package(context, app, AppExportOptions(format="ifpkg", include_secret=False)) as package:
+        with self._transfers.prepare_publication(context, app.id) as package:
             claim_code = self._creators.upload(package.archive, filename=package.filename)
         code = self._creators.authorize(context.account_id)
         return self._creators.redirect_url(claim_code, code)

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from io import BytesIO
 from typing import BinaryIO, Literal, cast, override
-from uuid import UUID, uuid4
+from uuid import uuid4
 from zipfile import ZipFile
 
 import pytest
@@ -52,6 +52,7 @@ from services.agent.roster_package_importer import RosterAgentPackageImporter
 from services.agent.roster_service import AgentRosterService
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway
 from services.app.console_service import (
+    AppExportAgentNotFoundError,
     AppExportPaidPlanRequiredError,
     ConsoleAppNotFoundError,
     ConsoleApps,
@@ -60,6 +61,7 @@ from services.app.console_service import (
     CreatorsPlatformDisabledError,
     InvalidAppExportError,
 )
+from services.app.creators_platform_gateway import CreatorsPlatformGateway
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_tracing_config_service import AppTraceSettings
@@ -256,23 +258,23 @@ class Transfers:
         self.calls.append(("copy", context, params))
         return Import(id="import", status=self.status, app_id=self.copied_id)
 
-    def export_dsl(
-        self, context: RequestContext, app_id: str, options: AppExportOptions, *, include_disabled: bool = False
-    ) -> str:
-        self.calls.append(("dsl", context, app_id, options, include_disabled))
+    def copy_source_dsl(self, context: RequestContext, app_id: str) -> str:
+        self.calls.append(("copy_source", context, app_id))
         return "app: example"
 
-    def export_app_package(
-        self, context: RequestContext, app_id: str, options: AppExportOptions, *, include_disabled: bool = False
+    def export_dsl(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str:
+        self.calls.append(("dsl", context, app_id, options))
+        return "app: example"
+
+    def export_package(
+        self, context: RequestContext, app_id: str, options: AppExportOptions
     ) -> RosterAgentPackageExport:
-        self.calls.append(("package", context, app_id, options, include_disabled))
+        self.calls.append(("package", context, app_id, options))
         return RosterAgentPackageExport(archive=BytesIO(b"package"), filename="example.ifpkg", size=7)
 
-    def export_agent_package(
-        self, *, workspace_id: str, agent_id: str, version_id: UUID | None, include_disabled: bool = False
-    ) -> RosterAgentPackageExport:
-        self.calls.append(("agent", workspace_id, agent_id, version_id, include_disabled))
-        return RosterAgentPackageExport(archive=BytesIO(b"agent"), filename="agent.ifpkg", size=5)
+    def prepare_publication(self, context: RequestContext, app_id: str) -> RosterAgentPackageExport:
+        self.calls.append(("publish", context, app_id))
+        return RosterAgentPackageExport(archive=BytesIO(b"package"), filename="example.ifpkg", size=7)
 
 
 @dataclass
@@ -401,7 +403,7 @@ def test_copy_success_requires_materialized_app_and_enriches_permissions(ports: 
     assert access.calls == [("inherit", "app", "app"), ("created_permissions", CONTEXT, "app")]
     assert apps.calls == [("get", CONTEXT, "app")]
     assert transfers.calls == [
-        ("dsl", CONTEXT, "app", AppExportOptions(include_secret=True, preserve_agent_bindings=True), False),
+        ("copy_source", CONTEXT, "app"),
         (
             "copy",
             CONTEXT,
@@ -417,16 +419,16 @@ def test_export_routes_yaml_ordinary_package_and_agent_package(ports: Ports) -> 
     service, apps, _, transfers, _ = ports
     options = AppExportOptions(format="yaml", include_secret=True, workflow_id="workflow")
     assert service.export(CONTEXT, "app", options) == "app: example"
-    assert apps.calls == [("export_reference", CONTEXT, "app")]
-    assert transfers.calls[-1] == ("dsl", CONTEXT, "app", options, True)
+    assert apps.calls == []
+    assert transfers.calls[-1] == ("dsl", CONTEXT, "app", options)
     archive = service.export(CONTEXT, "app", AppExportOptions())
-    assert transfers.calls[-1] == ("package", CONTEXT, "app", AppExportOptions(), True)
+    assert transfers.calls[-1] == ("package", CONTEXT, "app", AppExportOptions())
     assert isinstance(archive, RosterAgentPackageExport)
     archive.close()
     apps.source = replace(apps.source, mode="agent", bound_agent_id="agent")
     version = uuid4()
     archive = service.export(CONTEXT, "app", AppExportOptions(version_id=version))
-    assert transfers.calls[-1] == ("agent", "workspace", "agent", version, True)
+    assert transfers.calls[-1] == ("package", CONTEXT, "app", AppExportOptions(version_id=version))
     assert isinstance(archive, RosterAgentPackageExport)
     archive.close()
 
@@ -441,10 +443,6 @@ def test_export_rejects_invalid_or_unpaid_version_before_exporting(ports: Ports)
     with pytest.raises(AppExportPaidPlanRequiredError):
         service.export(CONTEXT, "app", options)
     assert transfers.calls == []
-    access.paid = True
-    apps.source = replace(apps.source, bound_agent_id=None)
-    with pytest.raises(ConsoleAppNotFoundError, match="Agent not found"):
-        service.export(CONTEXT, "app", AppExportOptions())
 
 
 @pytest.mark.parametrize("mode", ["chat", "workflow", "agent"])
@@ -452,15 +450,12 @@ def test_publish_orders_package_upload_authorization_and_redirect_without_secret
     service, apps, _, transfers, creators = ports
     apps.source = replace(apps.source, mode=mode, bound_agent_id="agent" if mode == "agent" else None)
     assert service.publish(CONTEXT, "app") == "https://creators.example.com"
-    if mode == "agent":
-        assert transfers.calls == [("agent", "workspace", "agent", None, False)]
-        filename, payload = "agent.ifpkg", b"agent"
-    else:
-        assert transfers.calls == [
-            ("package", CONTEXT, "app", AppExportOptions(format="ifpkg", include_secret=False), False)
-        ]
-        filename, payload = "example.ifpkg", b"package"
-    assert creators.calls == [("upload", filename, payload), ("authorize", "actor"), ("redirect", "claim", "code")]
+    assert transfers.calls == [("publish", CONTEXT, "app")]
+    assert creators.calls == [
+        ("upload", "example.ifpkg", b"package"),
+        ("authorize", "actor"),
+        ("redirect", "claim", "code"),
+    ]
     assert len(creators.uploads) == 1
     assert creators.uploads[0].closed
     assert apps.calls == [("get_reference", CONTEXT, "app")]
@@ -477,14 +472,6 @@ def test_publish_closes_package_and_stops_after_failure(ports: Ports, failure: L
     if failure == "authorize":
         expected.append(("authorize", "actor"))
     assert creators.calls == expected
-
-
-def test_publish_rejects_unbound_agent_before_upload(ports: Ports) -> None:
-    service, apps, _, transfers, creators = ports
-    apps.source = replace(apps.source, mode="agent")
-    with pytest.raises(ConsoleAppNotFoundError, match="Agent not found"):
-        service.publish(CONTEXT, "app")
-    assert transfers.calls == creators.calls == []
 
 
 def test_disabled_creators_has_no_export_or_external_effects(ports: Ports) -> None:
@@ -1363,6 +1350,39 @@ def test_disabled_resource_retains_only_scoped_export_and_deletion(
         assert session.get(App, app_id) is None
         if agent:
             assert session.scalars(select(Agent.status).where(Agent.app_id == app_id)).one() == AgentStatus.ARCHIVED
+
+
+def test_publication_rechecks_source_before_upload(
+    app_services: AppServices,
+    workspaces: Workspaces,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def disable_after_reference(_self: CreatorsPlatformGateway) -> None:
+        with sqlite_session_factory.begin() as session:
+            session.get_one(App, workspaces.caller_app_id).status = AppStatus.DISABLED
+
+    monkeypatch.setattr(CreatorsPlatformGateway, "require_enabled", disable_after_reference)
+    monkeypatch.setattr(CreatorsPlatformGateway, "upload", lambda *_a, **_kw: pytest.fail("Uploaded disabled App"))
+    with pytest.raises(ConsoleResourceQuotaDisabledError):
+        app_services.console.publish(workspaces.source, workspaces.caller_app_id)
+
+
+def test_unbound_agent_cannot_be_packaged_for_export_or_publication(
+    app_services: AppServices,
+    workspaces: Workspaces,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.get_one(App, workspaces.caller_app_id).mode = AppMode.AGENT
+    monkeypatch.setattr(CreatorsPlatformGateway, "require_enabled", lambda _self: None)
+    for operation in (
+        lambda: app_services.console.export(workspaces.source, workspaces.caller_app_id, AppExportOptions()),
+        lambda: app_services.console.publish(workspaces.source, workspaces.caller_app_id),
+    ):
+        with pytest.raises(AppExportAgentNotFoundError, match="Agent not found"):
+            operation()
 
 
 def test_management_exits_do_not_expose_a_hidden_runtime_app(

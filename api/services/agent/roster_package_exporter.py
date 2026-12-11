@@ -1,4 +1,4 @@
-"""Export active Roster Agents as portable YAML definitions or ``.ifpkg`` archives."""
+"""Export scoped Roster Agent definitions, allowing quota-disabled sources only for explicit downloads."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import re
 import tempfile
 import zipfile
 from collections.abc import Callable
+from functools import partial
 from typing import BinaryIO, cast
 from uuid import UUID
 
@@ -60,40 +61,54 @@ class RosterAgentPackageExporter:
         self._dependency_provider = dependency_provider or DependenciesAnalysisService.generate_dependencies
 
     def export(
-        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, include_disabled: bool = False
+        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, app_id: str | None = None
     ) -> RosterAgentPackageExport:
-        app, resources = self.collect(
-            tenant_id=tenant_id, agent_id=agent_id, version_id=version_id, include_disabled=include_disabled
+        app, resources = self.collect(tenant_id=tenant_id, agent_id=agent_id, app_id=app_id, version_id=version_id)
+        return self._build_archive(app=app, resources=resources)
+
+    def export_for_download(
+        self, *, tenant_id: str, app_id: str, agent_id: str, version_id: UUID | None
+    ) -> RosterAgentPackageExport:
+        """Export the admitted App's bound Agent, including a disabled but never an archived source."""
+        app, resources = self._collect(
+            tenant_id,
+            version_id,
+            partial(
+                find_roster_package_source, tenant_id=tenant_id, agent_id=agent_id, app_id=app_id, include_disabled=True
+            ),
         )
         return self._build_archive(app=app, resources=resources)
 
     def export_yaml(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> str:
         """Reuse the standard YAML export semantics, including omitted asset references."""
         with session_factory.create_session() as session:
-            _, app_model = self._load_source(session=session, tenant_id=tenant_id, agent_id=agent_id)
+            _, app_model = self._require_source(
+                find_roster_package_source(session, tenant_id=tenant_id, agent_id=agent_id)
+            )
             return AppDslService.export_dsl(app_model=app_model, session=session, version_id=version_id)
 
     @staticmethod
-    def _load_source(
-        *, session: Session, tenant_id: str, agent_id: str, include_disabled: bool = False
-    ) -> tuple[Agent, App]:
-        """Resolve the admitted Roster Agent and its package App in the export session."""
-        source = find_roster_package_source(
-            session, tenant_id=tenant_id, agent_id=agent_id, include_disabled=include_disabled
-        )
+    def _require_source(source: tuple[Agent, App] | None) -> tuple[Agent, App]:
         if source is None:
             raise AgentNotFoundError()
         return source
 
     def collect(
-        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, include_disabled: bool = False
+        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, app_id: str | None = None
     ) -> tuple[AgentAppDsl, AgentPackageResourceExporter]:
-        """Collect configuration and resource references without serializing a package."""
+        """Collect an active source for reuse without serializing a package."""
+        return self._collect(
+            tenant_id,
+            version_id,
+            partial(find_roster_package_source, tenant_id=tenant_id, agent_id=agent_id, app_id=app_id),
+        )
+
+    def _collect(
+        self, tenant_id: str, version_id: UUID | None, load_source: Callable[[Session], tuple[Agent, App] | None]
+    ) -> tuple[AgentAppDsl, AgentPackageResourceExporter]:
         resources = AgentPackageResourceExporter(storage_backend=self._storage)
         with session_factory.create_session() as session:
-            agent, app_model = self._load_source(
-                session=session, tenant_id=tenant_id, agent_id=agent_id, include_disabled=include_disabled
-            )
+            agent, app_model = self._require_source(load_source(session))
 
             draft = None
             snapshot_id = agent.active_config_snapshot_id
