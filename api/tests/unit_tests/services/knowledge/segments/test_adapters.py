@@ -2502,6 +2502,88 @@ def test_child_crud_keeps_keyword_index_in_sync(
         assert probe.writes == 0
 
 
+def test_child_keywords_are_published_when_commit_succeeds_but_acknowledgement_fails(
+    indexing_probe: IndexingProbe,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Publish both vectors and keywords when a reread confirms the child commit really succeeded."""
+    from core.rag.datasource.keyword.jieba.jieba import Jieba
+    from tests.helpers.unit.config_override import apply_config_overrides
+
+    app, _, probe = indexing_probe
+    _persist_index_batch(sqlite_session_factory, doc_form=IndexStructureType.PARENT_CHILD_INDEX)
+    apply_config_overrides(monkeypatch, KEYWORD_DATA_SOURCE_TYPE="database")
+    child_writers: set[Session] = set()
+
+    def remember_child_write(session: Session, _context: object, _instances: object) -> None:
+        """Mark sessions adding a child so unrelated transactions are left untouched."""
+        if any(isinstance(row, ChildChunk) for row in session.new):
+            child_writers.add(session)
+
+    def lose_acknowledgement(session: Session) -> None:
+        """Simulate a connection error after the real child commit, not before it."""
+        if session in child_writers:
+            child_writers.remove(session)
+            raise RuntimeError("child commit acknowledgement lost")
+
+    event.listen(sqlite_session_factory.class_, "before_flush", remember_child_write)
+    event.listen(sqlite_session_factory.class_, "after_commit", lose_acknowledgement)
+    try:
+        child = app.create_child_chunk(
+            RequestContext("request", None, "author", "workspace-1"),
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id="first",
+            content="alpha",
+        )
+    finally:
+        event.remove(sqlite_session_factory.class_, "after_commit", lose_acknowledgement)
+        event.remove(sqlite_session_factory.class_, "before_flush", remember_child_write)
+
+    with sqlite_session_factory() as session:
+        dataset = session.get_one(Dataset, "dataset-1")
+        persisted = session.get_one(ChildChunk, child.id)
+        hits = Jieba(dataset).search("alpha", session=session)
+        assert [hit.metadata["doc_id"] for hit in hits] == [persisted.index_node_id]
+    assert probe.writes == 1
+    assert not probe.deleted_ids
+
+
+def test_child_keyword_error_does_not_revert_committed_child_or_vector(
+    indexing_probe: IndexingProbe,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Report a keyword publication failure without rolling back the already committed child."""
+    from core.rag.datasource.keyword.jieba.jieba import JiebaKeywordTableHandler
+    from services.knowledge.segments.application import ChildChunkIndexingApplicationError
+
+    app, repository, probe = indexing_probe
+    _persist_index_batch(sqlite_session_factory, doc_form=IndexStructureType.PARENT_CHILD_INDEX)
+
+    def fail_keyword_extraction(_handler: JiebaKeywordTableHandler, _text: str, _count: int) -> set[str]:
+        """Fail the keyword path after verifying the child transaction released its locks."""
+        assert probe.child_publication_depth == 0
+        raise RuntimeError("keyword extraction unavailable")
+
+    monkeypatch.setattr(JiebaKeywordTableHandler, "extract_keywords", fail_keyword_extraction)
+    with pytest.raises(ChildChunkIndexingApplicationError, match="keyword extraction unavailable"):
+        app.create_child_chunk(
+            RequestContext("request", None, "author", "workspace-1"),
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id="first",
+            content="alpha",
+        )
+    ref = DatasetRef("workspace-1", "dataset-1").document("document-1").segment("first")
+    children = repository.get_children(ref)
+    assert children is not None
+    assert [child.data.content for child in children] == ["alpha"]
+    assert probe.writes == 1
+    assert not probe.deleted_ids
+
+
 @pytest.mark.parametrize(
     ("owner_change", "expected_ids"),
     [
