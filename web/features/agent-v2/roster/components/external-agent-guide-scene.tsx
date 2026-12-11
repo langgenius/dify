@@ -10,13 +10,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
-import {
-  Select,
-  SelectIcon,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '@langgenius/dify-ui/select'
+import { Select, SelectLabel, SelectTrigger, SelectValue } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
@@ -332,7 +326,6 @@ function ConnectScene({ endpoint }: { endpoint: string }) {
                   <SelectLabel>{t(($) => $['external.connection.authentication'])}</SelectLabel>
                   <SelectTrigger>
                     <SelectValue />
-                    <SelectIcon />
                   </SelectTrigger>
                 </div>
               </Select>
