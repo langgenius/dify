@@ -136,29 +136,69 @@ export const inputVarTypeToVarType = (type: InputVarType): VarType => {
   )
 }
 
-const structTypeToVarType = (type: Type, isArray?: boolean): VarType => {
-  if (isArray) {
-    return (
-      (
-        {
-          [Type.string]: VarType.arrayString,
-          [Type.number]: VarType.arrayNumber,
-          [Type.object]: VarType.arrayObject,
-        } as any
-      )[type] || VarType.string
-    )
+const normalizeStructFieldType = (type: unknown): string | undefined => {
+  if (Array.isArray(type))
+    return type.find((item) => typeof item === 'string' && item !== 'null') ?? type[0]
+  return typeof type === 'string' ? type : undefined
+}
+
+export const structFieldToVarType = (field?: StructField): VarType => {
+  if (!field) return VarType.string
+  if (field.schemaType === 'file') return VarType.file
+
+  const normalizedType = normalizeStructFieldType(field.type)
+  if (normalizedType === Type.array) {
+    const itemField = Array.isArray(field.items) ? field.items[0] : field.items
+    if (!itemField) return VarType.array
+    if (itemField.schemaType === 'file') return VarType.arrayFile
+
+    const itemType = normalizeStructFieldType(itemField.type)
+    switch (itemType) {
+      case 'string':
+        return VarType.arrayString
+      case 'number':
+      case 'integer':
+        return VarType.arrayNumber
+      case 'boolean':
+        return VarType.arrayBoolean
+      case 'object':
+        return VarType.arrayObject
+      case 'file':
+        return VarType.arrayFile
+      default:
+        return VarType.array
+    }
   }
-  return (
-    (
-      {
-        [Type.string]: VarType.string,
-        [Type.number]: VarType.number,
-        [Type.boolean]: VarType.boolean,
-        [Type.object]: VarType.object,
-        [Type.array]: VarType.array,
-      } as any
-    )[type] || VarType.string
-  )
+
+  switch (normalizedType) {
+    case 'string':
+      return VarType.string
+    case 'number':
+      return VarType.number
+    case 'integer':
+      return VarType.integer
+    case 'boolean':
+      return VarType.boolean
+    case 'object':
+      return VarType.object
+    case 'file':
+      return VarType.file
+    case 'array[string]':
+      return VarType.arrayString
+    case 'array[number]':
+    case 'array[integer]':
+      return VarType.arrayNumber
+    case 'array[boolean]':
+      return VarType.arrayBoolean
+    case 'array[object]':
+      return VarType.arrayObject
+    case 'array[file]':
+      return VarType.arrayFile
+    case 'array[any]':
+      return VarType.arrayAny
+    default:
+      return VarType.string
+  }
 }
 
 export const varTypeToStructType = (type: VarType): Type => {
@@ -187,15 +227,13 @@ const findExceptVarInStructuredProperties = (
     Object.keys(properties).forEach((key) => {
       const item = properties[key]
       const isObj = item!.type === Type.object
-      const isArray = item!.type === Type.array
-      const arrayType = item!.items?.type
 
       if (
         !isObj &&
         !filterVar(
           {
             variable: key,
-            type: structTypeToVarType(isArray ? arrayType! : item!.type, isArray),
+            type: structFieldToVarType(item),
           },
           [key],
         )
@@ -221,14 +259,12 @@ const findExceptVarInStructuredOutput = (
     Object.keys(properties).forEach((key) => {
       const item = properties[key]
       const isObj = item!.type === Type.object
-      const isArray = item!.type === Type.array
-      const arrayType = item!.items?.type
       if (
         !isObj &&
         !filterVar(
           {
             variable: key,
-            type: structTypeToVarType(isArray ? arrayType! : item!.type, isArray),
+            type: structFieldToVarType(item),
           },
           [key],
         )
@@ -1104,8 +1140,13 @@ export const getVarType = ({
         const isLast = i === valueSelector.length - 3
         if (!currProperties) return
 
-        currProperties = currProperties.properties[key]
-        if (isLast) type = structTypeToVarType(currProperties?.type)
+        currProperties = currProperties.properties?.[key]
+        if (isLast) {
+          type =
+            preferSchemaType && currProperties?.schemaType
+              ? (currProperties.schemaType as VarType)
+              : structFieldToVarType(currProperties)
+        }
       })
       return type
     }
