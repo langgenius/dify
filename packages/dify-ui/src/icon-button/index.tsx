@@ -19,7 +19,10 @@ import { resolveClassName } from '../internal/resolve-class-name'
  * icon button's look without button semantics.
  */
 const iconButtonVariants = cva(
-  [focusRingClassName, 'inline-flex items-center justify-center data-disabled:cursor-not-allowed'],
+  [
+    focusRingClassName,
+    'inline-flex touch-manipulation items-center justify-center select-none data-disabled:cursor-not-allowed',
+  ],
   {
     variants: {
       variant: {

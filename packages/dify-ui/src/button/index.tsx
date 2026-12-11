@@ -19,7 +19,7 @@ import { resolveClassName } from '../internal/resolve-class-name'
 const buttonVariants = cva(
   [
     focusRingClassName,
-    'inline-flex items-center justify-center overflow-hidden whitespace-nowrap data-disabled:cursor-not-allowed',
+    'inline-flex touch-manipulation items-center justify-center overflow-hidden whitespace-nowrap select-none data-disabled:cursor-not-allowed',
   ],
   {
     variants: {

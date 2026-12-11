@@ -26,12 +26,12 @@ export const sharedButtonVariants = {
   ghost: [
     'text-components-button-ghost-text',
     'hover:bg-components-button-ghost-bg-hover',
-    'data-disabled:text-components-button-ghost-text-disabled',
+    'data-disabled:text-components-button-ghost-text-disabled data-disabled:hover:bg-transparent',
   ],
   'ghost-accent': [
     'text-components-button-secondary-accent-text',
     'hover:bg-state-accent-hover',
-    'data-disabled:text-components-button-secondary-accent-text-disabled',
+    'data-disabled:text-components-button-secondary-accent-text-disabled data-disabled:hover:bg-transparent',
   ],
 }
 
