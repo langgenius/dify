@@ -2,6 +2,7 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -13,8 +14,8 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import { memo } from 'react'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import {
   isFileFormInput,
   isFileListFormInput,
@@ -24,17 +25,18 @@ import {
 
 export type HumanInputFieldValue = string | FileEntity | FileEntity[] | null
 
-type Props = Readonly<{
+type Props = {
   field: FormInputItem
+  label?: string
   value?: HumanInputFieldValue
   onChange: (value: HumanInputFieldValue) => void
-}>
+}
 
-const HumanInputFieldRenderer = ({ field, value, onChange }: Props) => {
+const HumanInputFieldRenderer = ({ field, label, value, onChange }: Props) => {
   if (isParagraphFormInput(field)) {
     return (
       <Textarea
-        aria-label={field.output_variable_name}
+        aria-label={label ?? field.output_variable_name}
         className="h-26 sm:text-xs"
         value={typeof value === 'string' ? value : ''}
         onValueChange={(nextValue) => onChange(nextValue)}
@@ -57,8 +59,9 @@ const HumanInputFieldRenderer = ({ field, value, onChange }: Props) => {
           onChange(nextValue)
         }}
       >
-        <SelectTrigger size="large" className="w-full" aria-label={field.output_variable_name}>
+        <SelectTrigger size="large" aria-label={label ?? field.output_variable_name}>
           <SelectValue />
+          <SelectIcon />
         </SelectTrigger>
         <SelectPortal>
           <SelectPositioner>
@@ -114,4 +117,4 @@ const HumanInputFieldRenderer = ({ field, value, onChange }: Props) => {
   return null
 }
 
-export default React.memo(HumanInputFieldRenderer)
+export default memo(HumanInputFieldRenderer)

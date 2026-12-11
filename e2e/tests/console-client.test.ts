@@ -137,8 +137,8 @@ describe('createPlaywrightFetch', () => {
       expect.objectContaining({ 'content-type': expect.stringContaining('multipart/form-data') }),
     )
     expect(Buffer.isBuffer(options?.data)).toBe(true)
-    expect((options?.data as Buffer).toString()).toContain('plugin.difypkg')
-    expect((options?.data as Buffer).toString()).toContain('plugin-package')
+    expect((options?.data as Buffer | undefined)?.toString()).toContain('plugin.difypkg')
+    expect((options?.data as Buffer | undefined)?.toString()).toContain('plugin-package')
   })
 
   it('rejects redirects as an authentication or routing infrastructure failure', async () => {

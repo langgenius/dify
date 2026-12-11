@@ -13,13 +13,21 @@ import {
   zArchivedDocumentImmutableError,
   zAudioTooLargeError,
   zCompletionRequestError,
+  zConversationCursorNotFoundError,
+  zConversationFirstMessageNotFoundError,
+  zConversationNotFoundError,
+  zConversationVariableNotFoundError,
+  zConversationVariableTypeMismatchError,
+  zDatasetConcurrentUpdateError,
   zDatasetNameDuplicateError,
+  zDatasetNotInitializedError,
   zEndUserNotFoundError,
   zFileAccessDeniedError,
   zFileExtensionBlockedError,
   zFileNotFoundError,
   zFileTooLargeError,
   zFilenameNotExistsError,
+  zForbiddenError,
   zHumanInputFormExpiredError,
   zHumanInputFormSubmittedError,
   zInvalidActionError,
@@ -35,6 +43,7 @@ import {
   zKnowledgeFsRequestTooLargeError,
   zKnowledgeFsResourceNotFoundError,
   zKnowledgeFsUpstreamUnavailableError,
+  zMessageFeedbackRatingRequiredError,
   zModelCurrentlyNotSupportError,
   zNoAudioUploadedError,
   zNoFileUploadedError,
@@ -82,6 +91,10 @@ import {
   zDeleteKnowledgeFsSpacesByControlSpaceIdDocumentsByDocumentIdResponse,
   zDeleteKnowledgeFsSpacesByControlSpaceIdJobsByJobIdPath,
   zDeleteKnowledgeFsSpacesByControlSpaceIdJobsByJobIdResponse,
+  zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdBody,
+  zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdHeaders,
+  zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdPath,
+  zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdResponse,
   zDeleteKnowledgeFsSpacesByControlSpaceIdResearchTasksByTaskIdPath,
   zDeleteKnowledgeFsSpacesByControlSpaceIdResearchTasksByTaskIdResponse,
   zDeleteKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdBody,
@@ -497,6 +510,15 @@ export const get2 = oc
   })
   .input(z.object({ query: zGetAppFeedbacksQuery.optional() }).optional())
   .output(zGetAppFeedbacksResponse)
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    forbidden: { status: 403, data: zForbiddenError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 export const feedbacks = {
   get: get2,
@@ -524,6 +546,14 @@ export const get3 = oc
   })
   .input(z.object({ params: zGetAppsAnnotationReplyByActionStatusByJobIdPath }))
   .output(zGetAppsAnnotationReplyByActionStatusByJobIdResponse)
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 export const byJobId = {
   get: get3,
@@ -556,6 +586,14 @@ export const post = oc
     }),
   )
   .output(zPostAppsAnnotationReplyByActionResponse)
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 export const byAction = {
   post,
@@ -584,6 +622,14 @@ export const delete_ = oc
   })
   .input(z.object({ params: zDeleteAppsAnnotationsByAnnotationIdPath }))
   .output(zDeleteAppsAnnotationsByAnnotationIdResponse)
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 /**
  * Update Annotation
@@ -607,6 +653,14 @@ export const put = oc
     }),
   )
   .output(zPutAppsAnnotationsByAnnotationIdResponse)
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 export const byAnnotationId = {
   delete: delete_,
@@ -631,6 +685,14 @@ export const get4 = oc
   })
   .input(z.object({ query: zGetAppsAnnotationsQuery.optional() }).optional())
   .output(zGetAppsAnnotationsResponse)
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 /**
  * Create Annotation
@@ -651,6 +713,14 @@ export const post2 = oc
   })
   .input(z.object({ body: zPostAppsAnnotationsBody }))
   .output(zPostAppsAnnotationsResponse)
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 export const annotations = {
   get: get4,
@@ -855,7 +925,20 @@ export const post8 = oc
     }),
   )
   .output(zPostConversationsByConversationIdNameResponse)
-  .errors({ not_chat_app: { status: 400, data: zNotChatAppError } })
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    conversation_first_message_not_found: {
+      status: 404,
+      data: zConversationFirstMessageNotFoundError,
+    },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 export const name = {
   post: post8,
@@ -884,7 +967,21 @@ export const put2 = oc
     }),
   )
   .output(zPutConversationsByConversationIdVariablesByVariableIdResponse)
-  .errors({ not_chat_app: { status: 400, data: zNotChatAppError } })
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    conversation_variable_not_found: { status: 404, data: zConversationVariableNotFoundError },
+    conversation_variable_type_mismatch: {
+      status: 400,
+      data: zConversationVariableTypeMismatchError,
+    },
+    forbidden: { status: 403, data: zForbiddenError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 export const byVariableId = {
   put: put2,
@@ -912,7 +1009,17 @@ export const get5 = oc
     }),
   )
   .output(zGetConversationsByConversationIdVariablesResponse)
-  .errors({ not_chat_app: { status: 400, data: zNotChatAppError } })
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    conversation_variable_not_found: { status: 404, data: zConversationVariableNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 export const variables = {
   get: get5,
@@ -942,7 +1049,16 @@ export const delete2 = oc
     }),
   )
   .output(zDeleteConversationsByConversationIdResponse)
-  .errors({ not_chat_app: { status: 400, data: zNotChatAppError } })
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 export const byConversationId = {
   delete: delete2,
@@ -968,7 +1084,17 @@ export const get6 = oc
   })
   .input(z.object({ query: zGetConversationsQuery.optional() }).optional())
   .output(zGetConversationsResponse)
-  .errors({ not_chat_app: { status: 400, data: zNotChatAppError } })
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    conversation_cursor_not_found: { status: 404, data: zConversationCursorNotFoundError },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    forbidden: { status: 403, data: zForbiddenError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 export const conversations = {
   get: get6,
@@ -1165,8 +1291,10 @@ export const post13 = oc
   .errors({
     file_too_large: { status: 413, data: zFileTooLargeError },
     filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     no_file_uploaded: { status: 400, data: zNoFileUploadedError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     too_many_files: { status: 400, data: zTooManyFilesError },
   })
 
@@ -1199,8 +1327,10 @@ export const post14 = oc
   .errors({
     file_too_large: { status: 413, data: zFileTooLargeError },
     filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     no_file_uploaded: { status: 400, data: zNoFileUploadedError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     too_many_files: { status: 400, data: zTooManyFilesError },
   })
 
@@ -1231,7 +1361,11 @@ export const post15 = oc
     }),
   )
   .output(zPostDatasetsByDatasetIdDocumentCreateByTextResponse)
-  .errors({ provider_not_initialize: { status: 400, data: zProviderNotInitializeError } })
+  .errors({
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  })
 
 /**
  * Create document by text through the deprecated underscore alias
@@ -1259,7 +1393,11 @@ export const post16 = oc
     }),
   )
   .output(zPostDatasetsByDatasetIdDocumentCreateByText2Response)
-  .errors({ provider_not_initialize: { status: 400, data: zProviderNotInitializeError } })
+  .errors({
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  })
 
 export const createByText = {
   post: post16,
@@ -1583,7 +1721,10 @@ export const post20 = oc
     }),
   )
   .output(zPostDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdResponse)
-  .errors({ provider_not_initialize: { status: 400, data: zProviderNotInitializeError } })
+  .errors({
+    invalid_action: { status: 400, data: zInvalidActionError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  })
 
 export const bySegmentId = {
   delete: delete5,
@@ -1677,7 +1818,9 @@ export const post22 = oc
   .errors({
     file_too_large: { status: 413, data: zFileTooLargeError },
     filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     too_many_files: { status: 400, data: zTooManyFilesError },
     unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
   })
@@ -1711,7 +1854,9 @@ export const post23 = oc
   .errors({
     file_too_large: { status: 413, data: zFileTooLargeError },
     filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     too_many_files: { status: 400, data: zTooManyFilesError },
     unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
   })
@@ -1723,12 +1868,12 @@ export const updateByFile = {
 /**
  * Update Document by Text
  *
- * Update an existing document's text content, name, or processing configuration. Re-triggers indexing if content changes — use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.
+ * Update an existing document's text content, name, or processing configuration. Changing only the name updates document metadata without reindexing. Providing text, including an empty string, or a processing rule re-triggers indexing; use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.
  */
 export const post24 = oc
   .route({
     description:
-      "Update an existing document's text content, name, or processing configuration. Re-triggers indexing if content changes — use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.",
+      "Update an existing document's text content, name, or processing configuration. Changing only the name updates document metadata without reindexing. Providing text, including an empty string, or a processing rule re-triggers indexing; use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.",
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postDatasetsByDatasetIdDocumentsByDocumentIdUpdateByText',
@@ -1743,12 +1888,16 @@ export const post24 = oc
     }),
   )
   .output(zPostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextResponse)
-  .errors({ provider_not_initialize: { status: 400, data: zProviderNotInitializeError } })
+  .errors({
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  })
 
 /**
  * Update document by text through the deprecated underscore alias
  *
- * Deprecated legacy alias for updating an existing document by providing text content. Use /datasets/{dataset_id}/documents/{document_id}/update-by-text instead.
+ * Deprecated legacy alias for updating an existing document's name, text content, or processing rule. Name-only updates do not reindex the document. Use /datasets/{dataset_id}/documents/{document_id}/update-by-text instead.
  *
  * @deprecated
  */
@@ -1756,7 +1905,7 @@ export const post25 = oc
   .route({
     deprecated: true,
     description:
-      'Deprecated legacy alias for updating an existing document by providing text content. Use /datasets/{dataset_id}/documents/{document_id}/update-by-text instead.',
+      "Deprecated legacy alias for updating an existing document's name, text content, or processing rule. Name-only updates do not reindex the document. Use /datasets/{dataset_id}/documents/{document_id}/update-by-text instead.",
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postDatasetsByDatasetIdDocumentsByDocumentIdUpdateByText',
@@ -1771,7 +1920,11 @@ export const post25 = oc
     }),
   )
   .output(zPostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByText2Response)
-  .errors({ provider_not_initialize: { status: 400, data: zProviderNotInitializeError } })
+  .errors({
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  })
 
 export const updateByText = {
   post: post25,
@@ -1848,7 +2001,9 @@ export const patch4 = oc
   .errors({
     file_too_large: { status: 413, data: zFileTooLargeError },
     filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     too_many_files: { status: 400, data: zTooManyFilesError },
     unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
   })
@@ -1924,6 +2079,7 @@ export const post26 = oc
   .output(zPostDatasetsByDatasetIdHitTestingResponse)
   .errors({
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    dataset_not_initialized: { status: 400, data: zDatasetNotInitializedError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
@@ -2206,6 +2362,7 @@ export const post31 = oc
   .output(zPostDatasetsByDatasetIdRetrieveResponse)
   .errors({
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    dataset_not_initialized: { status: 400, data: zDatasetNotInitializedError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
@@ -2293,6 +2450,7 @@ export const patch6 = oc
   })
   .input(z.object({ body: zPatchDatasetsByDatasetIdBody, params: zPatchDatasetsByDatasetIdPath }))
   .output(zPatchDatasetsByDatasetIdResponse)
+  .errors({ dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError } })
 
 export const byDatasetId = {
   delete: delete8,
@@ -3232,6 +3390,41 @@ export const processingTasks = {
   byTaskId: byTaskId3,
 }
 
+/**
+ * Delete a logical document and its historical revisions. Use the logical document ID and its rowVersion as expectedRevision; the accepted deletion job runs asynchronously.
+ */
+export const delete12 = oc
+  .route({
+    description:
+      'Delete a logical document and its historical revisions. Use the logical document ID and its rowVersion as expectedRevision; the accepted deletion job runs asynchronously.',
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentId',
+    path: '/knowledge-fs/spaces/{control_space_id}/logical-documents/{document_id}',
+    successStatus: 202,
+    tags: ['service_api'],
+  })
+  .input(
+    z.object({
+      body: zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdBody,
+      headers: zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdHeaders,
+      params: zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdPath,
+    }),
+  )
+  .output(zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdResponse)
+  .errors({
+    knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
+    knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
+    knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
+    knowledge_fs_invalid_request: { status: 400, data: zKnowledgeFsInvalidRequestError },
+    knowledge_fs_operation_unavailable: {
+      status: 503,
+      data: zKnowledgeFsOperationUnavailableError,
+    },
+    knowledge_fs_resource_not_found: { status: 404, data: zKnowledgeFsResourceNotFoundError },
+    knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
+  })
+
 export const get39 = oc
   .route({
     inputStructure: 'detailed',
@@ -3257,6 +3450,7 @@ export const get39 = oc
   })
 
 export const byDocumentId3 = {
+  delete: delete12,
   get: get39,
   processingTasks,
 }
@@ -3454,7 +3648,7 @@ export const resume = {
   post: post42,
 }
 
-export const delete12 = oc
+export const delete13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -3500,7 +3694,7 @@ export const get42 = oc
   })
 
 export const byTaskId4 = {
-  delete: delete12,
+  delete: delete13,
   get: get42,
   partials,
   resume,
@@ -4360,7 +4554,7 @@ export const workflowImports = {
   post: post56,
 }
 
-export const delete13 = oc
+export const delete14 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -4442,7 +4636,7 @@ export const patch9 = oc
   })
 
 export const bySourceId = {
-  delete: delete13,
+  delete: delete14,
   get: get54,
   patch: patch9,
   crawl,
@@ -4728,6 +4922,16 @@ export const post58 = oc
     }),
   )
   .output(zPostMessagesByMessageIdFeedbacksResponse)
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    forbidden: { status: 403, data: zForbiddenError },
+    message_feedback_rating_required: { status: 400, data: zMessageFeedbackRatingRequiredError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 export const feedbacks2 = {
   post: post58,
@@ -4767,6 +4971,7 @@ export const get61 = oc
     },
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    forbidden: { status: 403, data: zForbiddenError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     not_chat_app: { status: 400, data: zNotChatAppError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
@@ -4802,7 +5007,16 @@ export const get62 = oc
   })
   .input(z.object({ query: zGetMessagesQuery }))
   .output(zGetMessagesResponse)
-  .errors({ not_chat_app: { status: 400, data: zNotChatAppError } })
+  .errors({
+    app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+    app_api_disabled: { status: 403, data: zAppApiDisabledError },
+    app_not_found: { status: 403, data: zAppNotFoundError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    forbidden: { status: 403, data: zForbiddenError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+  })
 
 export const messages = {
   get: get62,

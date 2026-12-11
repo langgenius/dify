@@ -6,13 +6,13 @@ Includes Redis cache operations, database queries, and single-flight concurrency
 """
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, override
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import Unauthorized
 
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client, redis_fallback
@@ -20,6 +20,10 @@ from libs.datetime_utils import naive_utc_now
 from models.model import ApiToken
 
 logger = logging.getLogger(__name__)
+
+
+class ApiTokenInvalidError(Exception):
+    """The credential does not identify a valid API token for the requested scope."""
 
 
 # ---------------------------------------------------------------------
@@ -44,7 +48,7 @@ class CachedApiToken(BaseModel):
     created_at: datetime | None
 
     # Dataset key scoping (DatasetApiTokenBinding) is intentionally NOT cached here:
-    # validate_dataset_token queries the bound dataset ids per request so scope changes
+    # Knowledge API admission queries the bound dataset ids per request so scope changes
     # take effect immediately. Unknown fields in older cache entries are ignored.
 
     @override
@@ -68,10 +72,20 @@ ACTIVE_TOKEN_KEY_PREFIX = "api_token_active:"
 
 
 class ApiTokenCache:
-    """
-    Redis cache wrapper for API tokens.
-    Handles serialization, deserialization, and cache invalidation.
-    """
+    """Redis cache wrapper for API token serialization and invalidation."""
+
+    @staticmethod
+    def delete_after_commit(session: Session, tokens: Sequence[str], *, scope: str) -> None:
+        """Invalidate committed revocations without evicting keys on transaction failure."""
+        if not tokens:
+            return
+        revoked_tokens = tuple(tokens)
+
+        def invalidate(_session: Session) -> None:
+            for token in revoked_tokens:
+                ApiTokenCache.delete(token, scope)
+
+        event.listen(session, "after_commit", invalidate, once=True)
 
     @staticmethod
     def make_active_key(token: str, scope: str | None = None) -> str:
@@ -320,7 +334,7 @@ def query_token_from_db(auth_token: str, scope: str | None) -> ApiToken:
     """
     Query API token from database and cache the result.
 
-    Raises Unauthorized if token is invalid.
+    Raises ApiTokenInvalidError if the token is invalid for the requested scope.
     """
     with Session(db.engine, expire_on_commit=False) as session:
         stmt = select(ApiToken).where(ApiToken.token == auth_token, ApiToken.type == scope)
@@ -328,14 +342,14 @@ def query_token_from_db(auth_token: str, scope: str | None) -> ApiToken:
 
         if not api_token:
             ApiTokenCache.set(auth_token, scope, None)
-            raise Unauthorized("Access token is invalid")
+            raise ApiTokenInvalidError("Access token is invalid")
 
         ApiTokenCache.set(auth_token, scope, api_token)
         record_token_usage(auth_token, scope)
         return api_token
 
 
-def fetch_token_with_single_flight(auth_token: str, scope: str | None) -> ApiToken | Any:
+def fetch_token_with_single_flight(auth_token: str, scope: str | None) -> ApiToken | CachedApiToken:
     """
     Fetch token from DB with single-flight pattern using Redis lock.
 
@@ -361,7 +375,7 @@ def fetch_token_with_single_flight(auth_token: str, scope: str | None) -> ApiTok
         else:
             logger.warning("Lock timeout for token: %s, proceeding with direct query", auth_token[:10])
             return query_token_from_db(auth_token, scope)
-    except Unauthorized:
+    except ApiTokenInvalidError:
         raise
     except Exception as e:
         logger.warning("Redis lock failed for token query: %s, proceeding anyway", e)

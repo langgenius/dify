@@ -62,7 +62,7 @@ const createHumanInputNode = (overrides?: Partial<HumanInputNodeType>): Node => 
     timeout: 3,
     timeout_unit: 'day' as const,
     ...overrides,
-  } as HumanInputNodeType,
+  },
 })
 
 const createStartNode = (): Node => ({
@@ -73,7 +73,7 @@ const createStartNode = (): Node => ({
     type: BlockEnum.Start,
     title: 'Start',
     desc: '',
-  } as Node['data'],
+  },
 })
 
 const createEdge = (
@@ -273,6 +273,36 @@ describe('DSL Import with Human Input Node', () => {
       ).toEqual({
         isValid: false,
         errorMessage: 'nodes.humanInput.errorMsg.emptyActionTitle',
+      })
+    })
+
+    it.each([
+      ['id', undefined, 'emptyActionId'],
+      ['id', null, 'emptyActionId'],
+      ['title', undefined, 'emptyActionTitle'],
+      ['title', null, 'emptyActionTitle'],
+    ])('validates historical action %s = %s without throwing', (field, value, error) => {
+      const action = { id: 'approve', title: 'Approve', button_style: UserActionButtonType.Primary }
+      Reflect.set(action, field, value)
+      const payload: HumanInputNodeType = {
+        type: BlockEnum.HumanInput,
+        title: 'Legacy approval',
+        desc: '',
+        delivery_methods: [{ id: 'web', type: DeliveryMethodType.WebApp, enabled: true }],
+        form_content: '',
+        inputs: [],
+        user_actions: [action],
+        timeout: 3,
+        timeout_unit: 'day',
+      }
+      expect(
+        humanInputDefault.checkValid(
+          payload,
+          withSelectorKey((key: string) => key, 'workflow'),
+        ),
+      ).toMatchObject({
+        isValid: false,
+        errorMessage: `nodes.humanInput.errorMsg.${error}`,
       })
     })
 

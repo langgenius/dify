@@ -1,6 +1,7 @@
 import type { Plugin } from '../types'
 import { describe, expect, it } from 'vite-plus/test'
-import { API_PREFIX, MARKETPLACE_API_PREFIX } from '@/config'
+import { API_PREFIX } from '@/config'
+import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
 import { getPluginCardIconUrl } from '../utils'
 
 const createPlugin = (
@@ -43,6 +44,16 @@ describe('plugins/utils', () => {
 
     it('falls back to the raw icon when tenant id is missing for non-marketplace plugins', () => {
       expect(getPluginCardIconUrl(createPlugin(), 'icon.png', '')).toBe('icon.png')
+    })
+
+    it('preserves nested workspace filenames and their URL delimiters', () => {
+      const filename = 'themes/night/plus+and&hash# 2.svg'
+      const icon = getPluginCardIconUrl(createPlugin(), filename, 'tenant-1')
+      if (typeof icon !== 'string') throw new TypeError('Expected a workspace icon URL')
+      const url = new URL(icon, 'https://console.example')
+      expect(url.searchParams.get('filename')).toBe(filename)
+      expect(url.searchParams.get('tenant_id')).toBe('tenant-1')
+      expect(url.hash).toBe('')
     })
 
     it('builds the workspace icon url for tenant-scoped plugins', () => {

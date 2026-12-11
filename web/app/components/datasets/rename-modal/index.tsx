@@ -14,6 +14,7 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
+import { useMutation } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -23,7 +24,8 @@ import {
   IconPickerTrigger,
 } from '@/app/components/base/icon-picker'
 import { toast } from '@/app/notifications'
-import { updateDatasetSetting } from '@/service/datasets'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 type RenameDatasetModalProps = {
   open: boolean
@@ -50,25 +52,45 @@ const RenameDatasetModal = ({
   onOpenChange,
   dataset,
   onSuccess,
-}: RenameDatasetModalProps) => (
-  <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="w-130">
-      <RenameDatasetForm
-        dataset={dataset}
-        onSuccess={onSuccess}
-        onClose={() => onOpenChange(false)}
-      />
-    </DialogContent>
-  </Dialog>
-)
+}: RenameDatasetModalProps) => {
+  const [loading, setLoading] = useState(false)
+  return (
+    <Dialog
+      open={open}
+      disablePointerDismissal
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && loading) {
+          details.cancel()
+          return
+        }
+        onOpenChange(nextOpen)
+      }}
+    >
+      <DialogContent className="w-130">
+        <RenameDatasetForm
+          dataset={dataset}
+          loading={loading}
+          onLoadingChange={setLoading}
+          onSuccess={onSuccess}
+          onClose={() => onOpenChange(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 function RenameDatasetForm({
   dataset,
   onSuccess,
   onClose,
-}: Pick<RenameDatasetModalProps, 'dataset' | 'onSuccess'> & { onClose: () => void }) {
+  loading,
+  onLoadingChange,
+}: Pick<RenameDatasetModalProps, 'dataset' | 'onSuccess'> & {
+  onClose: () => void
+  loading: boolean
+  onLoadingChange: (loading: boolean) => void
+}) {
   const { t } = useTranslation(['common', 'datasetSettings'])
-  const [loading, setLoading] = useState(false)
   const [name, setName] = useState<string>(dataset.name)
   const [description, setDescription] = useState(dataset.description ?? '')
   const externalKnowledgeId = dataset.external_knowledge_info?.external_knowledge_id
@@ -86,16 +108,21 @@ function RenameDatasetForm({
           background: dataset.icon_info?.icon_background || '',
         },
   )
+  // The handler reports the failure itself.
+  const { mutateAsync: updateDataset } = useMutation(
+    consoleQuery.datasets.byDatasetId.patch.mutationOptions({ meta: { errorToast: false } }),
+  )
   const handleSelectAppIcon = useCallback((icon: IconPickerValue) => {
     setAppIcon(icon)
   }, [])
   const onConfirm = useCallback(async () => {
+    if (loading) return
     if (!name.trim()) {
       toast.error(t(($) => $['form.nameError'], { ns: 'datasetSettings' }))
       return
     }
     try {
-      setLoading(true)
+      onLoadingChange(true)
       const body: DatasetUpdatePayload = {
         name,
         description,
@@ -110,16 +137,15 @@ function RenameDatasetForm({
         body.external_knowledge_id = externalKnowledgeId
         body.external_knowledge_api_id = externalKnowledgeApiId
       }
-      await updateDatasetSetting({
-        datasetId: dataset.id,
-        body,
-      })
+      await updateDataset({ params: { dataset_id: dataset.id }, body })
       if (onSuccess) onSuccess()
       onClose()
-    } catch {
-      toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+      )
     } finally {
-      setLoading(false)
+      onLoadingChange(false)
     }
   }, [
     appIcon,
@@ -128,9 +154,12 @@ function RenameDatasetForm({
     externalKnowledgeApiId,
     externalKnowledgeId,
     name,
+    loading,
+    onLoadingChange,
     onClose,
     onSuccess,
     t,
+    updateDataset,
   ])
   return (
     <form
@@ -142,7 +171,10 @@ function RenameDatasetForm({
     >
       <DialogHeader>
         <DialogTitle>{t(($) => $.title, { ns: 'datasetSettings' })}</DialogTitle>
-        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+        <DialogHeaderCloseButton
+          disabled={loading}
+          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+        />
       </DialogHeader>
       <DialogBody>
         <IconPicker value={appIcon} onValueChange={handleSelectAppIcon}>
@@ -153,7 +185,7 @@ function RenameDatasetForm({
             <div className="flex items-center gap-x-2">
               <IconPickerTrigger
                 aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $['form.nameAndIcon'], { ns: 'datasetSettings' })}`}
-                className="group/edit-icon relative shrink-0 cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
+                className="group/edit-icon relative shrink-0 rounded-[10px] border-0 bg-transparent p-0"
               >
                 <IconPickerIcon size="medium" />
                 <span
@@ -167,7 +199,7 @@ function RenameDatasetForm({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="h-9 grow"
-                placeholder={t(($) => $['form.namePlaceholder'], { ns: 'datasetSettings' }) || ''}
+                placeholder={t(($) => $['form.namePlaceholder'], { ns: 'datasetSettings' })}
               />
             </div>
           </Field>
@@ -181,12 +213,12 @@ function RenameDatasetForm({
             value={description}
             onValueChange={(value) => setDescription(value)}
             className="resize-none"
-            placeholder={t(($) => $['form.descPlaceholder'], { ns: 'datasetSettings' }) || ''}
+            placeholder={t(($) => $['form.descPlaceholder'], { ns: 'datasetSettings' })}
           />
         </Field>
       </DialogBody>
       <DialogFooter>
-        <Button type="button" onClick={onClose}>
+        <Button type="button" disabled={loading} onClick={onClose}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
         <Button type="submit" loading={loading} variant="primary">

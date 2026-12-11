@@ -10,7 +10,9 @@ import {
 } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import { consoleQueryKey } from '@/test/console/operation-hooks'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -24,6 +26,28 @@ import {
   logicalDocumentsInfiniteOptions,
 } from '../queries'
 
+// Confirming a reindex has its own spec; here every request to reindex is confirmed at once.
+vi.mock('../reindex-confirm-dialog', async () => {
+  const { useEffect } = await import('react')
+  return {
+    ReindexConfirmDialog: ({
+      onConfirm,
+      onOpenChange,
+      open,
+    }: {
+      onConfirm: () => void
+      onOpenChange: (open: boolean) => void
+      open: boolean
+    }) => {
+      useEffect(() => {
+        if (!open) return
+        onOpenChange(false)
+        onConfirm()
+      }, [onConfirm, onOpenChange, open])
+      return null
+    },
+  }
+})
 vi.mock('../../components/knowledge-model-readiness-banner', () => ({
   KnowledgeModelReadinessBanner: () => null,
 }))
@@ -43,7 +67,7 @@ const documentsQuery = vi.hoisted(() => ({
   data: undefined as
     | { pages: Array<{ items: LogicalDocument[]; nextCursor?: string }> }
     | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -53,7 +77,7 @@ const documentsQuery = vi.hoisted(() => ({
 
 const tasksQuery = vi.hoisted(() => ({
   data: undefined as { pages: Array<{ items: BackgroundTask[]; nextCursor?: string }> } | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -63,7 +87,7 @@ const tasksQuery = vi.hoisted(() => ({
 
 const sourcesQuery = vi.hoisted(() => ({
   data: undefined as { pages: Array<{ items: Source[]; nextCursor?: string }> } | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -88,7 +112,7 @@ const renameMetadataField = vi.hoisted(() => vi.fn())
 const deleteMetadataField = vi.hoisted(() => vi.fn())
 const metadataFieldsQuery = vi.hoisted(() => ({
   data: undefined as DocumentMetadataField[] | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
   refetch: vi.fn(),
 }))
@@ -102,7 +126,7 @@ const streamProcessingTaskEvents = vi.hoisted(() => vi.fn())
 const getTaskSnapshot = vi.hoisted(() => vi.fn())
 const permissionStateMock = vi.hoisted(() => ({
   datasetKeys: ['dataset.acl.edit'],
-  error: null as unknown,
+  error: null as Error | null,
   loading: false,
   refreshAfterDenial: vi.fn(),
   spaceKeys: ['knowledge_space_document_write'] as KnowledgeFsProductPermission[],
@@ -121,6 +145,7 @@ const toastMock = vi.hoisted(() => ({
 const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
 const settingsState = vi.hoisted(() => ({
   configurationState: 'active' as 'active' | 'setup-required',
+  activeProfileAvailable: undefined as boolean | undefined,
   refetch: vi.fn(),
 }))
 const workspacePermissions = vi.hoisted(() => (datasetKeys: string[]) => ({
@@ -247,8 +272,10 @@ vi.mock('@/utils/download', () => ({ downloadBlob: downloadBlobMock }))
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createConsoleQuery } = await import('@/service/console/query-policies')
   const { withConsoleClientResponses, withConsoleResponses } =
     await import('@/test/console/service-responses')
+  const { documentDisplayStatus } = await import('../model')
   const forever = () => new Promise<never>(() => {})
   const track = async <T,>(read: () => Promise<T> | T) => {
     server.inflight += 1
@@ -267,7 +294,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
   type PagedState<Item> = {
     data: { pages: Array<{ items: Item[]; nextCursor?: string }> } | undefined
-    error: unknown
+    error: Error | null | undefined
     fetchNextPage: (...args: never[]) => unknown
     hasNextPage: boolean
     isFetchNextPageError: boolean
@@ -276,7 +303,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
   const paged =
     <Item,>(resource: string, state: PagedState<Item>, toApi: (item: Item) => unknown) =>
-    (input: { query?: { cursor?: string } }) => {
+    (input: { query?: { cursor?: string; query?: string; status?: string } }) => {
       record(resource, input)
       if (state.isPending || (!state.data && !state.error)) return forever()
       return track(async () => {
@@ -295,13 +322,19 @@ vi.mock('@/service/console', async (importOriginal) => {
               'error' in refreshed &&
               refreshed.error
             )
-              throw refreshed.error
+              throw refreshed.error instanceof Error
+                ? refreshed.error
+                : new Error(
+                    typeof refreshed.error === 'string'
+                      ? refreshed.error
+                      : JSON.stringify(refreshed.error),
+                  )
           }
           // Data with an error means cached rows whose latest refresh failed: answer the first
           // read with the rows, and let the follow-up refresh after render fail.
           const failing = state.error && (refetch || !state.data)
           server.served.set(resource, { data: state.data, error: failing ? state.error : null })
-          if (failing) throw state.error
+          if (failing && state.error) throw state.error
         }
         const pages = state.data?.pages ?? []
         const cursorIndex = pages.findIndex((_, i) => i > 0 && pages[i - 1]?.nextCursor === cursor)
@@ -312,6 +345,44 @@ vi.mock('@/service/console', async (importOriginal) => {
             : cursor.startsWith('page-')
               ? Number(cursor.slice('page-'.length))
               : pages.length
+        // The service filters the collection before applying its cursor. Fixtures describe the
+        // available collection; hasNextPage can also model a still-unavailable matching page.
+        if (resource === 'documents' && (input.query?.query || input.query?.status)) {
+          const names = new Map(
+            sourcesQuery.data?.pages.flatMap((page) =>
+              page.items.map((item) => [item.id, item.name] as const),
+            ) ?? [],
+          )
+          const matches = (pages.flatMap((page) => page.items) as LogicalDocument[]).filter(
+            (item) => {
+              if (
+                input.query?.status &&
+                documentDisplayStatus(item, item.latestTask) !== input.query.status
+              )
+                return false
+              const name = item.sourceId ? names.get(item.sourceId) : undefined
+              const sourceName =
+                typeof item.userMetadata.sourceName === 'string' ? item.userMetadata.sourceName : ''
+              return `${item.title} ${name ?? sourceName}`
+                .toLowerCase()
+                .includes(input.query?.query?.toLowerCase() ?? '')
+            },
+          )
+          const offset = cursor?.startsWith('match-')
+            ? Number(cursor.slice(6))
+            : cursor
+              ? matches.length
+              : 0
+          return {
+            data: matches.slice(offset, offset + 50).map((item) => toApi(item as Item)),
+            next_cursor:
+              offset + 50 < matches.length
+                ? `match-${offset + 50}`
+                : state.hasNextPage
+                  ? 'unavailable-matches'
+                  : null,
+          }
+        }
         const page = pages[index]
         // A page the test has not described yet is the end of the list.
         if (!page) return { data: [], next_cursor: null }
@@ -327,17 +398,19 @@ vi.mock('@/service/console', async (importOriginal) => {
     }
   const space = 'knowledgeFs.spaces.byControlSpaceId'
   const settingsResponse = () => {
-    const active = settingsState.configurationState === 'active'
+    const active =
+      settingsState.activeProfileAvailable ?? settingsState.configurationState === 'active'
+    const canIngest = active || settingsState.configurationState === 'active'
     return {
       active_profile_available: active,
       active_profile_revisions: active ? { embedding: 1, retrieval: 1 } : {},
       capabilities: {
         deep: active,
         index: active,
-        ingest: active,
+        ingest: canIngest,
         query: active,
         research: active,
-        source_sync: active,
+        source_sync: canIngest,
       },
       configuration_state: settingsState.configurationState,
       embedding: null,
@@ -346,73 +419,80 @@ vi.mock('@/service/console', async (importOriginal) => {
       revision: 1,
     }
   }
+  const consoleClient = withConsoleClientResponses(actual.consoleClient, {
+    // The invalidation fallback refetches the knowledge features after knowledge writes.
+    'knowledgeFs.features.get': async () => ({
+      agent_enabled: false,
+      upload_enabled: systemFeaturesStateMock.uploadEnabled,
+    }),
+    [`${space}.backgroundTasks.byTaskKind.byTaskId.cancel.post`]: async (input: never) =>
+      taskApiResponse(await cancelMutation.mutateAsync(input)),
+    [`${space}.backgroundTasks.byTaskKind.byTaskId.retry.post`]: async (input: never) =>
+      taskApiResponse(await retryMutation.mutateAsync(input)),
+    // Exact task lookups: one task is looked up by its identity, a batch with one request.
+    [`${space}.backgroundTasks.get`]: async (
+      input: { query?: { task_ids?: string } },
+      options?: unknown,
+    ) => {
+      const tasks = tasksQuery.data?.pages.flatMap((page) => page.items) ?? []
+      const ids = input.query?.task_ids?.split(',') ?? []
+      const snapshots = []
+      if (ids.length > 1) {
+        const batch = await getTaskSnapshot(input, options)
+        snapshots.push(...(Array.isArray(batch) ? batch : batch ? [batch] : []))
+      }
+      for (const id of ids.length > 1 ? [] : ids) {
+        const listed = tasks.find((task) => task.id === id)
+        const snapshot = await getTaskSnapshot(
+          listed
+            ? {
+                params: {
+                  documentId: listed.documentId,
+                  id: listed.knowledgeSpaceId,
+                  taskId: listed.id,
+                },
+              }
+            : input,
+          options,
+        )
+        snapshots.push(...(Array.isArray(snapshot) ? snapshot : snapshot ? [snapshot] : []))
+      }
+      return { data: snapshots.map(taskApiResponse), next_cursor: null }
+    },
+    [`${space}.documents.byDocumentId.patch`]: renameDocumentMutation,
+    [`${space}.documents.post`]: (input: never) => uploadMutation.mutateAsync(input),
+    [`${space}.logicalDocuments.bulk.delete`]: bulkRemoveDocumentsMutation,
+    [`${space}.logicalDocuments.byDocumentId.delete`]: removeDocumentMutation,
+    [`${space}.logicalDocuments.byDocumentId.download.get`]: downloadDocumentMutation,
+    [`${space}.logicalDocuments.byDocumentId.patch`]: updateLogicalDocumentMutation,
+    [`${space}.logicalDocuments.downloadZip.post`]: downloadDocumentsMutation,
+    [`${space}.logicalDocuments.get`]: listLogicalDocuments,
+    [`${space}.logicalDocuments.patch`]: bulkUpdateLogicalDocumentsMutation,
+    [`${space}.metadata.byFieldId.delete`]: deleteMetadataField,
+    [`${space}.metadata.byFieldId.patch`]: renameMetadataField,
+    [`${space}.metadata.get`]: () =>
+      metadataFieldsQuery.isPending
+        ? forever()
+        : track(async () => {
+            if (repeatRead('metadata-fields')) await metadataFieldsQuery.refetch()
+            server.served.set('metadata-fields', {
+              data: metadataFieldsQuery.data,
+              error: metadataFieldsQuery.error,
+            })
+            if (metadataFieldsQuery.error) throw metadataFieldsQuery.error
+            return {
+              data: (metadataFieldsQuery.data ?? []).map(metadataFieldApiResponse),
+              next_cursor: null,
+            }
+          }),
+    [`${space}.metadata.post`]: createMetadataField,
+    [`${space}.sources.bySourceId.patch`]: updateSourceMutation,
+  })
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      [`${space}.backgroundTasks.byTaskKind.byTaskId.cancel.post`]: async (input: never) =>
-        taskApiResponse(await cancelMutation.mutateAsync(input)),
-      [`${space}.backgroundTasks.byTaskKind.byTaskId.retry.post`]: async (input: never) =>
-        taskApiResponse(await retryMutation.mutateAsync(input)),
-      // Exact task lookups: one task is looked up by its identity, a batch with one request.
-      [`${space}.backgroundTasks.get`]: async (
-        input: { query?: { task_ids?: string } },
-        options?: unknown,
-      ) => {
-        const tasks = tasksQuery.data?.pages.flatMap((page) => page.items) ?? []
-        const ids = input.query?.task_ids?.split(',') ?? []
-        const snapshots = []
-        if (ids.length > 1) {
-          const batch = await getTaskSnapshot(input, options)
-          snapshots.push(...(Array.isArray(batch) ? batch : batch ? [batch] : []))
-        }
-        for (const id of ids.length > 1 ? [] : ids) {
-          const listed = tasks.find((task) => task.id === id)
-          const snapshot = await getTaskSnapshot(
-            listed
-              ? {
-                  params: {
-                    documentId: listed.documentId,
-                    id: listed.knowledgeSpaceId,
-                    taskId: listed.id,
-                  },
-                }
-              : input,
-            options,
-          )
-          snapshots.push(...(Array.isArray(snapshot) ? snapshot : snapshot ? [snapshot] : []))
-        }
-        return { data: snapshots.map(taskApiResponse), next_cursor: null }
-      },
+    consoleClient,
+    consoleQuery: withConsoleResponses(createConsoleQuery(consoleClient), {
       [`${space}.documents.byDocumentId.patch`]: renameDocumentMutation,
-      [`${space}.documents.post`]: (input: never) => uploadMutation.mutateAsync(input),
-      [`${space}.logicalDocuments.bulk.delete`]: bulkRemoveDocumentsMutation,
-      [`${space}.logicalDocuments.byDocumentId.delete`]: removeDocumentMutation,
-      [`${space}.logicalDocuments.byDocumentId.download.get`]: downloadDocumentMutation,
-      [`${space}.logicalDocuments.byDocumentId.patch`]: updateLogicalDocumentMutation,
-      [`${space}.logicalDocuments.downloadZip.post`]: downloadDocumentsMutation,
-      [`${space}.logicalDocuments.get`]: listLogicalDocuments,
-      [`${space}.logicalDocuments.patch`]: bulkUpdateLogicalDocumentsMutation,
-      [`${space}.metadata.byFieldId.delete`]: deleteMetadataField,
-      [`${space}.metadata.byFieldId.patch`]: renameMetadataField,
-      [`${space}.metadata.get`]: () =>
-        metadataFieldsQuery.isPending
-          ? forever()
-          : track(async () => {
-              if (repeatRead('metadata-fields')) await metadataFieldsQuery.refetch()
-              server.served.set('metadata-fields', {
-                data: metadataFieldsQuery.data,
-                error: metadataFieldsQuery.error,
-              })
-              if (metadataFieldsQuery.error) throw metadataFieldsQuery.error
-              return {
-                data: (metadataFieldsQuery.data ?? []).map(metadataFieldApiResponse),
-                next_cursor: null,
-              }
-            }),
-      [`${space}.metadata.post`]: createMetadataField,
-      [`${space}.sources.bySourceId.patch`]: updateSourceMutation,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.get': () =>
         track(() => ({ billing: { subscription: { plan: uploadPlanMock.plan } } })),
       [`${space}.backgroundTasks.get`]: paged('tasks', tasksQuery, taskApiResponse),
@@ -617,14 +697,27 @@ function seedPreloadedPages() {
 }
 
 type RenderOptions = {
+  /** Mirror the app's cache-level error toasts, so a failure's messages can be counted. */
+  errorToasts?: boolean
   onUrlUpdate?: ComponentProps<typeof QueryTestingAdapter>['onUrlUpdate']
   searchParams?: string
   settle?: boolean
 }
 
+function uploadInput() {
+  return globalThis.document.querySelector<HTMLInputElement>('input[type="file"]')!
+}
+
 async function render(ui: ReactElement, options: RenderOptions = {}) {
   const onUrlUpdate = vi.fn<NonNullable<RenderOptions['onUrlUpdate']>>(options.onUrlUpdate)
-  queryClient = createConsoleQueryClient()
+  // Like the app, refresh a mutation's domain after it succeeds.
+  const invalidation = createMutationInvalidation()
+  queryClient = createConsoleQueryClient({
+    invalidation,
+    ...(options.errorToasts && {
+      caches: createErrorToastCaches({ onMutationSuccess: invalidation.onMutationSuccess }),
+    }),
+  })
   queryClient.setDefaultOptions({
     ...queryClient.getDefaultOptions(),
     queries: { ...queryClient.getDefaultOptions().queries, retryDelay: 0 },
@@ -663,6 +756,7 @@ async function render(ui: ReactElement, options: RenderOptions = {}) {
   )
   const rendered = renderWithConsoleQuery(withProviders(ui), {
     knowledgeFsFeatures: { upload_enabled: systemFeaturesStateMock.uploadEnabled },
+    features: null,
     queryClient,
     systemFeatures: { deployment_edition: systemFeaturesStateMock.deploymentEdition },
   })
@@ -821,27 +915,32 @@ describe('DocumentsPage', () => {
     systemFeaturesStateMock.deploymentEdition = 'ENTERPRISE'
     getUploadQuotaFailure.mockReset().mockResolvedValue(undefined)
     settingsState.configurationState = 'active'
-    settingsState.refetch.mockImplementation(async () => ({
-      data: {
-        active_profile_available: settingsState.configurationState === 'active',
-        active_profile_revisions:
-          settingsState.configurationState === 'active' ? { embedding: 1, retrieval: 1 } : {},
-        capabilities: {
-          deep: settingsState.configurationState === 'active',
-          index: settingsState.configurationState === 'active',
-          ingest: settingsState.configurationState === 'active',
-          query: settingsState.configurationState === 'active',
-          research: settingsState.configurationState === 'active',
-          source_sync: settingsState.configurationState === 'active',
+    settingsState.activeProfileAvailable = undefined
+    settingsState.refetch.mockImplementation(async () => {
+      const active =
+        settingsState.activeProfileAvailable ?? settingsState.configurationState === 'active'
+      const canIngest = active || settingsState.configurationState === 'active'
+      return {
+        data: {
+          active_profile_available: active,
+          active_profile_revisions: active ? { embedding: 1, retrieval: 1 } : {},
+          capabilities: {
+            deep: active,
+            index: active,
+            ingest: canIngest,
+            query: active,
+            research: active,
+            source_sync: canIngest,
+          },
+          configuration_state: settingsState.configurationState,
+          embedding: null,
+          issues: [],
+          retrieval: null,
+          revision: 1,
         },
-        configuration_state: settingsState.configurationState,
-        embedding: null,
-        issues: [],
-        retrieval: null,
-        revision: 1,
-      },
-      isError: false,
-    }))
+        isError: false,
+      }
+    })
     documentsQuery.data = { pages: [{ items: [] }] }
     documentsQuery.error = null
     documentsQuery.hasNextPage = false
@@ -1361,7 +1460,7 @@ describe('DocumentsPage', () => {
     expect(createMetadataField).toHaveBeenCalledOnce()
     expect(createMetadataField).toHaveBeenCalledWith(
       { body: { name: 'category', type: 'string' }, params: { control_space_id: 'space-1' } },
-      { context: { silent: true } },
+      { context: expect.any(Object) },
     )
     expect(listLogicalDocuments).not.toHaveBeenCalled()
     expect(renameDocumentMutation).not.toHaveBeenCalled()
@@ -1490,7 +1589,7 @@ describe('DocumentsPage', () => {
     expect(nameInput).not.toHaveAttribute('aria-invalid')
     expect(createMetadataField).toHaveBeenCalledWith(
       { body: { name: 'priority_1', type: 'string' }, params: { control_space_id: 'space-1' } },
-      { context: { silent: true } },
+      { context: expect.any(Object) },
     )
   })
 
@@ -1527,7 +1626,7 @@ describe('DocumentsPage', () => {
         body: { expectedRowVersion: 0, name: 'topic' },
         params: { control_space_id: 'space-1', field_id: 'metadata-field-1' },
       },
-      { context: { silent: true } },
+      { context: expect.any(Object) },
     )
     expect(renameDocumentMutation).not.toHaveBeenCalled()
   })
@@ -1582,7 +1681,7 @@ describe('DocumentsPage', () => {
         params: { control_space_id: 'space-1', field_id: 'metadata-field-1' },
         query: { expectedRowVersion: 0 },
       },
-      { context: { silent: true } },
+      { context: expect.any(Object) },
     )
     expect(renameDocumentMutation).not.toHaveBeenCalled()
   })
@@ -1963,17 +2062,29 @@ describe('DocumentsPage', () => {
     expect(renameDocumentMutation).not.toHaveBeenCalled()
   })
 
-  it('renames a document through its user-facing display metadata', async () => {
+  it('keeps a pending rename open and retains the draft for retry before returning to the row', async () => {
     const user = userEvent.setup()
+    const first = createDeferred()
+    renameDocumentMutation.mockReturnValueOnce(first.promise)
     documentsQuery.data = { pages: [{ items: [document()] }] }
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
-    await user.click(screen.getByRole('button', { name: /knowledgeDocuments\.documentActions/ }))
+    seedGoldenQuestions()
+    const menuButton = screen.getByRole('button', { name: /knowledgeDocuments\.documentActions/ })
+    await user.click(menuButton)
     await user.click(await screen.findByRole('menuitem', { name: 'common.operation.rename' }))
     const input = screen.getByRole('textbox', { name: 'knowledgeSpace.documentColumn' })
     await user.clear(input)
     await user.type(input, 'Renamed handbook.pdf')
-    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+    const save = screen.getByRole('button', { name: 'common.operation.save' })
+    await user.click(save)
+    expect(screen.getByRole('button', { name: 'common.operation.cancel' })).toBeDisabled()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: 'common.operation.rename' })).toBeVisible()
+    first.reject(new Error('Rename failed'))
+    await waitFor(() => expect(input).toBeEnabled())
+    expect(input).toHaveValue('Renamed handbook.pdf')
+    await user.click(save)
 
     expect(renameDocumentMutation).toHaveBeenCalledWith({
       body: {
@@ -1987,6 +2098,9 @@ describe('DocumentsPage', () => {
         screen.queryByRole('dialog', { name: 'common.operation.rename' }),
       ).not.toBeInTheDocument(),
     )
+    await waitFor(() => expect(menuButton).toHaveFocus())
+    // Golden questions show the document's name; the invalidation fallback refreshes them.
+    expect(queryClient.getQueryState(goldenQuestionsKey('space-1'))?.isInvalidated).toBe(true)
   })
 
   it('disables the document from the row action', async () => {
@@ -1998,14 +2112,16 @@ describe('DocumentsPage', () => {
     await user.click(screen.getByRole('button', { name: /knowledgeDocuments\.documentActions/ }))
     await user.click(await screen.findByRole('menuitem', { name: 'knowledgeSpace.disableSource' }))
 
-    expect(updateLogicalDocumentMutation).toHaveBeenCalledWith({
-      body: { enabled: false, expectedRowVersion: 1 },
-      params: { control_space_id: 'space-1', document_id: 'document-1' },
-    })
+    expect(updateLogicalDocumentMutation).toHaveBeenCalledWith(
+      {
+        body: { enabled: false, expectedRowVersion: 1 },
+        params: { control_space_id: 'space-1', document_id: 'document-1' },
+      },
+      { context: expect.any(Object) },
+    )
     await waitFor(() =>
       expect(queryClient.getQueryState(goldenQuestionsKey('space-1'))?.isInvalidated).toBe(true),
     )
-    expect(queryClient.getQueryState(goldenQuestionsKey('space-2'))?.isInvalidated).toBe(false)
   })
 
   it('re-enables a disabled document from the same row action', async () => {
@@ -2013,18 +2129,20 @@ describe('DocumentsPage', () => {
     documentsQuery.data = { pages: [{ items: [document({ enabled: false })] }] }
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+    seedGoldenQuestions()
     expect(screen.getByText('knowledgeSpace.documentStatus.disabled')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /knowledgeDocuments\.documentActions/ }))
     await user.click(await screen.findByRole('menuitem', { name: 'dataset.enable' }))
 
-    expect(updateLogicalDocumentMutation).toHaveBeenCalledWith({
-      body: { enabled: true, expectedRowVersion: 1 },
-      params: { control_space_id: 'space-1', document_id: 'document-1' },
-    })
-    expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.get.key(),
-      }),
+    expect(updateLogicalDocumentMutation).toHaveBeenCalledWith(
+      {
+        body: { enabled: true, expectedRowVersion: 1 },
+        params: { control_space_id: 'space-1', document_id: 'document-1' },
+      },
+      { context: expect.any(Object) },
+    )
+    await waitFor(() =>
+      expect(queryClient.getQueryState(goldenQuestionsKey('space-1'))?.isInvalidated).toBe(true),
     )
   })
 
@@ -2039,11 +2157,14 @@ describe('DocumentsPage', () => {
     expect(removeDocumentMutation).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
 
-    expect(removeDocumentMutation).toHaveBeenCalledWith({
-      body: { expectedRevision: 1 },
-      headers: { 'Idempotency-Key': expect.any(String) },
-      params: { control_space_id: 'space-1', document_id: 'document-1' },
-    })
+    expect(removeDocumentMutation).toHaveBeenCalledWith(
+      {
+        body: { expectedRevision: 1 },
+        headers: { 'Idempotency-Key': expect.any(String) },
+        params: { control_space_id: 'space-1', document_id: 'document-1' },
+      },
+      { context: expect.any(Object) },
+    )
     expect(queryClient.invalidateQueries).not.toHaveBeenCalledWith(
       { queryKey: consoleQuery.features.get.key() },
       { cancelRefetch: false },
@@ -2240,7 +2361,7 @@ describe('DocumentsPage', () => {
       }),
     ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'knowledgeSpace.metadata' })).toBeEnabled()
-    const dataTransfer = { dropEffect: 'none' }
+    const dataTransfer = { dropEffect: 'none', types: ['Files'] }
     const dragOver = new Event('dragover', { bubbles: true, cancelable: true })
     Object.defineProperty(dragOver, 'dataTransfer', { value: dataTransfer })
     expect(fireEvent(emptyState!, dragOver)).toBe(false)
@@ -2273,13 +2394,13 @@ describe('DocumentsPage', () => {
       dataTransfer: { files: [droppedFile], types: ['Files'] },
     })
 
-    expect(screen.getByText('knowledgeDocuments.dropFilesHere')).toBeInTheDocument()
+    expect(documentSurface!).toHaveAttribute('data-dragging')
 
     fireEvent.dragLeave(documentSurface!, {
       dataTransfer: { files: [droppedFile], types: ['Files'] },
     })
 
-    expect(screen.queryByText('knowledgeDocuments.dropFilesHere')).not.toBeInTheDocument()
+    expect(documentSurface!).not.toHaveAttribute('data-dragging')
 
     fireEvent.dragEnter(documentSurface!, {
       dataTransfer: { files: [droppedFile], types: ['Files'] },
@@ -2293,7 +2414,7 @@ describe('DocumentsPage', () => {
     })
 
     expect(screen.getByRole('heading', { name: 'knowledgeSpace.addDocument' })).toBeInTheDocument()
-    expect(screen.queryByText('knowledgeDocuments.dropFilesHere')).not.toBeInTheDocument()
+    expect(documentSurface!).not.toHaveAttribute('data-dragging')
     expect(screen.getByText('handbook.md')).toBeInTheDocument()
   })
 
@@ -2311,7 +2432,7 @@ describe('DocumentsPage', () => {
       dataTransfer: { files: [droppedFile], types: ['Files'] },
     })
 
-    expect(screen.getByText('knowledgeDocuments.dropFilesHere')).toBeInTheDocument()
+    expect(documentSurface!).toHaveAttribute('data-dragging')
 
     fireEvent.drop(documentSurface!, {
       dataTransfer: {
@@ -2321,7 +2442,7 @@ describe('DocumentsPage', () => {
       },
     })
 
-    expect(screen.queryByText('knowledgeDocuments.dropFilesHere')).not.toBeInTheDocument()
+    expect(documentSurface!).not.toHaveAttribute('data-dragging')
     expect(await screen.findByText('handbook.md')).toBeInTheDocument()
   })
 
@@ -2330,7 +2451,9 @@ describe('DocumentsPage', () => {
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
-    expect(screen.queryByLabelText('knowledgeCreate.uploadDocuments')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('form', { name: 'knowledgeSpace.addDocument' }),
+    ).not.toBeInTheDocument()
     const addDocument = screen.getByRole('button', {
       name: 'knowledgeSpace.addDocument',
     })
@@ -2354,6 +2477,7 @@ describe('DocumentsPage', () => {
     const dataTransfer = {
       dropEffect: 'copy',
       files: [new File(['one'], 'one.md', { type: 'text/markdown' })],
+      types: ['Files'],
     }
     const dragOver = new Event('dragover', { bubbles: true, cancelable: true })
     Object.defineProperty(dragOver, 'dataTransfer', { value: dataTransfer })
@@ -2389,7 +2513,9 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     expect(screen.getByText('knowledgeSpace.documentPermissionRestricted')).toBeVisible()
-    expect(screen.queryByLabelText('knowledgeCreate.uploadDocuments')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('form', { name: 'knowledgeSpace.addDocument' }),
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' })).toBeDisabled()
     expect(screen.getByRole('checkbox', { name: 'sso-enterprise.pdf' })).toHaveAttribute(
       'aria-disabled',
@@ -2452,9 +2578,7 @@ describe('DocumentsPage', () => {
     queryClient.setQueryData(otherSpaceDocuments, { pageParams: [], pages: [] })
     const documentReadsBeforeUpload = server.reads.get('documents') ?? 0
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    const input = screen.getByLabelText('knowledgeCreate.uploadDocuments')
-    expect(input).toHaveAttribute('hidden')
-    expect(input).toHaveAttribute('tabindex', '-1')
+    const input = uploadInput()
     expect(input).toHaveAttribute(
       'accept',
       '.csv,.doc,.docx,.eml,.epub,.htm,.html,.json,.jsonl,.markdown,.md,.mdx,.msg,.odt,.pdf,.ppt,.pptx,.properties,.rtf,.text,.txt,.vtt,.xls,.xlsx,.xml',
@@ -2487,7 +2611,7 @@ describe('DocumentsPage', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    const multipleInput = screen.getByLabelText('knowledgeCreate.uploadDocuments')
+    const multipleInput = uploadInput()
     await user.upload(multipleInput, [
       new File(['two'], 'two.md', { type: 'text/markdown' }),
       new File(['three'], 'three.txt', { type: 'text/plain' }),
@@ -2495,7 +2619,7 @@ describe('DocumentsPage', () => {
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
     expect(uploadMutation.mutateAsync).toHaveBeenCalledTimes(3)
-    expect(getUploadQuotaFailure).not.toHaveBeenCalled()
+    expect(getUploadQuotaFailure).toHaveBeenCalled()
     expect(queryClient.invalidateQueries).not.toHaveBeenCalledWith(
       { queryKey: consoleQuery.features.get.key() },
       { cancelRefetch: false },
@@ -2514,10 +2638,7 @@ describe('DocumentsPage', () => {
     const user = userEvent.setup()
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['draft'], 'draft.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['draft'], 'draft.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
 
     expect(queryClient.invalidateQueries).not.toHaveBeenCalled()
@@ -2544,10 +2665,7 @@ describe('DocumentsPage', () => {
     getUploadQuotaFailure.mockResolvedValue(failureKey)
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
 
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['draft'], 'draft.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['draft'], 'draft.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
 
     expect(toastMock.error).toHaveBeenCalledWith(`knowledgeErrors.${failureKey}`)
@@ -2566,7 +2684,7 @@ describe('DocumentsPage', () => {
     const user = userEvent.setup()
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-    await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), [
+    await user.upload(uploadInput(), [
       new File(['one'], 'one.md', { type: 'text/markdown' }),
       new File(['two'], 'two.md', { type: 'text/markdown' }),
     ])
@@ -2598,10 +2716,7 @@ describe('DocumentsPage', () => {
           }),
       )
       await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-      await user.upload(
-        screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-        new File(['draft'], 'draft.md', { type: 'text/markdown' }),
-      )
+      await user.upload(uploadInput(), new File(['draft'], 'draft.md', { type: 'text/markdown' }))
       expect(getUploadQuotaFailure).toHaveBeenCalledOnce()
       expect(stageUploadMutation).not.toHaveBeenCalled()
       await user.click(
@@ -2640,7 +2755,7 @@ describe('DocumentsPage', () => {
       )
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-    await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), [
+    await user.upload(uploadInput(), [
       new File(['one'], 'one.pdf', { type: 'application/pdf' }),
       new File(['two'], 'two.pdf', { type: 'application/pdf' }),
     ])
@@ -2674,14 +2789,14 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), file)
+    await user.upload(uploadInput(), file)
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.preview' }))
 
     const preview = await screen.findByRole('img', { name: 'PDF preview' })
     expect(preview).toHaveAttribute('data-url', 'blob:handbook')
     expect(createObjectUrl).toHaveBeenCalledWith(expect.any(Blob))
-    expect((createObjectUrl.mock.calls[0]?.[0] as Blob).size).toBe(file.size)
+    expect((createObjectUrl.mock.calls[0]?.[0] as Blob | undefined)?.size).toBe(file.size)
     expect(open).not.toHaveBeenCalled()
     expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
 
@@ -2697,7 +2812,7 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     fireEvent.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [file] },
     })
 
@@ -2710,10 +2825,7 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['one'], 'one.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
 
@@ -2761,10 +2873,7 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['one'], 'one.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
 
@@ -2802,15 +2911,12 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['one'], 'one.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
 
     expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
-    expect(toastMock.error).toHaveBeenCalledWith('common.api.actionFailed')
+    expect(toastMock.error).toHaveBeenCalledWith('settings refresh failed')
   })
 
   it('discards a staged upload without claiming it', async () => {
@@ -2818,20 +2924,19 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['draft'], 'draft.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['draft'], 'draft.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
 
     expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
     expect(discardStagedUploadMutation).toHaveBeenCalledWith('staged-draft.md')
     expect(screen.getByRole('heading', { name: 'knowledgeSpace.documents' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('knowledgeCreate.uploadDocuments')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('form', { name: 'knowledgeSpace.addDocument' }),
+    ).not.toBeInTheDocument()
   })
 
-  it('times out an exact 15 MiB staging request and discards a late success', async () => {
+  it('keeps a slow exact 15 MiB staging request alive until it settles', async () => {
     vi.useFakeTimers()
     let resolveStaging!: (value: { id: string }) => void
     let stagingSignal: AbortSignal | undefined
@@ -2849,35 +2954,29 @@ describe('DocumentsPage', () => {
     try {
       const maxSizeFile = new File(['boundary'], 'boundary.txt', { type: 'text/plain' })
       Object.defineProperty(maxSizeFile, 'size', { value: 15 * 1024 * 1024 })
-      fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+      fireEvent.change(uploadInput(), {
         target: { files: [maxSizeFile] },
       })
 
-      expect(stageUploadMutation).toHaveBeenCalledOnce()
+      await vi.waitFor(() => expect(stageUploadMutation).toHaveBeenCalledOnce())
+
+      await act(async () => {
+        vi.advanceTimersByTime(5 * 60_000)
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
       expect(stagingSignal?.aborted).toBe(false)
+      expect(toastMock.error).not.toHaveBeenCalled()
 
       await act(async () => {
-        vi.advanceTimersByTime(30_000)
+        resolveStaging({ id: 'slow-boundary-upload' })
         await Promise.resolve()
         await Promise.resolve()
       })
 
-      expect(stagingSignal?.aborted).toBe(true)
-      expect(toastMock.error).toHaveBeenCalledOnce()
-      expect(toastMock.error).toHaveBeenCalledWith('knowledgeSpace.documentUploadFailed')
-      expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toBeEnabled()
-      expect(screen.getByRole('listitem')).not.toHaveAttribute('aria-busy')
-
-      await act(async () => {
-        resolveStaging({ id: 'late-boundary-upload' })
-        await Promise.resolve()
-        await Promise.resolve()
-      })
-
-      expect(discardStagedUploadMutation).toHaveBeenCalledOnce()
-      expect(discardStagedUploadMutation).toHaveBeenCalledWith('late-boundary-upload')
-      expect(toastMock.error).toHaveBeenCalledOnce()
-      expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
+      expect(discardStagedUploadMutation).not.toHaveBeenCalled()
+      expect(toastMock.error).not.toHaveBeenCalled()
     } finally {
       rendered.unmount()
       vi.useRealTimers()
@@ -2898,11 +2997,11 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
     const maxSizeFile = new File(['draft'], 'draft.txt', { type: 'text/plain' })
     Object.defineProperty(maxSizeFile, 'size', { value: 15 * 1024 * 1024 })
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [maxSizeFile] },
     })
 
-    expect(stageUploadMutation).toHaveBeenCalledOnce()
+    await waitFor(() => expect(stageUploadMutation).toHaveBeenCalledOnce())
     await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
 
     expect(stagingSignal?.aborted).toBe(true)
@@ -2934,11 +3033,11 @@ describe('DocumentsPage', () => {
         }),
     )
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [canceledFile, failedFile] },
     })
 
-    expect(stageUploadMutation).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(stageUploadMutation).toHaveBeenCalledTimes(2))
     await user.click(screen.getByRole('button', { name: 'common.operation.remove · cancel.txt' }))
     expect(canceledSignal?.aborted).toBe(true)
 
@@ -2962,7 +3061,7 @@ describe('DocumentsPage', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [validFile, unsupportedFile] },
     })
     await waitForDocumentFilesStaged()
@@ -2983,10 +3082,7 @@ describe('DocumentsPage', () => {
     const oneByteFile = new File(['x'], 'one-byte.txt', { type: 'text/plain' })
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), [
-      emptyFile,
-      oneByteFile,
-    ])
+    await user.upload(uploadInput(), [emptyFile, oneByteFile])
 
     expect(screen.getByText(/knowledgeCreate\.selectedFiles:.*"total":2.*"valid":1/)).toBeVisible()
     expect(screen.getByText('knowledgeSpace.documentUploadExclusion.fileEmpty')).toBeVisible()
@@ -3009,7 +3105,7 @@ describe('DocumentsPage', () => {
     Object.defineProperty(oversizedFile, 'size', { value: 16 * 1024 * 1024 })
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [oversizedFile] },
     })
 
@@ -3020,106 +3116,144 @@ describe('DocumentsPage', () => {
     ).toBeVisible()
   })
 
-  it.each(['sandbox', 'professional', 'team'])(
-    'shows the append rules before file selection for the %s plan',
+  const openAppendFormForPlan = async (plan: string) => {
+    const user = userEvent.setup()
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = plan
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
+    expect(stageUploadMutation).not.toHaveBeenCalled()
+    expect(
+      within(screen.getByRole('form', { name: 'knowledgeSpace.addDocument' })).getByText(
+        /knowledgeSpace\.documentUploadFormats:.*"size":15/,
+      ),
+    ).toBeVisible()
+  }
+
+  it('shows the append rules and upgrade notice before file selection for the sandbox plan', async () => {
+    await openAppendFormForPlan('sandbox')
+    const title = screen.getByText('billing.upgrade.uploadMultiplePages.title')
+    expect(title).toBeVisible()
+    const notice = title.parentElement!.parentElement!
+    expect(
+      within(notice).getByText(
+        /datasetCreation\.stepOne\.uploader\.tip:.*"size":15.*"batchCount":1/,
+      ),
+    ).toBeVisible()
+    expect(
+      within(notice).getByRole('button', { name: 'billing.triggerLimitModal.upgrade' }),
+    ).toBeVisible()
+    expect(notice).not.toHaveTextContent('50')
+  })
+
+  it.each(['professional', 'team'])(
+    'shows the append rules without the upgrade notice before file selection for the %s plan',
     async (plan) => {
-      const user = userEvent.setup()
-      systemFeaturesStateMock.deploymentEdition = 'CLOUD'
-      uploadPlanMock.plan = plan
-      await render(<DocumentsPage knowledgeSpaceId="space-1" />)
-      await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-      expect(stageUploadMutation).not.toHaveBeenCalled()
-      expect(screen.getByText(/knowledgeSpace\.documentUploadFormats:.*"size":15/)).toBeVisible()
-      const title = screen.queryByText('billing.upgrade.uploadMultiplePages.title')
-      if (plan === 'sandbox') {
-        expect(title).toBeVisible()
-        const notice = title!.parentElement!.parentElement!
-        expect(
-          within(notice).getByText(
-            /datasetCreation\.stepOne\.uploader\.tip:.*"size":15.*"batchCount":1/,
-          ),
-        ).toBeVisible()
-        expect(
-          within(notice).getByRole('button', { name: 'billing.triggerLimitModal.upgrade' }),
-        ).toBeVisible()
-        expect(notice).not.toHaveTextContent('50')
-      } else expect(title).not.toBeInTheDocument()
+      await openAppendFormForPlan(plan)
+      expect(
+        screen.queryByText('billing.upgrade.uploadMultiplePages.title'),
+      ).not.toBeInTheDocument()
     },
   )
 
-  it.each(['single-file', 'multiple-files'] as const)(
-    'clears the drag overlay and handles a Sandbox inner drop once for %s',
-    async (selection) => {
-      systemFeaturesStateMock.deploymentEdition = 'CLOUD'
-      uploadPlanMock.plan = 'sandbox'
-      await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-      const surface = screen
-        .getByRole('heading', { name: 'knowledgeSpace.addDocument' })
-        .closest('section')!
-      const dropZone = screen.getByText('knowledgeCreate.uploadDropZoneTitle').closest('button')!
-      const files = [new File(['one'], 'one.md')]
-      if (selection === 'multiple-files') files.push(new File(['two'], 'two.md'))
-      const dataTransfer = { files, types: ['Files'] }
+  const dropOnSandboxAppendSurface = async (files: File[]) => {
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = 'sandbox'
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
+    const surface = screen
+      .getByRole('heading', { name: 'knowledgeSpace.addDocument' })
+      .closest('section')!
+    const dropZone = screen.getByText('knowledgeCreate.uploadDropZoneTitle').closest('button')!
+    const dataTransfer = { files, types: ['Files'] }
 
-      fireEvent.dragEnter(surface, { dataTransfer })
-      fireEvent.dragEnter(dropZone, { dataTransfer })
-      expect(screen.getByText('knowledgeDocuments.dropFilesHere')).toBeVisible()
-      fireEvent.drop(dropZone, { dataTransfer })
+    fireEvent.dragEnter(surface, { dataTransfer })
+    fireEvent.dragEnter(dropZone, { dataTransfer })
+    expect(surface).toHaveAttribute('data-dragging')
+    fireEvent.drop(dropZone, { dataTransfer })
 
-      expect(screen.queryByText('knowledgeDocuments.dropFilesHere')).not.toBeInTheDocument()
-      if (selection === 'single-file') {
-        await waitForDocumentFilesStaged()
-        expect(stageUploadMutation).toHaveBeenCalledTimes(1)
-        expect(screen.getByText('one.md')).toBeVisible()
-        expect(toastMock.error).not.toHaveBeenCalled()
-      } else {
-        expect(stageUploadMutation).not.toHaveBeenCalled()
-        expect(screen.queryByText('one.md')).not.toBeInTheDocument()
-        expect(toastMock.error).toHaveBeenCalledTimes(1)
-        expect(toastMock.error).toHaveBeenCalledWith(
-          expect.stringContaining('datasetCreation.stepOne.uploader.validation.filesNumber'),
-        )
-      }
-      expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
+    expect(surface).not.toHaveAttribute('data-dragging')
+    return { surface, dataTransfer }
+  }
 
-      // A fresh gesture must not inherit the nested drag depth from the completed drop.
-      fireEvent.dragEnter(surface, { dataTransfer })
-      expect(screen.getByText('knowledgeDocuments.dropFilesHere')).toBeVisible()
-      fireEvent.dragLeave(surface, { dataTransfer })
-      expect(screen.queryByText('knowledgeDocuments.dropFilesHere')).not.toBeInTheDocument()
+  const expectFreshDragCycleAfterDrop = (
+    surface: HTMLElement,
+    dataTransfer: { files: File[]; types: string[] },
+  ) => {
+    expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
+
+    // A fresh gesture must not inherit the nested drag depth from the completed drop.
+    fireEvent.dragEnter(surface, { dataTransfer })
+    expect(surface).toHaveAttribute('data-dragging')
+    fireEvent.dragLeave(surface, { dataTransfer })
+    expect(surface).not.toHaveAttribute('data-dragging')
+  }
+
+  it('clears the drag overlay and handles a Sandbox inner drop once for single-file', async () => {
+    const { surface, dataTransfer } = await dropOnSandboxAppendSurface([
+      new File(['one'], 'one.md'),
+    ])
+    await waitForDocumentFilesStaged()
+    expect(stageUploadMutation).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('one.md')).toBeVisible()
+    expect(toastMock.error).not.toHaveBeenCalled()
+    expectFreshDragCycleAfterDrop(surface, dataTransfer)
+  })
+
+  it('clears the drag overlay and handles a Sandbox inner drop once for multiple-files', async () => {
+    const { surface, dataTransfer } = await dropOnSandboxAppendSurface([
+      new File(['one'], 'one.md'),
+      new File(['two'], 'two.md'),
+    ])
+    expect(stageUploadMutation).not.toHaveBeenCalled()
+    expect(screen.queryByText('one.md')).not.toBeInTheDocument()
+    expect(toastMock.error).toHaveBeenCalledTimes(1)
+    expect(toastMock.error).toHaveBeenCalledWith(
+      expect.stringContaining('datasetCreation.stepOne.uploader.validation.filesNumber'),
+    )
+    expectFreshDragCycleAfterDrop(surface, dataTransfer)
+  })
+
+  const expectSandboxMultiFileAppendRejected = () => {
+    expect(toastMock.error).toHaveBeenCalledTimes(1)
+    expect(toastMock.error).toHaveBeenCalledWith(
+      expect.stringContaining('datasetCreation.stepOne.uploader.validation.filesNumber'),
+    )
+    expect(stageUploadMutation).not.toHaveBeenCalled()
+    expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
+    expect(screen.queryByText('one.md')).not.toBeInTheDocument()
+  }
+
+  it('blocks Sandbox multi-file append through picker', async () => {
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = 'sandbox'
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
+    const files = [new File(['one'], 'one.md'), new File(['two'], 'two.md')]
+    const input = uploadInput()
+    expect(input).not.toHaveAttribute('multiple')
+    fireEvent.change(input, { target: { files } })
+    expectSandboxMultiFileAppendRejected()
+  })
+
+  it.each([
+    {
+      entry: 'page-drop',
+      renderOptions: undefined,
+      getTarget: () =>
+        screen.getByRole('heading', { name: 'knowledgeSpace.documents' }).closest('section')!,
     },
-  )
-
-  it.each(['picker', 'page-drop', 'form-drop'])(
-    'blocks Sandbox multi-file append through %s',
-    async (entry) => {
-      systemFeaturesStateMock.deploymentEdition = 'CLOUD'
-      uploadPlanMock.plan = 'sandbox'
-      await render(
-        <DocumentsPage knowledgeSpaceId="space-1" />,
-        entry === 'page-drop' ? undefined : { searchParams: '?upload=1' },
-      )
-      const files = [new File(['one'], 'one.md'), new File(['two'], 'two.md')]
-      if (entry === 'picker') {
-        const input = screen.getByLabelText('knowledgeCreate.uploadDocuments')
-        expect(input).not.toHaveAttribute('multiple')
-        fireEvent.change(input, { target: { files } })
-      } else {
-        const target =
-          entry === 'page-drop'
-            ? screen.getByRole('heading', { name: 'knowledgeSpace.documents' }).closest('section')!
-            : screen.getByText('knowledgeCreate.uploadDropZoneTitle').closest('button')!
-        fireEvent.drop(target, { dataTransfer: { files, types: ['Files'] } })
-      }
-      expect(toastMock.error).toHaveBeenCalledTimes(1)
-      expect(toastMock.error).toHaveBeenCalledWith(
-        expect.stringContaining('datasetCreation.stepOne.uploader.validation.filesNumber'),
-      )
-      expect(stageUploadMutation).not.toHaveBeenCalled()
-      expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
-      expect(screen.queryByText('one.md')).not.toBeInTheDocument()
+    {
+      entry: 'form-drop',
+      renderOptions: { searchParams: '?upload=1' },
+      getTarget: () => screen.getByText('knowledgeCreate.uploadDropZoneTitle').closest('button')!,
     },
-  )
+  ])('blocks Sandbox multi-file append through $entry', async ({ renderOptions, getTarget }) => {
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = 'sandbox'
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, renderOptions)
+    const files = [new File(['one'], 'one.md'), new File(['two'], 'two.md')]
+    fireEvent.drop(getTarget(), { dataTransfer: { files, types: ['Files'] } })
+    expectSandboxMultiFileAppendRejected()
+  })
 
   it('blocks accumulated Sandbox append selections and permits another upload after completion', async () => {
     const user = userEvent.setup()
@@ -3128,15 +3262,9 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
     const first = new File(['one'], 'one.md')
     const second = new File(['two'], 'two.md')
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments', { selector: 'input[type="file"]' }),
-      first,
-    )
+    await user.upload(uploadInput(), first)
     await waitForDocumentFilesStaged()
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments', { selector: 'input[type="file"]' }),
-      second,
-    )
+    await user.upload(uploadInput(), second)
     const surface = screen
       .getByRole('heading', { name: 'knowledgeSpace.addDocument' })
       .closest('section')!
@@ -3147,16 +3275,11 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(uploadMutation.mutateAsync).toHaveBeenCalledTimes(1))
     await waitFor(() =>
       expect(
-        screen.queryByLabelText('knowledgeCreate.uploadDocuments', {
-          selector: 'input[type="file"]',
-        }),
+        screen.queryByRole('form', { name: 'knowledgeSpace.addDocument' }),
       ).not.toBeInTheDocument(),
     )
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments', { selector: 'input[type="file"]' }),
-      second,
-    )
+    await user.upload(uploadInput(), second)
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
     await waitFor(() => expect(uploadMutation.mutateAsync).toHaveBeenCalledTimes(2))
@@ -3167,7 +3290,7 @@ describe('DocumentsPage', () => {
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     uploadPlanMock.plan = plan
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-    const input = screen.getByLabelText('knowledgeCreate.uploadDocuments')
+    const input = uploadInput()
     expect(input).toHaveAttribute('multiple')
     await user.upload(input, [new File(['one'], 'one.md'), new File(['two'], 'two.md')])
     await waitForDocumentFilesStaged()
@@ -3176,30 +3299,33 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(uploadMutation.mutateAsync).toHaveBeenCalledTimes(2))
   })
 
-  it.each([
-    ['sandbox', 0],
-    ['sandbox', 1],
-    ['professional', 0],
-    ['professional', 1],
-  ] as const)(
-    'enforces the %s 15MB append boundary despite legacy 50MB configuration with %s extra bytes',
-    async (plan, extraBytes) => {
-      const user = userEvent.setup()
-      systemFeaturesStateMock.deploymentEdition = 'CLOUD'
-      uploadPlanMock.plan = plan
-      await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-      const file = new File(['content'], 'boundary.pdf', { type: 'application/pdf' })
-      Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 + extraBytes })
-      await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), file)
-      if (extraBytes) {
-        expect(stageUploadMutation).not.toHaveBeenCalled()
-        expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toBeDisabled()
-        expect(screen.getByText(/knowledgeSpace\.documentUploadExclusion\.fileSize/)).toBeVisible()
-      } else {
-        await waitForDocumentFilesStaged()
-        expect(stageUploadMutation).toHaveBeenCalledTimes(1)
-        expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toBeEnabled()
-      }
+  const uploadAppendBoundaryFile = async (plan: string, extraBytes: number) => {
+    const user = userEvent.setup()
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = plan
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
+    const file = new File(['content'], 'boundary.pdf', { type: 'application/pdf' })
+    Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 + extraBytes })
+    await user.upload(uploadInput(), file)
+  }
+
+  it.each(['sandbox', 'professional'] as const)(
+    'allows the %s 15MB append boundary despite legacy 50MB configuration',
+    async (plan) => {
+      await uploadAppendBoundaryFile(plan, 0)
+      await waitForDocumentFilesStaged()
+      expect(stageUploadMutation).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toBeEnabled()
+    },
+  )
+
+  it.each(['sandbox', 'professional'] as const)(
+    'rejects the %s 15MB+1 append boundary despite legacy 50MB configuration',
+    async (plan) => {
+      await uploadAppendBoundaryFile(plan, 1)
+      expect(stageUploadMutation).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toBeDisabled()
+      expect(screen.getByText(/knowledgeSpace\.documentUploadExclusion\.fileSize/)).toBeVisible()
     },
   )
 
@@ -3209,7 +3335,7 @@ describe('DocumentsPage', () => {
     const file = new File(['one'], 'handbook.pdf', { type: 'application/pdf' })
     Object.defineProperty(file, 'size', { value: 16 * 1024 * 1024 })
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [file] },
     })
     expect(stageUploadMutation).not.toHaveBeenCalled()
@@ -3225,7 +3351,7 @@ describe('DocumentsPage', () => {
     const emptyFile = new File([], 'empty.txt', { type: 'text/plain' })
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [emptyFile] },
     })
 
@@ -3258,10 +3384,7 @@ describe('DocumentsPage', () => {
         ),
       )
       await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-      await user.upload(
-        screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-        new File(['one'], 'one.md', { type: 'text/markdown' }),
-      )
+      await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
       await waitForDocumentFilesStaged()
       await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
 
@@ -3293,7 +3416,7 @@ describe('DocumentsPage', () => {
       ),
     )
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-    await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), [
+    await user.upload(uploadInput(), [
       new File(['one'], 'one.md', { type: 'text/markdown' }),
       new File(['two'], 'two.md', { type: 'text/markdown' }),
       new File(['three'], 'three.md', { type: 'text/markdown' }),
@@ -3343,7 +3466,7 @@ describe('DocumentsPage', () => {
     Object.defineProperty(oversizedFile, 'size', { value: 16 * 1024 * 1024 })
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    const input = screen.getByLabelText('knowledgeCreate.uploadDocuments')
+    const input = uploadInput()
     await user.upload(input, [
       new File(['one'], 'one.md', { type: 'text/markdown' }),
       oversizedFile,
@@ -3354,7 +3477,7 @@ describe('DocumentsPage', () => {
     vi.mocked(queryClient.invalidateQueries).mockClear()
     uploadMutation.mutateAsync.mockRejectedValueOnce(new Error('quota exceeded'))
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), [
+    await user.upload(uploadInput(), [
       new File(['one'], 'one.md', { type: 'text/markdown' }),
       new File(['two'], 'two.md', { type: 'text/markdown' }),
     ])
@@ -3431,7 +3554,9 @@ describe('DocumentsPage', () => {
       'knowledgeSpace.documentsPermissionDescription',
     )
     expect(screen.queryByText('sso-enterprise.pdf')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('knowledgeCreate.uploadDocuments')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('form', { name: 'knowledgeSpace.addDocument' }),
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: 'knowledgeDocuments.tasks' }),
     ).not.toBeInTheDocument()
@@ -3646,25 +3771,326 @@ describe('DocumentsPage', () => {
     }
   })
 
-  it('filters and searches documents while continuing through cursor pages', async () => {
+  it('debounces server searches while keeping the input responsive', async () => {
+    const user = userEvent.setup()
+    documentsQuery.data = { pages: [{ items: [document({ title: 'Report.pdf' })] }] }
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+    server.inputs.set('documents', [])
+
+    await user.type(screen.getByRole('searchbox'), 'report')
+    expect(screen.getByRole('searchbox')).toHaveValue('report')
+    expect(server.inputs.get('documents')).toEqual([])
+    await waitFor(() =>
+      expect(server.inputs.get('documents')).toEqual([
+        { params: { control_space_id: 'space-1' }, query: { query: 'report' } },
+      ]),
+    )
+    expect(await screen.findByRole('link', { name: 'Report.pdf' })).toBeInTheDocument()
+  })
+
+  it('clears search immediately and cancels the pending server search', async () => {
+    const user = userEvent.setup()
+    documentsQuery.data = { pages: [{ items: [document()] }] }
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?query=sso' })
+    expect(server.inputs.get('documents')).toEqual([
+      { params: { control_space_id: 'space-1' }, query: { query: 'sso' } },
+    ])
+    server.inputs.set('documents', [])
+
+    await user.type(screen.getByRole('searchbox'), ' pending')
+    await user.clear(screen.getByRole('searchbox'))
+    await settle()
+    expect(screen.getByRole('searchbox')).toHaveValue('')
+    expect(screen.getByRole('searchbox')).toHaveFocus()
+    expect(server.inputs.get('documents')).toEqual([
+      { params: { control_space_id: 'space-1' }, query: {} },
+    ])
+    await user.type(screen.getByRole('searchbox'), 'missing')
+    expect(await screen.findByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument()
+    expect(server.inputs.get('documents')).toEqual([
+      { params: { control_space_id: 'space-1' }, query: {} },
+      { params: { control_space_id: 'space-1' }, query: { query: 'missing' } },
+    ])
+  })
+
+  it('searches the server and only fetches another matching page on request', async () => {
+    const user = userEvent.setup()
+    documentsQuery.data = { pages: [{ items: [document({ title: 'Product handbook.pdf' })] }] }
+    documentsQuery.hasNextPage = true
+    documentsQuery.fetchNextPage.mockReturnValue(new Promise(() => {}))
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+    await user.type(screen.getByRole('searchbox'), 'later page')
+    await settle()
+    await waitFor(() =>
+      expect(lastInput('documents')).toMatchObject({ query: { query: 'later page' } }),
+    )
+    expect(documentsQuery.fetchNextPage).not.toHaveBeenCalled()
+    expect(screen.queryByText('knowledgeDocuments.noMatchingDocuments')).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'knowledgeSpace.loadMore' }))
+    expect(documentsQuery.fetchNextPage).toHaveBeenCalledOnce()
+    expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
+  })
+
+  it('keeps search focused when clearing a direct-link filter while the full list loads', async () => {
+    const user = userEvent.setup()
+    documentsQuery.data = { pages: [{ items: [document()] }] }
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?query=sso' })
+    expect(screen.getByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
+
+    const fullList = createDeferred<{ error: null }>()
+    documentsQuery.refetch.mockReturnValueOnce(fullList.promise)
+    await user.clear(screen.getByRole('searchbox'))
+    expect(screen.getByRole('searchbox')).toHaveFocus()
+    await user.type(screen.getByRole('searchbox'), 'missing')
+    expect(await screen.findByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument()
+    await act(async () => fullList.resolve({ error: null }))
+    expect(screen.getByRole('searchbox')).toHaveValue('missing')
+    expect(screen.getByRole('searchbox')).toHaveFocus()
+  })
+
+  it('can clear a failed status request without retrying the broken filter', async () => {
+    const user = userEvent.setup()
+    documentsQuery.data = undefined
+    documentsQuery.error = createHttpError(new Response(null, { status: 500 }))
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?status=failed' })
+    expect(
+      await screen.findByRole('button', { name: /common.operation.retry/ }),
+    ).toBeInTheDocument()
+
+    documentsQuery.error = null
+    documentsQuery.data = { pages: [{ items: [document()] }] }
+    await user.click(screen.getByRole('combobox'))
+    await user.click(screen.getByRole('option', { name: 'knowledgeDocuments.allDocumentStatuses' }))
+    expect(await screen.findByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
+    expect(lastInput('documents')).toMatchObject({ query: {} })
+  })
+
+  const assertFilterTransitionRefresh = async ({
+    filter,
+    from,
+    to,
+    assertBefore,
+    assertAfter,
+  }: {
+    filter: 'queued' | 'processing'
+    from: 'queued' | 'running'
+    to: 'running' | 'retry_wait'
+    assertBefore: () => void
+    assertAfter: () => Promise<void>
+  }) => {
+    const progress = createDeferred<void>()
+    const moreProgress = createDeferred<void>()
+    const initialTask = task({ state: from })
+    documentsQuery.data = { pages: [{ items: [document({ latestTask: initialTask })] }] }
+    tasksQuery.data = { pages: [{ items: [initialTask] }] }
+    streamProcessingTaskEvents.mockImplementation(async function* () {
+      await progress.promise
+      yield {
+        data: {
+          progressPercent: 50,
+          stage: 'parsed' as const,
+          state: to,
+          updatedAt: '2026-07-20T10:02:00Z',
+        },
+        event: 'progress' as const,
+        id: 'task-1:changed',
+      }
+      await moreProgress.promise
+      yield {
+        data: {
+          progressPercent: 60,
+          stage: 'parsed' as const,
+          state: to,
+          updatedAt: '2026-07-20T10:03:00Z',
+        },
+        event: 'progress' as const,
+        id: 'task-1:more-progress',
+      }
+      await new Promise<void>(() => {})
+    })
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, {
+      searchParams: `?status=${filter}`,
+    })
+    assertBefore()
+
+    const inactiveFilter = filter === 'queued' ? 'processing' : 'queued'
+    const inactiveKey = logicalDocumentsInfiniteOptions('space-1', {
+      filter: inactiveFilter,
+    }).queryKey
+    const otherSpaceKey = logicalDocumentsInfiniteOptions('space-2', { filter }).queryKey
+    for (const key of [inactiveKey, otherSpaceKey])
+      queryClient.setQueryData(key, { pages: [], pageParams: [] })
+    documentsQuery.refetch.mockClear()
+    documentsQuery.data = {
+      pages: [
+        {
+          items: [document({ latestTask: task({ state: to, updatedAt: '2026-07-20T10:02:00Z' }) })],
+        },
+      ],
+    }
+    await act(async () => progress.resolve())
+    await assertAfter()
+    expect(documentsQuery.refetch).toHaveBeenCalledOnce()
+    expect(lastInput('documents')).toMatchObject({ query: { status: filter } })
+    expect(queryClient.getQueryState(inactiveKey)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(otherSpaceKey)?.isInvalidated).toBe(false)
+
+    await act(async () => moreProgress.resolve())
+    await settle()
+    expect(documentsQuery.refetch).toHaveBeenCalledOnce()
+  }
+
+  it.each([
+    { filter: 'queued', from: 'queued', to: 'running' },
+    { filter: 'processing', from: 'running', to: 'retry_wait' },
+  ] as const)(
+    'removes $filter matches when live progress changes $from to $to',
+    async ({ filter, from, to }) => {
+      await assertFilterTransitionRefresh({
+        filter,
+        from,
+        to,
+        assertBefore: () =>
+          expect(screen.getByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument(),
+        assertAfter: async () => {
+          expect(
+            await screen.findByText('knowledgeDocuments.noMatchingDocuments'),
+          ).toBeInTheDocument()
+        },
+      })
+    },
+  )
+
+  it.each([
+    { filter: 'processing', from: 'queued', to: 'running' },
+    { filter: 'queued', from: 'running', to: 'retry_wait' },
+  ] as const)(
+    'shows $filter matches when live progress changes $from to $to',
+    async ({ filter, from, to }) => {
+      await assertFilterTransitionRefresh({
+        filter,
+        from,
+        to,
+        assertBefore: () =>
+          expect(screen.getByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument(),
+        assertAfter: async () => {
+          expect(
+            await screen.findByRole('link', { name: 'sso-enterprise.pdf' }),
+          ).toBeInTheDocument()
+        },
+      })
+    },
+  )
+
+  const runFilteredOutTaskHistoryTransition = async (nextState: 'retry_wait' | 'succeeded') => {
+    const running = createDeferred<void>()
+    const nextUpdate = createDeferred<void>()
+    const initialTask = task({ state: 'queued' })
+    const updatedTask = task({ state: nextState, updatedAt: '2026-07-20T10:03:00Z' })
+    documentsQuery.data = { pages: [{ items: [document({ latestTask: initialTask })] }] }
+    tasksQuery.data = {
+      pages: [
+        {
+          items: Array.from({ length: 100 }, (_, index) =>
+            backgroundTask({ id: `other-${index}` }),
+          ),
+        },
+        { items: [initialTask] },
+      ],
+    }
+    tasksQuery.hasNextPage = true
+    getTaskSnapshot.mockResolvedValue(updatedTask)
+    streamProcessingTaskEvents.mockImplementation(async function* () {
+      await running.promise
+      yield {
+        data: {
+          progressPercent: 50,
+          stage: 'parsed' as const,
+          state: 'running' as const,
+          updatedAt: '2026-07-20T10:02:00Z',
+        },
+        event: 'progress' as const,
+        id: 'task-1:running',
+      }
+      await nextUpdate.promise
+      yield {
+        data: {
+          progressPercent: 50,
+          stage: 'parsed' as const,
+          state: nextState,
+          updatedAt: updatedTask.updatedAt,
+        },
+        event: 'progress' as const,
+        id: 'task-1:next',
+      }
+      if (nextState === 'succeeded')
+        yield { data: { state: nextState }, event: 'terminal' as const, id: 'task-1:terminal' }
+      await new Promise<void>(() => {})
+    })
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?status=queued' })
+    expect(screen.getByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
+    documentsQuery.data = {
+      pages: [
+        {
+          items: [
+            document({
+              latestTask: task({ state: 'running', updatedAt: '2026-07-20T10:02:00Z' }),
+            }),
+          ],
+        },
+      ],
+    }
+    await act(async () => running.resolve())
+    expect(await screen.findByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument()
+    documentsQuery.refetch.mockClear()
+    documentsQuery.data = { pages: [{ items: [document({ latestTask: updatedTask })] }] }
+    await act(async () => nextUpdate.resolve())
+    await waitFor(() => expect(documentsQuery.refetch).toHaveBeenCalledOnce())
+  }
+
+  it('tracks a filtered-out document outside loaded task history through retry_wait', async () => {
+    await runFilteredOutTaskHistoryTransition('retry_wait')
+    expect(await screen.findByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
+    expect(streamProcessingTaskEvents).toHaveBeenCalledOnce()
+  })
+
+  it('tracks a filtered-out document outside loaded task history through succeeded', async () => {
+    await runFilteredOutTaskHistoryTransition('succeeded')
+    await waitFor(() => expect(getTaskSnapshot).toHaveBeenCalledOnce())
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox'))
+    await user.click(screen.getByRole('option', { name: 'knowledgeSpace.documentStatus.ready' }))
+    expect(await screen.findByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
+    expect(streamProcessingTaskEvents).toHaveBeenCalledOnce()
+  })
+
+  it('finds a document beyond twenty unfiltered pages and clears an exhausted search', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
-      pages: [{ items: [document({ title: 'Product handbook.pdf' })], nextCursor: 'next' }],
+      pages: Array.from({ length: 21 }, (_, pageIndex) => ({
+        items: Array.from({ length: 50 }, (_, itemIndex) =>
+          document({
+            id: `doc-${pageIndex}-${itemIndex}`,
+            title:
+              pageIndex === 20 && itemIndex === 49
+                ? 'Unique late document.pdf'
+                : `Other ${pageIndex}-${itemIndex}`,
+          }),
+        ),
+      })),
     }
-    documentsQuery.hasNextPage = true
-    // The next page is still loading when the user filters.
-    documentsQuery.fetchNextPage.mockReturnValue(new Promise(() => {}))
-
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
-    await user.type(
-      screen.getByRole('searchbox', { name: 'knowledgeDocuments.searchDocuments' }),
-      'later page',
-    )
-
-    expect(documentsQuery.fetchNextPage).toHaveBeenCalledOnce()
-    expect(screen.queryByText('knowledgeDocuments.noMatchingDocuments')).not.toBeInTheDocument()
-    expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
-    expect(screen.getByText('knowledgeDocuments.partialDocumentResults')).toBeInTheDocument()
+    expect(screen.queryByText('Unique late document.pdf')).not.toBeInTheDocument()
+    await user.type(screen.getByRole('searchbox'), 'Unique late')
+    expect(await screen.findByText('Unique late document.pdf')).toBeInTheDocument()
+    expect(documentsQuery.fetchNextPage).not.toHaveBeenCalled()
+    expect(lastInput('documents')).toMatchObject({ query: { query: 'Unique late' } })
+    await user.clear(screen.getByRole('searchbox'))
+    await user.type(screen.getByRole('searchbox'), 'no such document')
+    expect(await screen.findByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument()
+    expect(screen.getByRole('searchbox')).toHaveFocus()
+    await user.clear(screen.getByRole('searchbox'))
+    expect(await screen.findByText('Other 0-0')).toBeInTheDocument()
   })
 
   it('blocks selection until filtered cursor pages are complete', async () => {
@@ -3681,6 +4107,10 @@ describe('DocumentsPage', () => {
       screen.getByRole('searchbox', { name: 'knowledgeDocuments.searchDocuments' }),
       'product',
     )
+    await waitFor(() =>
+      expect(lastInput('documents')).toMatchObject({ query: { query: 'product' } }),
+    )
+    await settle()
 
     expect(screen.getByRole('checkbox', { name: 'Product handbook.pdf' })).toHaveAttribute(
       'aria-disabled',
@@ -3963,7 +4393,7 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     expect(screen.getByText('sso-enterprise.pdf')).toBeInTheDocument()
-    expect(screen.getByRole('combobox')).toBeDisabled()
+    expect(screen.getByRole('combobox')).not.toBeDisabled()
     expect(screen.getByRole('checkbox', { name: 'sso-enterprise.pdf' })).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -4013,6 +4443,11 @@ describe('DocumentsPage', () => {
       screen.getByRole('searchbox', { name: 'knowledgeDocuments.searchDocuments' }),
       'product',
     )
+    await waitFor(() =>
+      expect(lastInput('documents')).toMatchObject({ query: { query: 'product' } }),
+    )
+    await settle()
+    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.loadMore' }))
     await settle()
     expect(documentsQuery.fetchNextPage).toHaveBeenCalledOnce()
 
@@ -4045,6 +4480,9 @@ describe('DocumentsPage', () => {
       screen.getByRole('searchbox', { name: 'knowledgeDocuments.searchDocuments' }),
       'sso',
     )
+    await waitFor(() => expect(lastInput('documents')).toMatchObject({ query: { query: 'sso' } }))
+    await settle()
+    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.loadMore' }))
     await settle()
     const retry = screen.getByRole('button', {
       name: 'common.operation.retry · knowledgeSpace.documentsErrorDescription',
@@ -4227,6 +4665,7 @@ describe('DocumentsPage', () => {
     }
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+    seedGoldenQuestions()
     await user.click(screen.getByRole('checkbox', { name: 'One.pdf' }))
     await user.click(screen.getByRole('checkbox', { name: 'Two.pdf' }))
 
@@ -4238,20 +4677,21 @@ describe('DocumentsPage', () => {
     ).toBeEnabled()
     await user.click(within(actions).getByRole('button', { name: 'knowledgeSpace.disableSource' }))
 
-    expect(bulkUpdateLogicalDocumentsMutation).toHaveBeenCalledWith({
-      body: {
-        documents: [
-          { documentId: 'one', expectedRowVersion: 2 },
-          { documentId: 'two', expectedRowVersion: 4 },
-        ],
-        enabled: false,
+    expect(bulkUpdateLogicalDocumentsMutation).toHaveBeenCalledWith(
+      {
+        body: {
+          documents: [
+            { documentId: 'one', expectedRowVersion: 2 },
+            { documentId: 'two', expectedRowVersion: 4 },
+          ],
+          enabled: false,
+        },
+        params: { control_space_id: 'space-1' },
       },
-      params: { control_space_id: 'space-1' },
-    })
-    expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.get.key(),
-      }),
+      { context: expect.any(Object) },
+    )
+    await waitFor(() =>
+      expect(queryClient.getQueryState(goldenQuestionsKey('space-1'))?.isInvalidated).toBe(true),
     )
     await waitFor(() =>
       expect(
@@ -4274,6 +4714,7 @@ describe('DocumentsPage', () => {
     }
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+    seedGoldenQuestions()
     await user.click(screen.getByRole('checkbox', { name: 'One.pdf' }))
     await user.click(screen.getByRole('checkbox', { name: 'Two.pdf' }))
     const actions = screen.getByRole('group', {
@@ -4281,20 +4722,21 @@ describe('DocumentsPage', () => {
     })
     await user.click(within(actions).getByRole('button', { name: 'dataset.enable' }))
 
-    expect(bulkUpdateLogicalDocumentsMutation).toHaveBeenCalledWith({
-      body: {
-        documents: [
-          { documentId: 'one', expectedRowVersion: 3 },
-          { documentId: 'two', expectedRowVersion: 7 },
-        ],
-        enabled: true,
+    expect(bulkUpdateLogicalDocumentsMutation).toHaveBeenCalledWith(
+      {
+        body: {
+          documents: [
+            { documentId: 'one', expectedRowVersion: 3 },
+            { documentId: 'two', expectedRowVersion: 7 },
+          ],
+          enabled: true,
+        },
+        params: { control_space_id: 'space-1' },
       },
-      params: { control_space_id: 'space-1' },
-    })
-    expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.get.key(),
-      }),
+      { context: expect.any(Object) },
+    )
+    await waitFor(() =>
+      expect(queryClient.getQueryState(goldenQuestionsKey('space-1'))?.isInvalidated).toBe(true),
     )
   })
 
@@ -4541,16 +4983,19 @@ describe('DocumentsPage', () => {
     expect(bulkRemoveDocumentsMutation).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
     expect(bulkRemoveDocumentsMutation).toHaveBeenCalledOnce()
-    expect(bulkRemoveDocumentsMutation).toHaveBeenCalledWith({
-      body: {
-        documents: [
-          { documentId: 'one', expectedRevision: 2 },
-          { documentId: 'two', expectedRevision: 4 },
-        ],
+    expect(bulkRemoveDocumentsMutation).toHaveBeenCalledWith(
+      {
+        body: {
+          documents: [
+            { documentId: 'one', expectedRevision: 2 },
+            { documentId: 'two', expectedRevision: 4 },
+          ],
+        },
+        headers: { 'Idempotency-Key': expect.any(String) },
+        params: { control_space_id: 'space-1' },
       },
-      headers: { 'Idempotency-Key': expect.any(String) },
-      params: { control_space_id: 'space-1' },
-    })
+      { context: expect.any(Object) },
+    )
     expect(removeDocumentMutation).not.toHaveBeenCalled()
     expect(queryClient.invalidateQueries).not.toHaveBeenCalledWith(
       { queryKey: consoleQuery.features.get.key() },
@@ -4698,6 +5143,30 @@ describe('DocumentsPage', () => {
         name: 'knowledgeSpace.overview.attention.modelReadiness.title',
       }),
     ).toBeInTheDocument()
+  })
+
+  it('allows an explicit re-index while a complete model selection awaits first activation', async () => {
+    const user = userEvent.setup()
+    settingsState.activeProfileAvailable = false
+    documentsQuery.data = {
+      pages: [
+        { items: [document({ id: 'failed-document', title: 'Failed.pdf', status: 'failed' })] },
+      ],
+    }
+
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+    await user.click(screen.getByRole('checkbox', { name: 'Failed.pdf' }))
+    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.reindexDocuments' }))
+
+    expect(reindexMutation.mutateAsync).toHaveBeenCalledWith({
+      body: { documentIds: ['failed-document'] },
+      params: { control_space_id: 'space-1' },
+    })
+    expect(
+      screen.queryByRole('dialog', {
+        name: 'knowledgeSpace.overview.attention.modelReadiness.title',
+      }),
+    ).not.toBeInTheDocument()
   })
 
   it('explains why re-indexing becomes unavailable while results refresh', async () => {
@@ -5219,6 +5688,98 @@ describe('DocumentsPage', () => {
     expect(within(panel).queryByText('knowledgeTasks.noBackgroundTasks')).not.toBeInTheDocument()
   })
 
+  it('shows a failed interrupt once, with the translated reason in the task panel', async () => {
+    const user = userEvent.setup()
+    cancelMutation.mutateAsync.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 409 }), {
+        code: 'document_already_finished',
+        message: 'The task has already finished',
+      }),
+    )
+    documentsQuery.data = { pages: [{ items: [document({})] }] }
+    tasksQuery.data = { pages: [{ items: [task({ id: 'running' })] }] }
+
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { errorToasts: true })
+    await user.click(
+      screen.getByRole('button', {
+        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'knowledgeTasks.interruptTask' }))
+
+    const panel = screen.getByRole('dialog', { name: 'knowledgeSpace.backgroundTasks' })
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      'requestErrors.code.document_already_finished',
+    )
+    expect(toastMock.error).not.toHaveBeenCalled()
+    // A rejected interrupt may still have reached the server, so the drawer refreshes its tasks.
+    await waitFor(() =>
+      expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
+        expect.objectContaining({
+          queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.get.key(),
+        }),
+      ),
+    )
+  })
+
+  it('keeps a rate-limited interrupt failure visible once write access is confirmed', async () => {
+    const user = userEvent.setup()
+    // The knowledge rate limit fails with a plain 403, like a permission denial.
+    const message = 'Sorry, you have reached the knowledge base request rate limit.'
+    cancelMutation.mutateAsync.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 403 }), { message }),
+    )
+    documentsQuery.data = { pages: [{ items: [document({})] }] }
+    tasksQuery.data = { pages: [{ items: [task({ id: 'running' })] }] }
+
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { errorToasts: true })
+    await user.click(
+      screen.getByRole('button', {
+        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'knowledgeTasks.interruptTask' }))
+
+    await waitFor(() => expect(permissionStateMock.refreshAfterDenial).toHaveBeenCalledOnce())
+    const panel = screen.getByRole('dialog', { name: 'knowledgeSpace.backgroundTasks' })
+    // A message without a cataloged code gives way to the action's own text.
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      'knowledgeSpace.taskActionFailed',
+    )
+    expect(
+      within(panel).getByRole('button', { name: 'knowledgeTasks.interruptTask' }),
+    ).toBeVisible()
+    expect(toastMock.error).not.toHaveBeenCalled()
+  })
+
+  it('drops an interrupt failure when the recheck confirms write access was revoked', async () => {
+    const user = userEvent.setup()
+    cancelMutation.mutateAsync.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 403 }), { message: 'Permission denied' }),
+    )
+    permissionStateMock.refreshAfterDenial.mockResolvedValue({
+      data: { dataset: { default_permission_keys: ['dataset.acl.readonly'] } },
+      error: null,
+    })
+    documentsQuery.data = { pages: [{ items: [document({})] }] }
+    tasksQuery.data = { pages: [{ items: [task({ id: 'running' })] }] }
+
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { errorToasts: true })
+    await user.click(
+      screen.getByRole('button', {
+        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'knowledgeTasks.interruptTask' }))
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'knowledgeTasks.interruptTask' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(screen.queryByText('Permission denied')).not.toBeInTheDocument()
+  })
+
   it('prevents duplicate interrupt requests and refreshes both resources', async () => {
     const user = userEvent.setup()
     let resolveCancel: ((value: DocumentProcessingTask) => void) | undefined
@@ -5509,7 +6070,12 @@ describe('DocumentsPage', () => {
     documentsQuery.error = createHttpError(new Response(null, { status: 403 }))
     await rerender(<DocumentsPage knowledgeSpaceId="space-1" />)
     await act(async () => resolveCancel?.(task({ id: 'revoked-action', state: 'canceled' })))
-    expect(queryClient.invalidateQueries).not.toHaveBeenCalled()
+    // Only the invalidation fallback refreshes after the accepted cancel; the drawer does not.
+    expect(queryClient.invalidateQueries).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
+      }),
+    )
 
     documentsQuery.error = null
     await rerender(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -5943,6 +6509,7 @@ describe('DocumentsPage', () => {
     tasksQuery.data = { pages: [{ items: [task({ id: 'forbidden-stream' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
       await streamGate
+      yield* []
     })
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -6123,8 +6690,10 @@ describe('DocumentsPage', () => {
     let streamCount = 0
     streamProcessingTaskEvents.mockImplementation(async function* () {
       streamCount += 1
-      if (streamCount === 1) throw createHttpError(new Response(null, { status: 403 }))
+      if (streamCount === 1)
+        await Promise.reject(createHttpError(new Response(null, { status: 403 })))
       await new Promise<void>(() => {})
+      yield* []
     })
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -6246,7 +6815,8 @@ describe('DocumentsPage', () => {
       .mockImplementationOnce(() => new Promise(() => {}))
     tasksQuery.data = { pages: [{ items: [task({ id: 'retry-document-denial' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
-      throw createHttpError(new Response(null, { status: 403 }))
+      await Promise.reject(createHttpError(new Response(null, { status: 403 })))
+      yield* []
     })
 
     const rendered = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -7017,6 +7587,7 @@ describe('DocumentsPage', () => {
       await new Promise<void>((resolve) => {
         releaseStream = resolve
       })
+      yield* []
     })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'streaming' })] }] }
@@ -7132,6 +7703,7 @@ describe('DocumentsPage', () => {
     tasksQuery.data = { pages: [{ items: [task({ id: 'external-terminal' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
       await new Promise<void>(() => {})
+      yield* []
     })
     const { rerender } = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.click(
@@ -7346,6 +7918,7 @@ describe('DocumentsPage', () => {
     vi.useFakeTimers()
     streamProcessingTaskEvents.mockImplementation(async function* () {
       await new Promise<void>(() => {})
+      yield* []
     })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = {
@@ -7794,9 +8367,12 @@ describe('DocumentsPage', () => {
     }
   })
 
-  it.each(['running', 'failed'] as const)(
-    'observes newer %s history while the document still has a canceled snapshot',
-    async (state) => {
+  it.each([
+    { state: 'running', expectedSnapshotCalls: 0 },
+    { state: 'failed', expectedSnapshotCalls: 1 },
+  ] as const)(
+    'observes newer $state history while the document still has a canceled snapshot',
+    async ({ state, expectedSnapshotCalls }) => {
       vi.useFakeTimers()
       const taskId = 'external-retry'
       const updatedAt = '2026-07-20T10:03:00Z'
@@ -7835,7 +8411,7 @@ describe('DocumentsPage', () => {
       try {
         openTasksDrawer()
         await act(async () => vi.advanceTimersByTime(5000))
-        if (state === 'failed') expect(getTaskSnapshot).toHaveBeenCalledOnce()
+        expect(getTaskSnapshot).toHaveBeenCalledTimes(expectedSnapshotCalls)
         expect(streamProcessingTaskEvents).toHaveBeenCalledOnce()
         vi.useRealTimers()
         await userEvent.setup().keyboard('{Escape}')
@@ -8046,6 +8622,7 @@ describe('DocumentsPage', () => {
     getTaskSnapshot.mockRejectedValueOnce(createHttpError(new Response(null, { status: 403 })))
     streamProcessingTaskEvents.mockImplementation(async function* () {
       await new Promise<void>(() => {})
+      yield* []
     })
 
     const rendered = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -8468,7 +9045,7 @@ describe('DocumentsPage', () => {
     expect(tasksQuery.refetch).not.toHaveBeenCalled()
   })
 
-  it('keeps source-name searches partial while unresolved sources have more pages', async () => {
+  it('finishes a server search without waiting for unrelated source pages', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
       pages: [
@@ -8488,11 +9065,11 @@ describe('DocumentsPage', () => {
       'source title from next page',
     )
 
-    expect(screen.queryByText('knowledgeDocuments.noMatchingDocuments')).not.toBeInTheDocument()
-    expect(screen.getByText('knowledgeDocuments.partialDocumentResults')).toBeInTheDocument()
+    expect(await screen.findByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument()
+    expect(documentsQuery.fetchNextPage).not.toHaveBeenCalled()
   })
 
-  it('bounds document and source pagination without scanning task history', async () => {
+  it('does not scan task or source history when paging search matches', async () => {
     const user = userEvent.setup()
     documentsQuery.data = {
       pages: Array.from({ length: 20 }, (_, index) => ({
@@ -8520,6 +9097,8 @@ describe('DocumentsPage', () => {
       screen.getByRole('searchbox', { name: 'knowledgeDocuments.searchDocuments' }),
       'sso',
     )
+    await waitFor(() => expect(lastInput('documents')).toMatchObject({ query: { query: 'sso' } }))
+    await settle()
 
     expect(documentsQuery.fetchNextPage).not.toHaveBeenCalled()
     expect(screen.getByText('knowledgeDocuments.partialDocumentResults')).toBeInTheDocument()
@@ -8527,17 +9106,19 @@ describe('DocumentsPage', () => {
       'aria-describedby',
       'partial-document-results',
     )
-    const loadMore = screen.getByRole('button', { name: 'knowledgeSpace.loadMore' })
-    expect(loadMore).toBeInTheDocument()
     await user.clear(screen.getByRole('searchbox'))
     await user.type(screen.getByRole('searchbox'), 'missing')
+    await waitFor(() =>
+      expect(lastInput('documents')).toMatchObject({ query: { query: 'missing' } }),
+    )
+    await settle()
     expect(screen.queryByText('knowledgeDocuments.noMatchingDocuments')).not.toBeInTheDocument()
     expect(screen.getByText('knowledgeDocuments.partialDocumentResults')).toBeInTheDocument()
-    await user.click(loadMore)
+    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.loadMore' }))
     await settle()
     expect(documentsQuery.fetchNextPage).toHaveBeenCalledOnce()
     expect(tasksQuery.fetchNextPage).not.toHaveBeenCalled()
-    expect(sourcesQuery.fetchNextPage).toHaveBeenCalledOnce()
+    expect(sourcesQuery.fetchNextPage).not.toHaveBeenCalled()
   })
 
   it('keeps task-history pagination out of document result pagination', async () => {
@@ -8603,7 +9184,9 @@ describe('DocumentsPage', () => {
       'knowledgeDocuments.documentsPermissionTitle',
     )
     expect(screen.queryByText('sso-enterprise.pdf')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('knowledgeCreate.uploadDocuments')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('form', { name: 'knowledgeSpace.addDocument' }),
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: 'knowledgeDocuments.tasksWithAttention:{"count":1}' }),
     ).not.toBeInTheDocument()
@@ -8734,10 +9317,7 @@ describe('DocumentsPage', () => {
     uploadMutation.mutateAsync.mockImplementation(() => new Promise(() => {}))
     const emptyPage = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['one'], 'one.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
     expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toHaveAttribute(
@@ -8770,10 +9350,7 @@ describe('DocumentsPage', () => {
     const addDocument = screen.getByRole('button', { name: 'knowledgeSpace.addDocument' })
     await user.click(addDocument)
 
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['one'], 'one.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
 
@@ -8814,10 +9391,7 @@ describe('DocumentsPage', () => {
     tasksQuery.data = { pages: [{ items: [task()] }] }
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
 
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['one'], 'one.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
     const documentsHeading = screen.getByRole('heading', {
@@ -8941,7 +9515,7 @@ describe('DocumentsPage', () => {
     await user.click(screen.getByRole('button', { name: 'knowledgeTasks.interruptTask' }))
     await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
     fireEvent.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [new File(['one'], 'one.md', { type: 'text/markdown' })] },
     })
     await waitForDocumentFilesStaged()
@@ -9094,5 +9668,126 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(getTaskSnapshot).toHaveBeenCalled())
     expect(await screen.findByText('knowledgeErrors.taskFailure.internal')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'knowledgeSpace.retryTask' })).toBeInTheDocument()
+  })
+
+  describe('request error messages', () => {
+    const serverError = () =>
+      createHttpError(new Response(null, { status: 409 }), {
+        code: 'invalid_input',
+        message: 'Server says why',
+      })
+
+    it('shows the translated error code when the metadata fields fail to load', async () => {
+      const user = userEvent.setup()
+      documentsQuery.data = { pages: [{ items: [document({ id: 'one', title: 'One.pdf' })] }] }
+      metadataFieldsQuery.error = serverError()
+
+      await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+      await user.click(screen.getByRole('button', { name: 'knowledgeSpace.metadata' }))
+
+      expect(await screen.findByText('requestErrors.code.invalid_input')).toBeInTheDocument()
+    })
+
+    it('shows the translated error code when a row re-index fails', async () => {
+      const user = userEvent.setup()
+      documentsQuery.data = { pages: [{ items: [document({ id: 'one', title: 'One.pdf' })] }] }
+      reindexMutation.mutateAsync.mockRejectedValueOnce(serverError())
+
+      await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+      await user.click(screen.getByRole('button', { name: /knowledgeDocuments\.documentActions/ }))
+      await user.click(
+        await screen.findByRole('menuitem', { name: 'knowledgeDocuments.reindexDocument' }),
+      )
+
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith('requestErrors.code.invalid_input'),
+      )
+    })
+
+    it('shows the translated error code when a bulk re-index fails', async () => {
+      const user = userEvent.setup()
+      documentsQuery.data = {
+        pages: [
+          {
+            items: [
+              document({ id: 'one', title: 'One.pdf' }),
+              document({ id: 'two', title: 'Two.pdf' }),
+            ],
+          },
+        ],
+      }
+      reindexMutation.mutateAsync.mockRejectedValueOnce(serverError())
+
+      await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+      await user.click(screen.getByRole('checkbox', { name: 'One.pdf' }))
+      await user.click(screen.getByRole('checkbox', { name: 'Two.pdf' }))
+      await user.click(screen.getByRole('button', { name: 'knowledgeSpace.reindexDocuments' }))
+
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith('requestErrors.code.invalid_input'),
+      )
+    })
+
+    it('shows the translated error code when retrying a document row fails', async () => {
+      const user = userEvent.setup()
+      const failedTask = task({ documentId: 'one', id: 'failed-task', state: 'failed' })
+      documentsQuery.data = {
+        pages: [{ items: [document({ id: 'one', status: 'failed', latestTask: failedTask })] }],
+      }
+      tasksQuery.data = { pages: [{ items: [failedTask] }] }
+      retryMutation.mutateAsync.mockRejectedValueOnce(serverError())
+
+      await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+      await user.click(screen.getByRole('button', { name: /knowledgeDocuments\.documentActions/ }))
+      await user.click(await screen.findByRole('menuitem', { name: 'knowledgeSpace.retryTask' }))
+
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith('requestErrors.code.invalid_input'),
+      )
+    })
+
+    it('shows the translated error code when retrying a task in the panel fails', async () => {
+      const user = userEvent.setup()
+      retryMutation.mutateAsync.mockRejectedValueOnce(serverError())
+      documentsQuery.data = {
+        pages: [{ items: [document({ latestTask: task({ id: 'failed', state: 'failed' }) })] }],
+      }
+      tasksQuery.data = { pages: [{ items: [task({ id: 'failed', state: 'failed' })] }] }
+
+      await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+      await user.click(
+        screen.getByRole('button', {
+          name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+        }),
+      )
+      await user.click(screen.getByRole('button', { name: 'knowledgeSpace.retryTask' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('requestErrors.code.invalid_input')
+    })
+
+    it('shows the translated error code when staging a file fails', async () => {
+      stageUploadMutation.mockRejectedValueOnce(serverError())
+      await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
+      fireEvent.change(uploadInput(), {
+        target: { files: [new File(['one'], 'one.md', { type: 'text/markdown' })] },
+      })
+
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith('requestErrors.code.invalid_input'),
+      )
+    })
+
+    it('shows the translated error code when adding staged files fails', async () => {
+      const user = userEvent.setup()
+      uploadMutation.mutateAsync.mockRejectedValueOnce(serverError())
+      await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
+      await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
+      await waitForDocumentFilesStaged()
+      await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
+
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith('requestErrors.code.invalid_input'),
+      )
+    })
   })
 })

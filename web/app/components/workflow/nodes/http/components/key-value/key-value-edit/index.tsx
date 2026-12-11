@@ -1,16 +1,14 @@
 'use client'
-import type { FC } from 'react'
 import type { KeyValue } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import KeyValueItem from './item'
 
 const i18nPrefix = 'nodes.http'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   nodeId: string
   list: KeyValue[]
@@ -20,9 +18,9 @@ type Props = Readonly<{
   // onSwitchToBulkEdit: () => void
   keyNotSupportVar?: boolean
   insertVarTipToLeft?: boolean
-}>
+}
 
-const KeyValueList: FC<Props> = ({
+const KeyValueList = ({
   readonly,
   nodeId,
   list,
@@ -32,7 +30,7 @@ const KeyValueList: FC<Props> = ({
   // onSwitchToBulkEdit,
   keyNotSupportVar,
   insertVarTipToLeft,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflowIntegrations'])
 
   const handleChange = useCallback(
@@ -70,20 +68,20 @@ const KeyValueList: FC<Props> = ({
       >
         <div
           className={cn(
-            'flex h-full items-center border-r border-divider-regular pl-3',
+            'flex h-full items-center border-e border-divider-regular ps-3',
             isSupportFile ? 'w-35' : 'w-1/2',
           )}
         >
           {t(($) => $[`${i18nPrefix}.key`], { ns: 'workflowIntegrations' })}
         </div>
         {isSupportFile && (
-          <div className="flex h-full w-17.5 shrink-0 items-center border-r border-divider-regular pl-3">
+          <div className="flex h-full w-17.5 shrink-0 items-center border-e border-divider-regular ps-3">
             {t(($) => $[`${i18nPrefix}.type`], { ns: 'workflowIntegrations' })}
           </div>
         )}
         <div
           className={cn(
-            'flex h-full items-center justify-between pr-1 pl-3',
+            'flex h-full items-center justify-between ps-3 pe-1',
             isSupportFile ? 'grow' : 'w-1/2',
           )}
         >
@@ -110,4 +108,4 @@ const KeyValueList: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(KeyValueList)
+export default memo(KeyValueList)

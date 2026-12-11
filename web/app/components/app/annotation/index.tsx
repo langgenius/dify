@@ -1,91 +1,124 @@
 'use client'
 
-import type { Annotation, AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
+import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { QueryParam } from './filter'
-import type { AnnotationItemBasic } from './type'
 import type { AnnotationReplyConfig } from '@/models/debug'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { RiEqualizer2Line } from '@remixicon/react'
-import { useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
-import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigParamModal from '@/app/components/base/features/new-feature-panel/annotation-reply/config-param-modal'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import AnnotationFullModal from '@/app/components/billing/annotation-full/modal'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPageSize,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
+import AnnotationFullContent from '@/app/components/billing/annotation-full/modal'
+import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
-import { APP_PAGE_LIMIT } from '@/config'
+import { ANNOTATION_DEFAULT, APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
-import { deploymentEditionAtom } from '@/features/system-features/state'
-import { updateAnnotationStatus } from '@/service/annotation'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { sleep } from '@/utils'
+import { getErrorMessage } from '@/utils/error-message'
 import PageTitle from '../log-annotation/page-title'
-import EmptyElement from './empty-element'
 import Filter from './filter'
 import HeaderOpts from './header-opts'
 import { List } from './list'
 import { AnnotationEnableStatus, JobStatus } from './type'
-import ViewAnnotationModal from './view-annotation-modal'
 
-type Props = Readonly<{
+type AnnotationProps = {
   appDetail: AppDetailWithSite
-}>
+}
 
-const Annotation: FC<Props> = (props) => {
-  const { appDetail } = props
+function Annotation({ appDetail }: AnnotationProps) {
   const { t } = useTranslation(['appAnnotation', 'common'])
   const docLink = useDocLink()
   const [isShowEdit, setIsShowEdit] = useState(false)
-  const [annotationConfig, setAnnotationConfig] = useState<AnnotationReplyConfig | null>(null)
+  const queryClient = useQueryClient()
   const [isChatApp] = useState(appDetail.mode !== 'completion')
-  const [controlRefreshSwitch, setControlRefreshSwitch] = useState(() => Date.now())
-  const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: annotationQuota } = useQuery(
     consoleQuery.features.get.queryOptions({
-      enabled: deploymentEdition === 'CLOUD',
-      select: (data) => data.annotation_quota_limit,
+      select: (data) => getCountQuota(data.annotation_quota_limit),
     }),
   )
-  const isAnnotationQuotaUnavailable =
-    deploymentEdition === 'CLOUD' && annotationQuota === undefined
-  // A limit of 0 means unlimited.
-  const isAnnotationFull =
-    deploymentEdition === 'CLOUD' &&
-    annotationQuota !== undefined &&
-    annotationQuota.limit > 0 &&
-    annotationQuota.size >= annotationQuota.limit
+  const isAnnotationQuotaUnavailable = annotationQuota === undefined
+  const isAnnotationFull = annotationQuota !== undefined && isQuotaReached(annotationQuota)
   const [isShowAnnotationFullModal, setIsShowAnnotationFullModal] = useState(false)
   const [queryParams, setQueryParams] = useState<QueryParam>({})
   const [currPage, setCurrPage] = useState(0)
   const [limit, setLimit] = useState(APP_PAGE_LIMIT)
-  const [list, setList] = useState<Annotation[]>([])
-  const [total, setTotal] = useState(0)
-  const totalPages = total ? Math.max(Math.ceil(total / limit), 1) : 1
-  const [isLoading, setIsLoading] = useState(false)
-  const [controlUpdateList, setControlUpdateList] = useState(() => Date.now())
-  const [currItem, setCurrItem] = useState<Annotation | null>(null)
-  const [isShowViewModal, setIsShowViewModal] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const debouncedQueryParams = useDebounce(queryParams, { wait: 500 })
+  const debouncedQueryParams = useDebouncedValue(queryParams, 500)
 
+  const annotationSettingInput = { params: { app_id: appDetail.id } }
+  const { data: annotationConfig } = useQuery(
+    consoleQuery.apps.byAppId.annotationSetting.get.queryOptions({
+      input: annotationSettingInput,
+      enabled: isChatApp,
+      // The app editor saves these settings without touching this cache, so reload on every visit.
+      staleTime: 0,
+      select: (data) => data as AnnotationReplyConfig,
+    }),
+  )
+  // Reloads after a settings change are reported by their callers.
   const fetchAnnotationConfig = async () => {
-    const res = await consoleClient.apps.byAppId.annotationSetting.get({
-      params: { app_id: appDetail.id },
-    })
-    setAnnotationConfig(res as AnnotationReplyConfig)
+    const res = await queryClient.query(
+      consoleQuery.apps.byAppId.annotationSetting.get.queryOptions({
+        input: annotationSettingInput,
+        meta: { errorToast: false },
+        staleTime: 0,
+      }),
+    )
     return (res as AnnotationReplyConfig).id
   }
 
-  useEffect(() => {
-    if (isChatApp) fetchAnnotationConfig()
-  }, [])
+  const {
+    data: annotationPage,
+    isFetching: isLoading,
+    isPlaceholderData,
+  } = useQuery(
+    consoleQuery.apps.byAppId.annotations.get.queryOptions({
+      input: {
+        params: { app_id: appDetail.id },
+        query: { page: currPage + 1, limit, keyword: debouncedQueryParams.keyword || '' },
+      },
+      // Annotations can change outside this client (service API, other sessions), so reload on every visit.
+      staleTime: 0,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.apps.byAppId.annotations.get.key({
+          input: { params: { app_id: appDetail.id } },
+          type: 'query',
+        }),
+      ),
+    }),
+  )
+  const list = annotationPage?.data ?? []
+  const total = annotationPage?.total ?? 0
+  const totalPages = total ? Math.max(Math.ceil(total / limit), 1) : 1
+  // A removal can empty the last page; show the new last page instead.
+  // Wait for the fetch so a stale cached total cannot hide a page that has rows again.
+  if (annotationPage && !isPlaceholderData && !isLoading && currPage + 1 > totalPages)
+    setCurrPage(totalPages - 1)
+
+  // Bulk deletes and CSV imports have no cache policy, so the list and export are refreshed here.
+  const invalidateAnnotations = () =>
+    invalidateQueryKeys(queryClient, [
+      consoleQuery.apps.byAppId.annotations.key({
+        input: { params: { app_id: appDetail.id } },
+      }),
+    ])
 
   const ensureJobCompleted = async (jobId: string, status: AnnotationEnableStatus) => {
     while (true) {
@@ -93,43 +126,11 @@ const Annotation: FC<Props> = (props) => {
         params: { app_id: appDetail.id, action: status, job_id: jobId },
       })
       if (res.job_status === JobStatus.completed) break
+      if (res.job_status === JobStatus.error) {
+        throw new Error(res.error_msg || t(($) => $['api.actionFailed'], { ns: 'common' }))
+      }
       await sleep(2000)
     }
-  }
-
-  const fetchList = async (page = 1) => {
-    setIsLoading(true)
-    try {
-      const { data, total } = await consoleClient.apps.byAppId.annotations.get({
-        params: { app_id: appDetail.id },
-        query: { page, limit, keyword: debouncedQueryParams.keyword || '' },
-      })
-      setList(data)
-      setTotal(total)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchList(currPage + 1)
-  }, [currPage, limit, debouncedQueryParams])
-
-  const handleAdd = async (payload: AnnotationItemBasic) => {
-    await consoleClient.apps.byAppId.annotations.post({
-      params: { app_id: appDetail.id },
-      body: payload,
-    })
-    fetchList()
-    setControlUpdateList(Date.now())
-  }
-
-  const handleRemove = async (id: string) => {
-    await consoleClient.apps.byAppId.annotations.byAnnotationId.delete({
-      params: { app_id: appDetail.id, annotation_id: id },
-    })
-    fetchList()
-    setControlUpdateList(Date.now())
   }
 
   const handleBatchDelete = async () => {
@@ -138,33 +139,13 @@ const Annotation: FC<Props> = (props) => {
         params: { app_id: appDetail.id },
         query: { annotation_id: selectedIds },
       })
-      fetchList()
-      setControlUpdateList(Date.now())
+      void invalidateAnnotations()
       setSelectedIds([])
     } catch (e: any) {
       toast.error(e.message || t(($) => $['api.actionFailed'], { ns: 'common' }))
       throw e
     }
   }
-
-  const handleView = (item: Annotation) => {
-    setCurrItem(item)
-    setIsShowViewModal(true)
-  }
-
-  const handleSave = async (question: string, answer: string) => {
-    if (!currItem) return
-    await consoleClient.apps.byAppId.annotations.byAnnotationId.post({
-      params: { app_id: appDetail.id, annotation_id: currItem.id },
-      body: { question, answer },
-    })
-    fetchList()
-    setControlUpdateList(Date.now())
-  }
-
-  useEffect(() => {
-    if (!isShowEdit) setControlRefreshSwitch(Date.now())
-  }, [isShowEdit])
 
   return (
     <div className="flex h-full flex-col">
@@ -181,8 +162,8 @@ const Annotation: FC<Props> = (props) => {
               <>
                 <div
                   className={cn(
-                    !annotationConfig?.enabled && 'pr-2',
-                    'flex h-7 items-center space-x-1 rounded-lg border border-components-panel-border bg-components-panel-bg-blur pl-2',
+                    !annotationConfig?.enabled && 'pe-2',
+                    'flex h-7 items-center space-x-1 rounded-lg border border-components-panel-border bg-components-panel-bg-blur ps-2',
                   )}
                 >
                   <span
@@ -193,7 +174,6 @@ const Annotation: FC<Props> = (props) => {
                     {t(($) => $.name, { ns: 'appAnnotation' })}
                   </div>
                   <Switch
-                    key={controlRefreshSwitch}
                     checked={annotationConfig?.enabled ?? false}
                     disabled={!annotationConfig?.enabled && isAnnotationQuotaUnavailable}
                     size="md"
@@ -202,34 +182,51 @@ const Annotation: FC<Props> = (props) => {
                         if (isAnnotationQuotaUnavailable) return
                         if (isAnnotationFull) {
                           setIsShowAnnotationFullModal(true)
-                          setControlRefreshSwitch(Date.now())
                           return
                         }
                         setIsShowEdit(true)
                       } else {
-                        const { job_id: jobId } = await updateAnnotationStatus(
-                          appDetail.id,
-                          AnnotationEnableStatus.disable,
-                          annotationConfig?.embedding_model,
-                          annotationConfig?.score_threshold,
-                        )
-                        await ensureJobCompleted(jobId, AnnotationEnableStatus.disable)
-                        await fetchAnnotationConfig()
+                        try {
+                          const { job_id: jobId } =
+                            await consoleClient.apps.byAppId.annotationReply.byAction.post({
+                              params: {
+                                app_id: appDetail.id,
+                                action: AnnotationEnableStatus.disable,
+                              },
+                              body: {
+                                score_threshold:
+                                  annotationConfig?.score_threshold ??
+                                  ANNOTATION_DEFAULT.score_threshold,
+                                // Disabling does not use the embedding model; the API still requires the fields.
+                                embedding_provider_name:
+                                  annotationConfig?.embedding_model?.embedding_provider_name ?? '',
+                                embedding_model_name:
+                                  annotationConfig?.embedding_model?.embedding_model_name ?? '',
+                              },
+                            })
+                          await ensureJobCompleted(jobId, AnnotationEnableStatus.disable)
+                          await fetchAnnotationConfig()
+                        } catch (error) {
+                          toast.error(
+                            getErrorMessage(error) ||
+                              t(($) => $['api.actionFailed'], { ns: 'common' }),
+                          )
+                        }
                       }
                     }}
                   ></Switch>
                   {annotationConfig?.enabled && (
-                    <div className="flex items-center pr-1 pl-1.5">
-                      <div className="mr-1 h-3.5 w-px shrink-0 bg-divider-subtle"></div>
+                    <div className="flex items-center ps-1.5 pe-1">
+                      <div className="me-1 h-3.5 w-px shrink-0 bg-divider-subtle"></div>
                       <IconButton
                         aria-label={t(($) => $['initSetup.configTitle'], {
                           ns: 'appAnnotation',
                         })}
                         onClick={() => setIsShowEdit(true)}
                       >
-                        <RiEqualizer2Line
+                        <span
                           aria-hidden="true"
-                          className="size-4 text-text-tertiary"
+                          className="i-ri-equalizer-2-line size-4 text-text-tertiary"
                         />
                       </IconButton>
                     </div>
@@ -241,69 +238,40 @@ const Annotation: FC<Props> = (props) => {
 
             <HeaderOpts
               appId={appDetail.id}
-              controlUpdateList={controlUpdateList}
-              onAdd={handleAdd}
               onAdded={() => {
-                fetchList()
+                void invalidateAnnotations()
               }}
             />
           </div>
         </Filter>
-        {isLoading ? (
-          <LoadingPlaceholder className="h-full" />
-        ) : total > 0 ? (
-          <List
-            appId={appDetail.id}
-            list={list}
-            onRemoved={() => {
-              fetchList()
-              setControlUpdateList(Date.now())
-            }}
-            onView={handleView}
-            selectedIds={selectedIds}
-            onSelectedIdsChange={setSelectedIds}
-            onBatchDelete={handleBatchDelete}
-          />
-        ) : (
-          <div className="flex h-full grow items-center justify-center">
-            <EmptyElement />
-          </div>
-        )}
+        <List
+          isLoading={isLoading}
+          isPlaceholderData={isPlaceholderData}
+          appId={appDetail.id}
+          list={list}
+          selectedIds={selectedIds}
+          onSelectedIdsChange={setSelectedIds}
+          onBatchDelete={handleBatchDelete}
+        />
         {/* Show Pagination only if the total is more than the limit */}
         {total && total > APP_PAGE_LIMIT ? (
           <Pagination
             page={currPage + 1}
             totalPages={totalPages}
             onPageChange={(page) => setCurrPage(page - 1)}
-            labels={{
-              previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-              next: t(($) => $['pagination.next'], { ns: 'common' }),
-              editPageNumber: (page, totalPages) =>
-                t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-              pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-            }}
-            pageSize={{
-              value: limit,
-              options: [10, 25, 50],
-              onValueChange: setLimit,
-              label: t(($) => $['pagination.perPage'], { ns: 'common' }),
-              ariaLabel: t(($) => $['pagination.perPage'], { ns: 'common' }),
-            }}
-          />
+          >
+            <PaginationContent>
+              <PaginationNavigation>
+                <PaginationPrevious />
+                <PaginationPageJump />
+                <PaginationNext />
+              </PaginationNavigation>
+              <PaginationPageList />
+              <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
+            </PaginationContent>
+          </Pagination>
         ) : null}
 
-        {isShowViewModal && (
-          <ViewAnnotationModal
-            appId={appDetail.id}
-            isShow={isShowViewModal}
-            onHide={() => setIsShowViewModal(false)}
-            onRemove={async () => {
-              await handleRemove((currItem as Annotation)?.id)
-            }}
-            item={currItem as Annotation}
-            onSave={handleSave}
-          />
-        )}
         {isShowEdit && (
           <ConfigParamModal
             appId={appDetail.id}
@@ -319,18 +287,21 @@ const Annotation: FC<Props> = (props) => {
                 embeddingModel.embedding_provider_name !==
                   annotationConfig?.embedding_model?.embedding_provider_name
               ) {
-                const { job_id: jobId } = await updateAnnotationStatus(
-                  appDetail.id,
-                  AnnotationEnableStatus.enable,
-                  embeddingModel,
-                  score,
-                )
+                const { job_id: jobId } =
+                  await consoleClient.apps.byAppId.annotationReply.byAction.post({
+                    params: { app_id: appDetail.id, action: AnnotationEnableStatus.enable },
+                    body: {
+                      score_threshold: score,
+                      embedding_provider_name: embeddingModel.embedding_provider_name,
+                      embedding_model_name: embeddingModel.embedding_model_name,
+                    },
+                  })
                 await ensureJobCompleted(jobId, AnnotationEnableStatus.enable)
               }
               const annotationId = await fetchAnnotationConfig()
               if (score !== annotationConfig?.score_threshold)
                 await consoleClient.apps.byAppId.annotationSettings.byAnnotationSettingId.post({
-                  params: { app_id: appDetail.id, annotation_setting_id: annotationId! },
+                  params: { app_id: appDetail.id, annotation_setting_id: annotationId },
                   body: { score_threshold: score },
                 })
 
@@ -341,14 +312,11 @@ const Annotation: FC<Props> = (props) => {
             annotationConfig={annotationConfig!}
           />
         )}
-        {isShowAnnotationFullModal && (
-          <AnnotationFullModal
-            show={isShowAnnotationFullModal}
-            onHide={() => setIsShowAnnotationFullModal(false)}
-          />
-        )}
+        <Dialog open={isShowAnnotationFullModal} onOpenChange={setIsShowAnnotationFullModal}>
+          <AnnotationFullContent />
+        </Dialog>
       </div>
     </div>
   )
 }
-export default React.memo(Annotation)
+export default memo(Annotation)

@@ -7,9 +7,15 @@ import type {
   EditingState,
 } from './utils'
 import { Button } from '@langgenius/dify-ui/button'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useState } from 'react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
+import { useDocLink } from '@/context/i18n'
 import OutputVars from '../../../_base/components/output-vars'
 import { AGENT_V2_RESERVED_OUTPUT_NAMES } from '../../output-variables'
 import { OutputEditCard } from './edit-card'
@@ -23,7 +29,6 @@ import {
   getOutputDisplayType,
   getOutputTypeOptionValue,
   insertOutputChildAtPath,
-  isDefaultOutput,
   toDeclaredOutputChild,
   updateOutputChildAtPath,
 } from './utils'
@@ -42,10 +47,10 @@ function OutputRow({
   onEdit: () => void
 }) {
   const { t } = useTranslation(['workflow', 'common', 'workflowAgent'])
-  const description = getOutputDescription(output, t)
+  const description = editable ? output.description || '' : getOutputDescription(output, t)
   return (
     <div className="group flex min-h-12 flex-col rounded-lg py-0.5 focus-within:bg-state-base-hover hover:bg-state-base-hover">
-      <div className="flex h-6 items-center gap-x-1 pr-0.5 pl-1">
+      <div className="flex h-6 items-center gap-x-1 ps-1 pe-0.5">
         <div className="flex min-w-0 grow items-center gap-x-1">
           <span className="flex h-5 min-w-0 items-center px-1">
             <span className="truncate code-sm-semibold leading-4 text-text-primary">
@@ -64,37 +69,56 @@ function OutputRow({
         {editable && (
           <div className="pointer-events-none flex shrink-0 items-center gap-x-0.5 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
             {onAddChild && (
-              <button
-                type="button"
-                aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${output.name}`}
-                className="flex size-6 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover-alt hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-                onClick={onAddChild}
-              >
-                <span aria-hidden="true" className="i-ri-add-circle-line size-4" />
-              </button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <IconButton
+                      aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${output.name}`}
+                      className="hover:bg-state-base-hover-alt"
+                      onClick={onAddChild}
+                    >
+                      <span aria-hidden="true" className="i-ri-add-circle-line size-4" />
+                    </IconButton>
+                  }
+                />
+                <TooltipContent>{t(($) => $['operation.add'], { ns: 'common' })}</TooltipContent>
+              </Tooltip>
             )}
-            <button
-              type="button"
-              aria-label={t(($) => $['nodes.agent.outputVars.edit'], {
-                ns: 'workflowAgent',
-                name: output.name,
-              })}
-              className="flex size-6 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover-alt hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-              onClick={onEdit}
-            >
-              <span aria-hidden="true" className="i-ri-pencil-line size-4" />
-            </button>
-            <button
-              type="button"
-              aria-label={t(($) => $['nodes.agent.outputVars.delete'], {
-                ns: 'workflowAgent',
-                name: output.name,
-              })}
-              className="flex size-6 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover-alt hover:text-text-destructive focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-              onClick={onDelete}
-            >
-              <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
-            </button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <IconButton
+                    aria-label={t(($) => $['nodes.agent.outputVars.edit'], {
+                      ns: 'workflowAgent',
+                      name: output.name,
+                    })}
+                    className="hover:bg-state-base-hover-alt"
+                    onClick={onEdit}
+                  >
+                    <span aria-hidden="true" className="i-ri-pencil-line size-4" />
+                  </IconButton>
+                }
+              />
+              <TooltipContent>{t(($) => $['operation.edit'], { ns: 'common' })}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <IconButton
+                    aria-label={t(($) => $['nodes.agent.outputVars.delete'], {
+                      ns: 'workflowAgent',
+                      name: output.name,
+                    })}
+                    tone="destructive"
+                    className="hover:bg-state-base-hover-alt"
+                    onClick={onDelete}
+                  >
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
+                  </IconButton>
+                }
+              />
+              <TooltipContent>{t(($) => $['operation.delete'], { ns: 'common' })}</TooltipContent>
+            </Tooltip>
           </div>
         )}
       </div>
@@ -118,13 +142,35 @@ function ChildOutputFrame({ children, depth }: { children: ReactNode; depth: num
   )
 }
 
+function ExternalAgentOutputHelp({ titleId }: { titleId: string }) {
+  const { t } = useTranslation(['workflowAgent', 'common'])
+  const docLink = useDocLink({ product: 'self-host' })
+
+  return (
+    <Infotip>
+      <InfotipTrigger aria-label={t(($) => $['nodes.agent.outputVars.help'])} />
+      <InfotipContent aria-labelledby={titleId}>
+        {t(($) => $['nodes.agent.outputVars.tip'])}{' '}
+        <TextLink href={docLink('/use-dify/nodes/agent#external-outputs')} target="_blank">
+          {t(($) => $['operation.learnMore'], { ns: 'common' })}
+        </TextLink>
+      </InfotipContent>
+    </Infotip>
+  )
+}
+
 export function AgentOutputVariables({
   outputs,
   onChange,
+  isOutputDefaultValid,
   collapsed,
   onCollapse,
+  disabled,
+  showHelp,
+  reservedOutputNames = AGENT_V2_RESERVED_OUTPUT_NAMES,
 }: AgentOutputVariablesProps) {
   const { t } = useTranslation(['workflowAgent'])
+  const titleId = useId()
   const [editingState, setEditingState] = useState<EditingState | null>(null)
   const [internalCollapsed, setInternalCollapsed] = useState(true)
   const isCollapsed = collapsed ?? internalCollapsed
@@ -159,33 +205,22 @@ export function AgentOutputVariables({
     )
   }
   function handleConfirm(output: DeclaredOutputConfig, state: EditingState) {
-    if (typeof state.outputIndex === 'number' && state.parentPath) {
-      const parent = outputs[state.outputIndex]
+    const { outputIndex, parentPath, childPath } = state
+    if (outputIndex == null) {
+      onChange([...outputs, output])
+    } else {
+      const parent = outputs[outputIndex]
       if (!parent) return
 
-      const childOutput = toDeclaredOutputChild(output)
-      onChange(
-        outputs.map((item, outputIndex) =>
-          outputIndex === state.outputIndex
-            ? insertOutputChildAtPath(item, state.parentPath!, childOutput)
-            : item,
-        ),
-      )
-    } else if (typeof state.outputIndex === 'number' && state.childPath) {
-      const childOutput = toDeclaredOutputChild(output)
-      onChange(
-        outputs.map((item, outputIndex) =>
-          outputIndex === state.outputIndex
-            ? updateOutputChildAtPath(item, state.childPath!, childOutput)
-            : item,
-        ),
-      )
-    } else if (typeof state.outputIndex === 'number') {
-      onChange(
-        outputs.map((item, outputIndex) => (outputIndex === state.outputIndex ? output : item)),
-      )
-    } else {
-      onChange([...outputs, output])
+      let nextOutput = output
+      if (parentPath)
+        nextOutput = insertOutputChildAtPath(parent, parentPath, toDeclaredOutputChild(output))
+      else if (childPath)
+        nextOutput = updateOutputChildAtPath(parent, childPath, toDeclaredOutputChild(output))
+
+      if ((parentPath || childPath) && isOutputDefaultValid?.(nextOutput) === false) return false
+
+      onChange(outputs.map((item, index) => (index === outputIndex ? nextOutput : item)))
     }
     setEditingState(null)
   }
@@ -216,6 +251,10 @@ export function AgentOutputVariables({
                     allowDefaultValue={false}
                     editingIndex={childIndex}
                     existingOutputs={getOutputChildrenAtPath(output, parentPath)}
+                    parentOutput={{
+                      name: output.name,
+                      onEdit: () => handleEditOutput(outputIndex),
+                    }}
                     state={editingState}
                     onCancel={() => setEditingState(null)}
                     onConfirm={handleConfirm}
@@ -243,6 +282,10 @@ export function AgentOutputVariables({
                     <OutputEditCard
                       allowDefaultValue={false}
                       existingOutputs={nestedChildren}
+                      parentOutput={{
+                        name: output.name,
+                        onEdit: () => handleEditOutput(outputIndex),
+                      }}
                       state={editingState}
                       onCancel={() => setEditingState(null)}
                       onConfirm={handleConfirm}
@@ -256,11 +299,16 @@ export function AgentOutputVariables({
     )
   }
   return (
-    <OutputVars collapsed={isCollapsed} onCollapse={handleCollapseChange}>
-      <div className="pb-2">
+    <OutputVars
+      collapsed={isCollapsed}
+      onCollapse={handleCollapseChange}
+      titleId={showHelp ? titleId : undefined}
+      help={showHelp && <ExternalAgentOutputHelp titleId={titleId} />}
+    >
+      <Fieldset disabled={disabled} className="pb-2">
         <div className="flex flex-col">
           {outputs.map((output, index) => {
-            const editable = !isDefaultOutput(output)
+            const editable = !reservedOutputNames.has(output.name)
             const children = getOutputChildren(output)
             const isEditingOutput =
               editingState?.outputIndex === index &&
@@ -276,7 +324,8 @@ export function AgentOutputVariables({
                     key={`${output.name}-editing`}
                     editingIndex={index}
                     existingOutputs={outputs}
-                    reservedNames={AGENT_V2_RESERVED_OUTPUT_NAMES}
+                    isOutputDefaultValid={isOutputDefaultValid}
+                    reservedNames={reservedOutputNames}
                     state={editingState}
                     onCancel={() => setEditingState(null)}
                     onConfirm={handleConfirm}
@@ -302,6 +351,7 @@ export function AgentOutputVariables({
                       <OutputEditCard
                         allowDefaultValue={false}
                         existingOutputs={children}
+                        parentOutput={{ name: output.name, onEdit: () => handleEditOutput(index) }}
                         state={editingState}
                         onCancel={() => setEditingState(null)}
                         onConfirm={handleConfirm}
@@ -317,7 +367,8 @@ export function AgentOutputVariables({
           {editingState && editingState.outputIndex == null ? (
             <OutputEditCard
               existingOutputs={outputs}
-              reservedNames={AGENT_V2_RESERVED_OUTPUT_NAMES}
+              isOutputDefaultValid={isOutputDefaultValid}
+              reservedNames={reservedOutputNames}
               state={editingState}
               onCancel={() => setEditingState(null)}
               onConfirm={handleConfirm}
@@ -336,7 +387,7 @@ export function AgentOutputVariables({
             </div>
           )}
         </div>
-      </div>
+      </Fieldset>
     </OutputVars>
   )
 }

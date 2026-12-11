@@ -12,14 +12,14 @@ from sqlalchemy import Connection, create_engine, event, select
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry
 
+from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import PauseReasonType
-from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus, WorkflowType
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.file import FileTransferMethod, FileType
 from models.base import Base
 from models.enums import (
     AppTriggerType,
     ConversationFromSource,
-    CreatorUserRole,
     ExecutionOffLoadType,
     FeedbackFromSource,
     FeedbackRating,
@@ -51,8 +51,9 @@ from models.workflow import (
     WorkflowPause,
     WorkflowPauseReason,
     WorkflowRun,
+    WorkflowType,
 )
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 
 TABLES = [
     Base.metadata.tables[model.__tablename__]
@@ -77,6 +78,8 @@ TABLES = [
         WorkflowTriggerLog,
     )
 ]
+
+CONVERSATION_VARIABLE_DATA = '{"value": "remembered across turns"}'
 
 
 class _CeleryStub:
@@ -291,6 +294,58 @@ def _seed_batch(session: Session) -> WorkflowRun:
     return run
 
 
+def _seed_conversation(session: Session, turns: int) -> tuple[str, list[WorkflowRun]]:
+    tenant_id, app_id, workflow_id, user_id, conversation_id = (str(uuid4()) for _ in range(5))
+    runs = [
+        WorkflowRun(
+            id=str(uuid4()),
+            tenant_id=tenant_id,
+            app_id=app_id,
+            workflow_id=workflow_id,
+            type=WorkflowType.CHAT,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            version="1",
+            status=WorkflowExecutionStatus.SUCCEEDED,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by=user_id,
+        )
+        for _ in range(turns)
+    ]
+    conversation = Conversation(
+        id=conversation_id,
+        app_id=app_id,
+        mode=AppMode.ADVANCED_CHAT,
+        name="cleanup test",
+        _inputs={},
+        from_source=ConversationFromSource.CONSOLE,
+    )
+    session.add_all([*runs, conversation])
+    session.flush()
+    messages = [
+        Message(
+            id=str(uuid4()),
+            app_id=app_id,
+            conversation_id=conversation_id,
+            workflow_run_id=run.id,
+            _inputs={},
+            query="question",
+            message={},
+            answer="answer",
+            message_unit_price=Decimal(0),
+            answer_unit_price=Decimal(0),
+            currency="USD",
+            from_source=ConversationFromSource.CONSOLE,
+        )
+        for run in runs
+    ]
+    variable = ConversationVariable(
+        id=str(uuid4()), conversation_id=conversation_id, app_id=app_id, data=CONVERSATION_VARIABLE_DATA
+    )
+    session.add_all([*messages, variable])
+    session.flush()
+    return conversation_id, runs
+
+
 def _row_ids(session: Session) -> dict[str, set[str]]:
     return {table.name: set(session.scalars(select(table.c.id))) for table in TABLES}
 
@@ -308,7 +363,7 @@ def test_delete_batch_keeps_cascade_in_caller_transaction(
         run = _seed_batch(session)
         original_rows = _row_ids(session)
 
-    repository = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+    repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
     with session_maker() as session:
         if outcome == "failure":
 
@@ -331,3 +386,24 @@ def test_delete_batch_keeps_cascade_in_caller_transaction(
 
     with session_maker() as session:
         assert _row_ids(session) == (retained_rows if outcome == "commit" else original_rows)
+
+
+def test_delete_batch_only_deletes_conversations_without_remaining_messages(
+    cleanup_module: ModuleType,
+    session_maker: sessionmaker[Session],
+) -> None:
+    with session_maker.begin() as session:
+        active_conversation_id, (expired_run, live_run) = _seed_conversation(session, turns=2)
+        _, inactive_runs = _seed_conversation(session, turns=2)
+
+    repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
+    with session_maker.begin() as session:
+        assert cleanup_module._delete_batch(session, repository, [expired_run, *inactive_runs], attempt_count=0)
+
+    with session_maker() as session:
+        assert set(session.scalars(select(Conversation.id))) == {active_conversation_id}
+        assert set(session.scalars(select(Message.workflow_run_id))) == {live_run.id}
+        assert set(session.scalars(select(WorkflowRun.id))) == {live_run.id}
+        assert session.execute(
+            select(ConversationVariable.conversation_id, ConversationVariable.data)
+        ).tuples().all() == [(active_conversation_id, CONVERSATION_VARIABLE_DATA)]

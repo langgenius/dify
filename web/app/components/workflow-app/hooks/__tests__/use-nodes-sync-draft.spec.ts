@@ -1,4 +1,4 @@
-import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppMode, WorkflowResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { Features } from '@/app/components/base/features/types'
 import type { Shape } from '@/app/components/workflow/store/workflow'
 import type { Edge, Node } from '@/app/components/workflow/types'
@@ -6,19 +6,22 @@ import type { EnvironmentVariablePatch } from '@/service/workflow'
 import { act } from '@testing-library/react'
 import { createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
+import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
 import { markAppDeletionFailed, markAppDeletionStarted } from '@/service/app-deletion'
 import { createHttpError } from '@/service/http-error'
+import { createExternalAgentAsset } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper, seedAppDetail } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import { useNodesSyncDraft } from '../use-nodes-sync-draft'
 
-const mockPostWithKeepalive = vi.fn()
 const mockCollaborationIsConnected = vi.fn()
 const mockCollaborationGetIsLeader = vi.fn()
 const mockCollaborationRequestWorkflowSync = vi.fn()
@@ -41,6 +44,7 @@ vi.mock('@/app/components/workflow/collaboration/core/collaboration-manager', ()
 }))
 
 const mockSyncWorkflowDraft = vi.fn()
+const mockFetchWorkflowDraft = vi.fn()
 // Stand in for the draft sync request at the client boundary. Calls are recorded as the
 // request they send (endpoint and body), and rejections pass through the console link's
 // contract error validation, as they do in production.
@@ -49,30 +53,30 @@ vi.mock('@/service/console', async (importOriginal) => {
   const { apps } = await import('@dify/contracts/api/console/apps/orpc.gen')
   const { validateDefinedErrors } = await import('@/service/console/defined-errors')
   const validate = validateDefinedErrors({ apps })
-  const post = (input: { params: { app_id: string }; body: unknown }) =>
+  const get = (input: { params: { app_id: string } }) =>
+    validate({
+      context: {},
+      input,
+      path: ['apps', 'byAppId', 'workflows', 'draft', 'get'],
+      next: () => mockFetchWorkflowDraft(input),
+    })
+  const post = (input: { params: { app_id: string }; body: unknown }, options?: unknown) =>
     validate({
       context: {},
       input,
       path: ['apps', 'byAppId', 'workflows', 'draft', 'post'],
-      next: () =>
-        mockSyncWorkflowDraft({
+      next: () => {
+        const request = {
           url: `/apps/${input.params.app_id}/workflows/draft`,
           params: input.body,
-        }),
+        }
+        return options ? mockSyncWorkflowDraft(request, options) : mockSyncWorkflowDraft(request)
+      },
     })
-  return { ...actual, consoleClient: { apps: { byAppId: { workflows: { draft: { post } } } } } }
-})
-
-vi.mock('@/service/fetch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/fetch')>()
   return {
     ...actual,
-    postWithKeepalive: (...args: unknown[]) => mockPostWithKeepalive(...args),
+    consoleClient: { apps: { byAppId: { workflows: { draft: { get, post } } } } },
   }
-})
-vi.mock('@/config', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/config')>()
-  return { ...actual, API_PREFIX: '/api' }
 })
 
 const mockHandleRefreshWorkflowDraft = vi.fn()
@@ -114,9 +118,7 @@ const renderSyncDraft = <R>(
   }: SyncDraftCanvas = {},
 ) => {
   const featuresStore = createFeaturesStore(features ? { features } : undefined)
-  const { queryClient } = createConsoleQueryWrapper({
-    systemFeatures: { enable_collaboration_mode: isCollaborationEnabled },
-  })
+  const { queryClient } = createConsoleQueryWrapper()
   seedAppDetail(queryClient, createAppDetailFixture({ id: 'app-1', mode: appMode }))
 
   return renderWorkflowCanvasHook(hook, {
@@ -125,6 +127,7 @@ const renderSyncDraft = <R>(
       kind: 'app',
       appId: 'app-1',
       mode: appMode === 'advanced-chat' ? 'advanced-chat' : 'workflow',
+      collaborationEnabled: isCollaborationEnabled,
     },
     nodes,
     edges,
@@ -142,16 +145,23 @@ const renderSyncDraft = <R>(
 const renderUseNodesSyncDraft = (canvas?: SyncDraftCanvas) =>
   renderSyncDraft(() => useNodesSyncDraft(), canvas)
 
-const startEmptySave = (
+const startEmptySave = async (
   result: { current: ReturnType<typeof useNodesSyncDraft> },
   ...args: Parameters<ReturnType<typeof useNodesSyncDraft>['doSyncWorkflowDraft']>
 ) => {
   let syncPromise!: ReturnType<ReturnType<typeof useNodesSyncDraft>['doSyncWorkflowDraft']>
-  act(() => {
+  await act(async () => {
     syncPromise = result.current.doSyncWorkflowDraft(...args)
   })
-  return syncPromise
+  return { syncPromise }
 }
+
+const draftUnavailableError = () =>
+  createHttpError(
+    { status: 500, statusText: '', headers: new Headers() },
+    { message: 'Draft unavailable' },
+  )
+const toastError = vi.spyOn(toast, 'error')
 
 const draftNotSyncError = () =>
   createHttpError(new Response(null, { status: 409 }), {
@@ -184,65 +194,100 @@ describe('useNodesSyncDraft', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mockSyncWorkflowDraft.mockResolvedValue({ hash: 'new', updated_at: 1 })
+    mockFetchWorkflowDraft.mockResolvedValue(
+      createWorkflowResponseFixture({ hash: 'hash-123', graph: { nodes: [startNode], edges: [] } }),
+    )
     useCollaborationSession({ connected: false, leader: true })
     mockCollaborationRequestWorkflowSync.mockResolvedValue({ hash: 'remote-hash', updatedAt: 2 })
   })
 
   describe('payload', () => {
-    it.each(['draft sync', 'page close'] as const)(
-      'removes Workflow LLM memory from %s without changing the canvas nodes',
-      async (savePath) => {
-        const memory = {
-          enabled: false,
-          role_prefix: { user: '', assistant: '' },
-          window: { enabled: false, size: 10 },
-        }
-        const containers = [
-          createNode({ id: 'iteration', data: { type: BlockEnum.Iteration, title: 'Iteration' } }),
-          createNode({ id: 'loop', data: { type: BlockEnum.Loop, title: 'Loop' } }),
-        ]
-        const canvasNodes = [
-          createNode({ id: 'llm', data: { type: BlockEnum.LLM, title: 'LLM', memory } }),
-          createNode({
-            id: 'iteration-llm',
-            parentId: 'iteration',
-            data: { type: BlockEnum.LLM, title: 'Iteration LLM', memory },
-          }),
-          createNode({
-            id: 'loop-llm',
-            parentId: 'loop',
-            data: { type: BlockEnum.LLM, title: 'Loop LLM', memory },
-          }),
-        ]
-        const { result } = renderUseNodesSyncDraft({ nodes: [...containers, ...canvasNodes] })
+    it('saves a full draft when collaboration is disabled', async () => {
+      const { result } = renderUseNodesSyncDraft({
+        isCollaborationEnabled: false,
+      })
 
-        await act(async () => {
-          if (savePath === 'draft sync') await result.current.doSyncWorkflowDraft()
-          else result.current.syncWorkflowDraftWhenPageClose()
-        })
+      await act(async () => {
+        await result.current.doSyncWorkflowDraft()
+      })
 
-        const expectedPayload = expect.objectContaining({
-          graph: expect.objectContaining({
-            nodes: expect.arrayContaining(
-              canvasNodes.map((node) =>
-                expect.objectContaining({
-                  id: node.id,
-                  data: { type: BlockEnum.LLM, title: node.data.title, desc: '' },
-                }),
-              ),
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(
+        draftRequest(expect.not.objectContaining({ _is_collaborative: expect.anything() })),
+      )
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(
+        draftRequest(
+          expect.objectContaining({
+            features: expect.anything(),
+            conversation_variables: expect.anything(),
+          }),
+        ),
+      )
+      expect(mockCollaborationRequestWorkflowSync).not.toHaveBeenCalled()
+    })
+
+    const createWorkflowLlmMemoryScenario = () => {
+      const memory = {
+        enabled: false,
+        role_prefix: { user: '', assistant: '' },
+        window: { enabled: false, size: 10 },
+      }
+      const containers = [
+        createNode({ id: 'iteration', data: { type: BlockEnum.Iteration, title: 'Iteration' } }),
+        createNode({ id: 'loop', data: { type: BlockEnum.Loop, title: 'Loop' } }),
+      ]
+      const canvasNodes = [
+        createNode({ id: 'llm', data: { type: BlockEnum.LLM, title: 'LLM', memory } }),
+        createNode({
+          id: 'iteration-llm',
+          parentId: 'iteration',
+          data: { type: BlockEnum.LLM, title: 'Iteration LLM', memory },
+        }),
+        createNode({
+          id: 'loop-llm',
+          parentId: 'loop',
+          data: { type: BlockEnum.LLM, title: 'Loop LLM', memory },
+        }),
+      ]
+      const { result } = renderUseNodesSyncDraft({ nodes: [...containers, ...canvasNodes] })
+      const expectedPayload = expect.objectContaining({
+        graph: expect.objectContaining({
+          nodes: expect.arrayContaining(
+            canvasNodes.map((node) =>
+              expect.objectContaining({
+                id: node.id,
+                data: { type: BlockEnum.LLM, title: node.data.title, desc: '' },
+              }),
             ),
-          }),
-        })
-        if (savePath === 'draft sync')
-          expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(draftRequest(expectedPayload))
-        else
-          expect(mockPostWithKeepalive).toHaveBeenCalledWith(
-            '/api/apps/app-1/workflows/draft',
-            expectedPayload,
-          )
-        canvasNodes.forEach((node) => expect(node.data).toHaveProperty('memory', memory))
-      },
-    )
+          ),
+        }),
+      })
+      return { result, canvasNodes, memory, expectedPayload }
+    }
+
+    it('removes Workflow LLM memory from draft sync without changing the canvas nodes', async () => {
+      const { result, canvasNodes, memory, expectedPayload } = createWorkflowLlmMemoryScenario()
+
+      await act(async () => {
+        await result.current.doSyncWorkflowDraft()
+      })
+
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(draftRequest(expectedPayload))
+      canvasNodes.forEach((node) => expect(node.data).toHaveProperty('memory', memory))
+    })
+
+    it('removes Workflow LLM memory from page close without changing the canvas nodes', async () => {
+      const { result, canvasNodes, memory, expectedPayload } = createWorkflowLlmMemoryScenario()
+
+      await act(async () => {
+        result.current.syncWorkflowDraftWhenPageClose()
+      })
+
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(draftRequest(expectedPayload), {
+        context: { keepalive: true },
+      })
+      canvasNodes.forEach((node) => expect(node.data).toHaveProperty('memory', memory))
+    })
 
     it('preserves LLM memory in chatflow apps', async () => {
       const memory = {
@@ -268,11 +313,11 @@ describe('useNodesSyncDraft', () => {
           ],
         }),
       })
-      expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(draftRequest(expectedPayload))
-      expect(mockPostWithKeepalive).toHaveBeenCalledWith(
-        '/api/apps/app-1/workflows/draft',
-        expectedPayload,
-      )
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledTimes(2)
+      expect(mockSyncWorkflowDraft).toHaveBeenNthCalledWith(1, draftRequest(expectedPayload))
+      expect(mockSyncWorkflowDraft).toHaveBeenNthCalledWith(2, draftRequest(expectedPayload), {
+        context: { keepalive: true },
+      })
     })
 
     it('strips temporary entities and private data, uses the latest hash, and stores the result', async () => {
@@ -400,6 +445,85 @@ describe('useNodesSyncDraft', () => {
       )
     })
 
+    it('saves external agent configuration and its connected edges in the workflow draft', async () => {
+      const agent = createExternalAgentAsset()
+      const externalAgentData = {
+        ...createExternalAgentWorkflowPreviewData(agent),
+        agent_binding: {
+          binding_type: 'roster_agent' as const,
+          agent_id: agent.id,
+          binding_epoch: 'server-epoch',
+        },
+        agent_task: 'Review {{#n1.contract#}} and identify compliance risks.',
+        agent_declared_outputs: [
+          {
+            name: 'risk_summary',
+            type: 'string' as const,
+            required: true,
+            description: 'Contract risks and suggested revisions',
+          },
+        ],
+        external_wait: {
+          enabled: true,
+          wait_seconds: 900,
+          on_timeout: 'cancel_and_retry' as const,
+          additional_retries: 2,
+          retry_interval_seconds: 45,
+        },
+      }
+      const externalAgent = createNode({
+        id: 'external-agent',
+        data: { type: BlockEnum.Agent, ...externalAgentData },
+      })
+      const connection = createEdge({
+        source: startNode.id,
+        sourceHandle: 'source',
+        target: externalAgent.id,
+        targetHandle: 'target',
+        data: { sourceType: BlockEnum.Start, targetType: BlockEnum.Agent },
+      })
+      const { result } = renderUseNodesSyncDraft({
+        nodes: [startNode, externalAgent],
+        edges: [connection],
+      })
+
+      await act(async () => {
+        await result.current.doSyncWorkflowDraft()
+      })
+
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          params: expect.objectContaining({
+            graph: expect.objectContaining({
+              nodes: [
+                savedStartNode,
+                expect.objectContaining({
+                  id: externalAgent.id,
+                  data: expect.objectContaining({
+                    type: BlockEnum.Agent,
+                    agent_node_kind: 'external_a2a',
+                    version: '2',
+                    agent_binding: {
+                      binding_type: 'roster_agent',
+                      agent_id: agent.id,
+                      binding_epoch: 'server-epoch',
+                    },
+                    agent_task: externalAgentData.agent_task,
+                    agent_declared_outputs: externalAgentData.agent_declared_outputs,
+                    external_wait: externalAgentData.external_wait,
+                  }),
+                }),
+              ],
+              edges: [expect.objectContaining(connection)],
+            }),
+          }),
+        }),
+      )
+      const savedNode = mockSyncWorkflowDraft.mock.lastCall![0].params.graph.nodes[1]
+      expect(savedNode.data).not.toHaveProperty('_isTempNode')
+      expect(savedNode.data).not.toHaveProperty('error_strategy')
+    })
+
     it('keeps pending inline Agent v2 nodes in draft without incomplete bindings', async () => {
       const agentData = {
         type: BlockEnum.Agent,
@@ -494,10 +618,47 @@ describe('useNodesSyncDraft', () => {
   })
 
   describe('empty graph confirmation', () => {
+    it.each([
+      { scenario: 'no nodes', nodes: [] },
+      {
+        scenario: 'only the local start placeholder',
+        nodes: [
+          createNode({ id: 'start-placeholder', data: { type: BlockEnum.StartPlaceholder } }),
+        ],
+      },
+    ])('saves an already empty draft with $scenario without confirmation', async ({ nodes }) => {
+      const callbacks = { onSuccess: vi.fn(), onSettled: vi.fn() }
+      const { result, store } = renderUseNodesSyncDraft({
+        nodes,
+        initialStoreState: { syncWorkflowDraftIsEmpty: true },
+      })
+      const { syncPromise } = await startEmptySave(result, false, callbacks)
+
+      expect(store.getState().showConfirm).toBeUndefined()
+
+      await act(async () => {
+        await expect(syncPromise).resolves.toEqual({ hash: 'new', updatedAt: 1 })
+      })
+
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          params: expect.objectContaining({
+            graph: expect.objectContaining({ nodes: [], edges: [] }),
+            force: true,
+          }),
+        }),
+      )
+      expect(callbacks.onSuccess).toHaveBeenCalledOnce()
+      expect(callbacks.onSettled).toHaveBeenCalledOnce()
+    })
+
     it('waits for confirmation before force-saving an empty graph', async () => {
       const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onSettled: vi.fn() }
-      const { result, store } = renderUseNodesSyncDraft({ nodes: [] })
-      const syncPromise = startEmptySave(result, false, callbacks)
+      const { result, store } = renderUseNodesSyncDraft({
+        nodes: [],
+        initialStoreState: { syncWorkflowDraftIsEmpty: false },
+      })
+      const { syncPromise } = await startEmptySave(result, false, callbacks)
 
       expect(store.getState().showConfirm).toEqual(
         expect.objectContaining({
@@ -527,10 +688,127 @@ describe('useNodesSyncDraft', () => {
       expect(callbacks.onSettled).toHaveBeenCalledOnce()
     })
 
+    it('does not confirm again when another hook saves the successfully cleared draft', async () => {
+      const { result, store } = renderSyncDraft(
+        () => [useNodesSyncDraft(), useNodesSyncDraft()] as const,
+        { nodes: [], initialStoreState: { syncWorkflowDraftIsEmpty: false } },
+      )
+      const [first, second] = result.current
+      const { syncPromise: firstSave } = await startEmptySave({ current: first })
+
+      expect(store.getState().showConfirm).toBeDefined()
+
+      await act(async () => {
+        store.getState().showConfirm?.onConfirm()
+        await firstSave
+      })
+
+      const { syncPromise: secondSave } = await startEmptySave({ current: second })
+
+      expect(store.getState().showConfirm).toBeUndefined()
+
+      await act(async () => {
+        await expect(secondSave).resolves.toEqual({ hash: 'new', updatedAt: 1 })
+      })
+
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledTimes(2)
+    })
+
+    it('requires confirmation again when clearing the draft failed to save', async () => {
+      mockSyncWorkflowDraft.mockRejectedValueOnce(
+        createHttpError(new Response(null, { status: 500 })),
+      )
+      const { result, store } = renderUseNodesSyncDraft({
+        nodes: [],
+        initialStoreState: { syncWorkflowDraftIsEmpty: false },
+      })
+      const { syncPromise: firstSave } = await startEmptySave(result)
+
+      await act(async () => {
+        store.getState().showConfirm?.onConfirm()
+        await expect(firstSave).resolves.toBeNull()
+      })
+
+      const { syncPromise: retry } = await startEmptySave(result)
+
+      expect(store.getState().showConfirm).toBeDefined()
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
+
+      await act(async () => {
+        store.getState().showConfirm?.onCancel?.()
+        await expect(retry).resolves.toBeNull()
+      })
+    })
+
+    it('confirms clearing a previously empty draft after another hook saved nodes', async () => {
+      const { result, store, setCanvas } = renderSyncDraft(
+        () => [useNodesSyncDraft(), useNodesSyncDraft()] as const,
+        { initialStoreState: { syncWorkflowDraftIsEmpty: true } },
+      )
+      const [first, second] = result.current
+
+      await act(async () => {
+        await first.doSyncWorkflowDraft()
+      })
+      setCanvas({ nodes: [] })
+
+      const { syncPromise } = await startEmptySave({ current: second })
+
+      expect(store.getState().showConfirm).toBeDefined()
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
+
+      await act(async () => {
+        store.getState().showConfirm?.onConfirm()
+        await syncPromise
+      })
+
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledTimes(2)
+    })
+
+    it('confirms a queued clear when an earlier save populates an initially empty draft', async () => {
+      let finishEarlierSave!: (response: { hash: string; updated_at: number }) => void
+      mockSyncWorkflowDraft.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishEarlierSave = resolve
+          }),
+      )
+      const { result, store, setCanvas } = renderUseNodesSyncDraft({
+        initialStoreState: { syncWorkflowDraftIsEmpty: true },
+      })
+      const { syncPromise: earlierSave } = await startEmptySave(result)
+      setCanvas({ nodes: [] })
+      const { syncPromise: emptySave } = await startEmptySave(result)
+
+      expect(store.getState().showConfirm).toBeUndefined()
+
+      await act(async () => {
+        await expect(result.current.doSyncWorkflowDraft()).resolves.toBeNull()
+      })
+
+      await act(async () => {
+        finishEarlierSave({ hash: 'populated-draft', updated_at: 1 })
+        await earlierSave
+      })
+
+      expect(store.getState().showConfirm).toBeDefined()
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
+
+      await act(async () => {
+        store.getState().showConfirm?.onConfirm()
+        await emptySave
+      })
+
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledTimes(2)
+    })
+
     it('settles a canceled empty save without posting or reporting an error', async () => {
       const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onSettled: vi.fn() }
-      const { result, store } = renderUseNodesSyncDraft({ nodes: [] })
-      const syncPromise = startEmptySave(result, false, callbacks)
+      const { result, store } = renderUseNodesSyncDraft({
+        nodes: [],
+        initialStoreState: { syncWorkflowDraftIsEmpty: false },
+      })
+      const { syncPromise } = await startEmptySave(result, false, callbacks)
 
       await act(async () => {
         store.getState().showConfirm?.onCancel?.()
@@ -546,6 +824,7 @@ describe('useNodesSyncDraft', () => {
 
     it('treats a graph with only placeholders and temporary entities as empty', async () => {
       const { result, store } = renderUseNodesSyncDraft({
+        initialStoreState: { syncWorkflowDraftIsEmpty: false },
         nodes: [
           createNode({ id: 'start-placeholder', data: { type: BlockEnum.StartPlaceholder } }),
           createNode({
@@ -563,7 +842,7 @@ describe('useNodesSyncDraft', () => {
           }),
         ],
       })
-      const syncPromise = startEmptySave(result)
+      const { syncPromise } = await startEmptySave(result)
 
       expect(store.getState().showConfirm).toBeDefined()
       expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
@@ -583,27 +862,51 @@ describe('useNodesSyncDraft', () => {
       )
     })
 
-    it('skips an empty page-close save without opening confirmation', () => {
-      const { result, store } = renderUseNodesSyncDraft({ nodes: [] })
+    it('skips an empty page-close save without opening confirmation', async () => {
+      const { result, store } = renderUseNodesSyncDraft({
+        nodes: [],
+        initialStoreState: { syncWorkflowDraftIsEmpty: false },
+      })
 
-      act(() => {
+      await act(async () => {
         result.current.syncWorkflowDraftWhenPageClose()
       })
 
-      expect(mockPostWithKeepalive).not.toHaveBeenCalled()
+      expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
       expect(store.getState().showConfirm).toBeUndefined()
+    })
+
+    it('skips repeated saves from the same hook while confirmation is open', async () => {
+      const { result, store } = renderUseNodesSyncDraft({
+        nodes: [],
+        initialStoreState: { syncWorkflowDraftIsEmpty: false },
+      })
+      const callbacks = { onSettled: vi.fn() }
+      const { syncPromise: firstSave } = await startEmptySave(result)
+      const { syncPromise: repeatedSave } = await startEmptySave(result, false, callbacks)
+
+      expect(callbacks.onSettled).toHaveBeenCalledOnce()
+
+      await act(async () => {
+        store.getState().showConfirm?.onCancel?.()
+        await expect(firstSave).resolves.toBeNull()
+        await expect(repeatedSave).resolves.toBeNull()
+      })
+
+      expect(store.getState().showConfirm).toBeUndefined()
+      expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
     })
 
     it('keeps one confirmation when another hook instance tries to save the empty graph', async () => {
       const { result, store } = renderSyncDraft(
         () => [useNodesSyncDraft(), useNodesSyncDraft()] as const,
-        { nodes: [] },
+        { nodes: [], initialStoreState: { syncWorkflowDraftIsEmpty: false } },
       )
       const [first, second] = result.current
       const secondCallbacks = { onError: vi.fn(), onSettled: vi.fn() }
       let firstSave!: ReturnType<typeof first.doSyncWorkflowDraft>
 
-      act(() => {
+      await act(async () => {
         firstSave = first.doSyncWorkflowDraft()
       })
       const confirmation = store.getState().showConfirm
@@ -626,8 +929,11 @@ describe('useNodesSyncDraft', () => {
 
     it('does not save the old empty graph when a node is added before confirmation', async () => {
       const callbacks = { onError: vi.fn(), onSettled: vi.fn() }
-      const { result, setCanvas, store } = renderUseNodesSyncDraft({ nodes: [] })
-      const syncPromise = startEmptySave(result, false, callbacks)
+      const { result, setCanvas, store } = renderUseNodesSyncDraft({
+        nodes: [],
+        initialStoreState: { syncWorkflowDraftIsEmpty: false },
+      })
+      const { syncPromise } = await startEmptySave(result, false, callbacks)
 
       setCanvas({ nodes: [createNode({ id: 'new-node', data: { type: BlockEnum.Start } })] })
 
@@ -641,30 +947,21 @@ describe('useNodesSyncDraft', () => {
       expect(callbacks.onSettled).toHaveBeenCalledOnce()
     })
 
-    it('rechecks a confirmed empty graph after an earlier save finishes', async () => {
+    it('rechecks the canvas before saving a queued empty graph', async () => {
       let finishEarlierSave!: (response: { hash: string; updated_at: number }) => void
-      let notifySaveStarted!: () => void
-      const saveStarted = new Promise<void>((resolve) => {
-        notifySaveStarted = resolve
-      })
       mockSyncWorkflowDraft.mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             finishEarlierSave = resolve
-            notifySaveStarted()
           }),
       )
       const callbacks = { onError: vi.fn(), onSettled: vi.fn() }
-      const { result, setCanvas, store } = renderUseNodesSyncDraft()
-      const earlierSave = startEmptySave(result)
-      await saveStarted
-      setCanvas({ nodes: [] })
-      const emptySave = startEmptySave(result, false, callbacks)
-
-      await act(async () => {
-        store.getState().showConfirm?.onConfirm()
+      const { result, setCanvas, store } = renderUseNodesSyncDraft({
+        initialStoreState: { syncWorkflowDraftIsEmpty: false },
       })
-
+      const { syncPromise: earlierSave } = await startEmptySave(result)
+      setCanvas({ nodes: [] })
+      const { syncPromise: emptySave } = await startEmptySave(result, false, callbacks)
       setCanvas({ nodes: [createNode({ id: 'restored-node', data: { type: BlockEnum.Start } })] })
 
       await act(async () => {
@@ -673,6 +970,7 @@ describe('useNodesSyncDraft', () => {
         await expect(emptySave).resolves.toBeNull()
       })
 
+      expect(store.getState().showConfirm).toBeUndefined()
       expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
       expect(callbacks.onError).not.toHaveBeenCalled()
       expect(callbacks.onSettled).toHaveBeenCalledOnce()
@@ -680,8 +978,11 @@ describe('useNodesSyncDraft', () => {
 
     it('cancels a pending empty save when its owning hook unmounts', async () => {
       const callbacks = { onError: vi.fn(), onSettled: vi.fn() }
-      const { result, store, unmount } = renderUseNodesSyncDraft({ nodes: [] })
-      const syncPromise = startEmptySave(result, false, callbacks)
+      const { result, store, unmount } = renderUseNodesSyncDraft({
+        nodes: [],
+        initialStoreState: { syncWorkflowDraftIsEmpty: false },
+      })
+      const { syncPromise } = await startEmptySave(result, false, callbacks)
       expect(store.getState().showConfirm).toBeDefined()
 
       unmount()
@@ -698,8 +999,9 @@ describe('useNodesSyncDraft', () => {
       const { result, store } = renderUseNodesSyncDraft({
         nodes: [],
         isCollaborationEnabled: true,
+        initialStoreState: { syncWorkflowDraftIsEmpty: false },
       })
-      const syncPromise = startEmptySave(result)
+      const { syncPromise } = await startEmptySave(result)
 
       expect(store.getState().showConfirm).toBeDefined()
       expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
@@ -725,28 +1027,32 @@ describe('useNodesSyncDraft', () => {
         error: draftNotSyncError,
         notRefresh: false,
         refreshes: 1,
+        expectedRefreshCalls: [[true]],
       },
       {
         scenario: 'an out-of-date draft with refresh disabled',
         error: draftNotSyncError,
         notRefresh: true,
         refreshes: 0,
+        expectedRefreshCalls: [],
       },
       {
         scenario: 'another API error',
         error: () => createHttpError(new Response(null, { status: 400 }), { code: 'other_error' }),
         notRefresh: false,
         refreshes: 0,
+        expectedRefreshCalls: [],
       },
       {
         scenario: 'a non-JSON error',
         error: () => createHttpError(new Response(null, { status: 502 })),
         notRefresh: false,
         refreshes: 0,
+        expectedRefreshCalls: [],
       },
     ])(
       'reports $scenario and refreshes $refreshes time(s)',
-      async ({ error, notRefresh, refreshes }) => {
+      async ({ error, notRefresh, expectedRefreshCalls }) => {
         mockSyncWorkflowDraft.mockRejectedValue(error())
         const callbacks = { onError: vi.fn(), onSettled: vi.fn() }
         const { result, store } = renderUseNodesSyncDraft()
@@ -757,13 +1063,41 @@ describe('useNodesSyncDraft', () => {
           ).resolves.toBeNull()
         })
 
-        expect(mockHandleRefreshWorkflowDraft).toHaveBeenCalledTimes(refreshes)
-        if (refreshes) expect(mockHandleRefreshWorkflowDraft).toHaveBeenCalledWith(true)
+        expect(mockHandleRefreshWorkflowDraft.mock.calls).toEqual(expectedRefreshCalls)
         expect(callbacks.onError).toHaveBeenCalledOnce()
         expect(callbacks.onSettled).toHaveBeenCalledOnce()
         expect(store.getState().syncWorkflowDraftHash).toBe('hash-123')
       },
     )
+
+    it('shows the server message when an autosave fails', async () => {
+      mockSyncWorkflowDraft.mockRejectedValue(draftUnavailableError())
+      const { result } = renderUseNodesSyncDraft()
+
+      await act(async () => {
+        await expect(result.current.doSyncWorkflowDraft()).resolves.toBeNull()
+      })
+
+      expect(toastError).toHaveBeenCalledExactlyOnceWith('Draft unavailable')
+    })
+
+    it.each([
+      { scenario: 'an out-of-date draft', error: draftNotSyncError, callbacks: undefined },
+      {
+        scenario: 'a caller that handles the failure',
+        error: draftUnavailableError,
+        callbacks: { onError: vi.fn() },
+      },
+    ])('does not show a toast for $scenario', async ({ error, callbacks }) => {
+      mockSyncWorkflowDraft.mockRejectedValue(error())
+      const { result } = renderUseNodesSyncDraft()
+
+      await act(async () => {
+        await result.current.doSyncWorkflowDraft(false, callbacks)
+      })
+
+      expect(toastError).not.toHaveBeenCalled()
+    })
 
     it.each([
       {
@@ -781,7 +1115,6 @@ describe('useNodesSyncDraft', () => {
       })
 
       expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
-      expect(mockPostWithKeepalive).not.toHaveBeenCalled()
       expect(callbacks.onError).not.toHaveBeenCalled()
     })
 
@@ -798,7 +1131,6 @@ describe('useNodesSyncDraft', () => {
         })
 
         expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
-        expect(mockPostWithKeepalive).not.toHaveBeenCalled()
         expect(callbacks.onError).not.toHaveBeenCalled()
         expect(callbacks.onSettled).toHaveBeenCalledOnce()
       } finally {
@@ -821,7 +1153,7 @@ describe('useNodesSyncDraft', () => {
       )
       const callbacks = { onError: vi.fn(), onSettled: vi.fn() }
       const { result } = renderUseNodesSyncDraft()
-      const syncPromise = startEmptySave(result, false, callbacks)
+      const { syncPromise } = await startEmptySave(result, false, callbacks)
       await started
       markAppDeletionStarted('app-1')
 
@@ -840,7 +1172,7 @@ describe('useNodesSyncDraft', () => {
   })
 
   describe('page close', () => {
-    it('posts the draft with keepalive and leaves out the local start placeholder', () => {
+    it('posts the draft with keepalive and leaves out the local start placeholder', async () => {
       const { result } = renderUseNodesSyncDraft({
         nodes: [
           createNode({ id: 'start-placeholder', data: { type: BlockEnum.StartPlaceholder } }),
@@ -850,16 +1182,18 @@ describe('useNodesSyncDraft', () => {
         transform: [1, 2, 3],
       })
 
-      act(() => {
+      await act(async () => {
         result.current.syncWorkflowDraftWhenPageClose()
       })
 
-      expect(mockPostWithKeepalive).toHaveBeenCalledWith(
-        '/api/apps/app-1/workflows/draft',
-        expect.objectContaining({
-          graph: { nodes: [savedStartNode], edges: [], viewport: { x: 1, y: 2, zoom: 3 } },
-          hash: 'hash-123',
-        }),
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
+        draftRequest(
+          expect.objectContaining({
+            graph: { nodes: [savedStartNode], edges: [], viewport: { x: 1, y: 2, zoom: 3 } },
+            hash: 'hash-123',
+          }),
+        ),
+        { context: { keepalive: true } },
       )
     })
 
@@ -867,12 +1201,12 @@ describe('useNodesSyncDraft', () => {
       {
         scenario: 'a follower cannot flush the shared graph',
         session: { connected: true, leader: false, canFlushGraphOnPageClose: false },
-        posts: 0,
+        expectedCalls: [],
       },
       {
         scenario: 'the trusted sole leader flushes while hidden',
         session: { connected: true, leader: true, canFlushGraphOnPageClose: true },
-        posts: 1,
+        expectedCalls: [[expect.anything(), { context: { keepalive: true } }]],
       },
       {
         // Without a connection there is no leader election; skipping would drop the edits.
@@ -883,7 +1217,7 @@ describe('useNodesSyncDraft', () => {
           canFlushGraphOnPageClose: false,
           canUseLocalDraftFallback: true,
         },
-        posts: 1,
+        expectedCalls: [[expect.anything(), { context: { keepalive: true } }]],
       },
       {
         scenario: 'an established collaboration disconnected',
@@ -893,21 +1227,205 @@ describe('useNodesSyncDraft', () => {
           canFlushGraphOnPageClose: false,
           canUseLocalDraftFallback: false,
         },
-        posts: 0,
+        expectedCalls: [],
       },
-    ])('posts $posts keepalive save(s) when $scenario', ({ session, posts }) => {
-      useCollaborationSession(session)
-      const { result } = renderUseNodesSyncDraft({ isCollaborationEnabled: true })
+    ])(
+      'posts $expectedCalls.length keepalive save(s) when $scenario',
+      async ({ session, expectedCalls }) => {
+        useCollaborationSession(session)
+        const { result } = renderUseNodesSyncDraft({ isCollaborationEnabled: true })
 
-      act(() => {
-        result.current.syncWorkflowDraftWhenPageClose()
-      })
+        await act(async () => {
+          result.current.syncWorkflowDraftWhenPageClose()
+        })
 
-      expect(mockPostWithKeepalive).toHaveBeenCalledTimes(posts)
-    })
+        expect(mockSyncWorkflowDraft.mock.calls).toEqual(expectedCalls)
+      },
+    )
   })
 
   describe('collaboration', () => {
+    it('saves without confirmation after another collaborator has already cleared the draft', async () => {
+      useCollaborationSession({ connected: true, leader: false })
+      const { result, store, setCanvas } = renderUseNodesSyncDraft({
+        isCollaborationEnabled: true,
+        initialStoreState: { syncWorkflowDraftIsEmpty: false },
+      })
+      // The peer's committed clear arrives through CRDT without updating this client's save metadata.
+      mockFetchWorkflowDraft.mockResolvedValue(
+        createWorkflowResponseFixture({ hash: 'peer-empty-hash' }),
+      )
+      setCanvas({ nodes: [] })
+      const { syncPromise } = await startEmptySave(result)
+
+      expect(store.getState().showConfirm).toBeUndefined()
+
+      await act(async () => {
+        await expect(syncPromise).resolves.toEqual({ hash: 'new', updatedAt: 1 })
+      })
+
+      expect(mockFetchWorkflowDraft).toHaveBeenCalledExactlyOnceWith({
+        params: { app_id: 'app-1' },
+      })
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
+        draftRequest(
+          expect.objectContaining({
+            hash: 'peer-empty-hash',
+            graph: expect.objectContaining({ nodes: [], edges: [] }),
+            force: true,
+          }),
+        ),
+      )
+      expect(mockCollaborationRequestWorkflowSync).not.toHaveBeenCalled()
+    })
+
+    it('confirms a newly populated server draft even when the last local save was empty', async () => {
+      useCollaborationSession({ connected: true, leader: false })
+      mockFetchWorkflowDraft.mockResolvedValue(
+        createWorkflowResponseFixture({
+          hash: 'peer-populated-hash',
+          graph: { nodes: [startNode], edges: [] },
+        }),
+      )
+      const { result, store } = renderUseNodesSyncDraft({
+        nodes: [],
+        isCollaborationEnabled: true,
+        initialStoreState: { syncWorkflowDraftIsEmpty: true },
+      })
+      const { syncPromise } = await startEmptySave(result)
+
+      expect(store.getState().showConfirm).toBeDefined()
+      expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
+
+      await act(async () => {
+        store.getState().showConfirm?.onConfirm()
+        await syncPromise
+      })
+
+      // Refreshing persisted metadata must leave the initiating client's empty canvas intact.
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
+        draftRequest(
+          expect.objectContaining({
+            hash: 'peer-populated-hash',
+            graph: expect.objectContaining({ nodes: [], edges: [] }),
+            force: true,
+          }),
+        ),
+      )
+    })
+
+    it('does not clear a collaborative draft when its persisted state cannot be refreshed', async () => {
+      useCollaborationSession({ connected: true, leader: false })
+      mockFetchWorkflowDraft.mockRejectedValue(new Error('Draft refresh failed'))
+      const callbacks = { onError: vi.fn(), onSettled: vi.fn() }
+      const { result, store } = renderUseNodesSyncDraft({
+        nodes: [],
+        isCollaborationEnabled: true,
+        initialStoreState: { syncWorkflowDraftIsEmpty: true },
+      })
+
+      await act(async () => {
+        await expect(result.current.doSyncWorkflowDraft(false, callbacks)).resolves.toBeNull()
+      })
+
+      expect(store.getState().showConfirm).toBeUndefined()
+      expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
+      expect(callbacks.onError).toHaveBeenCalledOnce()
+      expect(callbacks.onSettled).toHaveBeenCalledOnce()
+    })
+
+    it('shows the server message when an empty autosave cannot refresh the persisted draft', async () => {
+      useCollaborationSession({ connected: true, leader: false })
+      mockFetchWorkflowDraft.mockRejectedValue(draftUnavailableError())
+      const { result } = renderUseNodesSyncDraft({
+        nodes: [],
+        isCollaborationEnabled: true,
+        initialStoreState: { syncWorkflowDraftIsEmpty: true },
+      })
+
+      await act(async () => {
+        await expect(result.current.doSyncWorkflowDraft()).resolves.toBeNull()
+      })
+
+      expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
+      expect(toastError).toHaveBeenCalledExactlyOnceWith('Draft unavailable')
+    })
+
+    it('keeps a newer successful save when another hook finishes an older metadata refresh', async () => {
+      useCollaborationSession({ connected: true, leader: false })
+      const olderRefresh = createDeferred<WorkflowResponse>()
+      const newerRefresh = createDeferred<WorkflowResponse>()
+      mockFetchWorkflowDraft
+        .mockReturnValueOnce(olderRefresh.promise)
+        .mockReturnValueOnce(newerRefresh.promise)
+      const { result, store } = renderSyncDraft(
+        () => [useNodesSyncDraft(), useNodesSyncDraft()] as const,
+        {
+          nodes: [],
+          isCollaborationEnabled: true,
+          initialStoreState: { syncWorkflowDraftIsEmpty: true },
+        },
+      )
+      const [first, second] = result.current
+      const { syncPromise: firstSave } = await startEmptySave({ current: first })
+      const { syncPromise: secondSave } = await startEmptySave({ current: second })
+
+      await act(async () => {
+        newerRefresh.resolve(createWorkflowResponseFixture({ hash: 'peer-empty-hash' }))
+        await secondSave
+      })
+      await act(async () => {
+        olderRefresh.resolve(
+          createWorkflowResponseFixture({
+            hash: 'hash-123',
+            graph: { nodes: [startNode], edges: [] },
+          }),
+        )
+      })
+
+      expect(store.getState().showConfirm).toBeUndefined()
+
+      await act(async () => {
+        await firstSave
+      })
+
+      expect(mockSyncWorkflowDraft).toHaveBeenLastCalledWith(
+        draftRequest(
+          expect.objectContaining({ hash: 'new', graph: expect.objectContaining({ nodes: [] }) }),
+        ),
+      )
+    })
+
+    it.each(['a node is restored', 'the hook unmounts', 'the graph becomes untrusted'] as const)(
+      'skips a collaborative clear when %s during persisted-state refresh',
+      async (change) => {
+        useCollaborationSession({ connected: true, leader: false })
+        const refresh = createDeferred<WorkflowResponse>()
+        mockFetchWorkflowDraft.mockReturnValue(refresh.promise)
+        const callbacks = { onError: vi.fn(), onSettled: vi.fn() }
+        const { result, store, setCanvas, unmount } = renderUseNodesSyncDraft({
+          nodes: [],
+          isCollaborationEnabled: true,
+          initialStoreState: { syncWorkflowDraftIsEmpty: true },
+        })
+        const { syncPromise } = await startEmptySave(result, false, callbacks)
+
+        if (change === 'a node is restored') setCanvas({ nodes: [startNode] })
+        else if (change === 'the hook unmounts') unmount()
+        else mockCollaborationCanPersistLocalGraph.mockReturnValue(false)
+
+        await act(async () => {
+          refresh.resolve(createWorkflowResponseFixture({ hash: 'peer-empty-hash' }))
+          await expect(syncPromise).resolves.toBeNull()
+        })
+
+        expect(store.getState().showConfirm).toBeUndefined()
+        expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
+        expect(callbacks.onError).not.toHaveBeenCalled()
+        expect(callbacks.onSettled).toHaveBeenCalledOnce()
+      },
+    )
+
     it('waits for the leader save result when the current user is a follower', async () => {
       useCollaborationSession({ connected: true, leader: false })
       const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onSettled: vi.fn() }
@@ -940,8 +1458,22 @@ describe('useNodesSyncDraft', () => {
 
       expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
       expect(callbacks.onSuccess).not.toHaveBeenCalled()
-      expect(callbacks.onError).toHaveBeenCalledOnce()
+      expect(callbacks.onError).toHaveBeenCalledExactlyOnceWith(new Error('sync timeout'))
       expect(callbacks.onSettled).toHaveBeenCalledOnce()
+      // The caller owns the failure.
+      expect(toastError).not.toHaveBeenCalled()
+    })
+
+    it('reports a failed leader save of a follower autosave', async () => {
+      useCollaborationSession({ connected: true, leader: false })
+      mockCollaborationRequestWorkflowSync.mockRejectedValue(new Error('sync timeout'))
+      const { result } = renderUseNodesSyncDraft({ isCollaborationEnabled: true })
+
+      await act(async () => {
+        await result.current.doSyncWorkflowDraft()
+      })
+
+      expect(toastError).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.unknown')
     })
 
     it('saves a directed sync request locally even before leader status arrives', async () => {

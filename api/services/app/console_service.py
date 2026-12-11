@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Sequence
 from contextlib import AbstractContextManager, closing
 from dataclasses import replace
 from typing import BinaryIO, Literal, Protocol
 from uuid import UUID, uuid4
+
+import yaml
 
 from machinery.context import RequestContext
 from models.model import AppMode
@@ -33,9 +37,16 @@ from services.entities.dsl_entities import (
     AppImportPackage,
     AppImportParams,
     CheckDependenciesResult,
+    DslImportWarning,
     Import,
     ImportStatus,
+    PackagedWorkflowTool,
+    dsl_app_mode,
+    ensure_import_listed,
 )
+from services.workflow_tool_references import WorkflowToolTarget, retarget_workflow_tool_dsl
+
+logger = logging.getLogger(__name__)
 
 
 class ConsoleAppNotFoundError(Exception):
@@ -150,6 +161,14 @@ class AppTransfers(Protocol):
 
     def check_dependencies(self, context: RequestContext, app_id: str) -> CheckDependenciesResult: ...
 
+    def plan_workflow_tools(
+        self, context: RequestContext, tools: Sequence[PackagedWorkflowTool], *, creates_root_app: bool
+    ) -> dict[str, WorkflowToolTarget]: ...
+
+    def create_workflow_tool(
+        self, context: RequestContext, *, app_id: str, tool: PackagedWorkflowTool, target: WorkflowToolTarget
+    ) -> None: ...
+
     def export_dsl(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str: ...
 
     def export_app_package(
@@ -232,7 +251,7 @@ class ConsoleAppService:
                 raise InvalidRosterAgentPackageError(
                     "template mode requires template_id and version_id without other sources"
                 )
-            self._access.require_import(context, "agent")
+            self._require_agent_import(context, params)
             return self._import_agent_result(self._transfers.import_agent_template(context, params))
         if params.mode == "ifpkg-url":
             if (
@@ -244,7 +263,7 @@ class ConsoleAppService:
                 raise InvalidRosterAgentPackageError(
                     "ifpkg-url requires package_url and does not accept YAML or app_id"
                 )
-            self._access.require_import(context, "agent")
+            self._require_agent_import(context, params)
             return self._import_agent_result(self._transfers.import_agent_package_url(context, params))
         if params.mode == "yaml-url" and params.yaml_url:
             self._access.require_import(context, "url")
@@ -255,20 +274,106 @@ class ConsoleAppService:
                 params = params.model_copy(update={"mode": "yaml-content", "yaml_content": content, "yaml_url": None})
         return self._import_dsl(context, params)
 
+    def _require_agent_import(self, context: RequestContext, params: AppImportParams) -> None:
+        self._access.require_import(context, "agent")
+        ensure_import_listed(params.list_mode, AppMode.AGENT)
+
     def _import_package(self, context: RequestContext, params: AppImportParams, source: BinaryIO) -> Import:
         package = self._transfers.read_app_package(source)
         if package is not None:
             with closing(package):
+                if package.workflow_tools:
+                    return self._import_with_workflow_tools(context, params, package)
                 return self._import_dsl(
                     context,
                     params.model_copy(update={"mode": "yaml-content", "yaml_content": package.dsl, "yaml_url": None}),
                     package=package,
                 )
-        self._access.require_import(context, "agent")
+        self._require_agent_import(context, params)
         if params.app_id:
             raise InvalidRosterAgentPackageError("Roster Agent package import does not support overwriting an App")
         result = self._transfers.import_agent_package(context, source)
         return self._import_agent_result(result)
+
+    def _import_with_workflow_tools(
+        self, context: RequestContext, params: AppImportParams, package: AppImportPackage
+    ) -> Import:
+        """Create the workflows a package calls as Workflow Tools, then import the App that calls them.
+
+        Workflow Tools already in the workspace are reused. New tools get their ids up front, so a DSL can
+        reference a tool that is created after it and workflows that call each other need no order. Apps
+        created before a failure are deleted.
+        """
+        self._access.require_import(context, "dsl")
+        # The root App is imported last, so reject a mismatched one before any Workflow Tool is created.
+        ensure_import_listed(params.list_mode, dsl_app_mode(yaml.safe_load(package.dsl)))
+        targets = self._transfers.plan_workflow_tools(
+            context, package.workflow_tools, creates_root_app=not params.app_id
+        )
+        created_app_ids: list[str] = []
+        warnings: list[DslImportWarning] = []
+        try:
+            for tool in package.workflow_tools:
+                target = targets[tool.provider_id]
+                if not target.create:
+                    continue
+                with closing(package.open_workflow_tool(tool)) as workflow_package:
+                    imported = self._import_dsl(
+                        context,
+                        AppImportParams(
+                            mode="yaml-content",
+                            yaml_content=retarget_workflow_tool_dsl(workflow_package.dsl, targets),
+                        ),
+                        package=workflow_package,
+                    )
+                if imported.app_id and imported.app_created:
+                    created_app_ids.append(imported.app_id)
+                if (
+                    imported.status not in {ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS}
+                    or not imported.app_id
+                ):
+                    raise InvalidRosterAgentPackageError(
+                        f"Workflow tool {tool.name!r} could not be imported: {imported.error}"
+                    )
+                try:
+                    self._transfers.create_workflow_tool(context, app_id=imported.app_id, tool=tool, target=target)
+                except ValueError as exc:
+                    # Publishing validates the workflow against this workspace, e.g. its Knowledge Bases.
+                    raise InvalidRosterAgentPackageError(
+                        f"Workflow tool {tool.name!r} could not be created: {exc}"
+                    ) from exc
+                warnings.extend(
+                    warning.model_copy(update={"path": f"workflow_tools.{tool.id}.{warning.path}"})
+                    for warning in imported.warnings
+                )
+            result = self._import_dsl(
+                context,
+                params.model_copy(
+                    update={
+                        "mode": "yaml-content",
+                        "yaml_content": retarget_workflow_tool_dsl(package.dsl, targets),
+                        "yaml_url": None,
+                    }
+                ),
+                package=package,
+            )
+        except Exception:
+            self._discard_imported_apps(context, created_app_ids)
+            raise
+        if result.status == ImportStatus.FAILED:
+            self._discard_imported_apps(context, created_app_ids)
+            return result
+        result.warnings = [*warnings, *result.warnings]
+        if result.warnings and result.status == ImportStatus.COMPLETED:
+            result.status = ImportStatus.COMPLETED_WITH_WARNINGS
+        return result
+
+    def _discard_imported_apps(self, context: RequestContext, app_ids: list[str]) -> None:
+        for app_id in reversed(app_ids):
+            try:
+                self.delete(context, app_id)
+            except Exception:
+                logger.exception("Failed to delete App %s left by a failed package import", app_id)
 
     def _import_agent_result(self, result: ImportedAppPackage) -> Import:
         return Import(
@@ -327,7 +432,7 @@ class ConsoleAppService:
         if isinstance(params, AppListParams):
             params = permissions.filter_list(params)
         page = self._apps.list_apps(context, params)
-        if not page.data:
+        if not page.data or (isinstance(params, AppListParams) and params.for_selection):
             return page
         app_ids = [app.id for app in page.data]
         modes = self._access.access_modes(app_ids)

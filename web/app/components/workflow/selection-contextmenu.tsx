@@ -22,7 +22,7 @@ import { useNodesReadOnly } from './hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from './hooks/use-workflow-history'
 import { handleWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from './shortcuts/shortcut-kbd'
-import { useStore, useWorkflowStore } from './store'
+import { useStore, useWorkflowStore } from './store/workflow'
 import { BlockEnum } from './types'
 
 const AlignType = {
@@ -109,6 +109,7 @@ const unsupportedSnippetNodeTypes = new Set([
   BlockEnum.End,
   BlockEnum.Start,
   BlockEnum.HumanInput,
+  BlockEnum.HumanInputV2,
   BlockEnum.KnowledgeRetrieval,
   BlockEnum.KnowledgeRetrievalV2,
 ])
@@ -195,6 +196,8 @@ const alignNodePosition = (
       if (currentNode.positionAbsolute) currentNode.positionAbsolute.y = bottomY
       break
     }
+    default:
+      break
   }
 }
 

@@ -7,7 +7,6 @@ import type {
 } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
-import { RiCloseLine } from '@remixicon/react'
 import { cloneDeep } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
 import { useAtomValue } from 'jotai'
@@ -23,9 +22,7 @@ import {
   findUsedVarNodes,
   updateNodeVars,
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import EnvItem from '@/app/components/workflow/panel/env-panel/env-item'
-import VariableTrigger from '@/app/components/workflow/panel/env-panel/variable-trigger'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { Resolution } from '@/types/app'
@@ -33,15 +30,23 @@ import {
   fetchModelParameterRulesForModel,
   mergeValidCompletionParams,
 } from '@/utils/completion-params'
+import { getErrorMessage } from '@/utils/error-message'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import { useNodesSyncDraft } from '../../hooks/use-nodes-sync-draft'
+import EnvItem from './env-item'
 import { fetchEnvironmentVariables } from './requests'
+import VariableTrigger from './variable-trigger'
 
 const HIDDEN_SECRET_VALUE = '[__HIDDEN__]'
 
 type EnvironmentVariablePatch = {
   environmentVariables: EnvironmentVariable[]
   deletedEnvironmentVariableIds: string[]
+}
+
+type EnvironmentVariablePersistenceResult = {
+  persisted: boolean
+  error?: unknown
 }
 
 const formatSecret = (secret: string) => {
@@ -196,7 +201,10 @@ const useEnvPanelActions = ({
   )
 
   const persistEnvironmentVariables = useCallback(
-    async (patch: EnvironmentVariablePatch, syncWorkflowDraft = false) => {
+    async (
+      patch: EnvironmentVariablePatch,
+      syncWorkflowDraft = false,
+    ): Promise<EnvironmentVariablePersistenceResult> => {
       if (resource.kind !== 'app') {
         let succeeded = false
         await doSyncWorkflowDraft(false, {
@@ -204,16 +212,16 @@ const useEnvPanelActions = ({
             succeeded = true
           },
         })
-        return succeeded
+        return { persisted: succeeded }
       }
       try {
         const { updateEnvironmentVariables } = await import('@/service/workflow')
         await updateEnvironmentVariables({ appId: resource.appId, ...patch })
         await emitVarsAndFeaturesUpdate(syncWorkflowDraft)
-        return true
+        return { persisted: true }
       } catch (error) {
         console.error('Failed to update environment variables:', error)
-        return false
+        return { persisted: false, error }
       }
     },
     [resource, doSyncWorkflowDraft, emitVarsAndFeaturesUpdate],
@@ -388,8 +396,7 @@ const useEnvPanelActions = ({
       syncWorkflowDraft = false,
     ) => {
       updateEnvList(nextEnvList)
-      const persisted = await persistEnvironmentVariables(patch, syncWorkflowDraft)
-      return persisted
+      return persistEnvironmentVariables(patch, syncWorkflowDraft)
     },
     [persistEnvironmentVariables, updateEnvList],
   )
@@ -399,7 +406,13 @@ const useEnvPanelActions = ({
       const latestEnvSecrets = workflowStore.getState().envSecrets
       setEnvSecrets({
         ...latestEnvSecrets,
-        [env.id]: formatSecret(String(env.value)),
+        [env.id]: formatSecret(
+          typeof env.value === 'string' ||
+            typeof env.value === 'number' ||
+            typeof env.value === 'boolean'
+            ? String(env.value)
+            : (JSON.stringify(env.value) ?? ''),
+        ),
       })
     },
     [setEnvSecrets, workflowStore],
@@ -429,7 +442,7 @@ const EnvPanel = () => {
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const workflowStore = useWorkflowStore()
   const setShowEnvPanel = useStore((s) => s.setShowEnvPanel)
-  const envList = useStore((s) => s.environmentVariables) as EnvironmentVariable[]
+  const envList = useStore((s) => s.environmentVariables)
   const updateEnvList = useStore((s) => s.setEnvironmentVariables)
   const setEnvSecrets = useStore((s) => s.setEnvSecrets)
   const setControlPromptEditorRerenderKey = useStore((s) => s.setControlPromptEditorRerenderKey)
@@ -569,13 +582,14 @@ const EnvPanel = () => {
 
   const persistQueuedEnvList = useCallback(
     async (nextEnvList: EnvironmentVariable[], patch: EnvironmentVariablePatch) => {
-      const persisted = await syncEnvList(nextEnvList, patch)
-      if (persisted) return { persisted: true, usedDraftFallback: false }
+      const result = await syncEnvList(nextEnvList, patch)
+      if (result.persisted) return { ...result, usedDraftFallback: false }
 
       const fallbackPersisted = await syncDraftWithResult(patch)
       if (fallbackPersisted) await emitVarsAndFeaturesUpdate()
       return {
         persisted: fallbackPersisted,
+        error: result.error,
         usedDraftFallback: true,
       }
     },
@@ -583,14 +597,17 @@ const EnvPanel = () => {
   )
 
   const persistEnvListWithGraphChanges = useCallback(
-    async (nextEnvList: EnvironmentVariable[], patch: EnvironmentVariablePatch) => {
+    async (
+      nextEnvList: EnvironmentVariable[],
+      patch: EnvironmentVariablePatch,
+    ): Promise<EnvironmentVariablePersistenceResult> => {
       const isCollaborationFollower =
         collaborationManager.isConnected() && !collaborationManager.getIsLeader()
       if (isCollaborationFollower) return syncEnvList(nextEnvList, patch, true)
 
       const persisted = await syncDraftWithResult(patch)
       if (persisted) await emitVarsAndFeaturesUpdate()
-      return persisted
+      return { persisted }
     },
     [emitVarsAndFeaturesUpdate, syncDraftWithResult, syncEnvList],
   )
@@ -615,14 +632,14 @@ const EnvPanel = () => {
         }
         updateEnvList(nextEnvList)
         const rollbackAffectedNodes = updateAffectedNodes(committedEnv, [])
-        const persisted = rollbackAffectedNodes
+        const { persisted, error } = rollbackAffectedNodes
           ? await persistEnvListWithGraphChanges(nextEnvList, patch)
-          : (await persistQueuedEnvList(nextEnvList, patch)).persisted
+          : await persistQueuedEnvList(nextEnvList, patch)
         if (!persisted) {
           const recovered = await reconcileAmbiguousPersistenceFailure(patch)
           if (!recovered) {
             rollbackAffectedNodes?.()
-            toast.error(t(($) => $.error, { ns: 'common' }))
+            toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
           }
           if (recovered)
             await emitVarsAndFeaturesUpdate(
@@ -682,10 +699,11 @@ const EnvPanel = () => {
             environmentVariables: [env],
             deletedEnvironmentVariableIds: [],
           }
-          const { persisted } = await persistQueuedEnvList(nextEnvList, patch)
+          const { persisted, error } = await persistQueuedEnvList(nextEnvList, patch)
           if (!persisted) {
             const recovered = await reconcileAmbiguousPersistenceFailure(patch)
-            if (!recovered) toast.error(t(($) => $.error, { ns: 'common' }))
+            if (!recovered)
+              toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
             if (recovered) {
               await emitVarsAndFeaturesUpdate()
               if (env.value_type === 'secret') saveSecretValue(env)
@@ -726,9 +744,9 @@ const EnvPanel = () => {
             committedEnv,
             newEnv,
           )
-        } catch {
+        } catch (error) {
           restoreCommittedEnvList()
-          toast.error(t(($) => $.error, { ns: 'common' }))
+          toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
           return
         }
 
@@ -748,15 +766,15 @@ const EnvPanel = () => {
           environmentVariables: [newEnv],
           deletedEnvironmentVariableIds: [],
         }
-        const persisted = hasGraphChanges
+        const { persisted, error } = hasGraphChanges
           ? await persistEnvListWithGraphChanges(nextCommittedEnvList, patch)
-          : (await persistQueuedEnvList(nextCommittedEnvList, patch)).persisted
+          : await persistQueuedEnvList(nextCommittedEnvList, patch)
         if (!persisted) {
           const recovered = await reconcileAmbiguousPersistenceFailure(patch)
           if (!recovered) {
             rollbackRenamedAffectedNodes?.()
             rollbackReconciledLLMNodes?.()
-            toast.error(t(($) => $.error, { ns: 'common' }))
+            toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
           }
           if (recovered)
             await emitVarsAndFeaturesUpdate(
@@ -806,7 +824,7 @@ const EnvPanel = () => {
   return (
     <div
       className={cn(
-        'relative flex h-full w-105 flex-col rounded-l-2xl border border-components-panel-border bg-components-panel-bg-alt',
+        'relative flex h-full w-105 flex-col rounded-s-2xl border border-components-panel-border bg-components-panel-bg-alt',
       )}
     >
       <div className="flex shrink-0 items-center justify-between p-4 pb-0 system-xl-semibold text-text-primary">
@@ -815,11 +833,10 @@ const EnvPanel = () => {
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-6 cursor-pointer items-center justify-center"
+            className="flex size-6 items-center justify-center"
             onClick={() => setShowEnvPanel(false)}
           >
-            {/* oxlint-disable-next-line dify/prefer-tailwind-icons */}
-            <RiCloseLine className="size-4 text-text-tertiary" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
       </div>

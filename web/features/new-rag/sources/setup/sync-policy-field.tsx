@@ -22,12 +22,14 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectSeparator,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -228,7 +230,10 @@ function CustomIntervalEditor({
           <SelectLabel className="sr-only">
             {t(($) => $.syncPolicyCustom, { ns: 'knowledgeSources' })}
           </SelectLabel>
-          <SelectTrigger>{t(($) => $[`syncPolicyUnit.${unit}`])}</SelectTrigger>
+          <SelectTrigger>
+            <SelectValue>{t(($) => $[`syncPolicyUnit.${unit}`])}</SelectValue>
+            <SelectIcon />
+          </SelectTrigger>
           <SelectContent>
             {(['hours', 'days'] as const).map((option) => (
               <SelectItem key={option} value={option}>
@@ -312,7 +317,10 @@ export function SyncPolicyField({
       >
         {label && <SelectLabel>{t(($) => $.syncPolicy, { ns: 'knowledgeSources' })}</SelectLabel>}
         <SelectTrigger ref={anchorRef} className={triggerClassName} size={size}>
-          {syncPolicyValueLabel(t, i18n.resolvedLanguage ?? i18n.language, value)}
+          <SelectValue>
+            {syncPolicyValueLabel(t, i18n.resolvedLanguage ?? i18n.language, value)}
+          </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="manual">
@@ -374,7 +382,7 @@ export function SyncPolicyField({
         }}
         onOpenChange={setCustomOpen}
       />
-      {customIntervalSelected && (
+      {value.mode !== 'manual' && (
         <p className="system-xs-regular text-text-tertiary">
           {t(($) => $.syncPolicyCustomDescription, {
             ns: 'knowledgeSources',

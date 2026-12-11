@@ -17,6 +17,7 @@ export type DeepPartial<T> =
 const baseSystemFeatures = {
   agent_tracing_api_collection_enabled: false,
   deployment_edition: 'COMMUNITY',
+  webapp_url: '',
   enable_app_deploy: false,
   sso_enforced_for_signin: false,
   sso_enforced_for_signin_protocol: null,
@@ -24,7 +25,6 @@ const baseSystemFeatures = {
   enable_email_code_login: false,
   enable_email_password_login: true,
   enable_social_oauth_login: false,
-  enable_collaboration_mode: true,
   is_allow_register: false,
   is_email_setup: false,
   enable_change_email: true,

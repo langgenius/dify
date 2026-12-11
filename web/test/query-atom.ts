@@ -1,6 +1,6 @@
 import { createStore } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
-import { createTestQueryClient } from '@/test/query-client'
+import { createTestQueryClient } from './query-client'
 
 export const createQueryAtomTestStore = () => {
   const queryClient = createTestQueryClient()

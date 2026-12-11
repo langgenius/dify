@@ -1,8 +1,10 @@
 import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.gen'
+import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { useInvalidateAppWorkflow, useUpdateWorkflow } from '@/service/use-workflow'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 type VersionInfoUpdate = {
   id?: string
@@ -21,8 +23,11 @@ export function useVersionInfo({
 }) {
   const { t } = useTranslation(['workflowHistory'])
   const [isOpen, setIsOpen] = useState(false)
-  const { mutateAsync: updateWorkflow } = useUpdateWorkflow()
-  const invalidateAppWorkflow = useInvalidateAppWorkflow()
+  const { mutateAsync: updateWorkflow } = useMutation(
+    consoleQuery.apps.byAppId.workflows.byWorkflowId.patch.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
 
   function openEditor() {
     if (!publishedWorkflow) return
@@ -36,15 +41,15 @@ export function useVersionInfo({
 
     try {
       await updateWorkflow({
-        resource: { kind: 'app', appId },
-        versionId: params.id,
-        title: params.title,
-        releaseNotes: params.releaseNotes,
+        params: { app_id: appId, workflow_id: params.id },
+        body: { marked_name: params.title, marked_comment: params.releaseNotes },
       })
       toast.success(t(($) => $['versionHistory.action.updateSuccess'], { ns: 'workflowHistory' }))
-      invalidateAppWorkflow(appId)
-    } catch {
-      toast.error(t(($) => $['versionHistory.action.updateFailure'], { ns: 'workflowHistory' }))
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error) ??
+          t(($) => $['versionHistory.action.updateFailure'], { ns: 'workflowHistory' }),
+      )
     } finally {
       setIsOpen(false)
     }

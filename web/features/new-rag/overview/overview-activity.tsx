@@ -20,10 +20,12 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
@@ -39,6 +41,7 @@ import {
 } from '@/app/components/base/date-time-picker/date-picker'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { getAvatarInitial } from '@/utils/avatar'
 import { activityDatesForRange } from './overview-activity-types'
 import { EmptyInline, Panel, Skeleton } from './overview-panel'
@@ -186,9 +189,14 @@ function RecentActivity({ onOpenAll }: { onOpenAll: () => void }) {
   const members =
     useQuery(consoleQuery.workspaces.current.members.get.queryOptions({ input: {} })).data
       ?.accounts ?? []
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const formatWhen = (value: string) => {
     const timestamp = new Date(value)
-    const elapsedMinutes = Math.max(0, Math.floor((Date.now() - timestamp.getTime()) / 60_000))
+    const elapsedMinutes = Math.max(0, Math.floor((now - timestamp.getTime()) / 60_000))
     const relativeTime = new Intl.RelativeTimeFormat(i18n.language, { numeric: 'auto' })
     if (elapsedMinutes < 60) return relativeTime.format(-elapsedMinutes, 'minute')
     const elapsedHours = Math.floor(elapsedMinutes / 60)
@@ -446,6 +454,12 @@ function ActivityDrawer({
       enabled: open,
       getNextPageParam: (lastPage) => lastPage.next_cursor,
       initialPageParam: null as string | null,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.overview.activity.get.key({
+          input: { params: { control_space_id: knowledgeSpaceId } },
+          type: 'infinite',
+        }),
+      ),
       input: (pageParam) => ({
         params: { control_space_id: knowledgeSpaceId },
         query: {
@@ -461,7 +475,7 @@ function ActivityDrawer({
   )
   const activities = activityQuery.data?.pages.flatMap((page) => page.data) ?? []
   // Background refreshes, including task-completion invalidation, keep the loaded rows visible.
-  const loading = activityQuery.isPending
+  const loading = activityQuery.isPending || (activityQuery.isPlaceholderData && !activities.length)
   const retryButton = (
     <Button
       loading={activityQuery.isRefetching}
@@ -564,7 +578,7 @@ function ActivityDrawer({
         <DrawerBackdrop className="bg-transparent" />
         <DrawerViewport>
           <DrawerPopup className="data-[swipe-direction=right]:w-120 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)]">
-            <DrawerContent className="flex min-h-0 flex-1 flex-col bg-components-panel-bg p-0 pb-0">
+            <DrawerContent className="bg-components-panel-bg">
               <header className="flex h-16 shrink-0 items-center px-5">
                 <div className="flex w-full items-center justify-between gap-3">
                   <DrawerTitle className="system-lg-semibold text-text-primary">
@@ -587,9 +601,10 @@ function ActivityDrawer({
                   <SelectTrigger
                     ref={rangeTriggerRef}
                     aria-label={t(($) => $['overview.timeRange'], { ns: 'knowledgeOverview' })}
-                    className="h-6 w-20 min-w-0 shrink-0 border-0 bg-background-section shadow-none"
+                    className="h-6 w-20 min-w-0 shrink-0 bg-background-section shadow-none"
                   >
-                    <span className="truncate">{rangeTriggerLabel[range]}</span>
+                    <SelectValue>{rangeTriggerLabel[range]}</SelectValue>
+                    <SelectIcon />
                   </SelectTrigger>
                   <SelectContent>
                     {activityRanges.map((value) => (
@@ -617,9 +632,10 @@ function ActivityDrawer({
                 >
                   <SelectTrigger
                     aria-label={t(($) => $['overview.operator'], { ns: 'knowledgeOverview' })}
-                    className="h-6 w-50 min-w-0 shrink-0 border-0 bg-background-section shadow-none"
+                    className="h-6 w-50 min-w-0 shrink-0 bg-background-section shadow-none"
                   >
-                    <span className="truncate">{operatorLabel}</span>
+                    <SelectValue>{operatorLabel}</SelectValue>
+                    <SelectIcon />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">
@@ -646,12 +662,12 @@ function ActivityDrawer({
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {loading ? (
                   <div className="px-5 pt-3">
-                    <Skeleton className="ml-5 h-3 w-14" />
+                    <Skeleton className="ms-5 h-3 w-14" />
                     <div className="mt-2 space-y-0">
                       {[248, 300, 210, 280, 236, 264].map((width) => (
                         <div key={width} className="flex h-13.5 items-center px-5">
                           <Skeleton className="size-6 shrink-0 rounded-full" />
-                          <div className="ml-3 min-w-0 flex-1">
+                          <div className="ms-3 min-w-0 flex-1">
                             <Skeleton className="h-3" style={{ width }} />
                             <Skeleton className="mt-1.5 h-2.5 w-37" />
                           </div>
@@ -673,50 +689,57 @@ function ActivityDrawer({
                         {retryButton}
                       </div>
                     )}
-                    {Object.entries(groups).map(([key, group]) => (
-                      <section key={key}>
-                        <h3 className="sticky top-0 z-10 flex h-11 items-end bg-components-panel-bg px-5 pb-2 system-xs-regular text-text-tertiary">
-                          {groupLabel(key)}
-                        </h3>
-                        <ul>
-                          {group.map((activity) => (
-                            <li
-                              key={activity.id}
-                              className="flex min-h-13.5 items-start gap-3 px-5 py-2.5"
-                            >
-                              <span className="flex size-6 shrink-0 items-center">
-                                <ActivityActor
-                                  activity={activity}
-                                  members={members}
-                                  showName={false}
-                                  size="xs"
-                                />
-                              </span>
-                              <div className="min-w-0 flex-1 leading-4">
-                                <p className="line-clamp-2 system-sm-regular text-text-secondary">
-                                  {activityLabel(activity, t)}
-                                </p>
-                                <p className="system-xs-regular text-text-tertiary">
-                                  {
-                                    activityActor(
-                                      activity,
-                                      members,
-                                      t(($) => $['overview.system'], { ns: 'knowledgeOverview' }),
-                                    ).name
-                                  }
-                                </p>
-                              </div>
-                              <time
-                                className="shrink-0 system-xs-regular text-text-tertiary"
-                                dateTime={activity.occurred_at}
+                    <div
+                      aria-busy={activityQuery.isPlaceholderData || undefined}
+                      className={cn(
+                        activityQuery.isPlaceholderData && 'opacity-60 transition-opacity',
+                      )}
+                    >
+                      {Object.entries(groups).map(([key, group]) => (
+                        <section key={key}>
+                          <h3 className="sticky top-0 z-10 flex h-11 items-end bg-components-panel-bg px-5 pb-2 system-xs-regular text-text-tertiary">
+                            {groupLabel(key)}
+                          </h3>
+                          <ul>
+                            {group.map((activity) => (
+                              <li
+                                key={activity.id}
+                                className="flex min-h-13.5 items-start gap-3 px-5 py-2.5"
                               >
-                                {activityTime(activity.occurred_at)}
-                              </time>
-                            </li>
-                          ))}
-                        </ul>
-                      </section>
-                    ))}
+                                <span className="flex size-6 shrink-0 items-center">
+                                  <ActivityActor
+                                    activity={activity}
+                                    members={members}
+                                    showName={false}
+                                    size="xs"
+                                  />
+                                </span>
+                                <div className="min-w-0 flex-1 leading-4">
+                                  <p className="line-clamp-2 system-sm-regular text-text-secondary">
+                                    {activityLabel(activity, t)}
+                                  </p>
+                                  <p className="system-xs-regular text-text-tertiary">
+                                    {
+                                      activityActor(
+                                        activity,
+                                        members,
+                                        t(($) => $['overview.system'], { ns: 'knowledgeOverview' }),
+                                      ).name
+                                    }
+                                  </p>
+                                </div>
+                                <time
+                                  className="shrink-0 system-xs-regular text-text-tertiary"
+                                  dateTime={activity.occurred_at}
+                                >
+                                  {activityTime(activity.occurred_at)}
+                                </time>
+                              </li>
+                            ))}
+                          </ul>
+                        </section>
+                      ))}
+                    </div>
                     <div className="flex h-11 items-start justify-center pt-4">
                       {activityQuery.hasNextPage && (
                         <Button
@@ -726,7 +749,7 @@ function ActivityDrawer({
                           onClick={() => void activityQuery.fetchNextPage()}
                         >
                           {t(($) => $['overview.loadMore'], { ns: 'knowledgeOverview' })}
-                          <span aria-hidden className="ml-1 i-ri-arrow-down-s-line size-4" />
+                          <span aria-hidden className="ms-1 i-ri-arrow-down-s-line size-4" />
                         </Button>
                       )}
                     </div>
@@ -760,7 +783,7 @@ function ActivityDrawer({
                     </p>
                     <button
                       type="button"
-                      className="mt-3 system-xs-medium text-text-accent outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                      className="mt-3 system-xs-medium text-text-accent outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={clearFilters}
                     >
                       {tCommon(($) => $['operation.clear'])}

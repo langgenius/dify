@@ -8,13 +8,13 @@ type CornerLabelProps = {
   textClassName?: string
 }
 
-const CornerLabel: React.FC<CornerLabelProps> = ({
+const CornerLabel = ({
   label,
   className,
   cornerClassName,
   labelClassName,
   textClassName,
-}) => {
+}: CornerLabelProps) => {
   return (
     <div className={cn('group/corner-label inline-flex items-start', className)}>
       <span
@@ -26,7 +26,7 @@ const CornerLabel: React.FC<CornerLabelProps> = ({
       />
       <div
         className={cn(
-          'flex items-center gap-0.5 bg-background-section-burn py-1 pr-2',
+          'flex items-center gap-0.5 bg-background-section-burn py-1 pe-2',
           labelClassName,
         )}
       >

@@ -2,11 +2,12 @@
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
 from types import SimpleNamespace
-from typing import Never, cast
+from typing import cast
 from unittest.mock import MagicMock, call, create_autospec, patch
 from uuid import uuid4
 
@@ -14,23 +15,33 @@ import httpx
 import pytest
 from flask import Flask
 from redis import Redis
-from sqlalchemy import event, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import Connection, event, select
+from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
-from core.credit_usage import CreditUsageAppType
-from core.llm_generator.llm_generator import LLMGenerator
+from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
+from core.llm_generator.prompts import CONVERSATION_TITLE_PROMPT
 from core.model_context import get_credit_usage_metadata, use_credit_usage_metadata
-from core.ops.base_trace_instance import application_tracing_hooks
+from core.plugin.impl import base as plugin_http
 from core.tools.tool_file_manager import ToolFileManager
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from enums import DeploymentEdition, WebAppAccessMode
 from extensions import ext_application_services
 from extensions.application_services.app import AppServices
+from extensions.application_services.data_sources import (
+    build_website_crawl_retention_for_worker,
+    build_website_pages_for_worker,
+    build_website_stored_sources_for_worker,
+)
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
+from extensions.tracing import application_tracing_hooks, create_trace_scope_for_app
+from graphon.model_runtime.entities.model_entities import ModelType
+from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import AppStatus, ConversationFromSource, CustomizeTokenStrategy
 from models.enums import InvokeFrom as ModelInvokeFrom
+from models.external_agent_trace import ExternalAgentDataTombstone
 from models.model import (
     AccountTrialAppRecord,
     App,
@@ -43,23 +54,30 @@ from models.model import (
     Site,
     TrialApp,
 )
-from models.provider import ProviderCredential
+from models.provider import Provider, ProviderCredential, TenantDefaultModel
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
+from repositories.agent.agent_difyctl_pat_repository import AgentDifyctlPatRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.site_command_repository import AppSiteCommandRepository
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
 from repositories.app.workflow_comment_repository import WorkflowCommentRepository
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.app_statistic_query_repository import AppStatisticQueryRepository
-from repositories.human_input_file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
+from repositories.conversation.message_file_preview_repository import MessageFilePreviewQueryRepository
+from repositories.data_source.website_crawl_job_repository import WebsiteCrawlJobRepository
+from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
+from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
-from repositories.message_file_preview_repository import MessageFilePreviewQueryRepository
+from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
+from repositories.knowledge.pipeline_dsl_import_store import RedisPipelineDslImportStore
+from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
-from repositories.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from repositories.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -92,11 +110,11 @@ from services.account.oauth_adapters import (
     RedisOAuthAccountClaimLock,
     WorkspaceProvisioningOAuthGateway,
 )
-from services.account_avatar_file_gateway import SQLAlchemyAccountAvatarFileGateway
+from services.agent.difyctl_pat_service import AgentDifyctlPatService
 from services.api_based_extension_adapters import APIBasedExtensionPingProbe, WorkspaceTokenCipher
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
 from services.app.api_key_service import AppApiKeyService
-from services.app.console_gateway import EnterpriseConsoleAppAccess
+from services.app.console_gateway import AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app.creators_platform_gateway import CreatorsPlatformGateway
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
 from services.app.workflow_comment_service import WorkflowCommentService
@@ -105,7 +123,6 @@ from services.app_preview_query_service import AppPreviewRef, AppPreviewUnavaila
 from services.app_scoped_end_user_query_service import AppScopedEndUserQueryService
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.app_site_service import AppSiteService
-from services.app_tracing_config_gateway import OpsTraceManagerGateway
 from services.app_tracing_config_service import AppTracingConfigService
 from services.audio_types import AudioAppRef, AudioOutput, AudioUpload
 from services.billing_portal_service import BillingPortalService
@@ -116,9 +133,26 @@ from services.data_source.binding_application_service import DataSourceBindingAp
 from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
 from services.data_source.notion_import_adapters import PluginNotionSourceGateway
 from services.data_source.notion_import_application_service import NotionImportApplicationService
+from services.data_source.website_crawl.access import WebsiteProviderAccess
+from services.data_source.website_crawl.claiming import WebsiteJobClaimService
+from services.data_source.website_crawl.crawling import WebsiteCrawlService
+from services.data_source.website_crawl.gateways.credentials import DatasourceCredentialGateway
+from services.data_source.website_crawl.gateways.firecrawl import FirecrawlGateway
+from services.data_source.website_crawl.gateways.jina_reader import JinaReaderGateway
+from services.data_source.website_crawl.gateways.watercrawl import WaterCrawlGateway
+from services.data_source.website_crawl.pages import WebsitePageService
+from services.data_source.website_crawl.retention import WebsiteCrawlRetentionService
+from services.data_source.website_crawl.stored_sources import WebsiteStoredSourceService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.enterprise import EnterpriseAPIError, EnterpriseAPINotFoundError, EnterpriseServiceError
 from services.file_service import FileService
+from services.file_transfer import (
+    BUSY_RETRY_AFTER,
+    DOWNLOAD_LINK_LIFE,
+    MAX_UNPACKED_FILES,
+    UPLOAD_LINK_LIFE,
+    TransferLimits,
+)
 from services.human_input_file_upload_service import HumanInputFileUploadService
 from services.init_validation_service import InvalidInitializationPasswordError
 from services.installed_app_access_service import (
@@ -128,18 +162,22 @@ from services.installed_app_access_service import (
 )
 from services.installed_app_generation_adapters import AppGenerateServiceRuntime as InstalledAppGenerateServiceRuntime
 from services.installed_app_generation_service import InstalledAppGenerationService
+from services.installed_app_service import InstalledAppListMode
+from services.knowledge.admission.limits import _RECORD_RATE_LIMIT_REQUEST_LUA
 from services.knowledge.api_key_service import DatasetApiKeyService
 from services.knowledge.dataset_access import DatasetAccessService
 from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
 from services.knowledge.datasets.application import DatasetApplicationService
 from services.knowledge.document_sync import DocumentSyncApplicationService
 from services.knowledge.documents.application import DatasetDocumentApplicationService
-from services.knowledge.external.adapters import SQLAlchemyExternalKnowledgeOperations
+from services.knowledge.external.adapters import ExternalKnowledgeGateway
 from services.knowledge.external.application import ExternalKnowledgeApplicationService
 from services.knowledge.indexing.adapters.estimate import IndexingEstimateAdapter, SQLAlchemyProcessRuleReader
-from services.knowledge.indexing.adapters.sources import NotionSourceResolver
+from services.knowledge.indexing.adapters.sources import NotionSourceResolver, WebsiteSourceAdapter
 from services.knowledge.indexing.estimate import IndexingEstimateApplicationService
 from services.knowledge.segments.application import DatasetSegmentApplicationService
+from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
+from services.knowledge_fs.feature_service import KnowledgeFSFeatures
 from services.message_file_preview_service import MessageFilePreviewService
 from services.network_access_group_gateway import (
     BillingNetworkAccessGroupEntitlementGateway,
@@ -147,13 +185,28 @@ from services.network_access_group_gateway import (
 )
 from services.network_access_group_service import NetworkAccessGroupAccessDeniedError, NetworkAccessGroupService
 from services.oauth_device_application_service import OAuthDeviceApplicationService
+from services.plugin.plugin_parameter_gateway import DaemonPluginParameterGateway
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
 from services.plugin_file_upload_service import PluginFileUploadService
+from services.rag_pipeline.dsl.adapters import (
+    KnowledgeConfigurationSettingsReader,
+    PluginPipelineDependencies,
+    RemoteDslSourceFetcher,
+    sync_pipeline_dataset_creator_access,
+)
+from services.rag_pipeline.dsl.exporting import PipelineDslExportService
+from services.rag_pipeline.dsl.importing import PipelineDslImportService
 from services.retention.workflow_run.archive_download_task_cache import WorkflowRunArchiveDownloadTaskCache
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveService
 from services.tag_application_service import TagApplicationService
 from services.tool_file_download_service import ToolFileDownloadService
-from services.tracing import runtime_bridge
+from services.tracing.adapters import CeleryTraceEmitter
+from services.tracing.runtime_bridge import RuntimeApplicationTracingHooks
+from services.trigger.endpoint_gateway import PluginTriggerEndpointGateway
+from services.trigger.event_gateway import PluginTriggerEventGateway
+from services.trigger.oauth_gateway import PluginTriggerOAuthGateway, TriggerOAuthBuilderGateway
+from services.trigger.provider_gateway import PluginTriggerProviderQuery
+from services.trigger.subscription_gateway import PluginTriggerSubscriptionGateway
 from services.upload_file_delivery_service import UploadFileDeliveryService
 from services.web_authentication_adapters import (
     AccountWebAuthenticationSecurityGateway,
@@ -168,7 +221,11 @@ from services.workflow_run_service import WorkflowRunService
 from services.workflow_statistic_query_service import WorkflowStatisticQueryService
 from tasks.delete_conversation_task import delete_conversation_related_data
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.model_factories import make_app
+from tests.helpers.unit.services.conversation_name_fixtures import _MODEL, _PROVIDER, NamingPlugin
 from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
+
+pytest_plugins = ("tests.helpers.unit.services.conversation_name_fixtures",)
 
 
 @pytest.fixture(autouse=True)
@@ -221,6 +278,36 @@ def test_build_application_services_configures_init_validation(
     assert services.init_validation.is_validated(session_validated=session_validated) is expected
 
 
+def test_file_transfer_limits_take_the_four_settings_and_the_fixed_bounds(
+    sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(
+        FILE_TRANSFER_TTL_SECONDS=60,
+        FILE_TRANSFER_MAX_BYTES=4096,
+        FILE_TRANSFER_MAX_PER_OWNER=3,
+        FILE_TRANSFER_MAX_ACTIVE=1,
+    )
+
+    services = ext_application_services.build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=DeploymentEdition.COMMUNITY,
+        initialization_password="expected",
+        redis=_redis(),
+    )
+
+    assert services.file_transfers.limits == TransferLimits(
+        ttl=timedelta(seconds=60),
+        upload_link_life=UPLOAD_LINK_LIFE,
+        download_link_life=DOWNLOAD_LINK_LIFE,
+        max_bytes=4096,
+        max_unpacked_bytes=4096,
+        max_unpacked_files=MAX_UNPACKED_FILES,
+        max_per_owner=3,
+        max_active=1,
+        busy_retry_after=BUSY_RETRY_AFTER,
+    )
+
+
 def test_build_application_services_passes_the_expected_password(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -250,6 +337,10 @@ def test_init_app_registers_services_for_the_current_app(
 
     ext_application_services.init_app(app)
 
+    from extensions.application_services.tools import resolve_tool_credentials
+
+    assert ext_application_services.ToolManager._credential_resolver is resolve_tool_credentials
+
     with app.app_context():
         services = ext_application_services.application_services()
         assert services is app.extensions["application_services"]
@@ -272,9 +363,33 @@ def test_init_app_registers_services_for_the_current_app(
         assert creators._oauth is services.oauth_server
 
 
-def test_init_app_registers_distinct_tracing_ports_without_constructing_trace_services(
+@pytest.mark.parametrize("enabled", [True, False])
+def test_init_app_registers_knowledge_fs_tool_only_when_knowledge_fs_is_enabled(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
+    enabled: bool,
+) -> None:
+    app = Flask(__name__)
+    monkeypatch.setattr(ext_application_services, "get_session_maker", lambda: sqlite_session_factory)
+    monkeypatch.setattr(
+        ext_application_services,
+        "get_knowledge_fs_features",
+        lambda: KnowledgeFSFeatures(enabled=enabled, upload_enabled=False, agent_enabled=False),
+    )
+    monkeypatch.setattr(ext_application_services.ToolManager, "_external_hardcoded_provider_classes", [])
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INIT_PASSWORD="")
+
+    ext_application_services.init_app(app)
+
+    registered = ext_application_services.ToolManager._external_hardcoded_provider_classes
+    assert (KnowledgeFSProvider in registered) is enabled
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_init_app_binds_each_apps_agent_hooks_only_when_agent_tracing_is_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    enabled: bool,
 ) -> None:
     first_app, second_app = Flask("first"), Flask("second")
     monkeypatch.setattr(ext_application_services, "get_session_maker", lambda: sqlite_session_factory)
@@ -282,28 +397,60 @@ def test_init_app_registers_distinct_tracing_ports_without_constructing_trace_se
         monkeypatch,
         DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
         INIT_PASSWORD="",
-        OPS_AGENT_TRACE_ENABLED=True,
+        OPS_AGENT_TRACE_ENABLED=enabled,
     )
-    construction_calls: list[bool] = []
-
-    def construct_trace_service() -> Never:
-        construction_calls.append(True)
-        raise AssertionError("Composition must not construct a trace service")
-
-    monkeypatch.setattr(runtime_bridge, "_service", construct_trace_service)
 
     ext_application_services.init_app(first_app)
     ext_application_services.init_app(second_app)
 
     with first_app.app_context():
         first_hooks = application_tracing_hooks()
-        assert isinstance(first_hooks, runtime_bridge.RuntimeApplicationTracingHooks)
+        first_services = ext_application_services.application_services()
         with second_app.app_context():
             second_hooks = application_tracing_hooks()
-            assert isinstance(second_hooks, runtime_bridge.RuntimeApplicationTracingHooks)
-            assert second_hooks is not first_hooks
         assert application_tracing_hooks() is first_hooks
-    assert construction_calls == []
+    if not enabled:
+        assert first_hooks is None
+        assert second_hooks is None
+        return
+    assert isinstance(first_hooks, RuntimeApplicationTracingHooks)
+    assert isinstance(second_hooks, RuntimeApplicationTracingHooks)
+    assert second_hooks is not first_hooks
+    assert first_hooks is first_services.tracing.hooks
+
+
+def test_init_app_binds_trace_scopes_to_the_apps_tracing_policy(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    app = Flask(__name__)
+    monkeypatch.setattr(ext_application_services, "get_session_maker", lambda: sqlite_session_factory)
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INIT_PASSWORD="")
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                make_app(
+                    app_id="traced-app",
+                    tenant_id="tenant-1",
+                    tracing=json.dumps({"enabled": True, "tracing_provider": "langfuse"}),
+                ),
+                make_app(app_id="untraced-app", tenant_id="tenant-1"),
+            ]
+        )
+
+    ext_application_services.init_app(app)
+
+    with app.app_context():
+        scope = create_trace_scope_for_app(
+            tenant_id="tenant-1", app_id="traced-app", user_id="user-1", extras={"external_trace_id": "external-1"}
+        )
+        assert scope is not None
+        assert isinstance(scope.emitter, CeleryTraceEmitter)
+        assert (scope.tenant_id, scope.app_id, scope.user_id) == ("tenant-1", "traced-app", "user-1")
+        assert scope.correlation.external_trace_id == "external-1"
+        assert create_trace_scope_for_app(tenant_id="tenant-1", app_id="untraced-app", user_id=None, extras={}) is None
+    with Flask("unbound").app_context():
+        assert create_trace_scope_for_app(tenant_id="tenant-1", app_id="traced-app", user_id=None, extras={}) is None
 
 
 def test_build_application_services_preserves_composed_boundaries(
@@ -323,7 +470,8 @@ def test_build_application_services_preserves_composed_boundaries(
     assert isinstance(services.dataset_api_keys, DatasetApiKeyService)
     assert services.dataset_api_keys._access is services.knowledge.datasets._dataset_access
     assert isinstance(services.oauth_device, OAuthDeviceApplicationService)
-    assert register_script.call_count == 3
+    assert register_script.call_args_list.count(call(_RECORD_RATE_LIMIT_REQUEST_LUA)) == 1
+    assert services.conversation_queries._files is services.message_queries._files
 
     assert isinstance(services.installed_apps.generation, InstalledAppGenerationService)
     installed_apps = services.installed_apps.access._installed_apps
@@ -338,6 +486,15 @@ def test_build_application_services_preserves_composed_boundaries(
     assert services.trial_apps.access._apps is trial_apps
     assert services.trial_apps.generation._usage is trial_apps
     assert services.recommended_app_queries._trial_apps is trial_apps
+
+    transfers = services.apps.console._transfers
+    assert isinstance(transfers, AppTransferGateway)
+    assert services.recommended_app_packages._exporter is transfers._agent_packages
+    assert services.agent_invite_options._store is transfers._agent_packages._store
+    assert isinstance(services.agent_difyctl_pat, AgentDifyctlPatService)
+    assert isinstance(services.agent_difyctl_pat._store, AgentDifyctlPatRepository)
+    assert services.agent_difyctl_pat._store._sessions is sqlite_session_factory
+    assert services.agent_difyctl_pat._personal_access_tokens is services.personal_access_tokens
 
     assert services.rbac.resources._apps is services.apps.console._apps
     assert services.rbac.queries._apps is services.rbac.resources._apps
@@ -354,9 +511,10 @@ def test_build_application_services_preserves_composed_boundaries(
     dataset_operations = services.knowledge.datasets._operations
     assert isinstance(dataset_operations, SQLAlchemyDatasetOperations)
     assert dataset_operations._members_service is services.rbac.members
-    external_operations = services.knowledge.external._operations
-    assert isinstance(external_operations, SQLAlchemyExternalKnowledgeOperations)
-    assert external_operations._members is services.rbac.members
+    external_repository = services.knowledge.external._repository
+    assert isinstance(external_repository, SQLAlchemyExternalKnowledgeRepository)
+    assert isinstance(services.knowledge.external._retrieval, ExternalKnowledgeGateway)
+    assert services.knowledge.external._dataset_details is dataset_operations
 
 
 @pytest.mark.parametrize(
@@ -428,6 +586,36 @@ def test_build_application_services_wires_tag_boundary(
     assert isinstance(services.tags, TagApplicationService)
 
 
+def test_build_application_services_wires_pipeline_dsl(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    services = ext_application_services.build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=DeploymentEdition.COMMUNITY,
+        initialization_password="",
+        redis=_redis(),
+    )
+
+    importing = services.knowledge.pipeline.importing
+    exporting = services.knowledge.pipeline.exporting
+    assert isinstance(importing, PipelineDslImportService)
+    assert isinstance(exporting, PipelineDslExportService)
+    assert isinstance(importing._pipelines, SQLAlchemyPipelineDslRepository)
+    assert isinstance(importing._pending_imports, RedisPipelineDslImportStore)
+    assert isinstance(importing._dependencies, PluginPipelineDependencies)
+    assert isinstance(importing._knowledge_index_settings, KnowledgeConfigurationSettingsReader)
+    assert isinstance(importing._sources, RemoteDslSourceFetcher)
+    assert importing._grant_creator_access is sync_pipeline_dataset_creator_access
+    # Import and export share one repository and one dependency adapter, whose records are the pending-import store.
+    assert exporting._pipelines is importing._pipelines
+    assert exporting._dependencies is importing._dependencies
+    assert importing._dependencies._records is importing._pending_imports
+
+    dataset_creation = services.knowledge.pipeline.datasets._importer
+    assert dataset_creation._importer is importing
+    assert dataset_creation._restrict_to_creator == importing._initialize_private_dataset
+
+
 def test_build_application_services_wires_api_based_extension_boundary(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -454,7 +642,8 @@ def test_build_application_services_reuses_file_service(
     )
 
     assert isinstance(services.files, FileService)
-    assert services.files._session_maker is sqlite_session_factory
+    assert isinstance(services.files._files, UploadFileRepository)
+    assert services.files._files._session_factory is sqlite_session_factory
     assert services.web_app_runtime._file_service is services.files
 
 
@@ -633,7 +822,7 @@ def test_build_application_services_wires_app_tracing_config_boundary(
     assert isinstance(services.app_tracing_configs, AppTracingConfigService)
     assert isinstance(services.app_tracing_configs._configs, SQLAlchemyAppTracingConfigRepository)
     assert services.app_tracing_configs._configs._session_factory is sqlite_session_factory
-    assert isinstance(services.app_tracing_configs._provider, OpsTraceManagerGateway)
+    assert services.app_tracing_configs._provider is services.tracing.provider_configs
 
 
 def test_build_application_services_wires_workflow_app_log_boundary(
@@ -662,9 +851,11 @@ def test_build_application_services_wires_workflow_comment_boundary(
     )
 
     assert isinstance(services.workflow_comments, WorkflowCommentService)
-    assert isinstance(services.workflow_comments._comments, WorkflowCommentRepository)
-    assert services.workflow_comments._comments._session_factory is sqlite_session_factory
+    assert isinstance(services.workflow_comments._threads, WorkflowCommentRepository)
+    assert services.workflow_comments._threads._session_factory is sqlite_session_factory
+    assert services.workflow_comments._queries is services.workflow_comments._threads
     assert isinstance(services.workflow_comments._notifier, CeleryWorkflowCommentMentionNotifier)
+    assert services.workflow_comments._now is naive_utc_now
 
 
 def test_build_application_services_wires_app_statistic_boundary(
@@ -922,9 +1113,7 @@ def test_build_application_services_wires_account_profile_repository(
     assert oauth._sessions is not oauth._workspaces
     assert isinstance(oauth._registration_policy, DeploymentOAuthPolicyGateway)
     assert oauth._workspace_policy is oauth._registration_policy
-    avatar_files = services.accounts.avatar._files
-    assert isinstance(avatar_files, SQLAlchemyAccountAvatarFileGateway)
-    assert avatar_files._session_factory is sqlite_session_factory
+    assert services.accounts.avatar._avatars is accounts
 
 
 def test_build_application_services_requires_invitation_for_cloud_initialization(
@@ -970,6 +1159,112 @@ def test_build_application_services_wires_account_activation(
     assert isinstance(activation._membership_cache, BillingWorkspaceMembershipCache)
     assert activation._membership_cache._enabled is billing_enabled
     assert isinstance(activation._member_access_sync, RBACWorkspaceMemberAccessSync)
+
+
+def test_build_application_services_wires_website_crawl(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    services = ext_application_services.build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=DeploymentEdition.COMMUNITY,
+        initialization_password="",
+        redis=_redis(),
+    )
+
+    crawling = services.data_sources.website_crawl
+    sources = services.data_sources.website_sources
+    assert isinstance(crawling, WebsiteCrawlService)
+    assert isinstance(sources.claims, WebsiteJobClaimService)
+    assert isinstance(sources.stored_sources, WebsiteStoredSourceService)
+    assert isinstance(sources.pages, WebsitePageService)
+    assert crawling._claims is sources.claims
+    # One credential reader and one job repository serve every crawl use case.
+    access = crawling._access
+    assert isinstance(access, WebsiteProviderAccess)
+    assert sources.claims._access is access
+    assert sources.stored_sources._access is access
+    assert sources.pages._access is access
+    credentials = access._credentials
+    assert isinstance(credentials, DatasourceCredentialGateway)
+    assert credentials._datasource_credentials is services.data_sources.providers
+    job_store = crawling._job_store
+    assert isinstance(job_store, WebsiteCrawlJobRepository)
+    assert sources.claims._jobs is job_store
+    assert sources.pages._jobs is job_store
+    retention = crawling._retention
+    assert isinstance(retention, WebsiteCrawlRetentionService)
+    assert retention._jobs is job_store
+    assert isinstance(retention._references, SQLAlchemyDocumentRepository)
+    assert retention._references._session_factory is sqlite_session_factory
+    # Each provider is registered only for what it offers.
+    gateways = crawling._gateways
+    assert sources.pages._gateways is gateways
+    assert {provider: type(gateway) for provider, gateway in gateways.items()} == {
+        WebsiteCrawlProvider.FIRECRAWL: FirecrawlGateway,
+        WebsiteCrawlProvider.WATERCRAWL: WaterCrawlGateway,
+        WebsiteCrawlProvider.JINA_READER: JinaReaderGateway,
+    }
+    assert sources.claims._verifiers == {
+        WebsiteCrawlProvider.FIRECRAWL: gateways[WebsiteCrawlProvider.FIRECRAWL],
+        WebsiteCrawlProvider.WATERCRAWL: gateways[WebsiteCrawlProvider.WATERCRAWL],
+    }
+    assert sources.pages._job_page_readers == {
+        WebsiteCrawlProvider.WATERCRAWL: gateways[WebsiteCrawlProvider.WATERCRAWL],
+        WebsiteCrawlProvider.JINA_READER: gateways[WebsiteCrawlProvider.JINA_READER],
+    }
+    estimate_sources = services.knowledge.indexing_estimates._websites
+    assert isinstance(estimate_sources, WebsiteSourceAdapter)
+    assert estimate_sources._claims is sources.claims
+    assert estimate_sources._stored_sources is sources.stored_sources
+
+
+def test_jina_requests_use_pooled_clients_with_bounded_timeouts_and_limits(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    services = ext_application_services.build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=DeploymentEdition.COMMUNITY,
+        initialization_password="",
+        redis=_redis(),
+    )
+
+    jina = services.data_sources.website_sources.pages._gateways[WebsiteCrawlProvider.JINA_READER]
+    assert isinstance(jina, JinaReaderGateway)
+    assert jina._reader_client is not jina._adaptive_crawl_client
+    assert jina._reader_client.timeout == httpx.Timeout(30.0, connect=5.0)
+    assert jina._adaptive_crawl_client.timeout == httpx.Timeout(30.0, connect=5.0)
+
+
+def test_worker_stored_source_validation_wires_only_the_credential_reader(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    stored_sources = build_website_stored_sources_for_worker(database_client=sqlite_session_factory)
+
+    assert isinstance(stored_sources, WebsiteStoredSourceService)
+    assert isinstance(stored_sources._access._credentials, DatasourceCredentialGateway)
+
+
+def test_worker_page_reading_wires_the_gateways_and_the_job_repository(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    pages = build_website_pages_for_worker(database_client=sqlite_session_factory)
+
+    assert isinstance(pages, WebsitePageService)
+    assert isinstance(pages._access._credentials, DatasourceCredentialGateway)
+    assert isinstance(pages._jobs, WebsiteCrawlJobRepository)
+    assert set(pages._gateways) == set(WebsiteCrawlProvider)
+    assert set(pages._job_page_readers) == {WebsiteCrawlProvider.WATERCRAWL, WebsiteCrawlProvider.JINA_READER}
+
+
+def test_worker_crawl_retention_wires_only_the_job_repository_and_the_document_query(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    retention = build_website_crawl_retention_for_worker(database_client=sqlite_session_factory)
+
+    assert isinstance(retention, WebsiteCrawlRetentionService)
+    assert isinstance(retention._jobs, WebsiteCrawlJobRepository)
+    assert isinstance(retention._references, SQLAlchemyDocumentRepository)
+    assert retention._references._session_factory is sqlite_session_factory
 
 
 def test_build_application_services_wires_data_source_api_key_auth(
@@ -1024,7 +1319,7 @@ def test_build_application_services_groups_dataset_services_and_reuses_repositor
     assert isinstance(actor_credentials, ActorAwareDatasourceCredentialGateway)
     assert actor_credentials is notion_resolver._actor_credentials
     assert services.data_sources.providers._credentials is actor_credentials._credentials
-    assert services.knowledge.pipeline_generator._datasource_providers is services.data_sources.providers
+    assert services.knowledge.pipeline_generator._credentials is actor_credentials
     assert notion_resolver._stored_credentials is not notion_resolver._actor_credentials
     assert services.workspaces.member_queries._members is dataset_access._workspace_roles
 
@@ -1049,6 +1344,54 @@ def test_build_application_services_wires_credential_query(
     records = services.credential_queries.list_models(workspace_id=tenant_id, provider="openai", actor_id=actor_id)
 
     assert [(record.id, record.name) for record in records] == [(credential_id, "Team")]
+    assert services.triggers.subscriptions._credentials is services.credential_queries
+    assert services.triggers.events._subscriptions is services.triggers.subscriptions
+    assert services.triggers.binding_queries is services.triggers.subscription_management._subscriptions
+    assert services.triggers.events._requests is services.triggers.endpoints._requests
+    assert services.workspaces.plugin_parameters._credentials is services.credential_queries
+    assert services.workspaces.plugin_parameters._builders is services.triggers.builders
+    assert (
+        services.workspaces.plugin_parameters._subscriptions is services.triggers.subscription_management._subscriptions
+    )
+    assert services.triggers.subscriptions._schemas is services.triggers.providers
+    assert services.triggers.subscriptions._subscriptions is services.triggers.subscription_management._subscriptions
+    gateway = services.triggers.oauth._builders
+    assert isinstance(gateway, TriggerOAuthBuilderGateway)
+    assert gateway._builders is services.triggers.builders
+    assert services.triggers.builders._create_subscription == services.triggers.subscription_management.create
+    assert services.triggers.endpoints._subscriptions is services.triggers.subscription_management._subscriptions
+    assert (
+        services.triggers.subscription_renewal._subscriptions
+        is services.triggers.subscription_management._subscriptions
+    )
+    assert services.triggers.subscription_renewal._providers is services.triggers.subscription_management._providers
+    assert services.triggers.subscription_refresh._renewal is services.triggers.subscription_renewal
+    assert (
+        services.triggers.subscription_refresh._subscriptions
+        is services.triggers.subscription_management._subscriptions
+    )
+    assert services.triggers.subscription_renewal._locks is services.triggers.subscription_management._locks
+    assert services.triggers.subscription_renewal._codec is services.triggers.subscription_management._codec
+    assert services.triggers.subscription_renewal._clients is services.triggers.oauth_clients
+    assert services.triggers.subscription_renewal._oauth is services.triggers.oauth._providers
+    provider_query = services.triggers.providers
+    events_gateway = services.triggers.events._plugins
+    endpoint_gateway = services.triggers.endpoints._provider
+    subscription_gateway = services.triggers.subscription_management._providers
+    oauth_gateway = services.triggers.oauth._providers
+    parameter_gateway = services.workspaces.plugin_parameters._plugins
+    assert isinstance(provider_query, PluginTriggerProviderQuery)
+    assert isinstance(events_gateway, PluginTriggerEventGateway)
+    assert isinstance(endpoint_gateway, PluginTriggerEndpointGateway)
+    assert isinstance(subscription_gateway, PluginTriggerSubscriptionGateway)
+    assert isinstance(oauth_gateway, PluginTriggerOAuthGateway)
+    assert isinstance(parameter_gateway, DaemonPluginParameterGateway)
+    provider_loader = provider_query._providers
+    assert events_gateway._providers is provider_loader
+    assert endpoint_gateway._providers is provider_loader
+    assert subscription_gateway._providers is provider_loader
+    assert oauth_gateway._providers is provider_loader
+    assert parameter_gateway._providers is provider_loader
 
 
 def test_build_application_services_uses_supplied_redis_for_both_workflow_stop_signals(
@@ -1725,6 +2068,7 @@ def test_installed_app_management_composition_reads_real_installations_and_curre
             limit=1,
             app_id=None,
             name=None,
+            mode=InstalledAppListMode.ALL,
         )
         assert page.editable is True
         assert page.has_more is False
@@ -1763,15 +2107,27 @@ def test_installed_app_management_composition_reads_real_installations_and_curre
 def test_installed_app_conversations_wire_real_persistence_naming_and_cleanup(
     sqlite_session_factory: sessionmaker[Session],
     installed_app_ref: InstalledAppRef,
+    naming_app: Flask,
+    naming_plugin: NamingPlugin,
     monkeypatch: pytest.MonkeyPatch,
     naming_fails: bool,
 ) -> None:
+    naming_plugin.answer = '{"Your Output": "Generated name"}'
+    naming_plugin.fail_invoke = naming_fails
     account_id = str(uuid4())
     with sqlite_session_factory.begin() as session:
         app = session.get(App, installed_app_ref.app_id)
         assert app is not None
         app.mode = AppMode.CHAT
         owner_tenant_id = app.tenant_id
+        session.add_all(
+            [
+                Provider(tenant_id=owner_tenant_id, provider_name=_PROVIDER, is_valid=True),
+                TenantDefaultModel(
+                    tenant_id=owner_tenant_id, provider_name=_PROVIDER, model_name=_MODEL, model_type=ModelType.LLM
+                ),
+            ]
+        )
         conversation = Conversation(
             app_id=app.id,
             mode=AppMode.CHAT,
@@ -1815,23 +2171,23 @@ def test_installed_app_conversations_wire_real_persistence_naming_and_cleanup(
 
     naming_sessions: list[Session] = []
 
-    def generate_name(tenant_id: str, query: str, c_id: str, app_id: str) -> str:
-        assert active_connections == 0
-        assert get_credit_usage_metadata() == {"app_type": CreditUsageAppType.CHATBOT, "request_id": "naming-request"}
-        assert (tenant_id, query, c_id, app_id) == (
-            owner_tenant_id,
-            "First question",
-            conversation_id,
-            installed_app_ref.app_id,
-        )
-        # Provider/tracing code still uses the Flask-scoped session. Exercise
-        # that lifecycle rather than letting a pure callback hide a leaked read.
-        naming_session = db.session()
-        naming_session.scalar(select(1))
-        naming_sessions.append(naming_session)
-        if naming_fails:
-            raise RuntimeError("Provider unavailable")
-        return "Generated name"
+    def observe_naming_session(session: Session, _transaction: SessionTransaction, _connection: Connection) -> None:
+        naming_sessions.append(session)
+
+    def observe_naming_request(request: httpx.Request) -> None:
+        if request.url.path.endswith("/llm/invoke"):
+            assert active_connections == 0
+            assert naming_sessions
+            assert all(not session.in_transaction() for session in naming_sessions)
+            assert get_credit_usage_metadata() == {
+                "app_type": CreditUsageAppType.CHATBOT,
+                "created_by": CreditUsageCreatedBy.CONVERSATION_NAME,
+                "request_id": "naming-request",
+            }
+            assert f"/{owner_tenant_id}/" in request.url.path
+            assert json.loads(request.content)["data"]["prompt_messages"] == [
+                {"role": "user", "content": CONVERSATION_TITLE_PROMPT + "First question\n", "name": None}
+            ]
 
     queued: list[str] = []
 
@@ -1844,7 +2200,6 @@ def test_installed_app_conversations_wire_real_persistence_naming_and_cleanup(
             assert stored.is_deleted
         queued.append(c_id)
 
-    monkeypatch.setattr(LLMGenerator, "generate_conversation_name", generate_name)
     monkeypatch.setattr(delete_conversation_related_data, "delay", enqueue_cleanup)
     services = ext_application_services.build_application_services(
         database_client=sqlite_session_factory,
@@ -1852,37 +2207,54 @@ def test_installed_app_conversations_wire_real_persistence_naming_and_cleanup(
         initialization_password="",
         redis=_redis(),
     )
-    naming_app = Flask(__name__)
+    # The real lifecycle callback resolves the composition root lazily, as in
+    # application startup; direct construction must install that same root.
+    monkeypatch.setitem(naming_app.extensions, "application_services", services)
     admitted_app = services.installed_apps.access.get_access(
         installed_app_id=installed_app_ref.id,
         tenant_id=installed_app_ref.tenant_id,
         account_id=account_id,
     )
     assert admitted_app.app_mode == "chat"
-    naming_app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite://"
-    db.init_app(naming_app)
     previous_metadata = get_credit_usage_metadata()
-    with naming_app.app_context(), use_credit_usage_metadata({"request_id": "naming-request"}):
-        outer_session = db.session()
-        renamed = services.installed_apps.conversations.rename(
-            installed_app=admitted_app,
-            account_id=account_id,
-            conversation_id=conversation_id,
-            name=None,
-            auto_generate=True,
-        )
-        assert get_credit_usage_metadata() == {"request_id": "naming-request"}
-        assert renamed.name == ("Original" if naming_fails else "Generated name")
-        assert renamed.inputs == {"enabled": False}
-        assert len(naming_sessions) == 1
-        assert naming_sessions[0] is not outer_session
-        assert not naming_sessions[0].in_transaction()
-        assert db.session() is outer_session
-        services.installed_apps.conversations.delete(
-            installed_app=admitted_app, account_id=account_id, conversation_id=conversation_id
-        )
+    event.listen(sqlite_session_factory, "after_begin", observe_naming_session)
+    plugin_http._httpx_client.event_hooks["request"].append(observe_naming_request)
+    try:
+        with naming_app.app_context(), use_credit_usage_metadata({"request_id": "naming-request"}):
+            outer_session = db.session()
+            renamed = services.installed_apps.conversations.rename(
+                installed_app=admitted_app,
+                account_id=account_id,
+                conversation_id=conversation_id,
+                name=None,
+                auto_generate=True,
+            )
+            assert get_credit_usage_metadata() == {"request_id": "naming-request"}
+            assert renamed.name == ("Original" if naming_fails else "Generated name")
+            assert renamed.inputs == {"enabled": False}
+            assert naming_sessions
+            assert all(session is not outer_session and not session.in_transaction() for session in naming_sessions)
+            assert db.session() is outer_session
+            services.installed_apps.conversations.delete(
+                installed_app=admitted_app, account_id=account_id, conversation_id=conversation_id
+            )
+    finally:
+        plugin_http._httpx_client.event_hooks["request"].remove(observe_naming_request)
+        event.remove(sqlite_session_factory, "after_begin", observe_naming_session)
+    assert len([path for path, _payload in naming_plugin.requests if path.endswith("/llm/invoke")]) == 1
     assert get_credit_usage_metadata() == previous_metadata
     assert queued == [conversation_id]
+    with sqlite_session_factory() as session:
+        assert (
+            session.scalar(
+                select(ExternalAgentDataTombstone.id).where(
+                    ExternalAgentDataTombstone.tenant_id == owner_tenant_id,
+                    ExternalAgentDataTombstone.owner_kind == "conversation",
+                    ExternalAgentDataTombstone.owner_id == conversation_id,
+                )
+            )
+            is not None
+        )
     assert active_connections == 0
 
 
@@ -2034,3 +2406,94 @@ def test_installed_app_visibility_propagates_access_unavailable_with_original_ca
     assert type(caught.value) is WebAppAccessUnavailableError
     assert caught.value.__cause__ is enterprise_error
     assert enterprise_request.call_count == (2 if failure_stage == "permissions" else 1)
+
+
+@pytest.mark.parametrize("edition", list(DeploymentEdition))
+@pytest.mark.parametrize("enabled", [True, False])
+def test_account_passport_exchange_is_controlled_by_configuration_in_every_edition(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    edition: DeploymentEdition,
+    enabled: bool,
+) -> None:
+    from libs.passport import PassportService
+    from models.model import AppModelConfig, EndUser
+    from services.enterprise.enterprise_service import WebAppSettings
+    from services.web_passport_service import WebPassportAccountExchangeDisabledError
+    from tests.helpers.unit.config_override import apply_config_overrides
+
+    apply_config_overrides(
+        monkeypatch,
+        WEBAPP_ACCOUNT_PASSPORT_ENABLED=enabled,
+        SECRET_KEY="test-account-passport-configuration-signing-key",
+    )
+    monkeypatch.setattr(
+        EnterpriseService.WebAppAuth,
+        "get_app_access_mode_by_id",
+        lambda *_args, **_kwargs: WebAppSettings(accessMode="public"),
+    )
+    account = Account(name="Consumer", email="consumer@example.com")
+    sqlite_session.add(account)
+    app_model = App(tenant_id=str(uuid4()), name="Rollout", mode=AppMode.CHAT, enable_site=True, enable_api=False)
+    sqlite_session.add(app_model)
+    sqlite_session.flush()
+    config = AppModelConfig(app_id=app_model.id)
+    sqlite_session.add(config)
+    sqlite_session.flush()
+    app_model.app_model_config_id = config.id
+    sqlite_session.add(
+        Site(
+            app_id=app_model.id,
+            code="rollout-code",
+            title="Rollout",
+            default_language="en-US",
+            customize_token_strategy=CustomizeTokenStrategy.UUID,
+        )
+    )
+    sqlite_session.commit()
+    services = ext_application_services.build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=edition,
+        initialization_password="",
+        redis=_redis(),
+    )
+    token = PassportService().issue(
+        {
+            "sub": "Web API Account Login",
+            "token_source": "webapp_account_login",
+            "auth_type": "internal",
+            "user_id": account.id,
+            "exp": 2_000_000_000,
+        }
+    )
+    if not enabled:
+        with pytest.raises(WebPassportAccountExchangeDisabledError):
+            services.web_passport.issue_for_account(app_code="rollout-code", access_token=token)
+        assert sqlite_session.scalar(select(EndUser.id).where(EndUser.account_id == account.id)) is None
+        return
+
+    result = services.web_passport.issue_for_account(app_code="rollout-code", access_token=token)
+    claims = PassportService().verify(result.access_token)
+    stored = sqlite_session.get(EndUser, claims["end_user_id"])
+    assert stored is not None
+    assert stored.account_id == account.id
+    assert "account_id" not in claims
+    assert "user_id" not in claims
+
+    apply_config_overrides(monkeypatch, WEBAPP_ACCOUNT_PASSPORT_ENABLED=False)
+    reader = ext_application_services.build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=edition,
+        initialization_password="",
+        redis=_redis(),
+    )
+    assert not reader.web_authentication.get_login_status(
+        app_code="rollout-code",
+        user_id=None,
+        access_token=None,
+        app_session_token=result.access_token,
+        account_login_token=token,
+    ).app_logged_in
+    with pytest.raises(WebPassportAccountExchangeDisabledError):
+        reader.web_passport.issue_for_account(app_code="rollout-code", access_token=token)

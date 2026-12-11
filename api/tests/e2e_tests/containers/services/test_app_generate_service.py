@@ -1,7 +1,7 @@
 import json
 import uuid
 from typing import Literal
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import ANY, MagicMock, create_autospec, patch
 
 import pytest
 import sqlalchemy as sa
@@ -14,16 +14,24 @@ from models import App
 from models.enums import EndUserType
 from models.model import EndUser
 from models.workflow import Workflow
+from models.workflow import WorkflowType as ModelWorkflowType
 from services.app_generate_service import AppGenerateService
+from services.billing_client import billing
 from services.errors.app import WorkflowIdFormatError, WorkflowNotFoundError
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from tests.e2e_tests.containers.helpers import generate_valid_password
+
+
+@pytest.fixture
+def knowledge_retrieval() -> KnowledgeRetriever:
+    return create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
 
 
 class TestAppGenerateService:
     """Integration tests for AppGenerateService using testcontainers."""
 
     @pytest.fixture
-    def mock_external_service_dependencies(self):
+    def mock_external_service_dependencies(self, knowledge_retrieval: KnowledgeRetriever):
         """Mock setup for external service dependencies."""
         with (
             patch("services.billing_service.BillingService", autospec=True) as mock_billing_service,
@@ -47,16 +55,12 @@ class TestAppGenerateService:
             patch("configs.dify_config") as mock_global_dify_config,
         ):
             # Setup default mock returns for billing service
-            mock_billing_service.quota_reserve.return_value = {
-                "reservation_id": "test-reservation-id",
-                "available": 100,
-                "reserved": 1,
-            }
-            mock_billing_service.quota_commit.return_value = {
-                "available": 99,
-                "reserved": 0,
-                "refunded": 0,
-            }
+            mock_billing_service.quota_reserve.return_value = billing.QuotaReserveReply(
+                reservation_id="test-reservation-id", available=100, reserved=1
+            )
+            mock_billing_service.quota_commit.return_value = billing.QuotaCommitReply(
+                available=99, reserved=0, refunded=0
+            )
 
             # Setup default mock returns for workflow service
             mock_workflow_service_instance = mock_workflow_service.return_value
@@ -71,7 +75,14 @@ class TestAppGenerateService:
             )
             published_workflow = Workflow(id=str(uuid.uuid4()), version="1", graph=graph)
             mock_workflow_service_instance.get_published_workflow.return_value = published_workflow
-            draft_workflow = Workflow(id=str(uuid.uuid4()), version="draft", graph=graph)
+            draft_graph = json.loads(graph)
+            draft_graph["nodes"].extend(
+                [
+                    {"id": "iteration", "data": {"type": "iteration", "title": "Iteration"}},
+                    {"id": "loop", "data": {"type": "loop", "title": "Loop"}},
+                ]
+            )
+            draft_workflow = Workflow(id=str(uuid.uuid4()), version="draft", graph=json.dumps(draft_graph))
             mock_workflow_service_instance.get_draft_workflow.return_value = draft_workflow
             mock_workflow_service_instance.get_published_workflow_by_id.return_value = published_workflow
 
@@ -84,7 +95,6 @@ class TestAppGenerateService:
             # Setup default mock returns for app generators
             mock_completion_generator_instance = mock_completion_generator.return_value
             mock_completion_generator_instance.generate.return_value = ["completion_response"]
-            mock_completion_generator_instance.generate_more_like_this.return_value = ["more_like_this_response"]
             mock_completion_generator.convert_to_event_stream.return_value = ["completion_stream"]
 
             mock_chat_generator_instance = mock_chat_generator.return_value
@@ -127,7 +137,6 @@ class TestAppGenerateService:
             mock_global_dify_config.DEPLOYMENT_EDITION = DeploymentEdition.COMMUNITY
             mock_global_dify_config.APP_MAX_ACTIVE_REQUESTS = 100
             mock_global_dify_config.APP_DAILY_RATE_LIMIT = 1000
-            mock_global_dify_config.HOSTED_POOL_CREDITS = 1000
 
             yield {
                 "billing_service": mock_billing_service,
@@ -143,6 +152,7 @@ class TestAppGenerateService:
                 "dify_config": mock_dify_config,
                 "quota_dify_config": mock_quota_dify_config,
                 "global_dify_config": mock_global_dify_config,
+                "knowledge_retrieval": knowledge_retrieval,
             }
 
     def _create_test_app_and_account(
@@ -216,10 +226,14 @@ class TestAppGenerateService:
         workflow = Workflow(
             id=str(uuid.uuid4()),
             app_id=app.id,
-            name=fake.company(),
-            description=fake.text(max_nb_chars=100),
-            type="workflow",
-            status="published",
+            tenant_id=app.tenant_id,
+            marked_name=fake.company(),
+            marked_comment=fake.text(max_nb_chars=100),
+            type=ModelWorkflowType.WORKFLOW,
+            version="published",
+            graph='{"nodes": [], "edges": []}',
+            _features="{}",
+            created_by=app.created_by,
         )
 
         db_session_with_containers.add(workflow)
@@ -242,7 +256,9 @@ class TestAppGenerateService:
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "streaming"}
 
         # Execute the method under test
-        result = AppGenerateService.generate(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate(
             app_model=app,
             user=account,
             args=args,
@@ -261,6 +277,10 @@ class TestAppGenerateService:
         # Verify completion generator was called
         mock_external_service_dependencies["completion_generator"].return_value.generate.assert_called_once()
         mock_external_service_dependencies["completion_generator"].convert_to_event_stream.assert_called_once()
+        assert (
+            mock_external_service_dependencies["completion_generator"].call_args.kwargs["knowledge_retrieval"]
+            is mock_external_service_dependencies["knowledge_retrieval"]
+        )
 
     def test_generate_chat_mode_success(self, db_session_with_containers: Session, mock_external_service_dependencies):
         """
@@ -275,7 +295,9 @@ class TestAppGenerateService:
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "streaming"}
 
         # Execute the method under test
-        result = AppGenerateService.generate(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate(
             app_model=app,
             user=account,
             args=args,
@@ -290,6 +312,10 @@ class TestAppGenerateService:
         # Verify chat generator was called
         mock_external_service_dependencies["chat_generator"].return_value.generate.assert_called_once()
         mock_external_service_dependencies["chat_generator"].convert_to_event_stream.assert_called_once()
+        assert (
+            mock_external_service_dependencies["chat_generator"].call_args.kwargs["knowledge_retrieval"]
+            is mock_external_service_dependencies["knowledge_retrieval"]
+        )
 
     def test_generate_agent_chat_mode_success(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -306,7 +332,9 @@ class TestAppGenerateService:
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "streaming"}
 
         # Execute the method under test
-        result = AppGenerateService.generate(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate(
             app_model=app,
             user=account,
             args=args,
@@ -321,6 +349,10 @@ class TestAppGenerateService:
         # Verify agent chat generator was called
         mock_external_service_dependencies["agent_chat_generator"].return_value.generate.assert_called_once()
         mock_external_service_dependencies["agent_chat_generator"].convert_to_event_stream.assert_called_once()
+        assert (
+            mock_external_service_dependencies["agent_chat_generator"].call_args.kwargs["knowledge_retrieval"]
+            is mock_external_service_dependencies["knowledge_retrieval"]
+        )
 
     def test_generate_advanced_chat_mode_success(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -337,7 +369,9 @@ class TestAppGenerateService:
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "streaming"}
 
         # Execute the method under test
-        result = AppGenerateService.generate(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate(
             app_model=app,
             user=account,
             args=args,
@@ -368,7 +402,9 @@ class TestAppGenerateService:
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "streaming"}
 
         # Execute the method under test
-        result = AppGenerateService.generate(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate(
             app_model=app,
             user=account,
             args=args,
@@ -405,7 +441,9 @@ class TestAppGenerateService:
         }
 
         # Execute the method under test
-        result = AppGenerateService.generate(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate(
             app_model=app,
             user=account,
             args=args,
@@ -437,7 +475,9 @@ class TestAppGenerateService:
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "streaming"}
 
         # Execute the method under test
-        result = AppGenerateService.generate(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate(
             app_model=app,
             user=account,
             args=args,
@@ -467,7 +507,9 @@ class TestAppGenerateService:
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "blocking"}
 
         # Execute the method under test
-        result = AppGenerateService.generate(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate(
             app_model=app,
             user=account,
             args=args,
@@ -509,7 +551,9 @@ class TestAppGenerateService:
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "streaming"}
 
         # Execute the method under test
-        result = AppGenerateService.generate(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate(
             app_model=app,
             user=end_user,
             args=args,
@@ -541,7 +585,9 @@ class TestAppGenerateService:
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "streaming"}
 
         # Execute the method under test
-        result = AppGenerateService.generate(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate(
             app_model=app,
             user=account,
             args=args,
@@ -580,7 +626,7 @@ class TestAppGenerateService:
         # Execute the method under test and expect either ValueError (direct) or
         # StatementError (from EnumText validation during autoflush)
         with pytest.raises((ValueError, sa.exc.StatementError)):
-            AppGenerateService.generate(
+            AppGenerateService(knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]).generate(
                 app_model=app,
                 user=account,
                 args=args,
@@ -609,7 +655,7 @@ class TestAppGenerateService:
 
         # Execute the method under test and expect WorkflowIdFormatError
         with pytest.raises(WorkflowIdFormatError) as exc_info:
-            AppGenerateService.generate(
+            AppGenerateService(knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]).generate(
                 app_model=app,
                 user=account,
                 args=args,
@@ -648,7 +694,7 @@ class TestAppGenerateService:
 
         # Execute the method under test and expect WorkflowNotFoundError
         with pytest.raises(WorkflowNotFoundError) as exc_info:
-            AppGenerateService.generate(
+            AppGenerateService(knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]).generate(
                 app_model=app,
                 user=account,
                 args=args,
@@ -679,7 +725,7 @@ class TestAppGenerateService:
 
         # Execute the method under test and expect ValueError
         with pytest.raises(ValueError, match="Workflow not initialized") as exc_info:
-            AppGenerateService.generate(
+            AppGenerateService(knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]).generate(
                 app_model=app,
                 user=account,
                 args=args,
@@ -710,7 +756,7 @@ class TestAppGenerateService:
 
         # Execute the method under test and expect ValueError
         with pytest.raises(ValueError, match="Workflow not published") as exc_info:
-            AppGenerateService.generate(
+            AppGenerateService(knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]).generate(
                 app_model=app,
                 user=account,
                 args=args,
@@ -733,11 +779,13 @@ class TestAppGenerateService:
             db_session_with_containers, mock_external_service_dependencies, mode="advanced-chat"
         )
 
-        node_id = fake.uuid4()
+        node_id = "iteration"
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}}
 
         # Execute the method under test
-        result = AppGenerateService.generate_single_iteration(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate_single_iteration(
             app_model=app,
             user=account,
             node_id=node_id,
@@ -753,6 +801,10 @@ class TestAppGenerateService:
         mock_external_service_dependencies[
             "advanced_chat_generator"
         ].return_value.single_iteration_generate.assert_called_once()
+        assert (
+            mock_external_service_dependencies["advanced_chat_generator"].call_args.kwargs["knowledge_retrieval"]
+            is mock_external_service_dependencies["knowledge_retrieval"]
+        )
 
     def test_generate_single_iteration_workflow_success(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -765,11 +817,13 @@ class TestAppGenerateService:
             db_session_with_containers, mock_external_service_dependencies, mode="workflow"
         )
 
-        node_id = fake.uuid4()
+        node_id = "iteration"
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}}
 
         # Execute the method under test
-        result = AppGenerateService.generate_single_iteration(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate_single_iteration(
             app_model=app,
             user=account,
             node_id=node_id,
@@ -785,6 +839,10 @@ class TestAppGenerateService:
         mock_external_service_dependencies[
             "workflow_generator"
         ].return_value.single_iteration_generate.assert_called_once()
+        assert (
+            mock_external_service_dependencies["workflow_generator"].call_args.kwargs["knowledge_retrieval"]
+            is mock_external_service_dependencies["knowledge_retrieval"]
+        )
 
     def test_generate_single_iteration_invalid_mode(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -802,7 +860,9 @@ class TestAppGenerateService:
 
         # Execute the method under test and expect ValueError
         with pytest.raises(ValueError, match="Invalid app mode") as exc_info:
-            AppGenerateService.generate_single_iteration(
+            AppGenerateService(
+                knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+            ).generate_single_iteration(
                 app_model=app,
                 user=account,
                 node_id=node_id,
@@ -825,11 +885,13 @@ class TestAppGenerateService:
             db_session_with_containers, mock_external_service_dependencies, mode="advanced-chat"
         )
 
-        node_id = fake.uuid4()
+        node_id = "loop"
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}}
 
         # Execute the method under test
-        result = AppGenerateService.generate_single_loop(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate_single_loop(
             app_model=app,
             user=account,
             node_id=node_id,
@@ -845,6 +907,10 @@ class TestAppGenerateService:
         mock_external_service_dependencies[
             "advanced_chat_generator"
         ].return_value.single_loop_generate.assert_called_once()
+        assert (
+            mock_external_service_dependencies["advanced_chat_generator"].call_args.kwargs["knowledge_retrieval"]
+            is mock_external_service_dependencies["knowledge_retrieval"]
+        )
 
     def test_generate_single_loop_workflow_success(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -857,11 +923,13 @@ class TestAppGenerateService:
             db_session_with_containers, mock_external_service_dependencies, mode="workflow"
         )
 
-        node_id = fake.uuid4()
+        node_id = "loop"
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}}
 
         # Execute the method under test
-        result = AppGenerateService.generate_single_loop(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate_single_loop(
             app_model=app,
             user=account,
             node_id=node_id,
@@ -875,6 +943,10 @@ class TestAppGenerateService:
 
         # Verify workflow generator was called
         mock_external_service_dependencies["workflow_generator"].return_value.single_loop_generate.assert_called_once()
+        assert (
+            mock_external_service_dependencies["workflow_generator"].call_args.kwargs["knowledge_retrieval"]
+            is mock_external_service_dependencies["knowledge_retrieval"]
+        )
 
     def test_generate_single_loop_invalid_mode(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -892,7 +964,9 @@ class TestAppGenerateService:
 
         # Execute the method under test and expect ValueError
         with pytest.raises(ValueError, match="Invalid app mode") as exc_info:
-            AppGenerateService.generate_single_loop(
+            AppGenerateService(
+                knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+            ).generate_single_loop(
                 app_model=app,
                 user=account,
                 node_id=node_id,
@@ -903,77 +977,6 @@ class TestAppGenerateService:
 
         # Verify error message
         assert "Invalid app mode" in str(exc_info.value)
-
-    def test_generate_more_like_this_success(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test successful more like this generation.
-        """
-        fake = Faker()
-        app, account = self._create_test_app_and_account(
-            db_session_with_containers, mock_external_service_dependencies, mode="completion"
-        )
-
-        message_id = fake.uuid4()
-
-        # Execute the method under test
-        result = AppGenerateService.generate_more_like_this(
-            session=db_session_with_containers,
-            app_model=app,
-            user=account,
-            message_id=message_id,
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=True,
-        )
-
-        # Verify the result
-        assert result == ["more_like_this_response"]
-
-        # Verify completion generator was called
-        mock_external_service_dependencies[
-            "completion_generator"
-        ].return_value.generate_more_like_this.assert_called_once()
-
-    def test_generate_more_like_this_with_end_user(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test more like this generation with EndUser.
-        """
-        fake = Faker()
-        app, account = self._create_test_app_and_account(
-            db_session_with_containers, mock_external_service_dependencies, mode="completion"
-        )
-
-        # Create end user
-        end_user = EndUser(
-            tenant_id=account.current_tenant.id,
-            app_id=app.id,
-            type=EndUserType.BROWSER,
-            external_user_id=fake.uuid4(),
-            name=fake.name(),
-            _is_anonymous=False,
-            session_id=fake.uuid4(),
-        )
-
-        db_session_with_containers.add(end_user)
-        db_session_with_containers.commit()
-
-        message_id = fake.uuid4()
-
-        # Execute the method under test
-        result = AppGenerateService.generate_more_like_this(
-            session=db_session_with_containers,
-            app_model=app,
-            user=end_user,
-            message_id=message_id,
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=True,
-        )
-
-        # Verify the result
-        assert result == ["more_like_this_response"]
 
     def test_get_max_active_requests_with_app_limit(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -1057,7 +1060,7 @@ class TestAppGenerateService:
 
         # Execute the method under test and expect exception
         with pytest.raises(Exception, match="Test exception") as exc_info:
-            AppGenerateService.generate(
+            AppGenerateService(knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]).generate(
                 app_model=app,
                 user=account,
                 args=args,
@@ -1090,7 +1093,9 @@ class TestAppGenerateService:
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "streaming"}
 
         # Execute the method under test
-        result = AppGenerateService.generate(
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate(
             app_model=app,
             user=account,
             args=args,
@@ -1130,7 +1135,9 @@ class TestAppGenerateService:
             args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "streaming"}
 
             # Execute the method under test
-            result = AppGenerateService.generate(
+            result = AppGenerateService(
+                knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+            ).generate(
                 app_model=app,
                 user=account,
                 args=args,
@@ -1173,7 +1180,9 @@ class TestAppGenerateService:
             mock_payload.model_dump_json.return_value = "{}"
             mock_exec_params.new.return_value = mock_payload
 
-            result = AppGenerateService.generate(
+            result = AppGenerateService(
+                knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+            ).generate(
                 app_model=app,
                 user=account,
                 args=args,

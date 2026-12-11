@@ -1,19 +1,32 @@
+import type { DocumentFilter } from './query-state'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { taskGraphIsActive } from './model'
 import { backgroundTaskFromApi } from './models'
 import { TASK_PAGE_SIZE } from './tasks/recovery'
 
-export function logicalDocumentsInfiniteOptions(knowledgeSpaceId: string) {
+export function logicalDocumentsInfiniteOptions(
+  knowledgeSpaceId: string,
+  { search = '', filter = 'all' }: { search?: string; filter?: DocumentFilter } = {},
+) {
   return consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.infiniteOptions({
     input: (pageParam) => ({
       params: { control_space_id: knowledgeSpaceId },
       query: {
+        ...(search.trim() ? { query: search.trim() } : {}),
+        ...(filter !== 'all' ? { status: filter } : {}),
         ...(typeof pageParam === 'string' ? { cursor: pageParam } : {}),
       },
     }),
     getNextPageParam: (lastPage) => lastPage.next_cursor,
     initialPageParam: null as string | null,
+    placeholderData: keepPreviousDataForKey(
+      consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key({
+        input: { params: { control_space_id: knowledgeSpaceId } },
+        type: 'infinite',
+      }),
+    ),
   })
 }
 
@@ -51,9 +64,7 @@ export function documentSourcesInfiniteOptions(
     enabled,
     input: (pageParam) => ({
       params: { control_space_id: knowledgeSpaceId },
-      query: {
-        ...(typeof pageParam === 'string' ? { cursor: pageParam } : {}),
-      },
+      query: typeof pageParam === 'string' ? { cursor: pageParam } : {},
     }),
     getNextPageParam: (lastPage) => lastPage.next_cursor,
     initialPageParam: null as string | null,

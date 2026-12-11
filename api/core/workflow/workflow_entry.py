@@ -27,6 +27,8 @@ from core.workflow.node_factory import (
     is_start_node_type,
     resolve_workflow_node_class,
 )
+from core.workflow.node_runtime import build_knowledge_index_files
+from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
 from core.workflow.system_variables import (
     default_system_variables,
@@ -41,6 +43,7 @@ from core.workflow.workflow_tool_container_handler import (
     WorkflowToolEventListenerFactory,
     WorkflowToolNestedContainerHandler,
 )
+from domain.workflow.agent_node import is_dify_agent_node_data
 from extensions.otel.runtime import is_instrument_flag_enabled
 from factories import file_factory
 from graphon.engine import Engine
@@ -60,11 +63,14 @@ from graphon.nodes.base.node import Node
 from graphon.nodes.container_effects import ContainerAwaitRequest
 from graphon.runtime import ReadOnlyRuntimeStateWrapper, RuntimeState, VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_into_variable_pool
+from libs.workflow_template_values import template_value_selectors
+from models.agent_config_entities import AgentSoulConfig
 from models.workflow import Workflow
 from services.workflow_node_variables import add_node_input_to_variable_pool, load_additional_node_variables
 
 if TYPE_CHECKING:
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()
@@ -80,6 +86,8 @@ def iter_dify_graph_engine_events(
     Graphon emits raw variable stream chunks and requires callers to opt
     into the legacy response-ordered stream behavior that Dify exposes to its
     workflow runners and tests.
+    Engine frame observations must remain enabled for the filter to resolve
+    answer variables; full variable observations are consumed before yielding host events.
 
     ``response_stream_filter``, when supplied, must be the same instance a
     caller intends to persist on pause (see ``WorkflowRunAgg``) so
@@ -189,6 +197,19 @@ class WorkflowEntry:
         self.graph_engine.add_layer(execution_context_layer)
         # Add execution limits layer
         self.graph_engine.add_layer(limits_layer)
+        # External waits release the Engine. Their run budget must survive a new
+        # Engine instance on resume, including time spent away from workers.
+        graph_nodes = graph_config.get("nodes", [])
+        if isinstance(graph_nodes, list) and any(
+            isinstance(node, Mapping)
+            and isinstance(node.get("data"), Mapping)
+            and node["data"].get("agent_node_kind") == "external_a2a"
+            for node in graph_nodes
+        ):
+            from adapters.external_agents.workflow_budget import ExternalWorkflowBudgetLayer
+            from extensions.ext_application_services import application_services
+
+            self.graph_engine.add_layer(ExternalWorkflowBudgetLayer(application_services().external_agents.repository))
 
         # Add observability layer when OTel is enabled
         if dify_config.ENABLE_OTEL or is_instrument_flag_enabled():
@@ -224,11 +245,18 @@ class WorkflowEntry:
         user_id: str,
         user_inputs: Mapping[str, Any],
         variable_pool: VariablePool,
+        knowledge_retrieval: "KnowledgeRetriever",
         variable_loader: VariableLoader = DUMMY_VARIABLE_LOADER,
         execution_driver: "WorkflowRunDriver | None",
     ) -> tuple[Node, Generator[NodeEvent | ContainerAwaitRequest]]:
         """
-        Single step run workflow node
+        Single step run workflow node.
+
+        Preconditions: The workflow owns the requested node and its Agent binding.
+        Postconditions: Preload node references, including manual Agent knowledge
+        filters, into the supplied pool before constructing the node. Value-free
+        filter operators do not introduce variable dependencies. Legacy Agent
+        nodes do not resolve an Agent Soul binding.
         :param workflow: Workflow instance
         :param node_id: node id
         :param user_id: user id
@@ -263,6 +291,8 @@ class WorkflowEntry:
             graph_config=workflow.graph_dict,
             run_context=run_context,
             call_depth=0,
+            knowledge_retrieval=knowledge_retrieval,
+            knowledge_index_files=build_knowledge_index_files(),
             execution_driver=execution_driver,
         )
         graph_runtime_state = RuntimeState(
@@ -290,6 +320,29 @@ class WorkflowEntry:
             )
         except NotImplementedError:
             variable_mapping = {}
+        if is_dify_agent_node_data(node_config_data):
+            # Agent Soul lives in its owned snapshot, outside graph node data.
+            # Single-step execution must also load references used only by its
+            # retrieval filters, which are absent from the task prompt.
+            bundle = WorkflowAgentBindingResolver().resolve(
+                tenant_id=workflow.tenant_id,
+                app_id=workflow.app_id,
+                workflow_id=workflow.id,
+                node_id=node_id,
+            )
+            agent_soul = AgentSoulConfig.model_validate(bundle.snapshot.config_snapshot_dict)
+            variable_mapping = {
+                **variable_mapping,
+                **{
+                    f"{node_id}.metadata_filter.{'.'.join(selector)}": selector
+                    for knowledge_set in agent_soul.knowledge.sets
+                    if knowledge_set.metadata_filtering.mode == "manual"
+                    and knowledge_set.metadata_filtering.conditions is not None
+                    for condition in knowledge_set.metadata_filtering.conditions.conditions
+                    if condition.comparison_operator not in ("empty", "not empty")
+                    for selector in template_value_selectors(condition.value)
+                },
+            }
         variable_mapping = inject_default_system_variable_mappings(
             node_id=node_id,
             node_type=node_type,
@@ -390,7 +443,14 @@ class WorkflowEntry:
 
     @classmethod
     def run_free_node(
-        cls, node_data: dict[str, Any], node_id: str, tenant_id: str, user_id: str, user_inputs: dict[str, Any]
+        cls,
+        node_data: dict[str, Any],
+        node_id: str,
+        tenant_id: str,
+        user_id: str,
+        user_inputs: dict[str, Any],
+        *,
+        knowledge_retrieval: "KnowledgeRetriever",
     ) -> tuple[Node, Generator[NodeEvent | ContainerAwaitRequest]]:
         """
         Run free node
@@ -433,6 +493,8 @@ class WorkflowEntry:
             graph_config=graph_dict,
             run_context=run_context,
             call_depth=0,
+            knowledge_retrieval=knowledge_retrieval,
+            knowledge_index_files=build_knowledge_index_files(),
         )
         graph_runtime_state = RuntimeState(
             variable_pool=variable_pool,

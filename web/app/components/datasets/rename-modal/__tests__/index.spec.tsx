@@ -1,9 +1,9 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
-import { ChunkingMode, DataSourceType } from '@/models/datasets'
+import { ChunkingMode, DataSourceType, IndexingType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
+import { createDeferred } from '@/test/deferred'
 import { mockEmojiData, renderWithEmoji as render } from '@/test/emoji-picker'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import RenameDatasetModal from '../index'
@@ -26,9 +26,16 @@ vi.mock('@/app/notifications', () => ({
 }))
 
 const mockUpdateDatasetSetting = vi.fn()
-vi.mock('@/service/datasets', () => ({
-  updateDatasetSetting: (params: unknown) => mockUpdateDatasetSetting(params),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.patch': (input) => mockUpdateDatasetSetting(input),
+    }),
+  }
+})
 
 // The mock returns 'ns.key' format, e.g., 'common.operation.cancel'
 
@@ -116,6 +123,32 @@ describe('RenameDatasetModal', () => {
     mockUpdateDatasetSetting.mockResolvedValue(createMockDataset())
   })
 
+  it('keeps a pending rename open and preserves the draft for retry after failure', async () => {
+    const user = userEvent.setup()
+    const pending = createDeferred<ReturnType<typeof createMockDataset>>()
+    mockUpdateDatasetSetting.mockReturnValueOnce(pending.promise)
+    render(<RenameDatasetModal {...defaultProps} />)
+    const name = screen.getByRole('textbox', { name: 'datasetSettings.form.name' })
+    await user.clear(name)
+    await user.type(name, 'Retry this rename{Enter}')
+    await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
+    await user.click(screen.getByRole('button', { name: /operation\.close$/ }))
+    await user.keyboard('{Escape}')
+    expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
+    expect(defaultProps.onSuccess).not.toHaveBeenCalled()
+    await act(async () => pending.reject(new Error('offline')))
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalled())
+    expect(name).toHaveValue('Retry this rename')
+    expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+    await waitFor(() => expect(defaultProps.onOpenChange).toHaveBeenCalledExactlyOnceWith(false))
+    expect(defaultProps.onSuccess).toHaveBeenCalledOnce()
+    expect(mockUpdateDatasetSetting).toHaveBeenCalledTimes(2)
+    expect(mockUpdateDatasetSetting).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: expect.objectContaining({ name: 'Retry this rename' }) }),
+    )
+  })
+
   describe('User Interactions', () => {
     it('should call onOpenChange when cancel button is clicked', async () => {
       const user = userEvent.setup()
@@ -156,7 +189,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: expect.objectContaining({
             name: 'Test Dataset',
             description: 'Test description',
@@ -185,7 +218,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: {
             name: 'Updated Name',
             description: '多语言描述\nSecond line',
@@ -214,7 +247,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: expect.objectContaining({
             external_knowledge_id: 'ext-knowledge-1',
             external_knowledge_api_id: 'ext-api-1',
@@ -235,7 +268,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: expect.objectContaining({
             icon_info: {
               icon: 'file-id-123',
@@ -298,7 +331,7 @@ describe('RenameDatasetModal', () => {
       })
 
       await waitFor(() => {
-        expect(mockToast.error).toHaveBeenCalledWith('common.actionMsg.modifiedUnsuccessfully')
+        expect(mockToast.error).toHaveBeenCalledWith('API Error')
       })
       expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
       expect(defaultProps.onSuccess).not.toHaveBeenCalled()
@@ -337,7 +370,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: expect.objectContaining({
             icon_info: {
               icon: '📊',
@@ -377,7 +410,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: expect.objectContaining({
             icon_info: {
               icon: '📊',
@@ -405,7 +438,7 @@ describe('RenameDatasetModal', () => {
       })
 
       render(<RenameDatasetModal {...defaultProps} dataset={dataset} />)
-      expect(screen.getByDisplayValue('Test Dataset'))!.toBeInTheDocument()
+      expect(screen.getByDisplayValue('Test Dataset')).toBeInTheDocument()
 
       // Save and verify the icon_url is handled correctly
       const saveButton = screen.getByRole('button', { name: 'common.operation.save' })
@@ -415,7 +448,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: expect.objectContaining({
             icon_info: expect.objectContaining({
               icon: 'file-id',

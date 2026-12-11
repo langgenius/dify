@@ -1,8 +1,11 @@
 import logging
 from collections.abc import Generator
+from pathlib import Path
 from typing import override
+from urllib.parse import quote
 
 import boto3
+from boto3.s3.transfer import TransferConfig
 from botocore.client import Config
 from botocore.exceptions import ClientError
 
@@ -18,14 +21,28 @@ class AwsS3Storage(BaseStorage):
     def __init__(self):
         super().__init__()
         self.bucket_name = dify_config.S3_BUCKET_NAME
+        # Share transport settings without overriding the IAM profile's S3 options.
+        config = Config(
+            connect_timeout=dify_config.S3_CONNECT_TIMEOUT,
+            read_timeout=dify_config.S3_READ_TIMEOUT,
+            tcp_keepalive=dify_config.S3_TCP_KEEPALIVE,
+        )
         if dify_config.S3_USE_AWS_MANAGED_IAM:
             logger.info("Using AWS managed IAM role for S3")
 
             session = boto3.Session()
             region_name = dify_config.S3_REGION
-            self.client = session.client(service_name="s3", region_name=region_name)
+            self.client = session.client(service_name="s3", region_name=region_name, config=config)
         else:
             logger.info("Using ak and sk for S3")
+
+            config = config.merge(
+                Config(
+                    s3={"addressing_style": dify_config.S3_ADDRESS_STYLE},
+                    request_checksum_calculation="when_required",
+                    response_checksum_validation="when_required",
+                )
+            )
 
             self.client = boto3.client(
                 "s3",
@@ -33,7 +50,7 @@ class AwsS3Storage(BaseStorage):
                 aws_access_key_id=dify_config.S3_ACCESS_KEY,
                 endpoint_url=dify_config.S3_ENDPOINT,
                 region_name=dify_config.S3_REGION,
-                config=Config(s3={"addressing_style": dify_config.S3_ADDRESS_STYLE}),
+                config=config,
             )
         # create bucket
         try:
@@ -52,6 +69,16 @@ class AwsS3Storage(BaseStorage):
     @override
     def save(self, filename, data):
         self.client.put_object(Bucket=self.bucket_name, Key=filename, Body=data)
+
+    @override
+    def save_from_path(self, key: str, source: Path) -> None:
+        """Upload a completed local file with one multipart transfer at a time."""
+        self.client.upload_file(
+            str(source),
+            self.bucket_name,
+            key,
+            Config=TransferConfig(multipart_chunksize=8 * 1024 * 1024, max_concurrency=1, use_threads=False),
+        )
 
     @override
     def load_once(self, filename: str) -> bytes:
@@ -100,10 +127,13 @@ class AwsS3Storage(BaseStorage):
         *,
         expires_in: int,
         content_type: str | None = None,
+        download_filename: str | None = None,
     ) -> str:
         params = {"Bucket": self.bucket_name, "Key": filename}
         if content_type:
             params["ResponseContentType"] = content_type
+        if download_filename:
+            params["ResponseContentDisposition"] = f"attachment; filename*=UTF-8''{quote(download_filename)}"
 
         return self.client.generate_presigned_url(
             "get_object",

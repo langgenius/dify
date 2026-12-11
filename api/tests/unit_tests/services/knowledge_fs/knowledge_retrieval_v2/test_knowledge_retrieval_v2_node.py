@@ -13,15 +13,17 @@ import yaml
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.node_factory import resolve_workflow_node_class
 from core.workflow.system_variables import build_system_variables
+from graphon.engine_events.node import NodeRunFailedEvent
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.rerank_entities import RerankDocument, RerankResult
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variables import FileSegment, StringSegment
+from graphon.variables import FileSegment, SecretSegment, SecretVariable, StringSegment
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from services.knowledge_fs import query_images as query_image_dependencies
 from services.knowledge_fs.app_admission_service import (
@@ -53,6 +55,10 @@ from services.knowledge_fs.product_dto import (
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
 from services.knowledge_fs.query_images import KnowledgeFSWorkflowQueryImageReference
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestItemResponse
+from services.moderation_invocation_errors import (
+    ModerationRejectedInvocationError,
+    ModerationUnavailableInvocationError,
+)
 from tasks import knowledge_fs_failed_retrieval_tasks as failed_retrieval_dependencies
 from tests.workflow_test_utils import build_test_graph_init_params
 
@@ -496,6 +502,43 @@ def _node(
         rerank_model_manager=rerank_model_manager or RecordingRerankModelManager(),  # type: ignore[arg-type]
         metadata_filter_extractor=metadata_filter_extractor,
     )
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        SecretVariable(name="query", value="  sk-secret-value-123  "),
+        SecretSegment(value="  sk-secret-value-123  "),
+    ],
+)
+def test_query_rejects_secret_segment(monkeypatch: pytest.MonkeyPatch, secret: SecretSegment) -> None:
+    dispatched: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        failed_retrieval_dependencies,
+        "enqueue_workflow_failed_retrieval_capture",
+        lambda **kwargs: dispatched.append(kwargs),
+    )
+    runtime_state = _runtime_state()
+    runtime_state.variable_pool.add(["env", "query"], secret)
+    service = RecordingCapabilityService({"space-a": _response(mode="fast", score=0.9, space="space-a", text="A")})
+    node = _node(
+        service=service,
+        spaces=["space-a"],
+        runtime_state=runtime_state,
+        node_data_overrides={"query_variable_selector": ["env", "query"]},
+    )
+
+    with pytest.raises(KnowledgeFSRetrievalConfigurationError, match="must be a string"):
+        node._resolve_query()
+
+    result = node._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.FAILED
+    assert result.inputs == {}
+    assert result.error == "Agent Knowledge Base query variable must be a string"
+    assert service.calls == []
+    assert dispatched == []
+    assert "sk-secret-value-123" not in result.error
 
 
 def test_node_data_normalizes_space_ids_and_rejects_auto_or_unbounded_spaces() -> None:
@@ -1113,6 +1156,38 @@ def test_automatic_metadata_filter_fails_open_when_the_llm_extraction_breaks() -
         "provider": "openai",
         "reason": "extraction_failed",
     }
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ModerationRejectedInvocationError("input", "Input rejected"),
+        ModerationRejectedInvocationError("output", "Output rejected"),
+        ModerationUnavailableInvocationError(),
+    ],
+)
+def test_automatic_metadata_filter_does_not_retrieve_after_moderation_failure(error: ModerationInvocationError) -> None:
+    service = RecordingCapabilityService(
+        {"space-a": _response(mode="fast", score=0.7, space="space-a", text="A")},
+        metadata_fields={"space-a": _metadata_fields(("department", "string"))},
+    )
+    extractor = RecordingMetadataFilterExtractor(error)
+    node = _node(
+        service=service,
+        spaces=["space-a"],
+        metadata_filter_extractor=extractor,
+        node_data_overrides={"metadata_filtering_mode": "automatic", "metadata_model_config": AUTOMATIC_MODEL_CONFIG},
+    )
+    node.bind_execution_id("moderation-test-execution")
+    events = list(node.run())
+    assert len(events) == 2
+    failed = events[-1]
+    assert isinstance(failed, NodeRunFailedEvent)
+    assert failed.node_run_result.status == WorkflowNodeExecutionStatus.FAILED
+    assert failed.node_run_result.error == str(error)
+    assert failed.node_run_result.error_type == type(error).__name__
+    assert len(extractor.calls) == 1
+    assert service.calls == []
 
 
 def test_automatic_metadata_filter_reports_no_conditions_when_the_llm_finds_none() -> None:

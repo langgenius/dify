@@ -14,9 +14,9 @@ import {
   getStructureValue,
   toolParametersToFormSchemas,
 } from '@/app/components/tools/utils/to-form-schema'
+import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { consoleQuery } from '@/service/console'
-import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
-import { getIconFromMarketPlace } from '@/utils/get-icon'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { usePluginInstalledCheck } from './use-plugin-installed-check'
 
@@ -54,7 +54,6 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
   const { data: workflowTools } = workflowToolsQuery
   const { data: mcpTools } = mcpToolsQuery
   const queryClient = useQueryClient()
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
 
   const currentProvider = useMemo(() => {
     const mergedTools = [
@@ -142,7 +141,7 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
 
   const manifestIcon = useMemo(() => {
     if (!manifest || !pluginID) return ''
-    return getIconFromMarketPlace(pluginID)
+    return getMarketplacePluginIconUrl(pluginID)
   }, [manifest, pluginID])
 
   const getToolValue = useCallback((tool: ToolDefaultValue): ToolValue => {
@@ -253,18 +252,11 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
 
   const handleInstall = useCallback(async () => {
     try {
-      await queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
-      })
-    } catch (error) {
-      console.error('Failed to invalidate built-in tools cache', error)
-    }
-    try {
-      await invalidateInstalledPluginList(PluginCategoryEnum.tool)
+      await invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
     } catch (error) {
       console.error('Failed to invalidate installed plugin list cache', error)
     }
-  }, [invalidateInstalledPluginList, queryClient])
+  }, [queryClient])
 
   const settingsValue = useMemo((): ResourceVarInputs => {
     return getPlainValue(

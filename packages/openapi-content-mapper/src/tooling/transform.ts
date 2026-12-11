@@ -11,7 +11,7 @@ import { operationConfig } from './operation-config.js'
 import { createRouter, routerModule, routerModuleId } from './router.js'
 import { operationConfigFile, runtimeConfigFile } from './runtime-config.js'
 import { schemaTypes } from './schema-types.js'
-import { isSource, resolveDocument } from './source.js'
+import { isSource, isTypeSource, resolveDocument } from './source.js'
 import { typeDocument } from './type-document.js'
 
 // Positions use UTF-16, as do YAML's ranges and JavaScript string offsets.
@@ -37,7 +37,7 @@ function parseSpec(content: string, fileName: string) {
     assertDocument(value)
     function validate(node: unknown): void {
       if (typeof node === 'number' && !Number.isFinite(node))
-        throw new Error('OpenAPI does not support non-finite numbers')
+        throw new TypeError('OpenAPI does not support non-finite numbers')
       if (node && typeof node === 'object') {
         for (const [key, child] of Object.entries(node)) {
           if (key === '$ref' && typeof child === 'string') pointer(value, child)
@@ -51,7 +51,8 @@ function parseSpec(content: string, fileName: string) {
   // JSON files must be valid JSON, even though YAML is a superset.
   if (fileName.endsWith('.json')) JSON.parse(content)
   const document = parseDocument(content, { uniqueKeys: true, version: '1.2' })
-  if (document.errors.length) throw document.errors[0]
+  const [firstError] = document.errors
+  if (firstError) throw firstError
   const value: unknown = document.toJS({ maxAliasCount: 0 })
   assertDocument(value)
   visit(document, {
@@ -66,7 +67,7 @@ function parseSpec(content: string, fileName: string) {
     },
     Scalar(_key, node) {
       if (typeof node.value === 'number' && !Number.isFinite(node.value))
-        throw new Error('OpenAPI does not support non-finite numbers')
+        throw new TypeError('OpenAPI does not support non-finite numbers')
     },
   })
   const operations = describeOperations(value)
@@ -75,6 +76,14 @@ function parseSpec(content: string, fileName: string) {
 
 export function transformSpec(content: string, fileName: string): Transform {
   try {
+    // Explicit type-only command sources preserve a generator's public exports.
+    // Consumers use import type; runtime values remain in the original contracts.
+    if (isTypeSource(fileName)) {
+      const { typescript } = record(JSON.parse(content))
+      if (typeof typescript !== 'string' || !typescript.trim())
+        throw new Error('Expected a non-empty typescript string from the type exporter')
+      return { text: typescript, extension: '.ts', mappings: [] }
+    }
     const { document, value, router } = parseSpec(content, fileName)
     // Only the literal type is needed. An initializer makes TS check the entire
     // object expression as well as constructing its type, even for unused routes.
@@ -178,8 +187,9 @@ export function transformSpec(content: string, fileName: string): Transform {
         if (
           typeof source.file === 'string' &&
           source.file &&
+          typeof source.line === 'number' &&
           Number.isSafeInteger(source.line) &&
-          Number(source.line) > 0
+          source.line > 0
         ) {
           const input = fileName.startsWith('file:') ? fileURLToPath(fileName) : fileName
           const url = pathToFileURL(resolve(dirname(input), source.file))
@@ -205,6 +215,8 @@ export function transformSpec(content: string, fileName: string): Transform {
       'export declare const api: import("@dify/openapi-content-mapper").RpcRouter<Document, Routes, Context, Errors>;\n'
     text +=
       'export declare const query: import("@dify/openapi-content-mapper").RpcQueryRouter<Document, Routes, Context, Errors>;\n'
+    text += 'export type Inputs = import("@dify/openapi-content-mapper").RpcInputs<typeof api>;\n'
+    text += 'export type Outputs = import("@dify/openapi-content-mapper").RpcOutputs<typeof api>;\n'
     // Exporter output has no source positions in the authored command descriptor.
     return { text, extension: '.ts', mappings: isSource(fileName) ? [] : mappings }
   } catch (error) {

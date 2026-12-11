@@ -9,7 +9,6 @@ import {
 import { InputVarType } from '@/app/components/workflow/types'
 import {
   getMaxVarNameLength,
-  MARKETPLACE_URL_PREFIX,
   MAX_VAR_KEY_LENGTH,
   VAR_ITEM_TEMPLATE,
   VAR_ITEM_TEMPLATE_IN_WORKFLOW,
@@ -111,6 +110,24 @@ export const hasDuplicateStr = (strArr: string[]) => {
   return !!Object.keys(strObj).find((key) => strObj[key]! > 1)
 }
 
+const inputKeyRegex = /\{\{([^}]+)\}\}/g
+export const getInputKeys = (value: string) => {
+  const keys =
+    value.match(inputKeyRegex)?.map((item) => {
+      return item.replace('{{', '').replace('}}', '')
+    }) || []
+  const keyObj: Record<string, boolean> = {}
+  // remove duplicate keys
+  const res: string[] = []
+  keys.forEach((key) => {
+    if (keyObj[key]) return
+
+    keyObj[key] = true
+    res.push(key)
+  })
+  return res
+}
+
 const varRegex = /\{\{([a-z_]\w*)\}\}/gi
 export const getVars = (value: string) => {
   if (!value) return []
@@ -145,44 +162,6 @@ export const getVars = (value: string) => {
 // Set the value of basePath
 // example: /dify
 export const basePath = env.NEXT_PUBLIC_BASE_PATH
-
-type MarketplaceUrlOptions = {
-  source?: string
-}
-
-const getUrlOrigin = (url?: string) => {
-  if (!url) return undefined
-
-  try {
-    return new URL(url).origin
-  } catch {
-    return undefined
-  }
-}
-
-const marketplaceSource = getUrlOrigin(env.NEXT_PUBLIC_WEB_PREFIX)
-
-export function getMarketplaceUrl(
-  path: string,
-  params?: Record<string, string | undefined>,
-  options?: MarketplaceUrlOptions,
-) {
-  const searchParams = new URLSearchParams()
-  const source = getUrlOrigin(options?.source) ?? marketplaceSource
-  if (source) searchParams.set('source', source)
-
-  if (params) {
-    Object.keys(params).forEach((key) => {
-      const value = params[key]
-      if (value !== undefined && value !== null) searchParams.set(key, value)
-    })
-  }
-
-  const queryString = searchParams.toString()
-  return queryString
-    ? `${MARKETPLACE_URL_PREFIX}${path}?${queryString}`
-    : `${MARKETPLACE_URL_PREFIX}${path}`
-}
 
 export const replaceSpaceWithUnderscoreInVarNameInput = (input: HTMLInputElement) => {
   const start = input.selectionStart

@@ -1,10 +1,8 @@
 import type { Shape } from './store'
-import { createContext, useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from 'reactflow'
-import { createHooksStore } from './store'
+import { createHooksStore, HooksStoreContext } from './store'
 
-type HooksStore = ReturnType<typeof createHooksStore>
-export const HooksStoreContext = createContext<HooksStore | null | undefined>(null)
 type HooksStoreContextProviderProps = Partial<Shape> & {
   children: React.ReactNode
 }
@@ -24,9 +22,13 @@ export const HooksStoreContextProvider = ({
     isExporting = false,
   } = restProps
 
+  const syncStoreProps = useEffectEvent(() => {
+    store.getState().refreshAll(restProps)
+  })
+
   useEffect(() => {
-    if (d3Selection && d3Zoom) store.getState().refreshAll(restProps)
-  }, [d3Selection, d3Zoom, store])
+    if (d3Selection && d3Zoom) syncStoreProps()
+  }, [d3Selection, d3Zoom])
 
   useEffect(() => {
     store.getState().refreshAll({
@@ -47,5 +49,5 @@ export const HooksStoreContextProvider = ({
     store,
   ])
 
-  return <HooksStoreContext.Provider value={store}>{children}</HooksStoreContext.Provider>
+  return <HooksStoreContext value={store}>{children}</HooksStoreContext>
 }

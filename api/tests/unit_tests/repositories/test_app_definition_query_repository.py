@@ -1,15 +1,18 @@
 import json
+from collections.abc import Iterator
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import Connection, Engine, event, select
+from sqlalchemy.exc import InvalidRequestError
+from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
 from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 from core.tools.entities.tool_entities import ApiProviderSchemaType
 from machinery.context import AppRequestContext
-from models.account import Account, Tenant, TenantStatus
+from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.agent import (
     Agent,
     AgentConfigRevision,
@@ -31,8 +34,10 @@ from repositories.app_definition_query_repository import (
 from services.app_definition_query_service import (
     AppDefinitionSummary,
     AppParameterConfig,
+    AppRuntimeIdentity,
     AppSiteConfiguration,
     AppToolIconSource,
+    ServiceApiAppRecord,
 )
 from services.web_app_runtime_query_service import WebAppRuntimeRecord
 
@@ -71,10 +76,153 @@ def _persist_app(
     return app
 
 
+@pytest.fixture
+def service_api_repository(sqlite_engine: Engine) -> Iterator[AppDefinitionQueryRepository]:
+    factory = sessionmaker(bind=sqlite_engine, close_resets_only=False)
+    sessions: list[Session] = []
+
+    def track(session: Session, _transaction: SessionTransaction, _connection: Connection) -> None:
+        sessions.append(session)
+
+    event.listen(factory, "after_begin", track)
+    try:
+        yield AppDefinitionQueryRepository(session_factory=factory)
+    finally:
+        event.remove(factory, "after_begin", track)
+        assert sessions
+        for session in sessions:
+            assert not session.in_transaction()
+            assert not session.identity_map
+            with pytest.raises(InvalidRequestError, match="permanently closed"):
+                session.execute(select(1))
+
+
+@pytest.mark.parametrize("tenant_id", [None, _TENANT_ID, _OTHER_TENANT_ID])
+def test_get_service_api_record_retains_app_scope_after_session_closes(
+    sqlite_session_factory: sessionmaker[Session],
+    service_api_repository: AppDefinitionQueryRepository,
+    tenant_id: str | None,
+) -> None:
+    tenant = Tenant(name="App workspace")
+    tenant.id = _TENANT_ID
+    with sqlite_session_factory.begin() as session:
+        session.add(tenant)
+        _persist_app(session)
+
+    record = service_api_repository.get_service_api_record(_APP_ID, tenant_id=tenant_id)
+
+    assert record == (
+        None
+        if tenant_id == _OTHER_TENANT_ID
+        else ServiceApiAppRecord(
+            app_id=_APP_ID,
+            tenant_id=_TENANT_ID,
+            mode="chat",
+            status="normal",
+            enable_api=True,
+            tenant_status="normal",
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "owner_state",
+    ["active", "admin", "editor", "missing_account", "missing_membership", "archived", "missing_workspace"],
+)
+def test_get_service_api_owner_id_requires_an_existing_owner_in_the_active_workspace(
+    sqlite_session_factory: sessionmaker[Session],
+    service_api_repository: AppDefinitionQueryRepository,
+    owner_state: str,
+) -> None:
+    tenant = Tenant(
+        name="App workspace", status=TenantStatus.ARCHIVE if owner_state == "archived" else TenantStatus.NORMAL
+    )
+    tenant.id = _TENANT_ID
+    owner = Account(name="Workspace owner", email="owner@example.com")
+    owner.id = _ACCOUNT_ID
+    other_tenant = Tenant(name="Other workspace")
+    other_tenant.id = _OTHER_TENANT_ID
+    other_owner = Account(name="Other workspace owner", email="other-owner@example.com")
+    other_owner.id = _stable_uuid("other-service-api-owner")
+    role = {"admin": TenantAccountRole.ADMIN, "editor": TenantAccountRole.EDITOR}.get(
+        owner_state, TenantAccountRole.OWNER
+    )
+    with sqlite_session_factory.begin() as session:
+        if owner_state != "missing_workspace":
+            session.add(tenant)
+        if owner_state != "missing_account":
+            session.add(owner)
+        if owner_state != "missing_membership":
+            session.add(TenantAccountJoin(tenant_id=_TENANT_ID, account_id=_ACCOUNT_ID, role=role))
+        session.add_all(
+            [
+                other_tenant,
+                other_owner,
+                TenantAccountJoin(tenant_id=_OTHER_TENANT_ID, account_id=other_owner.id, role=TenantAccountRole.OWNER),
+            ]
+        )
+        other_owner_id = other_owner.id
+
+    assert service_api_repository.get_service_api_owner_id(_TENANT_ID) == (
+        _ACCOUNT_ID if owner_state == "active" else None
+    )
+    assert service_api_repository.get_service_api_owner_id(_OTHER_TENANT_ID) == other_owner_id
+    assert service_api_repository.get_service_api_owner_id(_stable_uuid("missing-service-api-tenant")) is None
+
+
+@pytest.mark.parametrize("mode", [AppMode.AGENT, AppMode.WORKFLOW])
+def test_get_runtime_identity_returns_detached_owner_and_mode(
+    sqlite_session_factory: sessionmaker[Session], mode: AppMode
+) -> None:
+    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
+    assert repository.get_runtime_identity(_APP_ID) is None
+
+    # Runtime lookup intentionally has no public API or workspace-status filter.
+    with sqlite_session_factory.begin() as session:
+        app = _persist_app(session, mode=mode)
+        app.enable_api = False
+
+    assert repository.get_runtime_identity(_APP_ID) == AppRuntimeIdentity(tenant_id=_TENANT_ID, mode=mode.value)
+
+
 def test_get_mode_returns_none_for_missing_app(sqlite_session_factory: sessionmaker[Session]) -> None:
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
     assert repository.get_mode(_APP_ID) is None
+
+
+@pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.CHAT])
+@pytest.mark.parametrize("publication", ["owned", "foreign_app", "foreign_tenant", "draft", "missing", "unset"])
+def test_get_published_workflow_graph_only_reads_the_selected_owned_publication(
+    sqlite_session_factory: sessionmaker[Session],
+    service_api_repository: AppDefinitionQueryRepository,
+    mode: AppMode,
+    publication: str,
+) -> None:
+    graph = {"nodes": [{"id": "tool", "data": {"type": "tool", "credential_source": "end_user"}}]}
+    with sqlite_session_factory.begin() as session:
+        app = _persist_app(session, mode=mode)
+        if publication != "unset":
+            app.workflow_id = _WORKFLOW_ID
+        if publication != "missing":
+            session.add(
+                Workflow(
+                    id=_WORKFLOW_ID,
+                    tenant_id=_OTHER_TENANT_ID if publication == "foreign_tenant" else _TENANT_ID,
+                    app_id=_PROVIDER_ID if publication == "foreign_app" else _APP_ID,
+                    type=WorkflowType.WORKFLOW,
+                    version=Workflow.VERSION_DRAFT if publication == "draft" else "published",
+                    graph=json.dumps(graph),
+                    _features="{}",
+                    created_by=_ACCOUNT_ID,
+                )
+            )
+
+    assert service_api_repository.get_published_workflow_graph(_TENANT_ID, _APP_ID) == (
+        graph if publication == "owned" and mode != AppMode.CHAT else None
+    )
+    assert service_api_repository.get_published_workflow_graph(_OTHER_TENANT_ID, _APP_ID) is None
+    assert service_api_repository.get_published_workflow_graph(_TENANT_ID, _MISSING_PROVIDER_ID) is None
 
 
 def test_get_mode_returns_app_mode(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -120,7 +268,7 @@ def test_parameter_config_readers_enforce_the_same_ownership(
                 type=WorkflowType.WORKFLOW if mode == AppMode.WORKFLOW else WorkflowType.CHAT,
                 version="1",
                 graph='{"nodes": []}',
-                features='{"opening_statement": "Owned config"}',
+                _features='{"opening_statement": "Owned config"}',
                 created_by=_ACCOUNT_ID,
             )
             app.workflow_id = config.id if ownership != "unset" else None
@@ -167,15 +315,15 @@ def test_get_published_parameter_config_returns_workflow_features_and_legacy_inp
             id="44444444-4444-4444-4444-444444444444",
             tenant_id=_TENANT_ID,
             app_id=app.id,
-            type=workflow_type,
+            type=WorkflowType(workflow_type),
             kind=WorkflowKind.STANDARD,
             version="1",
             graph=json.dumps({"nodes": [{"id": "start", "data": {"type": "start", "variables": [variable]}}]}),
-            features=json.dumps({"opening_statement": "Hello from workflow"}),
+            _features=json.dumps({"opening_statement": "Hello from workflow"}),
             created_by=_ACCOUNT_ID,
-            environment_variables=[],
-            conversation_variables=[],
-            rag_pipeline_variables=[],
+            _environment_variables=[],
+            _conversation_variables=[],
+            _rag_pipeline_variables=[],
         )
         session.add(workflow)
         app.workflow_id = workflow.id
@@ -549,7 +697,7 @@ def test_get_tool_icon_sources_reads_workflow_tools(
             id=_WORKFLOW_ID,
             tenant_id=_TENANT_ID,
             app_id=app.id,
-            type=workflow_type,
+            type=WorkflowType(workflow_type),
             kind=WorkflowKind.STANDARD,
             version="1",
             graph=json.dumps(
@@ -560,11 +708,11 @@ def test_get_tool_icon_sources_reads_workflow_tools(
                     ]
                 }
             ),
-            features="{}",
+            _features="{}",
             created_by=_ACCOUNT_ID,
-            environment_variables=[],
-            conversation_variables=[],
-            rag_pipeline_variables=[],
+            _environment_variables=[],
+            _conversation_variables=[],
+            _rag_pipeline_variables=[],
         )
         session.add(workflow)
         app.workflow_id = workflow.id
@@ -837,7 +985,7 @@ def test_published_agent_app_parameters_use_soul_file_upload(
 
 
 @pytest.mark.parametrize("sqlite_session", [(Agent, AgentConfigSnapshot, AgentConfigRevision)], indirect=True)
-def test_published_agent_app_parameters_requires_bound_agent(sqlite_session: Session):
+def test_published_agent_app_parameters_requires_bound_agent(sqlite_session: Session) -> None:
     tenant_id = _stable_uuid("tenant:unbound")
     app_model = _app_model(tenant_id=tenant_id)
 
@@ -846,7 +994,7 @@ def test_published_agent_app_parameters_requires_bound_agent(sqlite_session: Ses
 
 
 @pytest.mark.parametrize("sqlite_session", [(Agent, AgentConfigSnapshot, AgentConfigRevision)], indirect=True)
-def test_published_agent_app_parameters_requires_existing_active_agent(sqlite_session: Session):
+def test_published_agent_app_parameters_requires_existing_active_agent(sqlite_session: Session) -> None:
     requested_tenant_id = _stable_uuid("tenant:requested")
     agent_id = _stable_uuid("agent:cross-tenant")
     app_model = _app_model(tenant_id=requested_tenant_id)
@@ -867,7 +1015,7 @@ def test_published_agent_app_parameters_requires_existing_active_agent(sqlite_se
 @pytest.mark.parametrize("sqlite_session", [(Agent, AgentConfigSnapshot, AgentConfigRevision)], indirect=True)
 def test_published_agent_app_parameters_requires_published_agent(
     active_config_is_published: bool, sqlite_session: Session
-):
+) -> None:
     tenant_id = _stable_uuid(f"tenant:published:{active_config_is_published}")
     agent_id = _stable_uuid(f"agent:published:{active_config_is_published}")
     app_model = _app_model(tenant_id=tenant_id)
@@ -885,7 +1033,7 @@ def test_published_agent_app_parameters_requires_published_agent(
 
 
 @pytest.mark.parametrize("sqlite_session", [(Agent, AgentConfigSnapshot, AgentConfigRevision)], indirect=True)
-def test_published_agent_app_parameters_allows_unpublished_draft_with_active_snapshot(sqlite_session: Session):
+def test_published_agent_app_parameters_allows_unpublished_draft_with_active_snapshot(sqlite_session: Session) -> None:
     tenant_id = _stable_uuid("tenant:unpublished-draft")
     agent_id = _stable_uuid("agent:unpublished-draft")
     snapshot_id = _stable_uuid("snapshot:unpublished-draft")
@@ -916,7 +1064,7 @@ def test_published_agent_app_parameters_allows_unpublished_draft_with_active_sna
 
 
 @pytest.mark.parametrize("sqlite_session", [(Agent, AgentConfigSnapshot, AgentConfigRevision)], indirect=True)
-def test_published_agent_app_parameters_rejects_seeded_unpublished_snapshot(sqlite_session: Session):
+def test_published_agent_app_parameters_rejects_seeded_unpublished_snapshot(sqlite_session: Session) -> None:
     tenant_id = _stable_uuid("tenant:never-published")
     agent_id = _stable_uuid("agent:never-published")
     snapshot_id = _stable_uuid("snapshot:never-published")
@@ -943,7 +1091,7 @@ def test_published_agent_app_parameters_rejects_seeded_unpublished_snapshot(sqli
 
 
 @pytest.mark.parametrize("sqlite_session", [(Agent, AgentConfigSnapshot, AgentConfigRevision)], indirect=True)
-def test_published_agent_app_parameters_requires_published_snapshot(sqlite_session: Session):
+def test_published_agent_app_parameters_requires_published_snapshot(sqlite_session: Session) -> None:
     tenant_id = _stable_uuid("tenant:missing-snapshot")
     agent_id = _stable_uuid("agent:missing-snapshot")
     app_model = _app_model(tenant_id=tenant_id)
@@ -967,7 +1115,7 @@ def test_published_agent_app_parameters_requires_published_snapshot(sqlite_sessi
 
 
 @pytest.mark.parametrize("sqlite_session", [(Agent, AgentConfigSnapshot, AgentConfigRevision)], indirect=True)
-def test_published_agent_app_parameters_allows_missing_legacy_app_model_config(sqlite_session: Session):
+def test_published_agent_app_parameters_allows_missing_legacy_app_model_config(sqlite_session: Session) -> None:
     tenant_id = _stable_uuid("tenant:no-legacy-config")
     agent_id = _stable_uuid("agent:no-legacy-config")
     snapshot_id = _stable_uuid("snapshot:no-legacy-config")
@@ -1002,3 +1150,212 @@ def test_published_agent_app_parameters_allows_missing_legacy_app_model_config(s
         "number_limits": 3,
     }
     assert user_input_form == []
+
+
+@pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+@pytest.mark.parametrize("source", ["workspace", "end_user", "reuse_workspace", "reuse_end_user", "legacy", "note"])
+def test_web_parameters_derive_connection_requirements_from_selected_published_graph(
+    sqlite_session_factory: sessionmaker[Session], mode: AppMode, source: str
+) -> None:
+    root_source = "end_user" if source in {"end_user", "reuse_end_user"} else "workspace"
+    tool = {"id": "tool-1", "data": {"type": "tool", "credential_source": root_source}}
+    if source == "legacy":
+        tool["data"].pop("credential_source")
+    if source == "note":
+        tool["type"] = "custom-note"
+        tool["data"]["credential_source"] = "end_user"
+    variables: list[dict[str, object]] = []
+    nodes = [{"id": "start", "data": {"type": "start", "variables": variables}}, tool]
+    if source.startswith("reuse_"):
+        nodes.append(
+            {"id": "tool-2", "data": {"type": "tool", "credential_source": "reuse_node", "reuse_node_id": "tool-1"}}
+        )
+    with sqlite_session_factory.begin() as session:
+        app = _persist_app(session, mode=mode)
+        published = Workflow(
+            id=_WORKFLOW_ID,
+            tenant_id=_TENANT_ID,
+            app_id=app.id,
+            type=WorkflowType.WORKFLOW if mode == AppMode.WORKFLOW else WorkflowType.CHAT,
+            version="published",
+            graph=json.dumps({"nodes": nodes}),
+            _features='{"opening_statement":"Published"}',
+            created_by=_ACCOUNT_ID,
+        )
+        draft = Workflow(
+            tenant_id=_TENANT_ID,
+            app_id=app.id,
+            type=published.type,
+            version="draft",
+            graph=json.dumps(
+                {
+                    "nodes": [
+                        {
+                            "id": "draft-tool",
+                            "data": {
+                                "type": "tool",
+                                "credential_source": "workspace" if root_source == "end_user" else "end_user",
+                            },
+                        }
+                    ]
+                }
+            ),
+            _features='{"opening_statement":"Draft"}',
+            created_by=_ACCOUNT_ID,
+        )
+        session.add_all([published, draft])
+        app.workflow_id = published.id
+    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
+    result = repository.get_web_parameter_config(_APP_ID, _TENANT_ID)
+    assert result is not None
+    assert result.workflow_id == _WORKFLOW_ID
+    assert result.default_language == "en-US"
+    assert result.parameters.features_dict["opening_statement"] == "Published"
+    assert result.requires_end_user_connections == (root_source == "end_user")
+    assert result.graph == {"nodes": nodes}
+    assert repository.get_web_parameter_config(_APP_ID, _OTHER_TENANT_ID) is None
+
+
+@pytest.mark.parametrize("reference", ["draft", "foreign_app", "foreign_tenant", "missing"])
+def test_web_parameters_do_not_treat_unavailable_workflow_as_connection_free(
+    sqlite_session_factory: sessionmaker[Session], reference: str
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        app = _persist_app(session, mode=AppMode.WORKFLOW)
+        app.workflow_id = _WORKFLOW_ID
+        if reference != "missing":
+            session.add(
+                Workflow(
+                    id=_WORKFLOW_ID,
+                    app_id=_PROVIDER_ID if reference == "foreign_app" else _APP_ID,
+                    tenant_id=_OTHER_TENANT_ID if reference == "foreign_tenant" else _TENANT_ID,
+                    type=WorkflowType.WORKFLOW,
+                    version="draft" if reference == "draft" else "published",
+                    graph='{"nodes":[]}',
+                    _features="{}",
+                    created_by=_ACCOUNT_ID,
+                )
+            )
+    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
+    assert repository.get_web_parameter_config(_APP_ID, _TENANT_ID) is None
+
+
+def test_publish_during_parameter_mapping_does_not_mix_versions(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        app = _persist_app(session, mode=AppMode.WORKFLOW)
+        for workflow_id, source, title in ((_WORKFLOW_ID, "workspace", "First"), (_PROVIDER_ID, "end_user", "Second")):
+            session.add(
+                Workflow(
+                    id=workflow_id,
+                    tenant_id=_TENANT_ID,
+                    app_id=app.id,
+                    type=WorkflowType.WORKFLOW,
+                    version=title,
+                    graph=json.dumps(
+                        {"nodes": [{"id": "tool", "data": {"type": "tool", "credential_source": source}}]}
+                    ),
+                    _features=json.dumps({"opening_statement": title}),
+                    created_by=_ACCOUNT_ID,
+                )
+            )
+        app.workflow_id = _WORKFLOW_ID
+    original = Workflow.user_input_form
+
+    def form(workflow: Workflow, to_old_structure: bool = False) -> object:
+        with sqlite_session_factory.begin() as session:
+            app = session.get(App, _APP_ID)
+            assert app is not None
+            app.workflow_id = _PROVIDER_ID
+        return original(workflow, to_old_structure=to_old_structure)
+
+    monkeypatch.setattr(Workflow, "user_input_form", form)
+    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_web_parameter_config(
+        _APP_ID, _TENANT_ID
+    )
+    assert result is not None
+    assert result.workflow_id == _WORKFLOW_ID
+    assert result.parameters.features_dict["opening_statement"] == "First"
+    assert result.graph == {"nodes": [{"id": "tool", "data": {"type": "tool", "credential_source": "workspace"}}]}
+    assert result.requires_end_user_connections is False
+
+
+def test_web_model_app_parameters_have_no_workflow_requirements(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        app = _persist_app(session)
+        config = AppModelConfig(app_id=app.id, opening_statement="Hello", user_input_form="[]")
+        session.add(config)
+        app.app_model_config_id = config.id
+    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_web_parameter_config(
+        _APP_ID, _TENANT_ID
+    )
+    assert result is not None
+    assert result.workflow_id is None
+    assert result.graph is None
+    assert result.requires_end_user_connections is False
+    assert result.parameters.features_dict["opening_statement"] == "Hello"
+
+
+def test_builder_membership_lookup_requires_complete_owner_chain_and_active_membership(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    from dataclasses import replace
+
+    from models.account import AccountStatus, TenantAccountJoin, TenantAccountRole
+    from services.workflow_test_credentials import BuilderScope
+
+    with sqlite_session_factory.begin() as session:
+        _persist_app(session, mode=AppMode.WORKFLOW, created_by=_ACCOUNT_ID)
+        account = Account(name="Builder", email="builder@example.com", status=AccountStatus.ACTIVE)
+        account.id = _ACCOUNT_ID
+        session.add(account)
+        membership = TenantAccountJoin(tenant_id=_TENANT_ID, account_id=_ACCOUNT_ID, role=TenantAccountRole.EDITOR)
+        session.add(membership)
+    scope = BuilderScope(_TENANT_ID, _APP_ID, _ACCOUNT_ID)
+    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
+    member = repository.get_test_membership(scope)
+    assert member is not None
+    assert member.owner_id == _ACCOUNT_ID
+    assert member.member_role == "editor"
+    assert repository.get_test_membership(replace(scope, tenant_id=_OTHER_TENANT_ID)) is None
+    assert repository.get_test_membership(replace(scope, app_id=_OTHER_TENANT_ID)) is None
+    assert repository.get_test_membership(replace(scope, account_id=_OTHER_TENANT_ID)) is None
+    with sqlite_session_factory.begin() as session:
+        account = session.get(Account, _ACCOUNT_ID)
+        assert account is not None
+        account.status = AccountStatus.BANNED
+    assert repository.get_test_membership(scope) is None
+
+
+def test_test_preflight_graph_uses_saved_draft_and_scopes_both_owners(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    from dataclasses import replace
+
+    from services.workflow_test_credentials import BuilderScope
+
+    with sqlite_session_factory.begin() as session:
+        app = _persist_app(session, mode=AppMode.WORKFLOW)
+        for version in ("published", "draft"):
+            session.add(
+                Workflow(
+                    tenant_id=_TENANT_ID,
+                    app_id=app.id,
+                    type=WorkflowType.WORKFLOW,
+                    version=version,
+                    graph=json.dumps({"nodes": [{"id": version}]}),
+                    _features="{}",
+                    created_by=_ACCOUNT_ID,
+                )
+            )
+    scope = BuilderScope(_TENANT_ID, _APP_ID, _ACCOUNT_ID)
+    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
+    assert repository.get_test_draft_graph(scope) == {"nodes": [{"id": "draft"}]}
+    assert repository.get_test_draft_graph(replace(scope, app_id=_OTHER_TENANT_ID)) is None
+    assert repository.get_test_draft_graph(replace(scope, tenant_id=_OTHER_TENANT_ID)) is None
+    with sqlite_session_factory.begin() as session:
+        app = session.get(App, _APP_ID)
+        assert app is not None
+        app.tenant_id = _OTHER_TENANT_ID
+    assert repository.get_test_draft_graph(scope) is None

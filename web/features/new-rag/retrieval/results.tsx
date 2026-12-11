@@ -10,12 +10,15 @@ import { useAtomValueRawSync } from 'jotai'
 import { createContext, use, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
-import { Link as MarkdownLink, ThinkBlock } from '@/app/components/base/markdown-blocks'
+import MarkdownLink from '@/app/components/base/markdown-blocks/link'
+import ThinkBlock from '@/app/components/base/markdown-blocks/think-block'
+import { TextLink } from '@/app/components/base/text-link'
 import DocumentFileIcon from '@/app/components/datasets/common/document-file-icon'
 import { toast } from '@/app/notifications'
 import Link from '@/next/link'
 import { useRouter } from '@/next/navigation'
-import { resolveLogicalDocumentCitation } from '../documents/resolve-logical-document-id'
+import { resolveLogicalDocumentCitation } from '@/service/knowledge-fs/document-citation'
+import { getErrorMessage } from '@/utils/error-message'
 import { newKnowledgeDocumentDetailPath } from '../routes'
 import { retrievalKnowledgeSpaceIdAtom } from './state/inputs'
 
@@ -36,7 +39,7 @@ function ScorePill({ score }: { score: number }) {
     <span className="relative inline-flex h-5 min-w-5 shrink-0 items-center justify-center gap-0.75 overflow-hidden rounded-md border border-components-progress-bar-border bg-util-colors-blue-brand-blue-brand-50 px-1.25 text-util-colors-blue-brand-blue-brand-700">
       <span
         aria-hidden
-        className="absolute inset-y-0 left-0 border-r-[1.5px] border-components-progress-bar-progress-highlight bg-util-colors-blue-brand-blue-brand-100"
+        className="absolute inset-y-0 inset-s-0 border-e-[1.5px] border-components-progress-bar-progress-highlight bg-util-colors-blue-brand-blue-brand-100"
         style={{ width: `${normalized * 100}%` }}
       />
       <span className="relative system-2xs-medium">
@@ -54,7 +57,7 @@ function EvidenceOpenAction({ evidence }: { evidence: RetrievalEvidence }) {
   const [isResolving, setIsResolving] = useState(false)
   if (evidence.availability === 'unavailable') return null
   const actionClassName =
-    'flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-wait disabled:opacity-60'
+    'flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-state-accent-solid disabled:cursor-wait disabled:opacity-60'
   const openHref = evidence.documentId
     ? newKnowledgeDocumentDetailPath(knowledgeSpaceId, evidence.documentId, {
         chunkId: evidence.chunkId,
@@ -92,8 +95,11 @@ function EvidenceOpenAction({ evidence }: { evidence: RetrievalEvidence }) {
           revision: citation.revision,
         }),
       )
-    } catch {
-      toast.error(t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' }))
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error) ??
+          t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' }),
+      )
     } finally {
       setIsResolving(false)
     }
@@ -190,7 +196,7 @@ export function EvidenceCard({
         )}
       </div>
       {!unavailable && (
-        <footer className="flex h-10 items-center gap-1.5 border-t border-divider-subtle py-2 pr-2 pl-3">
+        <footer className="flex h-10 items-center gap-1.5 border-t border-divider-subtle py-2 ps-3 pe-2">
           <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
             <DocumentFileIcon name={evidence.documentName ?? evidence.title} size="sm" />
           </span>
@@ -365,17 +371,13 @@ function ResearchAnswerLink({
 
   const citationIndex = Number(citationMatch[1]) - 1
   return (
-    <a
-      {...props}
-      href={href}
-      className="rounded-sm px-0.5 font-medium text-text-accent outline-hidden hover:bg-state-accent-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-      onClick={(event) => {
-        event.preventDefault()
-        onCitationClick(citationIndex)
-      }}
+    <button
+      type="button"
+      className="rounded-sm px-0.5 font-medium text-text-accent outline-hidden hover:bg-state-accent-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+      onClick={() => onCitationClick(citationIndex)}
     >
       {children}
-    </a>
+    </button>
   )
 }
 
@@ -481,12 +483,9 @@ export function QualityActions({
             { ns: 'knowledgeRetrieval' },
           )}
         </span>
-        <Link
-          href={qualityHref}
-          className="rounded-md px-1 py-0.5 system-sm-semibold text-text-accent outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-        >
+        <TextLink render={<Link href={qualityHref} />} className="px-1 py-0.5 system-sm-semibold">
           {t(($) => $['retrievalTest.viewInQuality'], { ns: 'knowledgeRetrieval' })}
-        </Link>
+        </TextLink>
       </div>
     )
   }
@@ -513,7 +512,7 @@ export function QualityActions({
         </Menu>
       )}
       {!noResults && (
-        <Button loading={pending} variant="secondary" onClick={() => void onGolden()}>
+        <Button loading={pending} variant="secondary" onClick={onGolden}>
           <span aria-hidden className="i-ri-thumb-up-line size-4" />
           {t(($) => $['retrievalTest.keepGoldenQuestion'], { ns: 'knowledgeRetrieval' })}
         </Button>

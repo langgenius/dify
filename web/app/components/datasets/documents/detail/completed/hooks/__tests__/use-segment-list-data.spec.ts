@@ -10,6 +10,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { ChunkingMode as ChunkingModeEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { segmentImportStatus } from '@/types/dataset'
 import { useSegmentListData } from '../use-segment-list-data'
 
@@ -42,29 +43,33 @@ const {
   mockDeleteSegment,
   mockUpdateSegment,
   mockPathname,
-} = vi.hoisted(() => ({
-  mockDocForm: { current: 'text' as ChunkingMode },
-  mockParentMode: { current: 'paragraph' as ParentMode },
-  mockDatasetId: { current: 'test-dataset-id' },
-  mockDocumentId: { current: 'test-document-id' },
-  mockNotify: vi.fn(),
-  mockEventEmitter: { emit: vi.fn(), on: vi.fn(), off: vi.fn() },
-  getSegments: vi.fn(),
-  mockSegmentListData: {
+} = vi.hoisted(() => {
+  const mockParentMode: { current: ParentMode } = { current: 'paragraph' }
+  const mockSegmentListData: { current: ConsoleSegmentListResponse | undefined } = {
     current: {
       data: [] as SegmentResponse[],
       total: 0,
       total_pages: 0,
       limit: 20,
       page: 1,
-    } as ConsoleSegmentListResponse | undefined,
-  },
-  mockEnableSegment: vi.fn(),
-  mockDisableSegment: vi.fn(),
-  mockDeleteSegment: vi.fn(),
-  mockUpdateSegment: vi.fn(),
-  mockPathname: { current: '/datasets/test/documents/test' },
-}))
+    },
+  }
+  return {
+    mockDocForm: { current: 'text' as ChunkingMode },
+    mockParentMode,
+    mockDatasetId: { current: 'test-dataset-id' },
+    mockDocumentId: { current: 'test-document-id' },
+    mockNotify: vi.fn(),
+    mockEventEmitter: { emit: vi.fn(), on: vi.fn(), off: vi.fn() },
+    getSegments: vi.fn(),
+    mockSegmentListData,
+    mockEnableSegment: vi.fn(),
+    mockDisableSegment: vi.fn(),
+    mockDeleteSegment: vi.fn(),
+    mockUpdateSegment: vi.fn(),
+    mockPathname: { current: '/datasets/test/documents/test' },
+  }
+})
 
 vi.mock('@/next/navigation', () => ({
   usePathname: () => mockPathname.current,
@@ -98,16 +103,13 @@ const segmentListsKey = consoleQuery.datasets.byDatasetId.documents.byDocumentId
 })
 
 let queryClient = createConsoleQueryClient()
-let mockQueryClient = { invalidateQueries: vi.spyOn(queryClient, 'invalidateQueries') }
+let mockQueryClient = {
+  invalidateQueries: vi.spyOn(queryClient, 'invalidateQueries'),
+  cancelQueries: vi.spyOn(queryClient, 'cancelQueries'),
+}
 
 const expectSegmentListsRefetched = () =>
   expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: segmentListsKey })
-
-const expectOtherStatusListsMarkedStale = () =>
-  expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
-    queryKey: segmentListsKey,
-    refetchType: 'none',
-  })
 
 const createWrapper = () => {
   queryClient.setQueryDefaults(segmentListsKey, { initialData: mockSegmentListData.current })
@@ -184,7 +186,10 @@ describe('useSegmentListData', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     queryClient = createConsoleQueryClient()
-    mockQueryClient = { invalidateQueries: vi.spyOn(queryClient, 'invalidateQueries') }
+    mockQueryClient = {
+      invalidateQueries: vi.spyOn(queryClient, 'invalidateQueries'),
+      cancelQueries: vi.spyOn(queryClient, 'cancelQueries'),
+    }
     getSegments.mockReset().mockImplementation(() => new Promise(() => {}))
     mockEnableSegment.mockReset().mockResolvedValue({ result: 'success' })
     mockDisableSegment.mockReset().mockResolvedValue({ result: 'success' })
@@ -322,8 +327,8 @@ describe('useSegmentListData', () => {
     })
   })
 
-  describe('refreshChunkListWithStatusChanged', () => {
-    it('should invalidate segment list when status is not all', async () => {
+  describe('after a toggle', () => {
+    it('leaves a filtered segment list to the invalidation fallback', async () => {
       mockEnableSegment.mockResolvedValue({ result: 'success' })
 
       const { result } = renderHook(
@@ -342,7 +347,7 @@ describe('useSegmentListData', () => {
         await result.current.onChangeSwitch(true, 'seg-1')
       })
 
-      expectSegmentListsRefetched()
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled()
     })
   })
 
@@ -430,13 +435,13 @@ describe('useSegmentListData', () => {
 
       expect(mockNotify).toHaveBeenCalledWith({
         type: 'error',
-        message: 'common.actionMsg.modifiedUnsuccessfully',
+        message: 'Request failed',
       })
     })
   })
 
   describe('onDelete', () => {
-    it('should call deleteSegment and resetList on success', async () => {
+    it('should call deleteSegment and leave list refresh to the invalidation fallback on success', async () => {
       const clearSelection = vi.fn()
       mockDeleteSegment.mockResolvedValue({ result: 'success' })
 
@@ -451,6 +456,7 @@ describe('useSegmentListData', () => {
         },
       )
 
+      mockQueryClient.invalidateQueries.mockClear()
       await act(async () => {
         await result.current.onDelete('seg-1')
       })
@@ -459,7 +465,7 @@ describe('useSegmentListData', () => {
         params: { dataset_id: 'test-dataset-id', document_id: 'test-document-id' },
         query: { segment_id: ['seg-1'] },
       })
-      expectSegmentListsRefetched()
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled()
       expect(mockNotify).toHaveBeenCalledWith({
         type: 'success',
         message: 'common.actionMsg.modifiedSuccessfully',
@@ -482,6 +488,7 @@ describe('useSegmentListData', () => {
         },
       )
 
+      mockQueryClient.invalidateQueries.mockClear()
       await act(async () => {
         await result.current.onDelete('')
       })
@@ -491,7 +498,7 @@ describe('useSegmentListData', () => {
         query: { segment_id: ['seg-1', 'seg-2'] },
       })
       expect(clearSelection).toHaveBeenCalled()
-      expectSegmentListsRefetched()
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled()
     })
 
     it('should notify error on failure', async () => {
@@ -507,7 +514,7 @@ describe('useSegmentListData', () => {
 
       expect(mockNotify).toHaveBeenCalledWith({
         type: 'error',
-        message: 'common.actionMsg.modifiedUnsuccessfully',
+        message: 'Request failed',
       })
     })
   })
@@ -616,7 +623,11 @@ describe('useSegmentListData', () => {
           summary: '',
         },
       })
-      expectOtherStatusListsMarkedStale()
+      // The other status views refresh with the invalidation fallback.
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalledWith({
+        queryKey: segmentListsKey,
+        refetchType: 'none',
+      })
       expect(mockNotify).toHaveBeenCalledWith({
         type: 'success',
         message: 'common.actionMsg.modifiedSuccessfully',
@@ -743,6 +754,298 @@ describe('useSegmentListData', () => {
     })
   })
 
+  describe('Mount and revalidation', () => {
+    it('fetches once on an uncached initial mount without cancelling or invalidating', async () => {
+      const firstLoad = createDeferred<ConsoleSegmentListResponse>()
+      getSegments.mockReturnValueOnce(firstLoad.promise)
+      const { wrapper } = createConsoleQueryWrapper({ queryClient })
+      const clearSelection = vi.fn()
+
+      const { result } = renderHook(
+        () => useSegmentListData({ ...defaultOptions, clearSelection }),
+        { wrapper },
+      )
+
+      expect(getSegments).toHaveBeenCalledTimes(1)
+      expect(mockQueryClient.cancelQueries).not.toHaveBeenCalled()
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled()
+      expect(clearSelection).not.toHaveBeenCalled()
+
+      await act(async () => {
+        firstLoad.resolve({
+          data: [createMockSegment({ id: 'seg-1' })],
+          total: 1,
+          total_pages: 1,
+          page: 1,
+          limit: 10,
+        })
+        await firstLoad.promise
+      })
+
+      await waitFor(() => expect(result.current.segments.map((s) => s.id)).toEqual(['seg-1']))
+      expect(getSegments).toHaveBeenCalledTimes(1)
+      expect(mockQueryClient.cancelQueries).not.toHaveBeenCalled()
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled()
+    })
+
+    it('does not cancel an uncached initial load when another page is already cached', async () => {
+      const page2Key =
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.queryKey({
+          input: {
+            params: { dataset_id: 'test-dataset-id', document_id: 'test-document-id' },
+            query: { page: 2, limit: 10, keyword: '', enabled: 'all' },
+          },
+        })
+      queryClient.setQueryData(page2Key, {
+        data: [createMockSegment({ id: 'seg-2' })],
+        total: 2,
+        total_pages: 2,
+        page: 2,
+        limit: 10,
+      })
+      const firstLoad = createDeferred<ConsoleSegmentListResponse>()
+      getSegments.mockReturnValueOnce(firstLoad.promise)
+      const { wrapper } = createConsoleQueryWrapper({ queryClient })
+
+      const { result } = renderHook(() => useSegmentListData(defaultOptions), { wrapper })
+
+      expect(getSegments).toHaveBeenCalledTimes(1)
+      expect(mockQueryClient.cancelQueries).not.toHaveBeenCalled()
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledTimes(1)
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: segmentListsKey,
+        refetchType: 'none',
+        predicate: expect.any(Function),
+      })
+      expect(queryClient.getQueryState(page2Key)?.isInvalidated).toBe(true)
+      expect(queryClient.getQueryState(currentKey)?.isInvalidated).toBe(false)
+
+      await act(async () => {
+        firstLoad.resolve({
+          data: [createMockSegment({ id: 'seg-1' })],
+          total: 2,
+          total_pages: 2,
+          page: 1,
+          limit: 10,
+        })
+        await firstLoad.promise
+      })
+
+      await waitFor(() => expect(result.current.segments.map((s) => s.id)).toEqual(['seg-1']))
+      expect(getSegments).toHaveBeenCalledTimes(1)
+      expect(mockQueryClient.cancelQueries).not.toHaveBeenCalled()
+    })
+
+    it('revalidates cached segments when reopening a document within staleTime', async () => {
+      const preImportList: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-1', content: 'Pre-import chunk' })],
+        total: 1,
+        total_pages: 1,
+        page: 1,
+        limit: 10,
+      }
+      const postImportList: ConsoleSegmentListResponse = {
+        data: [
+          createMockSegment({ id: 'seg-1', content: 'Pre-import chunk' }),
+          createMockSegment({ id: 'seg-2', content: 'Imported chunk' }),
+        ],
+        total: 2,
+        total_pages: 1,
+        page: 1,
+        limit: 10,
+      }
+      const revalidation = createDeferred<ConsoleSegmentListResponse>()
+      getSegments.mockResolvedValueOnce(preImportList).mockReturnValueOnce(revalidation.promise)
+      const { wrapper } = createConsoleQueryWrapper({ queryClient })
+
+      const firstVisit = renderHook(() => useSegmentListData(defaultOptions), { wrapper })
+      await waitFor(() => expect(firstVisit.result.current.segments).toHaveLength(1))
+      expect(firstVisit.result.current.totalText).toContain('1')
+
+      firstVisit.unmount()
+      mockQueryClient.invalidateQueries.mockClear()
+      mockQueryClient.cancelQueries.mockClear()
+
+      const reopen = renderHook(() => useSegmentListData(defaultOptions), { wrapper })
+      expect(reopen.result.current.isLoadingSegmentList).toBe(false)
+      expect(reopen.result.current.segments.map((s) => s.id)).toEqual(['seg-1'])
+      expect(getSegments).toHaveBeenCalledTimes(2)
+      expect(mockQueryClient.cancelQueries).not.toHaveBeenCalled()
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledTimes(1)
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: segmentListsKey,
+        refetchType: 'none',
+        predicate: expect.any(Function),
+      })
+
+      await act(async () => {
+        revalidation.resolve(postImportList)
+        await revalidation.promise
+      })
+
+      await waitFor(() =>
+        expect(reopen.result.current.segments.map((s) => s.id)).toEqual(['seg-1', 'seg-2']),
+      )
+      expect(reopen.result.current.totalText).toContain('2')
+    })
+
+    it('invalidates cached pages and filters on reopen so switching to cached page 2 refetches', async () => {
+      const page2Key =
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.queryKey({
+          input: {
+            params: { dataset_id: 'test-dataset-id', document_id: 'test-document-id' },
+            query: { page: 2, limit: 10, keyword: '', enabled: 'all' },
+          },
+        })
+      const enabledFilterKey =
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.queryKey({
+          input: {
+            params: { dataset_id: 'test-dataset-id', document_id: 'test-document-id' },
+            query: { page: 1, limit: 10, keyword: '', enabled: 'true' },
+          },
+        })
+      const preImportPage1: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-1' })],
+        total: 2,
+        total_pages: 2,
+        page: 1,
+        limit: 10,
+      }
+      const preImportPage2: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-2', position: 2 })],
+        total: 2,
+        total_pages: 2,
+        page: 2,
+        limit: 10,
+      }
+      const preImportFiltered: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-1', enabled: true })],
+        total: 1,
+        total_pages: 1,
+        page: 1,
+        limit: 10,
+      }
+      const postImportPage1: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-1' }), createMockSegment({ id: 'seg-2' })],
+        total: 4,
+        total_pages: 2,
+        page: 1,
+        limit: 10,
+      }
+      const postImportPage2: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-3' }), createMockSegment({ id: 'seg-4' })],
+        total: 4,
+        total_pages: 2,
+        page: 2,
+        limit: 10,
+      }
+      const postImportFiltered: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-1' }), createMockSegment({ id: 'seg-3' })],
+        total: 2,
+        total_pages: 1,
+        page: 1,
+        limit: 10,
+      }
+      const revalidatedPage2 = createDeferred<ConsoleSegmentListResponse>()
+      getSegments
+        .mockResolvedValueOnce(preImportPage1)
+        .mockResolvedValueOnce(preImportPage2)
+        .mockResolvedValueOnce(preImportFiltered)
+        .mockResolvedValueOnce(postImportPage1)
+        .mockReturnValueOnce(revalidatedPage2.promise)
+        .mockResolvedValueOnce(postImportFiltered)
+
+      const { wrapper } = createConsoleQueryWrapper({ queryClient })
+      type VisitProps = { currentPage: number; selectedStatus: boolean | 'all' }
+
+      const firstVisit = renderHook(
+        ({ currentPage, selectedStatus }: VisitProps) =>
+          useSegmentListData({ ...defaultOptions, currentPage, selectedStatus }),
+        {
+          wrapper,
+          initialProps: { currentPage: 1, selectedStatus: 'all' },
+        },
+      )
+      await waitFor(() =>
+        expect(firstVisit.result.current.segments.map((s) => s.id)).toEqual(['seg-1']),
+      )
+
+      firstVisit.rerender({ currentPage: 2, selectedStatus: 'all' })
+      await waitFor(() =>
+        expect(firstVisit.result.current.segments.map((s) => s.id)).toEqual(['seg-2']),
+      )
+
+      firstVisit.rerender({ currentPage: 1, selectedStatus: true })
+      await waitFor(() => expect(firstVisit.result.current.totalText).toContain('1'))
+
+      expect(getSegments).toHaveBeenCalledTimes(3)
+
+      firstVisit.unmount()
+      mockQueryClient.invalidateQueries.mockClear()
+      mockQueryClient.cancelQueries.mockClear()
+
+      const reopen = renderHook(
+        ({ currentPage, selectedStatus }: VisitProps) =>
+          useSegmentListData({ ...defaultOptions, currentPage, selectedStatus }),
+        {
+          wrapper,
+          initialProps: { currentPage: 1, selectedStatus: 'all' },
+        },
+      )
+
+      // Reopen refreshes page 1 and marks other cached variants stale without eager refetches.
+      expect(getSegments).toHaveBeenCalledTimes(4)
+      expect(mockQueryClient.cancelQueries).not.toHaveBeenCalled()
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: segmentListsKey,
+        refetchType: 'none',
+        predicate: expect.any(Function),
+      })
+      expect(queryClient.getQueryState(page2Key)?.isInvalidated).toBe(true)
+      expect(queryClient.getQueryState(enabledFilterKey)?.isInvalidated).toBe(true)
+
+      await waitFor(() =>
+        expect(reopen.result.current.segments.map((s) => s.id)).toEqual(['seg-1', 'seg-2']),
+      )
+      expect(reopen.result.current.totalText).toContain('4')
+      expect(getSegments).toHaveBeenCalledTimes(4)
+
+      // Switching to cached page 2 uses the same observer and refetches updated chunks and totals.
+      reopen.rerender({ currentPage: 2, selectedStatus: 'all' })
+      expect(reopen.result.current.isLoadingSegmentList).toBe(false)
+      expect(reopen.result.current.segments.map((s) => s.id)).toEqual(['seg-2'])
+      expect(getSegments).toHaveBeenCalledTimes(5)
+      expect(getSegments).toHaveBeenLastCalledWith({
+        params: { dataset_id: 'test-dataset-id', document_id: 'test-document-id' },
+        query: { page: 2, limit: 10, keyword: '', enabled: 'all' },
+      })
+
+      await act(async () => {
+        revalidatedPage2.resolve(postImportPage2)
+        await revalidatedPage2.promise
+      })
+
+      await waitFor(() =>
+        expect(reopen.result.current.segments.map((s) => s.id)).toEqual(['seg-3', 'seg-4']),
+      )
+      expect(reopen.result.current.segmentListData?.total).toBe(4)
+      expect(reopen.result.current.totalText).toContain('4')
+
+      // Switching back to page 1 in the same visit reuses the already revalidated cache.
+      reopen.rerender({ currentPage: 1, selectedStatus: 'all' })
+      expect(reopen.result.current.segments.map((s) => s.id)).toEqual(['seg-1', 'seg-2'])
+      expect(getSegments).toHaveBeenCalledTimes(5)
+
+      // Re-applying a cached filter also refetches because mount marked every document variant stale.
+      reopen.rerender({ currentPage: 1, selectedStatus: true })
+      expect(getSegments).toHaveBeenCalledTimes(6)
+      await waitFor(() =>
+        expect(reopen.result.current.segments.map((s) => s.id)).toEqual(['seg-1', 'seg-3']),
+      )
+      expect(reopen.result.current.totalText).toContain('2')
+    })
+  })
+
   describe('Effect: pathname change', () => {
     it('clears selection and reloads when navigating to another document', () => {
       const clearSelection = vi.fn()
@@ -760,21 +1063,146 @@ describe('useSegmentListData', () => {
   })
 
   describe('Effect: import status', () => {
-    it('reloads the list when an in-progress import completes', () => {
+    it('reloads the list when an in-progress import completes', async () => {
+      const preImportList: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-1' })],
+        total: 1,
+        total_pages: 1,
+        page: 1,
+        limit: 10,
+      }
+      const postImportList: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-1' }), createMockSegment({ id: 'seg-2' })],
+        total: 2,
+        total_pages: 1,
+        page: 1,
+        limit: 10,
+      }
+      getSegments.mockResolvedValueOnce(preImportList).mockResolvedValueOnce(postImportList)
+      const { wrapper } = createConsoleQueryWrapper({ queryClient })
       const clearSelection = vi.fn()
-      const { rerender } = renderHook(
-        ({ importStatus }: { importStatus: SegmentImportStatus }) =>
+      const { result, rerender } = renderHook(
+        ({ importStatus }: { importStatus: SegmentImportStatus | undefined }) =>
           useSegmentListData({ ...defaultOptions, clearSelection, importStatus }),
         {
-          wrapper: createWrapper(),
-          initialProps: { importStatus: segmentImportStatus.processing as SegmentImportStatus },
+          wrapper,
+          initialProps: {
+            importStatus: segmentImportStatus.processing as SegmentImportStatus | undefined,
+          },
         },
       )
+      await waitFor(() => expect(result.current.segments.map((s) => s.id)).toEqual(['seg-1']))
       clearSelection.mockClear()
       mockQueryClient.invalidateQueries.mockClear()
+
       rerender({ importStatus: segmentImportStatus.completed })
+
       expect(clearSelection).toHaveBeenCalledTimes(1)
       expectSegmentListsRefetched()
+      await waitFor(() =>
+        expect(result.current.segments.map((s) => s.id)).toEqual(['seg-1', 'seg-2']),
+      )
+
+      // Dismissing the completed state back to undefined does not trigger another refresh.
+      clearSelection.mockClear()
+      mockQueryClient.invalidateQueries.mockClear()
+      rerender({ importStatus: undefined })
+      expect(clearSelection).not.toHaveBeenCalled()
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled()
+      expect(getSegments).toHaveBeenCalledTimes(2)
+    })
+
+    it('clears selection and invalidates when mounted already in completed import status', () => {
+      const clearSelection = vi.fn()
+      renderHook(
+        () =>
+          useSegmentListData({
+            ...defaultOptions,
+            clearSelection,
+            importStatus: segmentImportStatus.completed,
+          }),
+        { wrapper: createWrapper() },
+      )
+      expect(clearSelection).toHaveBeenCalledTimes(1)
+      expectSegmentListsRefetched()
+    })
+
+    it('refreshes the active page and invalidates other cached pages when importStatus becomes completed', async () => {
+      const page2Key =
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.queryKey({
+          input: {
+            params: { dataset_id: 'test-dataset-id', document_id: 'test-document-id' },
+            query: { page: 2, limit: 10, keyword: '', enabled: 'all' },
+          },
+        })
+      const preImportPage1: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-1' })],
+        total: 2,
+        total_pages: 2,
+        page: 1,
+        limit: 10,
+      }
+      const preImportPage2: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-2' })],
+        total: 2,
+        total_pages: 2,
+        page: 2,
+        limit: 10,
+      }
+      const postImportPage1: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-1' }), createMockSegment({ id: 'seg-3' })],
+        total: 4,
+        total_pages: 2,
+        page: 1,
+        limit: 10,
+      }
+      const postImportPage2: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-2' }), createMockSegment({ id: 'seg-4' })],
+        total: 4,
+        total_pages: 2,
+        page: 2,
+        limit: 10,
+      }
+      queryClient.setQueryData(page2Key, preImportPage2)
+      getSegments
+        .mockResolvedValueOnce(preImportPage1)
+        .mockResolvedValueOnce(postImportPage1)
+        .mockResolvedValueOnce(postImportPage2)
+      const { wrapper } = createConsoleQueryWrapper({ queryClient })
+      const clearSelection = vi.fn()
+      type Props = { currentPage: number; importStatus: SegmentImportStatus | undefined }
+
+      const initialProps: Props = {
+        currentPage: 1,
+        importStatus: segmentImportStatus.processing,
+      }
+
+      const { result, rerender } = renderHook(
+        ({ currentPage, importStatus }: Props) =>
+          useSegmentListData({ ...defaultOptions, currentPage, clearSelection, importStatus }),
+        {
+          wrapper,
+          initialProps,
+        },
+      )
+      await waitFor(() => expect(result.current.segments.map((s) => s.id)).toEqual(['seg-1']))
+      clearSelection.mockClear()
+      mockQueryClient.invalidateQueries.mockClear()
+
+      rerender({ currentPage: 1, importStatus: segmentImportStatus.completed })
+
+      expect(clearSelection).toHaveBeenCalledTimes(1)
+      expectSegmentListsRefetched()
+      expect(queryClient.getQueryState(page2Key)?.isInvalidated).toBe(true)
+      await waitFor(() =>
+        expect(result.current.segments.map((s) => s.id)).toEqual(['seg-1', 'seg-3']),
+      )
+
+      rerender({ currentPage: 2, importStatus: segmentImportStatus.completed })
+      await waitFor(() =>
+        expect(result.current.segments.map((s) => s.id)).toEqual(['seg-2', 'seg-4']),
+      )
+      expect(result.current.totalText).toContain('4')
     })
   })
 
@@ -804,7 +1232,7 @@ describe('useSegmentListData', () => {
   })
 
   describe('cache updates', () => {
-    it('updates only selected cached segments and marks other status views stale', async () => {
+    it('updates only selected cached segments', async () => {
       mockSegmentListData.current = {
         data: [
           createMockSegment({ id: 'seg-1', enabled: false }),
@@ -834,7 +1262,8 @@ describe('useSegmentListData', () => {
         true,
         false,
       ])
-      expect(queryClient.getQueryState(otherKey)?.isInvalidated).toBe(true)
+      // The other status views refresh with the invalidation fallback.
+      expect(queryClient.getQueryState(otherKey)?.isInvalidated).toBe(false)
       await waitFor(() => expect(result.current.segments[0]?.enabled).toBe(true))
     })
 
@@ -867,6 +1296,58 @@ describe('useSegmentListData', () => {
       )
       await act(async () => result.current.onChangeSwitch(true))
       expect(queryClient.getQueryData(currentKey)).toBeUndefined()
+    })
+
+    it('keeps previous segments as placeholder data while page 2 is pending for the same document, and resets across document changes', async () => {
+      const page1Data: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-p1', content: 'Page 1 segment' })],
+        total: 20,
+        total_pages: 2,
+        page: 1,
+        limit: 10,
+      }
+      const page2Deferred = createDeferred<ConsoleSegmentListResponse>()
+      const otherDocDeferred = createDeferred<ConsoleSegmentListResponse>()
+
+      getSegments.mockImplementation(
+        async (input: { params: { document_id: string }; query: { page: number } }) => {
+          if (input.params.document_id === 'doc-other') return otherDocDeferred.promise
+          if (input.query.page === 2) return page2Deferred.promise
+          return page1Data
+        },
+      )
+
+      const freshWrapper = createConsoleQueryWrapper().wrapper
+      const { result, rerender } = renderHook(
+        ({ page }: { page: number }) =>
+          useSegmentListData({ ...defaultOptions, currentPage: page }),
+        { initialProps: { page: 1 }, wrapper: freshWrapper },
+      )
+
+      await waitFor(() => expect(result.current.segments[0]?.id).toBe('seg-p1'))
+
+      rerender({ page: 2 })
+
+      await waitFor(() => expect(result.current.isPlaceholderSegmentList).toBe(true))
+      expect(result.current.isLoadingSegmentList).toBe(false)
+      expect(result.current.segments[0]?.id).toBe('seg-p1')
+
+      await act(async () => {
+        page2Deferred.resolve({
+          ...page1Data,
+          page: 2,
+          data: [createMockSegment({ id: 'seg-p2', content: 'Page 2 segment' })],
+        })
+      })
+
+      await waitFor(() => expect(result.current.segments[0]?.id).toBe('seg-p2'))
+      expect(result.current.isPlaceholderSegmentList).toBe(false)
+
+      mockDocumentId.current = 'doc-other'
+      rerender({ page: 1 })
+
+      await waitFor(() => expect(result.current.isLoadingSegmentList).toBe(true))
+      expect(result.current.segments).toEqual([])
     })
   })
 })

@@ -1,7 +1,7 @@
 """Workflow pause orchestration against real Engine, PostgreSQL, Redis, and storage."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from time import perf_counter
@@ -32,8 +32,30 @@ from models.account import Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom, WorkflowPause, WorkflowRun
+from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from services.file_adapters import build_file_service
+from services.knowledge.entities.retrieval import (
+    KnowledgeRetrievalRequest,
+    KnowledgeRetrievalResult,
+    RetrievableDataset,
+)
 from services.workflow_run_agg import WorkflowRunAgg
+
+
+class _UnusedKnowledgeRetriever:
+    def list_datasets(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> list[RetrievableDataset]:
+        del tenant_id, dataset_ids
+        raise AssertionError("pause persistence does not retrieve knowledge")
+
+    def retrieve(
+        self,
+        request: KnowledgeRetrievalRequest,
+        *,
+        request_metadata: Mapping[str, object] | None,
+    ) -> KnowledgeRetrievalResult:
+        del request, request_metadata
+        raise AssertionError("pause persistence does not retrieve knowledge")
 
 
 @dataclass
@@ -54,6 +76,7 @@ class WorkflowCase:
         pause: bool = True,
     ) -> tuple[PreparedWorkflowRun, WorkflowRunAgg]:
         entity = WorkflowAppGenerateEntity(
+            user_from=UserFrom.ACCOUNT,
             task_id=str(uuid4()),
             app_config=WorkflowUIBasedAppConfig(
                 tenant_id=self.workflow.tenant_id,
@@ -69,7 +92,11 @@ class WorkflowCase:
             workflow_execution_id=self.run_id,
         )
         queue = WorkflowAppQueueManager(entity.task_id, self.account.id, entity.invoke_from, AppMode.WORKFLOW)
-        runner = WorkflowBasedAppRunner(queue_manager=queue, app_id=self.workflow.app_id)
+        runner = WorkflowBasedAppRunner(
+            queue_manager=queue,
+            app_id=self.workflow.app_id,
+            knowledge_retrieval=_UnusedKnowledgeRetriever(),
+        )
         variable_pool = VariablePool.from_bootstrap(
             system_variables=build_system_variables(
                 app_id=self.workflow.app_id, workflow_id=self.workflow.id, workflow_execution_id=self.run_id
@@ -110,6 +137,9 @@ class WorkflowCase:
             user=self.account,
             app_id=self.workflow.app_id,
             triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            files=build_file_service(
+                session_factory=sessionmaker(bind=self.engine, expire_on_commit=False),
+            ),
         )
         commands = InMemoryChannel()
         if pause:
@@ -158,10 +188,10 @@ def workflow_case(db_session_with_containers: Session) -> WorkflowCase:
         id=str(uuid4()),
         tenant_id=tenant.id,
         app_id=str(uuid4()),
-        type="workflow",
+        type=ModelWorkflowType("workflow"),
         version="draft",
         graph=json.dumps(graph),
-        features="{}",
+        _features="{}",
         created_by=account.id,
     )
     session.add(workflow)
@@ -209,9 +239,9 @@ def test_state_persistence_and_retrieval(workflow_case: WorkflowCase) -> None:
     pause = repository.get_workflow_pause(workflow_case.run_id)
     assert pause is not None
     assert pause.workflow_execution_id == workflow_case.run_id
-    assert pause.get_pause_reasons() == events[-1].reasons
     snapshot = WorkflowResumptionContext.loads(pause.get_state().decode())
     restored = RuntimeState.from_snapshot(snapshot.serialized_graph_runtime_state)
+    assert restored.graph_execution.pause_reasons == events[-1].reasons
     assert restored.outputs == outputs
     assert restored.total_tokens == 250
     assert restored.node_run_steps == prepared.entry.graph_engine.runtime_state.node_run_steps

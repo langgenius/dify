@@ -1,5 +1,6 @@
 import json
-from contextlib import contextmanager
+from collections.abc import Generator, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -16,7 +17,7 @@ from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity,
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueStopEvent
 from core.moderation.base import ModerationError
 from factories import variable_factory
-from graphon.variables import SegmentType
+from graphon.variables import SegmentType, VariableBase
 from models import App as _app_runner_conversation_variables_App
 from models import Conversation as _app_runner_conversation_variables_Conversation
 from models import ConversationVariable
@@ -26,6 +27,7 @@ from models.model import AppMode, IconType, MessageAnnotation
 from models.model import Conversation as _app_runner_input_moderation_Conversation
 from models.model import Message as _app_runner_input_moderation_Message
 from models.workflow import Workflow, WorkflowType
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 """SQLite-backed conversation-variable synchronization tests for AdvancedChatAppRunner."""
 
@@ -37,7 +39,7 @@ VAR_1_ID = "33333333-3333-3333-3333-333333333333"
 VAR_2_ID = "33333333-3333-3333-3333-333333333334"
 
 
-def _variable(variable_id: str, name: str, value: str):
+def _variable(variable_id: str, name: str, value: str) -> VariableBase:
     return variable_factory.build_conversation_variable_from_mapping(
         {
             "id": variable_id,
@@ -48,7 +50,7 @@ def _variable(variable_id: str, name: str, value: str):
     )
 
 
-def _runner(workflow_variables: list[object]) -> AdvancedChatAppRunner:
+def _runner(workflow_variables: Sequence[VariableBase]) -> AdvancedChatAppRunner:
     workflow = Workflow(
         id="55555555-5555-5555-5555-555555555555",
         tenant_id="66666666-6666-6666-6666-666666666666",
@@ -56,7 +58,7 @@ def _runner(workflow_variables: list[object]) -> AdvancedChatAppRunner:
         type=WorkflowType.CHAT,
         version=Workflow.VERSION_DRAFT,
         graph="{}",
-        features="{}",
+        _features="{}",
         created_by="44444444-4444-4444-4444-444444444444",
     )
     workflow.conversation_variables = workflow_variables
@@ -64,6 +66,7 @@ def _runner(workflow_variables: list[object]) -> AdvancedChatAppRunner:
     return AdvancedChatAppRunner(
         application_generate_entity=MagicMock(),
         queue_manager=MagicMock(),
+        knowledge_retrieval=make_knowledge_retriever(),
         conversation=conversation,
         message=_app_runner_conversation_variables_Message(id="77777777-7777-7777-7777-777777777777"),
         dialogue_count=1,
@@ -83,7 +86,7 @@ def _bind_runner_sessions(monkeypatch: pytest.MonkeyPatch, sqlite_session: Sessi
     )
 
 
-def _persist_variable(session: Session, *, variable: object, conversation_id: str = CONVERSATION_ID) -> None:
+def _persist_variable(session: Session, *, variable: VariableBase, conversation_id: str = CONVERSATION_ID) -> None:
     session.add(
         ConversationVariable.from_variable(
             app_id=APP_ID,
@@ -168,7 +171,7 @@ class TestAppRunnerConversationVariablesCases:
         assert persisted[0].to_variable().id == author_id
 
 
-MINIMAL_GRAPH = {
+MINIMAL_GRAPH: dict[str, object] = {
     "nodes": [
         {
             "id": "start",
@@ -182,7 +185,7 @@ MINIMAL_GRAPH = {
 }
 
 
-def _patch_common_run_deps(runner: AdvancedChatAppRunner):
+def _patch_common_run_deps(runner: AdvancedChatAppRunner) -> AbstractContextManager[None]:
     """Context manager that patches common heavy deps used by run()."""
     return patch.multiple(
         "core.app.apps.advanced_chat.app_runner",
@@ -196,7 +199,7 @@ def _patch_common_run_deps(runner: AdvancedChatAppRunner):
 class TestAppRunnerInputModerationCases:
     @staticmethod
     @pytest.fixture
-    def build_runner(sqlite_session: Session):
+    def build_runner(sqlite_session: Session) -> AdvancedChatAppRunner:
         """Construct a minimal AdvancedChatAppRunner with heavy dependencies mocked."""
         app_id = str(uuid4())
         workflow_id = str(uuid4())
@@ -214,7 +217,7 @@ class TestAppRunnerInputModerationCases:
             type=WorkflowType.CHAT,
             version=Workflow.VERSION_DRAFT,
             graph=json.dumps(MINIMAL_GRAPH),
-            features="{}",
+            _features="{}",
             created_by=str(uuid4()),
         )
 
@@ -251,6 +254,7 @@ class TestAppRunnerInputModerationCases:
         runner = AdvancedChatAppRunner(
             application_generate_entity=gen,
             queue_manager=mock_queue_manager,
+            knowledge_retrieval=make_knowledge_retriever(),
             conversation=conversation,
             message=message,
             dialogue_count=1,
@@ -263,7 +267,7 @@ class TestAppRunnerInputModerationCases:
         return runner
 
     @staticmethod
-    def test_handle_input_moderation_stops_on_moderation_error(build_runner):
+    def test_handle_input_moderation_stops_on_moderation_error(build_runner: AdvancedChatAppRunner) -> None:
         runner = build_runner
 
         # moderation_for_inputs raises ModerationError -> should stop and emit stop event
@@ -289,7 +293,7 @@ class TestAppRunnerInputModerationCases:
             assert kwargs.get("stopped_by") == QueueStopEvent.StopBy.INPUT_MODERATION
 
     @staticmethod
-    def test_run_applies_overridden_inputs_and_query_from_moderation(build_runner):
+    def test_run_applies_overridden_inputs_and_query_from_moderation(build_runner: AdvancedChatAppRunner) -> None:
         runner = build_runner
         runner.application_generate_entity.call_depth = 5
 
@@ -324,7 +328,9 @@ class TestAppRunnerInputModerationCases:
             assert mock_init_graph.call_args.kwargs["call_depth"] == 5
 
     @staticmethod
-    def test_run_returns_early_when_direct_output_via_handle_input_moderation(build_runner):
+    def test_run_returns_early_when_direct_output_via_handle_input_moderation(
+        build_runner: AdvancedChatAppRunner,
+    ) -> None:
         runner = build_runner
 
         with (
@@ -350,7 +356,7 @@ class TestAppRunnerInputModerationCases:
             mock_init_graph.assert_not_called()
 
     @staticmethod
-    def test_run_publishes_annotation_after_commit(build_runner, sqlite_engine: Engine):
+    def test_run_publishes_annotation_after_commit(build_runner: AdvancedChatAppRunner, sqlite_engine: Engine) -> None:
         runner = build_runner
         events: list[str] = []
 
@@ -366,7 +372,7 @@ class TestAppRunnerInputModerationCases:
             account_id=str(uuid4()),
         )
 
-        def publish(event):
+        def publish(event: object) -> None:
             if isinstance(event, QueueAnnotationReplyEvent):
                 events.append("publish")
 
@@ -391,19 +397,21 @@ class TestAppRunnerInputModerationCases:
         assert events == ["commit", "publish"]
 
     @staticmethod
-    def test_run_closes_scoped_session_before_workflow_run(build_runner, sqlite_session_factory: sessionmaker[Session]):
+    def test_run_closes_scoped_session_before_workflow_run(
+        build_runner: AdvancedChatAppRunner, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
         runner = build_runner
-        events = []
+        events: list[str] = []
 
         @contextmanager
-        def observed_session():
+        def observed_session() -> Generator[Session]:
             with sqlite_session_factory() as session:
                 yield session
             events.append("close")
 
         workflow_entry = MagicMock()
 
-        def run_workflow(**kwargs):
+        def run_workflow(**kwargs: object) -> Iterator[object]:
             events.append("run")
             return iter([])
 

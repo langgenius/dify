@@ -5,7 +5,7 @@ import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { IconInfo, SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,7 +20,8 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { updateDatasetSetting } from '@/service/datasets'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import { toIconInfo, toRetrievalConfig, toSummaryIndexSetting } from '../../../dataset-fields'
 import { checkShowMultiModalTip } from '../../utils'
@@ -127,8 +128,12 @@ export const useFormState = (currentDataset: DatasetDetailWithPartialMembersResp
     consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }),
   )
   const queryClient = useQueryClient()
+  // The handler reports the failure itself.
+  const { mutateAsync: updateDataset } = useMutation(
+    consoleQuery.datasets.byDatasetId.patch.mutationOptions({ meta: { errorToast: false } }),
+  )
   const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
+    void invalidateQueryKeys(queryClient, [consoleQuery.datasets.get.key()])
   }, [queryClient])
 
   // Derive member list from API data
@@ -228,15 +233,17 @@ export const useFormState = (currentDataset: DatasetDetailWithPartialMembersResp
         })
       }
 
-      await updateDatasetSetting({ datasetId: currentDataset.id, body })
+      await updateDataset({ params: { dataset_id: currentDataset.id }, body })
       toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
 
       if (mutateDatasets) {
         await mutateDatasets()
         invalidDatasetList()
       }
-    } catch {
-      toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+      )
     } finally {
       setLoading(false)
     }

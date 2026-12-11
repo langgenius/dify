@@ -3,13 +3,14 @@
 import type { Dependency, PluginDeclaration, PluginManifestInMarket } from '../../types'
 import { useEffect, useState } from 'react'
 import { parseMarketplacePluginId } from '@/app/components/plugins/plugin-routes'
-import { MARKETPLACE_API_PREFIX } from '@/config'
-import { usePluginInstallation } from '@/hooks/use-query-params'
+import { reportRequestError } from '@/app/query-error-toast'
+import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import {
-  fetchBundleInfoFromMarketPlace,
-  fetchManifestFromMarketPlace,
-  fetchPluginInfoFromMarketPlace,
-} from '@/service/plugins'
+  fetchMarketplaceBundleDetail,
+  fetchMarketplacePluginByIdentifier,
+  fetchMarketplacePluginDetail,
+} from '@/features/marketplace/lookups'
+import { usePluginInstallation } from '@/hooks/use-query-params'
 
 type MarketplaceInstall = {
   manifest: PluginDeclaration | PluginManifestInMarket
@@ -21,7 +22,7 @@ async function resolveMarketplaceUniqueIdentifier(packageId: string) {
   const pluginId = parseMarketplacePluginId(packageId)
   if (!pluginId) return packageId
 
-  const { data } = await fetchPluginInfoFromMarketPlace(pluginId)
+  const { data } = await fetchMarketplacePluginDetail(pluginId)
   return data.plugin.latest_package_identifier
 }
 
@@ -57,7 +58,7 @@ export const useInstallFromMarketplaceQuery = ({
       if (packageId) {
         try {
           const uniqueIdentifier = await resolveMarketplaceUniqueIdentifier(packageId)
-          const { data } = await fetchManifestFromMarketPlace(encodeURIComponent(uniqueIdentifier))
+          const { data } = await fetchMarketplacePluginByIdentifier(uniqueIdentifier)
           if (ignore) return
 
           const { plugin, version } = data
@@ -70,25 +71,26 @@ export const useInstallFromMarketplaceQuery = ({
             manifest: {
               ...plugin,
               version: version.version,
-              icon: `${MARKETPLACE_API_PREFIX}/plugins/${plugin.org}/${plugin.name}/icon`,
+              icon: getMarketplacePluginIconUrl(`${plugin.org}/${plugin.name}`),
             },
           })
           setIsShowInstallFromMarketplace(true)
         } catch (error) {
-          if (!ignore) console.error('Failed to load marketplace plugin manifest:', error)
+          // The deep link opens nothing when the lookup fails, so the failure is reported here.
+          if (!ignore) reportRequestError(error)
         }
         return
       }
 
       if (bundleInfo) {
         try {
-          const { data } = await fetchBundleInfoFromMarketPlace(bundleInfo)
+          const { data } = await fetchMarketplaceBundleDetail(bundleInfo)
           if (ignore) return
 
           setDependencies(data.version.dependencies)
           setIsShowInstallFromMarketplace(true)
         } catch (error) {
-          if (!ignore) console.error('Failed to load bundle info:', error)
+          if (!ignore) reportRequestError(error)
         }
       }
     }

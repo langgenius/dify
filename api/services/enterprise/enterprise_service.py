@@ -4,6 +4,7 @@ import logging
 import uuid
 from datetime import datetime
 
+import httpx
 from cachetools.func import ttl_cache
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -113,6 +114,11 @@ class EnterpriseService:
     @classmethod
     @ttl_cache(ttl=5)
     def get_info(cls):
+        return cls.get_uncached_info()
+
+    @classmethod
+    def get_uncached_info(cls):
+        """Read current enterprise state for write admission decisions."""
         return EnterpriseRequest.send_request("GET", "/info")
 
     @classmethod
@@ -191,6 +197,24 @@ class EnterpriseService:
         if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)):
             raise MCPTokenError(f"missing or non-numeric expires_at in enterprise response: {response!r}")
         return token, int(expires_at)
+
+    @classmethod
+    def verify_mcp_identity_token(cls, token: str, app_id: str) -> str:
+        try:
+            response = EnterpriseRequest.send_request(
+                "POST",
+                "/mcp/verify-token",
+                json={"token": token, "app_id": app_id},
+            )
+        except EnterpriseServiceError as e:
+            raise MCPTokenError(str(e) or "forwarded identity verification failed") from e
+        except (httpx.HTTPError, ValueError) as e:
+            raise MCPTokenError(f"Enterprise API request failed: {type(e).__name__}: {e}") from e
+
+        email = response.get("email") if isinstance(response, dict) else None
+        if not isinstance(email, str) or not email:
+            raise MCPTokenError("invalid response shape from enterprise /mcp/verify-token")
+        return email
 
     @classmethod
     def initiate_device_flow_sso(cls, signed_state: str) -> dict:
@@ -307,6 +331,16 @@ class EnterpriseService:
                 ret[key] = curr
 
             return ret
+
+        @classmethod
+        def inherit_app_access_mode(cls, source_app_id: str, target_app_id: str) -> None:
+            """Inherit a source app's mode, preserving the copy path's legacy public fallback."""
+            try:
+                access_mode = cls.get_app_access_mode_by_id(source_app_id).access_mode
+            except Exception:
+                # Preserve the existing copy behavior, including read failures for old apps without settings.
+                access_mode = "public"
+            cls.update_app_access_mode(target_app_id, access_mode)
 
         @classmethod
         def update_app_access_mode(cls, app_id: str, access_mode: str):

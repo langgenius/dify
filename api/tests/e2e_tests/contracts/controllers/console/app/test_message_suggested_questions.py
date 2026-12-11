@@ -8,6 +8,7 @@ from http import HTTPStatus
 from uuid import uuid4
 
 import pytest
+from dify_trace_sdk.testing import RecordingEgress
 from flask import Flask
 from sqlalchemy import Connection, Engine, delete, event, func, select, text, update
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
@@ -16,11 +17,13 @@ from werkzeug.test import TestResponse
 import controllers.console.wraps as console_wraps
 from controllers.console.app import message as controller
 from enums import DeploymentEdition
+from extensions.application_services.agent import build_agent_app_repository
 from extensions.application_services.app import AppServices, build_app_services
 from extensions.application_services.rbac import RBACServices
 from extensions.ext_application_services import _build_oauth_server_service
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
+from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs import login
 from libs.external_api import ExternalApi
@@ -40,16 +43,17 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, AppModelConfig, Conversation, DifySetup, Message
 from models.provider import Provider, TenantDefaultModel
-from repositories.app.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
 from repositories.message_repository import MessageRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.app.agent_app_service import AgentAppAccessService
-from services.app_tracing_config_gateway import OpsTraceManagerGateway
+from services.agent.agent_app_service import AgentAppAccessService
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.app_tracing_config_service import AppTracingConfigService
 from services.entities.message_entities import MessageAccount
+from services.evaluation_service import EvaluationService
 from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
 from services.message_suggested_questions_queries import SuggestedQuestionsQuery
 from services.message_suggested_questions_service import (
@@ -60,6 +64,7 @@ from services.recommended_app_package_service import RecommendedAppPackageServic
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
 from tests.helpers.unit.rbac_fakes import RBACDomain
+from tests.helpers.unit.services.tracing_ports import deployment_provider_configs, untraced_scopes
 
 
 @dataclass
@@ -181,28 +186,44 @@ def harness(
         monkeypatch, LOGIN_DISABLED=True, RBAC_ENABLED=False, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY
     )
     redis = RedisClientWrapper()
+    agent_package_exporter = RosterAgentPackageExporter(
+        storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+    )
     app_services = build_app_services(
         database_client=sqlite_session_factory,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
+        agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,
         tracing_configs=AppTracingConfigService(
             configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),
-            provider=OpsTraceManagerGateway(),
+            provider=deployment_provider_configs(RecordingEgress([], grpc_target=None)),
         ),
         oauth=_build_oauth_server_service(database_client=sqlite_session_factory, redis=redis),
+        agent_packages=agent_package_exporter,
         recommended_packages=RecommendedAppPackageService(
             sources=DatabaseRecommendedAppCatalogRepository(sqlite_session_factory, redis=redis),
-            exporter=RosterAgentPackageExporter(),
+            exporter=agent_package_exporter,
         ),
     )
     flask_app = Flask(__name__)
     flask_app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
     db.init_app(flask_app)
-    queries = SuggestedQuestionsQuery(session_factory=sqlite_session_factory, repository_factory=MessageRepository)
+    queries = SuggestedQuestionsQuery(
+        session_factory=sqlite_session_factory, repository=MessageRepository(session_factory=sqlite_session_factory)
+    )
     services = _Services(
         app_services,
-        _Agents(AgentAppAccessService(references=AgentAppRepository(session_factory=sqlite_session_factory))),
-        MessageSuggestedQuestionsService(queries=queries, generator=SuggestedQuestionsGenerator()),
+        _Agents(
+            AgentAppAccessService(
+                store=AgentAppRepository(
+                    session_factory=sqlite_session_factory,
+                    stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+                )
+            )
+        ),
+        MessageSuggestedQuestionsService(
+            queries=queries, generator=SuggestedQuestionsGenerator(trace_scopes=untraced_scopes())
+        ),
         rbac_domain.rbac,
     )
     flask_app.extensions["application_services"] = services

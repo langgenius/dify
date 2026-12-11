@@ -1,5 +1,5 @@
 import type { KnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
-import type { KnowledgeRetrievalV2Mode, KnowledgeRetrievalV2SpaceSummary } from './types'
+import type { KnowledgeRetrievalV2SpaceSummary } from './types'
 
 const MAX_CONTROL_SPACES = 10
 
@@ -59,21 +59,17 @@ export const toControlSpaceSummary = (space: {
     control_space_id: space.control_space_id,
     name: space.technical_summary?.name ?? space.control_space_id,
     icon: space.technical_summary?.icon,
-    default_mode:
-      mode === 'fast' || mode === 'deep' || mode === 'research'
-        ? (mode as KnowledgeRetrievalV2Mode)
-        : undefined,
+    default_mode: mode === 'fast' || mode === 'deep' || mode === 'research' ? mode : undefined,
     top_k: firstNumber(profile, 'topK', 'top_k'),
     rerank_enabled: typeof rerank?.enabled === 'boolean' ? rerank.enabled : undefined,
   }
 }
 
-/** Mirrors the published binding sync, which authorizes every selected space with these capabilities. */
+/** App authors need read/query access to a space, not permission to manage its sharing settings. */
 export const canBindControlSpace = (
   space: Pick<KnowledgeFsSpaceListItemResponse, 'permission_keys' | 'state' | 'technical_status'>,
 ) =>
   space.state === 'active' &&
   space.technical_status === 'available' &&
   space.permission_keys.includes('knowledge_space_read') &&
-  space.permission_keys.includes('knowledge_space_query') &&
-  space.permission_keys.includes('knowledge_space_access_config')
+  space.permission_keys.includes('knowledge_space_query')

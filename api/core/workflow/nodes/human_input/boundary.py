@@ -13,21 +13,27 @@ from graphon.engine_events import (
     NodeRunStartedEvent,
     NodeRunSucceededEvent,
 )
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import BuiltinNodeTypes
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.segments import StringSegment
 
 from .constants import OUTPUT_FIELD_ACTION_ID, OUTPUT_FIELD_ACTION_VALUE, OUTPUT_FIELD_RENDERED_CONTENT, TIMEOUT_HANDLE
 from .pause_reason import HumanInputRequired
+from .session_binding import default_session_binding
+
+
+class HumanInputPauseReasonResolutionError(LookupError):
+    """Raised when a graph pause reason cannot be resolved into Dify-owned form state."""
 
 
 class HumanInputFormEventFilter:
-    """Adapt HITL callback results into Dify's form lifecycle event stream."""
+    """Adapt V1 callback results; V2 nodes emit their own form lifecycle events."""
 
     def __init__(self, *, form_repository: HumanInputFormSubmissionRepository) -> None:
         self._form_repository = form_repository
         self._node_titles: dict[str, str] = {}
+        self._v1_node_ids: set[str] = set()
         self._app_id: str | None = None
 
     @property
@@ -36,13 +42,21 @@ class HumanInputFormEventFilter:
 
     def initialize(self, context: EngineEventFilterContext) -> None:
         self._node_titles.clear()
+        # Graphon completion events can retain the default version. Route by
+        # the concrete node in the graph instead of the event's version field.
+        self._v1_node_ids = {
+            node.id
+            for node in (context.graph.root_node, *context.graph.nodes.values())
+            if node.node_type == BuiltinNodeTypes.HUMAN_INPUT and node.version() == "1"
+        }
         self._app_id = get_system_text(context.runtime_state.variable_pool, SystemVariableKey.APP_ID)
 
     def on_event(self, event: EngineEvent) -> Iterable[EngineEvent]:
-        if isinstance(event, NodeRunStartedEvent) and event.node_type == BuiltinNodeTypes.HUMAN_INPUT:
-            self._node_titles[event.id] = event.node_title
-        elif isinstance(event, NodeRunSucceededEvent) and event.node_type == BuiltinNodeTypes.HUMAN_INPUT:
-            yield self._completion_event(event)
+        if isinstance(event, NodeRunStartedEvent | NodeRunSucceededEvent) and event.node_id in self._v1_node_ids:
+            if isinstance(event, NodeRunStartedEvent):
+                self._node_titles[event.id] = event.node_title
+            else:
+                yield self._completion_event(event)
 
         yield event
 
@@ -88,6 +102,26 @@ class HumanInputFormEventFilter:
         )
 
 
+def resolve_human_input_v1_pause_reason(
+    *,
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+    reason: HitlRequired,
+    form_repository: HumanInputFormSubmissionRepository,
+    variable_pool: ReadOnlyVariablePool | None,
+) -> HumanInputRequired:
+    """Load the legacy form from the V1 submission repository."""
+    node_version, form_id = default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)
+    if node_version != "1":
+        raise ValueError("Expected a Human Input v1 session")
+    record = form_repository.get_by_form_id(form_id)
+    if record is None:
+        raise HumanInputPauseReasonResolutionError(
+            f"missing human input form while enriching pause reason: form_id={form_id}, session_id={reason.session_id}"
+        )
+
+    return build_human_input_pause_reason(reason=reason, record=record, variable_pool=variable_pool)
+
+
 def human_input_container_selector(form_id: str) -> tuple[str, str]:
     return ("__dify_workflow_tool_hitl__", form_id)
 
@@ -99,7 +133,11 @@ def resolve_human_input_node_id(*, node_id: str, form_id: str, variable_pool: Re
 
 
 def build_human_input_pause_reason(
-    *, reason: HitlRequired, record: HumanInputFormRecord, variable_pool: ReadOnlyVariablePool | None
+    *,
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+    reason: HitlRequired,
+    record: HumanInputFormRecord,
+    variable_pool: ReadOnlyVariablePool | None,
 ) -> HumanInputRequired:
     """Format a materialized form without reading its repository."""
     form_id = record.form_id

@@ -4,6 +4,19 @@ from pathlib import Path
 
 from alembic.script import ScriptDirectory
 
+from tests.helpers.builder_migration import (
+    BUILDER_MAIN_REVISION,
+    BUILDER_MERGE_REVISION,
+    BUILDER_REVISION,
+    END_USER_AUTH_MERGE_REVISION,
+    END_USER_AUTH_REVISION,
+    EXTERNAL_AGENT_REVISION,
+    FILE_TRANSFER_REVISION,
+    FINAL_MERGE_REVISION,
+    KNOWLEDGE_AGENT_REVISION,
+    resolve_single_head_after_final_merge,
+)
+
 _VERSIONS = Path(__file__).resolve().parents[4] / "migrations/versions"
 _MAIN_HEAD = "d6b9e2f1a407"
 # KnowledgeFS revisions run in this order after main's head, without merge revisions.
@@ -31,7 +44,25 @@ def _scripts() -> ScriptDirectory:
 
 
 def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
-    assert _scripts().get_heads() == [_KNOWLEDGE_FS_CHAIN[-1]]
+    scripts = _scripts()
+    resolve_single_head_after_final_merge(scripts)
+    final_merge = scripts.get_revision(FINAL_MERGE_REVISION)
+    assert final_merge is not None
+    assert final_merge.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)
+    file_transfer = scripts.get_revision(FILE_TRANSFER_REVISION)
+    assert file_transfer is not None
+    assert file_transfer.down_revision == EXTERNAL_AGENT_REVISION
+    auth_merge = scripts.get_revision(END_USER_AUTH_MERGE_REVISION)
+    assert auth_merge is not None
+    assert auth_merge.down_revision == (BUILDER_MERGE_REVISION, END_USER_AUTH_REVISION)
+    builder_merge = scripts.get_revision(BUILDER_MERGE_REVISION)
+    assert builder_merge is not None
+    assert builder_merge.down_revision == (BUILDER_REVISION, KNOWLEDGE_AGENT_REVISION)
+    builder = scripts.get_revision(BUILDER_REVISION)
+    assert builder is not None
+    assert builder.down_revision == BUILDER_MAIN_REVISION
+    main_ancestors = {revision.revision for revision in scripts.iterate_revisions(BUILDER_MAIN_REVISION, "base")}
+    assert set(_KNOWLEDGE_FS_CHAIN) <= main_ancestors
 
 
 def test_upgrade_from_main_head_applies_knowledge_fs_chain_linearly() -> None:
@@ -39,7 +70,7 @@ def test_upgrade_from_main_head_applies_knowledge_fs_chain_linearly() -> None:
     applied_on_main = {revision.revision for revision in scripts.iterate_revisions(_MAIN_HEAD, "base")}
     pending = [
         revision.revision
-        for revision in reversed(list(scripts.iterate_revisions("heads", "base")))
+        for revision in reversed(list(scripts.iterate_revisions(_KNOWLEDGE_FS_CHAIN[-1], "base")))
         if revision.revision not in applied_on_main
     ]
 

@@ -1,16 +1,29 @@
+import type { ReactNode } from 'react'
+import type { HumanInputFormData } from '@/types/workflow'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
+import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
+import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { createHttpError } from '@/service/http-error'
 import { AppSourceType } from '@/service/share'
-import { createWorkflowProcessFixture } from '@/test/fixtures/workflow-process'
+import {
+  createHumanInputFormFixture,
+  createWorkflowProcessFixture,
+} from '@/test/fixtures/workflow-process'
 import GenerationItem from '../index'
 
 const mockFetchMoreLikeThis = vi.fn()
 const mockFetchTextGenerationMessage = vi.fn()
 const mockUpdateFeedback = vi.fn()
 const mockOnOpenLog = vi.fn()
-const mockSubmitHumanInputForm = vi.fn()
 const mockSubmitHumanInputFormWorkflow = vi.fn()
 const mockToastWarning = vi.fn()
+const mockToastError = vi.fn()
+vi.mock('@/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/config')>()),
+  ENABLE_HITL_IM: true,
+}))
 vi.mock('@/next/navigation', () => ({
   useParams: () => ({
     appId: 'app-1',
@@ -22,7 +35,6 @@ vi.mock('@/service/share', async () => {
   return {
     ...actual,
     fetchMoreLikeThis: (...args: unknown[]) => mockFetchMoreLikeThis(...args),
-    submitHumanInputForm: (...args: unknown[]) => mockSubmitHumanInputForm(...args),
     updateFeedback: (...args: unknown[]) => mockUpdateFeedback(...args),
   }
 })
@@ -31,63 +43,45 @@ vi.mock('@/service/workflow', () => ({
   submitHumanInputForm: (...args: unknown[]) => mockSubmitHumanInputFormWorkflow(...args),
 }))
 
-vi.mock('@/service/debug', () => ({
-  fetchTextGenerationMessage: (...args: unknown[]) => mockFetchTextGenerationMessage(...args),
-}))
-
-vi.mock('@/app/components/base/chat/chat/context', () => ({
-  useChatContext: () => ({
-    config: {
-      text_to_speech: {
-        voice: 'alloy',
-      },
-    },
-  }),
-}))
-
-vi.mock('@/app/components/base/markdown', () => ({
-  Markdown: ({ content }: { content: string }) => <div>{`markdown:${content}`}</div>,
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.messages.byMessageId.get': (input) => mockFetchTextGenerationMessage(input),
+    }),
+  }
+})
 
 vi.mock('@/app/notifications', () => ({
   toast: {
     warning: (...args: unknown[]) => mockToastWarning(...args),
+    error: (...args: unknown[]) => mockToastError(...args),
     success: vi.fn(),
   },
 }))
 
-vi.mock('../workflow-body', () => ({
-  default: ({
-    currentTab,
-    onSubmitHumanInputForm,
-    onSwitchTab,
-  }: {
-    currentTab: string
-    onSubmitHumanInputForm: (
-      token: string,
-      data: { inputs: Record<string, string>; action: string },
-    ) => Promise<void>
-    onSwitchTab: (tab: string) => Promise<void>
-  }) => (
-    <div>
-      <div>{`workflow-body:${currentTab}`}</div>
-      <button
-        onClick={() =>
-          void onSubmitHumanInputForm('token-1', { action: 'submit', inputs: { name: 'dify' } })
-        }
-      >
-        submit-human-input
-      </button>
-      <button onClick={() => void onSwitchTab('LOG')}>switch-workflow-tab</button>
-    </div>
-  ),
-}))
-
-describe('GenerationItem', () => {
-  beforeEach(() => {
-    vi.resetAllMocks()
+const renderItem = (ui: ReactNode) =>
+  render(ui, {
+    wrapper: ({ children }) => <ChatContextProvider chatList={[]}>{children}</ChatContextProvider>,
   })
 
+const reachableForm = (overrides: Partial<HumanInputFormData> = {}) =>
+  createHumanInputFormFixture({
+    form_content: 'Name {{#$output.name#}}',
+    inputs: [
+      {
+        type: InputVarType.paragraph,
+        output_variable_name: 'name',
+        default: { type: 'constant', value: '', selector: [] },
+      },
+    ],
+    actions: [{ id: 'submit', title: 'Submit', button_style: UserActionButtonType.Primary }],
+    ...overrides,
+  })
+
+describe('GenerationItem', () => {
   it('should render markdown content and allow more-like-this recursion', async () => {
     const user = userEvent.setup()
     mockFetchMoreLikeThis.mockResolvedValue({
@@ -96,7 +90,7 @@ describe('GenerationItem', () => {
     })
     mockUpdateFeedback.mockResolvedValue(undefined)
 
-    render(
+    renderItem(
       <GenerationItem
         appSourceType={AppSourceType.webApp}
         content="hello world"
@@ -111,14 +105,14 @@ describe('GenerationItem', () => {
       />,
     )
 
-    expect(screen.getByText('markdown:hello world')).toBeInTheDocument()
+    expect(await screen.findByText('hello world')).toBeInTheDocument()
 
     await user.click(
       screen.getByRole('button', { name: /(?:^|\.)feature\.moreLikeThis\.title(?=$|:)/ }),
     )
 
     await waitFor(() => {
-      expect(screen.getByText('markdown:follow up answer')).toBeInTheDocument()
+      expect(screen.getByText('follow up answer')).toBeInTheDocument()
     })
     expect(mockFetchMoreLikeThis).toHaveBeenCalledWith('msg-1', AppSourceType.webApp, undefined)
 
@@ -144,7 +138,7 @@ describe('GenerationItem', () => {
       message_files: [{ belongs_to: 'assistant', id: 'file-1' }],
     })
 
-    render(
+    renderItem(
       <GenerationItem
         appSourceType={AppSourceType.webApp}
         content="hello world"
@@ -159,8 +153,7 @@ describe('GenerationItem', () => {
     await user.click(screen.getByRole('button', { name: /(?:^|\.)operation\.log(?=$|:)/ }))
 
     expect(mockFetchTextGenerationMessage).toHaveBeenCalledWith({
-      appId: 'app-1',
-      messageId: 'msg-1',
+      params: { app_id: 'app-1', message_id: 'msg-1' },
     })
     expect(mockOnOpenLog).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -177,7 +170,7 @@ describe('GenerationItem', () => {
   })
 
   it('keeps the log action absent without an owning surface', () => {
-    render(
+    renderItem(
       <GenerationItem
         appSourceType={AppSourceType.webApp}
         content="Answer"
@@ -200,7 +193,7 @@ describe('GenerationItem', () => {
       answer: 'Child answer',
       message: [{ role: 'user', text: 'Child prompt' }],
     })
-    render(
+    renderItem(
       <GenerationItem
         appSourceType={AppSourceType.webApp}
         content="Parent answer"
@@ -214,7 +207,7 @@ describe('GenerationItem', () => {
     )
 
     await user.click(screen.getByRole('button', { name: /feature\.moreLikeThis\.title/ }))
-    expect(await screen.findByText('markdown:Child answer')).toBeInTheDocument()
+    expect(await screen.findByText('Child answer')).toBeInTheDocument()
     await user.click(screen.getAllByRole('button', { name: /operation\.log/ })[1]!)
 
     await waitFor(() =>
@@ -229,65 +222,89 @@ describe('GenerationItem', () => {
       ),
     )
     expect(mockFetchTextGenerationMessage).toHaveBeenCalledExactlyOnceWith({
-      appId: 'app-1',
-      messageId: 'child-message',
+      params: { app_id: 'app-1', message_id: 'child-message' },
     })
   })
 
-  it('should route human input submissions to the workflow service for installed apps', async () => {
+  it.each(['1', '2', undefined] as const)(
+    'submits the installed workflow form with its matching version %s',
+    async (version) => {
+      const user = userEvent.setup()
+      renderItem(
+        <GenerationItem
+          appSourceType={AppSourceType.installedApp}
+          content="workflow result"
+          isError={false}
+          isWorkflow
+          messageId="msg-1"
+          onRetry={vi.fn()}
+          siteInfo={null}
+          workflowProcessData={createWorkflowProcessFixture({
+            status: WorkflowRunningStatus.Paused,
+            resultText: 'workflow result',
+            humanInputFormDataList: [
+              reachableForm({
+                form_id: 'another-form',
+                node_id: 'another-node',
+                form_token: 'another-token',
+                form_version: version === '2' ? '1' : '2',
+                display_in_ui: false,
+              }),
+              reachableForm({ form_version: version }),
+            ],
+          })}
+        />,
+      )
+
+      expect(await screen.findByText('workflow result')).toBeInTheDocument()
+      await user.type(screen.getByRole('textbox', { name: 'name' }), 'Dify')
+      await user.click(screen.getByRole('button', { name: 'Submit' }))
+
+      expect(mockSubmitHumanInputFormWorkflow).toHaveBeenCalledWith(
+        'token-1',
+        { action: 'submit', inputs: { name: 'Dify' } },
+        version,
+      )
+    },
+  )
+
+  it('uses the current form version after workflow state updates', async () => {
     const user = userEvent.setup()
-    render(
+    const view = (version: HumanInputFormData['form_version']) => (
       <GenerationItem
         appSourceType={AppSourceType.installedApp}
-        content="workflow result"
+        content=""
         isError={false}
         isWorkflow
-        messageId="msg-1"
         onRetry={vi.fn()}
         siteInfo={null}
         workflowProcessData={createWorkflowProcessFixture({
-          resultText: 'workflow result',
+          status: WorkflowRunningStatus.Paused,
+          humanInputFormDataList: [reachableForm({ form_version: version })],
         })}
-      />,
+      />
     )
+    const { rerender } = renderItem(view('1'))
+    await user.type(screen.getByRole('textbox', { name: 'name' }), 'First')
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    rerender(view('2'))
+    const name = screen.getByRole('textbox', { name: 'name' })
+    await user.clear(name)
+    await user.type(name, 'Second')
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
 
-    expect(screen.getByText('workflow-body:RESULT')).toBeInTheDocument()
-
-    await user.click(screen.getByText('submit-human-input'))
-
-    expect(mockSubmitHumanInputFormWorkflow).toHaveBeenCalledWith('token-1', {
-      action: 'submit',
-      inputs: { name: 'dify' },
-    })
-  })
-
-  it('should route human input submissions to the share service and allow workflow tab switching', async () => {
-    const user = userEvent.setup()
-    render(
-      <GenerationItem
-        appSourceType={AppSourceType.webApp}
-        content="workflow result"
-        isError={false}
-        isWorkflow
-        messageId="msg-1"
-        onRetry={vi.fn()}
-        siteInfo={null}
-        workflowProcessData={createWorkflowProcessFixture({
-          resultText: 'workflow result',
-        })}
-      />,
+    expect(mockSubmitHumanInputFormWorkflow).toHaveBeenNthCalledWith(
+      1,
+      'token-1',
+      { action: 'submit', inputs: { name: 'First' } },
+      '1',
     )
-
-    expect(screen.getByText('workflow-body:RESULT')).toBeInTheDocument()
-
-    await user.click(screen.getByText('submit-human-input'))
-    await user.click(screen.getByText('switch-workflow-tab'))
-
-    expect(mockSubmitHumanInputForm).toHaveBeenCalledWith('token-1', {
-      action: 'submit',
-      inputs: { name: 'dify' },
-    })
-    expect(screen.getByText('workflow-body:LOG')).toBeInTheDocument()
+    expect(mockSubmitHumanInputFormWorkflow).toHaveBeenNthCalledWith(
+      2,
+      'token-1',
+      { action: 'submit', inputs: { name: 'Second' } },
+      '2',
+    )
   })
 
   it('should clear recursive results when requested or when the parent reloads', async () => {
@@ -297,7 +314,7 @@ describe('GenerationItem', () => {
       id: 'msg-2',
     })
 
-    const { rerender } = render(
+    const { rerender } = renderItem(
       <GenerationItem
         appSourceType={AppSourceType.webApp}
         content="hello world"
@@ -317,7 +334,7 @@ describe('GenerationItem', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText('markdown:follow up answer')).toBeInTheDocument()
+      expect(screen.getByText('follow up answer')).toBeInTheDocument()
     })
 
     rerender(
@@ -336,10 +353,10 @@ describe('GenerationItem', () => {
       />,
     )
 
-    expect(screen.queryByText('markdown:follow up answer')).not.toBeInTheDocument()
+    expect(screen.queryByText('follow up answer')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /feature\.moreLikeThis\.title/ }))
-    expect(await screen.findByText('markdown:follow up answer')).toBeInTheDocument()
+    expect(await screen.findByText('follow up answer')).toBeInTheDocument()
 
     rerender(
       <GenerationItem
@@ -357,12 +374,45 @@ describe('GenerationItem', () => {
       />,
     )
 
-    expect(screen.queryByText('markdown:follow up answer')).not.toBeInTheDocument()
+    expect(screen.queryByText('follow up answer')).not.toBeInTheDocument()
+  })
+
+  it('reports a failed more-like-this request and lets the user retry', async () => {
+    const user = userEvent.setup()
+    mockFetchMoreLikeThis.mockReset()
+    mockToastWarning.mockReset()
+    mockFetchMoreLikeThis.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 500 }), { message: 'Generation unavailable' }),
+    )
+    mockFetchMoreLikeThis.mockResolvedValueOnce({ answer: 'retried answer', id: 'msg-2' })
+    renderItem(
+      <GenerationItem
+        appSourceType={AppSourceType.webApp}
+        content="hello world"
+        isError={false}
+        isInWebApp
+        messageId="msg-1"
+        moreLikeThis
+        onRetry={vi.fn()}
+        siteInfo={null}
+      />,
+    )
+    const moreLikeThis = screen.getByRole('button', {
+      name: /(?:^|\.)feature\.moreLikeThis\.title(?=$|:)/,
+    })
+
+    await user.click(moreLikeThis)
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('Generation unavailable'))
+
+    await user.click(moreLikeThis)
+    expect(await screen.findByText('retried answer')).toBeInTheDocument()
+    expect(mockFetchMoreLikeThis).toHaveBeenCalledTimes(2)
+    expect(mockToastWarning).not.toHaveBeenCalled()
   })
 
   it('should warn instead of requesting more-like-this without a message id', async () => {
     const user = userEvent.setup()
-    render(
+    renderItem(
       <GenerationItem
         appSourceType={AppSourceType.webApp}
         content="hello world"

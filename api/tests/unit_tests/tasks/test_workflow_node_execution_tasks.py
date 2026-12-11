@@ -10,12 +10,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowNodeExecution
 from graphon.entities.workflow_node_execution import WorkflowNodeExecutionMetadataKey
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus, WorkflowNodeExecutionStatus, WorkflowType
 from models import Account
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
+from models.workflow import WorkflowType as ModelWorkflowType
+from services.file_adapters import build_file_service
 from tasks.workflow_node_execution_tasks import (
     _create_node_execution_from_domain,
     _update_node_execution_from_domain,
@@ -116,7 +119,7 @@ def _stored_execution(
     app_id: str = APP_ID,
     process_data: dict[str, object] | None = None,
 ) -> WorkflowNodeExecutionModel:
-    return WorkflowNodeExecutionModel(
+    run = WorkflowNodeExecutionModel(
         id=execution_id,
         tenant_id=tenant_id,
         app_id=app_id,
@@ -137,11 +140,12 @@ def _stored_execution(
         error=None,
         elapsed_time=0,
         execution_metadata="{}",
-        created_at=datetime(2026, 8, 12, 1),
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by=ACCOUNT_ID,
         finished_at=None,
     )
+    run.created_at = datetime(2026, 8, 12, 1)
+    return run
 
 
 def test_create_helper_builds_real_mapped_model_with_serialized_runtime_values() -> None:
@@ -386,7 +390,7 @@ def test_delayed_nonterminal_node_write_cannot_revive_or_insert_a_live_node_afte
                 tenant_id=TENANT_ID,
                 app_id=APP_ID,
                 workflow_id=WORKFLOW_ID,
-                type=WorkflowType.WORKFLOW,
+                type=ModelWorkflowType(WorkflowType.WORKFLOW),
                 triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
                 version="1",
                 status=WorkflowExecutionStatus.STOPPED,
@@ -425,13 +429,14 @@ def test_delayed_nonterminal_node_write_cannot_revive_or_insert_a_live_node_afte
             app_id=APP_ID,
             user=user,
             triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            files=build_file_service(session_factory=sqlite_session_factory),
         )
         if writer == "sql":
             repository.save(execution)
         elif writer == "sql-batch":
             repository.save_many([execution])
         else:
-            repository.save_execution_data(execution)
+            repository._save_execution_data(execution)
     with sqlite_session_factory() as session:
         stored = session.get(WorkflowNodeExecutionModel, EXECUTION_ID)
         assert stored is not None
@@ -454,7 +459,7 @@ def test_delayed_write_preserves_node_cleanup_before_workflow_summary_finishes(
                 tenant_id=TENANT_ID,
                 app_id=APP_ID,
                 workflow_id=WORKFLOW_ID,
-                type=WorkflowType.WORKFLOW,
+                type=ModelWorkflowType(WorkflowType.WORKFLOW),
                 triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
                 version="1",
                 status=WorkflowExecutionStatus.RUNNING,

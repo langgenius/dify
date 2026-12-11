@@ -23,7 +23,7 @@ type Decode<T extends string> = T extends `${infer A}~1${infer B}`
 type Pointer<T, P extends string> = P extends `${infer H}/${infer R}`
   ? Pointer<Value<T, Decode<H>>, R>
   : Value<T, Decode<P>>
-export type Resolve<S, Root, D extends unknown[] = []> = D['length'] extends 24
+type Resolve<S, Root, D extends unknown[] = []> = D['length'] extends 24
   ? unknown
   : S extends { readonly $ref: `#/${infer P}` }
     ? Resolve<Pointer<Root, P>, Root, Next<D>>
@@ -119,18 +119,17 @@ export type InferSchema<
         ? Root extends { readonly [schemaTypeMap]: unknown }
           ? ReferencedSchema<Root, `#/${P}`, Json>
           : InferSchema<Pointer<Root, P>, Root, Next<D>, Json>
-        :
-            | (BaseSchema<S, Root, D, Json> &
-                (S extends { readonly oneOf: readonly (infer O)[] }
-                  ? InferSchema<O, Root, Next<D>, Json>
-                  : unknown) &
-                (S extends { readonly anyOf: readonly (infer O)[] }
-                  ? InferSchema<O, Root, Next<D>, Json>
-                  : unknown) &
-                (S extends { readonly allOf: infer A } ? AllOf<A, Root, D, Json> : unknown))
-            | (S extends { readonly nullable: true } ? null : never)
+        : | (BaseSchema<S, Root, D, Json> &
+              (S extends { readonly oneOf: readonly (infer O)[] }
+                ? InferSchema<O, Root, Next<D>, Json>
+                : unknown) &
+              (S extends { readonly anyOf: readonly (infer O)[] }
+                ? InferSchema<O, Root, Next<D>, Json>
+                : unknown) &
+              (S extends { readonly allOf: infer A } ? AllOf<A, Root, D, Json> : unknown))
+          | (S extends { readonly nullable: true } ? null : never)
 
-export type Method = 'get' | 'post' | 'put' | 'patch' | 'delete' | 'head' | 'options' | 'trace'
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete' | 'head' | 'options' | 'trace'
 export type OpenApiDocument = { readonly openapi: string; readonly paths: object }
 type Paths<S> = Value<S, 'paths'>
 type PathItem<S, P extends keyof Paths<S>> = Resolve<Paths<S>[P], S>
@@ -257,6 +256,18 @@ type RpcInput<O> = O extends unknown
           : unknown)
   : never
 type RpcResponse<T> = T extends undefined ? void : T
+/** The first call argument, including undefined when the operation accepts no input. */
+export type RpcInputs<Router> = {
+  [K in keyof Router]: Router[K] extends (...args: infer Args) => unknown
+    ? Args[0]
+    : RpcInputs<Router[K]>
+}
+/** Decoded successful results, matching awaited API calls (including void). */
+export type RpcOutputs<Router> = {
+  [K in keyof Router]: Router[K] extends (...args: never[]) => infer Result
+    ? Awaited<Result>
+    : RpcOutputs<Router[K]>
+}
 /** Resolve operation signatures only when a consumer accesses their route. */
 export type RpcRouter<S, Routes, Context extends object = object, Errors = object> = {
   [K in keyof Routes]: Routes[K] extends readonly [

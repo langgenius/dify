@@ -4,6 +4,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -11,21 +12,25 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
 import { useEffect, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 
-type Props = Readonly<{
+type Props = {
   inputs: Inputs
-}>
+}
+
+function formatChatInputValue(value: unknown): string {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    return String(value)
+  return ''
+}
 
 const ChatUserInput = ({ inputs }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const baseId = useId()
-  const { modelConfig, setInputs, canTestAndRun = false } = useContext(ConfigContext)
+  const { modelConfig, setInputs, canTestAndRun = false } = useDebugConfigurationContext()
   const debugInputReadonly = !canTestAndRun
 
   const promptVariables = modelConfig.configs.prompt_variables.filter(({ key, name }) => {
@@ -101,7 +106,7 @@ const ChatUserInput = ({ inputs }: Props) => {
                 {type === 'string' && (
                   <Input
                     aria-labelledby={`${baseId}-${key}-label`}
-                    value={inputs[key] ? `${inputs[key]}` : ''}
+                    value={inputs[key] ? formatChatInputValue(inputs[key]) : ''}
                     onValueChange={(value) => handleInputValueChange(key, value)}
                     placeholder={name}
                     maxLength={max_length}
@@ -113,7 +118,7 @@ const ChatUserInput = ({ inputs }: Props) => {
                     className="h-30 grow"
                     aria-labelledby={`${baseId}-${key}-label`}
                     placeholder={name}
-                    value={inputs[key] ? `${inputs[key]}` : ''}
+                    value={inputs[key] ? formatChatInputValue(inputs[key]) : ''}
                     onValueChange={(value) => {
                       handleInputValueChange(key, value)
                     }}
@@ -131,10 +136,11 @@ const ChatUserInput = ({ inputs }: Props) => {
                       handleInputValueChange(key, nextValue)
                     }}
                   >
-                    <SelectTrigger aria-labelledby={`${baseId}-${key}-label`} className="w-full">
+                    <SelectTrigger aria-labelledby={`${baseId}-${key}-label`}>
                       <SelectValue
                         placeholder={t(($) => $['placeholder.select'], { ns: 'common' })}
                       />
+                      <SelectIcon />
                     </SelectTrigger>
                     <SelectContent>
                       {(options || []).map((option) => (
@@ -150,7 +156,9 @@ const ChatUserInput = ({ inputs }: Props) => {
                   <Input
                     aria-labelledby={`${baseId}-${key}-label`}
                     type="number"
-                    value={inputs[key] ? `${inputs[key]}` : ''}
+                    value={
+                      inputs[key] || inputs[key] === 0 ? formatChatInputValue(inputs[key]) : ''
+                    }
                     onValueChange={(value) => handleInputValueChange(key, value)}
                     placeholder={name}
                     maxLength={max_length}

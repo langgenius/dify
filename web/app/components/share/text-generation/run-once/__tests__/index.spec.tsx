@@ -1,27 +1,30 @@
+import type { ComponentProps } from 'react'
 import type { InputValueTypes } from '../../types'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { fileUpload } from '@/app/components/base/file-uploader/utils'
 import type { PromptConfig, PromptVariable } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { VisionSettings } from '@/types/app'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { Resolution, TransferMethod } from '@/types/app'
+import { userInputsFormToPromptVariables } from '@/utils/model-config'
+import { buildResultRequestData, validateResultRequest } from '../../result/result-request'
 import RunOnce from '../index'
 
-vi.mock('@/hooks/use-breakpoints', () => {
-  const MediaType = {
-    pc: 'pc',
-    pad: 'pad',
-    mobile: 'mobile',
-  }
-  const mockUseBreakpoints = vi.fn(() => MediaType.pc)
-  return {
-    default: mockUseBreakpoints,
-    MediaType,
-  }
+const createFileEntity = (overrides: Partial<FileEntity> = {}): FileEntity => ({
+  id: 'default-file',
+  name: 'default.txt',
+  size: 128,
+  type: 'text/plain',
+  progress: 100,
+  transferMethod: TransferMethod.local_file,
+  supportFileType: 'document',
+  uploadedId: 'default-upload',
+  ...overrides,
 })
 
 const upload = vi.hoisted(() => vi.fn<typeof fileUpload>())
@@ -35,32 +38,22 @@ vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => (
 }))
 
 beforeEach(() => {
-  upload.mockImplementation(({ onSuccessCallback }) =>
+  upload.mockImplementation(({ file, onSuccessCallback }) => {
     onSuccessCallback({
-      id: 'upload-1',
-      name: 'example.txt',
-      size: 7,
-      mime_type: 'text/plain',
+      id: `upload-${file.name}`,
+      name: file.name,
+      size: file.size,
+      mime_type: file.type,
       extension: 'txt',
       created_at: 1,
-      created_by: 'account-1',
+      created_by: 'user-1',
       preview_url: null,
       source_url: '',
-    }),
-  )
+    })
+  })
 })
 
-const uploadedFile = expect.objectContaining({
-  name: 'example.txt',
-  size: 7,
-  type: 'text/plain',
-  progress: 100,
-  transferMethod: TransferMethod.local_file,
-  supportFileType: 'document',
-  uploadedId: 'upload-1',
-})
-const getInputs = () =>
-  JSON.parse(screen.getByRole('status', { name: 'Input values' }).textContent!)
+const getInputs = () => JSON.parse(screen.getByRole('status', { name: 'Input values' }).textContent)
 
 const createPromptVariable = (overrides: Partial<PromptVariable>): PromptVariable => ({
   key: 'input',
@@ -121,14 +114,16 @@ const setup = (
   overrides: {
     promptConfig?: PromptConfig
     visionConfig?: VisionSettings
-    runControl?: React.ComponentProps<typeof RunOnce>['runControl']
+    runControl?: ComponentProps<typeof RunOnce>['runControl']
   } = {},
 ) => {
   const onInputsChange = vi.fn()
   const onSend = vi.fn()
+  const onValidation = vi.fn()
   const onVisionFilesChange = vi.fn()
 
   const Wrapper = () => {
+    const { t } = useTranslation(['share', 'appDebug', 'common', 'workflow'])
     const [inputs, setInputs] = useState<Record<string, InputValueTypes>>({})
     const inputsRef = useRef<Record<string, InputValueTypes>>({})
     return (
@@ -144,7 +139,25 @@ const setup = (
             setInputs(updated)
             onInputsChange(updated)
           }}
-          onSend={() => onSend(inputsRef.current)}
+          onSend={() => {
+            const validation = validateResultRequest({
+              completionFiles: [],
+              inputs,
+              isCallBatchAPI: false,
+              promptConfig: overrides.promptConfig || basePromptConfig,
+              t,
+            })
+            onValidation(validation)
+            if (!validation.canSend) return
+            onSend(
+              buildResultRequestData({
+                completionFiles: [],
+                inputs,
+                promptConfig: overrides.promptConfig || basePromptConfig,
+                visionConfig: overrides.visionConfig || baseVisionConfig,
+              }),
+            )
+          }}
           visionConfig={overrides.visionConfig || baseVisionConfig}
           onVisionFilesChange={onVisionFilesChange}
           runControl={overrides.runControl ?? null}
@@ -158,6 +171,7 @@ const setup = (
     ...utils,
     onInputsChange,
     onSend,
+    onValidation,
     onVisionFilesChange,
   }
 }
@@ -175,7 +189,7 @@ describe('RunOnce', () => {
       })
     })
 
-    expect(screen.getByText('common.imageUploader.imageUpload'))!.toBeInTheDocument()
+    expect(screen.getByText('common.imageUploader.imageUpload')).toBeInTheDocument()
   })
 
   it('should update inputs when user edits fields', async () => {
@@ -235,10 +249,12 @@ describe('RunOnce', () => {
     })
     await user.click(screen.getByRole('button', { name: 'share.generation.run' }))
     expect(onSend).toHaveBeenCalledExactlyOnceWith({
-      textInput: 'default text',
-      paragraphInput: 'paragraph default',
-      numberInput: 42,
-      checkboxInput: false,
+      inputs: {
+        textInput: 'default text',
+        paragraphInput: 'paragraph default',
+        numberInput: 42,
+        checkboxInput: false,
+      },
     })
   })
 
@@ -272,7 +288,7 @@ describe('RunOnce', () => {
     const stopButton = screen.getByRole('button', {
       name: 'share.generation.stopRun:{"defaultValue":"Stop Run"}',
     })
-    expect(stopButton)!.toBeDisabled()
+    expect(stopButton).toBeDisabled()
   })
 
   describe('select input type', () => {
@@ -307,62 +323,209 @@ describe('RunOnce', () => {
   })
 
   describe('file input types', () => {
-    it('should render file uploader for single file input', async () => {
+    const expectedLocalFile = {
+      type: 'document',
+      transfer_method: TransferMethod.local_file,
+      upload_file_id: 'default-upload',
+      url: '',
+    }
+    const expectedRemoteFile = {
+      type: 'document',
+      transfer_method: TransferMethod.remote_url,
+      upload_file_id: '',
+      url: 'https://example.com/remote.txt',
+    }
+    const expectedReplacementFile = {
+      ...expectedLocalFile,
+      upload_file_id: 'upload-replacement.txt',
+    }
+    const expectedRemainingFile = {
+      ...expectedLocalFile,
+      upload_file_id: 'upload-remaining.txt',
+    }
+
+    async function setupAndClearDefaultFiles(type: 'file' | 'file-list', required: boolean) {
       const user = userEvent.setup()
+      const file = createFileEntity()
+      const remoteFile = createFileEntity({
+        id: 'remote-file',
+        name: 'remote.txt',
+        transferMethod: TransferMethod.remote_url,
+        uploadedId: undefined,
+        url: 'https://example.com/remote.txt',
+      })
       const promptConfig: PromptConfig = {
-        prompt_template: 'template',
-        prompt_variables: [
-          createPromptVariable({
-            key: 'fileInput',
-            name: 'File Input',
-            type: 'file',
-          }),
-        ],
+        prompt_template: '',
+        prompt_variables: userInputsFormToPromptVariables([
+          {
+            [type]: {
+              variable: 'attachment',
+              label: 'Attachment',
+              required,
+              default: type === 'file' ? file : [file, remoteFile],
+              allowed_file_types: ['document'],
+              allowed_file_upload_methods: [TransferMethod.local_file, TransferMethod.remote_url],
+              max_length: 2,
+            },
+          },
+        ]),
       }
-      const { onInputsChange } = setup({
+      const { onSend, onValidation } = setup({
         promptConfig,
         visionConfig: { ...baseVisionConfig, enabled: false },
       })
+      const uploadButton = await screen.findByRole('button', {
+        name: 'common.fileUploader.uploadFromComputer',
+      })
+      const runButton = screen.getByRole('button', { name: 'share.generation.run' })
+
+      expect(screen.getByText('default.txt')).toBeInTheDocument()
+      expect(uploadButton).toBeDisabled()
+      await user.click(runButton)
+      expect(onSend).toHaveBeenLastCalledWith({
+        inputs: {
+          attachment: type === 'file' ? expectedLocalFile : [expectedLocalFile, expectedRemoteFile],
+        },
+      })
+
+      await user.click(screen.getByRole('button', { name: 'common.operation.clear' }))
+      expect(screen.queryByText('default.txt')).not.toBeInTheDocument()
+      expect(screen.queryByText('remote.txt')).not.toBeInTheDocument()
+      expect(uploadButton).toBeEnabled()
+      return { user, onSend, onValidation, uploadButton, runButton }
+    }
+
+    async function uploadAndRemoveReplacement(
+      type: 'file' | 'file-list',
+      user: ReturnType<typeof userEvent.setup>,
+      uploadButton: HTMLElement,
+      runButton: HTMLElement,
+      onSend: ReturnType<typeof vi.fn>,
+    ) {
+      const replacementFile = new File(['replacement'], 'replacement.txt', { type: 'text/plain' })
+      const remainingFile = new File(['remaining'], 'remaining.txt', { type: 'text/plain' })
+      await user.upload(
+        uploadButton.querySelector('input')!,
+        type === 'file' ? replacementFile : [replacementFile, remainingFile],
+      )
       await waitFor(() => {
-        expect(onInputsChange).toHaveBeenCalledWith({
-          fileInput: undefined,
+        const uploaded = expect.objectContaining({
+          uploadedId: 'upload-replacement.txt',
+          progress: 100,
+        })
+        const remaining = expect.objectContaining({
+          uploadedId: 'upload-remaining.txt',
+          progress: 100,
+        })
+        expect(getInputs()).toEqual({
+          attachment: type === 'file' ? uploaded : [uploaded, remaining],
         })
       })
-      await user.upload(
-        document.querySelector<HTMLInputElement>('input[type="file"]')!,
-        new File(['example'], 'example.txt', { type: 'text/plain' }),
+      expect(screen.getByText('replacement.txt')).toBeInTheDocument()
+      await user.click(runButton)
+      expect(onSend).toHaveBeenLastCalledWith({
+        inputs: {
+          attachment:
+            type === 'file'
+              ? expectedReplacementFile
+              : [expectedReplacementFile, expectedRemainingFile],
+        },
+      })
+
+      await user.click(
+        screen.getByRole('button', { name: 'common.operation.remove replacement.txt' }),
       )
-      expect(await screen.findByText('example.txt')).toBeInTheDocument()
-      await waitFor(() => expect(getInputs()).toEqual({ fileInput: uploadedFile }))
+      expect(screen.queryByText('replacement.txt')).not.toBeInTheDocument()
+    }
+
+    it('should submit, clear and replace the configured file default (required: true)', async () => {
+      const { user, onSend, onValidation, uploadButton, runButton } =
+        await setupAndClearDefaultFiles('file', true)
+
+      onSend.mockClear()
+      await user.click(runButton)
+      expect(onValidation).toHaveBeenLastCalledWith(expect.objectContaining({ canSend: false }))
+      expect(onSend).not.toHaveBeenCalled()
+
+      await uploadAndRemoveReplacement('file', user, uploadButton, runButton, onSend)
+      expect(uploadButton).toBeEnabled()
+
+      onSend.mockClear()
+      await user.click(runButton)
+      expect(onValidation).toHaveBeenLastCalledWith(expect.objectContaining({ canSend: false }))
+      expect(onSend).not.toHaveBeenCalled()
     })
 
-    it('should render file uploader for file-list input', async () => {
-      const user = userEvent.setup()
-      const promptConfig: PromptConfig = {
-        prompt_template: 'template',
-        prompt_variables: [
-          createPromptVariable({
-            key: 'fileListInput',
-            name: 'File List Input',
-            type: 'file-list',
-          }),
-        ],
-      }
-      const { onInputsChange } = setup({
-        promptConfig,
-        visionConfig: { ...baseVisionConfig, enabled: false },
-      })
-      await waitFor(() => {
-        expect(onInputsChange).toHaveBeenCalledWith({
-          fileListInput: [],
-        })
-      })
-      await user.upload(
-        document.querySelector<HTMLInputElement>('input[type="file"]')!,
-        new File(['example'], 'example.txt', { type: 'text/plain' }),
+    it('should submit, clear and replace the configured file default (required: false)', async () => {
+      const { user, onSend, uploadButton, runButton } = await setupAndClearDefaultFiles(
+        'file',
+        false,
       )
-      expect(await screen.findByText('example.txt')).toBeInTheDocument()
-      await waitFor(() => expect(getInputs()).toEqual({ fileListInput: [uploadedFile] }))
+
+      onSend.mockClear()
+      await user.click(runButton)
+      expect(onSend).toHaveBeenLastCalledWith({ inputs: { attachment: '' } })
+
+      await uploadAndRemoveReplacement('file', user, uploadButton, runButton, onSend)
+      expect(uploadButton).toBeEnabled()
+
+      onSend.mockClear()
+      await user.click(runButton)
+      expect(onSend).toHaveBeenLastCalledWith({ inputs: { attachment: '' } })
+    })
+
+    it('should submit, clear and replace the configured file-list default (required: true)', async () => {
+      const { user, onSend, onValidation, uploadButton, runButton } =
+        await setupAndClearDefaultFiles('file-list', true)
+
+      onSend.mockClear()
+      await user.click(runButton)
+      expect(onValidation).toHaveBeenLastCalledWith(expect.objectContaining({ canSend: false }))
+      expect(onSend).not.toHaveBeenCalled()
+
+      await uploadAndRemoveReplacement('file-list', user, uploadButton, runButton, onSend)
+      expect(screen.getByText('remaining.txt')).toBeInTheDocument()
+      await user.click(runButton)
+      expect(onSend).toHaveBeenLastCalledWith({
+        inputs: { attachment: [expectedRemainingFile] },
+      })
+      await user.click(
+        screen.getByRole('button', { name: 'common.operation.remove remaining.txt' }),
+      )
+      expect(screen.queryByText('remaining.txt')).not.toBeInTheDocument()
+      expect(uploadButton).toBeEnabled()
+
+      onSend.mockClear()
+      await user.click(runButton)
+      expect(onValidation).toHaveBeenLastCalledWith(expect.objectContaining({ canSend: false }))
+      expect(onSend).not.toHaveBeenCalled()
+    })
+
+    it('should submit, clear and replace the configured file-list default (required: false)', async () => {
+      const { user, onSend, uploadButton, runButton } = await setupAndClearDefaultFiles(
+        'file-list',
+        false,
+      )
+
+      onSend.mockClear()
+      await user.click(runButton)
+      expect(onSend).toHaveBeenLastCalledWith({ inputs: { attachment: [] } })
+
+      await uploadAndRemoveReplacement('file-list', user, uploadButton, runButton, onSend)
+      expect(screen.getByText('remaining.txt')).toBeInTheDocument()
+      await user.click(runButton)
+      expect(onSend).toHaveBeenLastCalledWith({
+        inputs: { attachment: [expectedRemainingFile] },
+      })
+      await user.click(
+        screen.getByRole('button', { name: 'common.operation.remove remaining.txt' }),
+      )
+      expect(screen.queryByText('remaining.txt')).not.toBeInTheDocument()
+      expect(uploadButton).toBeEnabled()
+
+      onSend.mockClear()
+      await user.click(runButton)
+      expect(onSend).toHaveBeenLastCalledWith({ inputs: { attachment: [] } })
     })
   })
 
@@ -375,7 +538,7 @@ describe('RunOnce', () => {
           createPromptVariable({
             key: 'jsonInput',
             name: 'JSON Input',
-            type: 'json_object' as PromptVariable['type'],
+            type: 'json_object',
           }),
         ],
       }
@@ -388,7 +551,7 @@ describe('RunOnce', () => {
       })
       onInputsChange.mockClear()
 
-      const codeEditor = screen.getByTestId('monaco-editor')
+      const codeEditor = await screen.findByTestId('monaco-editor')
       await user.click(codeEditor)
       await user.paste('{"key": "value"}')
 
@@ -426,7 +589,7 @@ describe('RunOnce', () => {
         expect(onInputsChange).toHaveBeenCalled()
       })
       expect(screen.queryByText('Hidden Input')).not.toBeInTheDocument()
-      expect(screen.getByText('Visible Input'))!.toBeInTheDocument()
+      expect(screen.getByText('Visible Input')).toBeInTheDocument()
     })
 
     it('should show optional label for non-required fields', async () => {
@@ -448,7 +611,7 @@ describe('RunOnce', () => {
       await waitFor(() => {
         expect(onInputsChange).toHaveBeenCalled()
       })
-      expect(screen.getByText('workflow.panel.optional'))!.toBeInTheDocument()
+      expect(screen.getByText('workflow.panel.optional')).toBeInTheDocument()
     })
   })
 
@@ -538,7 +701,7 @@ describe('RunOnce', () => {
         expect(onInputsChange).toHaveBeenCalled()
       })
       const input = screen.getByRole('textbox', { name: 'Text Input' })
-      expect(input)!.toHaveAttribute('maxLength', '100')
+      expect(input).toHaveAttribute('maxLength', '100')
     })
   })
 })

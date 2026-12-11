@@ -1,14 +1,27 @@
 import logging
+from collections.abc import Generator
+from contextlib import AbstractContextManager
+from copy import deepcopy
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from sqlalchemy import inspect
+from sqlalchemy import Engine, inspect
 from sqlalchemy.orm import Session
 
 from core.app.apps.base_app_generator import BaseAppGenerator
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
+from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
+from core.workflow.file_reference import resolve_file_record_id
+from extensions.storage.storage_type import StorageType
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus
+from graphon.file import File, FileType
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
-from models import CreatorUserRole, Workflow, WorkflowRun, WorkflowRunTriggeredFrom, WorkflowType
+from models import UploadFile, Workflow, WorkflowRun
+from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.workflow import WorkflowType as ModelWorkflowType
+from tests.helpers.unit.config_override import apply_config_overrides
 
 
 def _workflow_run(*, graph: str | None) -> WorkflowRun:
@@ -17,7 +30,7 @@ def _workflow_run(*, graph: str | None) -> WorkflowRun:
         tenant_id="tenant-1",
         app_id="app-1",
         workflow_id="workflow-1",
-        type=WorkflowType.CHAT,
+        type=ModelWorkflowType.CHAT,
         triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
         version="1",
         graph=graph,
@@ -28,7 +41,7 @@ def _workflow_run(*, graph: str | None) -> WorkflowRun:
     )
 
 
-def test_restore_workflow_run_graph(sqlite_session: Session):
+def test_restore_workflow_run_graph(sqlite_session: Session) -> None:
     workflow = Workflow(graph='{"nodes": [{"id": "edited"}]}')
     workflow_run = _workflow_run(graph='{"nodes": [{"id": "paused"}]}')
     sqlite_session.add(workflow_run)
@@ -53,7 +66,7 @@ def test_restore_workflow_run_graph_requires_persisted_snapshot(
     workflow_run_id: str | None,
     workflow_run: WorkflowRun | None,
     sqlite_session: Session,
-):
+) -> None:
     if workflow_run is not None:
         sqlite_session.add(workflow_run)
         sqlite_session.commit()
@@ -68,7 +81,7 @@ def test_restore_workflow_run_graph_requires_persisted_snapshot(
         )
 
 
-def test_validate_inputs_with_zero():
+def test_validate_inputs_with_zero() -> None:
     base_app_generator = BaseAppGenerator()
 
     var = VariableEntity(
@@ -95,7 +108,7 @@ def test_validate_inputs_with_zero():
     assert result == 0
 
 
-def test_validate_input_with_none_for_required_variable():
+def test_validate_input_with_none_for_required_variable() -> None:
     base_app_generator = BaseAppGenerator()
 
     for var_type in VariableEntityType:
@@ -116,7 +129,7 @@ def test_validate_input_with_none_for_required_variable():
         assert str(exc_info.value) == "test_var is required in input form"
 
 
-def test_validate_inputs_with_default_value():
+def test_validate_inputs_with_default_value() -> None:
     """Test that default values are used when input is None for optional variables"""
     base_app_generator = BaseAppGenerator()
 
@@ -331,7 +344,7 @@ def test_validate_inputs_with_default_value():
     assert result == [{"id": "file1", "name": "doc1.pdf"}, {"id": "file2", "name": "doc2.pdf"}]
 
 
-def test_validate_inputs_optional_file_with_empty_string():
+def test_validate_inputs_optional_file_with_empty_string() -> None:
     """Test that optional FILE variable with empty string returns None"""
     base_app_generator = BaseAppGenerator()
 
@@ -350,7 +363,7 @@ def test_validate_inputs_optional_file_with_empty_string():
     assert result is None
 
 
-def test_validate_inputs_optional_file_list_with_empty_list():
+def test_validate_inputs_optional_file_list_with_empty_list() -> None:
     """Test that optional FILE_LIST variable with empty list returns empty list (not None)"""
     base_app_generator = BaseAppGenerator()
 
@@ -371,7 +384,7 @@ def test_validate_inputs_optional_file_list_with_empty_list():
     assert result == []
 
 
-def test_validate_inputs_optional_file_list_with_empty_string():
+def test_validate_inputs_optional_file_list_with_empty_string() -> None:
     """Test that optional FILE_LIST variable with empty string returns None"""
     base_app_generator = BaseAppGenerator()
 
@@ -391,7 +404,7 @@ def test_validate_inputs_optional_file_list_with_empty_string():
     assert result is None
 
 
-def test_validate_inputs_required_file_with_empty_string_fails():
+def test_validate_inputs_required_file_with_empty_string_fails() -> None:
     """Test that required FILE variable with empty string still fails validation"""
     base_app_generator = BaseAppGenerator()
 
@@ -411,7 +424,7 @@ def test_validate_inputs_required_file_with_empty_string_fails():
     assert "must be a file" in str(exc_info.value)
 
 
-def test_validate_inputs_optional_file_with_empty_string_ignores_default():
+def test_validate_inputs_optional_file_with_empty_string_ignores_default() -> None:
     """Test that optional FILE variable with empty string returns None, not the default"""
     base_app_generator = BaseAppGenerator()
 
@@ -433,12 +446,12 @@ def test_validate_inputs_optional_file_with_empty_string_ignores_default():
 
 
 class TestBaseAppGeneratorExtras:
-    def test_wrap_stream_joins_worker_after_stream_exhaustion(self):
+    def test_wrap_stream_joins_worker_after_stream_exhaustion(self) -> None:
         base_app_generator = BaseAppGenerator()
         worker_thread = Mock()
         worker_thread.is_alive.return_value = False
 
-        def response_stream():
+        def response_stream() -> Generator[dict[str, str]]:
             yield {"event": "workflow_finished"}
 
         managed_stream = base_app_generator._wrap_stream_with_worker_thread_join(
@@ -454,12 +467,12 @@ class TestBaseAppGeneratorExtras:
 
         worker_thread.join.assert_called_once_with(timeout=300)
 
-    def test_wrap_stream_joins_worker_when_stream_closes(self):
+    def test_wrap_stream_joins_worker_when_stream_closes(self) -> None:
         base_app_generator = BaseAppGenerator()
         worker_thread = Mock()
         worker_thread.is_alive.return_value = False
 
-        def response_stream():
+        def response_stream() -> Generator[dict[str, str]]:
             yield {"event": "workflow_started"}
             yield {"event": "workflow_finished"}
 
@@ -473,7 +486,7 @@ class TestBaseAppGeneratorExtras:
 
         worker_thread.join.assert_called_once_with(timeout=300)
 
-    def test_join_worker_thread_warns_when_thread_remains_alive(self, caplog: pytest.LogCaptureFixture):
+    def test_join_worker_thread_warns_when_thread_remains_alive(self, caplog: pytest.LogCaptureFixture) -> None:
         worker_thread = Mock()
         worker_thread.name = "leaked-app-worker"
         worker_thread.is_alive.return_value = True
@@ -485,7 +498,7 @@ class TestBaseAppGeneratorExtras:
         assert "Possible app worker thread leak" in caplog.text
         assert "leaked-app-worker" in caplog.text
 
-    def test_prepare_user_inputs_converts_files_and_lists(self, monkeypatch: pytest.MonkeyPatch):
+    def test_prepare_user_inputs_converts_files_and_lists(self, monkeypatch: pytest.MonkeyPatch) -> None:
         base_app_generator = BaseAppGenerator()
 
         variables = [
@@ -540,7 +553,7 @@ class TestBaseAppGeneratorExtras:
         assert prepared["file_list"] == ["file-1", "file-2"]
         assert prepared["json"] == {"key": "value"}
 
-    def test_prepare_user_inputs_rejects_invalid_dict_inputs(self):
+    def test_prepare_user_inputs_rejects_invalid_dict_inputs(self) -> None:
         base_app_generator = BaseAppGenerator()
         variables = [
             VariableEntity(
@@ -558,7 +571,7 @@ class TestBaseAppGeneratorExtras:
                 tenant_id="tenant-id",
             )
 
-    def test_prepare_user_inputs_rejects_invalid_list_inputs(self):
+    def test_prepare_user_inputs_rejects_invalid_list_inputs(self) -> None:
         base_app_generator = BaseAppGenerator()
         variables = [
             VariableEntity(
@@ -576,12 +589,12 @@ class TestBaseAppGeneratorExtras:
                 tenant_id="tenant-id",
             )
 
-    def test_convert_to_event_stream(self):
+    def test_convert_to_event_stream(self) -> None:
         base_app_generator = BaseAppGenerator()
 
         assert base_app_generator.convert_to_event_stream({"ok": True}) == {"ok": True}
 
-        def _gen():
+        def _gen() -> Generator[dict[str, str] | str]:
             yield {"delta": "hi"}
             yield "ping"
 
@@ -591,14 +604,16 @@ class TestBaseAppGeneratorExtras:
         assert "\n\n" in converted[0]
         assert converted[1] == "event: ping\n\n"
 
-    def test_get_draft_var_saver_factory_debugger(self):
-        from core.app.entities.app_invoke_entities import InvokeFrom
+    def test_get_draft_var_saver_factory_debugger(self, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> None:
         from models import Account
 
+        monkeypatch.setattr(
+            "core.app.apps.base_app_generator.db",
+            SimpleNamespace(engine=sqlite_engine),
+        )
         base_app_generator = BaseAppGenerator()
         account = Account(name="Tester", email="tester@example.com")
         account.id = "account-id"
-        account.tenant_id = "tenant-id"
 
         factory = base_app_generator._get_draft_var_saver_factory(
             InvokeFrom.DEBUGGER,
@@ -613,3 +628,206 @@ class TestBaseAppGeneratorExtras:
         )
 
         assert saver is not None
+
+
+DEFAULT_FILE_TENANT_ID = "tenant-1"
+DEFAULT_FILE_END_USER_ID = "end-user-1"
+
+
+@pytest.fixture
+def default_upload_file(sqlite_session: Session) -> UploadFile:
+    file = UploadFile(
+        tenant_id=DEFAULT_FILE_TENANT_ID,
+        storage_type=StorageType.LOCAL,
+        key="default-file.gif",
+        name="default.gif",
+        size=5798,
+        extension="gif",
+        mime_type="image/gif",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="author-1",
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        used=False,
+    )
+    sqlite_session.add(file)
+    sqlite_session.commit()
+    return file
+
+
+def _file_input_variable(file: UploadFile, *, multiple: bool = False, required: bool = True) -> VariableEntity:
+    default = {
+        "id": "editor-id",
+        "uploadedId": file.id,
+        "transferMethod": "local_file",
+        "supportFileType": "image",
+        "type": "image/gif",
+        "name": "untrusted-name.gif",
+        "size": 1,
+        "base64Url": "https://expired.example/preview",
+    }
+    return VariableEntity(
+        variable="file",
+        label="File",
+        type=VariableEntityType.FILE_LIST if multiple else VariableEntityType.FILE,
+        required=required,
+        default=[default] if multiple else default,
+        allowed_file_types=["image"],
+        allowed_file_upload_methods=["local_file", "remote_url"],
+        max_length=2,
+    )
+
+
+def _prepare_file_inputs(
+    variable: VariableEntity, inputs: dict[str, object], invoke_from: InvokeFrom = InvokeFrom.SERVICE_API
+) -> File | list[File] | None:
+    prepared = BaseAppGenerator()._prepare_user_inputs(
+        user_inputs=inputs,
+        variables=[variable],
+        tenant_id=DEFAULT_FILE_TENANT_ID,
+        strict_type_validation=invoke_from == InvokeFrom.SERVICE_API,
+    )
+    file_input: File | list[File] | None = prepared["file"]
+    return file_input
+
+
+def _as_file(value: File | list[File] | None) -> File:
+    assert isinstance(value, File)
+    return value
+
+
+def _as_file_list(value: File | list[File] | None) -> list[File]:
+    assert isinstance(value, list)
+    return [_as_file(item) for item in value]
+
+
+def _file_access_scope(invoke_from: InvokeFrom = InvokeFrom.SERVICE_API) -> AbstractContextManager[None]:
+    return bind_file_access_scope(
+        FileAccessScope(
+            tenant_id=DEFAULT_FILE_TENANT_ID,
+            user_id=DEFAULT_FILE_END_USER_ID,
+            user_from=UserFrom.END_USER,
+            invoke_from=invoke_from,
+        )
+    )
+
+
+@pytest.mark.parametrize("required", [True, False])
+@pytest.mark.parametrize("multiple", [True, False])
+@pytest.mark.parametrize("invoke_from", [InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API])
+def test_omitted_file_uses_author_default(
+    default_upload_file: UploadFile, required: bool, multiple: bool, invoke_from: InvokeFrom
+) -> None:
+    variable = _file_input_variable(default_upload_file, multiple=multiple, required=required)
+    original_default = deepcopy(variable.default)
+    with _file_access_scope(invoke_from):
+        result = _prepare_file_inputs(variable, {}, invoke_from)
+    file = _as_file_list(result)[0] if multiple else _as_file(result)
+    assert resolve_file_record_id(file.reference) == default_upload_file.id
+    assert (file.filename, file.size) == (default_upload_file.name, default_upload_file.size)
+    assert variable.default == original_default
+    assert get_current_file_access_scope() is None
+
+
+@pytest.mark.parametrize("multiple", [False, True])
+def test_webapp_can_submit_configured_default_explicitly(default_upload_file: UploadFile, multiple: bool) -> None:
+    value = {"type": "image", "transfer_method": "local_file", "upload_file_id": default_upload_file.id}
+    with _file_access_scope(InvokeFrom.WEB_APP):
+        result = _prepare_file_inputs(
+            _file_input_variable(default_upload_file, multiple=multiple), {"file": [value] if multiple else value}
+        )
+    file = _as_file_list(result)[0] if multiple else _as_file(result)
+    assert resolve_file_record_id(file.reference) == default_upload_file.id
+
+
+def test_explicit_user_file_overrides_default(default_upload_file: UploadFile, sqlite_session: Session) -> None:
+    variable = _file_input_variable(default_upload_file)
+    variable.default["uploadedId"] = "00000000-0000-0000-0000-000000000000"
+    default_upload_file.created_by_role = CreatorUserRole.END_USER
+    default_upload_file.created_by = DEFAULT_FILE_END_USER_ID
+    sqlite_session.commit()
+    with _file_access_scope():
+        result = _prepare_file_inputs(
+            variable,
+            {"file": {"type": "image", "transfer_method": "local_file", "upload_file_id": default_upload_file.id}},
+        )
+    assert resolve_file_record_id(_as_file(result).reference) == default_upload_file.id
+
+
+@pytest.mark.parametrize("role", [CreatorUserRole.ACCOUNT, CreatorUserRole.END_USER])
+def test_caller_cannot_grant_unconfigured_file(
+    default_upload_file: UploadFile, sqlite_session: Session, role: CreatorUserRole
+) -> None:
+    variable = _file_input_variable(default_upload_file)
+    variable.default["uploadedId"] = "00000000-0000-0000-0000-000000000000"
+    default_upload_file.created_by_role = role
+    sqlite_session.commit()
+    with _file_access_scope(), pytest.raises(ValueError, match="Invalid upload file"):
+        _prepare_file_inputs(
+            variable,
+            {"file": {"type": "image", "transfer_method": "local_file", "upload_file_id": default_upload_file.id}},
+        )
+
+
+def test_default_cannot_grant_cross_tenant_file(default_upload_file: UploadFile, sqlite_session: Session) -> None:
+    default_upload_file.tenant_id = "other-tenant"
+    sqlite_session.commit()
+    with _file_access_scope(), pytest.raises(ValueError, match="Invalid upload file"):
+        _prepare_file_inputs(_file_input_variable(default_upload_file), {})
+
+
+def test_single_file_default_obeys_strict_file_type_validation(default_upload_file: UploadFile) -> None:
+    variable = _file_input_variable(default_upload_file)
+    variable.default["supportFileType"] = "document"
+    with _file_access_scope(), pytest.raises(ValueError, match="Detected file type does not match"):
+        _prepare_file_inputs(variable, {})
+
+
+@pytest.mark.parametrize("multiple", [False, True])
+def test_default_obeys_allowed_file_types(default_upload_file: UploadFile, multiple: bool) -> None:
+    variable = _file_input_variable(default_upload_file, multiple=multiple)
+    variable.allowed_file_types = [FileType.DOCUMENT]
+    with _file_access_scope(), pytest.raises(ValueError, match="File validation failed"):
+        _prepare_file_inputs(variable, {})
+
+
+def test_explicit_empty_file_list_stays_empty(default_upload_file: UploadFile) -> None:
+    with _file_access_scope():
+        assert (
+            _prepare_file_inputs(_file_input_variable(default_upload_file, multiple=True, required=False), {"file": []})
+            == []
+        )
+
+
+def test_explicitly_cleared_optional_file_stays_empty(default_upload_file: UploadFile) -> None:
+    with _file_access_scope():
+        assert _prepare_file_inputs(_file_input_variable(default_upload_file, required=False), {"file": ""}) is None
+
+
+def test_empty_file_list_default_does_not_satisfy_required_input(default_upload_file: UploadFile) -> None:
+    variable = _file_input_variable(default_upload_file, multiple=True)
+    variable.default = list[object]()
+    with _file_access_scope(), pytest.raises(ValueError, match="file is required"):
+        _prepare_file_inputs(variable, {})
+    variable.required = False
+    with _file_access_scope():
+        assert _prepare_file_inputs(variable, {}) == []
+
+
+@pytest.mark.parametrize("multiple", [False, True])
+def test_missing_file_without_default_is_still_required(default_upload_file: UploadFile, multiple: bool) -> None:
+    variable = _file_input_variable(default_upload_file, multiple=multiple)
+    variable.default = None
+    with _file_access_scope(), pytest.raises(ValueError, match="file is required"):
+        _prepare_file_inputs(variable, {})
+
+
+def test_api_shaped_and_remote_upload_defaults(
+    default_upload_file: UploadFile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apply_config_overrides(monkeypatch, FILES_URL="https://files.example.com")
+    variable = _file_input_variable(default_upload_file)
+    variable.default = {"type": "image", "transfer_method": "remote_url", "upload_file_id": default_upload_file.id}
+    with _file_access_scope():
+        result = _as_file(_prepare_file_inputs(variable, {}))
+    assert resolve_file_record_id(result.reference) == default_upload_file.id
+    assert result.transfer_method == "remote_url"

@@ -22,13 +22,27 @@ type CalendarPanelProps = {
   onSelect: (date: string, event: React.MouseEvent<Element> | React.KeyboardEvent<Element>) => void
   displayMonth: string
   onDisplayMonthChange: (month: string) => void
+  /**
+   * The `@daypicker/react` locale used for month names, weekdays, and the first day of the week.
+   * Defaults to US English.
+   */
   locale?: DayPickerProps['locale']
   timeZone?: string
+  /**
+   * The earliest selectable date, as `YYYY-MM-DD`.
+   */
   minDate?: string
+  /**
+   * The latest selectable date, as `YYYY-MM-DD`.
+   */
   maxDate?: string
+  /**
+   * Returns `true` for a `YYYY-MM-DD` date that cannot be selected.
+   */
   isDateUnavailable?: (date: string) => boolean
   labels: CalendarPanelLabels
   footer?: React.ReactNode
+  readOnly?: boolean
 }
 
 function CalendarPanel({
@@ -43,6 +57,7 @@ function CalendarPanel({
   isDateUnavailable,
   labels,
   footer,
+  readOnly,
 }: CalendarPanelProps) {
   const [monthPickerHeight, setMonthPickerHeight] = React.useState<number | null>(null)
   const choosingMonth = monthPickerHeight !== null
@@ -136,7 +151,7 @@ function CalendarPanel({
       {monthLabel}
       <span
         aria-hidden="true"
-        className={`${choosingMonth ? 'i-ri-arrow-up-s-line' : 'i-ri-arrow-down-s-line'} size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none`}
+        className={`${choosingMonth ? 'i-dify-ui-ri-arrow-up-s-line' : 'i-dify-ui-ri-arrow-down-s-line'} size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none`}
       />
     </Button>
   )
@@ -241,6 +256,7 @@ function CalendarPanel({
           minDate={minDate}
           maxDate={maxDate}
           isDateUnavailable={isDateUnavailable}
+          readOnly={readOnly}
         />
       )}
     </PickerPanel>

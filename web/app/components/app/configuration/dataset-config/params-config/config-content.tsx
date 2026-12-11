@@ -1,7 +1,6 @@
 'use client'
 
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { ModelParameterModalProps } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import type { ModelConfig } from '@/app/components/workflow/types'
 import type { DatasetConfigs } from '@/models/debug'
@@ -26,28 +25,30 @@ import { RerankingModeEnum } from '@/models/datasets'
 import { RETRIEVE_TYPE } from '@/types/app'
 import WeightedScore from './weighted-score'
 
-type Props = Readonly<{
+type Props = {
   datasetConfigs: DatasetConfigs
   onChange: (configs: DatasetConfigs, isRetrievalModeChange?: boolean) => void
   selectedDatasets?: DatasetDetailWithPartialMembersResponse[]
   isInWorkflow?: boolean
+  preserveRetrievalMode?: boolean
   singleRetrievalModelConfig?: ModelConfig
   onSingleRetrievalModelChange?: ModelParameterModalProps['setModel']
   onSingleRetrievalModelParamsChange?: ModelParameterModalProps['onCompletionParamsChange']
-}>
+}
 
 const noopModelChange: ModelParameterModalProps['setModel'] = () => {}
 const noopParamsChange: ModelParameterModalProps['onCompletionParamsChange'] = () => {}
 
-const ConfigContent: FC<Props> = ({
+const ConfigContent = ({
   datasetConfigs,
   onChange,
   isInWorkflow,
+  preserveRetrievalMode = false,
   singleRetrievalModelConfig: singleRetrievalConfig = {} as ModelConfig,
   onSingleRetrievalModelChange = noopModelChange,
   onSingleRetrievalModelParamsChange = noopParamsChange,
   selectedDatasets = [],
-}) => {
+}: Props) => {
   const reasoningLabelId = useId()
   const rerankLabelId = useId()
   const rerankOptionLabelId = useId()
@@ -57,7 +58,7 @@ const ConfigContent: FC<Props> = ({
   const type = datasetConfigs.retrieval_model
 
   useEffect(() => {
-    if (type === RETRIEVE_TYPE.oneWay) {
+    if (!preserveRetrievalMode && type === RETRIEVE_TYPE.oneWay) {
       onChange(
         {
           ...datasetConfigs,
@@ -66,7 +67,7 @@ const ConfigContent: FC<Props> = ({
         isInWorkflow,
       )
     }
-  }, [type, datasetConfigs, isInWorkflow, onChange])
+  }, [type, datasetConfigs, isInWorkflow, onChange, preserveRetrievalMode])
 
   const {
     modelList: rerankModelList,
@@ -123,7 +124,7 @@ const ConfigContent: FC<Props> = ({
       weights: {
         ...datasetConfigs.weights!,
         vector_setting: {
-          ...datasetConfigs.weights!.vector_setting!,
+          ...datasetConfigs.weights!.vector_setting,
           vector_weight: value.value[0]!,
         },
         keyword_setting: {
@@ -196,7 +197,7 @@ const ConfigContent: FC<Props> = ({
         reranking_enable: enable,
       })
     },
-    [currentRerankModel, datasetConfigs, onChange],
+    [currentRerankModel, datasetConfigs, onChange, t],
   )
 
   return (
@@ -210,7 +211,7 @@ const ConfigContent: FC<Props> = ({
       {type === RETRIEVE_TYPE.multiWay && (
         <>
           <div className="my-2 flex flex-col items-center py-1">
-            <div className="mr-2 mb-2 shrink-0 system-xs-semibold-uppercase text-text-secondary">
+            <div className="me-2 mb-2 shrink-0 system-xs-semibold-uppercase text-text-secondary">
               {t(($) => $.rerankSettings, { ns: 'dataset' })}
             </div>
             <Separator decorative variant="gradient" className="m-0" />
@@ -241,19 +242,24 @@ const ConfigContent: FC<Props> = ({
                 <div
                   key={option.value}
                   className={cn(
-                    'flex h-8 w-[calc((100%-8px)/2)] cursor-pointer items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg system-sm-medium text-text-secondary',
+                    'relative flex h-8 w-[calc((100%-8px)/2)] items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg system-sm-medium text-text-secondary',
                     selectedRerankMode === option.value &&
                       'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg text-text-primary',
                   )}
-                  onClick={() => handleRerankModeChange(option.value)}
                 >
-                  <div id={`${rerankOptionLabelId}-${option.value}`} className="truncate">
+                  <button
+                    type="button"
+                    id={`${rerankOptionLabelId}-${option.value}`}
+                    aria-pressed={selectedRerankMode === option.value}
+                    className="truncate rounded-lg border-0 bg-transparent p-0 text-inherit after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                    onClick={() => handleRerankModeChange(option.value)}
+                  >
                     {option.label}
-                  </div>
+                  </button>
                   <Infotip>
                     <InfotipTrigger
                       aria-labelledby={`${rerankOptionLabelId}-${option.value}`}
-                      className="ml-0.5 size-3.5"
+                      className="relative z-1 ms-0.5"
                     />
                     <InfotipContent
                       aria-labelledby={`${rerankOptionLabelId}-${option.value}`}
@@ -278,12 +284,12 @@ const ConfigContent: FC<Props> = ({
                 )}
                 <div
                   id={rerankLabelId}
-                  className="ml-1 system-sm-semibold leading-8 text-text-secondary"
+                  className="ms-1 system-sm-semibold leading-8 text-text-secondary"
                 >
                   {t(($) => $['modelProvider.rerankModel.key'], { ns: 'modelProvider' })}
                 </div>
                 <Infotip>
-                  <InfotipTrigger aria-labelledby={rerankLabelId} className="ml-1" />
+                  <InfotipTrigger aria-labelledby={rerankLabelId} className="ms-1" />
                   <InfotipContent aria-labelledby={rerankLabelId} className="w-50">
                     {t(($) => $['modelProvider.rerankModel.tip'], { ns: 'modelProvider' })}
                   </InfotipContent>

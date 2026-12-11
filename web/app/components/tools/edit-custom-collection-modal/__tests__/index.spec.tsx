@@ -1,40 +1,32 @@
-import type { ModalContextState } from '@/context/modal-context'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  act,
-  fireEvent,
-  render as renderWithoutPricing,
-  screen,
-  waitFor,
-} from '@testing-library/react'
+import { QueryClient } from '@tanstack/react-query'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
 import { toast } from '@/app/notifications'
-import { parseParamsSchema } from '@/service/tools'
+import { renderWithConsoleQuery } from '@/test/console/query-data'
 import EditCustomCollectionModal from '../index'
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
 
-vi.mock('@/service/tools', () => ({
-  parseParamsSchema: vi.fn(),
-}))
-const parseParamsSchemaMock = vi.mocked(parseParamsSchema)
-
-vi.mock('@/context/modal-context', () => ({
-  useModalContext: (): ModalContextState => ({
-    hasBlockingModalOpen: false,
-    setShowModerationSettingModal: vi.fn(),
-    setShowExternalDataToolModal: vi.fn(),
-    setShowAnnotationFullModal: vi.fn(),
-    setShowModelModal: vi.fn(),
-    setShowExternalKnowledgeAPIModal: vi.fn(),
-    setShowOpeningModal: vi.fn(),
-    setShowUpdatePluginModal: vi.fn(),
-  }),
-}))
+const parseParamsSchemaMock = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.api.schema.post
+  >(),
+)
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.toolProvider.api.schema.post': parseParamsSchemaMock,
+    }),
+  }
+})
 
 vi.mock('@/context/i18n', async () => {
   const actual = await vi.importActual<typeof import('@/context/i18n')>('@/context/i18n')
@@ -44,9 +36,9 @@ vi.mock('@/context/i18n', async () => {
   }
 })
 
-function render(...args: Parameters<typeof renderWithoutPricing>) {
+function render(...args: Parameters<typeof renderWithConsoleQuery>) {
   args[0] = <NuqsTestingAdapter onUrlUpdate={onPricingUrlUpdate}>{args[0]}</NuqsTestingAdapter>
-  return renderWithoutPricing(...args)
+  return renderWithConsoleQuery(...args)
 }
 
 describe('EditCustomCollectionModal', () => {
@@ -60,8 +52,10 @@ describe('EditCustomCollectionModal', () => {
     vi.clearAllMocks()
     toastNotifySpy.mockClear()
     parseParamsSchemaMock.mockResolvedValue({
+      credentials_schema: [],
       parameters_schema: [],
       schema_type: 'openapi',
+      warning: {},
     })
   })
 
@@ -114,7 +108,7 @@ describe('EditCustomCollectionModal', () => {
       await user.click(schemaInput)
       await user.paste('{}')
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('{}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } })
       })
 
       await user.click(screen.getByText('common.operation.save'))
@@ -161,7 +155,7 @@ describe('EditCustomCollectionModal', () => {
 
       // Wait for parseParamsSchema to be called and state to be updated
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('{}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } })
       })
 
       // Flush pending state updates from parseParamsSchema promise resolution
@@ -301,6 +295,35 @@ describe('EditCustomCollectionModal', () => {
         expect(callArg.credentials.api_key_value).toBeUndefined()
       })
     })
+
+    it('skips parsing the initial schema under StrictMode and parses after a user edit', async () => {
+      const user = userEvent.setup()
+      render(
+        <StrictMode>
+          <EditCustomCollectionModal
+            payload={editPayload}
+            onHide={mockOnHide}
+            onAdd={mockOnAdd}
+            onEdit={mockOnEdit}
+            onRemove={mockOnRemove}
+          />
+        </StrictMode>,
+      )
+
+      expect(screen.getByText('getUsers')).toBeInTheDocument()
+      expect(parseParamsSchemaMock).not.toHaveBeenCalled()
+
+      const schemaInput = screen.getByPlaceholderText('tools.createTool.schemaPlaceHolder')
+      await user.clear(schemaInput)
+      await user.click(schemaInput)
+      await user.paste('{"openapi": "3.1.0"}')
+
+      await waitFor(() => {
+        expect(parseParamsSchemaMock).toHaveBeenCalledExactlyOnceWith({
+          body: { schema: '{"openapi": "3.1.0"}' },
+        })
+      })
+    })
   })
 
   // Tests for Schema parsing
@@ -308,8 +331,11 @@ describe('EditCustomCollectionModal', () => {
     it('should parse schema and update params when schema changes', async () => {
       const user = userEvent.setup()
       parseParamsSchemaMock.mockResolvedValueOnce({
+        credentials_schema: [],
         parameters_schema: [
           {
+            author: '',
+            openapi: {},
             operation_id: 'newOp',
             summary: 'New operation',
             method: 'POST',
@@ -318,6 +344,7 @@ describe('EditCustomCollectionModal', () => {
           },
         ],
         schema_type: 'swagger',
+        warning: {},
       })
 
       renderModal()
@@ -328,11 +355,13 @@ describe('EditCustomCollectionModal', () => {
       await user.paste('{"swagger": "2.0"}')
 
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('{"swagger": "2.0"}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({
+          body: { schema: '{"swagger": "2.0"}' },
+        })
       })
 
       await waitFor(() => {
-        expect(screen.getByText('newOp'))!.toBeInTheDocument()
+        expect(screen.getByText('newOp')).toBeInTheDocument()
       })
     })
 
@@ -365,7 +394,7 @@ describe('EditCustomCollectionModal', () => {
       await user.paste('invalid schema')
 
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('invalid schema')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: 'invalid schema' } })
       })
 
       await waitFor(() => expect(screen.queryByText('previousOp')).not.toBeInTheDocument())
@@ -379,9 +408,8 @@ describe('EditCustomCollectionModal', () => {
       const client = new QueryClient()
       client.setQueryData(emojiCatalogOptions.queryKey, [])
       render(
-        <QueryClientProvider client={client}>
-          <EditCustomCollectionModal payload={undefined} onHide={mockOnHide} onAdd={mockOnAdd} />
-        </QueryClientProvider>,
+        <EditCustomCollectionModal payload={undefined} onHide={mockOnHide} onAdd={mockOnAdd} />,
+        { queryClient: client },
       )
       await user.type(
         screen.getByPlaceholderText('tools.createTool.toolNamePlaceHolder'),
@@ -390,7 +418,9 @@ describe('EditCustomCollectionModal', () => {
       fireEvent.change(screen.getByPlaceholderText('tools.createTool.schemaPlaceHolder'), {
         target: { value: '{}' },
       })
-      await waitFor(() => expect(parseParamsSchemaMock).toHaveBeenCalledWith('{}'))
+      await waitFor(() =>
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } }),
+      )
       await user.click(screen.getByRole('button', { name: 'tools.createTool.changeIcon' }))
       await user.click(screen.getByRole('radio', { name: 'app.iconPicker.color.green' }))
       await user.click(screen.getByRole('button', { name: 'app.iconPicker.ok' }))
@@ -443,9 +473,9 @@ describe('EditCustomCollectionModal', () => {
     it('should display tool information in the table', () => {
       renderModal({ payload: payloadWithTools })
 
-      expect(screen.getByText('testOp'))!.toBeInTheDocument()
-      expect(screen.getByText('Test operation'))!.toBeInTheDocument()
-      expect(screen.getByText('POST'))!.toBeInTheDocument()
+      expect(screen.getByText('testOp')).toBeInTheDocument()
+      expect(screen.getByText('Test operation')).toBeInTheDocument()
+      expect(screen.getByText('POST')).toBeInTheDocument()
     })
   })
 
@@ -478,7 +508,7 @@ describe('EditCustomCollectionModal', () => {
       await user.paste('My disclaimer')
 
       await waitFor(() => {
-        expect(parseParamsSchemaMock).toHaveBeenCalledWith('{}')
+        expect(parseParamsSchemaMock).toHaveBeenCalledWith({ body: { schema: '{}' } })
       })
 
       await act(async () => {
@@ -520,13 +550,13 @@ describe('EditCustomCollectionModal', () => {
     it('should extract path from full URL', () => {
       renderModal({ payload: payloadWithVariousUrls('https://api.example.com/users/list') })
 
-      expect(screen.getByText('/users/list'))!.toBeInTheDocument()
+      expect(screen.getByText('/users/list')).toBeInTheDocument()
     })
 
     it('should handle URL with encoded characters', () => {
       renderModal({ payload: payloadWithVariousUrls('https://api.example.com/users%20list') })
 
-      expect(screen.getByText('/users list'))!.toBeInTheDocument()
+      expect(screen.getByText('/users list')).toBeInTheDocument()
     })
 
     it('should handle invalid URL by returning the original string', () => {
@@ -534,7 +564,7 @@ describe('EditCustomCollectionModal', () => {
 
       // Should show the original string
       // Should show the original string
-      expect(screen.getByText('not-a-valid-url'))!.toBeInTheDocument()
+      expect(screen.getByText('not-a-valid-url')).toBeInTheDocument()
     })
   })
 
@@ -544,8 +574,8 @@ describe('EditCustomCollectionModal', () => {
       renderModal()
 
       const link = screen.getByText('tools.createTool.viewSchemaSpec')
-      expect(link.closest('a'))!.toHaveAttribute('href', 'https://swagger.io/specification/')
-      expect(link.closest('a'))!.toHaveAttribute('target', '_blank')
+      expect(link.closest('a')).toHaveAttribute('href', 'https://swagger.io/specification/')
+      expect(link.closest('a')).toHaveAttribute('target', '_blank')
     })
   })
 })

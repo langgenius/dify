@@ -1,18 +1,18 @@
-import type { FC } from 'react'
 import type { LLMNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useLayoutEffect, useRef } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -24,6 +24,7 @@ import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { fetchAndMergeValidCompletionParams } from '@/utils/completion-params'
+import { getErrorMessage } from '@/utils/error-message'
 import { extractPluginId } from '../../utils/plugin'
 import ConfigVision from '../_base/components/config-vision'
 import VarReferencePicker from '../_base/components/variable/var-reference-picker'
@@ -45,7 +46,7 @@ const getModelSelectionKey = (
 ) =>
   `${source}:${environmentVariableName}:${provider}:${modelName}:${JSON.stringify(completionParams)}`
 
-const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
   const { t } = useTranslation(['common', 'workflow', 'modelProvider', 'workflowModels'])
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const {
@@ -141,13 +142,13 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
               `${t(($) => $['modelProvider.parametersInvalidRemoved'], { ns: 'modelProvider' })}: ${keys.map((k) => `${k} (${removedDetails[k]})`).join(', ')}`,
             )
           handleModelChanged(model, filtered)
-        } catch {
+        } catch (error) {
           if (
             modelSelectionRequestGenerationRef.current !== requestGeneration ||
             modelSelectionKeyRef.current !== baselineSelectionKey
           )
             return
-          toast.error(t(($) => $.error, { ns: 'common' }))
+          toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
         }
       })()
     },
@@ -192,13 +193,13 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
               `${t(($) => $['modelProvider.parametersInvalidRemoved'], { ns: 'modelProvider' })}: ${keys.map((key) => `${key} (${removedDetails[key]})`).join(', ')}`,
             )
           handleModelSelectorChange(modelSelector, filtered)
-        } catch {
+        } catch (error) {
           if (
             modelSelectionRequestGenerationRef.current !== requestGeneration ||
             modelSelectionKeyRef.current !== baselineSelectionKey
           )
             return
-          toast.error(t(($) => $.error, { ns: 'common' }))
+          toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
         }
       })()
     },
@@ -236,10 +237,12 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
               >
                 <SelectTrigger
                   aria-label={t(($) => $[`${i18nPrefix}.model`], { ns: 'workflowModels' })}
-                  className="w-full"
                 >
-                  {selectedEnvironmentVariableName ??
-                    t(($) => $['nodes.common.typeSwitch.variable'], { ns: 'workflow' })}
+                  <SelectValue>
+                    {selectedEnvironmentVariableName ??
+                      t(($) => $['nodes.common.typeSwitch.variable'], { ns: 'workflow' })}
+                  </SelectValue>
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {llmEnvironmentVariables.map((variable) => (
@@ -273,7 +276,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
         {/* knowledge */}
         <Field
           title={t(($) => $[`${i18nPrefix}.context`], { ns: 'workflowModels' })}
-          tooltip={t(($) => $[`${i18nPrefix}.contextTooltip`], { ns: 'workflowModels' })!}
+          tooltip={t(($) => $[`${i18nPrefix}.contextTooltip`], { ns: 'workflowModels' })}
         >
           <>
             <VarReferencePicker
@@ -318,7 +321,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
                 <button
                   type="button"
                   aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $['nodes.templateTransform.inputVars'], { ns: 'workflow' })}`}
-                  className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={handleAddEmptyVariable}
                 >
                   <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -389,4 +392,4 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

@@ -36,7 +36,6 @@ import {
   getProtectedAccessPoints,
   trackNetworkAccessEvent,
 } from '@/features/network-access/analytics'
-import { getNetworkAccessErrorStatus } from '@/features/network-access/errors'
 import {
   canManageNetworkAccessPoliciesAtom,
   canReadNetworkAccessAtom,
@@ -45,6 +44,7 @@ import {
 import { IpPolicyDialog } from '@/features/network-access/policy-editor'
 import { startIpPolicyForm } from '@/features/network-access/policy-editor/policy-form-analytics'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import { AccessControlChipAffix } from './chip-affix'
 import { getAccessControlChipState, getAccessControlStatusChipState } from './chip-status'
 import { AccessControlConfigPanel } from './config-panel'
@@ -133,7 +133,6 @@ function AccessControlSession({
   const bindingQuery = useQuery(
     consoleQuery.apps.byAppId.networkAccessGroup.get.queryOptions({
       input: { params: { app_id: appId } },
-      context: { silent: true },
       retry: false,
       enabled: canFetchNetworkAccess && Boolean(appId),
     }),
@@ -165,28 +164,28 @@ function AccessControlSession({
     consoleQuery.workspaces.current.networkAccessGroups.byGroupId.checkCurrentIp.get
   const ipCheck = useQuery(
     checkCurrentIp.queryOptions({
-      input: selectedPolicyId ? { params: { group_id: selectedPolicyId } } : skipToken,
-      enabled:
+      input:
         canFetchNetworkAccess &&
         canEditBinding &&
         bindingQuery.data?.entitled === true &&
         open &&
-        view === 'config',
-      context: { silent: true },
-      staleTime: 0,
+        view === 'config' &&
+        selectedPolicyId
+          ? { params: { group_id: selectedPolicyId } }
+          : skipToken,
+      meta: { errorToast: false },
       retry: false,
     }),
   )
-  const saveCheck = useMutation(checkCurrentIp.mutationOptions({ context: { silent: true } }))
-
-  const bindingErrorStatus = getNetworkAccessErrorStatus(bindingQuery.error)
-  const hideForUnsupportedApp =
-    canFetchNetworkAccess &&
-    Boolean(appId) &&
-    (bindingErrorStatus === 400 || bindingErrorStatus === 403 || bindingErrorStatus === 404)
+  const saveCheck = useMutation(checkCurrentIp.mutationOptions({ meta: { errorToast: false } }))
+  const currentIpErrorFallback = t(($) => $['settings.ipPolicyCurrentIpError'], { ns: 'common' })
+  const ipCheckErrorMessage = useRequestErrorMessage(
+    saveCheck.error ?? ipCheck.error,
+    currentIpErrorFallback,
+  )
+  const saveCheckErrorMessage = useRequestErrorMessage(saveCheck.error, currentIpErrorFallback)
 
   if (!canFetchNetworkAccess) return null
-  if (hideForUnsupportedApp) return null
   if (groupsQuery.isPending || bindingQuery.isPending) return null
   if (groupsQuery.isError || bindingQuery.isError || !groupsQuery.data || !bindingQuery.data)
     return null
@@ -354,40 +353,19 @@ function AccessControlSession({
             expected_version: binding?.version ?? 0,
           },
         },
-        {
-          onSuccess: (data) => {
-            queryClient.setQueryData(
-              consoleQuery.apps.byAppId.networkAccessGroup.get.queryKey({
-                input: { params: { app_id: appId } },
-              }),
-              (current) => (current ? { ...current, ...data } : current),
-            )
-            onSuccess?.()
-          },
-          onError: (error) => {
-            if (getNetworkAccessErrorStatus(error) !== 409) return
-            void queryClient.invalidateQueries({
-              queryKey: consoleQuery.apps.byAppId.networkAccessGroup.get.queryKey({
-                input: { params: { app_id: appId } },
-              }),
-            })
-            void queryClient.invalidateQueries({
-              queryKey: consoleQuery.workspaces.current.networkAccessGroups.get.queryKey(),
-            })
-          },
-        },
+        { onSuccess: () => onSuccess?.() },
       )
       .then(
         () => {
           if (analytics)
             trackNetworkAccessEvent('access_control_save', { ...analytics, result: 'success' })
         },
-        async (error: unknown) => {
+        (error: unknown) => {
           if (analytics)
             trackNetworkAccessEvent('access_control_save', {
               ...analytics,
               result: 'failed',
-              fail_reason: await getAccessControlFailReason(error),
+              fail_reason: getAccessControlFailReason(error),
             })
         },
       )
@@ -436,6 +414,7 @@ function AccessControlSession({
       { params: { group_id: groupId } },
       {
         onSuccess: (check) => {
+          // Only the current attempt shows its result; a discarded one must not overwrite it.
           if (saveAttemptRef.current !== attempt) return
           queryClient.setQueryData(
             checkCurrentIp.queryKey({ input: { params: { group_id: groupId } } }),
@@ -517,7 +496,7 @@ function AccessControlSession({
         >
           <TooltipTrigger
             render={
-              <PopoverTrigger className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border-[0.5px] border-divider-deep px-2.5 shadow-xs outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid" />
+              <PopoverTrigger className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border-[0.5px] border-divider-deep px-2.5 shadow-xs hover:bg-state-base-hover" />
             }
           >
             <span aria-hidden className="i-ri-shield-keyhole-line size-4 text-text-secondary" />
@@ -580,6 +559,7 @@ function AccessControlSession({
                       ? 'error'
                       : undefined
                 }
+                ipCheckErrorMessage={ipCheckErrorMessage}
                 onRetryIpCheck={() => {
                   saveCheck.reset()
                   void ipCheck.refetch()
@@ -634,20 +614,7 @@ function AccessControlSession({
                   },
                 },
                 {
-                  onSuccess: (data) => {
-                    queryClient.setQueryData(
-                      consoleQuery.workspaces.current.networkAccessGroups.get.queryOptions()
-                        .queryKey,
-                      (current) => {
-                        if (!current) return current
-                        if (current.groups.some((group) => group.id === data.group.id))
-                          return current
-                        return {
-                          ...current,
-                          groups: [...current.groups, data.group],
-                        }
-                      },
-                    )
+                  onSuccess: () => {
                     if (policyDialogSessionRef.current !== session) return
                     setPolicyFormSession(null)
                     setView('config')
@@ -663,11 +630,11 @@ function AccessControlSession({
                     result: 'success',
                     policy_id: data.group.id,
                   }),
-                async (error: unknown) =>
+                (error: unknown) =>
                   trackNetworkAccessEvent('ip_policy_save', {
                     ...analytics,
                     result: 'failed',
-                    fail_reason: await getIpPolicyFailReason(error),
+                    fail_reason: getIpPolicyFailReason(error),
                   }),
               )
           }}
@@ -701,7 +668,7 @@ function AccessControlSession({
             )}
             {saveCheck.isError && (
               <p role="alert" className="system-sm-regular text-text-warning">
-                {t(($) => $['settings.ipPolicyCurrentIpError'], { ns: 'common' })}
+                {saveCheckErrorMessage}
               </p>
             )}
           </div>

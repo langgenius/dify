@@ -10,6 +10,8 @@ In terms of licensing, please take a minute to read our short [License and Contr
 
 ## Before you jump in
 
+Before starting backend development, read the [architecture](docs/BACKEND_ARCHITECTURE.md), [repositories](docs/BACKEND_REPOSITORIES.md), [SQLAlchemy](docs/BACKEND_SQLALCHEMY.md), and [database schema](docs/BACKEND_DATABASE_SCHEMA.md) guides.
+
 Looking for something to tackle? Browse our [good first issues](https://github.com/langgenius/dify/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) and pick one to get started!
 
 Got a cool new model runtime or tool to add? Open a PR in our [plugin repo](https://github.com/langgenius/dify-plugins) and show us what you've built.
@@ -75,7 +77,11 @@ How we prioritize:
 
 ### AI-assisted contributions
 
-AI tools are welcome, but you are responsible for understanding and verifying every change you submit. Describe the problem, your solution, and actual test results in your own words. Unreviewed or repetitive low-quality submissions may be closed.
+AI tools are welcome, but you are responsible for understanding and verifying every change you submit. Describe the problem, your solution, and actual test results in your own words.
+
+Contributors without write access may have at most **3 open pull requests** at a time, including drafts. For established external contributors, this limit is lifted.
+
+Unreviewed or repetitive low-quality submissions may be closed, and accounts that repeatedly submit them may be blocked from the repository.
 
 ### Setup the project
 

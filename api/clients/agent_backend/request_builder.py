@@ -17,6 +17,7 @@ from typing import ClassVar, Literal
 from dify_agent.layers.config import DifyConfigLayerConfig
 from dify_agent.layers.dify_core_tools import DifyCoreToolsLayerConfig
 from dify_agent.layers.dify_plugin import (
+    DifyModelModality,
     DifyPluginLLMLayerConfig,
     DifyPluginToolsLayerConfig,
 )
@@ -27,10 +28,12 @@ from dify_agent.layers.knowledge import DifyKnowledgeBaseLayerConfig
 from dify_agent.layers.knowledge_fs import DifyKnowledgeFsLayerConfig
 from dify_agent.layers.output import DifyOutputLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
+from dify_agent.layers.read_media import DifyReadMediaLayerConfig
 from dify_agent.layers.runtime import DifyRuntimeLayerConfig
 from dify_agent.layers.shell import DifyShellLayerConfig
 from dify_agent.layers.user_prompt import (
     DifyUserPromptFileConfig,
+    DifyUserPromptImageConfig,
     DifyUserPromptLayerConfig,
 )
 from dify_agent.protocol import (
@@ -42,7 +45,9 @@ from dify_agent.protocol import (
     RunLayerSpec,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic_ai.settings import ModelSettings
 
 AGENT_SOUL_PROMPT_LAYER_ID = "agent_soul_prompt"
 WORKFLOW_NODE_JOB_PROMPT_LAYER_ID = "workflow_node_job_prompt"
@@ -56,6 +61,7 @@ DIFY_CORE_TOOLS_LAYER_ID = "core_tools"
 DIFY_KNOWLEDGE_BASE_LAYER_ID = "knowledge"
 DIFY_KNOWLEDGE_FS_LAYER_ID = "knowledge_fs"
 DIFY_SHELL_LAYER_ID = "shell"
+DIFY_READ_MEDIA_LAYER_ID = "read_media"
 type AgentConfigVersionKind = Literal["snapshot", "draft", "build_draft"]
 
 
@@ -129,6 +135,7 @@ class AgentBackendModelConfig(BaseModel):
     model: str
     model_settings: dict[str, JsonValue] = Field(default_factory=dict)
     context_window_tokens: int | None = Field(default=None, gt=0)
+    supported_modalities: list[DifyModelModality] = Field(default_factory=list)
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
@@ -153,13 +160,34 @@ _AGENT_MODEL_SETTINGS_PASSTHROUGH_KEYS = (
 _AGENT_MODEL_SETTINGS_KNOWN_KEYS = frozenset({*_AGENT_MODEL_SETTINGS_PASSTHROUGH_KEYS, "stop"})
 
 
-def _agent_model_settings(settings: Mapping[str, JsonValue]) -> dict[str, JsonValue] | None:
-    sanitized: dict[str, JsonValue] = {
-        key: settings[key] for key in _AGENT_MODEL_SETTINGS_PASSTHROUGH_KEYS if settings.get(key) is not None
-    }
+def _agent_model_settings(settings: Mapping[str, JsonValue]) -> ModelSettings | None:
+    result: ModelSettings = {}
+
+    max_tokens = settings.get("max_tokens")
+    if isinstance(max_tokens, int) and not isinstance(max_tokens, bool):
+        result["max_tokens"] = max_tokens
+
+    temperature = settings.get("temperature")
+    if isinstance(temperature, (int, float)) and not isinstance(temperature, bool):
+        result["temperature"] = temperature
+
+    top_p = settings.get("top_p")
+    if isinstance(top_p, (int, float)) and not isinstance(top_p, bool):
+        result["top_p"] = top_p
+
+    presence_penalty = settings.get("presence_penalty")
+    if isinstance(presence_penalty, (int, float)) and not isinstance(presence_penalty, bool):
+        result["presence_penalty"] = presence_penalty
+
+    frequency_penalty = settings.get("frequency_penalty")
+    if isinstance(frequency_penalty, (int, float)) and not isinstance(frequency_penalty, bool):
+        result["frequency_penalty"] = frequency_penalty
+
     stop = settings.get("stop")
-    if isinstance(stop, list) and stop:
-        sanitized["stop_sequences"] = stop
+    if isinstance(stop, list):
+        sequences = [item for item in stop if isinstance(item, str)]
+        if sequences:
+            result["stop_sequences"] = sequences
 
     extra_body: dict[str, JsonValue] = {
         key: value
@@ -167,9 +195,9 @@ def _agent_model_settings(settings: Mapping[str, JsonValue]) -> dict[str, JsonVa
         if key not in _AGENT_MODEL_SETTINGS_KNOWN_KEYS and value is not None
     }
     if extra_body:
-        sanitized["extra_body"] = extra_body
+        result["extra_body"] = extra_body
 
-    return sanitized or None
+    return result or None
 
 
 class AgentBackendOutputConfig(BaseModel):
@@ -188,13 +216,14 @@ class AgentBackendOutputConfig(BaseModel):
 
 
 class AgentBackendWorkflowNodeRunInput(BaseModel):
-    """Inputs needed to build the first workflow-node-oriented Agent backend run request."""
+    """Inputs for one Agent backend attempt within a workflow node execution."""
 
     model: AgentBackendModelConfig
     execution_context: DifyExecutionContextLayerConfig
     backend_binding_ref: str = Field(min_length=1)
     workflow_node_job_prompt: str
     user_prompt: str
+    user_images: list[DifyUserPromptImageConfig] = Field(default_factory=list)
     agent_soul_prompt: str | None = None
     agent_config_version_kind: AgentConfigVersionKind = "snapshot"
     idempotency_key: str | None = None
@@ -207,6 +236,7 @@ class AgentBackendWorkflowNodeRunInput(BaseModel):
     include_shell: bool = False
     shell_config: DifyShellLayerConfig | None = None
     session_snapshot: SessionSnapshot | None = None
+    initial_tool_call_limits: dict[str, ToolCallLimitSnapshot] = Field(default_factory=dict)
     include_history: bool = True
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -224,9 +254,9 @@ class AgentBackendAgentAppRunInput(BaseModel):
     """Inputs to build one Agent App conversation-turn run request.
 
     Unlike the workflow-node input there is no workflow-node-job prompt and no
-    previous-node context: the user prompt is the chat message, and multi-turn
-    continuity comes from ``session_snapshot`` + the history layer keyed by the
-    conversation.
+    previous-node context: the user prompt is the chat message, optionally
+    prefixed with declared app inputs. Multi-turn continuity comes from
+    ``session_snapshot`` + the history layer keyed by the conversation.
     """
 
     model: AgentBackendModelConfig
@@ -259,6 +289,20 @@ class AgentBackendAgentAppRunInput(BaseModel):
         return value
 
 
+def _shell_layer_spec(shell_config: DifyShellLayerConfig | None) -> RunLayerSpec:
+    resolved = shell_config or DifyShellLayerConfig()
+    return RunLayerSpec(
+        name=DIFY_SHELL_LAYER_ID,
+        # Omit ``difyctl_token`` when unset so rolling upgrades remain compatible with
+        # older ``dify-agent`` builds whose ``DifyShellLayerConfig(extra="forbid")``
+        # would reject ``"difyctl_token": null`` with HTTP 422.
+        config=resolved.model_dump(
+            mode="json",
+            exclude={"difyctl_token"} if resolved.difyctl_token is None else set(),
+        ),
+    )
+
+
 class AgentBackendRunRequestBuilder:
     """Converts API product state into the public ``dify-agent`` run protocol."""
 
@@ -267,7 +311,7 @@ class AgentBackendRunRequestBuilder:
 
         Layer graph: optional Agent Soul system prompt → user prompt →
         execution context → optional shell / config / history
-        (multi-turn) → LLM → optional plugin-direct tools / core-routed tools /
+        (multi-turn) → LLM → read_media → optional plugin-direct tools / core-routed tools /
         knowledge search / structured output. Mirrors the
         workflow-node layer ordering minus the workflow-job / previous-node
         prompt.
@@ -314,10 +358,7 @@ class AgentBackendRunRequestBuilder:
                     ),
                     # Sandboxed bash workspace (dify.shell). It enters before config so
                     # eager pulls materialize content in the same filesystem used by model commands.
-                    RunLayerSpec(
-                        name=DIFY_SHELL_LAYER_ID,
-                        config=(run_input.shell_config or DifyShellLayerConfig()).model_dump(mode="json"),
-                    ),
+                    _shell_layer_spec(run_input.shell_config),
                 ]
             )
 
@@ -336,19 +377,26 @@ class AgentBackendRunRequestBuilder:
                 )
             )
 
-        layers.append(
-            RunLayerSpec(
-                name=DIFY_AGENT_MODEL_LAYER_ID,
-                config=(
-                    DifyPluginLLMLayerConfig(
+        layers.extend(
+            [
+                RunLayerSpec(
+                    name=DIFY_AGENT_MODEL_LAYER_ID,
+                    config=DifyPluginLLMLayerConfig(
                         plugin_id=run_input.model.plugin_id,
                         model_provider=run_input.model.model_provider,
                         model=run_input.model.model,
                         model_settings=_agent_model_settings(run_input.model.model_settings),
                         context_window_tokens=run_input.model.context_window_tokens,
-                    )
-                ).model_dump(mode="json"),
-            )
+                        supported_modalities=run_input.model.supported_modalities,
+                    ).model_dump(mode="json"),
+                ),
+                RunLayerSpec(
+                    name=DIFY_READ_MEDIA_LAYER_ID,
+                    config=DifyReadMediaLayerConfig(shell=DIFY_SHELL_LAYER_ID if include_shell else None).model_dump(
+                        mode="json"
+                    ),
+                ),
+            ]
         )
 
         if run_input.tools is not None and run_input.tools.tools:
@@ -404,7 +452,7 @@ class AgentBackendRunRequestBuilder:
         """Build a workflow Agent Node run request without defining another wire schema.
 
         Layer graph mirrors the workflow surface: prompts → execution context →
-        optional shell / config / history → LLM → optional
+        optional shell / config / history → LLM → read_media → optional
         plugin-direct tools / core-routed tools / knowledge search /
         structured output.
         """
@@ -428,8 +476,14 @@ class AgentBackendRunRequestBuilder:
                     config=(PromptConfig(user=run_input.workflow_node_job_prompt)).model_dump(mode="json"),
                 ),
                 RunLayerSpec(
-                    name=WORKFLOW_USER_PROMPT_LAYER_ID,
-                    config=(PromptConfig(user=run_input.user_prompt)).model_dump(mode="json"),
+                    name="user_prompt" if run_input.user_images else WORKFLOW_USER_PROMPT_LAYER_ID,
+                    config=(
+                        DifyUserPromptLayerConfig(text=run_input.user_prompt, files=run_input.user_images).model_dump(
+                            mode="json"
+                        )
+                        if run_input.user_images
+                        else PromptConfig(user=run_input.user_prompt).model_dump(mode="json")
+                    ),
                 ),
                 RunLayerSpec(
                     name=DIFY_EXECUTION_CONTEXT_LAYER_ID,
@@ -452,10 +506,7 @@ class AgentBackendRunRequestBuilder:
                     ),
                     # Sandboxed bash workspace (dify.shell). It enters before config so
                     # eager pulls materialize content in the same filesystem used by model commands.
-                    RunLayerSpec(
-                        name=DIFY_SHELL_LAYER_ID,
-                        config=(run_input.shell_config or DifyShellLayerConfig()).model_dump(mode="json"),
-                    ),
+                    _shell_layer_spec(run_input.shell_config),
                 ]
             )
 
@@ -485,8 +536,15 @@ class AgentBackendRunRequestBuilder:
                             model=run_input.model.model,
                             model_settings=_agent_model_settings(run_input.model.model_settings),
                             context_window_tokens=run_input.model.context_window_tokens,
+                            supported_modalities=run_input.model.supported_modalities,
                         )
                     ).model_dump(mode="json"),
+                ),
+                RunLayerSpec(
+                    name=DIFY_READ_MEDIA_LAYER_ID,
+                    config=DifyReadMediaLayerConfig(shell=DIFY_SHELL_LAYER_ID if include_shell else None).model_dump(
+                        mode="json"
+                    ),
                 ),
             ]
         )
@@ -538,19 +596,53 @@ class AgentBackendRunRequestBuilder:
             idempotency_key=run_input.idempotency_key,
             metadata=run_input.metadata,
             session_snapshot=run_input.session_snapshot,
+            initial_tool_call_limits=run_input.initial_tool_call_limits,
         )
 
 
 _SENSITIVE_KEY_PARTS = ("secret", "credential", "token", "password", "api_key", "base64_data")
 
 
+def _redact_shell_env_entries(entries: object) -> None:
+    if not isinstance(entries, list):
+        return
+    for entry in entries:
+        if isinstance(entry, dict) and "value" in entry:
+            entry["value"] = "[REDACTED]"
+
+
+def _redact_shell_config_env(config: dict[object, object]) -> None:
+    # Inline secret_refs are forwarded as plain DifyShellEnvVarConfig(name, value)
+    # entries without a secret marker, so mask every shell env value fail-closed
+    # while keeping `name` visible for diagnostics.
+    _redact_shell_env_entries(config.get("env"))
+    cli_tools = config.get("cli_tools")
+    if isinstance(cli_tools, list):
+        for tool in cli_tools:
+            if isinstance(tool, dict):
+                _redact_shell_env_entries(tool.get("env"))
+
+
 def redact_for_agent_backend_log(value: object) -> object:
-    """Return a JSON-like copy with credential-bearing keys redacted for logs/tests."""
+    """Return a JSON-like copy with sensitive fields redacted for logs and tests.
+
+    Recursively normalizes Pydantic models to JSON-like containers without mutating
+    the input and replaces the following with ``"[REDACTED]"``:
+    - keys matching ``_SENSITIVE_KEY_PARTS`` (credentials, tokens, secrets, base64 data)
+    - ``url`` fields on multimodal image entries
+    - non-null ``tracing`` payloads
+    - ``value`` fields of shell layer ``env`` and ``cli_tools[*].env`` entries
+
+    Inline shell ``secret_refs`` are forwarded as plain ``DifyShellEnvVarConfig(name, value)``
+    entries without a secret marker, so all shell ``env`` values are masked fail-closed
+    while preserving ``name`` for diagnostic visibility.
+    """
     if isinstance(value, BaseModel):
         return redact_for_agent_backend_log(value.model_dump(mode="json", warnings=False))
     if isinstance(value, dict):
         redacted: dict[object, object] = {}
         is_multimodal_file = value.get("type") == "image" and "filename" in value and "mime_type" in value
+        is_shell_layer = value.get("name") == DIFY_SHELL_LAYER_ID
         for key, item in value.items():
             key_text = str(key).lower()
             if (
@@ -560,7 +652,10 @@ def redact_for_agent_backend_log(value: object) -> object:
             ):
                 redacted[key] = "[REDACTED]"
             else:
-                redacted[key] = redact_for_agent_backend_log(item)
+                redacted_item = redact_for_agent_backend_log(item)
+                if is_shell_layer and key_text == "config" and isinstance(redacted_item, dict):
+                    _redact_shell_config_env(redacted_item)
+                redacted[key] = redacted_item
         return redacted
     if isinstance(value, list):
         return [redact_for_agent_backend_log(item) for item in value]

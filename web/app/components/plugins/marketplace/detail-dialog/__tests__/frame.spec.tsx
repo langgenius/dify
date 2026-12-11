@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { stubIframeContentWindow } from '@/test/iframe'
 import MarketplaceDetailDialogFrame from '../frame'
 
 const title = 'Plugin details'
@@ -8,7 +9,7 @@ const src = 'about:blank?plugin=first'
 const closeName = 'common.operation.close'
 const previewMessage = { type: 'dify-marketplace:image-preview', open: true }
 
-const getFrame = () => screen.getByTitle(title) as HTMLIFrameElement
+const getFrame = () => screen.getByTitle<HTMLIFrameElement>(title)
 
 function sendMessage(data: unknown, options?: MessageEventInit) {
   fireEvent(
@@ -23,6 +24,14 @@ function sendMessage(data: unknown, options?: MessageEventInit) {
 }
 
 describe('MarketplaceDetailDialogFrame image preview', () => {
+  beforeEach(() => {
+    stubIframeContentWindow()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('lets the preview own closing until it closes, even without another message handler', async () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()

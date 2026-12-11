@@ -1,13 +1,12 @@
 import { $createLinkNode, LinkNode } from '@lexical/link'
 import { ListItemNode, ListNode } from '@lexical/list'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { $createParagraphNode, $createTextNode, $getRoot } from 'lexical'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import NoteEditorContext from '../../../context'
+import { TestLexicalComposer } from '@/test/lexical'
 import Editor from '../../../editor'
-import { createNoteEditorStore } from '../../../store'
+import { createNoteEditorStore, NoteEditorContext } from '../../../store'
 import theme from '../../../theme'
 
 function Harness({ secondLinkUrl }: { secondLinkUrl?: string }) {
@@ -15,7 +14,7 @@ function Harness({ secondLinkUrl }: { secondLinkUrl?: string }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
 
   return (
-    <LexicalComposer
+    <TestLexicalComposer
       initialConfig={{
         namespace: 'link-focus-test',
         nodes: [LinkNode, ListNode, ListItemNode],
@@ -47,50 +46,66 @@ function Harness({ secondLinkUrl }: { secondLinkUrl?: string }) {
           </button>
         </div>
       </NoteEditorContext>
-    </LexicalComposer>
+    </TestLexicalComposer>
   )
 }
 
+async function openLinkToolbarInNote() {
+  await render(<Harness />)
+  const note = page.getByRole('region', { name: 'Note editor' }).getByRole('textbox')
+  const edit = page.getByRole('button', { name: 'common.operation.edit', exact: true })
+  const openLink = page.getByRole('link', { name: /workflow.nodes.note.editor.openLink/ })
+  const urlInput = page.getByPlaceholder('workflow.nodes.note.editor.enterUrl')
+  await note.click()
+  await userEvent.keyboard('{Home}{ArrowRight}{ArrowRight}')
+  return { note, edit, openLink, urlInput }
+}
+
+async function dismissPopupWithEscapeAndVerifyReopen(
+  note: ReturnType<typeof page.getByRole>,
+  edit: ReturnType<typeof page.getByRole>,
+  openLink: ReturnType<typeof page.getByRole>,
+  urlInput: ReturnType<typeof page.getByPlaceholder>,
+) {
+  await userEvent.keyboard('{Escape}')
+
+  await expect.element(note).toHaveFocus()
+  await expect.element(urlInput).not.toBeInTheDocument()
+  await expect.element(openLink).not.toBeInTheDocument()
+  await expect.element(edit).not.toBeInTheDocument()
+  await userEvent.keyboard('X')
+  await expect.element(note).toHaveTextContent('heXllo')
+  await expect.element(urlInput).not.toBeInTheDocument()
+  await expect.element(openLink).not.toBeInTheDocument()
+  await expect.element(edit).not.toBeInTheDocument()
+
+  await page.getByRole('link', { name: 'heXllo' }).click()
+}
+
 // Chromium owns contenteditable selection and the native input that follows focus restoration.
-it.each(['URL input', 'toolbar edit button'])(
-  'dismisses the entire link popup with Escape from the %s until explicitly reopened',
-  async (target) => {
-    await render(<Harness />)
-    const note = page.getByRole('region', { name: 'Note editor' }).getByRole('textbox')
-    const edit = page.getByRole('button', { name: 'common.operation.edit', exact: true })
-    const openLink = page.getByRole('link', { name: /workflow.nodes.note.editor.openLink/ })
-    const urlInput = page.getByPlaceholder('workflow.nodes.note.editor.enterUrl')
-    await note.click()
-    await userEvent.keyboard('{Home}{ArrowRight}{ArrowRight}')
+it('dismisses the entire link popup with Escape from the toolbar edit button until explicitly reopened', async () => {
+  const { note, edit, openLink, urlInput } = await openLinkToolbarInNote()
+  await expect.element(openLink).toBeVisible()
+  ;(openLink.element() as HTMLAnchorElement).focus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(edit).toHaveFocus()
 
-    if (target === 'toolbar edit button') {
-      await expect.element(openLink).toBeVisible()
-      ;(openLink.element() as HTMLAnchorElement).focus()
-      await userEvent.keyboard('{Tab}')
-      await expect.element(edit).toHaveFocus()
-    } else {
-      await edit.click()
-      await expect.element(urlInput).toHaveFocus()
-    }
+  await dismissPopupWithEscapeAndVerifyReopen(note, edit, openLink, urlInput)
 
-    await userEvent.keyboard('{Escape}')
+  await expect.element(openLink).toBeVisible()
+  await expect.element(edit).toBeVisible()
+})
 
-    await expect.element(note).toHaveFocus()
-    await expect.element(urlInput).not.toBeInTheDocument()
-    await expect.element(openLink).not.toBeInTheDocument()
-    await expect.element(edit).not.toBeInTheDocument()
-    await userEvent.keyboard('X')
-    await expect.element(note).toHaveTextContent('heXllo')
-    await expect.element(urlInput).not.toBeInTheDocument()
-    await expect.element(openLink).not.toBeInTheDocument()
-    await expect.element(edit).not.toBeInTheDocument()
+it('dismisses the entire link popup with Escape from the URL input until explicitly reopened', async () => {
+  const { note, edit, openLink, urlInput } = await openLinkToolbarInNote()
+  await edit.click()
+  await expect.element(urlInput).toHaveFocus()
 
-    await page.getByRole('link', { name: 'heXllo' }).click()
+  await dismissPopupWithEscapeAndVerifyReopen(note, edit, openLink, urlInput)
 
-    await expect.element(openLink).toBeVisible()
-    await expect.element(edit).toBeVisible()
-  },
-)
+  await expect.element(openLink).toBeVisible()
+  await expect.element(edit).toBeVisible()
+})
 
 it('keeps focus on the outside action when it dismisses link editing', async () => {
   await render(<Harness />)

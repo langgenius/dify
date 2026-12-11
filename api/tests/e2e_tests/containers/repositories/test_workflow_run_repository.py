@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, delete
+from sqlalchemy import Engine, delete, select
 from sqlalchemy import exc as sa_exc
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowExecution
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowRun, WorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 
@@ -59,8 +61,8 @@ def _create_workflow_run(
         status=status,
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by=scope.user_id,
-        created_at=now + created_at_offset if created_at_offset is not None else now,
     )
+    workflow_run.created_at = now + created_at_offset if created_at_offset is not None else now
     session.add(workflow_run)
     session.commit()
     return workflow_run
@@ -86,11 +88,45 @@ def repository(db_session_with_containers: Session) -> DifyAPISQLAlchemyWorkflow
 
 
 @pytest.fixture
-def test_scope(db_session_with_containers: Session) -> _TestScope:
+def test_scope(db_session_with_containers: Session) -> Iterator[_TestScope]:
     """Provide an isolated scope and clean related data after each test."""
     scope = _TestScope()
     yield scope
     _cleanup_scope_data(db_session_with_containers, scope)
+
+
+def test_run_lock_lasts_until_the_callers_transaction_ends(
+    repository: DifyAPISQLAlchemyWorkflowRunRepository,
+    db_session_with_containers: Session,
+    test_scope: _TestScope,
+) -> None:
+    run_id = _create_workflow_run(db_session_with_containers, test_scope, status=WorkflowExecutionStatus.PAUSED).id
+    sessions = sessionmaker(bind=db_session_with_containers.get_bind())
+    lock_statement = select(WorkflowRun).where(WorkflowRun.id == run_id).with_for_update(nowait=True)
+
+    with sessions() as session, session.begin():
+        run = repository.get_workflow_run_by_id_for_update(
+            session,
+            tenant_id=test_scope.tenant_id,
+            app_id=test_scope.app_id,
+            run_id=run_id,
+        )
+        assert run is not None
+        assert run.id == run_id
+        with sessions() as competing_session:
+            with (
+                pytest.raises(
+                    sa_exc.OperationalError,
+                    match="could not obtain lock|could not be acquired immediately",
+                ),
+                competing_session.begin(),
+            ):
+                competing_session.scalar(lock_statement)
+
+    with sessions() as session, session.begin():
+        run = session.scalar(lock_statement)
+        assert run is not None
+        assert run.id == run_id
 
 
 class TestGetPaginatedWorkflowRuns:

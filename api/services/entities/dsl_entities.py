@@ -1,29 +1,46 @@
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol, Self, TypedDict
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.plugin.entities.plugin import PluginDependency
+from core.tools.entities.tool_entities import EmojiIconDict, WorkflowToolParameterConfiguration
+from graphon.model_runtime.utils.encoders import jsonable_encoder
+from libs.helper import alphanumeric, uuid_value
 from models.model import App, AppMode, IconType
+from services.entities.app_list_entities import AppListMode, app_list_mode_includes
+from services.entities.dsl_import_status import ImportStatus
+from services.errors.app import AppImportListModeMismatchError
 
 
-class ImportMode(StrEnum):
-    YAML_CONTENT = "yaml-content"
-    YAML_URL = "yaml-url"
+def dsl_app_mode(data: object) -> AppMode | None:
+    """The ``app.mode`` a parsed DSL declares; None when it declares none. An unknown mode raises ValueError."""
+    app_data = data.get("app") if isinstance(data, Mapping) else None
+    mode = app_data.get("mode") if isinstance(app_data, Mapping) else None
+    return AppMode(mode) if isinstance(mode, str) else None
 
 
-class ImportStatus(StrEnum):
-    COMPLETED = "completed"
-    COMPLETED_WITH_WARNINGS = "completed-with-warnings"
-    PENDING = "pending"
-    FAILED = "failed"
+def ensure_import_listed(list_mode: AppListMode | None, app_mode: AppMode | None) -> None:
+    """Reject an app the list filtered by ``list_mode`` does not show.
+
+    Without a list mode or an app mode nothing is checked: the import's own validation reports a DSL without
+    a mode.
+    """
+    if list_mode is not None and app_mode is not None and not app_list_mode_includes(list_mode, app_mode):
+        raise AppImportListModeMismatchError(list_mode=list_mode, app_mode=app_mode)
 
 
 class AppImportParams(BaseModel):
     mode: str = Field(..., description="Import mode")
+    list_mode: AppListMode | None = Field(
+        default=None,
+        description="Import only an app that the app list filtered by this mode shows: 'all' rejects Agents, "
+        "'agent' accepts only Agents. Omitted, any app type is imported.",
+    )
     template_id: UUID | None = None
     version_id: UUID | None = None
     package_url: str | None = None
@@ -71,10 +88,50 @@ class DslImportWarning(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
 
 
+class PackagedWorkflowTool(BaseModel):
+    """A workflow the packaged App calls through a Workflow Tool, stored as a nested single-App archive.
+
+    ``provider_id`` is the tool's id in the exporting workspace, which the packaged DSLs still reference.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(pattern=r"^w_[0-9]{6}$")
+    path: str
+    size: int = Field(ge=0)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    provider_id: str = Field(min_length=1, max_length=255)
+    name: str = Field(min_length=1, max_length=255)
+    label: str = Field(max_length=255)
+    icon: EmojiIconDict
+    description: str
+    parameters: list[WorkflowToolParameterConfiguration]
+    labels: list[str]
+    privacy_policy: str
+
+    @field_validator("provider_id")
+    @classmethod
+    def validate_provider_id(cls, value: str) -> str:
+        uuid_value(value)
+        return value
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return alphanumeric(value)
+
+    @model_validator(mode="after")
+    def validate_path(self) -> Self:
+        if self.path != f"{self.id}.ifpkg":
+            raise ValueError("workflow tool path must be the resource id with an .ifpkg extension")
+        return self
+
+
 class AppImportPackage(Protocol):
     """Validated App archive used by import orchestration and resource materialization."""
 
     dsl: str
+    workflow_tools: list[PackagedWorkflowTool]
 
     @property
     def has_resources(self) -> bool: ...
@@ -84,6 +141,8 @@ class AppImportPackage(Protocol):
     def materialize_agents(
         self, *, tenant_id: str, account_id: str
     ) -> tuple[dict[str, Any], list[DslImportWarning]]: ...
+
+    def open_workflow_tool(self, tool: PackagedWorkflowTool) -> "AppImportPackage": ...
 
     def close(self) -> None: ...
 
@@ -105,8 +164,28 @@ class CheckDependenciesResult(BaseModel):
     leaked_dependencies: list[PluginDependency] = Field(default_factory=list)
 
 
-def make_app_dsl(app: App) -> dict[str, Any]:
-    """Build the shared App DSL envelope for standalone and archive exports."""
+class AppDslMetadata(TypedDict):
+    """Fixed App fields projected by DSL exports."""
+
+    name: str
+    mode: str
+    icon: str | None
+    icon_type: str | None
+    icon_background: str | None
+    description: str
+    use_icon_as_answer_icon: bool
+
+
+class AppDslHeader(TypedDict):
+    """Detached version, kind and App metadata shared across export formats."""
+
+    version: str
+    kind: Literal["app"]
+    app: AppDslMetadata
+
+
+def make_app_dsl(app: App) -> AppDslHeader:
+    """Project an admitted App into the detached DSL header for export."""
     return {
         "version": CURRENT_APP_DSL_VERSION,
         "kind": "app",
@@ -120,3 +199,10 @@ def make_app_dsl(app: App) -> dict[str, Any]:
             "use_icon_as_answer_icon": app.use_icon_as_answer_icon,
         },
     }
+
+
+def serialize_app_dsl(data: Mapping[str, Any], dependencies: Sequence[PluginDependency]) -> str:
+    """Serialize standalone DSL data and resolved dependencies without mutating the input."""
+    export_data = dict(data)
+    export_data["dependencies"] = [jsonable_encoder(item.model_dump()) for item in dependencies]
+    return yaml.dump(export_data, allow_unicode=True)

@@ -2,15 +2,26 @@
 
 import logging
 import secrets
-from collections.abc import Mapping, Sequence
-from contextlib import AbstractContextManager
-from typing import Literal, override
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import replace
+from threading import Event, Thread
+from typing import Protocol, override
 from uuid import uuid4
 
+import httpx
+from redis import RedisError
+from redis.exceptions import LockError
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_fixed
 from werkzeug.exceptions import Forbidden
 
 from configs import dify_config
-from enums import CloudPlan, DeploymentEdition
+from core.entities.provider_entities import ProviderQuotaType
+from enums import (
+    CloudPlan,
+    DeploymentEdition,
+)
+from enums.creator import CreatorUserRole
 from events.tenant_event import tenant_was_created
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import RateLimiter, TokenManager
@@ -18,7 +29,6 @@ from libs.key_providers import generate_key_pair
 from libs.workspace_permission import check_workspace_member_invite_permission
 from machinery.context import RequestContext
 from models.account import (
-    Account,
     AccountStatus,
     Tenant,
     TenantAccountRole,
@@ -28,20 +38,22 @@ from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.account.adapters import RedisInvitationTokenStore
 from services.account_security_gateway import RedisAccountEmailSecurityGateway
 from services.billing_service import BillingService
-from services.credit_pool_service import CreditPoolBalance, CreditPoolService
+from services.credit_pool_service import CreditPoolService
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
 from services.enterprise.rbac_service import RBACService
-from services.entities.account_activation_entities import InvitationToken
+from services.entities.account_activation_entities import InvitationToken, PendingWorkspaceInvitation
 from services.entities.account_entities import AccountSnapshot
+from services.entities.upload_file import FileUploadActor
 from services.errors.base import NoPermissionError
+from services.errors.enterprise import EnterpriseAPIError
 from services.errors.workspace import (
     InvalidWorkspaceMemberRoleError,
     OwnerTransferSendRateLimitError,
     WorkspaceInvitationQuotaError,
     WorkspaceMemberLicenseQuotaError,
 )
-from services.feature_service import FeatureService
+from services.feature_service import FeatureService, ProviderCatalogBilling
 from services.file_service import FileService
 from services.plugin.plugin_auto_upgrade_service import PluginAutoUpgradeService
 from services.rbac.contracts import ListOption
@@ -59,6 +71,7 @@ from services.workspace.contracts import (
     WorkspacePermission,
 )
 from services.workspace.member_service import WorkspaceMemberRoleResolver
+from services.workspace.provisioning_service import WorkspaceQuotaGuard
 from services.workspace.service import WorkspaceFeatureGateway, WorkspaceLogoGateway, WorkspacePlanGateway
 from tasks.mail_invite_member_task import send_invite_member_mail_task
 from tasks.mail_owner_transfer_task import (
@@ -68,6 +81,19 @@ from tasks.mail_owner_transfer_task import (
 )
 
 logger = logging.getLogger(__name__)
+_WORKSPACE_QUOTA_LOCK_KEY = "workspace:creation:quota"
+_WORKSPACE_QUOTA_LOCK_TIMEOUT_SECONDS = 60
+_WORKSPACE_QUOTA_LOCK_BLOCKING_TIMEOUT_SECONDS = 300
+_WORKSPACE_QUOTA_LOCK_RENEW_INTERVAL_SECONDS = 20
+_WORKSPACE_QUOTA_LOCK_HEARTBEAT_JOIN_TIMEOUT_SECONDS = 2
+
+
+def _is_transient_rbac_error(error: BaseException) -> bool:
+    if isinstance(error, httpx.RequestError):
+        return True
+    return isinstance(error, EnterpriseAPIError) and (
+        error.status_code == 429 or error.status_code is not None and error.status_code >= 500
+    )
 
 
 class WorkspaceIdentityGateway:
@@ -120,9 +146,17 @@ class WorkspaceOwnerTransferGateway(RedisAccountEmailSecurityGateway):
         TokenManager.revoke_token(token, "owner_transfer")
 
     def notify(self, *, old_owner: AccountSnapshot, new_owner: AccountSnapshot, workspace_name: str) -> None:
-        send_new_owner_transfer_notify_email_task.delay(language="en-US", to=new_owner.email, workspace=workspace_name)
+        """Enqueue each ownership notification using its recipient's saved locale or English."""
+        send_new_owner_transfer_notify_email_task.delay(
+            language=new_owner.interface_language or "en-US",
+            to=new_owner.email,
+            workspace=workspace_name,
+        )
         send_old_owner_transfer_notify_email_task.delay(
-            language="en-US", to=old_owner.email, workspace=workspace_name, new_owner_email=new_owner.email
+            language=old_owner.interface_language or "en-US",
+            to=old_owner.email,
+            workspace=workspace_name,
+            new_owner_email=new_owner.email,
         )
 
 
@@ -131,7 +165,85 @@ class DeploymentWorkspaceCreationPolicy:
         return SystemFeatureService.is_workspace_creation_allowed()
 
     def has_workspace_capacity(self) -> bool:
-        return SystemFeatureService.get_license().workspaces.is_available()
+        # Capacity is checked again while the global creation guard is held.
+        # The regular license snapshot is cached for five seconds, which can
+        # otherwise admit a second workspace after the first commit.
+        return SystemFeatureService.get_uncached_license().workspaces.is_available()
+
+
+class _RedisWorkspaceQuotaLock(Protocol):
+    def acquire(self) -> bool: ...
+
+    def owned(self) -> bool: ...
+
+    def reacquire(self) -> bool: ...
+
+    def release(self) -> None: ...
+
+
+class RedisWorkspaceQuotaGuard(WorkspaceQuotaGuard):
+    """Serialize the license check and committed workspace aggregate globally.
+
+    Only Enterprise deployments carry a workspace-count license limit (see
+    ``SystemFeatureService.get_uncached_license``). Every other edition has no
+    limit to protect, so ``acquire`` yields immediately without touching Redis
+    and workspace creation neither serializes globally nor depends on Redis.
+    """
+
+    def __init__(self, *, redis: RedisClientWrapper) -> None:
+        self._redis = redis
+
+    @contextmanager
+    def acquire(self) -> Generator[Callable[[], None]]:
+        if not SystemFeatureService.limits_workspace_count():
+            yield lambda: None
+            return
+
+        lock: _RedisWorkspaceQuotaLock = self._redis.lock(
+            _WORKSPACE_QUOTA_LOCK_KEY,
+            timeout=_WORKSPACE_QUOTA_LOCK_TIMEOUT_SECONDS,
+            blocking_timeout=_WORKSPACE_QUOTA_LOCK_BLOCKING_TIMEOUT_SECONDS,
+            thread_local=False,
+        )
+        try:
+            acquired = lock.acquire()
+        except (LockError, RedisError) as error:
+            raise RuntimeError("Workspace quota guard is unavailable") from error
+        if not acquired:
+            raise RuntimeError("Workspace quota guard acquisition timed out")
+
+        stopped = Event()
+
+        def assert_owned() -> None:
+            try:
+                owned = lock.owned()
+            except Exception as error:
+                raise RuntimeError("Workspace quota guard ownership could not be verified") from error
+            if not owned:
+                raise RuntimeError("Workspace quota guard ownership was lost")
+
+        def renew() -> None:
+            while not stopped.wait(_WORKSPACE_QUOTA_LOCK_RENEW_INTERVAL_SECONDS):
+                try:
+                    if not lock.reacquire():
+                        raise RuntimeError("Redis refused to renew the workspace quota guard")
+                except Exception:
+                    logger.exception("Workspace quota guard renewal failed")
+                    return
+
+        heartbeat = Thread(target=renew, daemon=True, name="WorkspaceQuotaGuard")
+        heartbeat.start()
+        try:
+            yield assert_owned
+        finally:
+            stopped.set()
+            heartbeat.join(timeout=_WORKSPACE_QUOTA_LOCK_HEARTBEAT_JOIN_TIMEOUT_SECONDS)
+            if heartbeat.is_alive():
+                logger.warning("Workspace quota guard heartbeat did not stop before release")
+            try:
+                lock.release()
+            except Exception:
+                logger.warning("Failed to release workspace quota guard", exc_info=True)
 
 
 def _ensure_role_enabled(role: str) -> None:
@@ -140,7 +252,12 @@ def _ensure_role_enabled(role: str) -> None:
 
 
 class WorkspaceInvitationGateway:
-    def __init__(self, *, tokens: RedisInvitationTokenStore, redis: RedisClientWrapper) -> None:
+    def __init__(
+        self,
+        *,
+        tokens: RedisInvitationTokenStore,
+        redis: RedisClientWrapper,
+    ) -> None:
         self._tokens = tokens
         self._redis = redis
 
@@ -167,17 +284,26 @@ class WorkspaceInvitationGateway:
         if features.workspace_members.enabled and not features.workspace_members.is_available(1):
             raise WorkspaceMemberLicenseQuotaError()
 
-    def check_capacity(self, workspace_id: str, *, current_members: int, new_members: int, new_accounts: int) -> None:
+    def check_capacity(
+        self,
+        workspace_id: str,
+        *,
+        current_members: int,
+        pending_invitations: int,
+        new_members: int,
+        new_accounts: int,
+    ) -> None:
+        """Admit a batch when joined members, live invitations and the batch fit the member limit."""
         if dify_config.DEPLOYMENT_EDITION not in {DeploymentEdition.CLOUD, DeploymentEdition.ENTERPRISE}:
             return
         features = FeatureService.get_features(tenant_id=workspace_id, exclude_vector_space=True)
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE:
             quota = features.workspace_members
-            if quota.enabled and not quota.is_available(new_members):
+            if quota.enabled and not quota.is_available(pending_invitations + new_members):
                 raise WorkspaceMemberLicenseQuotaError()
             if new_accounts and not SystemFeatureService.get_license().seats.is_available(new_accounts):
                 raise WorkspaceInvitationQuotaError(seats=True)
-        elif 0 < features.members.limit < current_members + new_members:
+        elif 0 < features.members.limit < current_members + pending_invitations + new_members:
             raise WorkspaceInvitationQuotaError()
 
     def ensure_allowed(self, workspace_id: str) -> None:
@@ -187,7 +313,22 @@ class WorkspaceInvitationGateway:
             raise NoPermissionError(error.description) from error
 
     def create(self, invitation: InvitationToken) -> str:
-        return self._tokens.create(invitation)
+        """Issue an indexed invitation link.
+
+        Raises:
+            RedisError: The link could not be issued together with its index entry.
+        """
+        return self._tokens.create(invitation, pending_delivery=True)
+
+    def list_pending(self, workspace_id: str) -> tuple[PendingWorkspaceInvitation, ...]:
+        """List the outstanding invitation links indexed for this workspace."""
+        return self._tokens.list_pending(workspace_id)
+
+    def revoke_pending(self, workspace_id: str, email: str, *, account_id: str | None, keep_token: str | None) -> None:
+        self._tokens.revoke_pending(workspace_id, email, account_id=account_id, keep_token=keep_token)
+
+    def discard(self, workspace_id: str, token: str) -> None:
+        self._tokens.discard(workspace_id, token)
 
     def send(self, *, language: str, email: str, token: str, inviter_name: str, workspace_name: str) -> None:
         send_invite_member_mail_task.delay(
@@ -199,7 +340,32 @@ class WorkspaceInvitationGateway:
         )
 
 
+class WorkspaceMemberCapacityGateway:
+    """Admit invitation acceptances only while the workspace has a free member seat."""
+
+    def __init__(self, *, workspaces: WorkspaceRepository, redis: RedisClientWrapper) -> None:
+        self._workspaces = workspaces
+        self._redis = redis
+
+    def acquire(self, workspace_id: str) -> AbstractContextManager[object]:
+        return self._redis.lock(f"workspace_member_invite:{workspace_id}", timeout=60)
+
+    def can_join(self, workspace_id: str, account_id: str) -> bool:
+        if dify_config.DEPLOYMENT_EDITION not in {DeploymentEdition.CLOUD, DeploymentEdition.ENTERPRISE}:
+            return True
+        if self._workspaces.member_role(workspace_id, account_id) is not None:
+            return True
+        features = FeatureService.get_features(tenant_id=workspace_id, exclude_vector_space=True)
+        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE:
+            quota = features.workspace_members
+            return not quota.enabled or quota.is_available(1)
+        return not 0 < features.members.limit <= self._workspaces.count_members(workspace_id)
+
+
 class DeploymentWorkspaceMemberAccessGateway:
+    def __init__(self, *, invitations: RedisInvitationTokenStore) -> None:
+        self._invitations = invitations
+
     def ensure_role_enabled(self, role: str) -> None:
         _ensure_role_enabled(role)
 
@@ -218,7 +384,7 @@ class DeploymentWorkspaceMemberAccessGateway:
         )
 
     @staticmethod
-    def _role_id(workspace_id: str, actor_id: str, tag: str) -> str:
+    def _role_id(workspace_id: str, actor_id: str | None, tag: str) -> str:
         roles = RBACService.Roles.list(
             workspace_id, actor_id, options=ListOption(page_number=1, results_per_page=100)
         ).data
@@ -252,24 +418,38 @@ class DeploymentWorkspaceMemberAccessGateway:
         self.assign_role(workspace_id, actor_id, member_id, self._role_id(workspace_id, actor_id, role.value))
 
     def transfer_owner(self, workspace_id: str, actor_id: str, member_id: str) -> None:
-        owner_role_id = self._role_id(workspace_id, actor_id, "owner")
         old_owner_id = self.owner_id(workspace_id, actor_id)
+        self.reconcile_owner(workspace_id, old_owner_id, member_id, actor_id=actor_id)
+
+    def reconcile_owner(
+        self,
+        workspace_id: str,
+        old_owner_id: str,
+        new_owner_id: str,
+        *,
+        actor_id: str | None,
+    ) -> None:
+        """Idempotently converge RBAC ownership without a database transaction."""
+        owner_role_id = self._role_id(workspace_id, actor_id, "owner")
         no_access_id = self._role_id(workspace_id, actor_id, "no_access")
-        # Complete the remote role changes before the repository commits local ownership.
-        current = RBACService.MemberRoles.get(workspace_id, actor_id, old_owner_id).roles
-        remaining = [str(item.id) for item in current if str(item.id) != owner_role_id]
-        RBACService.MemberRoles.replace(
-            tenant_id=workspace_id,
-            account_id=actor_id,
-            member_account_id=old_owner_id,
-            role_ids=remaining or [no_access_id],
-        )
-        RBACService.MemberRoles.replace(
-            tenant_id=workspace_id,
-            account_id=actor_id,
-            member_account_id=member_id,
-            role_ids=[owner_role_id],
-        )
+        old_roles = RBACService.MemberRoles.get(workspace_id, actor_id, old_owner_id).roles
+        old_role_ids = [str(item.id) for item in old_roles]
+        if owner_role_id in old_role_ids:
+            remaining = [role_id for role_id in old_role_ids if role_id != owner_role_id]
+            RBACService.MemberRoles.replace(
+                tenant_id=workspace_id,
+                account_id=actor_id,
+                member_account_id=old_owner_id,
+                role_ids=remaining or [no_access_id],
+            )
+        new_roles = RBACService.MemberRoles.get(workspace_id, actor_id, new_owner_id).roles
+        if [str(item.id) for item in new_roles] != [owner_role_id]:
+            RBACService.MemberRoles.replace(
+                tenant_id=workspace_id,
+                account_id=actor_id,
+                member_account_id=new_owner_id,
+                role_ids=[owner_role_id],
+            )
 
     def membership_changed(self, membership: WorkspaceMemberWrite, operator_account_id: str | None) -> None:
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
@@ -291,20 +471,57 @@ class DeploymentWorkspaceMemberAccessGateway:
     def member_removed(self, workspace_id: str, removal: WorkspaceMemberRemoval) -> None:
         if removal.account_deleted:
             logger.info("Deleted orphaned pending account: account_id=%s, email=%s", removal.account_id, removal.email)
+        errors: list[Exception] = []
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-            BillingService.clean_billing_info_cache(workspace_id)
+            try:
+                BillingService.clean_billing_info_cache(workspace_id)
+            except Exception as error:
+                logger.exception(
+                    "Failed to invalidate billing cache after workspace member removal: workspace_id=%s",
+                    workspace_id,
+                )
+                errors.append(error)
         from services.enterprise.account_deletion_sync import sync_workspace_member_removal
 
-        if not sync_workspace_member_removal(
-            workspace_id=workspace_id, member_id=removal.account_id, source="workspace_member_removed"
-        ):
-            logger.warning(
-                "Enterprise workspace member removal sync failed: workspace_id=%s, member_id=%s",
+        try:
+            if not sync_workspace_member_removal(
+                workspace_id=workspace_id, member_id=removal.account_id, source="workspace_member_removed"
+            ):
+                error = RuntimeError("Enterprise workspace member removal sync did not complete")
+                logger.warning(
+                    "Enterprise workspace member removal sync failed: workspace_id=%s, member_id=%s",
+                    workspace_id,
+                    removal.account_id,
+                )
+                errors.append(error)
+        except Exception as error:
+            logger.exception(
+                "Failed to synchronize enterprise workspace member removal: workspace_id=%s, member_id=%s",
                 workspace_id,
                 removal.account_id,
             )
+            errors.append(error)
         if self.rbac_enabled:
-            RBACService.MemberRoles.delete_rbac_bindings(tenant_id=workspace_id, account_id=removal.account_id)
+            try:
+                RBACService.MemberRoles.delete_rbac_bindings(tenant_id=workspace_id, account_id=removal.account_id)
+            except Exception as error:
+                logger.exception(
+                    "Failed to delete RBAC bindings after workspace member removal: workspace_id=%s, member_id=%s",
+                    workspace_id,
+                    removal.account_id,
+                )
+                errors.append(error)
+        if errors:
+            raise errors[0]
+
+    def revoke_pending_invitations(self, workspace_id: str, account_id: str) -> None:
+        self._invitations.revoke_subject(workspace_id, account_id)
+
+    def can_replay_member_removal(self, workspace_id: str, account_id: str) -> bool:
+        return self._invitations.is_subject_revoked(workspace_id, account_id)
+
+    def acquire_invitation_admission(self, workspace_id: str) -> AbstractContextManager[object]:
+        return self._invitations.acquire_workspace_admission(workspace_id)
 
 
 class DeploymentWorkspacePlanGateway(WorkspacePlanGateway):
@@ -329,11 +546,11 @@ class DeploymentWorkspacePlanGateway(WorkspacePlanGateway):
         for workspace_id in ids:
             tenant_plan = bulk_plans.get(workspace_id)
             if tenant_plan:
-                resolved[workspace_id] = tenant_plan["plan"] or CloudPlan.SANDBOX
+                resolved[workspace_id] = tenant_plan.plan or CloudPlan.SANDBOX
                 continue
 
-            features = FeatureService.get_features(workspace_id, exclude_vector_space=True)
-            resolved[workspace_id] = features.billing.subscription.plan or CloudPlan.SANDBOX
+            # Workspace payloads keep reporting non-Cloud workspaces as sandbox.
+            resolved[workspace_id] = FeatureService.get_workspace_plan(workspace_id) or CloudPlan.SANDBOX
 
         return resolved
 
@@ -351,27 +568,27 @@ class DeploymentWorkspaceFeatureGateway(WorkspaceFeatureGateway):
 
     @override
     def get_effective_credit_pool(self, workspace_id: str) -> EffectiveCreditPool:
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+        """Display known credit metadata without inventing a subscription or balance during an outage."""
+        billing = ProviderCatalogBilling(workspace_id).subscription
+        if billing is None:
             return EffectiveCreditPool()
-        billing = BillingService.get_info(workspace_id, exclude_vector_space=True)
-        return self._credit_pool(
-            workspace_id, CloudPlan(billing["subscription"]["plan"]), billing.get("next_credit_reset_date")
-        )
+        return self._credit_pool(workspace_id, CloudPlan(billing.subscription.plan), billing.next_credit_reset_date)
 
     @staticmethod
     def _credit_pool(workspace_id: str, plan: CloudPlan, reset_date: int | None) -> EffectiveCreditPool:
         # In Cloud, CreditPoolService reads the billing quota API, without an ORM Session.
-        pool = None
-        pool_type: Literal["paid", "trial"] = "trial"
-        if plan != CloudPlan.SANDBOX:
-            paid = CreditPoolService.get_pool(tenant_id=workspace_id, pool_type="paid")
-            if paid is not None and (paid.quota_limit == -1 or paid.quota_limit > paid.quota_used):
-                pool, pool_type = paid, "paid"
-        if pool is None:
-            pool = CreditPoolService.get_pool(tenant_id=workspace_id, pool_type="trial")
-        if pool is None:
+        credit_pool_type = FeatureService.get_credit_pool_type(workspace_id, plan=plan)
+        if credit_pool_type is None:
             return EffectiveCreditPool(plan=plan, next_credit_reset_date=reset_date)
-        exhausted_at = pool.exhausted_at if isinstance(pool, CreditPoolBalance) else None
+        metadata = EffectiveCreditPool(
+            plan=plan,
+            pool_type="paid" if credit_pool_type == ProviderQuotaType.PAID else "trial",
+            next_credit_reset_date=reset_date,
+        )
+        pool = CreditPoolService.get_pool_if_available(tenant_id=workspace_id, pool_type=credit_pool_type)
+        if pool is None:
+            return metadata
+        exhausted_at = pool.exhausted_at
         if not (
             isinstance(exhausted_at, int)
             and exhausted_at > 0
@@ -379,14 +596,7 @@ class DeploymentWorkspaceFeatureGateway(WorkspaceFeatureGateway):
             and pool.quota_used >= pool.quota_limit
         ):
             exhausted_at = None
-        return EffectiveCreditPool(
-            plan=plan,
-            pool_type=pool_type,
-            quota_limit=pool.quota_limit,
-            quota_used=pool.quota_used,
-            exhausted_at=exhausted_at,
-            next_credit_reset_date=reset_date,
-        )
+        return replace(metadata, quota_limit=pool.quota_limit, quota_used=pool.quota_used, exhausted_at=exhausted_at)
 
     @override
     def logo_url(self, workspace_id: str) -> str:
@@ -408,14 +618,11 @@ class WorkspaceFileGateway(WorkspaceLogoGateway):
 
     @override
     def upload(self, context: RequestContext, *, filename: str, content: bytes, mimetype: str) -> str:
-        # FileService only needs the admitted account ID and its explicit tenant ID.
-        owner = Account(name="", email="")
-        owner.id = context.account_id
         return self._files.upload_file(
             filename=filename,
             content=content,
             mimetype=mimetype,
-            user=owner,
+            actor=FileUploadActor(id=context.account_id, creator_role=CreatorUserRole.ACCOUNT),
             tenant_id=context.active_workspace_id,
         ).id
 
@@ -463,7 +670,6 @@ class WorkspaceProvisioningEffectsGateway:
             id=workspace_id,
             name=name,
             encrypt_public_key=generate_key_pair(workspace_id),
-            trial_credits=dify_config.HOSTED_POOL_CREDITS,
             plugin_upgrade_time=PluginAutoUpgradeService.default_upgrade_time_of_day(workspace_id),
             plugin_upgrade_settings={
                 category.value: PluginAutoUpgradeService.default_strategy_setting_for_category(category).value
@@ -474,6 +680,17 @@ class WorkspaceProvisioningEffectsGateway:
     def bind_owner(self, workspace_id: str, account_id: str) -> None:
         if not dify_config.RBAC_ENABLED:
             return
+        self._bind_owner(workspace_id, account_id)
+
+    @staticmethod
+    @retry(
+        retry=retry_if_exception(_is_transient_rbac_error),
+        stop=stop_after_attempt(3),
+        wait=wait_fixed(0.1),
+        reraise=True,
+    )
+    def _bind_owner(workspace_id: str, account_id: str) -> None:
+        """Idempotently replace the owner role, retrying only transient RPC failures."""
         role_id = DeploymentWorkspaceMemberAccessGateway._role_id(workspace_id, account_id, "owner")
         RBACService.MemberRoles.replace(
             tenant_id=workspace_id,

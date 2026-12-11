@@ -5,9 +5,7 @@ import type {
   WorkflowAppLogPaginationResponse,
   WorkflowAppLogPartialResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import type { WorkflowLogDetails, WorkflowRunTriggeredFrom } from '@/models/log'
-import { ArrowDownIcon } from '@heroicons/react/24/outline'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
@@ -19,11 +17,9 @@ import {
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import useBreakpoints, { MediaType } from '@/hooks/use-breakpoints'
 import useTimestamp from '@/hooks/use-timestamp'
 import DetailPanel from './detail'
 import TriggerByDisplay from './trigger-by-display'
@@ -31,36 +27,27 @@ import TriggerByDisplay from './trigger-by-display'
 type ILogs = {
   logs?: WorkflowAppLogPaginationResponse
   appDetail?: AppDetailWithSite
+  isPlaceholderData?: boolean
   onRefresh: () => void
 }
 
 const defaultValue = 'N/A'
 
-const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
+const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ILogs) => {
   const { t } = useTranslation(['appLog'])
   const { formatTime } = useTimestamp()
-
-  const media = useBreakpoints()
-  const isMobile = media === MediaType.mobile
 
   const [showDrawer, setShowDrawer] = useState<boolean>(false)
   const [currentLog, setCurrentLog] = useState<WorkflowAppLogPartialResponse | undefined>()
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
-  const [localLogs, setLocalLogs] = useState<WorkflowAppLogPartialResponse[]>(logs?.data || [])
-
-  useEffect(() => {
-    if (!logs?.data) {
-      setLocalLogs([])
-      return
-    }
-
-    const sortedLogs = [...logs.data].sort((a, b) => {
-      const result = (a.created_at ?? 0) - (b.created_at ?? 0)
-      return sortOrder === 'asc' ? result : -result
-    })
-
-    setLocalLogs(sortedLogs)
-  }, [logs?.data, sortOrder])
+  const sortedLogs = useMemo(
+    () =>
+      [...(logs?.data ?? [])].sort((a, b) => {
+        const result = (a.created_at ?? 0) - (b.created_at ?? 0)
+        return sortOrder === 'asc' ? result : -result
+      }),
+    [logs?.data, sortOrder],
+  )
 
   const handleSort = () => {
     setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')
@@ -162,20 +149,20 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
         <table className={cn('mt-2 w-full min-w-110 border-collapse border-0')}>
           <thead className="system-xs-medium-uppercase text-text-tertiary">
             <tr>
-              <td className="w-5 rounded-l-lg bg-background-section-burn pr-1 pl-2 whitespace-nowrap"></td>
+              <td className="w-5 rounded-s-lg bg-background-section-burn ps-2 pe-1 whitespace-nowrap"></td>
               <th
                 aria-sort={sortOrder === 'asc' ? 'ascending' : 'descending'}
-                className="bg-background-section-burn py-1.5 pl-3 text-left font-[weight:inherit] whitespace-nowrap"
+                className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap"
               >
                 <button
                   type="button"
-                  className="flex cursor-pointer items-center border-none bg-transparent p-0 text-left hover:text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="flex items-center border-none bg-transparent p-0 text-start hover:text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={handleSort}
                 >
                   {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
-                  <ArrowDownIcon
+                  <span
                     className={cn(
-                      'ml-0.5 size-3 stroke-current stroke-2 transition-all',
+                      'ms-0.5 i-ri-arrow-down-line size-3 transition-all',
                       'text-text-tertiary',
                       sortOrder === 'asc' ? 'rotate-180' : '',
                     )}
@@ -183,32 +170,38 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
                   />
                 </button>
               </th>
-              <th className="bg-background-section-burn py-1.5 pl-3 text-left font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {t(($) => $['table.header.status'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 pl-3 text-left font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {t(($) => $['table.header.runtime'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 pl-3 text-left font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {t(($) => $['table.header.tokens'], { ns: 'appLog' })}
               </th>
               <th
                 className={cn(
-                  'bg-background-section-burn py-1.5 pl-3 text-left font-[weight:inherit] whitespace-nowrap',
-                  !isWorkflow ? 'rounded-r-lg' : '',
+                  'bg-background-section-burn py-1.5 ps-3 whitespace-nowrap',
+                  !isWorkflow ? 'rounded-e-lg' : '',
                 )}
               >
                 {t(($) => $['table.header.user'], { ns: 'appLog' })}
               </th>
               {isWorkflow && (
-                <th className="rounded-r-lg bg-background-section-burn py-1.5 pl-3 text-left font-[weight:inherit] whitespace-nowrap">
+                <th className="rounded-e-lg bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                   {t(($) => $['table.header.triggered_from'], { ns: 'appLog' })}
                 </th>
               )}
             </tr>
           </thead>
-          <tbody className="system-sm-regular text-text-secondary">
-            {localLogs.map((log: WorkflowAppLogPartialResponse) => {
+          <tbody
+            aria-busy={isPlaceholderData || undefined}
+            className={cn(
+              'system-sm-regular text-text-secondary',
+              isPlaceholderData && 'opacity-60 transition-opacity',
+            )}
+          >
+            {sortedLogs.map((log: WorkflowAppLogPartialResponse) => {
               const endUser = log.created_by_end_user
                 ? log.created_by_end_user.session_id
                 : log.created_by_account
@@ -231,15 +224,15 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
                   <td className="h-4">
                     {/* The console workflow-log response does not declare read_at yet. */}
                     {!('read_at' in log && log.read_at) && (
-                      <div className="flex items-center p-3 pr-0.5">
+                      <div className="flex items-center p-3 pe-0.5">
                         <span className="inline-block size-1.5 rounded-sm bg-util-colors-blue-blue-500"></span>
                       </div>
                     )}
                   </td>
-                  <td className="w-45 p-3 pr-2">
+                  <td className="w-45 p-3 pe-2">
                     <DrawerTrigger
                       data-log-detail-trigger
-                      className="w-full cursor-pointer rounded-sm text-left"
+                      className="w-full rounded-sm text-start"
                       onClick={(event) => {
                         event.stopPropagation()
                         setCurrentLog(log)
@@ -254,14 +247,14 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
                         : defaultValue}
                     </DrawerTrigger>
                   </td>
-                  <td className="p-3 pr-2">{statusTdRender(log.workflow_run?.status)}</td>
-                  <td className="p-3 pr-2">
+                  <td className="p-3 pe-2">{statusTdRender(log.workflow_run?.status)}</td>
+                  <td className="p-3 pe-2">
                     <div className={cn(!log.workflow_run?.elapsed_time && 'text-text-quaternary')}>
                       {`${(log.workflow_run?.elapsed_time ?? 0).toFixed(3)}s`}
                     </div>
                   </td>
-                  <td className="p-3 pr-2">{log.workflow_run?.total_tokens}</td>
-                  <td className="p-3 pr-2">
+                  <td className="p-3 pe-2">{log.workflow_run?.total_tokens}</td>
+                  <td className="p-3 pe-2">
                     <div
                       className={cn(
                         endUser === defaultValue ? 'text-text-quaternary' : 'text-text-secondary',
@@ -272,7 +265,7 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
                     </div>
                   </td>
                   {isWorkflow && (
-                    <td className="p-3 pr-2">
+                    <td className="p-3 pe-2">
                       <TriggerByDisplay
                         triggeredFrom={log.workflow_run?.triggered_from as WorkflowRunTriggeredFrom}
                         triggerMetadata={
@@ -287,10 +280,10 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
           </tbody>
         </table>
         <DrawerPortal>
-          <DrawerBackdrop className={cn(!isMobile && 'bg-transparent')} />
+          <DrawerBackdrop className="sm:bg-transparent" />
           <DrawerViewport>
-            <DrawerPopup className="p-0! data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-3 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-150 data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:border data-[swipe-direction=right]:border-components-panel-border">
-              <DrawerContent className="flex min-h-0 flex-1 flex-col p-0 pb-0">
+            <DrawerPopup className="p-0! data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-3 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-150 data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:ring-1">
+              <DrawerContent>
                 <DetailPanel
                   appId={appDetail.id}
                   onClose={onCloseDrawer}

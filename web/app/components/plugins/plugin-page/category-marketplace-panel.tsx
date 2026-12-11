@@ -3,36 +3,38 @@
 import type { PluginsSearchParams } from '@dify/contracts/marketplace'
 import type { Plugin } from '../types'
 import type { EmbeddedMarketplaceCategory } from './category-marketplace'
+import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery } from '@tanstack/react-query'
-import { useTheme } from 'next-themes'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
-import { getMarketplaceCategoryUrl } from '@/app/components/plugins/marketplace/utils'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import ProviderCard from '@/app/components/plugins/provider-card'
-import Link from '@/next/link'
+import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { getCategoryMarketplaceId } from './category-marketplace'
+import { usePluginSettingsAccess } from './use-reference-setting'
 
 const MARKETPLACE_PAGE_SIZE = 30
 
 const CategoryMarketplacePanel = ({
+  marketplace,
   category,
   searchText,
   tags = [],
 }: {
+  marketplace: MarketplaceLinks
   category: EmbeddedMarketplaceCategory
   searchText: string
   tags?: string[]
 }) => {
   const { t } = useTranslation(['common', 'plugin', 'workflow', 'modelProvider'])
-  const { theme } = useTheme()
+  const theme = useResolvedTheme()
   const { canInstallPlugin } = usePluginSettingsAccess()
   const [collapsed, setCollapsed] = useState(false)
   const {
@@ -72,14 +74,24 @@ const CategoryMarketplacePanel = ({
     [data, installedPluginIds],
   )
 
-  const marketplaceLink = getMarketplaceCategoryUrl(category, { theme })
+  const marketplaceLink = marketplace.category(category, { theme })
   const showInstalledPluginIdsError = hasInstalledPluginIdsError && !hasLoadedInstalledPluginIds
   const showLoading = isLoadingInstalledPluginIds || !!(marketplaceSearchParams && isPending)
-  const cardRender = useCallback((plugin: Plugin) => {
-    if (plugin.type === 'bundle') return null
+  const cardRender = useCallback(
+    (plugin: Plugin) => {
+      if (plugin.type === 'bundle') return null
 
-    return <ProviderCard key={plugin.plugin_id} className="h-36.5" payload={plugin} />
-  }, [])
+      return (
+        <ProviderCard
+          key={plugin.plugin_id}
+          className="h-36.5"
+          marketplace={marketplace}
+          payload={plugin}
+        />
+      )
+    },
+    [marketplace],
+  )
 
   return (
     <section
@@ -91,7 +103,7 @@ const CategoryMarketplacePanel = ({
         <button
           type="button"
           aria-expanded={!collapsed}
-          className="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left system-md-semibold text-text-primary"
+          className="flex items-center gap-1 border-0 bg-transparent p-0 text-start system-md-semibold text-text-primary"
           onClick={() => setCollapsed((value) => !value)}
         >
           <span
@@ -104,18 +116,9 @@ const CategoryMarketplacePanel = ({
           <span className="system-sm-regular text-text-tertiary">
             {t(($) => $['modelProvider.discoverMore'], { ns: 'modelProvider' })}
           </span>
-          <Link
-            className="inline-flex items-center system-sm-medium text-text-accent"
-            href={marketplaceLink}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
+          <TextLink className="system-sm-medium" href={marketplaceLink} target="_blank">
             {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-            <span
-              aria-hidden
-              className="i-ri-arrow-right-up-line size-4 [&:dir(rtl)]:-scale-x-100"
-            />
-          </Link>
+          </TextLink>
         </div>
       </div>
       {!collapsed && (

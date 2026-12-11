@@ -1,5 +1,4 @@
 import type { RagPipelineWorkflowPublishResponse } from '@dify/contracts/api/console/rag/types.gen'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
 import type { Node } from '@/app/components/workflow/types'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -11,17 +10,20 @@ import codeDefault from '@/app/components/workflow/nodes/code/default'
 import datasourceDefault from '@/app/components/workflow/nodes/data-source/default'
 import { DataSourceClassification } from '@/app/components/workflow/nodes/data-source/types'
 import knowledgeDefault from '@/app/components/workflow/nodes/knowledge-base/default'
-import {
-  ChunkStructureEnum,
-  IndexMethodEnum,
-} from '@/app/components/workflow/nodes/knowledge-base/types'
+import { ChunkStructureEnum } from '@/app/components/workflow/nodes/knowledge-base/types'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  createConsoleQueryWrapper,
+  seedAppDslVersion,
+} from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -163,9 +165,10 @@ function renderPipeline({
   permissions?: NonNullable<ReturnType<typeof createDatasetFixture>['permission_keys']>
 } = {}) {
   const { queryClient } = createConsoleQueryWrapper({
+    // Like the app's client: a publish refreshes the dataset lists in the background.
+    queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
     systemFeatures: {
       deployment_edition: 'CLOUD',
-      enable_collaboration_mode: false,
       enable_marketplace: false,
     },
     features: { knowledge_pipeline: { publish_enabled: publishEnabled } },
@@ -204,7 +207,7 @@ function renderPipeline({
     {
       queryClient,
       resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
       initialStoreState: {
         isWorkflowDataLoaded: true,
         knowledgeName: 'Documentation',
@@ -318,9 +321,7 @@ it('keeps the draft available after a publish failure and supports retry', async
   api.publish.mockRejectedValueOnce(new Error('Publish unavailable'))
   const { queryClient } = renderPipeline()
   await user.click(await openPublisher(user))
-  await waitFor(() =>
-    expect(error).toHaveBeenCalledWith('datasetPipeline.publishPipeline.error.message'),
-  )
+  await waitFor(() => expect(error).toHaveBeenCalledWith('Publish unavailable'))
   expect(queryClient.getQueryState(datasetListKey)?.isInvalidated).toBe(false)
   await user.click(publishButton())
   await waitFor(() =>
@@ -407,9 +408,7 @@ it('reports template publication failure without invalidating the catalog', asyn
   const { queryClient } = renderPipeline()
   const dialog = await openTemplate(user)
   await user.click(dialog.getByRole('button', { name: 'workflow.common.publish' }))
-  await waitFor(() =>
-    expect(error).toHaveBeenCalledWith('datasetPipeline.publishTemplate.error.message'),
-  )
+  await waitFor(() => expect(error).toHaveBeenCalledWith('Templates unavailable'))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(queryClient.getQueryState(templateListKey)?.isInvalidated).toBe(false)
 })

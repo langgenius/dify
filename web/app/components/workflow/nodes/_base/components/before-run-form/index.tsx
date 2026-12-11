@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Props as FormProps } from './form'
 import type { Emoji } from '@/app/components/tools/types'
 import type { SpecialResultPanelProps } from '@/app/components/workflow/run/special-result-panel'
@@ -7,8 +6,7 @@ import type { NodeRunningStatus } from '@/app/components/workflow/types'
 import type { HumanInputFormData } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
 import SingleRunForm from '@/app/components/workflow/nodes/human-input/components/single-run-form'
@@ -39,14 +37,15 @@ export type BeforeRunFormProps = {
   existVarValuesInForms: Record<string, any>[]
   filteredExistVarForms: FormProps[]
   showGeneratedForm?: boolean
+  isGeneratingForm?: boolean
   handleShowGeneratedForm?: (data: Record<string, any>) => void
   handleHideGeneratedForm?: () => void
   formData?: HumanInputFormData
   handleSubmitHumanInputForm?: (data: any) => Promise<void>
-  handleAfterHumanInputStepRun?: () => void
+  handleAfterHumanInputStepRun?: () => void | Promise<void>
 } & Partial<SpecialResultPanelProps>
 
-const BeforeRunForm: FC<BeforeRunFormProps> = ({
+const BeforeRunForm = ({
   nodeName,
   nodeType,
   onHide,
@@ -55,12 +54,13 @@ const BeforeRunForm: FC<BeforeRunFormProps> = ({
   filteredExistVarForms,
   existVarValuesInForms,
   showGeneratedForm = false,
+  isGeneratingForm = false,
   handleShowGeneratedForm,
   handleHideGeneratedForm,
   formData,
   handleSubmitHumanInputForm,
   handleAfterHumanInputStepRun,
-}) => {
+}: BeforeRunFormProps) => {
   const { t } = useTranslation(['appDebug', 'workflow', 'workflowHumanInput'])
   const isHumanInput = nodeType === BlockEnum.HumanInput
   const showBackButton = filteredExistVarForms.length > 0
@@ -88,7 +88,7 @@ const BeforeRunForm: FC<BeforeRunFormProps> = ({
 
   const handleHumanInputFormSubmit = async (data: any) => {
     await handleSubmitHumanInputForm?.(data)
-    handleAfterHumanInputStepRun?.()
+    await handleAfterHumanInputStepRun?.()
   }
 
   const hasRun = useRef(false)
@@ -129,7 +129,7 @@ const BeforeRunForm: FC<BeforeRunFormProps> = ({
           <div className="mt-4 flex justify-between space-x-2 px-4">
             {!isHumanInput && (
               <Button
-                disabled={!isFileLoaded}
+                disabled={!isFileLoaded || isGeneratingForm}
                 variant="primary"
                 className="w-0 grow"
                 onClick={handleRunOrGenerateForm}
@@ -139,7 +139,8 @@ const BeforeRunForm: FC<BeforeRunFormProps> = ({
             )}
             {isHumanInput && (
               <Button
-                disabled={!isFileLoaded}
+                disabled={!isFileLoaded || isGeneratingForm}
+                loading={isGeneratingForm}
                 variant="primary"
                 className="w-0 grow"
                 onClick={handleRunOrGenerateForm}
@@ -155,4 +156,4 @@ const BeforeRunForm: FC<BeforeRunFormProps> = ({
     </PanelWrap>
   )
 }
-export default React.memo(BeforeRunForm)
+export default memo(BeforeRunForm)

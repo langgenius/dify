@@ -1,15 +1,16 @@
 import io
+import json
 import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from inspect import unwrap
-from typing import BinaryIO, Protocol, cast
+from typing import BinaryIO, Never, Protocol, cast
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from flask import Flask
+from flask import Flask, Response, request
 from flask_restx import Resource
 from pydantic import ValidationError
 from sqlalchemy import Engine, event, select
@@ -17,11 +18,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from controllers.console import api as console_api
+from controllers.console import bp as console_bp
 from controllers.console.app import app as app_module
 from controllers.console.app import app_import as console
 from controllers.console.app import app_import as controller
 from controllers.console.app import app_import as import_module
-from controllers.console.app.error import AppNotFoundError, DraftWorkflowNotSync
+from controllers.console.app.error import AppImportListModeMismatchHttpError, AppNotFoundError, DraftWorkflowNotSync
 from controllers.inner_api.app import dsl as inner
 from controllers.openapi import app_dsl as openapi
 from controllers.openapi._errors import OpenApiErrorFormatter
@@ -35,21 +38,28 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode
 from services import app_import_source
 from services.agent.errors import InvalidRosterAgentPackageError
-from services.agent.roster_package_importer import RosterAgentPackageImportResult
+from services.agent.roster_package import RosterAgentPackageImportResult
 from services.app.console_gateway import AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import AppPackageService, PreparedAppPackage
-from services.billing_service import BillingService, _BillingHTTPStatusError
+from services.billing_client import transport
 from services.enterprise.enterprise_service import EnterpriseService
-from services.entities.dsl_entities import AppImportPackage, AppImportParams, DslImportWarning, Import, ImportStatus
+from services.entities.dsl_entities import (
+    AppImportPackage,
+    AppImportParams,
+    DslImportWarning,
+    Import,
+    ImportStatus,
+)
 from services.entities.feature_entities import FeatureModel, LimitationModel
-from services.errors.app import DraftChangedError
+from services.errors.app import AppImportListModeMismatchError, DraftChangedError
 from services.errors.base import NoPermissionError
 from services.feature_service import FeatureService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAgentPackageSource, RecommendedAppPackageService
 from services.system_feature_service import SystemFeatureService
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.controllers.error_contract import violation
 from tests.unit_tests.controllers.conftest import ControllerTestServices
 
 """Console imports finalize persistence before publishing permissions and access settings."""
@@ -105,7 +115,7 @@ class TestAppImportApiCases:
         import_context: RequestContext,
         connections: set[object],
         monkeypatch: pytest.MonkeyPatch,
-        config_overrides,
+        config_overrides: Callable[..., None],
         status: ImportStatus,
         overwrite: bool,
         confirm: bool,
@@ -129,10 +139,12 @@ class TestAppImportApiCases:
             assert not connections, "Actor lookup must release its connection before starting the DSL operation"
             assert account.id == import_context.account_id
             assert account.current_tenant_id == import_context.active_workspace_id
+            tenant_id = account.current_tenant_id
+            assert tenant_id is not None
             dsl._session.add(
                 App(
                     id=app_id,
-                    tenant_id=account.current_tenant_id,
+                    tenant_id=tenant_id,
                     name="Imported",
                     mode=AppMode.WORKFLOW,
                     enable_site=True,
@@ -213,11 +225,11 @@ class TestAppImportApiCases:
         monkeypatch.setattr(redis_client, "get", lambda _key: '{"dependencies":[]}')
         called = []
 
-        def check(*, tenant_id: str, dependencies):
+        def check(*, tenant_id: str, dependencies: list[object]) -> list[object]:
             assert not connections
             assert tenant_id == import_context.active_workspace_id
             called.append(dependencies)
-            return []
+            return list[object]()
 
         monkeypatch.setattr(DependenciesAnalysisService, "get_leaked_dependencies", check)
         api = controller.AppImportCheckDependenciesApi()
@@ -235,9 +247,9 @@ class TestAppImportApiCases:
     @staticmethod
     @pytest.mark.parametrize("confirm", [False, True])
     def test_permission_errors_are_mapped_at_http_boundary(
-        app_query_services, app: Flask, monkeypatch, confirm: bool
+        app_query_services: ControllerTestServices, app: Flask, monkeypatch: pytest.MonkeyPatch, confirm: bool
     ) -> None:
-        def denied(*_args, **_kwargs):
+        def denied(*_args: object, **_kwargs: object) -> Never:
             raise NoPermissionError("Import denied")
 
         monkeypatch.setattr(app_query_services.apps.console, "confirm_import" if confirm else "import_app", denied)
@@ -254,11 +266,11 @@ class TestAppImportApiCases:
 
     @staticmethod
     def test_confirming_an_import_whose_draft_changed_is_a_conflict(
-        app_query_services, app: Flask, monkeypatch
+        app_query_services: ControllerTestServices, app: Flask, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A pending openapi import carries a draft_hash; a console confirm after the draft changed must not 500."""
 
-        def changed(*_args, **_kwargs):
+        def changed(*_args: object, **_kwargs: object) -> Never:
             raise DraftChangedError()
 
         monkeypatch.setattr(app_query_services.apps.console, "confirm_import", changed)
@@ -269,6 +281,35 @@ class TestAppImportApiCases:
                 unwrap(api.post)(api, context, import_id="import-1")
 
         assert exc_info.value.code == 409
+
+    @staticmethod
+    def test_list_mode_mismatch_is_a_documented_bad_request(
+        app_query_services: ControllerTestServices, app: Flask, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def mismatched(*_args: object, **_kwargs: object) -> Never:
+            raise AppImportListModeMismatchError(list_mode="all", app_mode=AppMode.AGENT)
+
+        monkeypatch.setattr(app_query_services.apps.console, "import_app", mismatched)
+        context = RequestContext("request", None, "actor", "workspace")
+        console_app = Flask(__name__)
+        console_app.extensions["application_services"] = app.extensions["application_services"]
+        console_app.register_blueprint(console_bp)
+        with console_app.test_request_context(
+            "/console/api/apps/imports", method="POST", json={"mode": "yaml-content", "list_mode": "all"}
+        ):
+            import_api = controller.AppImportApi()
+            with pytest.raises(AppImportListModeMismatchHttpError) as exc_info:
+                unwrap(import_api.post)(import_api, context)
+            served = Response(json.dumps(exc_info.value.data), status=400, mimetype="application/json")
+            assert request.url_rule is not None
+            assert violation(console_api, served) is None
+
+        assert exc_info.value.data == {
+            "code": "app_import_list_mode_mismatch",
+            "message": "An app of type 'agent' is not listed in mode 'all'.",
+            "status": 400,
+            "details": {"list_mode": "all", "app_mode": "agent"},
+        }
 
     @staticmethod
     def test_import_response_schema_hides_creation_marker() -> None:
@@ -305,7 +346,8 @@ def _mock_download(monkeypatch: pytest.MonkeyPatch, content: bytes | None = None
 @dataclass(frozen=True)
 class AgentImportCall:
     tenant_id: str
-    account: Account
+    account_id: str
+    interface_language: str | None
     content: bytes
 
 
@@ -330,8 +372,10 @@ class Imports:
             self.packages.append(package)
         return Import(id="import-1", status=self.status, app_id="app-1", app_created=self.app_created)
 
-    def agent(self, *, source: BinaryIO, tenant_id: str, account: Account) -> RosterAgentPackageImportResult:
-        self.agent_calls.append(AgentImportCall(tenant_id, account, source.read()))
+    def agent(
+        self, *, source: BinaryIO, tenant_id: str, account_id: str, interface_language: str | None
+    ) -> RosterAgentPackageImportResult:
+        self.agent_calls.append(AgentImportCall(tenant_id, account_id, interface_language, source.read()))
         return RosterAgentPackageImportResult(app_id="app-1", agent_id="agent-1", warnings=self.warnings)
 
 
@@ -358,7 +402,7 @@ class TestRosterPackageRoutesCases:
     ) -> Imports:
         config_overrides(RBAC_ENABLED=False, DEPLOYMENT_EDITION="COMMUNITY")
         actor, tenant = str(uuid4()), str(uuid4())
-        account = Account(name="Importer", email="importer@example.com")
+        account = Account(name="Importer", email="importer@example.com", interface_language="ja-JP")
         account.id = actor
         workspace = Tenant(name="Workspace")
         workspace.id = tenant
@@ -409,8 +453,8 @@ class TestRosterPackageRoutesCases:
         assert imports.dsl_calls == []
         (call,) = imports.agent_calls
         assert call.tenant_id == imports.context.active_workspace_id
-        assert call.account.id == imports.context.account_id
-        assert call.account.is_admin_or_owner is True
+        assert call.account_id == imports.context.account_id
+        assert call.interface_language == "ja-JP"
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -535,6 +579,17 @@ class TestRosterPackageRoutesCases:
         assert imports.agent_calls == []
 
     @staticmethod
+    def test_json_list_mode_reaches_the_import(app: Flask, imports: Imports) -> None:
+        _post(app, imports, json={"mode": "yaml-content", "yaml_content": "app: {}", "list_mode": "agent"})
+        assert [params.list_mode for params in imports.dsl_calls] == ["agent"]
+
+    @staticmethod
+    def test_all_list_mode_rejects_an_uploaded_agent_package_before_importing(app: Flask, imports: Imports) -> None:
+        with pytest.raises(AppImportListModeMismatchHttpError):
+            _post(app, imports, data={"list_mode": "all", "file": (_roster_archive(), "agent.ifpkg")})
+        assert imports.agent_calls == []
+
+    @staticmethod
     @pytest.mark.parametrize("from_url", [False, True])
     def test_package_import_rejects_overwrite(
         app: Flask, imports: Imports, monkeypatch: pytest.MonkeyPatch, from_url: bool
@@ -562,7 +617,7 @@ class TestRosterPackageRoutesCases:
     ) -> None:
         imports.status = status
         dsl = "kind: app\nversion: 99.0.0\napp:\n  mode: workflow\n"
-        with AppPackageService().export(dsl=dsl, name="Workflow") as package:
+        with AppPackageService().export(dsl=dsl, name="Workflow", workflow_tools=[]) as package:
             form: dict[str, object] = {"file": (package.archive, "workflow.ifpkg"), "name": "Renamed"}
             if app_id:
                 form["app_id"] = app_id
@@ -606,7 +661,9 @@ class TestRosterPackageRoutesCases:
             lambda app_id, access_mode: access_updates.append((app_id, access_mode)),
         )
         app_id = "app-1" if overwrite else None
-        with AppPackageService().export(dsl="kind: app\napp:\n  mode: workflow\n", name="Workflow") as package:
+        with AppPackageService().export(
+            dsl="kind: app\napp:\n  mode: workflow\n", name="Workflow", workflow_tools=[]
+        ) as package:
             if from_url:
                 _mock_download(monkeypatch, package.archive.read())
                 _data, code = _post(
@@ -662,8 +719,10 @@ class TestRosterPackageRoutesCases:
         catalog.get_package_source.assert_called_once_with(str(template_id), version_id)
         import_template.assert_called_once()
         assert import_template.call_args.kwargs["source"] == source
+        assert import_template.call_args.kwargs["exporter"] is transfers._agent_packages
         assert import_template.call_args.kwargs["tenant_id"] == imports.context.active_workspace_id
-        assert import_template.call_args.kwargs["account"].id == imports.context.account_id
+        assert import_template.call_args.kwargs["account_id"] == imports.context.account_id
+        assert import_template.call_args.kwargs["interface_language"] == "ja-JP"
         assert import_template.call_args.kwargs["name"] == "My Agent"
 
     @staticmethod
@@ -799,7 +858,9 @@ class TestRosterPackageRoutesCases:
         )
         features = FeatureModel(apps=LimitationModel(size=1, limit=1))
         monkeypatch.setattr("services.app_dsl_service.FeatureService.get_features", lambda *_a, **_k: features)
-        with AppPackageService().export(dsl="kind: app\napp: {mode: workflow}\n", name="Workflow") as package:
+        with AppPackageService().export(
+            dsl="kind: app\napp: {mode: workflow}\n", name="Workflow", workflow_tools=[]
+        ) as package:
             with pytest.raises(Forbidden):
                 _post(app, imports, data={"file": (package.archive, "workflow.ifpkg")})
         assert imports.dsl_calls == []
@@ -865,14 +926,14 @@ class TestAppImportQuotaCases:
             )
         else:
 
-            def failed_billing(*_args: object, **_kwargs: object) -> dict[str, str]:
+            def failed_billing(*_args: object, **_kwargs: object) -> httpx.Response:
                 if failure == "timeout":
                     raise httpx.ReadTimeout("Private billing timeout details")
                 if failure == "upstream_503":
-                    raise _BillingHTTPStatusError("Private billing failure details", 503)
-                return {"subscription": "Private invalid billing response"}
+                    return httpx.Response(503, text="Private billing failure details")
+                return httpx.Response(200, json={"subscription": "Private invalid billing response"})
 
-            monkeypatch.setattr(BillingService, "_send_request", failed_billing)
+            monkeypatch.setattr(transport, "_send", failed_billing)
 
         app = Flask(__name__)
         app.config["TESTING"] = True

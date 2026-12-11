@@ -1,17 +1,18 @@
 'use client'
 
 import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { DataSourceProvider, NotionPage } from '@/models/common'
 import type { CrawlOptions, CrawlResultItem, FileItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiFolder6Line } from '@remixicon/react'
+import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import { useCallback, useId, useMemo } from 'react'
+import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionConnector from '@/app/components/base/notion-connector'
-import { NotionPageSelector } from '@/app/components/base/notion-page-selector'
+import NotionPageSelector from '@/app/components/base/notion-page-selector/base'
+import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/quota'
 import VectorSpaceFull from '@/app/components/billing/vector-space-full'
 import VectorSpaceUnavailable from '@/app/components/billing/vector-space-unavailable'
 import { toCreationDataSourceType } from '@/app/components/datasets/dataset-fields'
@@ -19,11 +20,13 @@ import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
-import EmptyDatasetCreationModal from '../empty-dataset-creation-modal'
+import EmptyDatasetCreationContent from '../empty-dataset-creation-modal'
 import FileUploader from '../file-uploader'
 import Website from '../website'
-import { DataSourceTypeSelector, NextStepButton, PreviewPanel } from './components'
-import { usePreviewState } from './hooks'
+import DataSourceTypeSelector from './components/data-source-type-selector'
+import NextStepButton from './components/next-step-button'
+import PreviewPanel from './components/preview-panel'
+import usePreviewState from './hooks/use-preview-state'
 import s from './index.module.css'
 import UpgradeCard from './upgrade-card'
 
@@ -78,6 +81,9 @@ const MULTIPLE_ITEMS_CHECK: Record<
   [DataSourceType.WEB]: ({ websitePages }) => websitePages.length > 1,
 }
 
+const EMPTY_NOTION_PAGES: NotionPage[] = []
+const EMPTY_WEBSITE_PAGES: CrawlResultItem[] = []
+
 const StepOne = ({
   datasetId,
   dataSourceType: inCreatePageDataSourceType,
@@ -88,11 +94,11 @@ const StepOne = ({
   files,
   updateFileList,
   updateFile,
-  notionPages = [],
+  notionPages = EMPTY_NOTION_PAGES,
   notionCredentialId,
   updateNotionPages,
   updateNotionCredentialId,
-  websitePages = [],
+  websitePages = EMPTY_WEBSITE_PAGES,
   updateWebsitePages,
   onWebsiteCrawlProviderChange,
   onWebsiteCrawlJobIdChange,
@@ -124,14 +130,11 @@ const StepOne = ({
     hideWebsitePreview,
   } = usePreviewState()
 
-  // Empty dataset modal state
-  const [showModal, { setTrue: openModal, setFalse: closeModal }] = useBoolean(false)
+  const emptyDatasetDialogActionsRef = useRef<DialogActions>(null)
+  const isCreatingEmptyDatasetRef = useRef(false)
 
   // Plan upgrade modal state
-  const [
-    isShowPlanUpgradeModal,
-    { setTrue: showPlanUpgradeModal, setFalse: hidePlanUpgradeModal },
-  ] = useBoolean(false)
+  const [isShowPlanUpgradeModal, setIsShowPlanUpgradeModal] = useState(false)
 
   // Computed values
   const shouldShowDataSourceTypeList = !datasetId || (datasetId && !dataset?.data_source_type)
@@ -143,7 +146,7 @@ const StepOne = ({
 
   const allFileLoaded = files.length > 0 && files.every((file) => file.file.id)
   const hasNotion = notionPages.length > 0
-  const shouldCheckVectorSpace = deploymentEdition === 'CLOUD' && (allFileLoaded || hasNotion)
+  const shouldCheckVectorSpace = allFileLoaded || hasNotion
   const {
     data: vectorSpace,
     isFetching: isFetchingVectorSpacePlan,
@@ -155,12 +158,8 @@ const StepOne = ({
   const isVectorSpaceUnavailable =
     shouldCheckVectorSpace && plan === 'sandbox' && !!vectorSpace?.usage_unknown
   const isVectorSpaceFull =
-    !!vectorSpace &&
-    !vectorSpace.usage_unknown &&
-    vectorSpace.limit > 0 &&
-    vectorSpace.size >= vectorSpace.limit
-  const isShowVectorSpaceFull =
-    (allFileLoaded || hasNotion) && isVectorSpaceFull && deploymentEdition === 'CLOUD'
+    !!vectorSpace && !vectorSpace.usage_unknown && isQuotaReached(getVectorSpaceQuota(vectorSpace))
+  const isShowVectorSpaceFull = shouldCheckVectorSpace && isVectorSpaceFull
   const isPlanUnavailable = deploymentEdition === 'CLOUD' && plan === undefined
   const supportBatchUpload =
     deploymentEdition !== 'CLOUD' || plan === 'professional' || plan === 'team'
@@ -197,7 +196,7 @@ const StepOne = ({
     if (!supportBatchUpload && dataSourceType) {
       const checkFn = MULTIPLE_ITEMS_CHECK[dataSourceType]
       if (checkFn?.({ files, notionPages, websitePages })) {
-        showPlanUpgradeModal()
+        setIsShowPlanUpgradeModal(true)
         return
       }
     }
@@ -209,7 +208,6 @@ const StepOne = ({
     isPlanUnavailable,
     supportBatchUpload,
     notionPages,
-    showPlanUpgradeModal,
     websitePages,
   ])
 
@@ -219,7 +217,7 @@ const StepOne = ({
         {/* Left Panel - Form */}
         <div className="relative w-full min-w-0 xl:h-full xl:w-1/2 xl:overflow-y-auto">
           <div className="flex min-w-0 justify-end">
-            <div className={cn(s.form)}>
+            <div className={cn(s.form, 'min-w-0')}>
               {shouldShowDataSourceTypeList && (
                 <>
                   <h1
@@ -366,18 +364,39 @@ const StepOne = ({
               {!datasetId && (
                 <>
                   <div className="my-8 h-px max-w-160 bg-divider-regular" />
-                  <button
-                    type="button"
-                    className="inline-flex cursor-pointer items-center rounded-sm text-left text-[13px] leading-4 text-text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-components-input-border-active"
-                    onClick={openModal}
+                  <Dialog
+                    actionsRef={emptyDatasetDialogActionsRef}
+                    onOpenChange={(open, details) => {
+                      if (
+                        !open &&
+                        isCreatingEmptyDatasetRef.current &&
+                        details.reason !== 'imperative-action'
+                      )
+                        details.cancel()
+                    }}
                   >
-                    <RiFolder6Line aria-hidden="true" className="mr-1 size-4 shrink-0" />
-                    {t(($) => $['stepOne.emptyDatasetCreation'], { ns: 'datasetCreation' })}
-                  </button>
+                    <DialogTrigger
+                      type="button"
+                      className="inline-flex items-center rounded-sm text-start text-[13px] leading-4 text-text-accent"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="me-1 i-ri-folder-6-line size-4 shrink-0"
+                      />
+                      {t(($) => $['stepOne.emptyDatasetCreation'], { ns: 'datasetCreation' })}
+                    </DialogTrigger>
+                    <DialogContent className="w-130">
+                      <EmptyDatasetCreationContent
+                        onCreated={() => emptyDatasetDialogActionsRef.current?.close()}
+                        onPendingChange={(pending) => {
+                          isCreatingEmptyDatasetRef.current = pending
+                        }}
+                      />
+                    </DialogContent>
+                  </Dialog>
                 </>
               )}
             </div>
-            <EmptyDatasetCreationModal show={showModal} onHide={closeModal} />
           </div>
         </div>
 
@@ -391,7 +410,7 @@ const StepOne = ({
           hideFilePreview={() => hideFilePreview(true)}
           hideNotionPagePreview={hideNotionPagePreview}
           hideWebsitePreview={hideWebsitePreview}
-          hidePlanUpgradeModal={hidePlanUpgradeModal}
+          hidePlanUpgradeModal={() => setIsShowPlanUpgradeModal(false)}
         />
       </div>
     </div>

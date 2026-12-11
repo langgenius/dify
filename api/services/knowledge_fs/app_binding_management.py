@@ -20,12 +20,12 @@ from models.model import App, AppMode
 from services.knowledge_fs.errors import (
     KnowledgeFSAppBindingManagementError,
 )
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAppBindingListResponse,
     KnowledgeFSAppBindingPayload,
     KnowledgeFSAppBindingResponse,
 )
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandPort
 
 
@@ -150,11 +150,52 @@ class KnowledgeFSAppBindingManagementService:
         control_space_id: str,
         payload: KnowledgeFSAppBindingPayload,
     ) -> KnowledgeFSAppBindingResponse:
+        """Manage a space's grants from its access settings."""
         self._authorize(
             tenant_id=tenant_id,
             actor_account_id=actor_account_id,
             control_space_id=control_space_id,
         )
+        return self._upsert(
+            tenant_id=tenant_id,
+            actor_account_id=actor_account_id,
+            control_space_id=control_space_id,
+            payload=payload,
+        )
+
+    def upsert_for_app(
+        self,
+        *,
+        tenant_id: str,
+        actor_account_id: str,
+        control_space_id: str,
+        payload: KnowledgeFSAppBindingPayload,
+    ) -> KnowledgeFSAppBindingResponse:
+        """Bind a readable, queryable space after the caller authorizes app editing/debugging.
+
+        Sharing a space lets its readers use it in apps without granting them control
+        of its access settings. Channel policy is still enforced at runtime admission.
+        """
+        self._authorize_app_binding(
+            tenant_id=tenant_id,
+            actor_account_id=actor_account_id,
+            control_space_id=control_space_id,
+        )
+        return self._upsert(
+            tenant_id=tenant_id,
+            actor_account_id=actor_account_id,
+            control_space_id=control_space_id,
+            payload=payload,
+        )
+
+    def _upsert(
+        self,
+        *,
+        tenant_id: str,
+        actor_account_id: str,
+        control_space_id: str,
+        payload: KnowledgeFSAppBindingPayload,
+    ) -> KnowledgeFSAppBindingResponse:
         with self._session_maker.begin() as session:
             if not self._apps.supports_binding(
                 session=session,
@@ -206,7 +247,7 @@ class KnowledgeFSAppBindingManagementService:
         control_space_ids: builtins.list[str] | tuple[str, ...],
         session: Session | None = None,
     ) -> builtins.list[KnowledgeFSAppBindingResponse]:
-        """Make published Workflow bindings exactly match one validated graph snapshot."""
+        """Sync one validated graph after the caller authorizes publishing the Workflow app."""
         return self._sync_bindings(
             tenant_id=tenant_id,
             actor_account_id=actor_account_id,
@@ -225,13 +266,41 @@ class KnowledgeFSAppBindingManagementService:
         control_space_ids: builtins.list[str] | tuple[str, ...],
         session: Session | None = None,
     ) -> builtins.list[KnowledgeFSAppBindingResponse]:
-        """Reconcile the published Agent channel without changing Workflow grants."""
+        """Sync the Agent channel after the caller authorizes publishing the Agent app."""
         return self._sync_bindings(
             tenant_id=tenant_id,
             actor_account_id=actor_account_id,
             app_id=app_id,
             control_space_ids=control_space_ids,
             session=session,
+            caller_kind=KnowledgeFSAppSpaceJoinType.AGENT,
+        )
+
+    def authorize_agent_bindings(
+        self, *, tenant_id: str, actor_account_id: str, control_space_ids: builtins.list[str]
+    ) -> None:
+        """Require the product policy for all requested Agent binding targets before writing."""
+        for control_space_id in _normalize_binding_ids(control_space_ids):
+            self._authorize_app_binding(
+                tenant_id=tenant_id, actor_account_id=actor_account_id, control_space_id=control_space_id
+            )
+
+    def stage_authorized_agent_bindings(
+        self,
+        *,
+        session: Session,
+        tenant_id: str,
+        actor_account_id: str,
+        app_id: str,
+        control_space_ids: builtins.list[str],
+    ) -> None:
+        """Stage the Agent channel after the caller has authorized all targets outside its transaction."""
+        self._sync_bindings_in_session(
+            session=session,
+            tenant_id=tenant_id,
+            actor_account_id=actor_account_id,
+            app_id=app_id,
+            normalized_space_ids=_normalize_binding_ids(control_space_ids),
             caller_kind=KnowledgeFSAppSpaceJoinType.AGENT,
         )
 
@@ -246,16 +315,13 @@ class KnowledgeFSAppBindingManagementService:
         caller_kind: KnowledgeFSAppSpaceJoinType,
     ) -> builtins.list[KnowledgeFSAppBindingResponse]:
 
-        normalized_space_ids = list(dict.fromkeys(space_id.strip() for space_id in control_space_ids))
-        if any(not space_id for space_id in normalized_space_ids):
-            raise KnowledgeFSAppBindingManagementError("KnowledgeFS control-space ids must be non-empty")
-        if len(normalized_space_ids) > 10:
-            raise KnowledgeFSAppBindingManagementError("An application can bind at most 10 KnowledgeFS Spaces")
+        normalized_space_ids = _normalize_binding_ids(control_space_ids)
 
         # Authorize every desired target before opening the mutation transaction. A failure therefore
-        # cannot leave a partially updated set of published Workflow bindings.
+        # cannot leave a partially updated set of published app bindings. App authors need
+        # read/query access to the spaces, not permission to change their sharing settings.
         for control_space_id in normalized_space_ids:
-            self._authorize(
+            self._authorize_app_binding(
                 tenant_id=tenant_id,
                 actor_account_id=actor_account_id,
                 control_space_id=control_space_id,
@@ -417,6 +483,21 @@ class KnowledgeFSAppBindingManagementService:
                 caller_kinds=(caller_kind.value,),
             )
 
+    def _authorize_app_binding(
+        self,
+        *,
+        tenant_id: str,
+        actor_account_id: str,
+        control_space_id: str,
+    ) -> None:
+        for permission in (KnowledgeFSProductPermission.READ, KnowledgeFSProductPermission.QUERY):
+            self._authorize(
+                tenant_id=tenant_id,
+                actor_account_id=actor_account_id,
+                control_space_id=control_space_id,
+                permission=permission,
+            )
+
     def _authorize(
         self,
         *,
@@ -431,6 +512,16 @@ class KnowledgeFSAppBindingManagementService:
             control_space_id=control_space_id,
             permission=permission,
         )
+
+
+def _normalize_binding_ids(control_space_ids: builtins.list[str] | tuple[str, ...]) -> builtins.list[str]:
+    """Validate the number and shape of distinct requested control spaces."""
+    normalized_space_ids = list(dict.fromkeys(space_id.strip() for space_id in control_space_ids))
+    if any(not space_id for space_id in normalized_space_ids):
+        raise KnowledgeFSAppBindingManagementError("KnowledgeFS control-space ids must be non-empty")
+    if len(normalized_space_ids) > 10:
+        raise KnowledgeFSAppBindingManagementError("An application can bind at most 10 KnowledgeFS Spaces")
+    return normalized_space_ids
 
 
 def _authorization_revision(

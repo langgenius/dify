@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { documentsKnowledgeSpaceIdAtom } from '../state/inputs'
 import { documentTaskPermissionGuardFactsAtom } from '../state/recovery'
 import { documentTaskRuntimeBridgeAtom } from '../state/runtime'
@@ -14,6 +15,7 @@ import { documentTasksOpenAtom } from '../state/scoped'
 import { useAuxiliaryTaskReadGuard } from './auxiliary-read-guard'
 import { TaskEventObserver } from './event-observer'
 import { queryKeyMatchesKnowledgeSpace } from './recovery'
+import { useDocumentStatusRefresh } from './use-document-status-refresh'
 import { useTaskRuntimeController } from './use-task-runtime'
 
 export function DocumentTaskRuntimeController() {
@@ -34,24 +36,29 @@ export function DocumentTaskRuntimeController() {
     refetchDocuments: permissionQueryFacts.refetchDocuments,
   })
 
+  useDocumentStatusRefresh({
+    knowledgeSpaceId,
+    permissionDenied:
+      documentPermissionDenied || auxiliaryReadPermissionDenied || sourcePermissionDenied,
+  })
+
   const refreshDocuments = useCallback(() => {
     void Promise.allSettled([
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.get.key(),
-      }),
+      invalidateQueryKeys(
+        queryClient,
+        [
+          consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
+          consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.get.key(),
+        ],
+        {
+          predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
+        },
+      ),
       ...(deploymentEdition === 'CLOUD'
         ? [
-            queryClient.invalidateQueries(
-              { queryKey: consoleQuery.features.get.key() },
-              { cancelRefetch: false },
-            ),
-            queryClient.invalidateQueries(
-              { queryKey: consoleQuery.features.vectorSpace.get.key() },
+            invalidateQueryKeys(
+              queryClient,
+              [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
               { cancelRefetch: false },
             ),
           ]

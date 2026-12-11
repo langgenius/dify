@@ -1,18 +1,16 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useId } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   fieldId: string
   onClear: () => void
   readOnly?: boolean
-}>
+}
 
-const InputHasSetMultipleValue: FC<Props> = ({ fieldId, onClear, readOnly }) => {
+const InputHasSetMultipleValue = ({ fieldId, onClear, readOnly }: Props) => {
   const { t } = useTranslation(['dataset', 'common'])
   const clearId = useId()
   return (
@@ -40,4 +38,4 @@ const InputHasSetMultipleValue: FC<Props> = ({ fieldId, onClear, readOnly }) => 
     </div>
   )
 }
-export default React.memo(InputHasSetMultipleValue)
+export default memo(InputHasSetMultipleValue)

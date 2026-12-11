@@ -6,13 +6,18 @@ import { vi } from 'vite-plus/test'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { render } from '@/test/console/render'
-import TransferOwnershipContent from '../index'
+import { TransferOwnershipContent } from '../index'
 
 const toastMocks = vi.hoisted(() => ({
   mockNotify: vi.fn(),
 }))
 const mockConsoleState = vi.hoisted(() => ({
   current: {} as Partial<ConsoleStateFixture>,
+}))
+
+vi.mock('#i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#i18n')>()),
+  useLocale: () => 'ja-JP',
 }))
 
 vi.mock('@/context/workspace-state', async () => {
@@ -23,15 +28,21 @@ vi.mock('@/context/workspace-state', async () => {
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { createConsoleQuery } = await import('@/service/console/query-policies')
+  const responses = {
+    'workspaces.current.members.byMemberId.ownerTransfer.post': vi.fn(),
+    'workspaces.current.members.ownerTransferCheck.post': vi.fn(),
+    'workspaces.current.members.sendOwnerTransferConfirmEmail.post': vi.fn(),
+  }
+  const consoleClient = withConsoleClientResponses(actual.consoleClient, responses)
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.members.byMemberId.ownerTransfer.post': vi.fn(),
-      'workspaces.current.members.ownerTransferCheck.post': vi.fn(),
-      'workspaces.current.members.sendOwnerTransferConfirmEmail.post': vi.fn(),
-    }),
+    consoleClient,
+    consoleQuery: createConsoleQuery(consoleClient),
   }
 })
+
+const requestOptions = expect.anything()
 vi.mock('@/app/notifications', () => ({
   default: {
     notify: (args: unknown) => toastMocks.mockNotify(args),
@@ -63,7 +74,7 @@ describe('TransferOwnershipContent', () => {
       href: '',
       assign: vi.fn(),
       replace: vi.fn(),
-    } as unknown as Location)
+    })
   })
 
   afterEach(() => {
@@ -165,20 +176,26 @@ describe('TransferOwnershipContent', () => {
     await goToTransferStep(user)
     expect(
       consoleClient.workspaces.current.members.sendOwnerTransferConfirmEmail.post,
-    ).toHaveBeenCalledWith({ body: {} })
-    expect(consoleClient.workspaces.current.members.ownerTransferCheck.post).toHaveBeenCalledWith({
-      body: { code: '123456', token: 'step-token' },
-    })
+    ).toHaveBeenCalledWith({ body: { language: 'ja-JP' } }, expect.anything())
+    expect(consoleClient.workspaces.current.members.ownerTransferCheck.post).toHaveBeenCalledWith(
+      {
+        body: { code: '123456', token: 'step-token' },
+      },
+      requestOptions,
+    )
     expect(await screen.findByText(/members\.transferModal\.transferLabel/i)).toBeInTheDocument()
     await selectNewOwnerAndSubmit(user)
 
     await waitFor(() => {
       expect(
         consoleClient.workspaces.current.members.byMemberId.ownerTransfer.post,
-      ).toHaveBeenCalledWith({
-        params: { member_id: 'new-owner-id' },
-        body: { token: 'final-token' },
-      })
+      ).toHaveBeenCalledWith(
+        {
+          params: { member_id: 'new-owner-id' },
+          body: { token: 'final-token' },
+        },
+        requestOptions,
+      )
       expect(window.location.reload).toHaveBeenCalled()
     })
   })
@@ -299,6 +316,29 @@ describe('TransferOwnershipContent', () => {
         }),
       )
     })
+  })
+
+  it('still reloads when the dialog closes before the transfer resolves', async () => {
+    const user = userEvent.setup()
+    mockEmailVerification()
+    let resolveTransfer!: (value: { result: 'success' }) => void
+    vi.mocked(
+      consoleClient.workspaces.current.members.byMemberId.ownerTransfer.post,
+    ).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveTransfer = resolve
+        }),
+    )
+    renderModal()
+    await goToTransferStep(user)
+    await selectNewOwnerAndSubmit(user)
+
+    await user.click(screen.getByRole('button', { name: /operation\.close$/ }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    resolveTransfer({ result: 'success' })
+    await waitFor(() => expect(window.location.reload).toHaveBeenCalled())
   })
 
   it('starts a new verification session after closing and reopening', async () => {

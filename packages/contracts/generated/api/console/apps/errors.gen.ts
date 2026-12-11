@@ -90,6 +90,14 @@ const zAgentNotFoundError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zBadRequestError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('bad_request'),
+      status: z.literal(400),
+    }),
+  ))()
+
 const zNoFileUploadedError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -194,6 +202,14 @@ const zUnsupportedAudioTypeError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zConversationNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('conversation_not_found'),
+      status: z.literal(404),
+    }),
+  ))()
+
 const zAppSuggestedQuestionsAfterAnswerDisabledError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -202,11 +218,163 @@ const zAppSuggestedQuestionsAfterAnswerDisabledError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zForbiddenError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('forbidden'),
+      status: z.literal(403),
+    }),
+  ))()
+
+const zPaidPlanRequiredError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('paid_plan_required'),
+      status: z.literal(403),
+    }),
+  ))()
+
+const zUnprocessableEntityError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('unprocessable_entity'),
+      status: z.literal(422),
+    }),
+  ))()
+
+const zLogExportLimitReachedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('log_export_limit_reached'),
+      status: z.literal(429),
+    }),
+  ))()
+
+const zConversationLogExportTaskNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('conversation_log_export_task_not_found'),
+      status: z.literal(404),
+    }),
+  ))()
+
+const zLogExportTaskNotCancelableError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('log_export_task_not_cancelable'),
+      status: z.literal(409),
+    }),
+  ))()
+
+const zConversationLogExportFileNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('conversation_log_export_file_not_found'),
+      status: z.literal(404),
+    }),
+  ))()
+
+const zConversationLogExportTaskNotReadyError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('conversation_log_export_task_not_ready'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zRosterAgentPackageExportFailedError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
       code: z.literal('roster_agent_package_export_failed'),
       status: z.literal(500),
+    }),
+  ))()
+
+const zMessageFeedbackRatingRequiredError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('message_feedback_rating_required'),
+      status: z.literal(400),
+    }),
+  ))()
+
+const zNetworkAccessUnsupportedAppModeError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('network_access_unsupported_app_mode'),
+      status: z.literal(400),
+    }),
+  ))()
+
+const zNetworkAccessForbiddenError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('network_access_forbidden'),
+      status: z.literal(403),
+    }),
+  ))()
+
+const zNetworkAccessNotEntitledError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('network_access_not_entitled'),
+      status: z.literal(403),
+    }),
+  ))()
+
+const zNetworkAccessRoleDeniedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('network_access_role_denied'),
+      status: z.literal(403),
+    }),
+  ))()
+
+const zBillingOperationFailedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('billing_operation_failed'),
+      status: z.literal(502),
+    }),
+  ))()
+
+const zBillingUnavailableError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('billing_unavailable'),
+      status: z.literal(503),
+    }),
+  ))()
+
+const zNetworkAccessInvalidInputError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('network_access_invalid_input'),
+      status: z.literal(400),
+    }),
+  ))()
+
+const zNetworkAccessUnsupportedAccessPointsError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('network_access_unsupported_access_points'),
+      status: z.literal(400),
+    }),
+  ))()
+
+const zNetworkAccessGroupNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('network_access_group_not_found'),
+      status: z.literal(404),
+    }),
+  ))()
+
+const zNetworkAccessVersionConflictError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('network_access_version_conflict'),
+      status: z.literal(409),
     }),
   ))()
 
@@ -338,6 +506,30 @@ const zAppTriggerNotFoundError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zWorkflowLogExportTaskNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('workflow_log_export_task_not_found'),
+      status: z.literal(404),
+    }),
+  ))()
+
+const zWorkflowLogExportFileNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('workflow_log_export_file_not_found'),
+      status: z.literal(404),
+    }),
+  ))()
+
+const zWorkflowLogExportTaskNotReadyError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('workflow_log_export_task_not_ready'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zNoActiveBindingError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -367,14 +559,6 @@ const zBindingFileDownloadUnavailableError = /* @__PURE__ */ (() =>
     z.object({
       code: z.literal('binding_file_download_unavailable'),
       status: z.literal(502),
-    }),
-  ))()
-
-const zForbiddenError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('forbidden'),
-      status: z.literal(403),
     }),
   ))()
 
@@ -450,6 +634,22 @@ const zNodeOutputNotDeclaredError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zConflictError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('conflict'),
+      status: z.literal(409),
+    }),
+  ))()
+
+const zSecretVariableResetUnsupportedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('secret_variable_reset_unsupported'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zWebhookTriggerNotFoundError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -474,10 +674,106 @@ const zAgentNotPublishedError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zAppMode = /* @__PURE__ */ (() =>
+  z.enum([
+    'advanced-chat',
+    'agent',
+    'agent-chat',
+    'channel',
+    'chat',
+    'completion',
+    'rag-pipeline',
+    'workflow',
+  ]))()
+
+const zAppImportListModeMismatchDetails = /* @__PURE__ */ (() =>
+  z.object({
+    app_mode: zAppMode,
+    list_mode: z.enum([
+      'advanced-chat',
+      'agent',
+      'agent-chat',
+      'all',
+      'channel',
+      'chat',
+      'completion',
+      'workflow',
+    ]),
+  }))()
+
+const zAppImportListModeMismatchError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_import_list_mode_mismatch'),
+      details: zAppImportListModeMismatchDetails.optional(),
+      status: z.literal(400),
+    }),
+  ))()
+
+const zTriggerNodeLimitDetails = /* @__PURE__ */ (() =>
+  z.object({
+    count: z.int(),
+    limit: z.int(),
+  }))()
+
+const zTriggerNodeLimitExceededError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('trigger_node_limit_exceeded'),
+      details: zTriggerNodeLimitDetails.optional(),
+      status: z.literal(403),
+    }),
+  ))()
+
+const zTestCredentialStatus = /* @__PURE__ */ (() =>
+  z.enum([
+    'connected',
+    'disconnected',
+    'incompatible',
+    'invalid',
+    'reconnect_required',
+    'temporarily_unavailable',
+  ]))()
+
+const zCredentialCheckStatus = /* @__PURE__ */ (() =>
+  z.enum(['invalid', 'temporarily_unavailable', 'unsupported', 'valid']))()
+
+const zTestCredentialCheck = /* @__PURE__ */ (() =>
+  z.object({
+    reason_code: z.string().nullable(),
+    retryable: z.boolean(),
+    status: zCredentialCheckStatus,
+  }))()
+
+const zTestCredentialState = /* @__PURE__ */ (() =>
+  z.object({
+    check: zTestCredentialCheck.nullable(),
+    credential_id: z.string().nullable(),
+    node_id: z.string(),
+    node_ids: z.array(z.string()),
+    status: zTestCredentialStatus,
+  }))()
+
+const zTestCredentialReadiness = /* @__PURE__ */ (() =>
+  z.object({
+    credentials: z.array(zTestCredentialState),
+    ready: z.boolean().readonly(),
+  }))()
+
+const zTestCredentialsNotReadyError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('test_credentials_not_ready'),
+      details: zTestCredentialReadiness.optional(),
+      status: z.literal(400),
+    }),
+  ))()
+
 export const getErrors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
 export const post2Errors = {
   agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
+  app_import_list_mode_mismatch: { status: 400, data: zAppImportListModeMismatchError },
   invalid_roster_agent_package: { status: 400, data: zInvalidRosterAgentPackageError },
   recommended_app_not_found: { status: 404, data: zRecommendedAppNotFoundError },
   roster_agent_package_import_failed: { status: 500, data: zRosterAgentPackageImportFailedError },
@@ -502,7 +798,24 @@ export const post7Errors = { app_not_found: { status: 404, data: zAppNotFoundErr
 
 export const post8Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
+  test_credentials_not_ready: { status: 400, data: zTestCredentialsNotReadyError },
+}
+
+export const post9Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  test_credentials_not_ready: { status: 400, data: zTestCredentialsNotReadyError },
+}
+
+export const post10Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
   rate_limit_error: { status: 429, data: zRateLimitError },
+  test_credentials_not_ready: { status: 400, data: zTestCredentialsNotReadyError },
+}
+
+export const post11Errors = {
+  agent_not_bound: { status: 400, data: zAgentNotBoundError },
+  agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+  app_not_found: { status: 404, data: zAppNotFoundError },
 }
 
 export const get6Errors = {
@@ -529,7 +842,7 @@ export const get8Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
 }
 
-export const post9Errors = {
+export const post12Errors = {
   agent_not_bound: { status: 400, data: zAgentNotBoundError },
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   app_not_found: { status: 404, data: zAppNotFoundError },
@@ -541,7 +854,7 @@ export const get9Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
 }
 
-export const post10Errors = {
+export const post13Errors = {
   agent_not_bound: { status: 400, data: zAgentNotBoundError },
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   app_not_found: { status: 404, data: zAppNotFoundError },
@@ -591,14 +904,16 @@ export const get15Errors = {
 
 export const get16Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post13Errors = {
+export const post16Errors = {
   no_file_uploaded: { status: 400, data: zNoFileUploadedError },
   too_many_files: { status: 400, data: zTooManyFilesError },
 }
 
 export const get20Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post17Errors = {
+export const delete4Errors = { bad_request: { status: 400, data: zBadRequestError } }
+
+export const post20Errors = {
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
   app_not_found: { status: 404, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
@@ -613,13 +928,21 @@ export const post17Errors = {
   unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },
 }
 
-export const delete5Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
 export const get24Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get25Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const delete5Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  conversation_not_found: { status: 404, data: zConversationNotFoundError },
+}
 
-export const get26Errors = {
+export const get25Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  conversation_not_found: { status: 404, data: zConversationNotFoundError },
+}
+
+export const get26Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get27Errors = {
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
   app_not_found: { status: 404, data: zAppNotFoundError },
   app_suggested_questions_after_answer_disabled: {
@@ -633,19 +956,28 @@ export const get26Errors = {
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
-export const post18Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post21Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get27Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get28Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  app_unavailable: { status: 400, data: zAppUnavailableError },
+}
 
-export const delete6Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const delete6Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  conversation_not_found: { status: 404, data: zConversationNotFoundError },
+}
 
-export const get28Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get29Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  conversation_not_found: { status: 404, data: zConversationNotFoundError },
+}
 
-export const get29Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get30Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post19Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post22Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post20Errors = {
+export const post23Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
@@ -654,55 +986,164 @@ export const post20Errors = {
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
-export const get30Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const post21Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
 export const get31Errors = {
-  roster_agent_package_export_failed: { status: 500, data: zRosterAgentPackageExportFailedError },
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
 }
 
-export const post23Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get32Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  unprocessable_entity: { status: 422, data: zUnprocessableEntityError },
+}
 
-export const get32Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post24Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  conversation_log_export_task_not_found: {
+    status: 404,
+    data: zConversationLogExportTaskNotFoundError,
+  },
+  forbidden: { status: 403, data: zForbiddenError },
+  log_export_task_not_cancelable: { status: 409, data: zLogExportTaskNotCancelableError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+}
 
-export const post25Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get33Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  conversation_log_export_file_not_found: {
+    status: 404,
+    data: zConversationLogExportFileNotFoundError,
+  },
+  conversation_log_export_task_not_found: {
+    status: 404,
+    data: zConversationLogExportTaskNotFoundError,
+  },
+  conversation_log_export_task_not_ready: {
+    status: 409,
+    data: zConversationLogExportTaskNotReadyError,
+  },
+  forbidden: { status: 403, data: zForbiddenError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+}
 
-export const get33Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get34Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  conversation_log_export_task_not_found: {
+    status: 404,
+    data: zConversationLogExportTaskNotFoundError,
+  },
+  forbidden: { status: 403, data: zForbiddenError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+}
 
-export const get34Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const putErrors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  conversation_log_export_task_not_found: {
+    status: 404,
+    data: zConversationLogExportTaskNotFoundError,
+  },
+  forbidden: { status: 403, data: zForbiddenError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+}
 
-export const putErrors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const post28Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post25Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  log_export_limit_reached: { status: 429, data: zLogExportLimitReachedError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  unprocessable_entity: { status: 422, data: zUnprocessableEntityError },
+}
 
 export const get35Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post29Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post26Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const put2Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get37Errors = {
+  roster_agent_package_export_failed: { status: 500, data: zRosterAgentPackageExportFailedError },
+}
+
+export const post28Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  app_unavailable: { status: 400, data: zAppUnavailableError },
+  message_feedback_rating_required: { status: 400, data: zMessageFeedbackRatingRequiredError },
+}
+
+export const get39Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  app_unavailable: { status: 400, data: zAppUnavailableError },
+}
 
 export const post30Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post31Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get40Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
+  billing_unavailable: { status: 503, data: zBillingUnavailableError },
+  network_access_forbidden: { status: 403, data: zNetworkAccessForbiddenError },
+  network_access_not_entitled: { status: 403, data: zNetworkAccessNotEntitledError },
+  network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError },
+  network_access_unsupported_app_mode: { status: 400, data: zNetworkAccessUnsupportedAppModeError },
+}
 
-export const get36Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get41Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
+  billing_unavailable: { status: 503, data: zBillingUnavailableError },
+  network_access_forbidden: { status: 403, data: zNetworkAccessForbiddenError },
+  network_access_not_entitled: { status: 403, data: zNetworkAccessNotEntitledError },
+  network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError },
+  network_access_unsupported_app_mode: { status: 400, data: zNetworkAccessUnsupportedAppModeError },
+}
 
-export const get37Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const put2Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
+  billing_unavailable: { status: 503, data: zBillingUnavailableError },
+  network_access_forbidden: { status: 403, data: zNetworkAccessForbiddenError },
+  network_access_group_not_found: { status: 404, data: zNetworkAccessGroupNotFoundError },
+  network_access_invalid_input: { status: 400, data: zNetworkAccessInvalidInputError },
+  network_access_not_entitled: { status: 403, data: zNetworkAccessNotEntitledError },
+  network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError },
+  network_access_unsupported_access_points: {
+    status: 400,
+    data: zNetworkAccessUnsupportedAccessPointsError,
+  },
+  network_access_unsupported_app_mode: { status: 400, data: zNetworkAccessUnsupportedAppModeError },
+  network_access_version_conflict: { status: 409, data: zNetworkAccessVersionConflictError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+}
 
-export const get38Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const get39Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const get40Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const get41Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post33Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
 export const get42Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
+export const post34Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const put3Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const post35Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const post36Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
 export const get43Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get44Errors = {
+export const get44Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get45Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get46Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get47Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get48Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get49Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get50Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get51Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -710,7 +1151,7 @@ export const get44Errors = {
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
-export const post34Errors = {
+export const post39Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
@@ -720,7 +1161,7 @@ export const post34Errors = {
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
-export const post35Errors = {
+export const post40Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   invalid_tracing_config: { status: 400, data: zInvalidTracingConfigError },
   trace_config_not_found: { status: 404, data: zTraceConfigNotFoundError },
@@ -730,7 +1171,8 @@ export const post35Errors = {
   unsupported_tracing_provider: { status: 400, data: zUnsupportedTracingProviderError },
 }
 
-export const get46Errors = {
+export const get53Errors = {
+  tracing_provider_unavailable: { status: 400, data: zTracingProviderUnavailableError },
   unsupported_tracing_provider: { status: 400, data: zUnsupportedTracingProviderError },
 }
 
@@ -741,7 +1183,7 @@ export const delete8Errors = {
   unsupported_tracing_provider: { status: 400, data: zUnsupportedTracingProviderError },
 }
 
-export const get47Errors = {
+export const get54Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   tracing_config_processing_failed: { status: 500, data: zTracingConfigProcessingFailedError },
   tracing_provider_unavailable: { status: 400, data: zTracingProviderUnavailableError },
@@ -759,7 +1201,7 @@ export const patchErrors = {
   unsupported_tracing_provider: { status: 400, data: zUnsupportedTracingProviderError },
 }
 
-export const post36Errors = {
+export const post41Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   invalid_tracing_config: { status: 400, data: zInvalidTracingConfigError },
   trace_config_already_exists: { status: 409, data: zTraceConfigAlreadyExistsError },
@@ -769,7 +1211,7 @@ export const post36Errors = {
   unsupported_tracing_provider: { status: 400, data: zUnsupportedTracingProviderError },
 }
 
-export const post37Errors = {
+export const post42Errors = {
   tracing_already_accepted: { status: 409, data: zTracingAlreadyAcceptedError },
   tracing_duplicate_acknowledgement_required: {
     status: 409,
@@ -781,31 +1223,91 @@ export const post37Errors = {
   tracing_source_not_found: { status: 404, data: zTracingSourceNotFoundError },
 }
 
-export const get48Errors = {
+export const get55Errors = {
   tracing_node_not_found: { status: 404, data: zTracingNodeNotFoundError },
   tracing_source_not_found: { status: 404, data: zTracingSourceNotFoundError },
 }
 
-export const post38Errors = {
+export const post43Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   app_trigger_not_found: { status: 404, data: zAppTriggerNotFoundError },
 }
 
-export const get49Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get56Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get50Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get57Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  unprocessable_entity: { status: 422, data: zUnprocessableEntityError },
+}
 
-export const get51Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get58Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  unprocessable_entity: { status: 422, data: zUnprocessableEntityError },
+}
 
-export const post39Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get59Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+}
 
-export const get52Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get60Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  unprocessable_entity: { status: 422, data: zUnprocessableEntityError },
+}
 
-export const get53Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post44Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  log_export_task_not_cancelable: { status: 409, data: zLogExportTaskNotCancelableError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  workflow_log_export_task_not_found: { status: 404, data: zWorkflowLogExportTaskNotFoundError },
+}
 
-export const get54Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get61Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  workflow_log_export_file_not_found: { status: 404, data: zWorkflowLogExportFileNotFoundError },
+  workflow_log_export_task_not_found: { status: 404, data: zWorkflowLogExportTaskNotFoundError },
+  workflow_log_export_task_not_ready: { status: 409, data: zWorkflowLogExportTaskNotReadyError },
+}
 
-export const post40Errors = {
+export const get62Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  workflow_log_export_task_not_found: { status: 404, data: zWorkflowLogExportTaskNotFoundError },
+}
+
+export const put4Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  workflow_log_export_task_not_found: { status: 404, data: zWorkflowLogExportTaskNotFoundError },
+}
+
+export const post45Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  log_export_limit_reached: { status: 429, data: zLogExportLimitReachedError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  unprocessable_entity: { status: 422, data: zUnprocessableEntityError },
+}
+
+export const get63Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const post46Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get64Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get65Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get66Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const post47Errors = {
   agent_backend_unreachable: { status: 502, data: zAgentBackendUnreachableError },
   app_not_found: { status: 404, data: zAppNotFoundError },
   binding_file_download_unavailable: { status: 502, data: zBindingFileDownloadUnavailableError },
@@ -813,23 +1315,23 @@ export const post40Errors = {
   no_active_binding: { status: 404, data: zNoActiveBindingError },
 }
 
-export const get55Errors = {
+export const get67Errors = {
   agent_backend_unreachable: { status: 502, data: zAgentBackendUnreachableError },
   app_not_found: { status: 404, data: zAppNotFoundError },
   inspector_unavailable: { status: 503, data: zInspectorUnavailableError },
   no_active_binding: { status: 404, data: zNoActiveBindingError },
 }
 
-export const get56Errors = {
+export const get68Errors = {
   agent_backend_unreachable: { status: 502, data: zAgentBackendUnreachableError },
   app_not_found: { status: 404, data: zAppNotFoundError },
   inspector_unavailable: { status: 503, data: zInspectorUnavailableError },
   no_active_binding: { status: 404, data: zNoActiveBindingError },
 }
 
-export const get57Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get69Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get58Errors = {
+export const get70Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   forbidden: { status: 403, data: zForbiddenError },
 }
@@ -839,17 +1341,17 @@ export const delete9Errors = {
   forbidden: { status: 403, data: zForbiddenError },
 }
 
-export const put3Errors = {
+export const put5Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   forbidden: { status: 403, data: zForbiddenError },
 }
 
-export const post41Errors = {
+export const post48Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   forbidden: { status: 403, data: zForbiddenError },
 }
 
-export const post42Errors = {
+export const post49Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   forbidden: { status: 403, data: zForbiddenError },
 }
@@ -859,64 +1361,77 @@ export const delete10Errors = {
   forbidden: { status: 403, data: zForbiddenError },
 }
 
-export const get59Errors = {
+export const get71Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   forbidden: { status: 403, data: zForbiddenError },
 }
 
-export const put4Errors = {
+export const put6Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   forbidden: { status: 403, data: zForbiddenError },
 }
 
-export const get60Errors = {
+export const get72Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   forbidden: { status: 403, data: zForbiddenError },
 }
 
-export const post43Errors = {
+export const post50Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   forbidden: { status: 403, data: zForbiddenError },
 }
 
-export const get61Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get73Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get62Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get74Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get63Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get75Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get64Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get76Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get65Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post51Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+}
 
-export const get66Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get77Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get67Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get78Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post44Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get79Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get68Errors = {
+export const post52Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get80Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   draft_workflow_not_exist: { status: 404, data: zDraftWorkflowNotExistError },
 }
 
-export const post45Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post53Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post46Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post55Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post47Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post56Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post48Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post57Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post49Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post58Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post50Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post59Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post51Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post60Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  test_credentials_not_ready: { status: 400, data: zTestCredentialsNotReadyError },
+}
 
-export const get69Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post61Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  test_credentials_not_ready: { status: 400, data: zTestCredentialsNotReadyError },
+}
 
-export const post52Errors = {
+export const get81Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const post62Errors = {
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
@@ -924,136 +1439,60 @@ export const post52Errors = {
   invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
 }
 
-export const post53Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post63Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post54Errors = {
+export const post64Errors = {
   agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
+  agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
   app_not_found: { status: 404, data: zAppNotFoundError },
   invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
   plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
 }
 
-export const post55Errors = {
+export const post65Errors = {
   agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
   app_not_found: { status: 404, data: zAppNotFoundError },
   invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
   plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
 }
 
-export const get70Errors = {
+export const get82Errors = {
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
   app_not_found: { status: 404, data: zAppNotFoundError },
 }
 
-export const put5Errors = {
+export const put7Errors = {
   agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
+  agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
   app_not_found: { status: 404, data: zAppNotFoundError },
   invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
   plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
 }
 
-export const get71Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get83Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post56Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post66Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  test_credentials_not_ready: { status: 400, data: zTestCredentialsNotReadyError },
+}
 
-export const post57Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post67Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
 export const delete11Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get72Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get84Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post58Errors = {
+export const post68Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   rate_limit_error: { status: 429, data: zRateLimitError },
-}
-
-export const get73Errors = {
-  app_not_found: { status: 404, data: zAppNotFoundError },
-  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
-}
-
-export const get74Errors = {
-  app_not_found: { status: 404, data: zAppNotFoundError },
-  node_not_in_workflow_run: { status: 404, data: zNodeNotInWorkflowRunError },
-  node_output_not_declared: { status: 404, data: zNodeOutputNotDeclaredError },
-  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
-}
-
-export const get75Errors = {
-  app_not_found: { status: 404, data: zAppNotFoundError },
-  node_not_in_workflow_run: { status: 404, data: zNodeNotInWorkflowRunError },
-  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
-}
-
-export const get76Errors = {
-  app_not_found: { status: 404, data: zAppNotFoundError },
-  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
-}
-
-export const get77Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const post59Errors = {
-  app_not_found: { status: 404, data: zAppNotFoundError },
-  rate_limit_error: { status: 429, data: zRateLimitError },
-}
-
-export const post60Errors = {
-  app_not_found: { status: 404, data: zAppNotFoundError },
-  rate_limit_error: { status: 429, data: zRateLimitError },
-}
-
-export const put6Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const delete12Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const get78Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const patch2Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const delete13Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const get79Errors = {
-  app_not_found: { status: 404, data: zAppNotFoundError },
-  draft_workflow_not_exist: { status: 404, data: zDraftWorkflowNotExistError },
-}
-
-export const get80Errors = {
-  app_not_found: { status: 404, data: zAppNotFoundError },
-  draft_workflow_not_exist: { status: 404, data: zDraftWorkflowNotExistError },
-}
-
-export const post61Errors = {
-  app_not_found: { status: 404, data: zAppNotFoundError },
-  draft_workflow_not_sync: { status: 409, data: zDraftWorkflowNotSyncError },
-}
-
-export const get81Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const post62Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
-
-export const get82Errors = {
-  app_not_found: { status: 404, data: zAppNotFoundError },
-  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
-}
-
-export const get83Errors = {
-  app_not_found: { status: 404, data: zAppNotFoundError },
-  node_not_in_workflow_run: { status: 404, data: zNodeNotInWorkflowRunError },
-  node_output_not_declared: { status: 404, data: zNodeOutputNotDeclaredError },
-  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
-}
-
-export const get84Errors = {
-  app_not_found: { status: 404, data: zAppNotFoundError },
-  node_not_in_workflow_run: { status: 404, data: zNodeNotInWorkflowRunError },
-  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
+  test_credentials_not_ready: { status: 400, data: zTestCredentialsNotReadyError },
 }
 
 export const get85Errors = {
@@ -1063,18 +1502,115 @@ export const get85Errors = {
 
 export const get86Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
+  node_not_in_workflow_run: { status: 404, data: zNodeNotInWorkflowRunError },
+  node_output_not_declared: { status: 404, data: zNodeOutputNotDeclaredError },
+  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
+}
+
+export const get87Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  node_not_in_workflow_run: { status: 404, data: zNodeNotInWorkflowRunError },
+  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
+}
+
+export const get88Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
+}
+
+export const get89Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const post70Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  rate_limit_error: { status: 429, data: zRateLimitError },
+}
+
+export const post71Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  rate_limit_error: { status: 429, data: zRateLimitError },
+}
+
+export const put8Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  secret_variable_reset_unsupported: { status: 409, data: zSecretVariableResetUnsupportedError },
+}
+
+export const delete12Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get90Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const patch2Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  conflict: { status: 409, data: zConflictError },
+}
+
+export const delete13Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const get91Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  draft_workflow_not_exist: { status: 404, data: zDraftWorkflowNotExistError },
+}
+
+export const get92Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  draft_workflow_not_exist: { status: 404, data: zDraftWorkflowNotExistError },
+}
+
+export const post72Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  draft_workflow_not_sync: { status: 409, data: zDraftWorkflowNotSyncError },
+}
+
+export const post73Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+}
+
+export const get93Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+
+export const post74Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  trigger_node_limit_exceeded: { status: 403, data: zTriggerNodeLimitExceededError },
+}
+
+export const get94Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
+}
+
+export const get95Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  node_not_in_workflow_run: { status: 404, data: zNodeNotInWorkflowRunError },
+  node_output_not_declared: { status: 404, data: zNodeOutputNotDeclaredError },
+  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
+}
+
+export const get96Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  node_not_in_workflow_run: { status: 404, data: zNodeNotInWorkflowRunError },
+  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
+}
+
+export const get97Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  workflow_run_not_found: { status: 404, data: zWorkflowRunNotFoundError },
+}
+
+export const get98Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
   webhook_trigger_not_found: { status: 404, data: zWebhookTriggerNotFoundError },
 }
 
-export const post63Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const post75Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
 export const delete14Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
 export const patch3Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const get87Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const get99Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const post64Errors = {
+export const post76Errors = {
   agent_not_published: { status: 409, data: zAgentNotPublishedError },
   max_keys_exceeded: { status: 400, data: zMaxKeysExceededError },
 }

@@ -1,6 +1,5 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { MultipleRetrievalConfig } from './types'
-import type { SelectedDatasetsMode } from '@/models/datasets'
 import { uniq } from 'es-toolkit/array'
 import { xorBy } from 'es-toolkit/compat'
 import { DATASET_DEFAULT } from '@/config'
@@ -61,7 +60,10 @@ export const getSelectedDatasetsMode = (
   if (allHighQuality || allEconomic) mixtureHighQualityAndEconomic = false
 
   if (allHighQuality)
-    inconsistentEmbeddingModel = uniq(datasets.map((item) => item.embedding_model)).length > 1
+    // Weighted score needs one embedding space, so the provider matters as much as the model name.
+    inconsistentEmbeddingModel =
+      uniq(datasets.map((item) => `${item.embedding_model_provider}/${item.embedding_model}`))
+        .length > 1
 
   return {
     allHighQuality,
@@ -73,7 +75,7 @@ export const getSelectedDatasetsMode = (
     allExternal,
     mixtureInternalAndExternal,
     inconsistentEmbeddingModel,
-  } as SelectedDatasetsMode
+  }
 }
 
 export const getMultipleRetrievalConfig = (

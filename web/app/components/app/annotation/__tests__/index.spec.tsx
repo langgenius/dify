@@ -3,7 +3,7 @@ import type {
   AnnotationSettingResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { consoleClient } from '@/service/console'
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { toast } from '@/app/notifications'
@@ -13,11 +13,16 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery,
+  seedFeatures,
+} from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import Annotation from '../index'
 
 const api = vi.hoisted(() => ({
+  features: vi.fn<typeof consoleClient.features.get>(),
   list: vi.fn<typeof consoleClient.apps.byAppId.annotations.get>(),
   add: vi.fn<typeof consoleClient.apps.byAppId.annotations.post>(),
   remove: vi.fn<typeof consoleClient.apps.byAppId.annotations.byAnnotationId.delete>(),
@@ -36,17 +41,18 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'features.get': () => api.features(),
       'apps.byAppId.annotations.count.get': () => ({ count: 0 }),
-      'apps.byAppId.annotations.byAnnotationId.delete': (input) => api.remove(input),
-      'apps.byAppId.annotations.delete': (input) => api.batchRemove(input),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'apps.byAppId.annotations.get': (input) => api.list(input),
-      'apps.byAppId.annotations.export.get': () => ({ data: [] }),
       'apps.byAppId.annotations.post': (input) => api.add(input),
-      'apps.byAppId.annotations.delete': (input) => api.batchRemove(input),
       'apps.byAppId.annotations.byAnnotationId.delete': (input) => api.remove(input),
       'apps.byAppId.annotations.byAnnotationId.post': (input) => api.edit(input),
+      'apps.byAppId.annotations.delete': (input) => api.batchRemove(input),
+      'apps.byAppId.annotations.get': (input) => api.list(input),
+      'apps.byAppId.annotations.export.get': () => ({ data: [] }),
+      'apps.byAppId.annotationSetting.get': (input) => api.config(input),
+    }),
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.annotations.delete': (input) => api.batchRemove(input),
       'apps.byAppId.annotations.byAnnotationId.hitHistories.get': () => ({
         data: [],
         total: 0,
@@ -54,7 +60,6 @@ vi.mock('@/service/console', async (importOriginal) => {
         limit: 10,
         has_more: false,
       }),
-      'apps.byAppId.annotationSetting.get': (input) => api.config(input),
       'apps.byAppId.annotationReply.byAction.post': (input) => api.status(input),
       'apps.byAppId.annotationReply.byAction.status.byJobId.get': (input) => api.job(input),
       'apps.byAppId.annotationSettings.byAnnotationSettingId.post': (input) => api.score(input),
@@ -81,8 +86,7 @@ const initialConfig: AnnotationSettingResponse = {
 let annotations: AnnotationData[]
 let config: AnnotationSettingResponse
 
-function setup(quota = { size: 0, limit: 10 }) {
-  const queryClient = createConsoleQueryClient()
+function setup(quota = { size: 0, limit: 10 }, queryClient = createConsoleQueryClient()) {
   seedModelProviderQueries(queryClient, [
     createModelCatalogFixture({
       models: [
@@ -115,6 +119,7 @@ function setup(quota = { size: 0, limit: 10 }) {
       features: { annotation_quota_limit: quota },
     },
   )
+  api.features.mockResolvedValue(seedFeatures(queryClient, { annotation_quota_limit: quota }))
   return userEvent.setup()
 }
 
@@ -122,13 +127,17 @@ beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset()
   annotations = []
   config = { ...initialConfig }
-  api.list.mockImplementation(async () => ({
-    data: [...annotations],
-    total: annotations.length,
-    has_more: false,
-    limit: 10,
-    page: 1,
-  }))
+  api.list.mockImplementation(async ({ query }) => {
+    const page = query?.page ?? 1
+    const limit = query?.limit ?? 10
+    return {
+      data: annotations.slice((page - 1) * limit, page * limit),
+      total: annotations.length,
+      has_more: page * limit < annotations.length,
+      limit,
+      page,
+    }
+  })
   api.config.mockImplementation(async () => config)
   api.add.mockImplementation(async ({ body }) => {
     const added = { ...item, question: body.question, answer: body.answer }
@@ -235,7 +244,7 @@ it('keeps a failed batch deletion open for retry and clears the selection after 
   })
 })
 
-it('saves edits from the detail drawer and shows them when reopened', async () => {
+it('saves edits from the detail dialog and shows them when reopened', async () => {
   annotations = [item]
   const user = setup()
   await user.click(await screen.findByRole('button', { name: 'appDebug.feature.annotation.edit' }))
@@ -243,6 +252,9 @@ it('saves edits from the detail drawer and shows them when reopened', async () =
     name: 'appAnnotation.viewModal.annotatedResponse',
   })
   await user.click(within(dialog).getAllByRole('button', { name: 'common.operation.edit' })[0]!)
+  await user.clear(
+    within(dialog).getByRole('textbox', { name: 'appAnnotation.editModal.yourQuery' }),
+  )
   await user.type(
     within(dialog).getByRole('textbox', { name: 'appAnnotation.editModal.yourQuery' }),
     'Edited question',
@@ -266,7 +278,7 @@ it('saves edits from the detail drawer and shows them when reopened', async () =
   ).toBeVisible()
 })
 
-it('removes an annotation through its detail drawer and closes it', async () => {
+it('removes an annotation through its detail dialog and closes it', async () => {
   annotations = [item]
   const user = setup()
   await user.click(await screen.findByRole('button', { name: 'appDebug.feature.annotation.edit' }))
@@ -361,4 +373,173 @@ it('enables replies with the selected model and saves the score to the returned 
     params: { app_id: 'app-id', annotation_setting_id: 'enabled-config-id' },
     body: { score_threshold: 0.51 },
   })
+})
+
+it('keeps the editor and drafts mounted through repeated refreshes of empty filtered results', async () => {
+  annotations = [item]
+  api.edit.mockImplementation(async ({ body }) => {
+    annotations = []
+    return { ...item, question: body.question, answer: body.answer }
+  })
+  const user = setup()
+  await user.click(await screen.findByRole('button', { name: 'Question 1' }))
+  const dialog = screen.getByRole('dialog', { name: 'appAnnotation.viewModal.annotatedResponse' })
+  const querySection = within(dialog).getByRole('region', {
+    name: 'appAnnotation.editModal.queryName',
+  })
+  const answerSection = within(dialog).getByRole('region', {
+    name: 'appAnnotation.editModal.answerName',
+  })
+  await user.click(within(querySection).getByRole('button', { name: 'common.operation.edit' }))
+  await user.clear(within(querySection).getByRole('textbox'))
+  await user.type(within(querySection).getByRole('textbox'), 'No longer matches the filter')
+  await user.click(within(querySection).getByRole('button', { name: 'common.operation.save' }))
+  await waitFor(() => expect(within(querySection).queryByRole('textbox')).not.toBeInTheDocument())
+  await user.click(within(querySection).getByRole('button', { name: 'common.operation.edit' }))
+  await user.type(within(querySection).getByRole('textbox'), ' unsaved question draft')
+  await user.click(within(answerSection).getByRole('button', { name: 'common.operation.edit' }))
+  await user.clear(within(answerSection).getByRole('textbox'))
+  await user.type(within(answerSection).getByRole('textbox'), 'Second saved field')
+  await user.click(within(answerSection).getByRole('button', { name: 'common.operation.save' }))
+  await waitFor(() => expect(within(answerSection).queryByRole('textbox')).not.toBeInTheDocument())
+  expect(dialog).toBeVisible()
+  expect(within(querySection).getByRole('textbox')).toHaveValue(
+    'No longer matches the filter unsaved question draft',
+  )
+  expect(api.edit).toHaveBeenCalledTimes(2)
+})
+
+it('refreshes the page being viewed after a row on it is removed', async () => {
+  annotations = Array.from({ length: 12 }, (_, index) => ({
+    ...item,
+    id: `annotation-${index + 1}`,
+    question: `Question ${index + 1}`,
+  }))
+  api.remove.mockImplementation(async ({ params }) => {
+    annotations = annotations.filter(({ id }) => id !== params.annotation_id)
+    return { result: 'success' }
+  })
+  const user = setup()
+  await screen.findByRole('checkbox', { name: 'Question 1' })
+  await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+  expect(await screen.findByRole('checkbox', { name: 'Question 11' })).toBeVisible()
+
+  await user.click(
+    screen.getAllByRole('button', { name: 'appDebug.feature.annotation.remove' })[0]!,
+  )
+  const dialog = await screen.findByRole('alertdialog')
+  await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
+
+  await waitFor(() =>
+    expect(screen.queryByRole('checkbox', { name: 'Question 11' })).not.toBeInTheDocument(),
+  )
+  expect(screen.getByRole('checkbox', { name: 'Question 12' })).toBeVisible()
+  expect(screen.queryByRole('checkbox', { name: 'Question 1' })).not.toBeInTheDocument()
+  expect(api.list).toHaveBeenLastCalledWith({
+    params: { app_id: 'app-id' },
+    query: { page: 2, limit: 10, keyword: '' },
+  })
+})
+
+it('moves back a page when a removal empties the last one', async () => {
+  annotations = Array.from({ length: 11 }, (_, index) => ({
+    ...item,
+    id: `annotation-${index + 1}`,
+    question: `Question ${index + 1}`,
+  }))
+  api.remove.mockImplementation(async ({ params }) => {
+    annotations = annotations.filter(({ id }) => id !== params.annotation_id)
+    return { result: 'success' }
+  })
+  const user = setup()
+  await screen.findByRole('checkbox', { name: 'Question 1' })
+  await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+  await user.click(
+    within((await screen.findByRole('checkbox', { name: 'Question 11' })).closest('tr')!).getByRole(
+      'button',
+      { name: 'appDebug.feature.annotation.remove' },
+    ),
+  )
+  const dialog = await screen.findByRole('alertdialog')
+  await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
+
+  expect(await screen.findByRole('checkbox', { name: 'Question 1' })).toBeVisible()
+  expect(screen.queryByText('appAnnotation.noData.title')).not.toBeInTheDocument()
+  expect(api.list).toHaveBeenLastCalledWith({
+    params: { app_id: 'app-id' },
+    query: { page: 1, limit: 10, keyword: '' },
+  })
+})
+
+it('opens a page that has rows again after a removal emptied it', async () => {
+  annotations = Array.from({ length: 11 }, (_, index) => ({
+    ...item,
+    id: `annotation-${index + 1}`,
+    question: `Question ${index + 1}`,
+  }))
+  api.remove.mockImplementation(async ({ params }) => {
+    annotations = annotations.filter(({ id }) => id !== params.annotation_id)
+    return { result: 'success' }
+  })
+  const user = setup()
+  await screen.findByRole('checkbox', { name: 'Question 1' })
+  await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+  await user.click(
+    within((await screen.findByRole('checkbox', { name: 'Question 11' })).closest('tr')!).getByRole(
+      'button',
+      { name: 'appDebug.feature.annotation.remove' },
+    ),
+  )
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'common.operation.confirm',
+    }),
+  )
+  await screen.findByRole('checkbox', { name: 'Question 1' })
+
+  await user.click(screen.getByRole('button', { name: 'appAnnotation.table.header.addAnnotation' }))
+  const dialog = await screen.findByRole('dialog', { name: 'appAnnotation.addModal.title' })
+  await user.type(
+    within(dialog).getByRole('textbox', { name: 'appAnnotation.addModal.queryName' }),
+    'New question',
+  )
+  await user.type(
+    within(dialog).getByRole('textbox', { name: 'appAnnotation.addModal.answerName' }),
+    'New answer',
+  )
+  await user.click(within(dialog).getByRole('button', { name: 'common.operation.add' }))
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'common.pagination.next' })).toBeEnabled(),
+  )
+  await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+
+  expect(await screen.findByRole('checkbox', { name: 'New question' })).toBeVisible()
+  expect(screen.queryByRole('checkbox', { name: 'Question 1' })).not.toBeInTheDocument()
+})
+
+it('reloads annotated-reply settings saved elsewhere when the page is opened again', async () => {
+  const queryClient = createConsoleQueryClient()
+  setup(undefined, queryClient)
+  expect(await screen.findByRole('switch')).not.toBeChecked()
+  expect(api.config).toHaveBeenCalledTimes(1)
+  cleanup()
+
+  config = { ...initialConfig, enabled: true }
+  setup(undefined, queryClient)
+
+  await waitFor(async () => expect(await screen.findByRole('switch')).toBeChecked())
+  expect(api.config).toHaveBeenCalledTimes(2)
+})
+
+it('reloads annotations changed elsewhere when the page is opened again', async () => {
+  const queryClient = createConsoleQueryClient()
+  setup(undefined, queryClient)
+  expect(await screen.findByText('appAnnotation.noData.title')).toBeVisible()
+  cleanup()
+
+  annotations = [item]
+  setup(undefined, queryClient)
+
+  expect(await screen.findByRole('checkbox', { name: 'Question 1' })).toBeVisible()
 })

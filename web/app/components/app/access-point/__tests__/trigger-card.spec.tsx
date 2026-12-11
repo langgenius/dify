@@ -45,6 +45,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.triggers.get': async () => [],
       'apps.byAppId.triggers.get': async (input) => {
         mocks.getTriggers(input)
         return mocks.triggerQuery.data ?? { data: [] }
@@ -64,10 +65,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-
-vi.mock('@/service/use-triggers', () => ({
-  useAllTriggerPlugins: () => ({ data: [] }),
-}))
 
 const appInfo = createAppDetailFixture({
   id: 'app-1',
@@ -175,7 +172,7 @@ describe('TriggerAccessPointCard', () => {
       screen.getByText('appOverview.overview.triggerInfo.triggerStatusDescription'),
     ).toBeInTheDocument()
     const learnLink = screen.getByRole('link', {
-      name: 'appOverview.overview.triggerInfo.learnAboutTriggers',
+      name: 'appOverview.overview.triggerInfo.learnAboutTriggers common.operation.opensInNewTab',
     })
     expect(learnLink).toHaveAttribute(
       'href',
@@ -227,7 +224,7 @@ describe('TriggerAccessPointCard', () => {
     await user.click(screen.getByRole('switch', { name: 'Trigger enabled' }))
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith('common.actionMsg.modifiedUnsuccessfully')
+      expect(toast.error).toHaveBeenCalledWith('request failed')
     })
     expect(toast.success).not.toHaveBeenCalled()
   })

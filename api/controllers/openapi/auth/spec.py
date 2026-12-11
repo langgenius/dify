@@ -15,6 +15,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from constants.oauth_bearer import TokenType
+from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi.auth.requirements import Requirement
 from enums import DeploymentEdition
 
@@ -31,6 +33,33 @@ class Kind(StrEnum):
     FILE = "file"
 
 
+class Effect(StrEnum):
+    """What running an op does to the server. Frozen protocol names, published in the catalog.
+
+    Each member owns the HTTP methods that imply it; an op overrides that default
+    through `endpoint(effect=...)` when its method understates what it does.
+    """
+
+    methods: frozenset[str]
+
+    READ = ("read", frozenset({"GET"}))
+    WRITE = ("write", frozenset({"POST", "PUT", "PATCH"}))
+    DESTRUCTIVE = ("destructive", frozenset({"DELETE"}))
+
+    def __new__(cls, value: str, methods: frozenset[str]) -> Effect:
+        obj = str.__new__(cls, value)
+        obj._value_ = value
+        obj.methods = methods
+        return obj
+
+    @classmethod
+    def for_method(cls, method: str) -> Effect:
+        for effect in cls:
+            if method.upper() in effect.methods:
+                return effect
+        raise ValueError(f"no effect for HTTP method {method!r}")
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Example:
     """One complete input for an op, shown by the CLI next to the schema."""
@@ -44,8 +73,10 @@ class CatalogMeta:
     """What the catalog (`_catalog.py`) says about a route; the router never reads it.
 
     `internal` hides the op from the CLI's default listing; `deprecated` marks it
-    as kept for compatibility only. `examples` ride into the catalog as complete
-    inputs; a catalog test checks each one against the op's input schema.
+    as kept for compatibility only. `effect` overrides the effect the op's HTTP
+    method implies; leave it unset when the method already says it. `examples`
+    ride into the catalog as complete inputs; a catalog test checks each one against
+    the op's input schema.
     """
 
     op: str
@@ -55,6 +86,7 @@ class CatalogMeta:
     body: type[BaseModel] | None = None
     internal: bool = False
     deprecated: bool = False
+    effect: Effect | None = None
     examples: tuple[Example, ...] = ()
 
 
@@ -64,6 +96,9 @@ class EndpointSpec:
     is read, because the route is not exposed on this edition at all. It is
     not `ExternalSsoPipeline`'s own gate, which 403s a token kind after
     authentication.
+
+    `mcp` is false for an operation the MCP tools must not offer: no token kind sees it there, while the
+    catalog and difyctl still list it.
 
     `context` selects the handler's `ctx` argument and admission Session lifetime.
     `"orm"` keeps the Session open for the handler; all other values commit and
@@ -75,6 +110,8 @@ class EndpointSpec:
     catalog: CatalogMeta
     edition: frozenset[DeploymentEdition] | None = None
     context: AdmissionContext | None = "orm"
+    pat_policy: PersonalAccessTokenPolicy | None = None
+    mcp: bool = True
 
     def allows(self, edition: DeploymentEdition) -> bool:
         """Whether this deployment exposes the route at all. `edition is None`
@@ -82,6 +119,14 @@ class EndpointSpec:
         catalog leaves the op out, so both read the gate from here.
         """
         return self.edition is None or edition in self.edition
+
+    def admits(self, token_type: TokenType) -> bool:
+        """Whether a token of this kind can ever reach the handler: the PAT policy admits it and so does every
+        requirement. The MCP tools hide the ops this answers False for."""
+        if token_type is TokenType.PERSONAL_ACCESS:
+            if self.pat_policy is None:
+                return False
+        return all(requirement.admits(token_type) for requirement in self.requirements)
 
 
 def spec_of(view: Any) -> EndpointSpec | None:

@@ -15,6 +15,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import {
   QueryErrorResetBoundary,
   skipToken,
+  useMutation,
   useQuery,
   useSuspenseQueries,
   useSuspenseQuery,
@@ -30,7 +31,7 @@ import ErrorBoundary from '@/app/components/base/error-boundary'
 import MessageLogModal from '@/app/components/base/message-log-modal'
 import PromptLogModal from '@/app/components/base/prompt-log-modal'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
-import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -120,27 +121,12 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
     [allChatItems, threadChatItems],
   )
   const handleAnnotationRemoved = useCallback(
-    async (index: number): Promise<boolean> => {
+    (index: number) => {
       const itemIndex = getAllChatItemIndex(allChatItems, threadChatItems, index)
-      const annotation = allChatItems[itemIndex]?.annotation
-
-      try {
-        if (!annotation?.id) throw new Error('Annotation not found')
-
-        await consoleClient.apps.byAppId.annotations.byAnnotationId.delete({
-          params: { app_id: appDetail.id, annotation_id: annotation.id },
-        })
-
-        setAllChatItems(applyAnnotationRemoved(allChatItems, itemIndex))
-
-        toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-        return true
-      } catch {
-        toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
-        return false
-      }
+      if (itemIndex < 0) return
+      setAllChatItems(applyAnnotationRemoved(allChatItems, itemIndex))
     },
-    [allChatItems, appDetail.id, t, threadChatItems],
+    [allChatItems, threadChatItems],
   )
 
   const [isLoading, setIsLoading] = useState(false)
@@ -193,6 +179,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
       setAllChatItems((items) => mergeUniqueChatItems(items, newItems))
     } catch (error) {
       console.error(error)
+      reportRequestError(error)
       setHasMore(false)
     } finally {
       setIsLoading(false)
@@ -369,32 +356,29 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
           </div>
         )}
       </div>
-      {logKind === 'workflow' && (
-        <WorkflowContextProvider>
-          <MessageLogModal
-            appId={appDetail.id}
-            width={width}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        </WorkflowContextProvider>
-      )}
-      {logKind === 'agent' && (
-        <AgentLogModal
+      <WorkflowContextProvider>
+        <MessageLogModal
+          open={logKind === 'workflow'}
           appId={appDetail.id}
-          floating
           width={width}
           currentLogItem={selectedLogItem}
           onCancel={() => setSelectedLogItem(undefined)}
         />
-      )}
-      {logKind === 'prompt' && (
-        <PromptLogModal
-          width={width}
-          currentLogItem={selectedLogItem}
-          onCancel={() => setSelectedLogItem(undefined)}
-        />
-      )}
+      </WorkflowContextProvider>
+      <AgentLogModal
+        open={logKind === 'agent'}
+        appId={appDetail.id}
+        floating
+        width={width}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
+      <PromptLogModal
+        open={logKind === 'prompt'}
+        width={width}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
     </div>
   )
 }
@@ -422,17 +406,17 @@ export function ConversationDetail({ appDetail, conversationId }: ConversationDe
   const detailQuery = isChatMode ? chat : completion
   const detail = detailQuery.data
   const modelInfo = getLogModelInfo(detail?.model_config?.model)
+  const feedbackMutation = useMutation(consoleQuery.apps.byAppId.feedbacks.post.mutationOptions())
   const handleFeedback: FeedbackFunc = async (messageId, { rating, content }) => {
-    await consoleClient.apps.byAppId.feedbacks.post({
+    await feedbackMutation.mutateAsync({
       params: { app_id: appDetail.id },
       body: { message_id: messageId, rating, content: content ?? undefined },
     })
-    if (!isChatMode) await completion.refetch()
   }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col rounded-xl border-[0.5px] border-components-panel-border">
-      <div className="flex shrink-0 items-center gap-2 rounded-t-xl bg-components-panel-bg pt-3 pr-3 pb-2 pl-4">
+      <div className="flex shrink-0 items-center gap-2 rounded-t-xl bg-components-panel-bg ps-4 pe-3 pt-3 pb-2">
         <div className="min-w-0">
           <DialogTitle className="sr-only">
             {isChatMode

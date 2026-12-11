@@ -1,6 +1,6 @@
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { ModelProviderPluginSummary } from '../index'
-import type { PluginDetail } from '@/app/components/plugins/types'
+import type { PluginDetail, UpdatePluginPayload } from '@/app/components/plugins/types'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -11,8 +11,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import {
   Menu,
   MenuContent,
@@ -21,41 +22,47 @@ import {
   MenuItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import Badge from '@/app/components/base/badge'
+import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
 import { OperationMenu } from '@/app/components/plugins/plugin-detail-panel/operation-menu'
 import PluginInfoContent from '@/app/components/plugins/plugin-page/plugin-info'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import { PluginCategoryEnum, PluginSource } from '@/app/components/plugins/types'
-import { checkGitHubPluginUpdate } from '@/app/components/plugins/update-plugin/check-github-update'
+import {
+  beginGitHubPluginIntent,
+  checkGitHubPluginUpdate,
+} from '@/app/components/plugins/update-plugin/check-github-update'
 import MarketplaceUpdateDialog from '@/app/components/plugins/update-plugin/from-market-place'
-import { useModalContext } from '@/context/modal-context'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import useTheme from '@/hooks/use-theme'
+import { reportRequestError } from '@/app/query-error-toast'
+import {
+  invalidateMarketplacePluginLists,
+  useMarketplace,
+  useMarketplacePluginVersions,
+} from '@/features/marketplace/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
-import { marketplaceQuery } from '@/service/marketplace'
-import { normalizeInstalledPluginDetail, usePluginAutoUpgradeSettings } from '@/service/use-plugins'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
 import { isEarlierThanVersion } from '@/utils/semver'
-import { getMarketplaceUrl } from '@/utils/var'
 
 type Props =
-  | Readonly<{
+  | {
       summary: ModelProviderPluginSummary
       providerLabel: string
       onUpdate?: () => void | Promise<void>
       detail?: never
-    }>
-  | Readonly<{
+    }
+  | {
       detail: PluginDetail
       onUpdate?: () => void | Promise<void>
       summary?: never
       providerLabel?: never
-    }>
+    }
 
 const pluginSourceMap: Record<ModelProviderPluginSummary['source'], PluginSource> = {
   github: PluginSource.github,
@@ -79,9 +86,8 @@ function ProviderCardActions(props: Props) {
   const dateFormat = t(($) => $.dateTimeFormat, { ns: 'appLog' }).split(' ')[0]!
   const queryClient = useQueryClient()
   const { canDeletePlugin, canUpdatePlugin } = usePluginSettingsAccess()
-  const { setShowUpdatePluginModal } = useModalContext()
+  const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
   const locale = useLocale()
-  const { theme } = useTheme()
   const { onUpdate } = props
   const pluginID = props.detail ? props.detail.plugin_id : props.summary.plugin_id
   const source = props.detail ? props.detail.source : pluginSourceMap[props.summary.source]
@@ -91,17 +97,18 @@ function ProviderCardActions(props: Props) {
     props.detail?.latest_unique_identifier ?? props.summary?.latestUniqueIdentifier
   const isFromMarketplace = source === PluginSource.marketplace
   const isFromGitHub = source === PluginSource.github
-  const canChangeVersion = canUpdatePlugin && isFromMarketplace
   const hasNewVersion = isFromMarketplace && !!latestVersion && latestVersion !== version
   const category = props.detail?.declaration.category ?? PluginCategoryEnum.model
-  const autoUpgradeSettings = usePluginAutoUpgradeSettings(category)
-  const { data: enableMarketplace } = useQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (value) => value.enable_marketplace,
-  })
+  const autoUpgradeSettings = useQuery(
+    consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryOptions({
+      input: { query: { category } },
+    }),
+  )
+  const marketplace = useMarketplace()
+  const canChangeVersion = canUpdatePlugin && isFromMarketplace && marketplace !== null
   const policy = autoUpgradeSettings.data?.auto_upgrade
   const autoUpgradeEnabled =
-    enableMarketplace &&
+    marketplace !== null &&
     policy &&
     policy.strategy_setting !== 'disabled' &&
     (policy.upgrade_mode === 'all' ||
@@ -123,18 +130,9 @@ function ProviderCardActions(props: Props) {
         response.plugins[0] ? normalizeInstalledPluginDetail(response.plugins[0]) : undefined,
     }),
   )
-  const versionsQuery = useQuery(
-    marketplaceQuery.pluginVersions.queryOptions({
-      input:
-        organization && pluginName
-          ? {
-              params: { organization, pluginName },
-              query: { page: 1, page_size: 100 },
-            }
-          : skipToken,
-      enabled: versionMenuRequested && canChangeVersion,
-      retry: false,
-    }),
+  const versionsQuery = useMarketplacePluginVersions(
+    pluginID,
+    versionMenuRequested && canChangeVersion,
   )
   const detail = props.detail ?? detailQuery.data
   const loadingVersions =
@@ -144,35 +142,17 @@ function ProviderCardActions(props: Props) {
       (!props.detail && detailQuery.isPending) ||
       autoUpgradeSettings.isPending)
   const versionMenuOpen = versionMenuRequested && canChangeVersion && !loadingVersions
-  const detailUrl =
-    isFromMarketplace && organization && pluginName
-      ? getMarketplaceUrl(
-          `/plugins/${props.detail?.declaration.author ?? organization}/${props.detail?.declaration.name ?? pluginName}`,
-          { language: locale, theme },
-        )
-      : isFromGitHub && detail?.meta?.repo
-        ? `https://github.com/${detail.meta.repo}`
-        : ''
 
   const handlePluginChanged = async () => {
     await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.installedIds.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.list.latestVersions.post.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.modelProviders.get.key(),
-      }),
-      queryClient.invalidateQueries({ queryKey: ['marketplacePlugins'] }),
-      queryClient.invalidateQueries({ queryKey: ['marketplaceCollectionPlugins'] }),
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.modelProviders.summary.get.key(),
+        consoleQuery.workspaces.current.plugin.installedIds.get.key(),
+        consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
+        consoleQuery.workspaces.current.plugin.list.latestVersions.post.key(),
+        consoleQuery.workspaces.current.modelProviders.get.key(),
+      ]),
+      invalidateMarketplacePluginLists(queryClient),
     ])
     await onUpdate?.()
   }
@@ -182,6 +162,7 @@ function ProviderCardActions(props: Props) {
     const response = await queryClient.query(
       consoleQuery.workspaces.current.plugin.list.installations.ids.post.queryOptions({
         input: { body: { plugin_ids: [pluginID] } },
+        meta: { errorToast: false },
       }),
     )
     return response.plugins[0] ? normalizeInstalledPluginDetail(response.plugins[0]) : undefined
@@ -194,15 +175,19 @@ function ProviderCardActions(props: Props) {
         setInfo(loaded)
         setInfoOpen(true)
       }
-    } catch {}
+    } catch (error) {
+      reportRequestError(error)
+    }
   }
   const handleUpdate = async () => {
     if (!canUpdatePlugin) return
+    const isCurrent = beginGitHubPluginIntent(queryClient)
     try {
       const loaded = await loadDetail()
-      if (!loaded) return
+      if (!loaded || !isCurrent()) return
       if (isFromGitHub) {
-        await checkGitHubPluginUpdate(loaded, setShowUpdatePluginModal, handlePluginChanged)
+        const update = await checkGitHubPluginUpdate(loaded, isCurrent)
+        if (update) githubDialog.openWithPayload(update)
       } else if (latestVersion && latestIdentifier) {
         setUpdate({
           detail: loaded,
@@ -214,7 +199,9 @@ function ProviderCardActions(props: Props) {
         })
         setUpdateOpen(true)
       }
-    } catch {}
+    } catch (error) {
+      reportRequestError(error)
+    }
   }
   const remove = useMutation(
     consoleQuery.workspaces.current.plugin.uninstall.post.mutationOptions({
@@ -228,6 +215,9 @@ function ProviderCardActions(props: Props) {
 
   return (
     <>
+      {canUpdatePlugin && isFromGitHub && (
+        <GitHubInstallDialog handle={githubDialog} onUpdated={handlePluginChanged} />
+      )}
       <Menu open={!!version && versionMenuOpen} onOpenChange={setVersionMenuRequested}>
         {!!version &&
           (canChangeVersion ? (
@@ -240,7 +230,11 @@ function ProviderCardActions(props: Props) {
                   className="relative h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.25 system-xs-medium text-text-tertiary"
                 >
                   {hasNewVersion && (
-                    <span className="absolute -inset-e-0.5 -top-0.5 size-1.5 rounded-xs border border-components-badge-status-light-error-border-inner bg-components-badge-status-light-error-bg shadow-sm" />
+                    <StatusDot
+                      status="error"
+                      size="small"
+                      className="absolute -inset-e-0.5 -top-0.5"
+                    />
                   )}
                   <span>{version}</span>
                   {!loadingVersions && (
@@ -250,7 +244,12 @@ function ProviderCardActions(props: Props) {
               }
             />
           ) : (
-            <Badge uppercase={false} text={version} hasRedCornerMark={hasNewVersion} />
+            <span className="relative inline-flex shrink-0">
+              <Badge size="md">{version}</Badge>
+              {hasNewVersion && (
+                <StatusDot status="error" size="small" className="absolute -inset-e-0.5 -top-0.5" />
+              )}
+            </span>
           ))}
         <MenuContent
           className="max-h-[min(16rem,var(--available-height))]"
@@ -280,9 +279,7 @@ function ProviderCardActions(props: Props) {
                   }}
                 >
                   <span>{item.version}</span>
-                  {version === item.version && (
-                    <Badge className="shrink-0" variant="dimm" text="CURRENT" />
-                  )}
+                  {version === item.version && <Badge>CURRENT</Badge>}
                   <span className="ms-auto text-text-tertiary">
                     {formatDate(item.created_at, dateFormat)}
                   </span>
@@ -304,12 +301,9 @@ function ProviderCardActions(props: Props) {
         </MenuContent>
       </Menu>
       {source === PluginSource.debugging && (
-        <Badge
-          className="border-state-warning-active bg-state-warning-hover text-text-warning"
-          size="xs"
-          uppercase={false}
-          text={t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}
-        />
+        <Badge tone="warning" size="xs">
+          {t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}
+        </Badge>
       )}
       {canUpdatePlugin && (hasNewVersion || isFromGitHub) && (
         <Tooltip>
@@ -337,7 +331,15 @@ function ProviderCardActions(props: Props) {
         onInfo={handleInfo}
         onCheckVersion={handleUpdate}
         onRemove={() => setShowDeleteConfirm(true)}
-        detailUrl={detailUrl}
+        marketplacePlugin={
+          organization && pluginName
+            ? {
+                org: props.detail?.declaration.author ?? organization,
+                name: props.detail?.declaration.name ?? pluginName,
+              }
+            : undefined
+        }
+        repo={detail?.meta?.repo}
         align="start"
         destructiveRemove
         showCheckVersion={canUpdatePlugin}

@@ -1,40 +1,40 @@
 import type { ComponentProps } from 'react'
+import { createInstance } from 'i18next'
+import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { IpPolicyDialog } from '@/features/network-access/policy-editor'
+import common from '@/i18n/locales/en-US/common.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 
-const requests = vi.hoisted(() => ({
-  currentIp: vi.fn<() => Promise<{ client_ip: string }>>(),
-}))
+vi.unmock('react-i18next')
 
-vi.mock('@/service/console/browser', () => ({
-  consoleBrowserLink: {
-    call: (path: readonly string[]) => {
-      if (path.join('.') === 'workspaces.current.networkAccessGroups.currentIp.get')
-        return requests.currentIp()
-      throw new Error(`Unexpected console request: ${path.join('.')}`)
+const fake = setupFakeApi(() => ({
+  console: {
+    workspaces: {
+      current: {
+        networkAccessGroups: { currentIp: { get: async () => ({ client_ip: '203.0.113.42' }) } },
+      },
     },
   },
 }))
 
-vi.mock('react-i18next', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-i18next')>()
-  const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const { default: translations } = await import('@/i18n/locales/en-US/common.json')
-  return { ...actual, ...createReactI18nextMock(translations) }
-})
-
-beforeEach(() => {
-  requests.currentIp.mockReset()
-})
-
 async function renderEditor(props: Partial<ComponentProps<typeof IpPolicyDialog>> = {}) {
+  const i18n = createInstance()
+  await i18n.init({
+    lng: 'en-US',
+    resources: { 'en-US': { common } },
+    keySeparator: false,
+    interpolation: { escapeValue: false },
+  })
   const { queryClient, wrapper: ConsoleProvider } = createConsoleQueryWrapper()
   const screen = await render(
     <ConsoleProvider>
-      <IpPolicyDialog open mode="edit" initialName="Office" onOpenChange={vi.fn()} {...props} />
+      <I18nextProvider i18n={i18n}>
+        <IpPolicyDialog open mode="edit" initialName="Office" onOpenChange={vi.fn()} {...props} />
+      </I18nextProvider>
     </ConsoleProvider>,
   )
   return { screen, queryClient }
@@ -65,7 +65,9 @@ it.each([0, 1])(
       await expect
         .element(screen.getByRole('button', { name: 'Remove entry', exact: true }))
         .toHaveFocus()
-      expect(requests.currentIp).not.toHaveBeenCalled()
+      expect(
+        fake.console.workspaces.current.networkAccessGroups.currentIp.get,
+      ).not.toHaveBeenCalled()
     } finally {
       await screen.unmount()
       queryClient.clear()
@@ -75,59 +77,73 @@ it.each([0, 1])(
 
 // The retry button previously unmounted while loading, and Add it could become natively disabled.
 // Real Chromium verifies focus through both transitions, including an already allowed address.
-it.each([false, true])(
-  'retains current-IP action focus through retry (already allowed: %s)',
-  async (alreadyAllowed) => {
-    const response = createDeferred<{ client_ip: string }>()
-    requests.currentIp
-      .mockRejectedValueOnce(new Error('IP unavailable'))
-      .mockReturnValueOnce(response.promise)
-    const { screen, queryClient } = await renderEditor()
+async function withRetriedCurrentIp(
+  initialValue: string,
+  verifyAfterResolve: (context: {
+    screen: Awaited<ReturnType<typeof renderEditor>>['screen']
+    input: ReturnType<Awaited<ReturnType<typeof renderEditor>>['screen']['getByRole']>
+    addCurrentIp: ReturnType<Awaited<ReturnType<typeof renderEditor>>['screen']['getByRole']>
+  }) => Promise<void>,
+) {
+  const response = createDeferred<{ client_ip: string }>()
+  const currentIp = fake.console.workspaces.current.networkAccessGroups.currentIp.get
+  currentIp
+    .mockRejectedValueOnce(
+      apiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'IP unavailable' }),
+    )
+    .mockReturnValueOnce(response.promise)
+  const { screen, queryClient } = await renderEditor()
 
-    try {
-      const retry = screen.getByRole('button', { name: 'Retry', exact: true })
-      await expect.element(retry).toBeVisible()
-      const input = screen.getByRole('textbox', { name: 'Allowlist', exact: true })
-      await input.fill(alreadyAllowed ? '203.0.113.42' : '')
-      await userEvent.tab()
-      await expect
-        .element(screen.getByRole('button', { name: 'Remove entry', exact: true }))
-        .toHaveFocus()
-      await userEvent.tab()
-      await expect.element(screen.getByRole('button', { name: 'Add', exact: true })).toHaveFocus()
-      await userEvent.tab()
-      await expect.element(retry).toHaveFocus()
-      await userEvent.keyboard('{Enter}')
+  try {
+    const retry = screen.getByRole('button', { name: 'Retry', exact: true })
+    await expect.element(retry).toBeVisible()
+    const input = screen.getByRole('textbox', { name: 'Allowlist', exact: true })
+    await input.fill(initialValue)
+    await userEvent.tab()
+    await expect
+      .element(screen.getByRole('button', { name: 'Remove entry', exact: true }))
+      .toHaveFocus()
+    await userEvent.tab()
+    await expect.element(screen.getByRole('button', { name: 'Add', exact: true })).toHaveFocus()
+    await userEvent.tab()
+    await expect.element(retry).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
 
-      await expect.element(retry).toHaveAttribute('aria-disabled', 'true')
-      await expect.element(retry).toHaveFocus()
-      await expect.poll(() => requests.currentIp.mock.calls.length).toBe(2)
-      await userEvent.keyboard('{Enter}')
-      expect(requests.currentIp).toHaveBeenCalledTimes(2)
+    await expect.element(retry).toHaveAttribute('aria-disabled', 'true')
+    await expect.element(retry).toHaveFocus()
+    await expect.poll(() => currentIp.mock.calls.length).toBe(2)
+    await userEvent.keyboard('{Enter}')
+    expect(currentIp).toHaveBeenCalledTimes(2)
 
-      response.resolve({ client_ip: '203.0.113.42' })
-      const addCurrentIp = screen.getByRole('button', { name: 'Add it', exact: true })
-      await expect.element(addCurrentIp).toHaveFocus()
-      if (alreadyAllowed)
-        await expect.element(addCurrentIp).toHaveAttribute('aria-disabled', 'true')
-      else await expect.element(addCurrentIp).not.toHaveAttribute('aria-disabled', 'true')
-      await expect.element(input).toHaveValue(alreadyAllowed ? '203.0.113.42' : '')
+    response.resolve({ client_ip: '203.0.113.42' })
+    const addCurrentIp = screen.getByRole('button', { name: 'Add it', exact: true })
+    await expect.element(addCurrentIp).toHaveFocus()
+    await expect.element(input).toHaveValue(initialValue)
 
-      if (!alreadyAllowed) {
-        await userEvent.keyboard('{Enter}')
-        await expect.element(input).toHaveValue('203.0.113.42')
-        await expect.element(addCurrentIp).toHaveAttribute('aria-disabled', 'true')
-        await expect.element(addCurrentIp).toHaveFocus()
-      }
-      await userEvent.tab()
-      await expect
-        .element(screen.getByRole('button', { name: 'Cancel', exact: true }))
-        .toHaveFocus()
-      expect(requests.currentIp).toHaveBeenCalledTimes(2)
-    } finally {
-      response.resolve({ client_ip: '203.0.113.42' })
-      await screen.unmount()
-      queryClient.clear()
-    }
-  },
-)
+    await verifyAfterResolve({ screen, input, addCurrentIp })
+
+    await userEvent.tab()
+    await expect.element(screen.getByRole('button', { name: 'Cancel', exact: true })).toHaveFocus()
+    expect(currentIp).toHaveBeenCalledTimes(2)
+  } finally {
+    response.resolve({ client_ip: '203.0.113.42' })
+    await screen.unmount()
+    queryClient.clear()
+  }
+}
+
+it('retains current-IP action focus through retry when the address is not yet allowed', async () => {
+  await withRetriedCurrentIp('', async ({ input, addCurrentIp }) => {
+    await expect.element(addCurrentIp).not.toHaveAttribute('aria-disabled', 'true')
+    await userEvent.keyboard('{Enter}')
+    await expect.element(input).toHaveValue('203.0.113.42')
+    await expect.element(addCurrentIp).toHaveAttribute('aria-disabled', 'true')
+    await expect.element(addCurrentIp).toHaveFocus()
+  })
+})
+
+it('retains current-IP action focus through retry when the address is already allowed', async () => {
+  await withRetriedCurrentIp('203.0.113.42', async ({ addCurrentIp }) => {
+    await expect.element(addCurrentIp).toHaveAttribute('aria-disabled', 'true')
+  })
+})

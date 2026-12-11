@@ -1,6 +1,8 @@
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Popover,
+  PopoverArrow,
   PopoverContent,
   PopoverDescription,
   PopoverTitle,
@@ -8,13 +10,11 @@ import {
 } from '@langgenius/dify-ui/popover'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { useIsClient } from 'foxact/use-is-client'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
-import {
-  useNewKnowledgeGuideDismissedValue,
-  useSetNewKnowledgeGuideDismissed,
-} from '@/features/new-rag/list/storage'
+import { useNewKnowledgeGuideDismissedValue, useSetNewKnowledgeGuideDismissed } from './storage'
 
 export type KnowledgeViewSwitcherProps = {
   value: 'classic' | 'agent'
@@ -28,6 +28,7 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
   const setGuideDismissed = useSetNewKnowledgeGuideDismissed()
   const isClient = useIsClient()
   const [guideOpenOverride, setGuideOpenOverride] = useState<boolean | null>(null)
+  const gotItRef = useRef<HTMLButtonElement>(null)
   const guideOpen = isClient && (guideOpenOverride ?? !guideDismissed)
 
   const dismissGuide = () => {
@@ -36,7 +37,7 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
   }
 
   return (
-    <div className="relative flex max-w-full shrink-0">
+    <div className="relative flex w-fit max-w-full shrink-0">
       <SegmentedControl
         className="max-w-full rounded-md p-px"
         aria-label={t(($) => $.viewLabel)}
@@ -44,19 +45,19 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
         onValueChange={(value) => onChange(value)}
       >
         <SegmentedControlItem
-          className="h-5.5 rounded-md px-1 py-px system-xs-medium"
+          className="h-5.5 rounded-md px-1 py-px system-xs-medium focus-visible:-outline-offset-2"
           value="classic"
         >
           {t(($) => $['view.classic'])}
         </SegmentedControlItem>
         <SegmentedControlItem
-          className="h-5.5 rounded-md py-px pr-5 pl-1 system-xs-medium"
+          className="h-5.5 rounded-md py-px ps-1 pe-5 system-xs-medium focus-visible:-outline-offset-2"
           value="agent"
         >
           {t(($) => $['view.agent'])}
-          <span className="ml-1 inline-flex items-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-px system-2xs-medium-uppercase text-text-tertiary">
+          <Badge size="xs" className="ms-1">
             {t(($) => $['view.beta'])}
-          </span>
+          </Badge>
         </SegmentedControlItem>
       </SegmentedControl>
       <Popover open={guideOpen} onOpenChange={setGuideOpenOverride}>
@@ -65,7 +66,7 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
           render={
             <button
               type="button"
-              className="absolute top-1.25 right-1 z-10 flex size-3.5 items-center justify-center rounded-sm text-text-tertiary hover:text-text-secondary"
+              className="absolute inset-e-1 top-1.25 z-10 flex size-3.5 items-center justify-center rounded-sm text-text-tertiary hover:text-text-secondary"
             >
               <span aria-hidden className="i-ri-question-line size-3.5" />
             </button>
@@ -73,14 +74,17 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
         />
         <PopoverContent
           sideOffset={13}
+          initialFocus={guideOpenOverride ? gotItRef : false}
           className="relative flex max-h-[calc(100dvh-2rem)] min-h-40.5 w-80 max-w-[calc(100vw-2rem)] flex-col"
         >
-          <span
-            aria-hidden
-            className="absolute top-[-9.59px] left-1/2 flex size-[19.456px] -translate-x-1/2 items-center justify-center"
-          >
-            <span className="size-[13.757px] -rotate-45 rounded-tr-xs border-t border-r border-divider-subtle bg-components-panel-bg" />
-          </span>
+          <PopoverArrow className="h-[9.728px] w-[19.456px] overflow-clip data-[side=bottom]:top-[-9.728px] data-[side=top]:bottom-[-9.728px] data-[side=top]:rotate-180">
+            <svg aria-hidden="true" viewBox="0 0 20 10" className="block size-full">
+              <path
+                d="M-1 11.7 8.94 1.76a1.5 1.5 0 0 1 2.12 0L21 11.7"
+                className="fill-components-panel-bg stroke-divider-subtle"
+              />
+            </svg>
+          </PopoverArrow>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-3.5 pb-4">
             <PopoverTitle className="system-md-medium text-text-primary">
               {t(($) => $.guideTitle)}
@@ -89,18 +93,14 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
               {t(($) => $.guideDescription)}
             </PopoverDescription>
             <div className="mt-auto flex flex-wrap items-center justify-end gap-3 pt-3">
-              <a
-                href={docLink(
-                  // @ts-expect-error Cloud-only page not yet in the generated doc paths.
-                  '/cloud/use-dify/knowledge-base/overview',
-                )}
+              <TextLink
+                href={docLink('/use-dify/knowledge-base/overview')}
                 target="_blank"
-                rel="noreferrer"
-                className="rounded-sm system-xs-regular text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="system-xs-regular"
               >
                 {t(($) => $.learnMore)}
-              </a>
-              <Button variant="primary" size="small" onClick={dismissGuide}>
+              </TextLink>
+              <Button ref={gotItRef} variant="primary" size="small" onClick={dismissGuide}>
                 {t(($) => $.gotIt)}
               </Button>
             </div>

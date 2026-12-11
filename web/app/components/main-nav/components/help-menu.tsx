@@ -2,6 +2,7 @@
 
 import type { IconButtonProps } from '@langgenius/dify-ui/icon-button'
 import type { ReactElement, Ref } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
@@ -29,17 +30,15 @@ import {
   MenuItemContent,
 } from '@/app/components/header/account-menu/menu-item-content'
 import GithubStar from '@/app/components/header/github-star'
-import { useCreatorCenterUrl } from '@/app/components/plugins/marketplace/creator-center-url'
 import { trackStepByStepTourEvent } from '@/app/components/step-by-step-tour/analytics'
 import {
   disableStepByStepTourForCurrentWorkspaceAtom,
   enableStepByStepTourForCurrentWorkspaceAtom,
+  stepByStepTourChecklistMinimizedAtom,
   stepByStepTourEnabledForCurrentWorkspaceAtom,
   stepByStepTourSkipRecoveryVisibleAtom,
   stepByStepTourStateUpdatingAtom,
 } from '@/app/components/step-by-step-tour/state'
-import { useSetStepByStepTourShellMode } from '@/app/components/step-by-step-tour/storage'
-import { MARKETPLACE_URL_PREFIX } from '@/config'
 import { getLangGeniusVersionInfo } from '@/context/app-context-normalizers'
 import { useDocLink } from '@/context/i18n'
 import {
@@ -49,6 +48,7 @@ import {
 } from '@/context/workspace-state'
 import { env } from '@/env'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { useMarketplace } from '@/features/marketplace/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import styles from './help-menu.module.css'
@@ -93,7 +93,7 @@ const MenuSwitchIndicator = ({ checked }: { checked: boolean }) => (
 const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: HelpMenuProps) => {
   const { t } = useTranslation(['common', 'navigation'])
   const docLink = useDocLink()
-  const creatorCenterUrl = useCreatorCenterUrl(MARKETPLACE_URL_PREFIX)
+  const marketplace = useMarketplace()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { data: profileMeta } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -101,10 +101,10 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
   })
   const { data: versionData } = useQuery(
     consoleQuery.version.get.queryOptions({
-      input: profileMeta.currentVersion
-        ? { query: { current_version: profileMeta.currentVersion } }
-        : skipToken,
-      enabled: !systemFeatures.branding.enabled,
+      input:
+        !systemFeatures.branding.enabled && profileMeta.currentVersion
+          ? { query: { current_version: profileMeta.currentVersion } }
+          : skipToken,
     }),
   )
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
@@ -119,7 +119,7 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
   const setSkipRecoveryVisible = useSetAtom(stepByStepTourSkipRecoveryVisibleAtom)
   const enableStepByStepTour = useSetAtom(enableStepByStepTourForCurrentWorkspaceAtom)
   const disableStepByStepTour = useSetAtom(disableStepByStepTourForCurrentWorkspaceAtom)
-  const setStepByStepTourShellMode = useSetStepByStepTourShellMode()
+  const setStepByStepTourChecklistMinimized = useSetAtom(stepByStepTourChecklistMinimizedAtom)
   const [aboutOpen, setAboutOpen] = useState(false)
   const usesDefaultTrigger = !triggerIcon
   const shouldShowLearnDifySwitch = systemFeatures.enable_learn_app
@@ -135,7 +135,7 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
       trackStepByStepTourEvent({ action: checked ? 'tour_enabled' : 'tour_disabled' })
 
     if (checked) {
-      setStepByStepTourShellMode('expanded')
+      setStepByStepTourChecklistMinimized(false)
       enableStepByStepTour({
         onSuccess: trackVisibilityToggled,
       })
@@ -158,8 +158,6 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
         <MenuTrigger
           ref={triggerRef}
           data-learn-dify-help-target
-          // oxlint-disable-next-line shadcn/no-restyle -- The recovery pulse animates box-shadow, so an outline replaces the ring.
-          className="focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           render={
             <IconButton
               size={triggerSize ?? 'lg'}
@@ -182,7 +180,9 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
         />
         <MenuContent
           side="top"
+          align="end"
           sideOffset={8}
+          alignOffset={-24}
           className="w-60 overflow-hidden bg-components-panel-bg-blur! p-0! backdrop-blur-[5px]"
         >
           <>
@@ -256,18 +256,20 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
             </MenuGroup>
             <MenuSeparator className="my-0!" />
             <MenuGroup className="py-1">
-              <MenuLinkItem
-                href={creatorCenterUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="h-8 gap-1 px-3 py-1.5"
-              >
-                <MenuItemContent
-                  iconClassName="i-ri-user-star-line"
-                  label={t(($) => $['mainNav.help.creatorCenter'], { ns: 'navigation' })}
-                  trailing={<ExternalLinkIndicator />}
-                />
-              </MenuLinkItem>
+              {marketplace && (
+                <MenuLinkItem
+                  href={marketplace.creatorCenter}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-8 gap-1 px-3 py-1.5"
+                >
+                  <MenuItemContent
+                    iconClassName="i-ri-user-star-line"
+                    label={t(($) => $['mainNav.help.creatorCenter'], { ns: 'navigation' })}
+                    trailing={<ExternalLinkIndicator />}
+                  />
+                </MenuLinkItem>
+              )}
               <MenuLinkItem
                 href="https://github.com/langgenius/dify"
                 target="_blank"
@@ -278,13 +280,10 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
                   iconClassName="i-ri-github-line"
                   label={t(($) => $['userProfile.github'], { ns: 'common' })}
                   trailing={
-                    <div className="flex items-center gap-0.5 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.25 py-0.75">
-                      <span
-                        aria-hidden
-                        className="i-ri-star-line size-3 shrink-0 text-text-tertiary"
-                      />
-                      <GithubStar className="system-2xs-medium-uppercase text-text-tertiary" />
-                    </div>
+                    <Badge>
+                      <span aria-hidden className="i-ri-star-line size-3 shrink-0" />
+                      <GithubStar className="tabular-nums" />
+                    </Badge>
                   }
                 />
               </MenuLinkItem>

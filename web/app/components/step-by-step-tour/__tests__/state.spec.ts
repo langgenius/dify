@@ -182,18 +182,16 @@ describe('step-by-step tour state', () => {
     store.set(startStepByStepTourTaskAtom, {
       taskId: 'studio',
       guideGroup: 'studioWithApps',
-      guideIndexes: [0, 2],
     })
 
     expect(store.get(completedStepByStepTourTaskIdsAtom)).toEqual(['home'])
     expect(store.get(activeStepByStepTourTaskIdAtom)).toBe('studio')
     expect(store.get(activeStepByStepTourGuideIndexAtom)).toBe(0)
     expect(store.get(activeStepByStepTourGuideGroupAtom)).toBe('studioWithApps')
-    expect(store.get(activeStepByStepTourGuideIndexesAtom)).toEqual([0, 2])
-    expect(
-      queryClient.getQueryData<StepByStepTourStateResponse>(stepByStepTourStateQueryKey)
-        ?.completed_task_ids,
-    ).toEqual(['home'])
+    expect(store.get(activeStepByStepTourGuideIndexesAtom)).toBeUndefined()
+    expect(queryClient.getQueryData(stepByStepTourStateQueryKey)?.completed_task_ids).toEqual([
+      'home',
+    ])
   })
 
   it('exposes exact session commands instead of a generic state setter', () => {
@@ -265,10 +263,7 @@ describe('step-by-step tour state', () => {
     await vi.waitFor(() => {
       expect(store.get(completedStepByStepTourTaskIdsAtom)).toEqual(['home'])
     })
-    expect(
-      queryClient.getQueryData<StepByStepTourStateResponse>(stepByStepTourStateQueryKey)
-        ?.completed_task_ids,
-    ).toEqual([])
+    expect(queryClient.getQueryData(stepByStepTourStateQueryKey)?.completed_task_ids).toEqual([])
     expect(store.get(stepByStepTourStateUpdatingAtom)).toBe(true)
     expect(onSuccess).not.toHaveBeenCalled()
     expect(onError).not.toHaveBeenCalled()
@@ -283,10 +278,9 @@ describe('step-by-step tour state', () => {
     expect(onSuccess).toHaveBeenCalledWith(['home'])
     expect(onError).not.toHaveBeenCalled()
     expect(store.get(stepByStepTourStateUpdatingAtom)).toBe(false)
-    expect(
-      queryClient.getQueryData<StepByStepTourStateResponse>(stepByStepTourStateQueryKey)
-        ?.completed_task_ids,
-    ).toEqual(['home'])
+    expect(queryClient.getQueryData(stepByStepTourStateQueryKey)?.completed_task_ids).toEqual([
+      'home',
+    ])
   })
 
   it('keeps the canonical cache unchanged when a patch fails', async () => {
@@ -296,10 +290,7 @@ describe('step-by-step tour state', () => {
     await store.set(completeStepByStepTourTaskAtom, { taskId: 'home', onError })
 
     expect(onError).toHaveBeenCalledOnce()
-    expect(
-      queryClient.getQueryData<StepByStepTourStateResponse>(stepByStepTourStateQueryKey)
-        ?.completed_task_ids,
-    ).toEqual([])
+    expect(queryClient.getQueryData(stepByStepTourStateQueryKey)?.completed_task_ids).toEqual([])
   })
 
   it('rolls back a failed projection before canonical reconciliation settles', async () => {
@@ -337,10 +328,9 @@ describe('step-by-step tour state', () => {
     expect(onError).toHaveBeenCalledOnce()
     await vi.waitFor(() => {
       expect(store.get(completedStepByStepTourTaskIdsAtom)).toEqual(['home'])
-      expect(
-        queryClient.getQueryData<StepByStepTourStateResponse>(stepByStepTourStateQueryKey)
-          ?.completed_task_ids,
-      ).toEqual(['home'])
+      expect(queryClient.getQueryData(stepByStepTourStateQueryKey)?.completed_task_ids).toEqual([
+        'home',
+      ])
     })
     unsubscribe()
   })

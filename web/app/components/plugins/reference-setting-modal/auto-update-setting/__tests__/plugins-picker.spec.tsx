@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { MARKETPLACE_API_PREFIX } from '@/config'
+import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
 import PluginsPicker from '../plugins-picker'
@@ -68,7 +68,7 @@ it('opens the installed catalog and updates the selection when a plugin is check
   const checkbox = await within(dialog).findByRole('checkbox', { name: 'Tool plugin' })
   expect(
     within(dialog)
-      .getAllByRole('presentation')
+      .getAllByAltText('')
       .map((image) => image.getAttribute('src')),
   ).toContain(`${MARKETPLACE_API_PREFIX}/plugins/dify/tool-plugin/icon`)
   await user.click(checkbox)

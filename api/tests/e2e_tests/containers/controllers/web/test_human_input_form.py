@@ -10,7 +10,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import InvokeFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
 from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.entities import (
@@ -21,10 +21,11 @@ from core.workflow.nodes.human_input.entities import (
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.human_input import (
     HumanInputDelivery,
     HumanInputForm,
@@ -98,6 +99,7 @@ def _build_resumption_context(*, app: App, workflow_run: WorkflowRun, options: l
         workflow_id=workflow_run.workflow_id,
     )
     generate_entity = WorkflowAppGenerateEntity(
+        user_from=UserFrom.END_USER,
         task_id="task-1",
         app_config=app_config,
         inputs={},
@@ -139,8 +141,8 @@ def test_get_human_input_form_resolves_runtime_select_options(
         total_steps=0,
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by=account.id,
-        created_at=datetime.now(UTC).replace(tzinfo=None),
     )
+    workflow_run.created_at = datetime.now(UTC).replace(tzinfo=None)
     db_session_with_containers.add(workflow_run)
     db_session_with_containers.flush()
 

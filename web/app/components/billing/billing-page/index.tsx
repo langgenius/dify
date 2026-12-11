@@ -1,56 +1,67 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { usePrefetchQuery, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
-import PlanComp from '../plan'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { getBillingErrorMessage } from '../billing-error'
+import { PlanComp, PlanLoading } from '../plan'
 
-const Billing: FC = () => {
+function BillingLinkError({ error }: { error: unknown }) {
+  const { t } = useTranslation(['billing'])
+  const describeRequestError = useRequestErrorDescriber()
+  return getBillingErrorMessage(error, t, describeRequestError)
+}
+
+const Billing = () => {
   const { t } = useTranslation(['billing'])
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
-  usePrefetchQuery(consoleQuery.features.vectorSpace.get.queryOptions())
-  const { data: billing } = useQuery(
+  usePrefetchQuery(
+    consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }),
+  )
+  const billingQuery = useQuery(
     consoleQuery.billing.invoices.get.queryOptions({
       enabled: deploymentEdition === 'CLOUD' && isCurrentWorkspaceManager,
+      meta: { errorToast: false },
     }),
   )
-  const billingUrl = billing?.url
+  const billingUrl = billingQuery.data?.url
 
   return (
     <div>
-      <div className="grid min-h-132 xl:min-h-120">
-        <React.Suspense
-          fallback={
-            <LoadingPlaceholder className="rounded-2xl border-[0.5px] border-effects-highlight-lightmode-off bg-background-section-burn" />
-          }
-        >
+      <div className="grid min-h-146.25">
+        <Suspense fallback={<PlanLoading />}>
           <PlanComp loc="billing-page" />
-        </React.Suspense>
+        </Suspense>
       </div>
       {deploymentEdition === 'CLOUD' && isCurrentWorkspaceManager && (
         <a
           className={cn(
             'mt-3 flex w-full items-center justify-between rounded-xl bg-background-section-burn px-4 py-3 outline-hidden',
             billingUrl &&
-              'hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+              'hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           )}
           href={billingUrl}
           target={billingUrl ? '_blank' : undefined}
           rel={billingUrl ? 'noopener noreferrer' : undefined}
         >
-          <div className="flex flex-col gap-0.5 text-left">
+          <div className="flex flex-col gap-0.5 text-start">
             <div className="system-md-semibold text-text-primary">
               {t(($) => $.viewBillingTitle, { ns: 'billing' })}
             </div>
             <div className="system-sm-regular text-text-secondary">
-              {t(($) => $.viewBillingDescription, { ns: 'billing' })}
+              {!billingUrl && billingQuery.isError ? (
+                <Suspense fallback={null}>
+                  <BillingLinkError error={billingQuery.error} />
+                </Suspense>
+              ) : (
+                t(($) => $.viewBillingDescription, { ns: 'billing' })
+              )}
             </div>
           </div>
           <span className="inline-flex h-8 w-24 items-center justify-center gap-0.5 rounded-lg bg-components-button-secondary-bg px-3 py-2 text-saas-dify-blue-accessible shadow-[0_1px_2px_rgba(9,9,11,0.05)] inset-ring-[0.5px] inset-ring-components-button-secondary-border backdrop-blur-[5px]">
@@ -65,4 +76,4 @@ const Billing: FC = () => {
   )
 }
 
-export default React.memo(Billing)
+export default memo(Billing)

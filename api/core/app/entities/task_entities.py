@@ -2,15 +2,17 @@ from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Any, Literal
 
+from dify_agent.protocol.tool_call_limits import AgentToolActivity
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from typing_extensions import TypedDict
 
 from core.app.entities.agent_strategy import AgentStrategyInfo
-from core.rag.entities import RetrievalSourceMetadata
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
+from services.knowledge.entities.citation import RetrievalSourceMetadata
 
 
 class AnnotationReplyAccount(BaseModel):
@@ -93,6 +95,24 @@ class StreamEvent(StrEnum):
     HUMAN_INPUT_REQUIRED = "human_input_required"
     HUMAN_INPUT_FORM_FILLED = "human_input_form_filled"
     HUMAN_INPUT_FORM_TIMEOUT = "human_input_form_timeout"
+
+
+class StreamTopicEvent(TypedDict, total=False, extra_items=JsonValue):
+    """One event object as it travels over the app stream topic.
+
+    Publishers serialise a ``StreamResponse`` to JSON before publishing it, so
+    subscribers decode this shape rather than the model: the fields model the
+    keywords the stream machinery reads, and every other keyword a response
+    carries stays readable as a JSON value. All fields are optional because an
+    event may be any response variant, and a topic may also carry payloads that
+    are not events at all.
+    """
+
+    event: str
+    task_id: str
+    message_id: str
+    answer: str
+    metadata: dict[str, JsonValue]
 
 
 class StreamResponse(BaseModel):
@@ -191,6 +211,7 @@ class AgentThoughtStreamResponse(StreamResponse):
     tool_labels: Mapping[str, object] = Field(default_factory=dict)
     tool_input: str | None = None
     message_files: list[str] | None = None
+    tool_activity: AgentToolActivity | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AgentMessageStreamResponse(StreamResponse):
@@ -285,7 +306,9 @@ class HumanInputRequiredResponse(StreamResponse):
         Data entity
         """
 
+        form_version: Literal["1", "2"] = "1"
         form_id: str
+        node_execution_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
         node_id: str
         node_title: str
         form_content: str
@@ -309,7 +332,9 @@ class HumanInputRequiredPauseReasonPayload(BaseModel):
     """
 
     TYPE: Literal[DifyHITLEventType.HUMAN_INPUT_REQUIRED] = DifyHITLEventType.HUMAN_INPUT_REQUIRED
+    form_version: Literal["1", "2"] = "1"
     form_id: str
+    node_execution_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     node_id: str
     node_title: str
     form_content: str
@@ -324,7 +349,9 @@ class HumanInputRequiredPauseReasonPayload(BaseModel):
     @classmethod
     def from_response_data(cls, data: HumanInputRequiredResponse.Data) -> "HumanInputRequiredPauseReasonPayload":
         return cls(
+            form_version=data.form_version,
             form_id=data.form_id,
+            node_execution_id=data.node_execution_id,
             node_id=data.node_id,
             node_title=data.node_title,
             form_content=data.form_content,

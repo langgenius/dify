@@ -1,11 +1,10 @@
 import type { PaginatedConversationVariableResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import type { ComponentProps } from 'react'
 import type { useWorkflowRun } from '../../../hooks/use-workflow-run'
 import type { ChatWrapperRefType } from '../index'
 import type Chat from '@/app/components/base/chat/chat'
 import type { ConversationVariable } from '@/app/components/workflow/types'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import copy from 'copy-to-clipboard'
@@ -21,9 +20,15 @@ import { InputVarType } from '@/app/components/workflow/types'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import ChatWrapper from '../chat-wrapper'
+import { useTestConnections } from '../../test-connections/use-test-connections'
+import ChatWrapperContent from '../chat-wrapper'
 import ConversationVariableModal from '../conversation-variable-modal'
 import UserInput from '../user-input'
+
+function ChatWrapper(props: Omit<ComponentProps<typeof ChatWrapperContent>, 'connections'>) {
+  const connections = useTestConnections()
+  return <ChatWrapperContent {...props} connections={connections} />
+}
 
 type HandleRun = ReturnType<typeof useWorkflowRun>['handleRun']
 const handleRun = vi.fn<HandleRun>()
@@ -72,7 +77,13 @@ vi.mock('@/app/components/base/chat/chat', () => ({
       {suggestedQuestions?.map((question) => (
         <p key={question}>{question}</p>
       ))}
-      <button type="button" disabled={inputDisabled} onClick={() => onSend?.('hello', [])}>
+      <button
+        type="button"
+        disabled={inputDisabled}
+        onClick={() => {
+          void onSend?.('hello', [])
+        }}
+      >
         send-chat
       </button>
       <button type="button" onClick={() => onRegenerate?.(chatList.at(-1)!)}>
@@ -397,6 +408,63 @@ describe('debug-and-preview components', () => {
       expect(screen.getByRole('log', { name: 'Conversation' })).toHaveTextContent('hello')
     })
 
+    it('submits a streamed v2 human input form with its event version', async () => {
+      const user = userEvent.setup()
+      renderWorkflowFlowComponent(
+        <ChatWrapper
+          ref={createChatWrapperRef()}
+          showConversationVariableModal={false}
+          onConversationModalHide={vi.fn()}
+          showInputsFieldsPanel={false}
+          onHide={vi.fn()}
+        />,
+      )
+
+      await user.click(screen.getByRole('button', { name: 'send-chat' }))
+      const envelope = { task_id: 'task-1', workflow_run_id: 'run-1' }
+      act(() => {
+        callbacks().onWorkflowStarted?.({
+          ...envelope,
+          event: 'workflow_started',
+          message_id: 'answer-1',
+          data: { id: 'run-1', workflow_id: 'workflow-1', created_at: 1 },
+        })
+        callbacks().onHumanInputRequired?.({
+          ...envelope,
+          event: 'human_input_required',
+          data: {
+            form_version: '2',
+            form_id: 'form-1',
+            node_id: 'human-input',
+            node_title: 'Approval',
+            form_content: '{{#$output.answer#}}',
+            inputs: [
+              {
+                type: InputVarType.paragraph,
+                output_variable_name: 'answer',
+                default: { type: 'constant', value: '', selector: [] },
+              },
+            ],
+            actions: [{ id: 'approve', title: 'Approve', button_style: 'primary' }],
+            form_token: 'token-1',
+            resolved_default_values: { answer: '' },
+            display_in_ui: true,
+            expiration_time: null,
+          },
+        })
+      })
+      sendChunk('Approval required', 'answer-1')
+      await complete()
+
+      await user.click(screen.getByRole('button', { name: 'submit-human-input' }))
+
+      expect(submitHumanInputForm).toHaveBeenCalledExactlyOnceWith(
+        'token-1',
+        { inputs: { answer: 'ok' }, action: 'approve' },
+        '2',
+      )
+    })
+
     it('renders streamed answers, regenerates and switches siblings, and stops through the event bus', async () => {
       const user = userEvent.setup()
       const onHide = vi.fn()
@@ -468,10 +536,14 @@ describe('debug-and-preview components', () => {
       expect(screen.getByRole('log', { name: 'Conversation' })).toHaveTextContent('First answer')
       expect(screen.queryByText('Second answer')).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'submit-human-input' }))
-      expect(submitHumanInputForm).toHaveBeenCalledExactlyOnceWith('token-1', {
-        inputs: { answer: 'ok' },
-        action: 'approve',
-      })
+      expect(submitHumanInputForm).toHaveBeenCalledExactlyOnceWith(
+        'token-1',
+        {
+          inputs: { answer: 'ok' },
+          action: 'approve',
+        },
+        undefined,
+      )
       await user.click(screen.getByRole('button', { name: 'send-chat' }))
       sendChunk('Pending answer', 'answer-3', 'task-3')
       act(() => emitter.emit({ type: 'unrelated-event' }))

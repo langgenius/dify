@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import override
+from typing import Never, override
 from unittest.mock import MagicMock, call
 
 import pytest
@@ -15,8 +15,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import RateLimiter
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
+from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
+from repositories.human_input_v2.contact import ContactError, ContactErrorCode
+from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services import account_errors
 from services.account import login_adapters as adapters
@@ -27,21 +30,38 @@ from services.account.adapters import (
     RBACWorkspaceMemberAccessSync,
     RedisInvitationTokenStore,
 )
-from services.account_activation_service import AccountActivationService
+from services.account_activation_service import (
+    AccountActivationRepository,
+    AccountActivationService,
+    InvitationTokenStore,
+)
 from services.email_code_login_challenge import (
     EmailCodeLoginChallengeResult,
     EmailCodeLoginChallengeStatus,
     EmailCodeLoginChallengeUnavailableError,
 )
-from services.entities.account_activation_entities import InvitationToken
+from services.entities.account_activation_entities import (
+    AccountInvitation,
+    AccountSetup,
+    ActivationCommand,
+    ActivationPersistenceResult,
+    InvitationLookup,
+    InvitationToken,
+)
 from services.entities.account_entities import AccountSessionTokens
 from services.entities.account_login_entities import (
     EmailCodeChallengeStatus,
+    EmailCodeLoginCommand,
+    EmailCodeSendCommand,
+    LoginMode,
     PasswordLoginCommand,
     RefreshAccountStatus,
 )
+from services.errors.workspace import WorkspaceInvitationQuotaError
 from services.turnstile_service import TurnstileChallengeRejectedError, TurnstileUpstreamError
+from services.workspace import gateways
 from tests.helpers.unit.account_domain import AccountDomain
+from tests.helpers.unit.redis_commands import RedisCommandEmulator
 from tests.unit_tests.services.account.test_login_service import Dependencies
 
 
@@ -75,6 +95,71 @@ class FakeTask:
         self.calls.append(kwargs)
 
 
+@dataclass
+class _InvitationQuota:
+    error: WorkspaceInvitationQuotaError | None = None
+    checked_workspaces: list[str] = field(default_factory=list)
+
+    @contextmanager
+    def acquire(self, workspace_id: str) -> Generator[object]:
+        yield workspace_id
+
+    def check_invitation_quota(self, workspace_id: str) -> None:
+        self.checked_workspaces.append(workspace_id)
+        if self.error is not None:
+            raise self.error
+
+
+class _UnexpectedInvitationTokenStore(InvitationTokenStore):
+    def _unexpected(self) -> Never:
+        raise AssertionError("invitation token store should not be used")
+
+    def claim(self, invitation: InvitationLookup, *, require_unused_membership: bool) -> str | None:
+        del invitation, require_unused_membership
+        return self._unexpected()
+
+    def release(self, invitation: InvitationLookup, claim_id: str) -> None:
+        del invitation, claim_id
+        self._unexpected()
+
+    def complete_activation(self, invitation: InvitationLookup, claim_id: str) -> None:
+        del invitation, claim_id
+        self._unexpected()
+
+    def complete_membership(self, invitation: InvitationLookup, claim_id: str) -> None:
+        del invitation, claim_id
+        self._unexpected()
+
+    def is_membership_consumed(self, invitation: InvitationLookup) -> bool:
+        del invitation
+        return self._unexpected()
+
+    def find(self, invitation: InvitationLookup) -> InvitationToken | None:
+        del invitation
+        return self._unexpected()
+
+    def revoke_subject(self, workspace_id: str, account_id: str) -> None:
+        del workspace_id, account_id
+        self._unexpected()
+
+
+class _UnexpectedAccountActivationRepository(AccountActivationRepository):
+    def resolve(self, invitation: InvitationToken) -> AccountInvitation | None:
+        del invitation
+        raise AssertionError("account activation repository should not be used")
+
+    def activate(
+        self,
+        invitation: AccountInvitation,
+        *,
+        role: str,
+        setup: AccountSetup | None,
+        create_membership: bool = True,
+    ) -> ActivationPersistenceResult | None:
+        del invitation, role, setup, create_membership
+        raise AssertionError("account activation repository should not be used")
+
+
 def _persist_account(session: Session) -> Account:
     account = Account(name="User", email="user@example.com")
     account.id = "account-1"
@@ -83,14 +168,46 @@ def _persist_account(session: Session) -> Account:
     return account
 
 
+@pytest.mark.parametrize("seats", [False, True])
+def test_invitation_gateway_translates_membership_quota_for_login(seats: bool) -> None:
+    quotas = _InvitationQuota(error=WorkspaceInvitationQuotaError(seats=seats))
+    tokens = _UnexpectedInvitationTokenStore()
+    accounts = _UnexpectedAccountActivationRepository()
+    gateway = adapters.AccountActivationConsoleAuthInvitationGateway(
+        tokens=tokens,
+        accounts=accounts,
+        activation=AccountActivationService(
+            tokens=tokens,
+            accounts=accounts,
+            workspace_policy=DeploymentWorkspaceInvitePolicy(),
+            eligibility=BillingAccountActivationEligibility(enabled=False),
+            invitation_admission=quotas,
+            capacity=_OpenCapacity(),
+            membership_cache=BillingWorkspaceMembershipCache(enabled=False),
+            member_access_sync=RBACWorkspaceMemberAccessSync(enabled=False),
+        ),
+        quotas=quotas,
+    )
+
+    with pytest.raises(account_errors.LoginInvitationQuotaError) as raised:
+        gateway.check_membership_quota("workspace-1")
+
+    assert raised.value.seats is seats
+    assert quotas.checked_workspaces == ["workspace-1"]
+
+
 def test_invitation_gateway_restores_editor_membership_without_revoking_token(
     sqlite_session_factory: sessionmaker[Session],
     redis_transport: tuple[RedisClientWrapper, MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     redis, commands = redis_transport
-    commands.return_value = (
+    payload = (
         b'{"account_id":"account-1","email":"user@example.com","workspace_id":"workspace-1",'
         b'"role":"editor","requires_setup":false}'
+    )
+    commands.side_effect = lambda command, key, *_args, **_kwargs: (
+        None if command == "GET" and str(key).endswith(":state") else payload
     )
     with sqlite_session_factory.begin() as session:
         account = Account(name="User", email="user@example.com", status=AccountStatus.ACTIVE)
@@ -99,12 +216,21 @@ def test_invitation_gateway_restores_editor_membership_without_revoking_token(
         tenant.id = "workspace-1"
         session.add_all([account, tenant])
     tokens = RedisInvitationTokenStore(redis=redis)
+    monkeypatch.setattr(
+        tokens,
+        "claim",
+        lambda _invitation, *, require_unused_membership: "claim-1" if require_unused_membership else None,
+    )
+    monkeypatch.setattr(tokens, "complete_membership", lambda _invitation, _claim_id: None)
     accounts = SQLAlchemyAccountActivationRepository(sqlite_session_factory)
+    quotas = _InvitationQuota()
     activation = AccountActivationService(
         tokens=tokens,
         accounts=accounts,
         workspace_policy=DeploymentWorkspaceInvitePolicy(),
         eligibility=BillingAccountActivationEligibility(enabled=False),
+        invitation_admission=quotas,
+        capacity=_OpenCapacity(),
         membership_cache=BillingWorkspaceMembershipCache(enabled=False),
         member_access_sync=RBACWorkspaceMemberAccessSync(enabled=False),
     )
@@ -112,11 +238,9 @@ def test_invitation_gateway_restores_editor_membership_without_revoking_token(
         tokens=tokens,
         accounts=accounts,
         activation=activation,
+        quotas=quotas,
     )
 
-    commands.side_effect = lambda command, *_args, **_kwargs: (
-        3600 if command == "PTTL" else b"OK" if command == "SET" else commands.return_value
-    )
     assert gateway.ensure_membership(account_id="different-account", email="user@example.com", token="token-1") is False
     with sqlite_session_factory() as session:
         assert session.scalar(select(TenantAccountJoin)) is None
@@ -135,10 +259,11 @@ def test_invitation_gateway_restores_editor_membership_without_revoking_token(
     assert not any(command.args and command.args[0] == "DEL" for command in commands.call_args_list)
 
 
-def test_login_restores_membership_when_invitation_is_stored_under_prefixed_key(
+def test_login_admits_invitation_under_prefixed_key_before_membership_acceptance(
     sqlite_session_factory: sessionmaker[Session],
     redis_transport: tuple[RedisClientWrapper, MagicMock],
     config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     redis, commands = redis_transport
     config_overrides(REDIS_KEY_PREFIX="enterprise-a")
@@ -181,7 +306,14 @@ def test_login_restores_membership_when_invitation_is_stored_under_prefixed_key(
             requires_setup=False,
         )
     )
+    monkeypatch.setattr(
+        tokens,
+        "claim",
+        lambda _invitation, *, require_unused_membership: "claim-1" if require_unused_membership else None,
+    )
+    monkeypatch.setattr(tokens, "complete_membership", lambda _invitation, _claim_id: None)
     activation_accounts = SQLAlchemyAccountActivationRepository(sqlite_session_factory)
+    quotas = _InvitationQuota()
     gateway = adapters.AccountActivationConsoleAuthInvitationGateway(
         tokens=tokens,
         accounts=activation_accounts,
@@ -190,9 +322,12 @@ def test_login_restores_membership_when_invitation_is_stored_under_prefixed_key(
             accounts=activation_accounts,
             workspace_policy=DeploymentWorkspaceInvitePolicy(),
             eligibility=BillingAccountActivationEligibility(enabled=False),
+            invitation_admission=quotas,
+            capacity=_OpenCapacity(),
             membership_cache=BillingWorkspaceMembershipCache(enabled=False),
             member_access_sync=RBACWorkspaceMemberAccessSync(enabled=False),
         ),
+        quotas=quotas,
     )
     dependencies = Dependencies()
     dependencies.accounts = SQLAlchemyAccountRepository(sqlite_session_factory)  # type: ignore[assignment]
@@ -203,12 +338,11 @@ def test_login_restores_membership_when_invitation_is_stored_under_prefixed_key(
     )
 
     assert f"enterprise-a:member_invite:token:{token}" in stored
-    assert result.workspace_found is True
+    assert result.workspace_found is None
     assert result.tokens == AccountSessionTokens(access_token="access", refresh_token="refresh", csrf_token="csrf")
     with sqlite_session_factory() as session:
         membership = session.scalar(select(TenantAccountJoin))
-        assert membership is not None
-        assert membership.role == TenantAccountRole.EDITOR
+        assert membership is None
 
 
 def test_security_gateway_owns_login_failure_state(redis_transport: tuple[RedisClientWrapper, MagicMock]) -> None:
@@ -280,7 +414,7 @@ def test_session_gateway_resolves_rotates_and_revokes_refresh_tokens(
     redis_transport: tuple[RedisClientWrapper, MagicMock], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     redis, commands = redis_transport
-    commands.side_effect = [b"account-1", 1, 1, b"stored-refresh", 1, 1]
+    commands.side_effect = [b"account-1", 1, 1, b"account-1", 1, 1]
     gateway = adapters.RedisAccountSessionGateway(redis=redis)
     monkeypatch.setattr(
         gateway,
@@ -292,14 +426,16 @@ def test_session_gateway_resolves_rotates_and_revokes_refresh_tokens(
 
     assert gateway.resolve_refresh_token("refresh") == "account-1"
     assert gateway.rotate(refresh_token="refresh", account_id="account-1").refresh_token == "new-refresh"
-    gateway.revoke("account-1")
+    gateway.revoke("stored-refresh")
 
     deleted_keys = [call.args[1] for call in commands.call_args_list if call.args[0] == "DEL"]
     assert deleted_keys == [
         "refresh_token:refresh",
-        "account_refresh_token:account-1",
         "refresh_token:stored-refresh",
-        "account_refresh_token:account-1",
+    ]
+    assert [call.args[3:] for call in commands.call_args_list if call.args[0] == "EVAL"] == [
+        ("account_refresh_token:account-1", "refresh"),
+        ("account_refresh_token:account-1", "stored-refresh"),
     ]
     assert commands.call_count == 6
 
@@ -328,6 +464,12 @@ def test_workspace_provisioning_persists_owner_workspace(
         assert membership is not None
         assert membership.role == TenantAccountRole.OWNER
         assert session.get(Tenant, membership.tenant_id) is not None
+        assert (
+            session.scalar(
+                select(HumanInputContactIdentity.id).where(HumanInputContactIdentity.account_id == "account-1")
+            )
+            is not None
+        )
 
 
 def test_workspace_provisioning_rejects_missing_account(
@@ -421,7 +563,7 @@ def test_turnstile_gateway_maps_provider_failures(
     assert (record.exc_info is not None) is has_exception_info
 
 
-def test_provisioning_persists_account_and_workspace_atomically(
+def test_provisioning_persists_account_contact_and_workspace_atomically(
     account_domain: AccountDomain,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -442,6 +584,66 @@ def test_provisioning_persists_account_and_workspace_atomically(
         assert account.normalized_email == "user@example.com"
         assert account.timezone == "UTC"
         assert membership is not None
+        contact = session.scalars(
+            select(HumanInputContactIdentity).where(HumanInputContactIdentity.account_id == account_id)
+        ).one()
+        assert contact.subject_type == ContactSubjectType.ACCOUNT
+
+
+def test_provisioning_rolls_back_when_contact_creation_fails(
+    account_domain: AccountDomain,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gateway = account_domain.provisioning
+
+    def fail_contact(*_args: object, **_kwargs: object) -> None:
+        raise ContactError(ContactErrorCode.CONFLICT, "Contact creation failed")
+
+    monkeypatch.setattr(SQLAlchemyContactRepository, "provision_account_backed_contact", fail_contact)
+
+    with pytest.raises(ContactError, match="Contact creation failed"):
+        gateway.create_with_owner_workspace(
+            email="user@example.com",
+            name="User",
+            interface_language="en-US",
+            timezone="UTC",
+            ip_address="127.0.0.1",
+        )
+
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(Account)) is None
+        assert session.scalar(select(HumanInputContactIdentity)) is None
+        assert session.scalar(select(Tenant)) is None
+        assert session.scalar(select(TenantAccountJoin)) is None
+
+
+def test_provisioning_rolls_back_account_and_contact_when_workspace_creation_fails(
+    account_domain: AccountDomain,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gateway = account_domain.provisioning
+
+    def fail_key_pair(*_args: object, **_kwargs: object) -> None:
+        raise ValueError("Key generation failed")
+
+    monkeypatch.setattr(gateways, "generate_key_pair", fail_key_pair)
+
+    with pytest.raises(ValueError, match="Key generation failed"):
+        gateway.create_with_owner_workspace(
+            email="user@example.com",
+            name="User",
+            interface_language="en-US",
+            timezone="UTC",
+            ip_address="127.0.0.1",
+        )
+
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(Account)) is None
+        assert session.scalar(select(HumanInputContactIdentity)) is None
+        assert session.scalar(select(Tenant)) is None
+        assert session.scalar(select(TenantAccountJoin)) is None
 
 
 def test_provisioning_rejects_equivalent_normalized_email(
@@ -512,6 +714,23 @@ def test_email_code_gateway_sends_and_maps_shared_challenge_status(
         == EmailCodeChallengeStatus.EMAIL_MISMATCH
     )
     assert verified == [("user@example.com", "123456", "challenge-token")]
+
+
+def test_console_email_code_request_enqueues_the_requested_locale(monkeypatch: pytest.MonkeyPatch) -> None:
+    task = FakeTask()
+    gateway = adapters.RedisEmailCodeGateway(rate_limiter=FakeRateLimiter())
+    dependencies = Dependencies()
+    monkeypatch.setattr(adapters.EmailCodeLoginChallengeStore, "create", lambda **_kwargs: "challenge-token")
+    monkeypatch.setattr(adapters, "send_email_code_login_mail_task", task)
+    monkeypatch.setattr(dependencies.email_codes, "send", gateway.send)
+
+    token = dependencies.service().send_email_code(
+        EmailCodeSendCommand(email="user@example.com", language="ja-JP", turnstile_token=None, ip_address="127.0.0.1")
+    )
+
+    assert token == "challenge-token"
+    assert len(task.calls) == 1
+    assert task.calls[0]["language"] == "ja-JP"
 
 
 def test_email_code_gateway_maps_challenge_store_outage(
@@ -636,3 +855,195 @@ def test_reset_password_gateway_releases_reservation_after_failure(
 
     assert commands.call_args_list[0].args[0] == "EVALSHA"
     assert commands.call_args_list[-1].args[:2] == ("ZREM", "reset:user@example.com")
+
+
+class _OpenCapacity:
+    def __init__(self) -> None:
+        self.checked: list[tuple[str, str]] = []
+
+    def acquire(self, workspace_id: str) -> AbstractContextManager[object]:
+        self.checked.append((workspace_id, ""))
+        return nullcontext()
+
+    def can_join(self, workspace_id: str, account_id: str) -> bool:
+        self.checked.append((workspace_id, account_id))
+        return True
+
+
+def _invited_world(
+    sqlite_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+    *,
+    password: bool,
+    status: AccountStatus = AccountStatus.PENDING,
+) -> tuple[Dependencies, AccountActivationService, str]:
+    redis, commands = redis_transport
+    commands.side_effect = RedisCommandEmulator()
+    with sqlite_session_factory.begin() as session:
+        account = Account(name="invitee", email="invitee@example.com", status=status)
+        account.id = "account-1"
+        if password:
+            account.password = "hash"
+            account.password_salt = "salt"
+        workspace = Tenant(name="Workspace")
+        workspace.id = "workspace-1"
+        session.add_all([account, workspace])
+    tokens = RedisInvitationTokenStore(redis=redis)
+    token = tokens.create(
+        InvitationToken(
+            account_id="account-1",
+            email="invitee@example.com",
+            workspace_id="workspace-1",
+            role="editor",
+            requires_setup=status == AccountStatus.PENDING,
+        )
+    )
+    activation_accounts = SQLAlchemyAccountActivationRepository(sqlite_session_factory)
+    dependencies = Dependencies()
+    dependencies.accounts = SQLAlchemyAccountRepository(sqlite_session_factory)  # type: ignore[assignment]
+    dependencies.workspaces = WorkspaceRepository(sqlite_session_factory)  # type: ignore[assignment]
+    quotas = _InvitationQuota()
+    activation = AccountActivationService(
+        tokens=tokens,
+        accounts=activation_accounts,
+        workspace_policy=DeploymentWorkspaceInvitePolicy(),
+        eligibility=BillingAccountActivationEligibility(enabled=False),
+        membership_cache=BillingWorkspaceMembershipCache(enabled=False),
+        member_access_sync=RBACWorkspaceMemberAccessSync(enabled=False),
+        capacity=_OpenCapacity(),
+        invitation_admission=quotas,
+    )
+    dependencies.invitations = adapters.AccountActivationConsoleAuthInvitationGateway(  # type: ignore[assignment]
+        tokens=tokens,
+        accounts=activation_accounts,
+        activation=activation,
+        quotas=quotas,
+    )
+    return dependencies, activation, token
+
+
+def _memberships(sqlite_session_factory: sessionmaker[Session]) -> list[tuple[str, TenantAccountRole, bool]]:
+    with sqlite_session_factory() as session:
+        return [(m.tenant_id, m.role, m.current) for m in session.scalars(select(TenantAccountJoin)).all()]
+
+
+def test_invitation_gateway_resolves_the_invited_email(
+    sqlite_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+) -> None:
+    dependencies, _, token = _invited_world(sqlite_session_factory, redis_transport, password=False)
+
+    invitation = dependencies.invitations.resolve(email="Invitee@Example.com", token=token)
+
+    assert invitation is not None
+    assert invitation.email == "invitee@example.com"
+    assert dependencies.invitations.resolve(email="invitee@example.com", token="missing") is None
+
+
+@pytest.mark.parametrize("method", ["password", "email-code"])
+@pytest.mark.parametrize("status", [AccountStatus.PENDING, AccountStatus.UNINITIALIZED])
+def test_sign_in_with_invitation_issues_a_session_and_joins_only_on_acceptance(
+    sqlite_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+    method: str,
+    status: AccountStatus,
+) -> None:
+    dependencies, activation, token = _invited_world(
+        sqlite_session_factory, redis_transport, password=method == "password", status=status
+    )
+    dependencies.policies.workspace_creation_allowed = False
+    service = dependencies.service(defer_workspace_creation=True)
+
+    if method == "password":
+        result = service.login_with_password(
+            PasswordLoginCommand(
+                email="invitee@example.com", password="password", invite_token=token, ip_address="127.0.0.1"
+            )
+        )
+        assert result.workspace_found is None
+        assert result.tokens is not None
+    else:
+        service.login_with_email_code(
+            EmailCodeLoginCommand(
+                email="invitee@example.com",
+                code="123456",
+                token="challenge-token",
+                turnstile_token=None,
+                language=None,
+                timezone=None,
+                ip_address="127.0.0.1",
+                invite_token=token,
+            )
+        )
+
+    assert dependencies.sessions.issued == ["account-1"]
+    assert dependencies.workspaces_provisioning.account_ids == []
+    assert _memberships(sqlite_session_factory) == []
+
+    activation.activate(
+        ActivationCommand(
+            invitation=InvitationLookup(workspace_id=None, email=None, token=token),
+            name="Invitee" if status == AccountStatus.PENDING else None,
+            interface_language="en-US" if status == AccountStatus.PENDING else None,
+            timezone="UTC" if status == AccountStatus.PENDING else None,
+        ),
+        authenticated_account_id="account-1",
+    )
+
+    assert _memberships(sqlite_session_factory) == [("workspace-1", TenantAccountRole.EDITOR, True)]
+    with sqlite_session_factory() as session:
+        account = session.get(Account, "account-1")
+        assert account is not None
+        assert account.status == AccountStatus.ACTIVE
+        assert account.initialized_at is not None
+        assert account.first_workspace_created_at is None
+        assert account.name == ("Invitee" if status == AccountStatus.PENDING else "invitee")
+
+
+@pytest.mark.parametrize("status", [AccountStatus.UNINITIALIZED, AccountStatus.ACTIVE, AccountStatus.BANNED])
+def test_end_user_refresh_does_not_require_or_create_workspace(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    status: AccountStatus,
+) -> None:
+    account = _persist_account(sqlite_session)
+    account.status = status
+    sqlite_session.commit()
+    gateway = adapters.SQLAlchemyAccountRefreshPreparationGateway(
+        accounts=SQLAlchemyAccountRepository(sqlite_session_factory)
+    )
+    expected = RefreshAccountStatus.BANNED if status == AccountStatus.BANNED else RefreshAccountStatus.READY
+    assert gateway.prepare(account.id, mode=LoginMode.END_USER) == expected
+    assert sqlite_session.scalar(select(TenantAccountJoin)) is None
+
+
+def test_end_user_email_login_creates_account_without_builder_resources(
+    account_domain: AccountDomain,
+    sqlite_session: Session,
+) -> None:
+    dependencies = Dependencies()
+    dependencies.accounts = account_domain.repository  # type: ignore[assignment]
+    dependencies.workspaces = account_domain.workspaces  # type: ignore[assignment]
+    dependencies.accounts_provisioning = account_domain.accounts  # type: ignore[assignment]
+    dependencies.policies.workspace_creation_allowed = False
+    account_domain.policy.is_workspace_creation_allowed.return_value = False
+    tokens = dependencies.service().login_with_email_code(
+        EmailCodeLoginCommand(
+            email="visitor@example.com",
+            code="123456",
+            token="verified-challenge",
+            turnstile_token=None,
+            language="en-US",
+            timezone="UTC",
+            ip_address="127.0.0.1",
+            mode=LoginMode.END_USER,
+        )
+    )
+    assert tokens.access_token == "access"
+    account = sqlite_session.scalar(select(Account).where(Account.email == "visitor@example.com"))
+    assert account is not None
+    assert account.status == AccountStatus.UNINITIALIZED
+    assert account.initialized_at is None
+    assert sqlite_session.scalar(select(TenantAccountJoin)) is None
+    assert sqlite_session.scalar(select(Tenant)) is None
+    account_domain.policy.try_join_default_workspace.assert_not_called()

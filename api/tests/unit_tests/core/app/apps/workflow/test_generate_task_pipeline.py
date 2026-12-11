@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
-from core.app.entities.app_invoke_entities import InvokeFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
+    QueueAdvancedChatMessageEndEvent,
     QueueAgentLogEvent,
     QueueErrorEvent,
     QueueHumanInputFormFilledEvent,
@@ -77,6 +78,7 @@ def _build_workflow_app_config() -> WorkflowUIBasedAppConfig:
 
 def _build_generate_entity(run_id: str) -> WorkflowAppGenerateEntity:
     return WorkflowAppGenerateEntity(
+        user_from=UserFrom.END_USER,
         task_id="task-id",
         app_config=_build_workflow_app_config(),
         inputs={},
@@ -105,7 +107,7 @@ def _build_pipeline(run_id: str, unbound_session_factory: sessionmaker[Session])
         type=WorkflowType.WORKFLOW,
         version=Workflow.VERSION_DRAFT,
         graph="{}",
-        features=json.dumps({}),
+        _features=json.dumps({}),
         created_by="user-id",
     )
     user = Account(name="user", email="user@example.com")
@@ -183,7 +185,7 @@ def _make_pipeline():
         user_id="user",
         stream=False,
         invoke_from=InvokeFrom.WEB_APP,
-        trace_manager=None,
+        trace_scope=None,
         workflow_execution_id="run-id",
         extras={},
         call_depth=0,
@@ -240,6 +242,7 @@ class TestGenerateTaskPipelineCoreCases:
             assert response.data.reasons == [
                 {
                     "TYPE": "human_input_required",
+                    "form_version": "1",
                     "form_id": "form-1",
                     "node_id": "node-1",
                     "node_title": "Human Input",
@@ -626,7 +629,7 @@ class TestGenerateTaskPipelineCoreCases:
                 user_id="end-user-id",
                 stream=False,
                 invoke_from=InvokeFrom.WEB_APP,
-                trace_manager=None,
+                trace_scope=None,
                 workflow_execution_id="run-id",
                 extras={},
                 call_depth=0,
@@ -927,7 +930,7 @@ class TestGenerateTaskPipelineCoreCases:
                 "workflow-failed"
             ]
 
-            assert list(pipeline._dispatch_event(SimpleNamespace())) == []
+            assert list(pipeline._dispatch_event(QueueAdvancedChatMessageEndEvent())) == []
 
         def test_process_stream_response_main_match_paths_and_cleanup(self):
             pipeline = _make_pipeline()

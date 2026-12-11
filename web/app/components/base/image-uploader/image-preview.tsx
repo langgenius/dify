@@ -1,20 +1,26 @@
+import type { HotkeyRegistrationHandle } from '@tanstack/react-hotkeys'
+import type { MouseEvent, WheelEvent } from 'react'
 import { Dialog, DialogBackdrop, DialogPopup, DialogPortal } from '@langgenius/dify-ui/dialog'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useHotkey } from '@tanstack/react-hotkeys'
+import { getHotkeyManager } from '@tanstack/react-hotkeys'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { downloadBlob } from '@/utils/download'
 
 type ImagePreviewProps = {
+  open?: boolean
   url: string
   title: string
   onCancel: () => void
   onPrev?: () => void
   onNext?: () => void
 }
+
+const previewControlButtonClassName =
+  'border border-white/15 bg-black/75 text-text-primary-on-surface backdrop-blur-sm hover:border-white/30 hover:bg-black/90 hover:text-text-primary-on-surface'
 
 const isBase64 = (str: string): boolean => {
   try {
@@ -25,6 +31,7 @@ const isBase64 = (str: string): boolean => {
 }
 
 const fetchImageAsPng = async (url: string): Promise<Blob> => {
+  // oxlint-disable-next-line no-restricted-globals -- Read arbitrary preview image URL or data URI bytes into a Blob for PNG clipboard conversion.
   const response = await fetch(url)
   if (!response.ok) throw new Error('Unable to load image')
   const blob = await response.blob()
@@ -79,6 +86,7 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
 
   const downloadImage = async () => {
     try {
+      // oxlint-disable-next-line no-restricted-globals -- Read arbitrary preview image URL or data URI bytes into a Blob for browser download.
       const response = await fetch(isBase64(url) ? `data:image/png;base64,${url}` : url)
       if (!response.ok) throw new Error('Unable to load image')
       const data = await response.blob()
@@ -139,13 +147,13 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
     shareImage()
   }, [t, url])
 
-  const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
+  const handleWheel = useCallback((e: WheelEvent<HTMLDivElement>) => {
     if (e.deltaY < 0) zoomIn()
     else zoomOut()
   }, [])
 
   const handleMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: MouseEvent<HTMLDivElement>) => {
       if (scale > 1) {
         setIsDragging(true)
         dragStartRef.current = { x: e.clientX - position.x, y: e.clientY - position.y }
@@ -155,7 +163,7 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
   )
 
   const handleMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: MouseEvent<HTMLDivElement>) => {
       if (isDragging && scale > 1) {
         const deltaX = e.clientX - dragStartRef.current.x
         const deltaY = e.clientY - dragStartRef.current.y
@@ -190,18 +198,46 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
     }
   }, [handleMouseUp])
 
-  useHotkey('ArrowUp', zoomIn, { target: previewRef })
-  useHotkey('ArrowDown', zoomOut, { target: previewRef })
-  useHotkey('ArrowLeft', () => onPrev?.(), {
-    target: previewRef,
-    enabled: !!onPrev,
-    requireReset: true,
-  })
-  useHotkey('ArrowRight', () => onNext?.(), {
-    target: previewRef,
-    enabled: !!onNext,
-    requireReset: true,
-  })
+  const previousHotkeyRef = useRef<HotkeyRegistrationHandle | null>(null)
+  const nextHotkeyRef = useRef<HotkeyRegistrationHandle | null>(null)
+  const handleZoomIn = useEffectEvent(zoomIn)
+  const handleZoomOut = useEffectEvent(zoomOut)
+  const handlePrevious = useEffectEvent(() => onPrev?.())
+  const handleNext = useEffectEvent(() => onNext?.())
+
+  useEffect(() => {
+    const target = previewRef.current
+    if (!target) return
+    // React hotkeys run at document, beyond DialogPopup's arrow propagation boundary.
+    const manager = getHotkeyManager()
+    const zoomInHotkey = manager.register('ArrowUp', () => handleZoomIn(), { target })
+    const zoomOutHotkey = manager.register('ArrowDown', () => handleZoomOut(), { target })
+    const previousHotkey = manager.register('ArrowLeft', () => handlePrevious(), {
+      target,
+      enabled: false,
+      requireReset: true,
+    })
+    const nextHotkey = manager.register('ArrowRight', () => handleNext(), {
+      target,
+      enabled: false,
+      requireReset: true,
+    })
+    previousHotkeyRef.current = previousHotkey
+    nextHotkeyRef.current = nextHotkey
+    return () => {
+      zoomInHotkey.unregister()
+      zoomOutHotkey.unregister()
+      previousHotkey.unregister()
+      nextHotkey.unregister()
+      previousHotkeyRef.current = null
+      nextHotkeyRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    previousHotkeyRef.current?.setOptions({ enabled: !!onPrev })
+    nextHotkeyRef.current?.setOptions({ enabled: !!onNext })
+  }, [onPrev, onNext])
 
   const copyImageLabel = t(($) => $['operation.copyImage'], { ns: 'common' })
   const zoomOutLabel = t(($) => $['operation.zoomOut'], { ns: 'common' })
@@ -209,6 +245,41 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
   const downloadLabel = t(($) => $['operation.download'], { ns: 'common' })
   const openInNewTabLabel = t(($) => $['operation.openInNewTab'], { ns: 'common' })
   const cancelLabel = t(($) => $['operation.cancel'], { ns: 'common' })
+
+  const actions = [
+    {
+      key: 'copy',
+      label: copyImageLabel,
+      onClick: imageCopy,
+      iconClassName: isCopied
+        ? 'i-ri-file-copy-line size-4 text-green-400'
+        : 'i-ri-file-copy-line size-4',
+    },
+    {
+      key: 'zoomOut',
+      label: zoomOutLabel,
+      onClick: zoomOut,
+      iconClassName: 'i-ri-zoom-out-line size-4',
+    },
+    {
+      key: 'zoomIn',
+      label: zoomInLabel,
+      onClick: zoomIn,
+      iconClassName: 'i-ri-zoom-in-line size-4',
+    },
+    {
+      key: 'download',
+      label: downloadLabel,
+      onClick: downloadImage,
+      iconClassName: 'i-ri-download-cloud-2-line size-4',
+    },
+    {
+      key: 'openInNewTab',
+      label: openInNewTabLabel,
+      onClick: openInNewTab,
+      iconClassName: 'i-ri-add-box-line size-4',
+    },
+  ]
 
   return (
     <>
@@ -218,6 +289,7 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
         aria-label={title.trim() || t(($) => $['common.preview'], { ns: 'workflow' })}
         className="image-preview-container fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden bg-black/80 p-8"
       >
+        {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Pointer drag-pan canvas intentionally stays out of Tab order while toolbar IconButtons expose keyboard zoom and view controls. */}
         <div
           data-testid="image-preview-container"
           tabIndex={-1}
@@ -241,119 +313,70 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
             data-testid="image-preview-image"
           />
         </div>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={copyImageLabel}
-                className="absolute top-6 right-48 flex size-8 cursor-pointer items-center justify-center rounded-lg"
-                onClick={imageCopy}
-              >
-                {isCopied ? (
-                  <span className="i-ri-file-copy-line size-4 text-green-500" aria-hidden="true" />
-                ) : (
-                  <span className="i-ri-file-copy-line size-4 text-gray-500" aria-hidden="true" />
-                )}
-              </button>
-            }
-          />
-          <TooltipContent>{copyImageLabel}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={zoomOutLabel}
-                className="absolute top-6 right-40 flex size-8 cursor-pointer items-center justify-center rounded-lg"
-                onClick={zoomOut}
-              >
-                <span className="i-ri-zoom-out-line size-4 text-gray-500" aria-hidden="true" />
-              </button>
-            }
-          />
-          <TooltipContent>{zoomOutLabel}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={zoomInLabel}
-                className="absolute top-6 right-32 flex size-8 cursor-pointer items-center justify-center rounded-lg"
-                onClick={zoomIn}
-              >
-                <span className="i-ri-zoom-in-line size-4 text-gray-500" aria-hidden="true" />
-              </button>
-            }
-          />
-          <TooltipContent>{zoomInLabel}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={downloadLabel}
-                className="absolute top-6 right-24 flex size-8 cursor-pointer items-center justify-center rounded-lg"
-                onClick={downloadImage}
-              >
-                <span
-                  className="i-ri-download-cloud-2-line size-4 text-gray-500"
-                  aria-hidden="true"
+        <div className="absolute inset-e-6 top-6 flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            {actions.map((action) => (
+              <Tooltip key={action.key}>
+                <TooltipTrigger
+                  render={
+                    <IconButton
+                      size="lg"
+                      aria-label={action.label}
+                      className={previewControlButtonClassName}
+                      onClick={action.onClick}
+                    >
+                      <span className={action.iconClassName} aria-hidden="true" />
+                    </IconButton>
+                  }
                 />
-              </button>
-            }
-          />
-          <TooltipContent>{downloadLabel}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={openInNewTabLabel}
-                className="absolute top-6 right-16 flex size-8 cursor-pointer items-center justify-center rounded-lg"
-                onClick={openInNewTab}
-              >
-                <span className="i-ri-add-box-line size-4 text-gray-500" aria-hidden="true" />
-              </button>
-            }
-          />
-          <TooltipContent>{openInNewTabLabel}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={cancelLabel}
-                className="absolute top-6 right-6 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg bg-white/8 backdrop-blur-[2px]"
-                onClick={onCancel}
-              >
-                <span className="i-ri-close-line size-4 text-gray-500" aria-hidden="true" />
-              </button>
-            }
-          />
-          <TooltipContent>{cancelLabel}</TooltipContent>
-        </Tooltip>
+                <TooltipContent>{action.label}</TooltipContent>
+              </Tooltip>
+            ))}
+          </div>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <IconButton
+                  size="lg"
+                  aria-label={cancelLabel}
+                  className={previewControlButtonClassName}
+                  onClick={onCancel}
+                >
+                  <span className="i-ri-close-line size-4" aria-hidden="true" />
+                </IconButton>
+              }
+            />
+            <TooltipContent>{cancelLabel}</TooltipContent>
+          </Tooltip>
+        </div>
       </DialogPopup>
     </>
   )
 }
 
-function ImagePreview(props: ImagePreviewProps) {
+function ImagePreview({ open = true, url, title, onCancel, onPrev, onNext }: ImagePreviewProps) {
+  const [retained, setRetained] = useState({ url, title })
+  if (open && url && (url !== retained.url || title !== retained.title)) setRetained({ url, title })
+
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onCancel()
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onCancel()
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setRetained({ url: '', title: '' })
       }}
       disablePointerDismissal
     >
       <DialogPortal>
-        <ImagePreviewContent {...props} />
+        <ImagePreviewContent
+          url={url || retained.url}
+          title={url ? title : retained.title}
+          onCancel={onCancel}
+          onPrev={onPrev}
+          onNext={onNext}
+        />
       </DialogPortal>
     </Dialog>
   )

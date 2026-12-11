@@ -1,25 +1,24 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
-import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store/workflow'
 import type { Node } from '@/app/components/workflow/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { createSocket } from '@/app/components/workflow/collaboration/core/__tests__/test-socket'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { EventEmitterContext } from '@/context/event-emitter'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
+import { convertToTriggerWithProvider, normalizeTriggerProvider } from '@/service/trigger-queries'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import {
   createConsoleQueryWrapper,
@@ -27,6 +26,10 @@ import {
   seedAppDslVersion,
 } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import {
+  createTriggerEventResponseFixture,
+  createTriggerProviderResponseFixture,
+} from '@/test/console/trigger-plugins'
 import { createDeferred } from '@/test/deferred'
 import { captureDownloads } from '@/test/download'
 import { createAppDetailFixture } from '@/test/fixtures/app'
@@ -39,9 +42,14 @@ const api = vi.hoisted(() => ({
   exportDSL: vi.fn(),
   importDSL: vi.fn(),
   webhook: vi.fn(),
-  fetchDraft: vi.fn<typeof import('@/service/workflow').fetchWorkflowDraft>(),
+  fetchDraft: vi.fn<typeof import('@/service/workflow').fetchAppWorkflowDraft>(),
   saveDraft:
     vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.post>(),
+}))
+const socketIo = vi.hoisted(() => vi.fn<typeof import('socket.io-client').io>())
+vi.mock('socket.io-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('socket.io-client')>()),
+  io: socketIo,
 }))
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
@@ -52,7 +60,7 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
 }))
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
-  fetchWorkflowDraft: api.fetchDraft,
+  fetchAppWorkflowDraft: api.fetchDraft,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -61,6 +69,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.triggerProvider.byProvider.subscriptions.list.get': async () => [],
       'apps.imports.post': api.importDSL,
       'apps.imports.byAppId.checkDependencies.get': async () => ({ leaked_dependencies: [] }),
       'apps.byAppId.export.get': api.exportDSL,
@@ -70,12 +79,11 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.workflows.draft.systemVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.publish.get': async () => createWorkflowResponseFixture(),
       'enterprise.appDeploy.deploymentService.listAppEnvironments': async () => ({ data: [] }),
+      'apps.byAppId.workflow.comments.get': async () => ({ data: [] }),
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.triggerProvider.byProvider.subscriptions.list.get': async () => [],
       'apps.byAppId.workflows.draft.post': api.saveDraft,
       'apps.byAppId.workflows.draft.variables.get': async () => ({ items: [], total: 0 }),
-      'apps.byAppId.workflow.comments.get': async () => ({ data: [] }),
     }),
   }
 })
@@ -107,6 +115,7 @@ const draft = (
 })
 
 beforeEach(() => {
+  socketIo.mockReset()
   for (const listeners of Object.values(events)) listeners.clear()
   vi.spyOn(collaborationManager, 'connect').mockResolvedValue('connection-1')
   vi.spyOn(collaborationManager, 'disconnect').mockImplementation(() => {})
@@ -192,10 +201,10 @@ async function renderMain({
   permission_keys?: AppDetailWithSite['permission_keys']
   nodes?: Node[]
   initialStoreState?: Partial<Shape>
-  triggers?: TriggerWithProvider[]
+  triggers?: ReturnType<typeof createTriggerProviderResponseFixture>[]
 } = {}) {
   const { queryClient } = createConsoleQueryWrapper({
-    systemFeatures: { enable_collaboration_mode: collaboration, enable_marketplace: false },
+    systemFeatures: { enable_marketplace: false },
   })
   seedAppDslVersion(queryClient)
   seedAppDetail(
@@ -256,13 +265,111 @@ async function renderMain({
       </NuqsTestingAdapter>,
       {
         queryClient,
-        initialStoreState: { isWorkflowDataLoaded: true, ...initialStoreState },
+        resource: {
+          kind: 'app',
+          appId: 'app-1',
+          mode: 'workflow',
+          collaborationEnabled: collaboration,
+        },
+        initialStoreState: {
+          isWorkflowDataLoaded: true,
+          ...initialStoreState,
+        },
         injectWorkflowStoreSliceFn: createWorkflowSlice as InjectWorkflowStoreSliceFn,
       },
     ),
   )
   return { ...view, queryClient, features, eventEmitter }
 }
+
+function useRealCollaborationTransport() {
+  for (const name of [
+    'connect',
+    'disconnect',
+    'isConnected',
+    'getIsLeader',
+    'canPersistLocalGraph',
+    'onGraphReadyChange',
+  ] as const)
+    vi.mocked(collaborationManager[name]).mockRestore()
+
+  const transport = createSocket('socket-app-1', false)
+  vi.spyOn(transport.socket, 'disconnect').mockImplementation(() => {
+    transport.receive('disconnect', 'io client disconnect')
+    return transport.socket
+  })
+  socketIo.mockReturnValue(transport.socket)
+  return transport
+}
+
+it.each([
+  [401, 'unauthorized', 'workflow.collaboration.joinDenied'],
+  [403, 'not_entitled', 'workflow.collaboration.joinDenied'],
+  [503, 'collaboration_unavailable', 'workflow.collaboration.joinUnavailable'],
+] as const)(
+  'shows the join error for a %s response and blocks saving',
+  async (status, message, text) => {
+    const user = userEvent.setup()
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+    const transport = useRealCollaborationTransport()
+    const { store } = await renderMain()
+    const originalNodes = store.getState().nodes
+    await waitFor(() => expect(socketIo).toHaveBeenCalled())
+    act(() => {
+      transport.receive('connect')
+      transport.acknowledge('user_connect', { msg: message }, status)
+    })
+    expect(
+      within(screen.getByTestId('collaboration-graph-loading')).getByRole('status'),
+    ).toHaveTextContent(text)
+    expect(collaborationManager.canPersistLocalGraph()).toBe(false)
+    expect(store.getState().nodes).toEqual(originalNodes)
+    await user.click(screen.getByRole('button', { name: 'workflow.collaboration.reloadPage' }))
+    expect(reload).toHaveBeenCalledOnce()
+  },
+)
+
+it('keeps an established canvas on join failure without offering to reload it', async () => {
+  const transport = useRealCollaborationTransport()
+  const { store } = await renderMain()
+  const originalNodes = store.getState().nodes
+  await waitFor(() => expect(socketIo).toHaveBeenCalled())
+  act(() => {
+    transport.receive('connect')
+    transport.receive('status', { isLeader: true })
+    transport.acknowledge('user_connect', { msg: 'connected' })
+    collaborationManager.emitCursorMove({ x: 1, y: 2, userId: 'user-1', timestamp: 1 })
+    transport.acknowledge('mouse_move', { msg: 'unauthorized' }, 401)
+    transport.acknowledge('user_connect', { msg: 'not_entitled' }, 403)
+  })
+  expect(screen.getByText('workflow.collaboration.joinUnavailable')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'workflow.collaboration.reloadPage' }),
+  ).not.toBeInTheDocument()
+  expect(collaborationManager.canPersistLocalGraph()).toBe(false)
+  expect(store.getState().nodes).toEqual(originalNodes)
+})
+
+it('clears a join error after a successful reconnect even when status precedes the acknowledgement', async () => {
+  const transport = useRealCollaborationTransport()
+  await renderMain()
+  await waitFor(() => expect(socketIo).toHaveBeenCalled())
+  act(() => {
+    transport.receive('connect')
+    transport.acknowledge('user_connect', { msg: 'collaboration_unavailable' }, 503)
+  })
+  expect(
+    within(screen.getByTestId('collaboration-graph-loading')).getByRole('status'),
+  ).toHaveTextContent('workflow.collaboration.joinUnavailable')
+  act(() => {
+    transport.receive('disconnect', 'transport close')
+    transport.socket.id = 'socket-app-1-new'
+    transport.receive('connect')
+    transport.receive('status', { isLeader: true })
+    transport.acknowledge('user_connect', { msg: 'connected' })
+  })
+  expect(screen.queryByText('workflow.collaboration.joinUnavailable')).not.toBeInTheDocument()
+})
 
 it('shows synchronization status until the collaborative graph is ready', async () => {
   await renderMain()
@@ -280,7 +387,7 @@ it('shows synchronization status until the collaborative graph is ready', async 
 // These are incoming collaboration-service events, not callbacks captured from UI components.
 function updateVars(syncWorkflowDraft = false) {
   return Promise.all(
-    [...events.vars].map((handler) =>
+    [...events.vars].map(async (handler) =>
       handler({
         type: 'vars_and_features_update',
         userId: 'peer',
@@ -292,7 +399,7 @@ function updateVars(syncWorkflowDraft = false) {
 }
 function updateWorkflow() {
   return Promise.all(
-    [...events.workflow].map((handler) => handler({ appId: 'app-1', timestamp: 1 })),
+    [...events.workflow].map(async (handler) => handler({ appId: 'app-1', timestamp: 1 })),
   )
 }
 const modelSnapshot = (name: string) =>
@@ -310,7 +417,7 @@ const modelSnapshot = (name: string) =>
   })
 const graphRequest = { generation: 2, token: 1, attempt: 0 }
 function reloadGraph() {
-  return Promise.all([...events.reload].map((handler) => handler(graphRequest)))
+  return Promise.all([...events.reload].map(async (handler) => handler(graphRequest)))
 }
 
 it('does not connect collaboration for a view-only app', async () => {
@@ -384,13 +491,12 @@ it('saves the trusted graph on a directed request and acknowledges the persisted
         graph: expect.objectContaining({ nodes: [expect.objectContaining({ id: 'start' })] }),
       }),
     }),
-    expect.anything(),
   )
   expect(collaborationManager.refreshGraphSynchronously).toHaveBeenCalled()
 })
 
 it('replaces the canvas from a workflow update and records its revision', async () => {
-  const { store } = await renderMain()
+  const { store } = await renderMain({ initialStoreState: { syncWorkflowDraftIsEmpty: true } })
   api.fetchDraft.mockResolvedValue(
     draft({
       hash: 'remote-hash',
@@ -409,6 +515,23 @@ it('replaces the canvas from a workflow update and records its revision', async 
   // happy-dom does not measure ReactFlow nodes; verify content in the real renderer.
   expect(await screen.findByText('Remote entry')).toBeInTheDocument()
   expect(store.getState().syncWorkflowDraftHash).toBe('remote-hash')
+  expect(store.getState().syncWorkflowDraftIsEmpty).toBe(false)
+})
+
+it('records an empty committed graph received from another collaborator', async () => {
+  const { store } = await renderMain({ initialStoreState: { syncWorkflowDraftIsEmpty: false } })
+  api.fetchDraft.mockResolvedValue(
+    draft({ hash: 'empty-remote-hash', graph: { nodes: [], edges: [] } }),
+  )
+
+  await act(async () => {
+    await updateWorkflow()
+  })
+
+  expect(store.getState()).toMatchObject({
+    syncWorkflowDraftHash: 'empty-remote-hash',
+    syncWorkflowDraftIsEmpty: true,
+  })
 })
 
 it('saves newly applied features when a follower requests synchronization', async () => {
@@ -424,7 +547,6 @@ it('saves newly applied features when a follower requests synchronization', asyn
         features: expect.objectContaining({ opening_statement: 'latest-model' }),
       }),
     }),
-    expect.anything(),
   )
 })
 
@@ -449,41 +571,52 @@ it('ignores an older environment refresh that resolves after the latest update',
   expect(api.saveDraft).toHaveBeenCalledOnce()
 })
 
-it.each(['before', 'after'] as const)(
-  'recovers the latest successful snapshot when it resolves %s a newer refresh fails',
-  async (order) => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    const first = createDeferred<FetchWorkflowDraftResponse>()
-    const second = createDeferred<FetchWorkflowDraftResponse>()
-    api.fetchDraft
-      .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(second.promise)
-      .mockRejectedValueOnce(new Error('Retry failed'))
-    const { store } = await renderMain()
-    const older = updateVars(true)
-    const newer = updateVars()
-    if (order === 'before') {
-      await act(async () => {
-        first.resolve(modelSnapshot('recovered-model'))
-        await older
-      })
-      expect(store.getState().environmentVariables).toEqual([])
-    }
-    await act(async () => {
-      second.reject(new Error('Latest refresh failed'))
-      await newer
-    })
-    if (order === 'after')
-      await act(async () => {
-        first.resolve(modelSnapshot('recovered-model'))
-        await older
-      })
-    expect(store.getState().environmentVariables).toMatchObject([
-      { value: { name: 'recovered-model' } },
-    ])
-    expect(api.saveDraft).toHaveBeenCalledOnce()
-  },
-)
+async function startTwoEnvironmentRefreshes() {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const first = createDeferred<FetchWorkflowDraftResponse>()
+  const second = createDeferred<FetchWorkflowDraftResponse>()
+  api.fetchDraft
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockRejectedValueOnce(new Error('Retry failed'))
+  const { store } = await renderMain()
+  const older = updateVars(true)
+  const newer = updateVars()
+  return { store, first, second, older, newer }
+}
+
+it('recovers the latest successful snapshot when it resolves before a newer refresh fails', async () => {
+  const { store, first, second, older, newer } = await startTwoEnvironmentRefreshes()
+  await act(async () => {
+    first.resolve(modelSnapshot('recovered-model'))
+    await older
+  })
+  expect(store.getState().environmentVariables).toEqual([])
+  await act(async () => {
+    second.reject(new Error('Latest refresh failed'))
+    await newer
+  })
+  expect(store.getState().environmentVariables).toMatchObject([
+    { value: { name: 'recovered-model' } },
+  ])
+  expect(api.saveDraft).toHaveBeenCalledOnce()
+})
+
+it('recovers the latest successful snapshot when it resolves after a newer refresh fails', async () => {
+  const { store, first, second, older, newer } = await startTwoEnvironmentRefreshes()
+  await act(async () => {
+    second.reject(new Error('Latest refresh failed'))
+    await newer
+  })
+  await act(async () => {
+    first.resolve(modelSnapshot('recovered-model'))
+    await older
+  })
+  expect(store.getState().environmentVariables).toMatchObject([
+    { value: { name: 'recovered-model' } },
+  ])
+  expect(api.saveDraft).toHaveBeenCalledOnce()
+})
 
 it('applies an older slow retry after newer refresh attempts fail', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -676,6 +809,70 @@ it('creates and saves the user-input entry selected in onboarding', async () => 
   expect(api.webhook).not.toHaveBeenCalled()
 })
 
+it('writes the onboarding entry through the collaborative graph', async () => {
+  const user = userEvent.setup()
+  const collabSetNodes = vi.spyOn(collaborationManager, 'setNodes')
+  const collabSetEdges = vi.spyOn(collaborationManager, 'setEdges')
+  onTestFinished(() => {
+    collabSetNodes.mockRestore()
+    collabSetEdges.mockRestore()
+  })
+  await renderMain({ collaboration: false, nodes: [], initialStoreState: { showOnboarding: true } })
+  const dialog = await screen.findByRole('dialog', { name: 'workflow.onboarding.title' })
+  await user.click(
+    within(dialog).getByRole('button', { name: /workflow.onboarding.userInputFull/ }),
+  )
+  expect(collabSetNodes).toHaveBeenCalledWith(
+    [],
+    [expect.objectContaining({ data: expect.objectContaining({ type: BlockEnum.Start }) })],
+    expect.any(String),
+  )
+  expect(collabSetEdges).toHaveBeenCalledWith([], [])
+})
+
+it('keeps onboarding open while the collaborative graph is not ready', async () => {
+  const user = userEvent.setup()
+  const canApply = vi
+    .spyOn(collaborationManager, 'canApplyLocalGraphMutation')
+    .mockReturnValue(false)
+  onTestFinished(() => canApply.mockRestore())
+  const { store } = await renderMain({
+    collaboration: false,
+    nodes: [],
+    initialStoreState: { showOnboarding: true },
+  })
+  const dialog = await screen.findByRole('dialog', { name: 'workflow.onboarding.title' })
+  await user.click(
+    within(dialog).getByRole('button', { name: /workflow.onboarding.userInputFull/ }),
+  )
+  expect(dialog).toBeInTheDocument()
+  expect(store.getState()).toMatchObject({ showOnboarding: true, hasSelectedStartNode: false })
+  expect(api.saveDraft).not.toHaveBeenCalled()
+})
+
+it('closes onboarding without replacing a graph that a collaborator already created', async () => {
+  const user = userEvent.setup()
+  const collabSetNodes = vi.spyOn(collaborationManager, 'setNodes')
+  onTestFinished(() => collabSetNodes.mockRestore())
+  const { store } = await renderMain({
+    collaboration: false,
+    initialStoreState: { showOnboarding: true },
+  })
+  const dialog = await screen.findByRole('dialog', { name: 'workflow.onboarding.title' })
+  await user.click(
+    within(dialog).getByRole('button', { name: /workflow.onboarding.userInputFull/ }),
+  )
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'workflow.onboarding.title' }),
+    ).not.toBeInTheDocument(),
+  )
+  expect(collabSetNodes).not.toHaveBeenCalled()
+  expect(store.getState()).toMatchObject({ showOnboarding: false, hasSelectedStartNode: false })
+  expect(screen.getByText('Workflow entry')).toBeInTheDocument()
+  expect(api.saveDraft).not.toHaveBeenCalled()
+})
+
 it('generates webhook URLs only after saving the trigger chosen in onboarding', async () => {
   const user = userEvent.setup()
   const save = createDeferred<Awaited<ReturnType<typeof api.saveDraft>>>()
@@ -745,52 +942,44 @@ it('exports secrets only after confirmation through the real export dialog', asy
 
 it('creates a plugin trigger from the real provider event and saves its schema and parameters', async () => {
   const user = userEvent.setup()
-  const trigger: TriggerWithProvider = {
-    id: 'plugin-1',
+  const rawTrigger = createTriggerProviderResponseFixture({
     name: 'event-provider',
     author: 'Dify',
     label: { en_US: 'Event provider', zh_Hans: '事件提供商' },
     description: { en_US: 'Events', zh_Hans: '事件' },
     icon: '',
-    type: CollectionType.trigger,
-    team_credentials: {},
-    is_team_authorization: false,
-    allow_delete: false,
-    labels: [],
     plugin_id: 'plugin-1',
     plugin_unique_identifier: 'plugin-1:1.0',
-    meta: { version: '1.0' },
-    supported_creation_methods: [],
-    subscription_schema: [],
     events: [
-      {
+      createTriggerEventResponseFixture({
         name: 'created',
-        author: 'Dify',
-        label: { en_US: 'Item created', zh_Hans: '项目已创建' },
+        identity: {
+          author: 'Dify',
+          name: 'created',
+          label: { en_US: 'Item created', zh_Hans: '项目已创建' },
+        },
         description: { en_US: 'When an item is created', zh_Hans: '创建项目时' },
         parameters: [
           {
             name: 'source',
             label: { en_US: 'Source', zh_Hans: '来源' },
-            human_description: { en_US: 'Event source', zh_Hans: '事件来源' },
+            description: { en_US: 'Event source', zh_Hans: '事件来源' },
             type: 'string',
-            form: 'form',
-            llm_description: '',
             required: false,
             multiple: false,
             default: '',
           },
         ],
-        labels: [],
         output_schema: { type: 'object', properties: { item_id: { type: 'string' } } },
-      },
+      }),
     ],
-  }
+  })
+  const trigger = convertToTriggerWithProvider(normalizeTriggerProvider(rawTrigger))
   await renderMain({
     collaboration: false,
     nodes: [],
     initialStoreState: { showOnboarding: true },
-    triggers: [trigger],
+    triggers: [rawTrigger],
   })
   const dialog = await screen.findByRole('dialog', { name: 'workflow.onboarding.title' })
   await user.click(
@@ -841,7 +1030,7 @@ it('imports a DSL file and replaces the graph through the real update event', as
   )
   const { store } = await renderMain({
     collaboration: false,
-    initialStoreState: { showImportDSLModal: true },
+    initialStoreState: { showImportDSLModal: true, syncWorkflowDraftIsEmpty: true },
   })
   const dialog = await screen.findByRole('dialog', { name: 'app.importApp' })
   // The native file picker is hidden behind the uploader's Browse action.
@@ -854,6 +1043,7 @@ it('imports a DSL file and replaces the graph through the real update event', as
   expect(await screen.findByText('Imported entry')).toBeInTheDocument()
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(store.getState().syncWorkflowDraftHash).toBe('imported-hash')
+  expect(store.getState().syncWorkflowDraftIsEmpty).toBe(false)
   expect(api.importDSL).toHaveBeenCalledExactlyOnceWith({
     body: { mode: 'yaml-content', yaml_content: yaml, app_id: 'app-1' },
   })

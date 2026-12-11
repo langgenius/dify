@@ -39,7 +39,13 @@ class ComposerSavePayload(BaseModel):
     variant: ComposerVariant
     binding: ComposerBindingPayload | None = None
     soul_lock: ComposerSoulLockPayload = Field(default_factory=ComposerSoulLockPayload)
-    agent_soul: AgentSoulConfig | None = None
+    agent_soul: AgentSoulConfig | None = Field(
+        default=None,
+        description=(
+            "For Agent draft saves and workflow node_job_only updates, omit config_files to preserve the latest "
+            "server-managed files. An explicit list replaces the files, including an empty list to clear them."
+        ),
+    )
     node_job: WorkflowNodeJobConfig | None = None
     save_strategy: ComposerSaveStrategy
     version_note: str | None = None
@@ -71,27 +77,6 @@ class WorkflowComposerCopyFromRosterPayload(BaseModel):
     source_agent_id: str = Field(min_length=1, max_length=255)
     source_snapshot_id: str | None = Field(default=None, max_length=255)
     idempotency_key: str | None = Field(default=None, max_length=255)
-
-
-class RosterAgentCreatePayload(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
-    mode: Literal["agent"] = "agent"
-    description: str = ""
-    role: str = Field(default="", max_length=255)
-    icon_type: AgentIconType | None = None
-    icon: str | None = Field(default=None, max_length=255)
-    icon_background: str | None = Field(default=None, max_length=255)
-    agent_soul: AgentSoulConfig = Field(default_factory=AgentSoulConfig)
-    version_note: str | None = None
-
-
-class RosterAgentUpdatePayload(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=255)
-    description: str | None = None
-    role: str | None = Field(default=None, max_length=255)
-    icon_type: AgentIconType | None = None
-    icon: str | None = Field(default=None, max_length=255)
-    icon_background: str | None = Field(default=None, max_length=255)
 
 
 class RosterListQuery(BaseModel):
