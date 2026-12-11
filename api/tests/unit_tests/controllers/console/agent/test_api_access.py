@@ -3456,10 +3456,9 @@ def test_agent_build_finalize_relays_sse_error_status_code_and_details(
 
 
 def test_agent_chat_messages_preflight_relays_sse_error_before_streaming(
-    harness: Harness, agent_generator: _AgentGenerator
+    harness: Harness, agent_chat_target: _AgentChatTarget, agent_generator: _AgentGenerator
 ) -> None:
     """Relay an immediate post-ping SSE error as a JSON HTTP error before committing text/event-stream."""
-    agent_id, _ = harness.create_agent()
     agent_generator.custom_chunks = [
         "event: ping\n\n",
         (
@@ -3469,7 +3468,7 @@ def test_agent_chat_messages_preflight_relays_sse_error_before_streaming(
     ]
 
     response = harness.client.post(
-        f"/console/api/agent/{agent_id}/chat-messages",
+        agent_chat_target.path,
         headers={**harness.headers, "X-Trace-Id": "chat-error-trace"},
         json={"inputs": {}, "query": "Build", "draft_type": "debug_build"},
     )
