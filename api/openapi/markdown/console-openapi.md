@@ -211,6 +211,16 @@ Get account avatar url
 | 200 | Success | **application/json**: [AccountIntegrateListResponse](#accountintegratelistresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /account/mcp-server
+**Where an agent connects to the openapi MCP server, and whether this deployment offers it**
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [AccountMcpServerResponse](#accountmcpserverresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /account/password
 **Change admitted Account credentials only while password login is enabled**
 
@@ -22189,6 +22199,13 @@ This email account has been deleted within the past 30 days and is temporarily u
 | is_bound | boolean |  | Yes |
 | link | string |  | No |
 | provider | string |  | Yes |
+
+#### AccountMcpServerResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| available | boolean | Whether this deployment offers the openapi MCP server | Yes |
+| mcp_url | string | Where an agent connects to the openapi MCP server | Yes |
 
 #### AccountNotFoundError
 
