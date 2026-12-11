@@ -48,7 +48,7 @@ class AzureBlobStorage(BaseStorage):
         try:
             data = blob.download_blob().readall()
         except ResourceNotFoundError as exc:
-            if getattr(exc, "error_code", None) == "BlobNotFound":
+            if hasattr(exc, "error_code") and exc.error_code == "BlobNotFound":
                 raise FileNotFoundError(filename) from exc
             raise
         if not isinstance(data, bytes):

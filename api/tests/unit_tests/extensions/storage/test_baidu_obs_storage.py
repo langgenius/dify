@@ -4,6 +4,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from baidubce.auth.bce_credentials import BceCredentials
 from baidubce.bce_client_configuration import BceClientConfiguration
+from baidubce.exception import BceHttpClientError
+from baidubce.services.bos.bos_client import BosClient
 
 from extensions.storage.baidu_obs_storage import BaiduObsStorage
 from tests.helpers.unit.oss.__mock.base import (
@@ -25,6 +27,14 @@ class TestBaiduObs(BaseStorageTest):
         ):
             self.storage = BaiduObsStorage()
         self.storage.bucket_name = get_example_bucket()
+
+    @pytest.mark.parametrize(
+        ("code", "expected"), [(b"NoSuchKey", FileNotFoundError), ("NoSuchBucket", BceHttpClientError)]
+    )
+    def test_load_missing_resource(self, code: bytes | str, expected: type[Exception]) -> None:
+        error = BceHttpClientError("missing", None, 404, code)
+        with patch.object(BosClient, "get_object", side_effect=error), pytest.raises(expected):
+            self.storage.load_once("offload.json")
 
 
 class TestBaiduObsConfiguration:

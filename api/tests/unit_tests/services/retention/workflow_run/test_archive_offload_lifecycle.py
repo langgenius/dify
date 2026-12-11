@@ -12,7 +12,7 @@ from uuid import uuid4
 import pyarrow.parquet as pq
 import pytest
 from botocore.exceptions import ClientError
-from sqlalchemy import Engine, delete, event, select
+from sqlalchemy import Engine, delete, event, select, update
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.dml import Insert
@@ -42,6 +42,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
 from services.file_adapters import build_file_service
+from services.retention.workflow_run import archive_parquet
 from services.retention.workflow_run.archive_bundle_index import (
     decode_archive_bundle_manifest,
     upsert_archive_bundle_index_from_manifest,
@@ -105,7 +106,7 @@ class Bundle:
         assert hashlib.sha3_256(storage.load(key)).hexdigest() == self.upload.hash
 
 
-@pytest.fixture
+@pytest.fixture(params=["standard"])
 def bundle(
     sqlite_session_factory: sessionmaker[Session],
     sqlite_engine: Engine,
@@ -131,7 +132,7 @@ def bundle(
         title="LLM",
         index=1,
         status=WorkflowNodeExecutionStatus.SUCCEEDED,
-        inputs=OUTPUT if getattr(request, "param", None) == "two_offloads" else None,
+        inputs=OUTPUT if request.param == "two_offloads" else None,
         outputs=OUTPUT,
         created_at=run.created_at,
     )
@@ -153,7 +154,7 @@ def bundle(
             .join(WorkflowNodeExecutionOffload, WorkflowNodeExecutionOffload.file_id == UploadFile.id)
             .where(WorkflowNodeExecutionOffload.type_ == ExecutionOffLoadType.OUTPUTS)
         ).one()
-        if getattr(request, "param", None) == "guest":
+        if request.param == "guest":
             session.add(
                 EndUser(
                     id=upload.created_by,
@@ -212,10 +213,19 @@ def test_deleted_legacy_bundle_can_use_surviving_upload(bundle: Bundle) -> None:
     bundle.assert_readable()
 
 
-def test_corrupt_archive_preserves_online_rows(bundle: Bundle) -> None:
+@pytest.mark.parametrize(
+    ("corruption", "error"), [("truncated", "size"), ("extended", "size"), ("modified", "checksum")]
+)
+def test_corrupt_archive_preserves_online_rows(bundle: Bundle, corruption: str, error: str) -> None:
     key = f"{bundle.prefix}/{OFFLOAD_FILES_TABLE}.parquet"
-    bundle.store.put_object(key, b"truncated")
-    bundle.maintain(expected_error=f"archive object size mismatch for {key}")
+    original = bundle.store.get_object(key)
+    damaged = {
+        "truncated": original[:-1],
+        "extended": original + b"x",
+        "modified": bytes([original[0] ^ 1]) + original[1:],
+    }
+    bundle.store.put_object(key, damaged[corruption])
+    bundle.maintain(expected_error=f"archive object {error} mismatch for {key}")
     bundle.assert_readable()
 
 
@@ -319,7 +329,7 @@ def test_mysql_restore_compiles_only_missing_inserts(
 ) -> None:
     inserts = []
 
-    def compile_insert(_conn, clause, _multiparams, _params, _execution_options):
+    def compile_insert(_conn, clause: object, _multiparams, _params, _execution_options) -> None:
         if isinstance(clause, Insert):
             clause.compile(dialect=mysql.dialect())
             inserts.append(clause.table.name)
@@ -434,7 +444,7 @@ def test_upload_lookup_batches_ids_in_lock_order(bundle: Bundle, sqlite_engine: 
     ids = {str(uuid4()) for _ in range(1000)} | {bundle.upload.id}
     batches = []
 
-    def record(_conn, _cursor, statement, parameters, _context, _many):
+    def record(_conn, _cursor, statement: str, parameters: tuple[str, ...], _context, _many) -> None:
         if "FROM upload_files" in statement:
             batches.append(list(parameters))
 
@@ -446,3 +456,72 @@ def test_upload_lookup_batches_ids_in_lock_order(bundle: Bundle, sqlite_engine: 
         event.remove(sqlite_engine, "before_cursor_execute", record)
     assert [len(batch) for batch in batches] == [500, 500, 1]
     assert [value for batch in batches for value in batch] == sorted(ids)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("key", "outside.json", "Invalid archived offload storage key"),
+        ("size", 0, "content size mismatch"),
+        ("hash", "0" * 64, "SHA3-256 mismatch"),
+    ],
+)
+def test_backfill_rejects_inconsistent_source_upload(bundle: Bundle, field: str, value: str | int, error: str) -> None:
+    bundle.convert_to_legacy()
+    with bundle.sessions.begin() as session:
+        session.execute(update(UploadFile).where(UploadFile.id == bundle.upload.id).values({field: value}))
+        catalog_id = session.scalars(select(WorkflowRunArchiveBundle.id)).one()
+    manifest = f"{bundle.prefix}/manifest.json"
+    original = bundle.store.get_object(manifest)
+    maintenance = WorkflowRunBundleArchiveMaintenance(storage=bundle.store, session_factory=bundle.sessions)
+    with pytest.raises(ValueError, match=error):
+        maintenance.backfill_offload_files(catalog_id)
+    assert bundle.store.get_object(manifest) == original
+    assert not bundle.store.object_exists(f"{bundle.prefix}/{OFFLOAD_FILES_TABLE}.parquet")
+
+
+@pytest.mark.parametrize("bundle", ["two_offloads"], indirect=True)
+def test_backfill_preserves_files_across_parquet_row_groups(bundle: Bundle, monkeypatch: pytest.MonkeyPatch) -> None:
+    bundle.convert_to_legacy()
+    monkeypatch.setattr(archive_parquet, "_ROW_GROUP_BYTES", 1)
+    with bundle.sessions() as session:
+        catalog_id = session.scalars(select(WorkflowRunArchiveBundle.id)).one()
+        expected_ids = set(session.scalars(select(WorkflowNodeExecutionOffload.file_id)))
+    WorkflowRunBundleArchiveMaintenance(storage=bundle.store, session_factory=bundle.sessions).backfill_offload_files(
+        catalog_id
+    )
+    key = f"{bundle.prefix}/{OFFLOAD_FILES_TABLE}.parquet"
+    with pq.ParquetFile(BytesIO(bundle.store.get_object(key))) as parquet:
+        assert parquet.num_row_groups == 2
+        assert set(parquet.read(columns=["id"]).column("id").to_pylist()) == expected_ids
+    bundle.maintain()
+    clean_orphans()
+    bundle.maintain(restore=True)
+    with bundle.sessions() as session:
+        uploads = session.scalars(select(UploadFile).where(UploadFile.id.in_(expected_ids))).all()
+        assert {file.id for file in uploads} == expected_ids
+        assert all(json.loads(storage.load(file.key)) == OUTPUT for file in uploads)
+
+
+@pytest.mark.parametrize(
+    ("declared_count", "error"),
+    [
+        (1, "Offload archive entry does not match the bundle"),
+        (2, "Missing archived workflow node offload files"),
+    ],
+)
+def test_archive_requires_every_referenced_file(bundle: Bundle, declared_count: int, error: str) -> None:
+    manifest = decode_archive_bundle_manifest(bundle.store.get_object(f"{bundle.prefix}/manifest.json"))
+    entry = manifest["tables"][OFFLOAD_FILES_TABLE]
+    entry["row_count"] = declared_count
+    expected = {bundle.upload.id, str(uuid4())}
+    with pytest.raises(ValueError, match=error):
+        list(archive_parquet.read_offload_files(bundle.store, entry, bundle.prefix, bundle.run.tenant_id, expected))
+
+
+def test_live_restore_rejects_changed_file_reference(bundle: Bundle) -> None:
+    with bundle.sessions.begin() as session:
+        ref = session.scalars(select(WorkflowNodeExecutionOffload)).one()
+        ref.file_id = str(uuid4())
+    bundle.maintain(restore=True, expected_error="Live offload references differ from archive")
+    assert json.loads(storage.load(bundle.upload.key)) == OUTPUT

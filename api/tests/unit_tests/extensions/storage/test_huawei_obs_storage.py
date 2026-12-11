@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from unittest.mock import create_autospec
+from unittest.mock import Mock, create_autospec
 
 import pytest
 from obs import ObsClient
@@ -68,3 +68,25 @@ def test_save_propagates_unsuccessful_put(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(storage.client, "putObject", lambda **_kwargs: response)
     with pytest.raises(RuntimeError, match="status=403, code=AccessDenied"):
         storage.save("offload.json", b"{}")
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "expected"),
+    [(404, "NoSuchKey", FileNotFoundError), (404, "NoSuchBucket", RuntimeError), (403, "AccessDenied", RuntimeError)],
+)
+def test_load_missing_or_inaccessible_resource(
+    status: int, code: str, expected: type[Exception], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    response = _ObsResponse(status=status, errorCode=code)
+    storage = _make_storage(_HuaweiClient(response), monkeypatch)
+    monkeypatch.setattr(storage.client, "getObject", lambda **_kwargs: response)
+    with pytest.raises(expected):
+        storage.load_once("offload.json")
+
+
+def test_load_reads_successful_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    storage = _make_storage(_HuaweiClient(_ObsResponse(status=200, errorCode="")), monkeypatch)
+    response = Mock(status=200)
+    response.body.response.read.return_value = b"{}"
+    monkeypatch.setattr(storage.client, "getObject", lambda **_kwargs: response)
+    assert storage.load_once("offload.json") == b"{}"
