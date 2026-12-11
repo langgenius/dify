@@ -52,7 +52,7 @@ it('switches between the restored Cloud and Self-Hosted catalogs', async () => {
   await expect.element(screen.getByText(/\$590/)).toBeVisible()
 })
 
-it('shows the December 14 plan update notice above the billing interval toggle', async () => {
+it('shows the December 17 plan update notice above the billing interval toggle', async () => {
   const screen = await setup()
   const noticeLink = screen.getByRole('link', { name: billing['plansCommon.planUpdateNotice.cta'] })
   await expect
