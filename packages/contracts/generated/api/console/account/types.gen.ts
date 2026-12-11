@@ -233,6 +233,11 @@ export type AccountIntegrateListResponse = {
   data: Array<AccountIntegrateResponse>
 }
 
+export type AccountMcpServerResponse = {
+  available: boolean
+  mcp_url: string
+}
+
 export type AccountPasswordPayload = {
   new_password: string
   password?: string | null
@@ -755,6 +760,26 @@ export type GetAccountIntegratesResponses = {
 
 export type GetAccountIntegratesResponse =
   GetAccountIntegratesResponses[keyof GetAccountIntegratesResponses]
+
+export type GetAccountMcpServerData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/account/mcp-server'
+}
+
+export type GetAccountMcpServerErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountMcpServerError = GetAccountMcpServerErrors[keyof GetAccountMcpServerErrors]
+
+export type GetAccountMcpServerResponses = {
+  200: AccountMcpServerResponse
+}
+
+export type GetAccountMcpServerResponse =
+  GetAccountMcpServerResponses[keyof GetAccountMcpServerResponses]
 
 export type PostAccountPasswordData = {
   body: AccountPasswordPayload

@@ -428,6 +428,14 @@ export const zMissingInvitationCodeError = zErrorResponse.and(
 )
 
 /**
+ * AccountMcpServerResponse
+ */
+export const zAccountMcpServerResponse = z.object({
+  available: z.boolean(),
+  mcp_url: z.string(),
+})
+
+/**
  * AccountPasswordPayload
  */
 export const zAccountPasswordPayload = z.object({
@@ -819,6 +827,11 @@ export const zPostAccountInitResponse = zSimpleResultResponse
  * Success
  */
 export const zGetAccountIntegratesResponse = zAccountIntegrateListResponse
+
+/**
+ * Success
+ */
+export const zGetAccountMcpServerResponse = zAccountMcpServerResponse
 
 export const zPostAccountPasswordBody = zAccountPasswordPayload
 

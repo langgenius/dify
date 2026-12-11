@@ -39,6 +39,7 @@ import {
   zGetAccountEducationResponse,
   zGetAccountEducationVerifyResponse,
   zGetAccountIntegratesResponse,
+  zGetAccountMcpServerResponse,
   zGetAccountPersonalAccessTokenResourcesQuery,
   zGetAccountPersonalAccessTokenResourcesResponse,
   zGetAccountPersonalAccessTokensByTokenIdPath,
@@ -357,6 +358,25 @@ export const integrates = {
 }
 
 /**
+ * Where an agent connects to the openapi MCP server, and whether this deployment offers it
+ */
+export const get7 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAccountMcpServer',
+    path: '/account/mcp-server',
+    summary:
+      'Where an agent connects to the openapi MCP server, and whether this deployment offers it',
+    tags: ['console'],
+  })
+  .output(zGetAccountMcpServerResponse)
+
+export const mcpServer = {
+  get: get7,
+}
+
+/**
  * Change admitted Account credentials only while password login is enabled
  *
  * Existing passwords require verification. Disabled policy rejects before
@@ -388,7 +408,7 @@ export const password = {
 /**
  * List account-visible candidates for the validated search, type, and cursor
  */
-export const get7 = oc
+export const get8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -401,10 +421,10 @@ export const get7 = oc
   .output(zGetAccountPersonalAccessTokenResourcesResponse)
 
 export const personalAccessTokenResources = {
-  get: get7,
+  get: get8,
 }
 
-export const get8 = oc
+export const get9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -416,7 +436,7 @@ export const get8 = oc
   .output(zGetAccountPersonalAccessTokenWorkspacesResponse)
 
 export const personalAccessTokenWorkspaces = {
-  get: get8,
+  get: get9,
 }
 
 export const delete2 = oc
@@ -431,7 +451,7 @@ export const delete2 = oc
   .input(z.object({ params: zDeleteAccountPersonalAccessTokensByTokenIdPath }))
   .output(zDeleteAccountPersonalAccessTokensByTokenIdResponse)
 
-export const get9 = oc
+export const get10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -460,11 +480,11 @@ export const patch = oc
 
 export const byTokenId = {
   delete: delete2,
-  get: get9,
+  get: get10,
   patch,
 }
 
-export const get10 = oc
+export const get11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -493,7 +513,7 @@ export const post10 = oc
   .output(zPostAccountPersonalAccessTokensResponse)
 
 export const personalAccessTokens = {
-  get: get10,
+  get: get11,
   post: post10,
   byTokenId,
 }
@@ -503,7 +523,7 @@ export const personalAccessTokens = {
  *
  * Get the Console Account profile. A session without an active workspace returns 401.
  */
-export const get11 = oc
+export const get12 = oc
   .route({
     description:
       'Get the Console Account profile. A session without an active workspace returns 401.',
@@ -530,7 +550,7 @@ export const patch2 = oc
   .errors({ account_not_found: { status: 400, data: zAccountNotFoundError } })
 
 export const profile = {
-  get: get11,
+  get: get12,
   patch: patch2,
 }
 
@@ -541,6 +561,7 @@ export const account = {
   education,
   init,
   integrates,
+  mcpServer,
   password,
   personalAccessTokenResources,
   personalAccessTokenWorkspaces,

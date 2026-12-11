@@ -75,6 +75,8 @@ from services import account_errors
 from services.account_education_service import EDUCATION_EDITIONS
 from services.entities.account_entities import AccountSnapshot
 from services.errors.billing import BillingUpstreamError
+from services.mcp_authorization import authorization_urls, openapi_mcp_enabled
+from services.openapi_resource.profile import OPENAPI_RESOURCE
 from services.upload_file_delivery_service import UploadFileDeliveryNotFoundError
 
 
@@ -171,6 +173,11 @@ register_schema_models(
 )
 
 
+class AccountMcpServerResponse(ResponseModel):
+    available: bool = Field(description="Whether this deployment offers the openapi MCP server")
+    mcp_url: str = Field(description="Where an agent connects to the openapi MCP server")
+
+
 class AccountIntegrateResponse(ResponseModel):
     provider: str
     created_at: int | None = None
@@ -235,6 +242,7 @@ class EducationAutocompleteResponse(ResponseModel):
 register_response_schema_models(
     console_ns,
     AccountResponse,
+    AccountMcpServerResponse,
     AccountProfileResponse,
     AccountIntegrateResponse,
     AccountIntegrateListResponse,
@@ -306,6 +314,22 @@ class AccountProfileApi(Resource):
         except account_errors.AvatarFileNotFoundError as error:
             raise InvalidArgumentError("Avatar file is invalid.") from error
         return dump_response(AccountResponse, account)
+
+
+@console_ns.route("/account/mcp-server")
+class AccountMcpServerApi(Resource):
+    @console_ns.doc("get_account_mcp_server")
+    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountMcpServerResponse.__name__])
+    @console_account_admission(require_active_workspace=False)
+    def get(self, _request_context: RequestContext):
+        """Where an agent connects to the openapi MCP server, and whether this deployment offers it."""
+        return dump_response(
+            AccountMcpServerResponse,
+            {
+                "available": openapi_mcp_enabled(),
+                "mcp_url": authorization_urls(request.host_url).resource_url(OPENAPI_RESOURCE.path),
+            },
+        )
 
 
 @console_ns.route("/account/avatar")
