@@ -1662,7 +1662,7 @@ export default interface Resources {
     'plansCommon.mostPopular': 'Popular'
     'plansCommon.originalAnnualPrice': 'Original annual price: '
     'plansCommon.planUpdateNotice.cta': 'See what’s changing'
-    'plansCommon.planUpdateNotice.message': 'We’re updating Dify Cloud plan features and limits starting December 14.'
+    'plansCommon.planUpdateNotice.message': 'We’re updating Dify Cloud plan features and limits starting December 17.'
     'plansCommon.priceTip': 'per workspace/'
     'plansCommon.priority.priority': 'Priority'
     'plansCommon.priority.standard': 'Standard'
