@@ -105,14 +105,14 @@ def _connect(seeded: Seeded, grant: NewGrant) -> None:
     )
 
 
-def _rotation(*, client_id: str = CLIENT_ID) -> RefreshRotation:
+def _rotation(*, client_id: str = CLIENT_ID, refresh: StoredSecret | None = None) -> RefreshRotation:
     return RefreshRotation(
         spec=KNOWLEDGE_RESOURCE,
         token_hash=sha256_hex("refresh-1"),
         client_id=client_id,
         names_resource=True,
         access=_secret("access-2"),
-        refresh=_secret("refresh-2"),
+        refresh=refresh or _secret("refresh-2"),
         now=NOW,
     )
 
@@ -185,6 +185,21 @@ def test_rotation_issues_a_new_pair_and_drops_the_old_bearer_from_the_cache(seed
         refresh_hashes = set(session.scalars(sa.select(OAuthRefreshToken.token_hash)))
     assert bearer == sha256_hex("access-2")
     assert refresh_hashes == {sha256_hex("refresh-1"), sha256_hex("refresh-2")}
+
+
+def test_rotation_moves_the_sign_in_end_to_the_new_refresh_token(seeded: Seeded) -> None:
+    grant = _grant(seeded, expires_at=NOW + timedelta(days=1))
+    _connect(seeded, grant)
+    later = NOW + timedelta(days=30)
+
+    seeded.repository.rotate_refresh(
+        _rotation(refresh=StoredSecret(token_hash=sha256_hex("refresh-2"), expires_at=later))
+    )
+
+    with seeded.sessions() as session:
+        expires_at = session.scalar(sa.select(OAuthGrant.expires_at).where(OAuthGrant.id == grant.grant_id))
+    assert expires_at is not None
+    assert expires_at.replace(tzinfo=UTC) == later
 
 
 def test_a_revoked_grant_refuses_rotation_before_the_client_is_compared(seeded: Seeded) -> None:

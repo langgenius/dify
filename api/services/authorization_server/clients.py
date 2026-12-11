@@ -106,7 +106,7 @@ class ClientRegistry:
         now = self._now()
         # Registrations nobody used within the retention window are garbage.
         self._clients.register_dynamic(
-            client_id=client_id, name=name, redirect_uris=uris, purge_idle_before=now - _DCR_IDLE_RETENTION
+            client_id=client_id, name=name, redirect_uris=uris, purge_idle_before=now - _DCR_IDLE_RETENTION, now=now
         )
         return RegisteredClient(client_id=client_id, issued_at=now, name=name, redirect_uris=tuple(uris))
 

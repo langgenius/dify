@@ -221,6 +221,32 @@ Get account avatar url
 | 200 | Success | **application/json**: [AccountMcpServerResponse](#accountmcpserverresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /account/mcp-server/connections
+**The agents signed in to the openapi MCP server as this account, newest first**
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [AccountMcpConnectionsResponse](#accountmcpconnectionsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [DELETE] /account/mcp-server/connections/{grant_id}
+**Disconnect one of this account's agents; its tokens stop working at once**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| grant_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 204 | Disconnected |  |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /account/password
 **Change admitted Account credentials only while password login is enabled**
 
@@ -22263,6 +22289,25 @@ This email account has been deleted within the past 30 days and is temporarily u
 | is_bound | boolean |  | Yes |
 | link | string |  | No |
 | provider | string |  | Yes |
+
+#### AccountMcpConnectionResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | dateTime |  | Yes |
+| expires_at | string | Ends unless the agent refreshes before then | Yes |
+| id | string |  | Yes |
+| last_used_at | string |  | No |
+| name | string | The agent's name when it signed in | Yes |
+| scopes | [ string ] |  | Yes |
+| workspace_id | string | Absent: every workspace of the account | Yes |
+
+#### AccountMcpConnectionsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [AccountMcpConnectionResponse](#accountmcpconnectionresponse) ] |  | Yes |
+| limit | integer | How many agents the account may have signed in at once | Yes |
 
 #### AccountMcpServerResponse
 

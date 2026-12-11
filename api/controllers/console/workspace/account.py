@@ -12,6 +12,7 @@ from werkzeug.exceptions import NotFound
 
 from constants.languages import supported_language
 from controllers.common.account import AccountProfilePatchPayload
+from controllers.common.authorization_server import relayed_access_errors
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import (
     AvatarUrlResponse,
@@ -66,7 +67,7 @@ from controllers.console.wraps import (
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.member_fields import AccountProfileResponse, AccountResponse
-from libs.exception import BaseHTTPException
+from libs.exception import BaseHTTPException, RelayedHTTPError
 from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import EmailStr, dump_response, extract_remote_ip, timezone, to_timestamp
@@ -176,6 +177,21 @@ class AccountMcpServerResponse(ResponseModel):
     mcp_url: str = Field(description="Where an agent connects to the openapi MCP server")
 
 
+class AccountMcpConnectionResponse(ResponseModel):
+    id: str
+    name: str = Field(description="The agent's name when it signed in")
+    workspace_id: str | None = Field(description="Absent: every workspace of the account")
+    scopes: list[str]
+    created_at: datetime
+    expires_at: datetime | None = Field(description="Ends unless the agent refreshes before then")
+    last_used_at: datetime | None = None
+
+
+class AccountMcpConnectionsResponse(ResponseModel):
+    data: list[AccountMcpConnectionResponse]
+    limit: int = Field(description="How many agents the account may have signed in at once")
+
+
 class AccountIntegrateResponse(ResponseModel):
     provider: str
     created_at: int | None = None
@@ -241,6 +257,7 @@ register_response_schema_models(
     console_ns,
     AccountResponse,
     AccountMcpServerResponse,
+    AccountMcpConnectionsResponse,
     AccountProfileResponse,
     AccountIntegrateResponse,
     AccountIntegrateListResponse,
@@ -324,6 +341,51 @@ class AccountMcpServerApi(Resource):
         return dump_response(
             AccountMcpServerResponse, application_services().authorization_server.openapi_mcp.describe(request.host_url)
         )
+
+
+@console_ns.route("/account/mcp-server/connections")
+class AccountMcpConnectionsApi(Resource):
+    @console_ns.doc("get_account_mcp_server_connections")
+    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountMcpConnectionsResponse.__name__])
+    @console_account_admission(require_active_workspace=False)
+    def get(self, request_context: RequestContext):
+        """The agents signed in to the openapi MCP server as this account, newest first."""
+        found = application_services().authorization_server.openapi_mcp.connections(
+            account_id=request_context.account_id
+        )
+        return dump_response(
+            AccountMcpConnectionsResponse,
+            {
+                "data": [
+                    {
+                        "id": connection.grant_id,
+                        "name": connection.name,
+                        "workspace_id": connection.tenant_id,
+                        "scopes": list(connection.scopes),
+                        "created_at": connection.created_at,
+                        "expires_at": connection.expires_at,
+                        "last_used_at": connection.last_used_at,
+                    }
+                    for connection in found.connections
+                ],
+                "limit": found.limit,
+            },
+        )
+
+
+@console_ns.route("/account/mcp-server/connections/<string:grant_id>")
+class AccountMcpConnectionApi(Resource):
+    @console_ns.doc("delete_account_mcp_server_connection")
+    @error_responses(RelayedHTTPError)
+    @console_ns.response(HTTPStatus.NO_CONTENT, "Disconnected")
+    @console_account_admission(require_active_workspace=False)
+    def delete(self, request_context: RequestContext, grant_id: str):
+        """Disconnect one of this account's agents; its tokens stop working at once."""
+        with relayed_access_errors():
+            application_services().authorization_server.openapi_mcp.disconnect(
+                account_id=request_context.account_id, grant_id=grant_id
+            )
+        return "", HTTPStatus.NO_CONTENT
 
 
 @console_ns.route("/account/avatar")

@@ -49,6 +49,17 @@ class ConnectionNotFoundError(AuthorizationServerError):
         super().__init__("connection_not_found", "Connection not found")
 
 
+class SignInLimitReachedError(AuthorizationServerError):
+    """The member already has the most sign-ins one MCP server allows."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(
+            "sign_in_limit_reached",
+            f"You have {limit} agents signed in to this MCP server. Disconnect one before connecting another.",
+            {"limit": limit},
+        )
+
+
 class InvalidAuthorizationRequestError(AuthorizationServerError):
     """An authorization request or consent answer the server or the resource cannot accept."""
 

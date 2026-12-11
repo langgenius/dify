@@ -14,7 +14,7 @@ from services.authorization_server.contracts import ClientKind, GrantKind
 NOW = datetime(2026, 9, 1, 12, tzinfo=UTC)
 
 
-def _old_dcr_client(sessions: sessionmaker[Session], client_id: str, *, with_live_grant: bool) -> str:
+def _old_dcr_client(sessions: sessionmaker[Session], client_id: str, *, grant_expires_at: datetime | None) -> str:
     with sessions.begin() as session:
         client = OAuthClient(
             client_id=client_id,
@@ -26,7 +26,7 @@ def _old_dcr_client(sessions: sessionmaker[Session], client_id: str, *, with_liv
         )
         session.add(client)
         session.flush()
-        if with_live_grant:
+        if grant_expires_at is not None:
             session.add(
                 OAuthGrant(
                     tenant_id=None,
@@ -36,6 +36,7 @@ def _old_dcr_client(sessions: sessionmaker[Session], client_id: str, *, with_liv
                     name="Old",
                     scope="openapi:read",
                     client_ref=client.id,
+                    expires_at=grant_expires_at,
                 )
             )
         return client.id
@@ -45,17 +46,20 @@ def test_registering_purges_idle_dynamic_clients_without_a_live_grant(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     clients = SQLAlchemyOAuthClientRepository(session_factory=sqlite_session_factory)
-    _old_dcr_client(sqlite_session_factory, "dcr_idle", with_live_grant=False)
-    _old_dcr_client(sqlite_session_factory, "dcr_in_use", with_live_grant=True)
+    _old_dcr_client(sqlite_session_factory, "dcr_idle", grant_expires_at=None)
+    _old_dcr_client(sqlite_session_factory, "dcr_lapsed", grant_expires_at=NOW - timedelta(days=1))
+    _old_dcr_client(sqlite_session_factory, "dcr_in_use", grant_expires_at=NOW + timedelta(days=1))
 
     clients.register_dynamic(
         client_id="dcr_new",
         name="New",
         redirect_uris=["http://127.0.0.1/cb"],
         purge_idle_before=NOW - timedelta(days=30),
+        now=NOW,
     )
 
     assert clients.find("dcr_idle") is None
+    assert clients.find("dcr_lapsed") is None
     assert clients.find("dcr_in_use") is not None
     registered = clients.find("dcr_new")
     assert registered is not None

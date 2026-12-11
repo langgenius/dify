@@ -238,6 +238,11 @@ export type AccountMcpServerResponse = {
   mcp_url: string
 }
 
+export type AccountMcpConnectionsResponse = {
+  data: Array<AccountMcpConnectionResponse>
+  limit: number
+}
+
 export type AccountPasswordPayload = {
   new_password: string
   password?: string | null
@@ -351,6 +356,16 @@ export type AccountIntegrateResponse = {
   is_bound: boolean
   link?: string | null
   provider: string
+}
+
+export type AccountMcpConnectionResponse = {
+  created_at: string
+  expires_at: string | null
+  id: string
+  last_used_at?: string | null
+  name: string
+  scopes: Array<string>
+  workspace_id: string | null
 }
 
 export type PersonalAccessTokenResourceResponse = {
@@ -780,6 +795,50 @@ export type GetAccountMcpServerResponses = {
 
 export type GetAccountMcpServerResponse =
   GetAccountMcpServerResponses[keyof GetAccountMcpServerResponses]
+
+export type GetAccountMcpServerConnectionsData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/account/mcp-server/connections'
+}
+
+export type GetAccountMcpServerConnectionsErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountMcpServerConnectionsError =
+  GetAccountMcpServerConnectionsErrors[keyof GetAccountMcpServerConnectionsErrors]
+
+export type GetAccountMcpServerConnectionsResponses = {
+  200: AccountMcpConnectionsResponse
+}
+
+export type GetAccountMcpServerConnectionsResponse =
+  GetAccountMcpServerConnectionsResponses[keyof GetAccountMcpServerConnectionsResponses]
+
+export type DeleteAccountMcpServerConnectionsByGrantIdData = {
+  body?: never
+  path: {
+    grant_id: string
+  }
+  query?: never
+  url: '/account/mcp-server/connections/{grant_id}'
+}
+
+export type DeleteAccountMcpServerConnectionsByGrantIdErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteAccountMcpServerConnectionsByGrantIdError =
+  DeleteAccountMcpServerConnectionsByGrantIdErrors[keyof DeleteAccountMcpServerConnectionsByGrantIdErrors]
+
+export type DeleteAccountMcpServerConnectionsByGrantIdResponses = {
+  204: void
+}
+
+export type DeleteAccountMcpServerConnectionsByGrantIdResponse =
+  DeleteAccountMcpServerConnectionsByGrantIdResponses[keyof DeleteAccountMcpServerConnectionsByGrantIdResponses]
 
 export type PostAccountPasswordData = {
   body: AccountPasswordPayload

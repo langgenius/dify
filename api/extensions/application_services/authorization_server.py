@@ -93,6 +93,7 @@ def build_authorization_server_services(
     resources = ResourceRegistry([knowledge, openapi], default=knowledge, root_path=KNOWLEDGE_ORIGINAL_PATH)
     urls = authorization_url_settings()
     grants = SQLAlchemyGrantRepository(session_factory=database_client, redis_client=redis, clock=utc_now)
+    connections = Connections(resources=resources, grants=grants, clock=utc_now)
     return AuthorizationServerServices(
         server=AuthorizationServer(
             settings=settings,
@@ -115,8 +116,8 @@ def build_authorization_server_services(
             resources=resources,
             ungranted_path=OPENAPI_RESOURCE.path,
         ),
-        connections=Connections(resources=resources, grants=grants, clock=utc_now),
+        connections=connections,
         knowledge_tokens=PersonalTokenIssuer(resource=knowledge, grants=grants),
         urls=urls,
-        openapi_mcp=OpenApiMcpDirectory(policy=openapi.policy, urls=urls),
+        openapi_mcp=OpenApiMcpDirectory(policy=openapi.policy, urls=urls, connections=connections),
     )

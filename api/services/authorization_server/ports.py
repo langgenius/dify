@@ -119,6 +119,13 @@ class GrantRepository(Protocol):
         """
         ...
 
+    def count_other_sign_ins(
+        self, *, spec: ResourceSpec, account_id: str, tenant_id: str | None, client_ref: str, now: datetime
+    ) -> int:
+        """The account's live OAuth sign-ins on the resource, leaving out those a new sign-in of this
+        client with this workspace reach would replace."""
+        ...
+
     def issue_personal(self, spec: ResourceSpec, grant: NewGrant, access: StoredSecret) -> None:
         """Store a personal grant with its bearer row."""
         ...
@@ -183,10 +190,10 @@ class ClientStore(Protocol):
     def find(self, client_id: str) -> ClientRecord | None: ...
 
     def register_dynamic(
-        self, *, client_id: str, name: str, redirect_uris: Sequence[str], purge_idle_before: datetime
+        self, *, client_id: str, name: str, redirect_uris: Sequence[str], purge_idle_before: datetime, now: datetime
     ) -> None:
         """Add a registered client and, in the same transaction, delete registered clients idle since
-        before ``purge_idle_before`` (neither used nor created since) that no unrevoked grant uses."""
+        before ``purge_idle_before`` (neither used nor created since) that no grant live at ``now`` uses."""
         ...
 
     def save_metadata(

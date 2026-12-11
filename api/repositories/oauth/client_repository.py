@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from libs.datetime_utils import ensure_aware_utc
 from libs.hashing import sha256_hex
 from models.oauth import OAuthClient, OAuthGrant
+from repositories.oauth.grant_repository import live_grant
 from services.authorization_server.contracts import ClientKind
 from services.authorization_server.ports import ClientRecord, ClientStore
 
@@ -28,7 +29,7 @@ class SQLAlchemyOAuthClientRepository(ClientStore):
 
     @override
     def register_dynamic(
-        self, *, client_id: str, name: str, redirect_uris: Sequence[str], purge_idle_before: datetime
+        self, *, client_id: str, name: str, redirect_uris: Sequence[str], purge_idle_before: datetime, now: datetime
     ) -> None:
         with self._sessions.begin() as session:
             session.add(
@@ -40,10 +41,7 @@ class SQLAlchemyOAuthClientRepository(ClientStore):
                     redirect_uris=list(redirect_uris),
                 )
             )
-            active_grant = sa.exists().where(
-                OAuthGrant.client_ref == OAuthClient.id,
-                OAuthGrant.revoked_at.is_(None),
-            )
+            active_grant = sa.exists().where(OAuthGrant.client_ref == OAuthClient.id, live_grant(now))
             session.execute(
                 sa.delete(OAuthClient)
                 .where(

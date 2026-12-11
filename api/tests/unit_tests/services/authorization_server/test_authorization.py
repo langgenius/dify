@@ -6,9 +6,15 @@ import pytest
 from sqlalchemy import select
 
 from models.account import Account, AccountStatus
-from models.oauth import OAuthAccessToken, OAuthGrant
+from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
+from services.authorization_server import authorization as authorization_module
 from services.authorization_server.contracts import ConsentSection, Reach
-from services.authorization_server.errors import AuthorizationServerError, InvalidAuthorizationRequestError, OAuthError
+from services.authorization_server.errors import (
+    AuthorizationServerError,
+    InvalidAuthorizationRequestError,
+    OAuthError,
+    SignInLimitReachedError,
+)
 from tests.helpers.unit.knowledge_agent import (
     MCP_URL,
     OPENAPI_URL,
@@ -74,6 +80,15 @@ def test_a_reach_all_connection_refreshes_until_the_account_is_banned(world: Wor
         world.authorization.exchange_token({**form, "refresh_token": rotated.refresh_token}, URLS)
 
 
+def test_a_sign_in_ends_when_its_refresh_token_does(world: World) -> None:
+    exchange(world, authorize(world, client_id=register(world), resource=OPENAPI_URL))
+    with world.sessions() as session:
+        grant_ends = session.scalars(select(OAuthGrant.expires_at)).one()
+        refresh_ends = session.scalars(select(OAuthRefreshToken.expires_at)).one()
+    assert grant_ends is not None
+    assert grant_ends == refresh_ends
+
+
 def test_connecting_the_same_client_again_at_once_replaces_the_connection(world: World) -> None:
     client_id = register(world)
     first = exchange(world, authorize(world, client_id=client_id, resource=OPENAPI_URL))
@@ -106,3 +121,44 @@ def test_a_connection_whose_limits_cannot_be_stored_ends_and_the_earlier_one_sta
     assert [live.grant_id for live in world.connections.list_connections(account_id=world.member)] == [earlier.grant_id]
     with world.sessions() as session:
         assert len(session.scalars(select(OAuthGrant.id)).all()) == 2
+
+
+@pytest.fixture
+def two_sign_ins(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(authorization_module, "MAX_SIGN_INS_PER_SERVER", 2)
+
+
+@pytest.mark.usefixtures("two_sign_ins")
+def test_a_member_at_the_sign_in_limit_is_refused_a_new_agent(world: World) -> None:
+    for name in ("Claude Code", "Cursor"):
+        exchange(world, authorize(world, client_id=register(world, name), resource=OPENAPI_URL))
+    with pytest.raises(SignInLimitReachedError) as refused:
+        decide(world, client_id=register(world, "Codex"), resource=OPENAPI_URL)
+    assert refused.value.details == {"limit": 2}
+
+
+@pytest.mark.usefixtures("two_sign_ins")
+def test_signing_in_the_same_agent_again_at_the_limit_replaces_it(world: World) -> None:
+    client_id = register(world)
+    exchange(world, authorize(world, client_id=client_id, resource=OPENAPI_URL))
+    exchange(world, authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL))
+    exchange(world, authorize(world, client_id=client_id, resource=OPENAPI_URL))
+    with world.sessions() as session:
+        live = session.scalars(select(OAuthGrant.id).where(OAuthGrant.revoked_at.is_(None))).all()
+    assert len(live) == 2
+
+
+@pytest.mark.usefixtures("two_sign_ins")
+def test_the_same_agent_with_another_reach_counts_as_another_sign_in(world: World) -> None:
+    client_id = register(world)
+    exchange(world, authorize(world, client_id=client_id, resource=OPENAPI_URL))
+    exchange(world, authorize(world, client_id=client_id, resource=OPENAPI_URL, reach=Reach.ALL))
+    with pytest.raises(SignInLimitReachedError):
+        decide(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL)
+
+
+@pytest.mark.usefixtures("two_sign_ins")
+def test_sign_ins_on_another_server_do_not_count(world: World) -> None:
+    for name in ("Claude Code", "Cursor"):
+        exchange(world, authorize(world, client_id=register(world, name), resource=OPENAPI_URL))
+    exchange(world, authorize(world, client_id=register(world, "Codex"), spaces=["kb-handbook"]))

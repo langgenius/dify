@@ -46,9 +46,11 @@ from services.authorization_server.errors import (
     OAuthError,
     OAuthErrorCode,
     ResourceUnavailableError,
+    SignInLimitReachedError,
 )
 from services.authorization_server.oauth import (
     ACCESS_TOKEN_TTL_SECONDS,
+    MAX_SIGN_INS_PER_SERVER,
     is_pkce_challenge,
     parse_requested_scopes,
     redirect_uri_matches,
@@ -166,6 +168,16 @@ class AuthorizationServer:
         account_id = context.account_id
         tenant_id = context.active_workspace_id
         reach = _chosen_reach(answer.reach, entry.spec)
+        grant_tenant_id = reach.grant_tenant_id(tenant_id)
+        kept = self._grants.count_other_sign_ins(
+            spec=entry.spec,
+            account_id=account_id,
+            tenant_id=grant_tenant_id,
+            client_ref=valid.client.id,
+            now=self._now(),
+        )
+        if kept >= MAX_SIGN_INS_PER_SERVER:
+            raise SignInLimitReachedError(MAX_SIGN_INS_PER_SERVER)
         scopes = _chosen_scopes(answer.scopes, entry.spec)
         limits = _consent_limits(entry, answer.sections, account_id=account_id, tenant_id=tenant_id)
         code = secrets.token_urlsafe(32)
@@ -174,7 +186,7 @@ class AuthorizationServer:
             "client_id": valid.client.client_id,
             "client_name": valid.client.name,
             "account_id": account_id,
-            "tenant_id": reach.grant_tenant_id(tenant_id),
+            "tenant_id": grant_tenant_id,
             "scopes": scopes,
             "limits": limits,
             "redirect_uri": valid.redirect_uri,
@@ -273,7 +285,8 @@ class AuthorizationServer:
                     name=payload["client_name"],
                     scope=scope,
                     client_ref=payload["client_ref"],
-                    expires_at=None,
+                    # A sign-in lasts while its refresh token does; each refresh extends both.
+                    expires_at=tokens.refresh.expires_at,
                 ),
                 access=tokens.access,
                 refresh=tokens.refresh,

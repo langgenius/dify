@@ -49,6 +49,11 @@ def live_grant(now: datetime) -> sa.ColumnElement[bool]:
     )
 
 
+def _other_sign_in(*, tenant_id: str | None, client_ref: str | None) -> sa.ColumnElement[bool]:
+    """A grant a new sign-in of this client with this workspace reach does not replace."""
+    return sa.or_(OAuthGrant.tenant_id.is_distinct_from(tenant_id), OAuthGrant.client_ref.is_distinct_from(client_ref))
+
+
 class GrantRevocation(NamedTuple):
     """What ending a grant changed, for the caller's cache invalidation and audit trail."""
 
@@ -119,8 +124,7 @@ class SQLAlchemyGrantRepository(GrantRepository):
                 sa.select(OAuthGrant.id).where(
                     OAuthGrant.resource.in_(connection.spec.paths),
                     OAuthGrant.account_id == grant.account_id,
-                    OAuthGrant.tenant_id.is_not_distinct_from(grant.tenant_id),
-                    OAuthGrant.client_ref == grant.client_ref,
+                    ~_other_sign_in(tenant_id=grant.tenant_id, client_ref=grant.client_ref),
                     OAuthGrant.revoked_at.is_(None),
                 )
             ).all()
@@ -140,6 +144,26 @@ class SQLAlchemyGrantRepository(GrantRepository):
                 now=connection.used_at,
             )
         return tuple(previous)
+
+    @override
+    def count_other_sign_ins(
+        self, *, spec: ResourceSpec, account_id: str, tenant_id: str | None, client_ref: str, now: datetime
+    ) -> int:
+        with self._sessions() as session:
+            return (
+                session.scalar(
+                    sa.select(sa.func.count())
+                    .select_from(OAuthGrant)
+                    .where(
+                        OAuthGrant.resource.in_(spec.paths),
+                        OAuthGrant.account_id == account_id,
+                        OAuthGrant.kind == GrantKind.OAUTH,
+                        _other_sign_in(tenant_id=tenant_id, client_ref=client_ref),
+                        live_grant(now),
+                    )
+                )
+                or 0
+            )
 
     @override
     def issue_personal(self, spec: ResourceSpec, grant: NewGrant, access: StoredSecret) -> None:
@@ -179,6 +203,7 @@ class SQLAlchemyGrantRepository(GrantRepository):
                 refresh=rotation.refresh,
                 now=rotation.now,
             )
+            grant.expires_at = rotation.refresh.expires_at
             scope = grant.scope
         if replaced_hash:
             self._invalidate_rotated(replaced_hash)

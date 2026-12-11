@@ -565,6 +565,27 @@ export const zAccountIntegrateListResponse = z.object({
 })
 
 /**
+ * AccountMcpConnectionResponse
+ */
+export const zAccountMcpConnectionResponse = z.object({
+  created_at: z.iso.datetime(),
+  expires_at: z.iso.datetime().nullable(),
+  id: z.string(),
+  last_used_at: z.iso.datetime().nullish(),
+  name: z.string(),
+  scopes: z.array(z.string()),
+  workspace_id: z.string().nullable(),
+})
+
+/**
+ * AccountMcpConnectionsResponse
+ */
+export const zAccountMcpConnectionsResponse = z.object({
+  data: z.array(zAccountMcpConnectionResponse),
+  limit: z.int(),
+})
+
+/**
  * PersonalAccessTokenResourceResponse
  */
 export const zPersonalAccessTokenResourceResponse = z.object({
@@ -832,6 +853,20 @@ export const zGetAccountIntegratesResponse = zAccountIntegrateListResponse
  * Success
  */
 export const zGetAccountMcpServerResponse = zAccountMcpServerResponse
+
+/**
+ * Success
+ */
+export const zGetAccountMcpServerConnectionsResponse = zAccountMcpConnectionsResponse
+
+export const zDeleteAccountMcpServerConnectionsByGrantIdPath = z.object({
+  grant_id: z.string(),
+})
+
+/**
+ * Disconnected
+ */
+export const zDeleteAccountMcpServerConnectionsByGrantIdResponse = z.void()
 
 export const zPostAccountPasswordBody = zAccountPasswordPayload
 

@@ -29,6 +29,8 @@ import {
   zMissingInvitationCodeError,
 } from './zod.gen.ts'
 import {
+  zDeleteAccountMcpServerConnectionsByGrantIdPath,
+  zDeleteAccountMcpServerConnectionsByGrantIdResponse,
   zDeleteAccountPersonalAccessTokensByTokenIdPath,
   zDeleteAccountPersonalAccessTokensByTokenIdResponse,
   zGetAccountAvatarQuery,
@@ -39,6 +41,7 @@ import {
   zGetAccountEducationResponse,
   zGetAccountEducationVerifyResponse,
   zGetAccountIntegratesResponse,
+  zGetAccountMcpServerConnectionsResponse,
   zGetAccountMcpServerResponse,
   zGetAccountPersonalAccessTokenResourcesQuery,
   zGetAccountPersonalAccessTokenResourcesResponse,
@@ -358,9 +361,48 @@ export const integrates = {
 }
 
 /**
- * Where an agent connects to the openapi MCP server, and whether it is on in this deployment
+ * Disconnect one of this account's agents; its tokens stop working at once
+ */
+export const delete2 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteAccountMcpServerConnectionsByGrantId',
+    path: '/account/mcp-server/connections/{grant_id}',
+    successStatus: 204,
+    summary: "Disconnect one of this account's agents; its tokens stop working at once",
+    tags: ['console'],
+  })
+  .input(z.object({ params: zDeleteAccountMcpServerConnectionsByGrantIdPath }))
+  .output(zDeleteAccountMcpServerConnectionsByGrantIdResponse)
+
+export const byGrantId = {
+  delete: delete2,
+}
+
+/**
+ * The agents signed in to the openapi MCP server as this account, newest first
  */
 export const get7 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAccountMcpServerConnections',
+    path: '/account/mcp-server/connections',
+    summary: 'The agents signed in to the openapi MCP server as this account, newest first',
+    tags: ['console'],
+  })
+  .output(zGetAccountMcpServerConnectionsResponse)
+
+export const connections = {
+  get: get7,
+  byGrantId,
+}
+
+/**
+ * Where an agent connects to the openapi MCP server, and whether it is on in this deployment
+ */
+export const get8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -373,7 +415,8 @@ export const get7 = oc
   .output(zGetAccountMcpServerResponse)
 
 export const mcpServer = {
-  get: get7,
+  get: get8,
+  connections,
 }
 
 /**
@@ -408,7 +451,7 @@ export const password = {
 /**
  * List account-visible candidates for the validated search, type, and cursor
  */
-export const get8 = oc
+export const get9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -421,10 +464,10 @@ export const get8 = oc
   .output(zGetAccountPersonalAccessTokenResourcesResponse)
 
 export const personalAccessTokenResources = {
-  get: get8,
+  get: get9,
 }
 
-export const get9 = oc
+export const get10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -436,10 +479,10 @@ export const get9 = oc
   .output(zGetAccountPersonalAccessTokenWorkspacesResponse)
 
 export const personalAccessTokenWorkspaces = {
-  get: get9,
+  get: get10,
 }
 
-export const delete2 = oc
+export const delete3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -451,7 +494,7 @@ export const delete2 = oc
   .input(z.object({ params: zDeleteAccountPersonalAccessTokensByTokenIdPath }))
   .output(zDeleteAccountPersonalAccessTokensByTokenIdResponse)
 
-export const get10 = oc
+export const get11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -479,12 +522,12 @@ export const patch = oc
   .output(zPatchAccountPersonalAccessTokensByTokenIdResponse)
 
 export const byTokenId = {
-  delete: delete2,
-  get: get10,
+  delete: delete3,
+  get: get11,
   patch,
 }
 
-export const get11 = oc
+export const get12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -513,7 +556,7 @@ export const post10 = oc
   .output(zPostAccountPersonalAccessTokensResponse)
 
 export const personalAccessTokens = {
-  get: get11,
+  get: get12,
   post: post10,
   byTokenId,
 }
@@ -523,7 +566,7 @@ export const personalAccessTokens = {
  *
  * Get the Console Account profile. A session without an active workspace returns 401.
  */
-export const get12 = oc
+export const get13 = oc
   .route({
     description:
       'Get the Console Account profile. A session without an active workspace returns 401.',
@@ -550,7 +593,7 @@ export const patch2 = oc
   .errors({ account_not_found: { status: 400, data: zAccountNotFoundError } })
 
 export const profile = {
-  get: get12,
+  get: get13,
   patch: patch2,
 }
 

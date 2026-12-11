@@ -560,7 +560,9 @@ def world_application_services(
         urls=urls,
         # A world that does not register the openapi server does not offer it.
         openapi_mcp=OpenApiMcpDirectory(
-            policy=openapi.policy if openapi else OpenApiResourcePolicy(enabled=lambda: False), urls=urls
+            policy=openapi.policy if openapi else OpenApiResourcePolicy(enabled=lambda: False),
+            urls=urls,
+            connections=world.connections,
         ),
     )
     return KnowledgeAgentApplicationServices(
