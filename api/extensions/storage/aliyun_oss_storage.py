@@ -36,7 +36,10 @@ class AliyunOssStorage(BaseStorage):
 
     @override
     def load_once(self, filename: str) -> bytes:
-        obj = self.client.get_object(self.__wrapper_folder_filename(filename))
+        try:
+            obj = self.client.get_object(self.__wrapper_folder_filename(filename))
+        except aliyun_s3.exceptions.NoSuchKey as exc:
+            raise FileNotFoundError(filename) from exc
         data = obj.read()
         if not isinstance(data, bytes):
             return b""

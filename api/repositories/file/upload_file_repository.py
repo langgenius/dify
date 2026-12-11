@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from itertools import batched
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -103,6 +104,17 @@ def get_upload_files_in_session(
         return {}
     files = session.scalars(select(UploadFile).where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(ids))).all()
     return {file.id: file for file in files}
+
+
+def get_archive_uploads(session: Session, ids: set[str], *, lock: bool) -> dict[str, UploadFile]:
+    """Read referenced primary keys in lock order, including foreign-tenant collisions for the caller to reject."""
+    result: dict[str, UploadFile] = {}
+    for batch in batched(sorted(ids), 500, strict=False):
+        query = select(UploadFile).where(UploadFile.id.in_(batch)).order_by(UploadFile.id)
+        if lock:
+            query = query.with_for_update().execution_options(populate_existing=True)
+        result.update((row.id, row) for row in session.scalars(query))
+    return result
 
 
 class UploadFileRepository:

@@ -2,6 +2,7 @@ from collections.abc import Generator
 from typing import override
 
 import tos
+from tos.exceptions import TosServerError
 
 from configs import dify_config
 from extensions.storage.base_storage import BaseStorage
@@ -37,8 +38,13 @@ class VolcengineTosStorage(BaseStorage):
     @override
     def load_once(self, filename: str) -> bytes:
         if not self.bucket_name:
-            raise FileNotFoundError("VOLCENGINE_TOS_BUCKET_NAME is not set")
-        data = self.client.get_object(bucket=self.bucket_name, key=filename).read()
+            raise ValueError("VOLCENGINE_TOS_BUCKET_NAME is not set")
+        try:
+            data = self.client.get_object(bucket=self.bucket_name, key=filename).read()
+        except TosServerError as exc:
+            if exc.code == "NoSuchKey":
+                raise FileNotFoundError(filename) from exc
+            raise
         if not isinstance(data, bytes):
             raise TypeError(f"Expected bytes, got {type(data).__name__}")
         return data

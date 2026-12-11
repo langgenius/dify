@@ -23,12 +23,19 @@ class HuaweiObsStorage(BaseStorage):
 
     @override
     def save(self, filename, data):
-        self.client.putObject(bucketName=self.bucket_name, objectKey=filename, content=data)
+        response: Any = self.client.putObject(bucketName=self.bucket_name, objectKey=filename, content=data)
+        if not 200 <= response.status < 300:
+            raise RuntimeError(f"OBS object write failed: status={response.status}, code={response.errorCode}")
 
     @override
     def load_once(self, filename: str) -> bytes:
         # TODO: Huawei SDK lacks proper typing
-        data: bytes = self.client.getObject(bucketName=self.bucket_name, objectKey=filename).body.response.read()  # type: ignore
+        response: Any = self.client.getObject(bucketName=self.bucket_name, objectKey=filename)
+        if response.status == 404 and response.errorCode == "NoSuchKey":
+            raise FileNotFoundError(filename)
+        if not 200 <= response.status < 300:
+            raise RuntimeError(f"OBS object read failed: status={response.status}, code={response.errorCode}")
+        data: bytes = response.body.response.read()
         return data
 
     @override

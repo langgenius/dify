@@ -771,6 +771,21 @@ def archive_workflow_runs(
 
 
 @click.command(
+    "backfill-workflow-run-offload-files",
+    help=(
+        "Verify and add surviving offload files to one V2 archive. "
+        "Pause archiving and catalog backfills for this scope during the upgrade."
+    ),
+)
+@click.option("--catalog-id", required=True, type=click.UUID, help="Archive catalog row ID reported by maintenance.")
+def backfill_workflow_run_offload_files(catalog_id: uuid.UUID) -> None:
+    from services.retention.workflow_run.bundle_archive_maintenance import WorkflowRunBundleArchiveMaintenance
+
+    WorkflowRunBundleArchiveMaintenance().backfill_offload_files(str(catalog_id))
+    click.echo(f"Verified offload archive for catalog row {catalog_id}.")
+
+
+@click.command(
     "backfill-workflow-run-archive-bundles",
     help="Backfill workflow-run archive bundle DB index from object-storage manifests.",
 )

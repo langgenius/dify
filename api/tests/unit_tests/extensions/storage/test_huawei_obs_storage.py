@@ -60,3 +60,11 @@ def test_delete_propagates_non_missing_storage_failures(
         _make_storage(client, monkeypatch).delete("retry.txt")
 
     assert client.deleted == [("test-bucket", "retry.txt")]
+
+
+def test_save_propagates_unsuccessful_put(monkeypatch: pytest.MonkeyPatch) -> None:
+    response = _ObsResponse(status=403, errorCode="AccessDenied")
+    storage = _make_storage(_HuaweiClient(response), monkeypatch)
+    monkeypatch.setattr(storage.client, "putObject", lambda **_kwargs: response)
+    with pytest.raises(RuntimeError, match="status=403, code=AccessDenied"):
+        storage.save("offload.json", b"{}")

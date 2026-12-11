@@ -5,6 +5,7 @@ from typing import override
 
 from baidubce.auth.bce_credentials import BceCredentials
 from baidubce.bce_client_configuration import BceClientConfiguration
+from baidubce.exception import BceHttpClientError
 from baidubce.services.bos.bos_client import BosClient
 
 from configs import dify_config
@@ -38,7 +39,12 @@ class BaiduObsStorage(BaseStorage):
 
     @override
     def load_once(self, filename: str) -> bytes:
-        response = self.client.get_object(bucket_name=self.bucket_name, key=filename)
+        try:
+            response = self.client.get_object(bucket_name=self.bucket_name, key=filename)
+        except BceHttpClientError as exc:
+            if exc.status_code == 404 and exc.code in ("NoSuchKey", b"NoSuchKey"):
+                raise FileNotFoundError(filename) from exc
+            raise
         data: bytes = response.data.read()
         return data
 

@@ -14,14 +14,19 @@ drifted, so an external cursor cannot pass an interrupted delete.
 """
 
 import datetime
+import hashlib
 import io
 import json
 import logging
+import re
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, TypedDict, cast
+from uuid import UUID, uuid4
 
 import pyarrow.parquet as pq
 import sqlalchemy as sa
@@ -32,13 +37,18 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from extensions.ext_database import db
+from extensions.ext_storage import storage as file_storage
+from extensions.storage.storage_type import StorageType
 from libs.archive_storage import (
     ArchiveStorage,
     ArchiveStorageError,
     ArchiveStorageNotConfiguredError,
     get_archive_storage,
 )
+from models.enums import CreatorUserRole, EndUserType
+from models.model import EndUser, UploadFile
 from models.trigger import WorkflowTriggerLog
 from models.workflow import (
     WorkflowAppLog,
@@ -48,6 +58,14 @@ from models.workflow import (
     WorkflowPauseReason,
     WorkflowRun,
     WorkflowRunArchiveBundle,
+)
+from repositories.file.upload_file_repository import get_archive_uploads
+from services.retention.workflow_run.archive_parquet import (
+    OFFLOAD_FILES_TABLE,
+    live_offload_files,
+    offload_file_ids,
+    read_offload_files,
+    write_offload_files,
 )
 from services.retention.workflow_run.constants import (
     ARCHIVE_BUNDLE_DELETE_STARTED_MARKER_NAME,
@@ -443,20 +461,62 @@ class WorkflowRunBundleArchiveMaintenance:
                     shard=shard,
                 )
             bundles = list(session.scalars(statement))
-        return [
-            ArchiveBundleCatalogEntry(
-                catalog_id=bundle.id,
-                tenant_id=bundle.tenant_id,
-                year=bundle.year,
-                month=bundle.month,
-                shard=bundle.shard,
-                bundle_id=bundle.bundle_id,
-                workflow_run_count=bundle.workflow_run_count,
-                row_count=bundle.row_count,
-                archive_bytes=bundle.archive_bytes,
-            )
-            for bundle in bundles
-        ]
+        return [self._catalog_entry(bundle) for bundle in bundles]
+
+    @staticmethod
+    def _catalog_entry(bundle: WorkflowRunArchiveBundle) -> ArchiveBundleCatalogEntry:
+        return ArchiveBundleCatalogEntry(
+            catalog_id=bundle.id,
+            tenant_id=bundle.tenant_id,
+            year=bundle.year,
+            month=bundle.month,
+            shard=bundle.shard,
+            bundle_id=bundle.bundle_id,
+            workflow_run_count=bundle.workflow_run_count,
+            row_count=bundle.row_count,
+            archive_bytes=bundle.archive_bytes,
+        )
+
+    def backfill_offload_files(self, catalog_id: str) -> None:
+        """Upgrade one locked V2 bundle. Publish its verified payload before the manifest and reconcile the index last.
+
+        A retry after publication checks the stored bundle again and repairs an interrupted index update.
+        """
+        storage = self.storage or self._get_archive_storage()
+        with self.session_factory.begin() as session:
+            row = session.get_one(WorkflowRunArchiveBundle, catalog_id, with_for_update=True)
+            catalog = self._catalog_entry(row)
+            self._lock_catalog_entry(session, catalog)
+            prefix = self._catalog_object_prefix(catalog)
+            manifest_key = f"{prefix}/{ARCHIVE_BUNDLE_MANIFEST_NAME}"
+            data = storage.get_object(manifest_key)
+            manifest = self._load_and_validate_manifest(data, object_prefix=prefix)
+            tables = manifest["tables"]
+            if OFFLOAD_FILES_TABLE in tables:
+                # The object-store commit may have succeeded while the catalog transaction rolled back.
+                catalog = replace(
+                    catalog,
+                    row_count=sum(t["row_count"] for t in tables.values()),
+                    archive_bytes=len(data) + sum(t["size_bytes"] for t in tables.values()),
+                )
+            self._validate_manifest_catalog_identity(manifest, catalog)
+            ref = BundleReference(catalog, prefix, manifest_key, len(data), manifest)
+            _, records, _ = self._validate_archive_object(storage, ref)
+            ids = offload_file_ids(records["workflow_node_execution_offload"], catalog.tenant_id)
+            if not ids:
+                return
+            entry = tables.get(OFFLOAD_FILES_TABLE)
+            needs_upgrade = entry is None
+            if entry is None:
+                entry = write_offload_files(session, storage, prefix, catalog.tenant_id, ids)
+            for _ in read_offload_files(storage, entry, prefix, catalog.tenant_id, ids):
+                pass
+            if needs_upgrade:
+                tables[OFFLOAD_FILES_TABLE] = entry
+                data = json.dumps(manifest).encode()
+                storage.put_object(manifest_key, data)
+            row.row_count = sum(t["row_count"] for t in tables.values())
+            row.archive_bytes = len(data) + sum(t["size_bytes"] for t in tables.values())
 
     @staticmethod
     def _validate_catalog_cursor_scope(
@@ -571,6 +631,11 @@ class WorkflowRunBundleArchiveMaintenance:
                 live_counts = {table_name: len(live_records[table_name]) for table_name in ARCHIVED_TABLES}
                 if any(live_counts.values()):
                     raise ValueError(f"Live rows exist for bundle with deleted marker: {live_counts}")
+                if entry := manifest["tables"].get(OFFLOAD_FILES_TABLE):
+                    tenant_id = bundle_ref.catalog.tenant_id
+                    ids = offload_file_ids(table_records["workflow_node_execution_offload"], tenant_id)
+                    for _ in read_offload_files(storage, entry, bundle_ref.object_prefix, tenant_id, ids):
+                        pass
                 if not self.dry_run:
                     self._delete_marker(storage, bundle_ref.object_prefix, ARCHIVE_BUNDLE_DELETE_STARTED_MARKER_NAME)
                     self._delete_marker(storage, bundle_ref.object_prefix, ARCHIVE_BUNDLE_RESTORED_MARKER_NAME)
@@ -581,6 +646,9 @@ class WorkflowRunBundleArchiveMaintenance:
 
             self._validate_live_archive_subset(manifest, table_records, live_records)
             result.validation_time = time.time() - validation_start
+
+            if OFFLOAD_FILES_TABLE in manifest["tables"] or live_records["workflow_node_execution_offload"]:
+                self._reconcile_offload_files(session, storage, bundle_ref, table_records, restore=False)
 
             if not any(live_records[table_name] for table_name in ARCHIVED_TABLES):
                 if not self.dry_run:
@@ -604,6 +672,7 @@ class WorkflowRunBundleArchiveMaintenance:
                 if any(remaining_counts.values()):
                     raise ValueError(f"Live rows remain after bundle delete: {remaining_counts}")
                 session.commit()
+                self._lock_catalog_entry(session, bundle_ref.catalog)
                 self._mark_deleted(storage, bundle_ref.object_prefix)
                 self._delete_marker(storage, bundle_ref.object_prefix, ARCHIVE_BUNDLE_DELETE_STARTED_MARKER_NAME)
                 self._delete_marker(storage, bundle_ref.object_prefix, ARCHIVE_BUNDLE_RESTORED_MARKER_NAME)
@@ -623,6 +692,7 @@ class WorkflowRunBundleArchiveMaintenance:
     ) -> BundleOperationResult:
         start_time = time.time()
         result = self._new_result(bundle_ref.manifest, bundle_ref.catalog.catalog_id)
+        written: dict[str, str] = {}
         try:
             validation_start = time.time()
             if not self.dry_run:
@@ -634,6 +704,9 @@ class WorkflowRunBundleArchiveMaintenance:
                     raise ValueError("delete started marker exists without a deleted marker; reconcile delete first")
                 restore_started = self._is_restore_started(storage, bundle_ref.object_prefix)
                 self._validate_live_counts(session, bundle_ref.manifest, expected_present=True)
+                if bundle_ref.manifest["tables"]["workflow_node_execution_offload"]["row_count"]:
+                    _, records, _ = self._validate_archive_object(storage, bundle_ref)
+                    self._restore_files_for_live_bundle(session, storage, bundle_ref, records, written)
                 result.validation_time = time.time() - validation_start
                 if restore_started and not self.dry_run:
                     self._mark_restored(storage, bundle_ref.object_prefix)
@@ -648,6 +721,7 @@ class WorkflowRunBundleArchiveMaintenance:
             if self._live_counts_match(session, manifest, expected_present=True):
                 if self.strict_content_validation:
                     self._validate_live_content(session, table_records)
+                self._restore_files_for_live_bundle(session, storage, bundle_ref, table_records, written)
                 result.validation_time = time.time() - validation_start
                 if not self.dry_run:
                     self._mark_restored(storage, bundle_ref.object_prefix)
@@ -660,6 +734,8 @@ class WorkflowRunBundleArchiveMaintenance:
 
             if not self.dry_run:
                 self._put_marker(storage, bundle_ref.object_prefix, ARCHIVE_BUNDLE_RESTORE_STARTED_MARKER_NAME)
+            self._reconcile_offload_files(session, storage, bundle_ref, table_records, restore=True, written=written)
+            if not self.dry_run:
                 restored_counts = self._restore_bundle_rows(session, table_records)
                 if restored_counts != result.table_counts:
                     self._validate_live_counts(session, manifest, expected_present=True)
@@ -667,10 +743,26 @@ class WorkflowRunBundleArchiveMaintenance:
                 if self.strict_content_validation:
                     self._validate_live_content(session, table_records)
                 session.commit()
+                written.clear()
+                self._lock_catalog_entry(session, bundle_ref.catalog)
                 self._mark_restored(storage, bundle_ref.object_prefix)
             result.success = True
         except Exception as e:
             session.rollback()
+            if written:
+                # A lost commit acknowledgement is ambiguous. Never remove a key the database adopted.
+                failures = []
+                with self.session_factory() as check:
+                    current = get_archive_uploads(check, set(written), lock=False)
+                    for file_id, key in written.items():
+                        if file_id not in current or current[file_id].key != key:
+                            try:
+                                file_storage.delete(key)
+                            except Exception as cleanup_error:
+                                logger.exception("Could not remove rolled-back restore object %s", key)
+                                failures.append(cleanup_error)
+                if failures:
+                    raise ExceptionGroup("Restore and rollback cleanup failed", [e, *failures]) from e
             result.error = str(e)
             logger.exception("Failed to restore V2 archive bundle %s", bundle_ref.object_prefix)
         result.elapsed_time = time.time() - start_time
@@ -707,6 +799,7 @@ class WorkflowRunBundleArchiveMaintenance:
                 WorkflowRunArchiveBundle.tenant_id == catalog_entry.tenant_id,
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if locked_catalog is None:
             raise ValueError("archive catalog row disappeared before bundle maintenance")
@@ -743,6 +836,9 @@ class WorkflowRunBundleArchiveMaintenance:
                     f"expected={info['row_count']}, actual={len(records)}"
                 )
             table_records[table_name] = records
+        # The file table is verified on disk and never materialized with the log tables.
+        if files := manifest["tables"].get(OFFLOAD_FILES_TABLE):
+            total_size += files["size_bytes"]
         if total_size != bundle_ref.catalog.archive_bytes:
             raise ValueError(
                 f"Archive object total size mismatch: expected={bundle_ref.catalog.archive_bytes}, actual={total_size}"
@@ -1015,6 +1111,134 @@ class WorkflowRunBundleArchiveMaintenance:
             deleted_counts[table_name] = self._delete_by_column(session, model, model.id, row_ids)
         return deleted_counts
 
+    def _restore_files_for_live_bundle(
+        self,
+        session: Session,
+        storage: ArchiveStorage,
+        ref: BundleReference,
+        table_records: dict[str, list[dict[str, Any]]],
+        written: dict[str, str],
+    ) -> None:
+        """Verify the current owners before repairing missing files on an already-present run or a retry."""
+        archived = table_records["workflow_node_execution_offload"]
+        if not archived:
+            return
+        node_ids = self._select_ids_by_run_ids(session, WorkflowNodeExecutionModel, ref.manifest["run_ids"])
+        live = self._load_records_by_column(
+            session,
+            WorkflowNodeExecutionOffload,
+            WorkflowNodeExecutionOffload.node_execution_id,
+            node_ids,
+            lock=not self.dry_run,
+        )
+        if self._records_checksum(live) != self._records_checksum(archived):
+            raise ValueError("Live offload references differ from archive")
+        self._reconcile_offload_files(session, storage, ref, table_records, restore=True, written=written)
+        if not self.dry_run:
+            session.commit()
+            written.clear()
+            self._lock_catalog_entry(session, ref.catalog)
+
+    def _reconcile_offload_files(
+        self,
+        session: Session,
+        storage: ArchiveStorage,
+        ref: BundleReference,
+        table_records: dict[str, list[dict[str, Any]]],
+        *,
+        restore: bool,
+        written: dict[str, str] | None = None,
+    ) -> None:
+        """Verify all referenced files before deletion, or reinstate missing files before the restore commit.
+
+        An old bundle can only restore references while the original uploads are readable. Preview never writes.
+        """
+        offloads = table_records["workflow_node_execution_offload"]
+        tenant_id = ref.catalog.tenant_id
+        ids = offload_file_ids(offloads, tenant_id)
+        entry = ref.manifest["tables"].get(OFFLOAD_FILES_TABLE)
+        if entry is None:
+            if not restore:
+                raise ValueError(
+                    f"Cannot delete live offload references for legacy bundle {ref.catalog.bundle_id}. "
+                    f"Run backfill-workflow-run-offload-files --catalog-id {ref.catalog.catalog_id}"
+                )
+            for _ in live_offload_files(session, tenant_id, ids, lock=not self.dry_run):
+                pass
+            return
+
+        write_missing = restore and not self.dry_run
+        # Stage only missing bytes on disk. Exhaust the validated archive and reject all conflicts
+        # before writing to primary storage, which does not participate in the database transaction.
+        with TemporaryDirectory() as directory:
+            pending: dict[str, tuple[str, Path]] = {}
+            end_user_uploads: dict[str, str] = {}
+            uploads = get_archive_uploads(session, ids, lock=not self.dry_run)
+            for upload, content in read_offload_files(storage, entry, ref.object_prefix, tenant_id, ids):
+                file_id = upload["id"]
+                live = uploads.get(file_id)
+                restored_prefix = f"upload_files/{tenant_id}/{UUID(file_id)}-"
+                if live is not None:
+                    if (
+                        live.tenant_id != tenant_id
+                        or (
+                            live.key != upload["key"]
+                            and not re.fullmatch(re.escape(restored_prefix) + r"[0-9a-f]{32}\.json", live.key)
+                        )
+                        or live.created_by != upload["created_by"]
+                        or live.created_by_role != upload["created_by_role"]
+                        or live.size != upload["size"]
+                        or (live.hash is not None and live.hash != hashlib.sha3_256(content).hexdigest())
+                    ):
+                        raise ValueError(f"Conflicting live upload for workflow node offload {file_id}")
+                    try:
+                        existing = file_storage.load(live.key)
+                    except FileNotFoundError:
+                        existing = None
+                    if existing is not None and existing != content:
+                        raise ValueError(f"Live offload file content differs from archive for {file_id}")
+                else:
+                    existing = None
+                    if restore and upload["created_by_role"] == CreatorUserRole.END_USER:
+                        end_user_uploads[upload["created_by"]] = file_id
+                if write_missing and existing is None:
+                    key = f"{restored_prefix}{uuid4().hex}.json"
+                    if live is None:
+                        restored = {**upload, "key": key, "storage_type": dify_config.STORAGE_TYPE}
+                        session.execute(sa.insert(UploadFile).values(self._prepare_insert_record(UploadFile, restored)))
+                    else:
+                        live.key = key
+                        live.storage_type = StorageType(dify_config.STORAGE_TYPE)
+                    path = Path(directory) / str(len(pending))
+                    path.write_bytes(content)
+                    pending[file_id] = key, path
+            # Guest claims update the live upload but do not record per-file transfer history.
+            for owners in self._chunks(sorted(end_user_uploads), 500):
+                confirmed = set(
+                    session.scalars(
+                        select(EndUser.id)
+                        .where(
+                            EndUser.id.in_(owners),
+                            EndUser.tenant_id == tenant_id,
+                            (EndUser.type != EndUserType.BROWSER) | EndUser.account_id.is_not(None),
+                        )
+                        .order_by(EndUser.id)
+                        .with_for_update(read=True)
+                    )
+                )
+                for owner in owners:
+                    if owner not in confirmed:
+                        raise ValueError(
+                            f"Cannot establish current ownership of reclaimed upload {end_user_uploads[owner]}"
+                        )
+            for file_id, (key, path) in pending.items():
+                assert written is not None
+                content = path.read_bytes()
+                written[file_id] = key
+                file_storage.save(key, content)
+                if file_storage.load(key) != content:
+                    raise ValueError(f"Restored offload file content differs from archive for {key}")
+
     def _restore_bundle_rows(
         self,
         session: Session,
@@ -1037,9 +1261,14 @@ class WorkflowRunBundleArchiveMaintenance:
         total = 0
         for chunk in self._chunks(records, _CHUNK_SIZE):
             converted = [self._prepare_insert_record(model, record) for record in chunk]
-            stmt = pg_insert(cast(Any, model.__table__)).values(converted)
-            stmt = stmt.on_conflict_do_nothing(index_elements=["id"])
-            result = session.execute(stmt)
+            table = cast(Any, model.__table__)
+            if session.get_bind().dialect.name == "mysql":
+                # Full restore requires absent source rows. A concurrent insert must roll back the attempt.
+                result = session.execute(sa.insert(table).values(converted))
+            else:
+                result = session.execute(
+                    pg_insert(table).values(converted).on_conflict_do_nothing(index_elements=["id"])
+                )
             total += cast(CursorResult, result).rowcount or 0
         return total
 

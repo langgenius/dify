@@ -40,12 +40,17 @@ class AzureBlobStorage(BaseStorage):
     @override
     def load_once(self, filename: str) -> bytes:
         if not self.bucket_name:
-            raise FileNotFoundError("Azure bucket name is not configured.")
+            raise ValueError("Azure bucket name is not configured.")
 
         client = self._sync_client()
         blob = client.get_container_client(container=self.bucket_name)
         blob = blob.get_blob_client(blob=filename)
-        data = blob.download_blob().readall()
+        try:
+            data = blob.download_blob().readall()
+        except ResourceNotFoundError as exc:
+            if getattr(exc, "error_code", None) == "BlobNotFound":
+                raise FileNotFoundError(filename) from exc
+            raise
         if not isinstance(data, bytes):
             raise TypeError(f"Expected bytes from blob.readall(), got {type(data).__name__}")
         return data

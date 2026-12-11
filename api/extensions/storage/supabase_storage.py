@@ -3,6 +3,7 @@ from collections.abc import Generator
 from pathlib import Path
 from typing import override
 
+from storage3.exceptions import StorageApiError
 from supabase import Client
 
 from configs import dify_config
@@ -35,7 +36,14 @@ class SupabaseStorage(BaseStorage):
 
     @override
     def load_once(self, filename: str) -> bytes:
-        content: bytes = self.client.storage.from_(self.bucket_name).download(filename)
+        try:
+            content: bytes = self.client.storage.from_(self.bucket_name).download(filename)
+        except StorageApiError as exc:
+            if exc.code in {"NoSuchKey", "NoSuchObject"} or (
+                exc.message == "Object not found" and str(exc.status) == "404"
+            ):
+                raise FileNotFoundError(filename) from exc
+            raise
         return content
 
     @override
