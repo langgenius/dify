@@ -106,8 +106,6 @@ class ConsoleAppAccess(Protocol):
 
 
 class ConsoleApps(Protocol):
-    def require_available_target(self, workspace_id: str, *, app_id: str | None, agent_id: str | None) -> None: ...
-
     def list_apps(self, context: RequestContext, params: AppListParams | StarredAppListParams) -> AppPage: ...
 
     def recent(self, context: RequestContext, params: AppListParams) -> list[RecentAppListItem]: ...
@@ -237,10 +235,6 @@ class ConsoleAppService:
         self._creators = creators
         self._tracing = tracing
         self._lifecycle = lifecycle
-
-    def require_available_target(self, context: RequestContext, *, app_id: str | None, agent_id: str | None) -> None:
-        """Check target availability after authorization without granting access to a missing or foreign target."""
-        self._apps.require_available_target(context.active_workspace_id, app_id=app_id, agent_id=agent_id)
 
     def access_ready(self, context: RequestContext, app_id: str) -> bool:
         """Whether an agent app has a published version its web app and Service API can serve."""

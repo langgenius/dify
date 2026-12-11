@@ -14,6 +14,7 @@ from libs.helper import escape_like_pattern
 from models import Account, EndUser, TenantAccountJoin, WorkflowAppLog, WorkflowRun
 from models.evaluation import EvaluationRun, EvaluationRunItem, EvaluationRunStatus, EvaluationTargetType
 from models.trigger import WorkflowTriggerLog
+from repositories.app.console_visibility import console_app_is_usable
 from services.workflow_app_log_query_service import (
     WorkflowAppLogAccount,
     WorkflowAppLogEndUser,
@@ -48,6 +49,8 @@ class WorkflowAppLogQueryRepository(WorkflowAppLogQuery):
     ) -> WorkflowAppLogPage:
         """Return the requested tenant and app's log page, enriching it with metrics when enabled."""
         with self._session_factory() as session:
+            if not console_app_is_usable(session, workspace_id=tenant_id, app_id=app_id):
+                return WorkflowAppLogPage(page=page, limit=limit, total=0, has_more=False, data=())
             workflow_run = aliased(WorkflowRun)
             stmt = (
                 select(

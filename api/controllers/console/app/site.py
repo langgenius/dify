@@ -1,6 +1,5 @@
 from uuid import UUID
 
-from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 from werkzeug.exceptions import NotFound
 
@@ -9,6 +8,7 @@ from controllers.common.rbac import AgentBehindApp, PlainApp, RBACCheck
 from controllers.common.schema import register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
@@ -96,7 +96,7 @@ register_schema_models(console_ns, AppSiteUpdatePayload, AppSiteResponse)
 
 
 @console_ns.route("/apps/<uuid:app_id>/site")
-class AppSite(Resource):
+class AppSite(ConsoleAppResource):
     @error_responses(AppNotFoundError)
     @console_ns.doc("update_app_site")
     @console_ns.doc(description="Update application site configuration")
@@ -106,7 +106,6 @@ class AppSite(Resource):
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(404, "App not found")
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=_APP_SITE_EDIT_ROLES,
         rbac_checks=[
             RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),
@@ -131,7 +130,7 @@ class AppSite(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/site/access-token-reset")
-class AppSiteAccessTokenReset(Resource):
+class AppSiteAccessTokenReset(ConsoleAppResource):
     @error_responses(AppNotFoundError)
     @console_ns.doc("reset_app_site_access_token")
     @console_ns.doc(description="Reset access token for application site")
@@ -140,7 +139,6 @@ class AppSiteAccessTokenReset(Resource):
     @console_ns.response(403, "Insufficient permissions (admin/owner required)")
     @console_ns.response(404, "App or site not found")
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=_APP_SITE_TOKEN_RESET_ROLES,
         rbac_checks=[
             RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),

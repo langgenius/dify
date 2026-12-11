@@ -17,6 +17,7 @@ from models.agent_config_entities import WorkflowNodeJobConfig
 from models.external_agent import ExternalAgentHead
 from models.model import App
 from models.workflow import Workflow
+from repositories.app.console_visibility import resolve_console_app
 from services.external_agents.contracts import (
     ExternalAgentConflictError,
     ExternalAgentForbiddenError,
@@ -197,7 +198,7 @@ class ExternalWorkflowBindingRepository:
             )
             if role not in {"owner", "admin", "editor"}:
                 raise ExternalAgentForbiddenError("Current workspace editor access is required.")
-            app = session.scalar(select(App).where(App.id == app_id, App.tenant_id == context.active_workspace_id))
+            app = resolve_console_app(session, select(App), workspace_id=context.active_workspace_id, app_id=app_id)
             if app is None:
                 raise ExternalAgentNotFoundError("Workflow application not found.")
             workflow = session.scalar(

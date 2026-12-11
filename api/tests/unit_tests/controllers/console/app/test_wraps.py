@@ -125,7 +125,7 @@ def test_get_app_model_hides_only_workflow_backing_apps(
 
     args = (sqlite_session,) if inject_session else ()
     decorated: Callable[..., str] = Handler().get
-    if workflow_only:
+    if workflow_only or status == AgentStatus.ARCHIVED:
         with pytest.raises(AppNotFoundError):
             decorated(*args, app_id=app_model.id)
     else:

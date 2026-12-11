@@ -1,7 +1,7 @@
 """SQL visibility predicate shared by Console app persistence adapters."""
 
-from sqlalchemy import ColumnElement, Select, exists, or_
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, Select, exists, or_, select
+from sqlalchemy.orm import Session, scoped_session
 
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentScope, AgentStatus
 from models.enums import AppStatus
@@ -24,7 +24,7 @@ def console_visible_condition() -> ColumnElement[bool]:
 
 
 def resolve_console_app[T](
-    session: Session,
+    session: Session | scoped_session,
     projection: Select[tuple[T]],
     *,
     workspace_id: str,
@@ -55,3 +55,8 @@ def resolve_console_app[T](
     if disabled:
         raise ConsoleResourceQuotaDisabledError("app")
     return item
+
+
+def console_app_is_usable(session: Session, *, workspace_id: str, app_id: str) -> bool:
+    """A parent-resource precheck for operations whose projection cannot return the App."""
+    return resolve_console_app(session, select(App.id), workspace_id=workspace_id, app_id=app_id) is not None

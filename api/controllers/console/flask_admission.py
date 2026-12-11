@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 from functools import wraps
 from http import HTTPStatus
-from typing import Concatenate, Literal
+from typing import Concatenate
 
 from flask import Response, abort, request
 from werkzeug.exceptions import Forbidden, Unauthorized
@@ -11,7 +11,6 @@ from werkzeug.exceptions import Forbidden, Unauthorized
 from configs import dify_config
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
 from controllers.console.admin import admin_required
-from controllers.console.app.error import AppQuotaDisabledError
 from controllers.console.workspace.error import AccountNotInitializedError
 from controllers.console.wraps import (
     account_initialization_required,
@@ -25,7 +24,6 @@ from controllers.console.wraps import (
 from core.logging.context import get_request_id, get_trace_id
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
-from extensions.ext_application_services import application_services
 from extensions.ext_login import ACCOUNT_ONLY_ADMISSION_ATTR
 from libs.login import (
     current_account_with_tenant,
@@ -36,8 +34,6 @@ from libs.oauth_bearer import bearer_feature_required
 from libs.token import extract_console_cookie_token, is_admin_api_key_request
 from machinery.context import AccountRequestContext, RequestContext
 from models.account import AccountStatus
-from services.agent.errors import AgentQuotaDisabledError
-from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.system_feature_service import SystemFeatureService
 
 
@@ -117,7 +113,6 @@ def console_account_admission[T, **P, R](
     allowed_roles: frozenset[TenantAccountRole] | None = None,
     rbac_checks: Sequence[RBACCheck] | None = None,
     require_active_workspace: bool = True,
-    workspace_quota_target: Literal["app_id", "agent_id"] | None = None,
 ) -> Callable[
     [Callable[Concatenate[T, RequestContext, P], R]],
     Callable[Concatenate[T, P], R | Response],
@@ -126,9 +121,8 @@ def console_account_admission[T, **P, R](
 
     Checks run in a fixed order: setup, login/CSRF, optional account
     initialization, edition, license, feature and billing/rate-limit checks, role/RBAC
-    checks, then context construction. For operations on a quota-managed workspace
-    resource, name its path parameter in ``workspace_quota_target`` to check its
-    availability after authorization. Account admission alone makes no assumption
+    checks, then context construction. The owning operation resolves resources,
+    availability and resource-specific errors; account admission makes no assumption
     about the ownership or availability of resources named in the URL.
 
     With ``require_active_workspace=False`` an account without a current workspace is admitted
@@ -169,19 +163,6 @@ def console_account_admission[T, **P, R](
                 request_id=get_request_id(),
                 trace_id=get_trace_id() or request.headers.get("X-Trace-Id"),
             )
-            if workspace_quota_target is not None:
-                target_id = str(kwargs[workspace_quota_target])
-                try:
-                    application_services().apps.console.require_available_target(
-                        request_context,
-                        app_id=target_id if workspace_quota_target == "app_id" else None,
-                        agent_id=target_id if workspace_quota_target == "agent_id" else None,
-                    )
-                except ConsoleResourceQuotaDisabledError as error:
-                    http_error = (
-                        AgentQuotaDisabledError() if error.resource_type == "agent" else AppQuotaDisabledError()
-                    )
-                    raise http_error from error
             return view(self, request_context, *args, **kwargs)
 
         if rbac_checks is not None:

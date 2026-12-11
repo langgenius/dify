@@ -14,11 +14,18 @@ from models.enums import (
     WorkflowTriggerStatus,
 )
 from models.evaluation import EvaluationRun, EvaluationRunItem, EvaluationRunStatus, EvaluationTargetType
-from models.model import EndUser
+from models.model import AppMode, EndUser
 from models.trigger import WorkflowTriggerLog
 from models.workflow import WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun, WorkflowType
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from services.workflow_app_log_query_service import WorkflowAppLogAccount, WorkflowAppLogEndUser
+from tests.helpers.unit.model_factories import make_app
+
+
+@pytest.fixture(autouse=True)
+def parent_app(sqlite_session: Session) -> None:
+    sqlite_session.add(make_app(app_id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW))
+    sqlite_session.commit()
 
 
 def _log(

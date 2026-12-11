@@ -4,13 +4,13 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
@@ -83,7 +83,7 @@ register_schema_models(
 
 
 @console_ns.route("/apps/<uuid:app_id>/conversation-variables")
-class ConversationVariablesApi(Resource):
+class ConversationVariablesApi(ConsoleAppResource):
     @error_responses(AppNotFoundError)
     @console_ns.doc("get_conversation_variables")
     @console_ns.doc(description="Get conversation variables for an application")
@@ -95,7 +95,6 @@ class ConversationVariablesApi(Resource):
         console_ns.models[PaginatedConversationVariableResponse.__name__],
     )
     @console_account_admission(
-        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
     def get(self, request_context: RequestContext, app_id: UUID):

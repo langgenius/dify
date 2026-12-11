@@ -6,7 +6,6 @@ from typing import Literal
 from uuid import UUID
 
 from flask import request
-from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 from werkzeug.exceptions import NotFound
 
@@ -211,7 +210,7 @@ class AgentTraceRunRetryApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/trace-runs/<string:source_kind>/<uuid:source_id>")
-class AppTraceRunApi(Resource):
+class AppTraceRunApi(ConsoleAppResource):
     @error_responses(TraceSourceNotFoundError, TraceNodeNotFoundError)
     @console_ns.doc(
         "get_app_trace_run",
@@ -223,15 +222,13 @@ class AppTraceRunApi(Resource):
     @console_ns.response(
         200, "Frozen trace destination and export state", console_ns.models[TraceRunStatusResponse.__name__]
     )
-    @console_account_admission(
-        workspace_quota_target="app_id", rbac_checks=[RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp())])
     def get(self, context: RequestContext, app_id: UUID, source_kind: str, source_id: UUID):
         return _status(context, str(app_id), _source_kind_adapter.validate_python(source_kind), str(source_id))
 
 
 @console_ns.route("/apps/<uuid:app_id>/trace-runs/<string:source_kind>/<uuid:source_id>/retry")
-class AppTraceRunRetryApi(Resource):
+class AppTraceRunRetryApi(ConsoleAppResource):
     @error_responses(*_TRACE_ERRORS.values())
     @console_ns.doc(
         "retry_app_trace_run",
@@ -245,7 +242,6 @@ class AppTraceRunRetryApi(Resource):
         200, "Retry state for the same frozen destination", console_ns.models[TraceRunStatusResponse.__name__]
     )
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())],
     )

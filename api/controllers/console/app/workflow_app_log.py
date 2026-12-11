@@ -2,12 +2,12 @@ from datetime import datetime
 from typing import Any
 
 from dateutil.parser import isoparse
-from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_schema_models
 from controllers.console import console_ns
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.app.wraps import get_app_model
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, model_validate
@@ -136,7 +136,7 @@ register_schema_models(
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-app-logs")
-class WorkflowAppLogApi(Resource):
+class WorkflowAppLogApi(ConsoleAppResource):
     @console_ns.doc("get_workflow_app_logs")
     @console_ns.doc(description="Get workflow application execution logs")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -147,7 +147,6 @@ class WorkflowAppLogApi(Resource):
         console_ns.models[WorkflowAppLogPaginationResponse.__name__],
     )
     @console_account_admission(
-        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp())],
     )
     @get_app_model(mode=[AppMode.WORKFLOW])

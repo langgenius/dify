@@ -2,7 +2,6 @@ from http import HTTPStatus
 from typing import Literal
 from uuid import UUID
 
-from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 
 from controllers.common.errors import ConversationNotFoundHTTPError, InvalidArgumentError, UnauthorizedError
@@ -10,6 +9,7 @@ from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, validate_request
 from enums.account import TenantAccountRole
@@ -33,7 +33,7 @@ from libs.datetime_utils import parse_time_range
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from services.app.console_service import ConsoleAppNotFoundError
+from services.app.console_service import ConsoleAppNotFoundError, ConsoleResourceQuotaDisabledError
 from services.entities.conversation_entities import ConsoleConversationFilters
 from services.errors.base import NoPermissionError
 from services.errors.conversation import ConversationNotExistsError
@@ -83,7 +83,7 @@ register_response_schema_models(
 
 
 @console_ns.route("/apps/<uuid:app_id>/completion-conversations")
-class CompletionConversationApi(Resource):
+class CompletionConversationApi(ConsoleAppResource):
     @error_responses(AppNotFoundError)
     @console_ns.doc("list_completion_conversations")
     @console_ns.doc(description="Get completion conversations with pagination and filtering")
@@ -95,7 +95,6 @@ class CompletionConversationApi(Resource):
     @console_ns.response(HTTPStatus.NOT_FOUND, "App not found")
     @console_ns.response(HTTPStatus.UNPROCESSABLE_ENTITY, "Invalid query parameters")
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -103,6 +102,8 @@ class CompletionConversationApi(Resource):
         queries = application_services().conversation_queries
         try:
             scope = queries.get_console_scope(request_context, str(app_id), kind="completion")
+        except ConsoleResourceQuotaDisabledError:
+            raise
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError(str(exc)) from exc
         except NoPermissionError as exc:
@@ -125,13 +126,15 @@ class CompletionConversationApi(Resource):
                     limit=req_data.limit,
                 ),
             )
+        except ConsoleResourceQuotaDisabledError:
+            raise
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError(str(exc)) from exc
         return dump_response(ConversationPaginationResponse, page)
 
 
 @console_ns.route("/apps/<uuid:app_id>/completion-conversations/<uuid:conversation_id>")
-class CompletionConversationDetailApi(Resource):
+class CompletionConversationDetailApi(ConsoleAppResource):
     @error_responses(AppNotFoundError, ConversationNotFoundHTTPError)
     @console_ns.doc("get_completion_conversation")
     @console_ns.doc(description="Get completion conversation details with messages")
@@ -141,7 +144,6 @@ class CompletionConversationDetailApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.NOT_FOUND, "App or conversation not found")
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -156,6 +158,8 @@ class CompletionConversationDetailApi(Resource):
             services.conversation_commands.mark_console_read(
                 request_context, str(app_id), str(conversation_id), kind="completion"
             )
+        except ConsoleResourceQuotaDisabledError:
+            raise
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError(str(exc)) from exc
         except ConversationNotExistsError as exc:
@@ -171,7 +175,6 @@ class CompletionConversationDetailApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.NOT_FOUND, "App or conversation not found")
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
     )
@@ -180,6 +183,8 @@ class CompletionConversationDetailApi(Resource):
             application_services().conversation_commands.delete_console(
                 request_context, str(app_id), str(conversation_id), kind="completion"
             )
+        except ConsoleResourceQuotaDisabledError:
+            raise
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError(str(exc)) from exc
         except ConversationNotExistsError as exc:
@@ -188,7 +193,7 @@ class CompletionConversationDetailApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/chat-conversations")
-class ChatConversationApi(Resource):
+class ChatConversationApi(ConsoleAppResource):
     @error_responses(AppNotFoundError)
     @console_ns.doc("list_chat_conversations")
     @console_ns.doc(description="Get chat conversations with pagination and filtering")
@@ -202,7 +207,6 @@ class ChatConversationApi(Resource):
     @console_ns.response(HTTPStatus.NOT_FOUND, "App not found")
     @console_ns.response(HTTPStatus.UNPROCESSABLE_ENTITY, "Invalid query parameters")
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -210,6 +214,8 @@ class ChatConversationApi(Resource):
         queries = application_services().conversation_queries
         try:
             scope = queries.get_console_scope(request_context, str(app_id), kind="chat")
+        except ConsoleResourceQuotaDisabledError:
+            raise
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError(str(exc)) from exc
         except NoPermissionError as exc:
@@ -232,13 +238,15 @@ class ChatConversationApi(Resource):
                     limit=req_data.limit,
                 ),
             )
+        except ConsoleResourceQuotaDisabledError:
+            raise
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError(str(exc)) from exc
         return dump_response(ConversationWithSummaryPaginationResponse, page)
 
 
 @console_ns.route("/apps/<uuid:app_id>/chat-conversations/<uuid:conversation_id>")
-class ChatConversationDetailApi(Resource):
+class ChatConversationDetailApi(ConsoleAppResource):
     @error_responses(AppNotFoundError, ConversationNotFoundHTTPError)
     @console_ns.doc("get_chat_conversation")
     @console_ns.doc(description="Get chat conversation details")
@@ -248,7 +256,6 @@ class ChatConversationDetailApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.NOT_FOUND, "App or conversation not found")
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -263,6 +270,8 @@ class ChatConversationDetailApi(Resource):
             services.conversation_commands.mark_console_read(
                 request_context, str(app_id), str(conversation_id), kind="chat"
             )
+        except ConsoleResourceQuotaDisabledError:
+            raise
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError(str(exc)) from exc
         except ConversationNotExistsError as exc:
@@ -278,7 +287,6 @@ class ChatConversationDetailApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.NOT_FOUND, "App or conversation not found")
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
     )
@@ -287,6 +295,8 @@ class ChatConversationDetailApi(Resource):
             application_services().conversation_commands.delete_console(
                 request_context, str(app_id), str(conversation_id), kind="chat"
             )
+        except ConsoleResourceQuotaDisabledError:
+            raise
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError(str(exc)) from exc
         except ConversationNotExistsError as exc:
@@ -295,7 +305,7 @@ class ChatConversationDetailApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/advanced-chat/workflows/draft/conversations/workspaces/retire")
-class AdvancedChatDebugConversationWorkspacesRetireApi(Resource):
+class AdvancedChatDebugConversationWorkspacesRetireApi(ConsoleAppResource):
     @error_responses(AppNotFoundError)
     @console_ns.doc("retire_advanced_chat_debug_conversation_workspaces")
     @console_ns.doc(description="Retire the Agent workspaces of the caller's ended Chatflow debug conversations")
@@ -305,7 +315,6 @@ class AdvancedChatDebugConversationWorkspacesRetireApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.NOT_FOUND, "App not found")
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()),),
     )
@@ -314,6 +323,8 @@ class AdvancedChatDebugConversationWorkspacesRetireApi(Resource):
             application_services().conversation_commands.retire_console_debug_agent_workspaces(
                 request_context, str(app_id)
             )
+        except ConsoleResourceQuotaDisabledError:
+            raise
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError(str(exc)) from exc
         return "", HTTPStatus.NO_CONTENT

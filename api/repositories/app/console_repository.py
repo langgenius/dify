@@ -48,7 +48,7 @@ from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconTyp
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
-from repositories.app.availability import agent_quota_disabled, app_quota_disabled, available_app
+from repositories.app.availability import available_app
 from repositories.app.console_visibility import resolve_console_app
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
@@ -62,7 +62,6 @@ from services.agent.errors import (
 from services.app.console_service import (
     ConsoleAppNotFoundError,
     ConsoleApps,
-    ConsoleResourceQuotaDisabledError,
 )
 from services.app.query_service import AppDescription, DiscoveryApps, RelatedApps
 from services.app_creation_records import create_installed_app_record, create_site_record
@@ -115,26 +114,6 @@ class StageTargetEvaluationCleanup(Protocol):
     def __call__(self, *, session: Session, tenant_id: str, target_type: str, target_id: str) -> None:
         """Delete evaluation records in the caller's session without committing it."""
         ...
-
-
-def find_console_app(session: Session, *, workspace_id: str, app_id: str, include_disabled: bool = False) -> App | None:
-    """Resolve an owned Console App; only export/deletion may include quota-disabled identities."""
-    app = session.scalar(
-        select(App)
-        .where(
-            App.id == app_id,
-            App.tenant_id == workspace_id,
-            App.status.in_((AppStatus.NORMAL, AppStatus.DISABLED)) if include_disabled else available_app(),
-        )
-        .limit(1)
-    )
-    if app is not None:
-        binding = app.agent_app_binding_with_session(session=session, include_archived=True)
-        if binding is not None and (
-            binding.scope == AgentScope.WORKFLOW_ONLY or binding.status == AgentStatus.ARCHIVED
-        ):
-            return None
-    return app
 
 
 def require_console_app(
@@ -403,34 +382,6 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
             state = self._locked_webapp_state(session, identity, tenant_id=tenant_id, app_id=app_id)
             state.removed_at = removed_at
             state.favorited_at = None
-
-    def require_available_target(self, workspace_id: str, *, app_id: str | None, agent_id: str | None) -> None:
-        """Identify quota locking without turning it into a missing-resource or authorization response."""
-        with self._session_factory() as session:
-            if (
-                app_id is not None
-                and session.scalar(
-                    select(App.id).where(
-                        App.tenant_id == workspace_id,
-                        App.id == app_id,
-                        app_quota_disabled(),
-                    )
-                )
-                is not None
-            ):
-                raise ConsoleResourceQuotaDisabledError("app")
-            if (
-                agent_id is not None
-                and session.scalar(
-                    select(Agent.id).where(
-                        Agent.tenant_id == workspace_id,
-                        Agent.id == agent_id,
-                        agent_quota_disabled(),
-                    )
-                )
-                is not None
-            ):
-                raise ConsoleResourceQuotaDisabledError("agent")
 
     def get_agent_binding(self, workspace_id: str, app_id: str) -> AppAgentBinding | None:
         with self._session_factory() as session:
@@ -818,10 +769,6 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
             )
         ).all()
         return set(starred_app_ids)
-
-    @staticmethod
-    def get_console_app_by_id(app_id: str, workspace_id: str, session: Session) -> App | None:
-        return find_console_app(session, workspace_id=workspace_id, app_id=app_id)
 
     @staticmethod
     def get_visible_app_by_id(

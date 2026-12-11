@@ -10,9 +10,8 @@ from libs.datetime_utils import naive_utc_now
 from libs.helper import escape_like_pattern
 from libs.pagination import paginate_query
 from models.dataset import DatasetCollectionBinding
-from models.enums import AppStatus
 from models.model import App, AppAnnotationHitHistory, AppAnnotationSetting, Message, MessageAnnotation
-from repositories.app.console_repository import find_console_app
+from repositories.app.console_visibility import resolve_console_app
 from services.annotation_command_service import (
     AnnotationDeletionResult,
     AnnotationSettingNotFoundError,
@@ -45,10 +44,7 @@ class AnnotationRepository(AnnotationQuery, AnnotationWriteStore, AnnotationAppQ
     @override
     def count(self, *, tenant_id: str, app_id: str) -> int:
         with self._session_factory() as session:
-            # Only count previously used Console's hidden-app gate; the other
-            # annotation reads retain their tenant/app/status-only visibility.
-            if find_console_app(session, workspace_id=tenant_id, app_id=app_id) is None:
-                raise AnnotationAppNotFoundError(f"App {app_id} is unavailable in workspace {tenant_id}")
+            self._require_app(session, tenant_id=tenant_id, app_id=app_id)
             return (
                 session.scalar(
                     select(func.count()).select_from(MessageAnnotation).where(MessageAnnotation.app_id == app_id)
@@ -333,10 +329,5 @@ class AnnotationRepository(AnnotationQuery, AnnotationWriteStore, AnnotationAppQ
 
     @staticmethod
     def _require_app(session: Session, *, tenant_id: str, app_id: str) -> None:
-        if (
-            session.scalar(
-                select(App.id).where(App.id == app_id, App.tenant_id == tenant_id, App.status == AppStatus.NORMAL)
-            )
-            is None
-        ):
+        if resolve_console_app(session, select(App.id), workspace_id=tenant_id, app_id=app_id) is None:
             raise AnnotationAppNotFoundError(f"App {app_id} is unavailable in workspace {tenant_id}")

@@ -8,9 +8,8 @@ from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.enums import AppStatus
 from models.model import App, TraceAppConfig
-from repositories.app.console_visibility import console_visible_condition
+from repositories.app.console_visibility import resolve_console_app
 from services.app_tracing_config_service import (
     AppTraceSettings,
     AppTracingConfigAppNotFoundError,
@@ -195,15 +194,8 @@ class SQLAlchemyAppTracingConfigRepository(AppTracingConfigStore, TracingPolicyQ
 
     @staticmethod
     def _require_app(session: Session, workspace_id: str, app_id: str, *, lock: bool = False) -> App:
-        statement = select(App).where(
-            App.id == app_id,
-            App.tenant_id == workspace_id,
-            App.status == AppStatus.NORMAL,
-            console_visible_condition(),
-        )
-        if lock:
-            statement = statement.with_for_update()
-        app = session.scalar(statement)
+        statement = select(App).with_for_update() if lock else select(App)
+        app = resolve_console_app(session, statement, workspace_id=workspace_id, app_id=app_id)
         if app is None:
             raise AppTracingConfigAppNotFoundError
         return app

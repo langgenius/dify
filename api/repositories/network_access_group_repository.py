@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models import App
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentScope, AgentStatus
+from repositories.app.console_visibility import resolve_console_app
 from services.network_access_group_service import (
     NetworkAccessGroupAppQuery,
     NetworkAccessGroupAppQueryError,
@@ -24,20 +25,10 @@ class SQLAlchemyNetworkAccessGroupAppRepository(NetworkAccessGroupAppQuery):
     def get_manageable_app(self, *, workspace_id: str, app_id: str) -> NetworkAccessGroupAppRecord | None:
         try:
             with self._session_factory() as session:
-                app = session.scalar(
-                    select(App)
-                    .where(
-                        App.id == app_id,
-                        App.tenant_id == workspace_id,
-                        App.status == "normal",
-                    )
-                    .limit(1)
-                )
+                app = resolve_console_app(session, select(App), workspace_id=workspace_id, app_id=app_id)
                 if app is None:
                     return None
                 binding = app.agent_app_binding_with_session(session=session, include_archived=True)
-                if binding is not None and binding.scope == AgentScope.WORKFLOW_ONLY:
-                    return None
                 bound_agent_id = (
                     str(binding.id)
                     if binding is not None

@@ -17,7 +17,7 @@ from enums.account import TenantAccountRole
 from extensions.storage.storage_type import StorageType
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin
-from models.agent import WorkflowAgentNodeBinding
+from models.agent import Agent, WorkflowAgentNodeBinding
 from models.base import TypeBase
 from models.enums import ConversationFromSource, CreatorUserRole
 from models.external_agent import (
@@ -138,6 +138,7 @@ def sessions() -> Iterator[sessionmaker[Session]]:
             Message,
             TraceAppConfig,
             UploadFile,
+            Agent,
             WorkflowAgentNodeBinding,
             ExternalAgentHead,
             ExternalAgentConnectionRevision,

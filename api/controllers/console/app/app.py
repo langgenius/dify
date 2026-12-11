@@ -3,7 +3,6 @@ from http import HTTPStatus
 from typing import Literal, Self, override
 
 from flask import send_file
-from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator, model_validator
 from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
@@ -19,7 +18,6 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.app.error import (
     AppNotFoundError,
-    AppQuotaDisabledError,
     InvalidTracingConfigError,
     TracingConfigConflictError,
     TracingConfigNotFoundError,
@@ -27,6 +25,7 @@ from controllers.console.app.error import (
     TracingProviderUnavailableError,
     UnsupportedTracingProviderError,
 )
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.app.response import app_detail_response
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.models import LoadBalancingPayload
@@ -65,8 +64,6 @@ from services.agent.errors import RosterAgentPackageExportFailedError
 from services.app.console_service import (
     AppExportAgentNotFoundError,
     AppExportPaidPlanRequiredError,
-    ConsoleAppNotFoundError,
-    ConsoleResourceQuotaDisabledError,
     CreatorsPlatformDisabledError,
     InvalidAppAccessModesError,
     InvalidAppExportError,
@@ -314,19 +311,13 @@ _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, Tenan
 _ADMIN_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
 
 
-class AppResource(Resource):
+class AppResource(ConsoleAppResource):
     """Translate application failures at the HTTP boundary for all app routes."""
 
     @override
     def dispatch_request(self, *args, **kwargs):
         try:
             return super().dispatch_request(*args, **kwargs)
-        except AppExportAgentNotFoundError as error:
-            raise NotFound(str(error)) from error
-        except ConsoleResourceQuotaDisabledError as error:
-            raise AppQuotaDisabledError() from error
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
         except (InvalidAppExportError, InvalidAppAccessModesError) as error:
             raise BadRequest(str(error)) from error
         except (AppExportPaidPlanRequiredError, NoPermissionError) as error:
@@ -527,9 +518,12 @@ class AppExportApi(AppResource):
     )
     def get(self, context: RequestContext, app_id: uuid.UUID):
         query = validate_request(AppExportQuery)
-        exported = application_services().apps.console.export(
-            context, str(app_id), AppExportOptions(**query.model_dump())
-        )
+        try:
+            exported = application_services().apps.console.export(
+                context, str(app_id), AppExportOptions(**query.model_dump())
+            )
+        except AppExportAgentNotFoundError as error:
+            raise NotFound(str(error)) from error
         if isinstance(exported, str):
             return AppExportResponse(data=exported).model_dump(mode="json")
         try:

@@ -1,6 +1,5 @@
 from uuid import UUID
 
-from flask_restx import Resource
 from pydantic import BaseModel, Field
 
 from controllers.common.rbac import PlainApp, RBACCheck
@@ -17,6 +16,7 @@ from controllers.console.app.error import (
     TracingProviderUnavailableError,
     UnsupportedTracingProviderError,
 )
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
@@ -102,7 +102,7 @@ register_response_schema_models(console_ns, TraceAppConfigResponse)
 
 
 @console_ns.route("/apps/<uuid:app_id>/trace-config")
-class TraceAppConfigApi(Resource):
+class TraceAppConfigApi(ConsoleAppResource):
     """
     Manage trace app configurations
     """
@@ -123,7 +123,6 @@ class TraceAppConfigApi(Resource):
     @console_ns.response(404, "Application not found")
     @console_ns.response(500, "Tracing configuration processing failed")
     @console_account_admission(
-        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())],
     )
     @model_validate(TraceProviderQuery)
@@ -182,7 +181,6 @@ class TraceAppConfigApi(Resource):
     @console_ns.response(409, "Tracing configuration already exists")
     @console_ns.response(500, "Tracing configuration processing failed")
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=_APP_TRACING_CONFIG_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())],
     )
@@ -245,7 +243,6 @@ class TraceAppConfigApi(Resource):
     @console_ns.response(404, "Application or tracing configuration not found")
     @console_ns.response(500, "Tracing configuration processing failed")
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=_APP_TRACING_CONFIG_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())],
     )
@@ -299,7 +296,6 @@ class TraceAppConfigApi(Resource):
     @console_ns.response(404, "Application or tracing configuration not found")
     @console_ns.response(500, "Tracing configuration processing failed")
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=_APP_TRACING_CONFIG_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())],
     )

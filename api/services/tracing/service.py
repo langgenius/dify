@@ -711,6 +711,8 @@ class ApplicationTracingService(TraceCollector):
         node_execution_id: str | None,
     ) -> tuple[TraceRun | None, str | None]:
         """Resolve node log aliases through their owned workflow, outside SQL transactions."""
+        if not self._sources.console_app_exists(tenant_id=tenant_id, app_id=app_id):
+            raise TraceCollectionNotFoundError("tracing_source_not_found")
         source = self._source(tenant_id=tenant_id, app_id=app_id, kind=source_kind, source_id=source_id)
         if source is None:
             raise TraceCollectionNotFoundError("tracing_source_not_found")

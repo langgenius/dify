@@ -9,17 +9,16 @@ from collections.abc import Callable
 from functools import wraps
 from typing import cast, overload
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session, scoped_session
 
 from controllers.common.session import with_session
-from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.error import AppNotFoundError, AppQuotaDisabledError
 from extensions.ext_database import db
 from libs.external_api import document_errors
 from libs.login import current_account_with_tenant
 from models import App, AppMode
-from models.agent import AgentScope, AgentStatus
-from models.enums import AppStatus
+from services.app.console_gateway import load_console_app_model
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 
 __all__ = [
     "get_app_model",
@@ -30,26 +29,13 @@ __all__ = [
 def _load_app_model(session: Session | scoped_session, app_id: str) -> App | None:
     """Load the tenant-scoped Console app row through the given session."""
     _, current_tenant_id = current_account_with_tenant()
-    app_model = session.scalar(
-        select(App)
-        .where(
-            App.id == app_id,
-            App.tenant_id == current_tenant_id,
-            App.status == AppStatus.NORMAL,
-        )
-        .limit(1)
-    )
-    if app_model is not None:
-        binding = app_model.agent_app_binding_with_session(session=session, include_archived=True)
-        if binding is not None and (
-            binding.scope == AgentScope.WORKFLOW_ONLY or binding.status == AgentStatus.DISABLED
-        ):
-            return None
-    return app_model
+    try:
+        return load_console_app_model(session, workspace_id=current_tenant_id, app_id=app_id)
+    except ConsoleResourceQuotaDisabledError as error:
+        raise AppQuotaDisabledError() from error
 
 
 def _load_app_model_from_scoped_session(app_id: str) -> App | None:
-    """Load the app row for legacy handlers that have not adopted request session injection yet."""
     return _load_app_model(db.session, app_id)
 
 
@@ -129,7 +115,7 @@ def get_app_model[**P, R](
 
             return view_func(*args, **kwargs)
 
-        return document_errors(decorated_view, AppNotFoundError)
+        return document_errors(decorated_view, AppNotFoundError, AppQuotaDisabledError)
 
     if view is None:
         return decorator

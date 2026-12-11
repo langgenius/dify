@@ -5,12 +5,12 @@ from typing import Any
 from uuid import UUID
 
 from flask import request
-from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field
 
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.agent.external import external_call
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -37,10 +37,10 @@ register_response_schema_models(console_ns, ExternalWorkflowRebindResponse)
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/external-agent-bindings/<string:node_id>/rebind")
-class ExternalWorkflowRebindApi(Resource):
+class ExternalWorkflowRebindApi(ConsoleAppResource):
     @console_ns.expect(console_ns.models[ExternalWorkflowRebindPayload.__name__])
     @console_ns.response(200, "Committed binding set", console_ns.models[ExternalWorkflowRebindResponse.__name__])
-    @console_account_admission(workspace_quota_target="app_id")
+    @console_account_admission()
     def post(self, context: RequestContext, app_id: UUID, node_id: str) -> Any:
         payload = ExternalWorkflowRebindPayload.model_validate(request.get_json())
         result = external_call(

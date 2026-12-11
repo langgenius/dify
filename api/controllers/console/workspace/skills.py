@@ -15,6 +15,7 @@ from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.common.session import with_session
 from controllers.console import console_ns
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.error import SkillFilenameMissingError, SkillRequestError
 from controllers.console.wraps import (
@@ -841,9 +842,9 @@ class WorkspaceSkillVersionApi(Resource):
 
 
 @console_ns.route("/workspaces/current/agents/<string:agent_id>/skills")
-class WorkspaceAgentSkillBindingsApi(Resource):
+class WorkspaceAgentSkillBindingsApi(ConsoleAppResource):
     @console_ns.response(200, "Agent Skill bindings", console_ns.models[AgentSkillBindingsResponse.__name__])
-    @console_account_admission(workspace_quota_target="agent_id")
+    @console_account_admission()
     @with_session
     def get(self, session: Session, request_context: RequestContext, agent_id: str):
         result = SkillManagementService(session=session).list_agent_bindings(
@@ -854,7 +855,7 @@ class WorkspaceAgentSkillBindingsApi(Resource):
     @error_responses(RelayedHTTPError, SkillRequestError)
     @console_ns.expect(console_ns.models[AgentSkillBindingsPayload.__name__])
     @console_ns.response(200, "Agent Skill bindings replaced", console_ns.models[AgentSkillBindingsResponse.__name__])
-    @console_account_admission(workspace_quota_target="agent_id")
+    @console_account_admission()
     @edit_permission_required
     @with_session
     def put(self, session: Session, request_context: RequestContext, agent_id: str):

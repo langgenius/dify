@@ -21,7 +21,6 @@ from pydantic import TypeAdapter
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, ServiceUnavailable
 
-from controllers.console import flask_admission
 from controllers.console.agent.external import (
     ExternalAgentApi,
     ExternalAgentConnectionApi,
@@ -42,9 +41,7 @@ from controllers.console.agent.external_observability import (
     ExternalAgentTraceDeliveryRetryApi,
     ExternalAgentTracingConfigApi,
 )
-from controllers.console.app.error import AppQuotaDisabledError
 from extensions.ext_application_services import ApplicationServices
-from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, WorkflowAgentBindingType, WorkflowAgentNodeBinding
@@ -55,6 +52,7 @@ from models.model import App, AppMode, IconType
 from models.workflow import Workflow, WorkflowType
 from repositories.external_agents.asset_repository import ExternalAssetRepository
 from repositories.tag_repository import TagRepository
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.external_agents.contracts import VerificationEvidence
 from services.tag_application_service import CreateTagInput, TagBindingInput, TagKind
 from tests.helpers.unit.model_factories import make_app, make_upload_file
@@ -142,38 +140,6 @@ def invoke(
     handler = raw_handler
     with app.test_request_context("/" + query, method=method.upper(), json=body):
         return handler(resource(), context or admitted, **path)
-
-
-def test_external_agent_admission_skips_only_the_external_asset_quota_check(
-    endpoint_domain: EndpointDomain, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app, context, external_id, services, sessions = endpoint_domain
-    with sessions.begin() as session:
-        account = session.get_one(Account, context.account_id)
-        parent = make_app(
-            app_id=str(uuid4()), tenant_id=context.active_workspace_id, mode=AppMode.WORKFLOW, status=AppStatus.DISABLED
-        )
-        session.add(parent)
-        parent_id = parent.id
-    monkeypatch.setattr(
-        flask_admission, "current_account_with_tenant", lambda: AccountWithTenant(account, context.active_workspace_id)
-    )
-    with app.test_request_context():
-        detail = inspect.unwrap(ExternalAgentApi.get, stop=lambda fn: fn.__code__.co_name == "inject_request_context")
-        with monkeypatch.context() as patch:
-            patch.setattr(
-                services.apps.console,
-                "require_available_target",
-                lambda *_a, **_kw: pytest.fail("External asset looked up Apps quota"),
-            )
-            assert wire(wire(detail(ExternalAgentApi(), agent_id=UUID(external_id)))["asset"])["id"] == external_id
-            with pytest.raises(NotFound):
-                detail(ExternalAgentApi(), agent_id=uuid4())
-        capture = inspect.unwrap(
-            AppExternalAgentTraceCaptureApi.get, stop=lambda fn: fn.__code__.co_name == "inject_request_context"
-        )
-        with pytest.raises(AppQuotaDisabledError):
-            capture(AppExternalAgentTraceCaptureApi(), app_id=UUID(parent_id), invocation_id=uuid4())
 
 
 def test_roster_detail_and_reference_wire_projection_never_exposes_ciphertext(endpoint_domain: EndpointDomain) -> None:
@@ -602,6 +568,10 @@ def test_app_bound_capture_status_returns_only_owned_frozen_evidence(endpoint_do
     assert result == {"invocation_id": str(identifier), "targets_frozen": False, "targets": []}
     with pytest.raises(NotFound):
         invoke(endpoint_domain, AppExternalAgentTraceCaptureApi, "get", app_id=uuid4(), invocation_id=identifier)
+    with sessions.begin() as session:
+        session.get_one(App, str(app_id)).status = AppStatus.DISABLED
+    with pytest.raises(ConsoleResourceQuotaDisabledError):
+        invoke(endpoint_domain, AppExternalAgentTraceCaptureApi, "get", app_id=app_id, invocation_id=identifier)
 
 
 def test_monitoring_transport_omits_app_details_only_for_aggregate_role(endpoint_domain: EndpointDomain) -> None:

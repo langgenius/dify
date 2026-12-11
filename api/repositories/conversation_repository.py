@@ -18,7 +18,7 @@ from models.account import Account
 from models.enums import ConversationFromSource, CreatorUserRole, InvokeFrom
 from models.model import App, AppMode, Conversation, EndUser, InstalledApp, Message, MessageAnnotation
 from models.web import PinnedConversation
-from repositories.app.console_repository import find_console_app
+from repositories.app.console_visibility import resolve_console_app
 from repositories.conversation.lifecycle import retire_conversation, retire_debug_conversation_workspaces
 from repositories.message_projection import snapshot_console_message
 from services.app.console_service import ConsoleAppNotFoundError
@@ -176,7 +176,7 @@ class ConversationRepository:
         self, *, scope: ConsoleConversationScope, filters: ConsoleConversationFilters
     ) -> ConsoleConversationPage:
         with self._session_factory() as session:
-            app = find_console_app(session, workspace_id=scope.tenant_id, app_id=scope.app_id)
+            app = resolve_console_app(session, select(App), workspace_id=scope.tenant_id, app_id=scope.app_id)
             if app is None:
                 raise ConsoleAppNotFoundError("App not found.")
             if app.mode != scope.app_mode:
@@ -484,7 +484,7 @@ class ConversationRepository:
         self, context: RequestContext, app_id: str
     ) -> ConversationAgentWorkspaceRetirement:
         with self._session_factory.begin() as session:
-            app = find_console_app(session, workspace_id=context.active_workspace_id, app_id=app_id)
+            app = resolve_console_app(session, select(App), workspace_id=context.active_workspace_id, app_id=app_id)
             if app is None:
                 raise ConsoleAppNotFoundError("App not found.")
             if app.mode != AppMode.ADVANCED_CHAT:
@@ -587,7 +587,7 @@ class ConversationRepository:
     def _get_console_app(
         *, session: Session, context: RequestContext, app_id: str, kind: ConsoleConversationKind
     ) -> App:
-        app = find_console_app(session, workspace_id=context.active_workspace_id, app_id=app_id)
+        app = resolve_console_app(session, select(App), workspace_id=context.active_workspace_id, app_id=app_id)
         allowed_modes = (
             {AppMode.COMPLETION}
             if kind == "completion"
