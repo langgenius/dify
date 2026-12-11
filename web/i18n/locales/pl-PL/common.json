@@ -342,6 +342,8 @@
   "theme.label": "Wygląd",
   "theme.light": "Jasny",
   "theme.system": "Systemowy",
+  "toast.close": "Zamknij powiadomienie",
+  "toast.notifications": "Powiadomienia",
   "triggerPage.description": "Zamieniaj zdarzenia z usług zewnętrznych na wejścia rozpoznawane i obsługiwane przez aplikacje — automatyzuj workflowy bez ręcznych wyzwalaczy.",
   "unit.char": "znaki",
   "userProfile.about": "O",

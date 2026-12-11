@@ -1,6 +1,7 @@
 import type { ArrayType, Type } from '../../../../types'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -34,6 +35,7 @@ const TypeSelector = ({ items, currentValue, onSelect }: TypeSelectorProps) => {
     >
       <SelectTrigger className="h-auto w-auto rounded-[5px] bg-transparent p-0.5 ps-1 hover:bg-state-base-hover data-popup-open:bg-state-base-hover">
         <SelectValue className="system-xs-medium text-text-tertiary" />
+        <SelectIcon />
       </SelectTrigger>
       <SelectPortal>
         <SelectPositioner>

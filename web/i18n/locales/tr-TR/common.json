@@ -342,6 +342,8 @@
   "theme.label": "Görünüm",
   "theme.light": "Açık",
   "theme.system": "Sistem",
+  "toast.close": "Bildirimi kapat",
+  "toast.notifications": "Bildirimler",
   "triggerPage.description": "Üçüncü taraf olaylarını uygulamalarınızın tanıyıp işleyebileceği girdilere dönüştürün — manuel tetikleyiciler olmadan workflowları otomatikleştirin.",
   "unit.char": "karakter",
   "userProfile.about": "Hakkında",

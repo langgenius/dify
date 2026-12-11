@@ -23226,9 +23226,11 @@ Stable Agent Soul reference to one normalized skill archive.
 
 #### AgentDifyctlPatHealth
 
+Derived health of a bound managed ``difyctl`` PAT.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentDifyctlPatHealth | string |  |  |
+| AgentDifyctlPatHealth | string | Derived health of a bound managed ``difyctl`` PAT. |  |
 
 #### AgentDifyctlPatResponse
 

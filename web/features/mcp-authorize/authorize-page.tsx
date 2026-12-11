@@ -16,10 +16,12 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { ORPCError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -242,7 +244,8 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
                 aria-label={t(($) => $['agents.workspace'])}
                 disabled={switchWorkspace.isPending || decided}
               >
-                {workspace.name}
+                <SelectValue>{workspace.name}</SelectValue>
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 {workspaceList.map((option) => (

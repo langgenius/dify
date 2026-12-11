@@ -342,6 +342,8 @@
   "theme.label": "外観",
   "theme.light": "ライト",
   "theme.system": "システム",
+  "toast.close": "通知を閉じる",
+  "toast.notifications": "通知",
   "triggerPage.description": "サードパーティのイベントを、アプリが認識・処理できる入力に変換——手動トリガーなしでワークフローを自動化できます。",
   "unit.char": "文字",
   "userProfile.about": "Dify について",

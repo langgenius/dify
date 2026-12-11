@@ -342,6 +342,8 @@
   "theme.label": "Videz",
   "theme.light": "Svetlo",
   "theme.system": "Sistem",
+  "toast.close": "Zapri obvestilo",
+  "toast.notifications": "Obvestila",
   "triggerPage.description": "Pretvorite dogodke tretjih oseb v vnose, ki jih aplikacije lahko prepoznajo in obdelajo — avtomatizirajte workflowe brez ročnih sprožilcev.",
   "unit.char": "znaki",
   "userProfile.about": "O nas",

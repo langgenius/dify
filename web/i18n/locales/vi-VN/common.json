@@ -342,6 +342,8 @@
   "theme.label": "Giao diện",
   "theme.light": "Sáng",
   "theme.system": "Hệ thống",
+  "toast.close": "Đóng thông báo",
+  "toast.notifications": "Thông báo",
   "triggerPage.description": "Chuyển sự kiện bên thứ ba thành đầu vào mà ứng dụng có thể nhận biết và xử lý — tự động hóa workflow mà không cần trigger thủ công.",
   "unit.char": "ký tự",
   "userProfile.about": "Về chúng tôi",

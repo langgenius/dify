@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
@@ -132,6 +133,7 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
 
   // Invalidation hooks
   const queryClient = useQueryClient()
+  const refreshSegmentsTimeout = useTimeout()
   const invalidDocumentList = useCallback(
     () =>
       invalidateQueryKeys(queryClient, [
@@ -153,7 +155,7 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
           consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
         ])
       }
-      setTimeout(() => {
+      refreshSegmentsTimeout.start(5000, () => {
         const params = { dataset_id: datasetId }
         void invalidateQueryKeys(queryClient, [
           consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
@@ -163,9 +165,9 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
             { input: { params } },
           ),
         ])
-      }, 5000)
+      })
     },
-    [queryClient, datasetId],
+    [queryClient, datasetId, refreshSegmentsTimeout],
   )
 
   // Metadata editing hook

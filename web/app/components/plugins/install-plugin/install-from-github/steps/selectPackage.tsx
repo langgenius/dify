@@ -7,11 +7,13 @@ import { Field } from '@langgenius/dify-ui/field'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -92,8 +94,8 @@ const SelectPackage = ({
               {t(($) => $[`${i18nPrefix}.selectVersion`], { ns: 'plugin' })}
             </span>
           </SelectLabel>
-          <SelectTrigger className="h-9 text-components-input-text-filled">
-            <div className="flex items-center justify-between gap-2">
+          <SelectTrigger className="h-9">
+            <SelectValue className="flex items-center justify-between gap-2">
               <span className="truncate">
                 {selectedVersionOption?.name ??
                   t(($) => $[`${i18nPrefix}.selectVersionPlaceholder`], { ns: 'plugin' }) ??
@@ -108,7 +110,8 @@ const SelectPackage = ({
                   {updatePayload.originalPackageInfo.version} {'->'} {selectedVersionOption.value}
                 </Badge>
               )}
-            </div>
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent className="w-lg">
             {versions.map((item) => (
@@ -138,10 +141,13 @@ const SelectPackage = ({
               {t(($) => $[`${i18nPrefix}.selectPackage`], { ns: 'plugin' })}
             </span>
           </SelectLabel>
-          <SelectTrigger className="h-9 text-components-input-text-filled">
-            {selectedPackageOption?.name ??
-              t(($) => $[`${i18nPrefix}.selectPackagePlaceholder`], { ns: 'plugin' }) ??
-              ''}
+          <SelectTrigger className="h-9">
+            <SelectValue>
+              {selectedPackageOption?.name ??
+                t(($) => $[`${i18nPrefix}.selectPackagePlaceholder`], { ns: 'plugin' }) ??
+                ''}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent className="w-lg">
             {packages.map((item) => (

@@ -342,6 +342,8 @@
   "theme.label": "Apparence",
   "theme.light": "Clair",
   "theme.system": "Système",
+  "toast.close": "Fermer la notification",
+  "toast.notifications": "Notifications",
   "triggerPage.description": "Transformez les événements tiers en entrées que vos apps peuvent reconnaître et exploiter — automatisez les workflows sans déclencheurs manuels.",
   "unit.char": "caractères",
   "userProfile.about": "À propos",
