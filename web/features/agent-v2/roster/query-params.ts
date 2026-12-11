@@ -18,7 +18,9 @@ export const rosterTagIdsQueryParser = parseAsArrayOf(
   ';',
 ).withDefault([])
 
-export const rosterGuideQueryParser = parseAsBoolean.withDefault(false)
+export const rosterGuideQueryParsers = {
+  [rosterQueryParamNames.guide]: parseAsBoolean,
+}
 
 export const externalRosterQueryParsers = {
   external_keyword: parseAsString.withDefault(''),

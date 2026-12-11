@@ -33,7 +33,7 @@ import {
 } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
-import { useQueryState, useQueryStates } from 'nuqs'
+import { useQueryStates } from 'nuqs'
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -55,11 +55,7 @@ import {
 } from './components/external-agent-actions'
 import { ExternalAgentGuideDialogContent } from './components/external-agent-guide-dialog'
 import { ExternalAgentList } from './components/external-agent-list'
-import {
-  externalRosterQueryParsers,
-  rosterGuideQueryParser,
-  rosterQueryParamNames,
-} from './query-params'
+import { externalRosterQueryParsers, rosterGuideQueryParsers } from './query-params'
 
 const EMPTY_STATUS_COUNTS = {
   enabled_count: 0,
@@ -114,15 +110,12 @@ function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
   const [tagManagementDialog] = useState(() => createDialogHandle())
   const sortLabelId = useId()
   const [filters, setFilters] = useQueryStates(externalRosterQueryParsers)
-  const [guideFromUrl, setGuideFromUrl] = useQueryState(
-    rosterQueryParamNames.guide,
-    rosterGuideQueryParser,
-  )
+  const [guideQuery, setGuideQuery] = useQueryStates(rosterGuideQueryParsers)
   useEffect(() => {
-    if (!guideFromUrl || workspaceLoading) return
-    guideDialog.openWithPayload('notification')
-    void setGuideFromUrl(null)
-  }, [guideFromUrl, workspaceLoading, guideDialog, setGuideFromUrl])
+    if (guideQuery.guide === null || workspaceLoading) return
+    if (guideQuery.guide) guideDialog.openWithPayload('notification')
+    void setGuideQuery({ guide: null })
+  }, [guideQuery.guide, workspaceLoading, guideDialog, setGuideQuery])
   const urlTagIds = filters.external_tag_ids
   const tagCatalog = useQuery(
     consoleQuery.tags.get.queryOptions({

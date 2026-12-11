@@ -50,6 +50,7 @@ it('opens from the notification deep link and consumes the guide parameter', asy
   await expect.element(next()).toHaveFocus()
   await expect.poll(() => onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has('guide')).toBe(false)
   expect(onUrlUpdate.mock.calls.at(-1)?.[0].options.history).toBe('replace')
+  expect(onUrlUpdate.mock.calls.at(-1)?.[0].queryString).toBe('?agent_type=external')
   expect(guideEvents()).toEqual([
     { action: 'opened', entry_point: 'notification' },
     { action: 'step_viewed', step: 1 },
@@ -83,6 +84,19 @@ it('walks the steps from the header entry and returns focus when skipped', async
     { action: 'step_viewed', step: 1 },
     { action: 'skipped', step: 1 },
   ])
+})
+
+it('clears a guide parameter that is not true without opening the guide', async () => {
+  const { onUrlUpdate } = await setup({
+    pageOwner: true,
+    searchParams: '?agent_type=external&guide=false',
+  })
+
+  await expect
+    .poll(() => onUrlUpdate.mock.calls.at(-1)?.[0].queryString)
+    .toBe('?agent_type=external')
+  expect(guideEvents()).toEqual([])
+  await expect.element(guide()).not.toBeInTheDocument()
 })
 
 it('starts a fresh session each time the guide reopens', async () => {
