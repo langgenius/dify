@@ -93,6 +93,7 @@
   "code.invitation_account_mismatch": "To povabilo je bilo poslano drugemu računu. Prijavite se s povabljenim računom.",
   "code.knowledge_fs_space_not_found": "Zbirke znanja Agent ni bilo mogoče najti.",
   "code.limit_exceeded": "S tem bi presegli omejitev članov, sedežev ali delovnih prostorov vašega načrta ali licence.",
+  "code.log_export_result_not_found": "Ta neuspešni izvoz dnevnikov ni več na voljo.",
   "code.malformed_upload_token": "Povezava za nalaganje je napačno oblikovana.",
   "code.member_not_in_tenant": "Član ni v tem delovnem prostoru.",
   "code.message_cursor_not_found": "Seznam sporočil se je spremenil. Osvežite ga in poskusite znova.",

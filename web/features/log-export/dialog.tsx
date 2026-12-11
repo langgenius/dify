@@ -20,16 +20,7 @@ import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { describeRequestError } from '@/service/request-error-message'
 import { LogExportProgressBar } from './progress-bar'
 import { useLogExportProgressDisplay } from './use-log-export'
-
-function formatLocalizedDateTime(value: string, locale: string, timezone: string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: timezone,
-  }).format(date)
-}
+import { formatLocalizedDateTime } from './utils'
 
 function formatList(items: string[], locale: string) {
   return new Intl.ListFormat(locale, { style: 'short', type: 'conjunction' }).format(items)

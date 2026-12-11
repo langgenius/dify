@@ -198,6 +198,7 @@ class ConversationRepository:
                 tenant_id=app.tenant_id,
                 app_mode=app.mode,
                 timezone=account.timezone,
+                app_name=app.name,
             )
 
     def get_console_page(

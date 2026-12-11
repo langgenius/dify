@@ -1,15 +1,13 @@
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import copy from 'copy-to-clipboard'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 export function useTokenClipboard() {
   const [copied, setCopied] = useState(false)
   const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1500)
-    return () => clearTimeout(timer)
-  }, [copied])
+  const resetTimeout = useTimeout()
   const reset = () => {
+    resetTimeout.clear()
     setCopied(false)
     setFailed(false)
   }
@@ -19,6 +17,7 @@ export function useTokenClipboard() {
       const succeeded = await copy(secret)
       setCopied(succeeded)
       setFailed(!succeeded)
+      if (succeeded) resetTimeout.start(1500, () => setCopied(false))
     } catch {
       setFailed(true)
     }

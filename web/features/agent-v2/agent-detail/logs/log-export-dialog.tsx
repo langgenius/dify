@@ -12,13 +12,13 @@ import { useTranslation } from 'react-i18next'
 import { LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportSession } from '@/features/log-export/session'
 import { useLogExportOpen } from '@/features/log-export/use-log-export'
+import { inclusiveAgentLogEnd } from '@/features/log-export/utils'
 import { logIdentityLabels } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
-import { logDayjs } from '@/features/logs/filters/log-time-range'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
 import { AgentLogSourcePicker } from './components/source-picker'
-import { agentLogPeriods, defaultAgentLogFilters, toAgentLogQuery } from './log-filters'
+import { agentLogPeriods, toAgentLogQuery } from './log-filters'
 
 const exportsApi = consoleQuery.agent.byAgentId.logExports
 const identityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
@@ -88,14 +88,9 @@ function AgentLogExportSession({
           : undefined
       }
       getLastExportDetails={(task) => {
-        const parsedEnd = task.filters.end ? logDayjs(task.filters.end) : undefined
-        const inclusiveEnd =
-          parsedEnd && parsedEnd.isValid()
-            ? parsedEnd.subtract(1, 'minute').toISOString()
-            : task.filters.end
         return {
           start: task.filters.start,
-          end: inclusiveEnd,
+          end: inclusiveAgentLogEnd(task.filters.end),
           sources: task.filters.sources.map(
             (id) => sourceOptions.find((source) => source.id === id)?.app_name ?? id,
           ),
@@ -113,7 +108,6 @@ function AgentLogExportSession({
           <LogTimeRangePicker
             variant="field"
             value={selection}
-            clearedPeriod={defaultAgentLogFilters.period}
             options={agentLogPeriods.map((period) => ({
               value: period,
               label: t(($) => $[`agentDetail.logs.filters.period.${period}`], { ns: 'agentV2' }),
