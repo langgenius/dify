@@ -1,4 +1,4 @@
-"""The openapi MCP server as the Console shows it: offered while its policy is on, at the public API base."""
+"""The openapi MCP server as the Console shows it: on while its policy is on, at the public API base."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from tests.helpers.unit.knowledge_agent import DeploymentSwitch
 
 
 @pytest.mark.parametrize("on", [True, False])
-def test_the_server_is_available_exactly_while_its_policy_is_on(on: bool) -> None:
+def test_the_server_is_enabled_exactly_while_its_policy_is_on(on: bool) -> None:
     switch = DeploymentSwitch()
     directory = OpenApiMcpDirectory(
         policy=OpenApiResourcePolicy(enabled=lambda: switch.on),
@@ -19,7 +19,7 @@ def test_the_server_is_available_exactly_while_its_policy_is_on(on: bool) -> Non
     )
     switch.on = on
     assert directory.describe("http://localhost:5001/") == OpenApiMcpServer(
-        available=on, mcp_url="https://api.dify.test/openapi/v1/mcp"
+        mcp_enabled=on, mcp_url="https://api.dify.test/openapi/v1/mcp"
     )
 
 
