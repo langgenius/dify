@@ -90,7 +90,7 @@ export function ContextMenuHeroDemo() {
                 render={
                   <IconButton
                     aria-label={`More actions for ${document.name}`}
-                    className="absolute end-2 top-1/2 -translate-y-1/2 active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+                    className="absolute inset-e-2 top-1/2 -translate-y-1/2 active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
                   >
                     <span aria-hidden="true" className="i-ri-more-fill size-4" />
                   </IconButton>

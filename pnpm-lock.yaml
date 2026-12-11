@@ -1621,6 +1621,9 @@ importers:
       '@formatjs/intl-localematcher':
         specifier: 'catalog:'
         version: 0.10.3
+      '@langgenius/dify-ui':
+        specifier: workspace:*
+        version: link:../packages/dify-ui
       '@lexical/code-core':
         specifier: 'catalog:'
         version: 0.53.0(@typescript/typescript6@6.0.2)
@@ -1928,9 +1931,6 @@ importers:
       '@langgenius/dev-proxy':
         specifier: workspace:*
         version: link:../packages/dev-proxy
-      '@langgenius/dify-ui':
-        specifier: workspace:*
-        version: link:../packages/dify-ui
       '@orpc/json-schema':
         specifier: 'catalog:'
         version: 1.17.0(crossws@0.4.15(srvx@1.0.8))(ws@8.23.1)
