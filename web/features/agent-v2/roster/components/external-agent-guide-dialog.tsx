@@ -26,8 +26,15 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import Link from '@/next/link'
 import { hasPermission } from '@/utils/permission'
 import { useExternalAgentGuideTracking } from './external-agent-guide-analytics'
+import {
+  ExternalAgentGuideConnectScene,
+  ExternalAgentGuideOrchestrateScene,
+  ExternalAgentGuideTestScene,
+} from './external-agent-guide-scene'
 
 const steps = ['connect', 'test', 'orchestrate'] as const
+const sampleEndpoint =
+  'https://byoa-template.dify.ai/t/b2b-lead-scoring/.well-known/agent-card.json'
 const lastStep = steps.length - 1
 
 type GuideStepKey = (typeof steps)[number]
@@ -142,13 +149,21 @@ function GuideSession({
           </DialogTitle>
           <DialogDescription>
             <StepStack step={step}>
-              {(key) => t(($) => $[`external.guide.${key}.description`])}
+              {(key) =>
+                t(($) => $[`external.guide.${key}.description`], {
+                  test: t(($) => $['external.overview.test']),
+                  external: t(($) => $['roster.nodeSelector.tabs.external']),
+                })
+              }
             </StepStack>
           </DialogDescription>
         </div>
         <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </DialogHeader>
-      <DialogBody>
+      <DialogBody className="@container flex flex-col gap-3">
+        {step === 0 && <ExternalAgentGuideConnectScene endpoint={sampleEndpoint} />}
+        {step === 1 && <ExternalAgentGuideTestScene />}
+        {step === 2 && <ExternalAgentGuideOrchestrateScene />}
         <StepStack step={step} as="div">
           {(key) =>
             key === 'connect' ? (
@@ -228,7 +243,6 @@ function SampleAgentPopover({
   track: ReturnType<typeof useExternalAgentGuideTracking>
 }) {
   const { t } = useTranslation(['agentRoster'])
-  const endpoint = 'https://byoa-template.dify.ai/t/b2b-lead-scoring/.well-known/agent-card.json'
 
   return (
     <Popover
@@ -254,10 +268,10 @@ function SampleAgentPopover({
           <Field>
             <FieldLabel>{t(($) => $['external.connection.endpoint'])}</FieldLabel>
             <InputGroup>
-              <InputGroupInput value={endpoint} readOnly />
+              <InputGroupInput value={sampleEndpoint} readOnly />
               <InputGroupAddon align="inline-end">
                 <CopyFeedback
-                  content={endpoint}
+                  content={sampleEndpoint}
                   copyLabel={t(($) => $['external.guide.sample.copy'])}
                   onClick={() => track({ action: 'sandbox_url_copied' })}
                 />

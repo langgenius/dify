@@ -99,6 +99,16 @@ it('clears a guide parameter that is not true without opening the guide', async 
   await expect.element(guide()).not.toBeInTheDocument()
 })
 
+it('holds the demo on its final frame under reduced motion until played', async () => {
+  await setup({ pageOwner: true, searchParams: '?agent_type=external&guide=true' })
+  const play = guide().getByRole('button', { name: 'Play', exact: true })
+  await expect.element(play).toBeVisible()
+
+  await play.click()
+
+  await expect.element(guide().getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+})
+
 it('starts a fresh session each time the guide reopens', async () => {
   await setup({ pageOwner: true, searchParams: '?agent_type=external' })
   await headerTrigger().click()
