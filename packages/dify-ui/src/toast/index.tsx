@@ -4,7 +4,6 @@ import type {
   ToastManager as BaseToastManager,
   ToastManagerAddOptions,
   ToastManagerUpdateOptions,
-  ToastObject,
 } from '@base-ui/react/toast'
 import type * as React from 'react'
 import type { ButtonProps } from '../button'
@@ -22,7 +21,7 @@ type ToastType = 'success' | 'error' | 'warning' | 'info'
 
 const toastCloseLabel = 'Close notification'
 
-type ToastActionProps = React.ComponentPropsWithoutRef<'button'> & Pick<ButtonProps, 'variant'>
+type ToastActionProps = React.ComponentProps<'button'> & Pick<ButtonProps, 'variant'>
 
 type ToastAddOptions = Omit<
   ToastManagerAddOptions<ToastData>,
@@ -210,7 +209,7 @@ function ToastCard({
   toast: toastItem,
   direction,
 }: {
-  toast: ToastObject<ToastData>
+  toast: BaseToast.Root.ToastObject<ToastData>
   direction: TextDirection
 }) {
   return (
