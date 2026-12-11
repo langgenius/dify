@@ -5,6 +5,7 @@ import hashlib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from typing import Never
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -59,6 +60,7 @@ from services.web_login_handoff_adapters import RedisWebLoginGrantStore
 from services.web_migration_service import WebMigrationService
 from services.web_passport_gateways import DeploymentWebPassportAuthGateway, PassportTokenGateway
 from services.web_passport_service import WebAppAuthType, WebPassportService
+from services.webapp_access_query_service import WebAppQuotaDisabledError
 from tests.helpers.end_user_api_key import PROVIDER
 from tests.helpers.end_user_conversation import make_selection_service
 from tests.helpers.end_user_oauth import OAuthHarness, make_oauth_harness
@@ -1078,6 +1080,24 @@ def test_batch_claim_preserves_enterprise_app_admission(
         "web_app_access_denied" if auth_type == WebAppAuthType.INTERNAL else "end_user_login_required"
     )
     assert base.service.get_connection(base.context, selected.id).id == selected.id
+
+
+@pytest.mark.parametrize("stage", ["authorize_account", "issue_for_account"])
+def test_disabled_during_claim_remains_an_item_error(
+    harness: ClaimHarness, stage: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def disabled(**_kwargs: object) -> Never:
+        raise WebAppQuotaDisabledError
+
+    monkeypatch.setattr(harness.services.web_passport, stage, disabled)
+    response = harness.claim()
+    if stage == "authorize_account":
+        assert response.status_code == 400
+        item = response.get_json()["details"]["failures"][0]
+    else:
+        assert response.status_code == 200
+        item = response.get_json()["data"][0]
+    assert item["error"]["code"] == "app_not_found"
 
 
 def test_preflight_dependency_failure_starts_no_transfer(harness: ClaimHarness) -> None:

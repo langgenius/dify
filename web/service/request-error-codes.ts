@@ -139,6 +139,8 @@ export const passthroughRequestErrorCodes = [
   'verification_failed',
   'web_app_access_denied',
   'web_login_unavailable',
+  // The WebApp boundary owns the localized unavailable page.
+  'webapp_disabled',
   'webapp_resources_changed',
   'webhook_trigger_not_found',
   'workflow_run_not_found',

@@ -237,7 +237,7 @@ class TestPublicAppAdmissionCases:
     @staticmethod
     @pytest.mark.parametrize("route", ROUTES)
     @pytest.mark.parametrize("state", ["unpublished", "missing", "quota-disabled"])
-    def test_all_bootstrap_routes_share_404_before_user_or_metadata_side_effects(
+    def test_bootstrap_routes_reject_unavailable_apps_before_side_effects(
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
@@ -263,11 +263,15 @@ class TestPublicAppAdmissionCases:
             headers={"X-App-Code": "fixture-code"},
             environ_overrides={"REMOTE_ADDR": "172.18.0.2", "HTTP_X_FORWARDED_FOR": "203.0.113.42"},
         )
-        assert response.status_code == 404
-        assert (
-            response.data
-            == b'{"client_ip":"203.0.113.42","code":"app_not_found","message":"App not found.","status":404}'
-        )
+        if state == "quota-disabled":
+            assert response.status_code == 403
+            assert response.get_json() == {"code": "webapp_disabled", "message": "App unavailable", "status": 403}
+        else:
+            assert response.status_code == 404
+            assert (
+                response.data
+                == b'{"client_ip":"203.0.113.42","code":"app_not_found","message":"App not found.","status":404}'
+            )
         assert response.headers["Content-Type"] == "application/json"
         assert response.headers["Cache-Control"] == "no-store"
         assert all(call.call_count == 0 for call in h.metadata_calls)

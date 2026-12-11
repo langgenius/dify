@@ -405,7 +405,7 @@ The Web and Console blueprints add optional request-local `client_ip` metadata
 to their JSON app-not-found responses. This is transport error metadata,
 not an App property, a new endpoint, or a field in successful response DTOs.
 
-- Public WebApp errors use only `code: app_not_found`, `message: App not found.`,
+- Missing WebApps and network-policy denials use only `code: app_not_found`, `message: App not found.`,
   `status: 404` and optional `client_ip`. Strip exception-specific details that
   would reveal whether an App exists. Authenticated Console management errors
   preserve their original code/message/extra fields.
@@ -419,7 +419,9 @@ not an App property, a new endpoint, or a field in successful response DTOs.
   omit `client_ip` instead of guessing a proxy address or changing the 404 to 503.
 - These eligible errors use `Cache-Control: no-store`, because their IP metadata
   must not be shared between callers through URL-based error caching.
-- Known unavailable/unpublished WebApp identity errors use this same404; arbitrary
+- An otherwise shareable WebApp disabled by quota returns `403 webapp_disabled` with the
+  message `App unavailable` and no IP or billing details. This is not an IP denial.
+- Manually closed or unpublished WebApp identities use the same 404 as missing Apps; arbitrary
   400s, auth errors and dependency503s do not. Public login/status and access-mode
   must validate a supplied App reference even when user authentication is disabled.
 - HITL keeps its own canonical form/token error; no App IP is attached. Ordinary

@@ -7,4 +7,4 @@ Quota disablement must stop new use of a resource without destroying it. Enforce
 - New: `app-availability`.
 - Modified: `agent-v2-access` and `agent-v2-workflow-execution`.
 
-Out of scope: calculating limits, choosing or disabling excess resources, changing publication or entry-point switches, and projecting status or ordering in Studio and Recents. No schema migration or new public error is required.
+Out of scope: calculating limits, choosing or disabling excess resources, changing publication or entry-point switches, and projecting status or ordering in Studio and Recents. No schema migration is required. Public WebApps distinguish quota disablement with `403 webapp_disabled`.

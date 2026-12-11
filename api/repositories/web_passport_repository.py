@@ -6,11 +6,13 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.public_runtime import published_app_filter
 from core.db.session_factory import session_factory as global_session_factory
-from models.enums import AppStatus, EndUserType
+from models.enums import EndUserType
 from models.model import App, EndUser, Site
+from repositories.app.availability import app_quota_disabled
+from repositories.public_web_app import public_web_app_stmt, read_public_web_app
 from services.entities.passport_entities import EndUserRecord, WebAppRecord, WebPassportEndUserResolution
+from services.webapp_access_query_service import WebAppQuotaDisabledError
 
 
 def get_web_passport_identity(
@@ -18,16 +20,16 @@ def get_web_passport_identity(
 ) -> tuple[App | None, EndUser | None]:
     """Resolve a previously issued passport against the current published app and owner chain."""
     with global_session_factory.create_session() as session:
-        app = session.scalar(
-            select(App).where(App.id == app_id, App.status == AppStatus.NORMAL, published_app_filter())
-        )
-        if app is None:
+        row = session.execute(
+            public_web_app_stmt()
+            .with_only_columns(App, app_quota_disabled())
+            .where(App.id == app_id, Site.code == app_code)
+        ).one_or_none()
+        if row is None:
             return None, None
-        site = session.scalar(
-            select(Site).where(Site.code == app_code, Site.app_id == app.id, Site.status == AppStatus.NORMAL)
-        )
-        if app_code is None or site is None or app.enable_site is False:
-            return None, None
+        app, disabled = row
+        if disabled:
+            raise WebAppQuotaDisabledError
         end_user = session.scalar(
             select(EndUser).where(
                 EndUser.id == end_user_id,
@@ -49,18 +51,8 @@ class WebPassportRepository:
         self._generate_session_id = generate_session_id
 
     def get_active_web_app(self, app_code: str) -> WebAppRecord | None:
-        stmt = self._active_web_app_stmt(app_code).limit(1)
         with self._session_factory() as session:
-            row = session.execute(stmt).one_or_none()
-        if row is None:
-            return None
-        site_id, app_id, tenant_id, persisted_app_code = row
-        return WebAppRecord(
-            site_id=str(site_id),
-            app_id=str(app_id),
-            tenant_id=str(tenant_id),
-            app_code=str(persisted_app_code),
-        )
+            return read_public_web_app(session, Site.code == app_code)
 
     def is_web_app_active(self, app: WebAppRecord) -> bool:
         with self._session_factory() as session:
@@ -139,26 +131,17 @@ class WebPassportRepository:
             return WebPassportEndUserResolution(app_active=True, end_user=EndUserRecord(id=end_user_id))
 
     @staticmethod
-    def _active_web_app_stmt(app_code: str):
+    def _is_web_app_active(session: Session, app: WebAppRecord) -> bool:
         return (
-            select(Site.id, App.id, App.tenant_id, Site.code)
-            .join(App, App.id == Site.app_id)
-            .where(
-                Site.code == app_code,
-                Site.status == AppStatus.NORMAL,
-                App.status == AppStatus.NORMAL,
-                App.enable_site.is_(True),
-                published_app_filter(),
+            read_public_web_app(
+                session,
+                Site.code == app.app_code,
+                Site.id == app.site_id,
+                App.id == app.app_id,
+                App.tenant_id == app.tenant_id,
             )
+            is not None
         )
-
-    def _is_web_app_active(self, session: Session, app: WebAppRecord) -> bool:
-        stmt = self._active_web_app_stmt(app.app_code).where(
-            Site.id == app.site_id,
-            App.id == app.app_id,
-            App.tenant_id == app.tenant_id,
-        )
-        return session.execute(stmt.limit(1)).one_or_none() is not None
 
     @staticmethod
     def _find_end_user_by_id(session: Session, app: WebAppRecord, end_user_id: str) -> EndUserRecord | None:

@@ -28,7 +28,8 @@ Quota-disabled Apps SHALL reject detail, preview, modification, copying, publica
 #### Scenario: Public visitor opens a disabled App
 
 - **WHEN** a visitor opens the WebApp or uses an existing public session
-- **THEN** the API returns the same `404 app_not_found` as a missing App, preserving the existing **App unavailable** screen without disclosing the reason
+- **THEN** an otherwise published and enabled site returns `403 webapp_disabled` with the message `App unavailable`, starting at the access-mode check and also for existing passports
+- **AND** missing, unpublished or manually closed sites still return `404 app_not_found`
 
 #### Scenario: Reuse an integration credential after disablement
 

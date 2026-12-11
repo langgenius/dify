@@ -10,6 +10,14 @@ const zErrorResponse = /* @__PURE__ */ (() =>
     status: z.int(),
   }))()
 
+const zWebappDisabledError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('webapp_disabled'),
+      status: z.literal(403),
+    }),
+  ))()
+
 const zWebLoginUnavailableError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -106,7 +114,10 @@ const zEmailCodeLoginLimitError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-export const getErrors = { web_login_unavailable: { status: 503, data: zWebLoginUnavailableError } }
+export const getErrors = {
+  web_login_unavailable: { status: 503, data: zWebLoginUnavailableError },
+  webapp_disabled: { status: 403, data: zWebappDisabledError },
+}
 
 export const postErrors = {
   account_banned: { status: 400, data: zAccountBannedError },

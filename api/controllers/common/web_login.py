@@ -14,6 +14,13 @@ from services.web_passport_service import (
     WebPassportNotFoundError,
     WebPassportUnauthorizedError,
 )
+from services.webapp_access_query_service import WebAppQuotaDisabledError
+
+
+class WebAppQuotaDisabledHTTPError(BaseHTTPException):
+    code = 403
+    error_code = "webapp_disabled"
+    description = "App unavailable"
 
 
 class WebLoginUnavailableHTTPError(BaseHTTPException):
@@ -35,6 +42,8 @@ class WebLoginExchangePayload(BaseModel):
 def web_login_errors() -> Generator[None]:
     try:
         yield
+    except WebAppQuotaDisabledError as exc:
+        raise WebAppQuotaDisabledHTTPError() from exc
     except WebLoginUnavailableError as exc:
         raise WebLoginUnavailableHTTPError() from exc
     except WebPassportAccountExchangeDisabledError as exc:

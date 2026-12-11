@@ -36,6 +36,10 @@ class WebAppAccessAppNotFoundError(LookupError):
     """Raised when an app code does not resolve to an app."""
 
 
+class WebAppQuotaDisabledError(Exception):
+    """A published WebApp was disabled by its quota owner."""
+
+
 class WebAppAccessUnavailableError(RuntimeError):
     """Raised when an access dependency cannot answer the query."""
 

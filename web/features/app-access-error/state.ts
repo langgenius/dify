@@ -10,14 +10,9 @@ import { resolveLoginRedirectTarget } from '@/utils/login-redirect'
 export type AppAccessScope = Readonly<{ key: string; epoch: number }>
 
 type AppAccessError = {
-  reason: 'ip_access_denied' | 'app_not_found'
+  reason: 'ip_access_denied' | 'app_not_found' | 'webapp_disabled'
   scope: AppAccessScope
   clientIp?: string
-}
-
-type IpAccessDeniedResponse = {
-  code: 'ip_access_denied'
-  client_ip?: unknown
 }
 
 export const appAccessErrorAtom = atom<AppAccessError | null>(null)
@@ -97,16 +92,6 @@ export function hasAppAccessError(scope: AppAccessScope | null) {
   return scope !== null && appAccessStore.get(errorAtomFor(scope))?.scope === scope
 }
 
-function isIpAccessDeniedResponse(status: number, data: unknown): data is IpAccessDeniedResponse {
-  return (
-    status === 403 &&
-    typeof data === 'object' &&
-    data !== null &&
-    'code' in data &&
-    data.code === 'ip_access_denied'
-  )
-}
-
 /** A handled denial stays an error for callers, without triggering auth recovery or toasts. */
 export function handleAppAccessError(
   status: number,
@@ -117,7 +102,9 @@ export function handleAppAccessError(
 ) {
   // Console resource layouts own their missing-resource redirects; forms own expiration.
   if (status === 404 && scope && /^(?:form|app|agent):/.test(scope.key)) return false
-  if (!scope || !isAppAccessErrorResponse(status, data, appIdentity)) return false
+  if (!scope) return false
+  const reason = appAccessErrorReason(status, data, appIdentity)
+  if (!reason || (reason === 'webapp_disabled' && !scope.key.startsWith('webapp:'))) return false
   if (isScopeBeingDeleted(scope)) return false
 
   if (error) {
@@ -134,7 +121,7 @@ export function handleAppAccessError(
     appAccessStore.set(errorAtom, {
       scope,
       clientIp,
-      reason: previous?.reason ?? (status === 403 ? 'ip_access_denied' : 'app_not_found'),
+      reason: previous?.reason ?? reason,
     })
 
   return true
@@ -153,16 +140,11 @@ export function getClientIp(data: unknown): string | undefined {
   return ipAddressSchema.safeParse(value).success ? value : undefined
 }
 
-function isAppAccessErrorResponse(status: number, data: unknown, appIdentity = false) {
-  return (
-    isIpAccessDeniedResponse(status, data) ||
-    (status === 404 &&
-      (appIdentity ||
-        (typeof data === 'object' &&
-          data !== null &&
-          'code' in data &&
-          data.code === 'app_not_found')))
-  )
+function appAccessErrorReason(status: number, data: unknown, appIdentity: boolean) {
+  const code = typeof data === 'object' && data !== null && 'code' in data ? data.code : undefined
+  if (status === 403 && (code === 'ip_access_denied' || code === 'webapp_disabled')) return code
+  if (status === 404 && (appIdentity || code === 'app_not_found')) return 'app_not_found'
+  return undefined
 }
 
 /** Match the request to the captured route; unrelated resource 404s keep their own owner. */

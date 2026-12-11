@@ -8,7 +8,11 @@ import { NextResponse } from 'next/server'
 import { env } from '@/env'
 import { isAccessMode } from '@/models/access-control'
 import { parseWebAppAddress } from '@/service/webapp-address'
-import { APP_UNAVAILABLE_IP_HEADER, APP_UNAVAILABLE_PATH } from './document-constants'
+import {
+  APP_UNAVAILABLE_IP_HEADER,
+  APP_UNAVAILABLE_PATH,
+  WEBAPP_DISABLED_HEADER,
+} from './document-constants'
 
 const PROXY_SECRET_HEADER = 'x-dify-webapp-proxy-secret'
 const VERIFIED_IP_HEADER = 'x-dify-webapp-client-ip'
@@ -53,7 +57,12 @@ function unavailable() {
   return new NextResponse(null, { status: 503, headers: { 'Cache-Control': 'no-store' } })
 }
 
-function notFoundDocument(request: NextRequest, requestHeaders: Headers, ip?: string) {
+function unavailableDocument(
+  request: NextRequest,
+  requestHeaders: Headers,
+  status: 403 | 404,
+  ip?: string,
+) {
   const destination = request.nextUrl.clone()
   destination.pathname = APP_UNAVAILABLE_PATH
   destination.search = ''
@@ -63,9 +72,10 @@ function notFoundDocument(request: NextRequest, requestHeaders: Headers, ip?: st
   if (rsc !== null) destination.searchParams.set('_rsc', rsc)
   requestHeaders.set('x-dify-pathname', APP_UNAVAILABLE_PATH)
   requestHeaders.set('x-dify-search', '')
+  if (status === 403) requestHeaders.set(WEBAPP_DISABLED_HEADER, '1')
   if (ip) requestHeaders.set(APP_UNAVAILABLE_IP_HEADER, ip)
   return NextResponse.rewrite(destination, {
-    status: 404,
+    status,
     headers: { 'Cache-Control': 'no-store' },
     request: { headers: requestHeaders },
   })
@@ -78,12 +88,13 @@ function notFoundDocument(request: NextRequest, requestHeaders: Headers, ip?: st
  */
 export async function getWebAppDocumentResponse(request: NextRequest, requestHeaders: Headers) {
   // These values must never survive from a browser request or reach page props.
+  requestHeaders.delete(WEBAPP_DISABLED_HEADER)
   requestHeaders.delete(APP_UNAVAILABLE_IP_HEADER)
   requestHeaders.delete(PROXY_SECRET_HEADER)
   requestHeaders.delete(VERIFIED_IP_HEADER)
 
   const { pathname } = request.nextUrl
-  if (pathname === APP_UNAVAILABLE_PATH) return notFoundDocument(request, requestHeaders)
+  if (pathname === APP_UNAVAILABLE_PATH) return unavailableDocument(request, requestHeaders, 404)
 
   const address = parseWebAppAddress(pathname)
   if (!address || address.kind !== 'default' || !env.WEBAPP_ACCESS_PREFLIGHT_URL) return undefined
@@ -109,7 +120,7 @@ export async function getWebAppDocumentResponse(request: NextRequest, requestHea
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
     })
-    if (response.status !== 200 && response.status !== 404) return unavailable()
+    if (![200, 403, 404].includes(response.status)) return unavailable()
     const payload = await readPreflightPayload(response)
     if (typeof payload !== 'object' || payload === null) return unavailable()
     if (
@@ -120,6 +131,16 @@ export async function getWebAppDocumentResponse(request: NextRequest, requestHea
     )
       return undefined
     if (
+      response.status === 403 &&
+      'code' in payload &&
+      payload.code === 'webapp_disabled' &&
+      'status' in payload &&
+      payload.status === 403 &&
+      'message' in payload &&
+      payload.message === 'App unavailable'
+    )
+      return unavailableDocument(request, requestHeaders, 403)
+    if (
       response.status === 404 &&
       'code' in payload &&
       payload.code === 'app_not_found' &&
@@ -128,7 +149,7 @@ export async function getWebAppDocumentResponse(request: NextRequest, requestHea
       'message' in payload &&
       payload.message === 'App not found.'
     )
-      return notFoundDocument(request, requestHeaders, clientIp)
+      return unavailableDocument(request, requestHeaders, 404, clientIp)
     return unavailable()
   } catch {
     // Do not log the URL, ingress proof, visitor IP, or upstream error body.
