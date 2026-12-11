@@ -1,8 +1,7 @@
 import type { Datasource } from '../types'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import LocalFile from '@/app/components/datasets/documents/create-from-pipeline/data-source/local-file'
 import OnlineDocuments from '@/app/components/datasets/documents/create-from-pipeline/data-source/online-documents'
 import OnlineDrive from '@/app/components/datasets/documents/create-from-pipeline/data-source/online-drive'
@@ -12,7 +11,7 @@ import {
 } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
 import WebsiteCrawl from '@/app/components/datasets/documents/create-from-pipeline/data-source/website-crawl'
 import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { DatasourceType } from '@/models/pipeline'
 import { TransferMethod } from '@/types/app'
 import Actions from './actions'
@@ -216,4 +215,4 @@ const Preparation = () => {
   )
 }
 
-export default React.memo(Preparation)
+export default memo(Preparation)

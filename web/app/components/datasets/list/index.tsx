@@ -2,12 +2,13 @@
 
 import { useSuspenseQuery } from '@tanstack/react-query'
 // Libraries
-import { useBoolean } from 'ahooks'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { parseAsStringLiteral, useQueryState } from 'nuqs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+// Components
+import FilterEmptyState from '@/app/components/base/filter-empty-state'
 import {
   activeStepByStepTourGuideGroupAtom,
   activeStepByStepTourGuideIndexAtom,
@@ -30,8 +31,6 @@ import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
-// Components
-import FilterEmptyState from '../../base/filter-empty-state'
 import { creatorIdsParser } from '../creator-filter-query'
 import Datasets from './datasets'
 import DatasetFirstEmptyState from './first-empty-state'
@@ -46,7 +45,7 @@ function LegacyList() {
   const { push } = useRouter()
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
-  const [includeAll, { toggle: toggleIncludeAll }] = useBoolean(false)
+  const [includeAll, setIncludeAll] = useState(false)
   useDocumentTitle(t(($) => $.knowledge, { ns: 'dataset' }))
 
   const [keywords, setKeywords] = useState('')
@@ -141,7 +140,7 @@ function LegacyList() {
         onCreateFromPipeline={() => push('/datasets/create-from-pipeline')}
         onConnectDataset={() => push('/datasets/connect')}
         onCreatorsChange={(value) => void setCreatorIDs(value)}
-        onIncludeAllChange={toggleIncludeAll}
+        onIncludeAllChange={() => setIncludeAll((prev) => !prev)}
         onKeywordsChange={setKeywords}
         onOpenTagManagement={() => setShowTagManagementDialog(true)}
         onTagsChange={setTagFilterValue}

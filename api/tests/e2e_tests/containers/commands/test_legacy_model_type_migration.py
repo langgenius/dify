@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 import pytest
 import sqlalchemy as sa
 
+from tests.helpers.db_containers import get_test_mysql_image, get_test_postgres_image
 from tests.helpers.legacy_model_type_migration import (
     assert_tenant_rows_use_only_canonical_model_types,
     count_rows,
@@ -135,10 +136,10 @@ def container_engine(request: pytest.FixtureRequest) -> Generator[tuple[str, sa.
     backend_name = request.param
     if backend_name == "postgresql":
         testcontainers_postgres = pytest.importorskip("testcontainers.postgres")
-        container = testcontainers_postgres.PostgresContainer("postgres:15-alpine")
+        container = testcontainers_postgres.PostgresContainer(get_test_postgres_image())
     else:
         testcontainers_mysql = pytest.importorskip("testcontainers.mysql")
-        container = testcontainers_mysql.MySqlContainer("mysql:8.0")
+        container = testcontainers_mysql.MySqlContainer(get_test_mysql_image())
 
     container.start()
     raw_url = container.get_connection_url()

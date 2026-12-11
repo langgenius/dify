@@ -1,13 +1,12 @@
-import type { FC } from 'react'
 import type { NodeProps } from 'reactflow'
 import type { QuestionClassifierNodeType } from '@/app/components/workflow/nodes/question-classifier/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getDisplayClassLabel } from '@/app/components/workflow/nodes/_base/components/branch-list/class-label-utils'
 import InfoPanel from '@/app/components/workflow/nodes/_base/components/info-panel'
 import { NodeSourceHandle } from '../../node-handle'
 
-const Node: FC<NodeProps<QuestionClassifierNodeType>> = (props) => {
+const Node = (props: NodeProps<QuestionClassifierNodeType>) => {
   const { t } = useTranslation(['workflow'])
   const { data } = props
   const topics = data.classes
@@ -32,4 +31,4 @@ const Node: FC<NodeProps<QuestionClassifierNodeType>> = (props) => {
   )
 }
 
-export default React.memo(Node)
+export default memo(Node)

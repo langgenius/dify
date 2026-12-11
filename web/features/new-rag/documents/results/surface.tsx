@@ -251,7 +251,7 @@ function DocumentCollectionState({
     focusNextRecoveryTarget()
   }, [canRead, recovery.error, recovery.hasData])
 
-  if (recovery.isPending && canRead)
+  if ((recovery.isPending || (recovery.isPlaceholderData && !documents.length)) && canRead)
     return (
       <div className="flex min-h-64 flex-1 items-center justify-center">
         <LoadingPlaceholder />

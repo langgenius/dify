@@ -17,8 +17,7 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Fragment, memo, useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
@@ -37,12 +36,10 @@ import { getAvatarInitial } from '@/utils/avatar'
 import { useWebAppEntry } from '../webapp-entry'
 import InfoModal from './info-modal'
 
-type Props = Readonly<
-  Pick<MenuContentProps, 'side' | 'align'> & {
-    data?: SiteInfo
-    hideLogout?: boolean
-  }
->
+type Props = Pick<MenuContentProps, 'side' | 'align'> & {
+  data?: SiteInfo
+  hideLogout?: boolean
+}
 
 function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
   const webAppAccessMode = useWebAppStore((s) => s.webAppAccessMode)
@@ -55,7 +52,6 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
   )
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
-      queryKey: [...webAppQuery.account.profile.get.queryKey(), authSession],
       context: { authSession },
       meta: { errorToast: false },
       enabled: Boolean(accountAuthenticated),
@@ -105,7 +101,7 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
                 variant="ghost"
                 className="h-auto max-w-full min-w-0 gap-0 rounded-full p-0.5 data-popup-open:bg-state-base-hover"
               >
-                <Avatar size="sm" className="rounded-full" aria-hidden="true">
+                <Avatar size="sm" aria-hidden="true">
                   <AvatarImage keepMounted src={accountProfile?.avatar_url ?? undefined} alt="" />
                   <AvatarFallback>{getAvatarInitial(accountProfile?.name)}</AvatarFallback>
                 </Avatar>
@@ -135,7 +131,7 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
             </MenuGroupLabel>
             <div className="flex items-center rounded-[10px] bg-components-segmented-control-bg-normal p-0.5">
               {themeOptions.map((option, index) => (
-                <React.Fragment key={option.value}>
+                <Fragment key={option.value}>
                   {index > 0 && (
                     <div
                       aria-hidden
@@ -155,7 +151,7 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
                       <span className={`${option.iconClassName} size-4`} />
                     </span>
                   </MenuRadioItem>
-                </React.Fragment>
+                </Fragment>
               ))}
             </div>
           </MenuRadioGroup>
@@ -197,4 +193,4 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
     </>
   )
 }
-export default React.memo(TextGenerationMenu)
+export default memo(TextGenerationMenu)

@@ -37,9 +37,9 @@ export function WorkflowReferencesTable({ agentId, enabled = true }: WorkflowRef
 
   return (
     <div className="min-w-0 overflow-x-auto">
-      <table className="w-full min-w-303 table-fixed border-collapse">
+      <table className="w-full min-w-200 table-fixed border-collapse">
         <colgroup>
-          <col className="w-143" />
+          <col />
           <col className="w-40" />
           <col className="w-32" />
           <col className="w-51" />
@@ -47,19 +47,19 @@ export function WorkflowReferencesTable({ agentId, enabled = true }: WorkflowRef
         </colgroup>
         <thead>
           <tr className="h-7 rounded-lg bg-background-section-burn system-xs-semibold-uppercase text-text-tertiary">
-            <th scope="col" className="rounded-s-lg px-3 font-semibold">
+            <th scope="col" className="rounded-s-lg px-3">
               {t(($) => $['agentDetail.access.workflow.table.name'])}
             </th>
-            <th scope="col" className="px-3 font-semibold">
+            <th scope="col" className="px-3">
               {t(($) => $['agentDetail.access.workflow.table.version'])}
             </th>
-            <th scope="col" className="px-3 font-semibold">
+            <th scope="col" className="px-3">
               {t(($) => $['agentDetail.access.workflow.table.nodes'])}
             </th>
-            <th scope="col" className="px-3 font-semibold">
+            <th scope="col" className="px-3">
               {t(($) => $['agentDetail.access.workflow.table.lastUpdated'])}
             </th>
-            <th scope="col" className="rounded-e-lg px-3 font-semibold">
+            <th scope="col" className="rounded-e-lg px-3">
               {t(($) => $['agentDetail.access.workflow.table.actions'])}
             </th>
           </tr>
@@ -150,7 +150,7 @@ function WorkflowAccessRow({ reference }: { reference: AgentReferencingWorkflowR
           href={getWorkflowReferenceHref(reference)}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-0.5 rounded-sm text-text-secondary hover:text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="inline-flex items-center gap-0.5 rounded-sm text-text-secondary hover:text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
           {t(($) => $['agentDetail.access.workflow.openInStudio'])}
           <span className="sr-only">{reference.app_name}</span>

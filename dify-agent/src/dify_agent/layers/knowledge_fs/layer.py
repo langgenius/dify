@@ -105,7 +105,7 @@ class Capability(AbstractCapability[Deps]):
         shell = deps.resources.shells[config.shell]
         if store is None:
             raise KnowledgeFsError("KNOWLEDGE_STUB_UNAVAILABLE", "KnowledgeFS requires the shared session store.", 503)
-        if deps.services.agent_stub_token_factory is None or not deps.services.agent_stub_api_base_url:
+        if not shell.has_agent_stub_channel:
             raise KnowledgeFsError(
                 "KNOWLEDGE_STUB_UNAVAILABLE", "Configure Agent Stub access before using KnowledgeFS.", 503
             )

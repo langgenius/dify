@@ -47,8 +47,7 @@ vi.mock('@/service/marketplace-templates', async (importOriginal) => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
@@ -61,12 +60,10 @@ vi.mock('@/service/console', async (importOriginal) => {
       'tags.get': async () => [],
       'workspaces.current.members.get': async () => ({ accounts: [] }),
       'workspaces.current.toolProviders.get': async () => [],
+      'explore.apps.byAppId.get': api.detail,
       'apps.imports.post': api.import,
       'apps.imports.byImportId.confirm.post': api.confirm,
       'apps.imports.byAppId.checkDependencies.get': api.dependencies,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'explore.apps.byAppId.get': api.detail,
     }),
   }
 })
@@ -112,6 +109,15 @@ const marketplaceTemplate = {
     categories: [],
   },
 } satisfies Awaited<ReturnType<typeof marketplaceClient.templateDetail>>
+
+beforeAll(async () => {
+  // Preload lazy dynamic chunks before timed tests so cold module transforms run during suite setup.
+  await Promise.all([
+    import('@/features/app-creation/dsl-version-confirm-dialog'),
+    import('@/app/components/explore/try-app'),
+    import('../import-from-marketplace-template-modal'),
+  ])
+}, 30_000)
 
 beforeEach(() => {
   api.params = new URLSearchParams()
@@ -174,11 +180,7 @@ async function setup({
 const openCreate = async (user: ReturnType<typeof userEvent.setup>, preview = false) => {
   await user.click(await screen.findByRole('button', { name: 'Sample App' }))
   if (preview) {
-    const previewDialog = await screen.findByRole(
-      'dialog',
-      { name: 'Sample App' },
-      { timeout: 5000 },
-    )
+    const previewDialog = await screen.findByRole('dialog', { name: 'Sample App' })
     await user.click(
       await within(previewDialog).findByRole('button', {
         name: 'explore.tryApp.createFromSampleApp',
@@ -293,19 +295,24 @@ it('waits for version confirmation before importing and tracking preview creatio
   expectCreateEvent('studio_template_preview')
 })
 
-it.each([undefined, 'Missing app data in YAML content'])(
-  'shows import failure (%s) without tracking or navigating',
-  async (error) => {
-    api.import.mockResolvedValue(zImport.parse({ id: 'import-1', status: 'failed', error }))
-    const { user } = await setup({ cloud: true })
-    await openCreate(user, true)
-    await submit(user)
-    expect(await screen.findAllByText('app.newApp.appCreateFailed')).toHaveLength(1)
-    if (error) expect(screen.getByText(error)).toBeInTheDocument()
-    expect(api.push).not.toHaveBeenCalled()
-    expectNoCreateEvent()
-  },
-)
+async function expectImportFailureWithoutNavigation(error?: string) {
+  api.import.mockResolvedValue(zImport.parse({ id: 'import-1', status: 'failed', error }))
+  const { user } = await setup({ cloud: true })
+  await openCreate(user, true)
+  await submit(user)
+  expect(await screen.findAllByText('app.newApp.appCreateFailed')).toHaveLength(1)
+  expect(api.push).not.toHaveBeenCalled()
+  expectNoCreateEvent()
+}
+
+it('shows generic import failure without tracking or navigating', async () => {
+  await expectImportFailureWithoutNavigation(undefined)
+})
+
+it('shows import error details without tracking or navigating', async () => {
+  await expectImportFailureWithoutNavigation('Missing app data in YAML content')
+  expect(screen.getByText('Missing app data in YAML content')).toBeInTheDocument()
+})
 
 it('keeps nullable template metadata editable in the real creation form', async () => {
   const { user } = await setup({ item: { app_id: 'null-template', app: null, can_trial: false } })
@@ -346,7 +353,7 @@ it('imports a real marketplace download, retains attribution, and removes only i
   await waitFor(() => expect(api.push).toHaveBeenCalledWith('/app/created-app/configuration'))
   expect(api.dsl).toHaveBeenCalledExactlyOnceWith('tpl-42')
   expect(api.import).toHaveBeenCalledWith({
-    body: { mode: 'yaml-content', yaml_content: 'marketplace-dsl' },
+    body: { mode: 'yaml-content', yaml_content: 'marketplace-dsl', list_mode: 'all' },
   })
   expectCreateEvent('external', 'tpl-42')
   expect(api.track).toHaveBeenCalledWith(

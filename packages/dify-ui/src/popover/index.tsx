@@ -7,6 +7,15 @@ import { focusRingClassName } from '../internal/focus'
 import { floatingPopupAnimationClassName, positionerClassName } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a floating popover anchored to a trigger.
+ * Doesn't render its own HTML element.
+ *
+ * Pass `openOnHover` on `PopoverTrigger` to also reveal on hover while keeping click and keyboard
+ * access.
+ *
+ * Upstream: [Base UI Popover](https://base-ui.com/react/components/popover)
+ */
 const Popover = BasePopover.Root
 const PopoverArrow = BasePopover.Arrow
 const PopoverPortal = BasePopover.Portal
@@ -51,7 +60,14 @@ function PopoverBackdrop({ className, ...props }: PopoverBackdropProps) {
   )
 }
 
-type PopoverPositionerProps = BasePopover.Positioner.Props
+type PopoverPositionerProps = Omit<BasePopover.Positioner.Props, 'sideOffset'> & {
+  /**
+   * Distance between the anchor and the popup in pixels.
+   * Also accepts a function that returns the distance.
+   * @default 8
+   */
+  sideOffset?: BasePopover.Positioner.Props['sideOffset']
+}
 
 function PopoverPositioner({ className, sideOffset = 8, ...props }: PopoverPositionerProps) {
   return (
@@ -82,9 +98,16 @@ function PopoverPopup({ className, ...props }: PopoverPopupProps) {
 
 type PopoverContentProps = Omit<PopoverPopupProps, 'children'> &
   Pick<PopoverPositionerProps, 'alignOffset' | 'side' | 'align' | 'sideOffset'> & {
+    /**
+     * The popover content.
+     */
     children: React.ReactNode
   }
 
+/**
+ * A styled popover surface bundled with a portal and positioner.
+ * Renders a `<div>` element.
+ */
 function PopoverContent({
   children,
   side,

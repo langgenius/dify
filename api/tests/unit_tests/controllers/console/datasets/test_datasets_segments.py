@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from inspect import unwrap
 from typing import Never
 from unittest.mock import Mock, create_autospec, patch
+from uuid import uuid4
 
 import pytest
 from flask import Flask
@@ -12,6 +13,7 @@ from flask.testing import FlaskClient
 from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.common.controller_schemas import ChildChunkCreatePayload, ChildChunkUpdatePayload
+from controllers.common.rbac import DatasetId, RBACPermission, RBACResourceScope, locators
 from controllers.console import flask_admission, wraps
 from controllers.console.app.error import ProviderNotInitializeError
 from controllers.console.datasets import datasets_segments as controller
@@ -41,6 +43,7 @@ from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import Account
+from services.enterprise.rbac_service import RBACService
 from services.knowledge.entities.segments import ChildChunkRecord, ChildChunkUpdateArgs, SegmentRecord
 from services.knowledge.segments.application import (
     ChildChunkDeleteIndexApplicationError,
@@ -65,6 +68,8 @@ from services.knowledge.segments.contracts import (
     ChildChunkPage,
     SegmentBatchImport,
     SegmentDetail,
+    SegmentImportIssue,
+    SegmentImportResult,
     SegmentListFilter,
     SegmentPage,
 )
@@ -177,6 +182,8 @@ def batch_import_routes(
         DatasetDocumentSegmentBatchImportApi,
         "/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/batch_import",
     )
+
+    api.add_resource(DatasetDocumentSegmentBatchImportStatusApi, "/datasets/batch_import_status/<uuid:job_id>")
 
     account = make_account(account_id="account-1", role=TenantAccountRole.EDITOR)
     identity = AccountWithTenant(account=account, tenant_id="workspace-1")
@@ -416,6 +423,33 @@ def test_batch_import_rejects_readonly_role_when_rbac_is_disabled(app: Flask, mo
         )
 
 
+def test_batch_import_status_requires_read_permission_on_the_jobs_dataset(
+    batch_import_routes: BatchImportRoutes,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(RBAC_ENABLED=True)
+    segments = batch_import_routes.segments
+    job_id = str(uuid4())
+    segments.get_batch_import_dataset_id.return_value = "dataset-1"
+    monkeypatch.setattr(locators, "application_services", controller.application_services)
+    monkeypatch.setattr(DatasetId, "owner_id", lambda _self, _tenant_id, _identity: None)
+    check = create_autospec(RBACService.CheckAccess.check, return_value=False)
+    monkeypatch.setattr(RBACService.CheckAccess, "check", check)
+
+    response = batch_import_routes.client.get(f"/datasets/batch_import_status/{job_id}")
+    assert response.status_code == 403
+    segments.get_batch_import_dataset_id.assert_called_once_with("workspace-1", job_id)
+    check.assert_called_once_with(
+        "workspace-1",
+        "account-1",
+        scene=RBACPermission.DATASET_READONLY,
+        resource_type=RBACResourceScope.DATASET,
+        resource_id="dataset-1",
+    )
+    segments.get_batch_import_status.assert_not_called()
+
+
 def test_batch_import_status_preserves_missing_job_contract(app: Flask) -> None:
     segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
     method = unwrap(DatasetDocumentSegmentBatchImportStatusApi.get)
@@ -428,12 +462,23 @@ def test_batch_import_status_preserves_missing_job_contract(app: Flask) -> None:
     ):
         method(DatasetDocumentSegmentBatchImportStatusApi(), _context(), "job-1")
 
+    segments.get_batch_import_status.side_effect = SegmentPermissionDeniedError("Dataset access denied")
+    with app.test_request_context("/"), _patch_services(segments), pytest.raises(Forbidden):
+        method(DatasetDocumentSegmentBatchImportStatusApi(), _context(), "job-1")
+
     segments.get_batch_import_status.side_effect = None
     segments.get_batch_import_status.return_value = SegmentBatchImport(job_id="job-1", job_status="completed")
     with app.test_request_context("/"), _patch_services(segments):
         response, status = method(DatasetDocumentSegmentBatchImportStatusApi(), _context(), "job-1")
     assert status == 200
     assert response == {"job_id": "job-1", "job_status": "completed"}
+
+    result = SegmentImportResult(success_count=1, failed_count=1, errors=(SegmentImportIssue(row=3, message="Empty"),))
+    segments.get_batch_import_status.return_value = SegmentBatchImport("job-1", "completed", result)
+    with app.test_request_context("/"), _patch_services(segments):
+        response, status = method(DatasetDocumentSegmentBatchImportStatusApi(), _context(), "job-1")
+    assert status == 200
+    assert response["result"] == {"success_count": 1, "failed_count": 1, "errors": [{"row": 3, "message": "Empty"}]}
 
 
 def test_child_chunk_create_and_list_delegate(app: Flask) -> None:

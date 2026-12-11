@@ -1,6 +1,10 @@
+import { describe, expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { Switch } from '../index'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { DirectionProvider } from '../../direction-provider'
+import { Field, FieldDescription, FieldLabel } from '../../field'
+import { Switch, SwitchSkeleton } from '../index'
 
 const getThumb = (switchElement: HTMLElement | SVGElement) => switchElement.querySelector('span')
 
@@ -88,5 +92,109 @@ describe('Switch change cancellation', () => {
 
     await screen.getByRole('switch').click()
     await expect.element(screen.getByRole('switch')).not.toBeChecked()
+  })
+})
+
+describe('Switch interactive flows', () => {
+  it('moves checked thumbs left in RTL and keeps loading indicators opposite the thumb', async () => {
+    const screen = await render(
+      <DirectionProvider direction="rtl">
+        <div lang="ar" dir="rtl" className="grid w-80 gap-6">
+          <div className="grid gap-3">
+            {(['xs', 'sm', 'md', 'lg'] as const).map((size) => (
+              <Field key={size} name={`rtl-${size}`}>
+                <FieldLabel className="flex items-center justify-between gap-3">
+                  <span>{`تبديل (${size})`}</span>
+                  <Switch size={size} defaultChecked={false} />
+                </FieldLabel>
+              </Field>
+            ))}
+          </div>
+          <div className="grid gap-3">
+            {(['md', 'lg'] as const).flatMap((size) =>
+              [false, true].map((checked) => (
+                <Field key={`${size}-${checked}`} name={`rtl-loading-${size}-${checked}`}>
+                  <FieldLabel className="flex items-center justify-between gap-3">
+                    <span>{`جارٍ التحميل — ${checked ? 'مفعّل' : 'متوقف'} (${size})`}</span>
+                    <Switch size={size} checked={checked} loading />
+                  </FieldLabel>
+                </Field>
+              )),
+            )}
+          </div>
+        </div>
+      </DirectionProvider>,
+    )
+
+    for (const size of ['xs', 'sm', 'md', 'lg']) {
+      const control = screen.getByRole('switch', { name: `تبديل (${size})` })
+      const controlElement = control.element()
+      const thumb = controlElement.querySelector('span')!
+      const trackBounds = controlElement.getBoundingClientRect()
+      const uncheckedBounds = thumb.getBoundingClientRect()
+
+      await expect.element(control).not.toBeChecked()
+      expect(uncheckedBounds.right).toBeLessThanOrEqual(trackBounds.right)
+
+      await control.click()
+      await expect.element(control).toBeChecked()
+      await Promise.all(
+        controlElement.getAnimations({ subtree: true }).map((animation) => animation.finished),
+      )
+      const checkedBounds = thumb.getBoundingClientRect()
+      expect(checkedBounds.left).toBeLessThan(uncheckedBounds.left)
+      expect(checkedBounds.left).toBeGreaterThanOrEqual(trackBounds.left)
+      expect(checkedBounds.right).toBeLessThanOrEqual(trackBounds.right)
+
+      await userEvent.keyboard(' ')
+      await expect.element(control).not.toBeChecked()
+      await Promise.all(
+        controlElement.getAnimations({ subtree: true }).map((animation) => animation.finished),
+      )
+      expect(thumb.getBoundingClientRect().left).toBeCloseTo(uncheckedBounds.left)
+    }
+
+    for (const size of ['md', 'lg']) {
+      for (const state of ['off', 'on']) {
+        const control = screen.getByRole('switch', {
+          name: `جارٍ التحميل — ${state === 'on' ? 'مفعّل' : 'متوقف'} (${size})`,
+        })
+        const controlElement = control.element()
+        await expect.element(control).toHaveAttribute('aria-disabled', 'true')
+        await expect.element(control).toHaveAttribute('aria-checked', String(state === 'on'))
+        const [thumb, spinner] = controlElement.querySelectorAll('span')
+        const trackBounds = controlElement.getBoundingClientRect()
+        const thumbBounds = thumb!.getBoundingClientRect()
+        const spinnerBounds = spinner!.getBoundingClientRect()
+        for (const bounds of [thumbBounds, spinnerBounds]) {
+          expect(bounds.left).toBeGreaterThanOrEqual(trackBounds.left)
+          expect(bounds.right).toBeLessThanOrEqual(trackBounds.right)
+        }
+        expect(
+          state === 'on'
+            ? thumbBounds.right <= spinnerBounds.left
+            : spinnerBounds.right <= thumbBounds.left,
+        ).toBe(true)
+      }
+    }
+  })
+})
+
+describe('accessibility', () => {
+  it('has no axe violations across sizes, states, loading, and skeleton in light and dark themes', async () => {
+    await expectA11yThemes(() => (
+      <div className="grid w-72 gap-3">
+        <Field name="autoRetry">
+          <FieldLabel className="flex items-center justify-between gap-3">
+            <span>Enable auto retry</span>
+            <Switch defaultChecked />
+          </FieldLabel>
+          <FieldDescription>Failures will retry automatically.</FieldDescription>
+        </Field>
+        <Switch aria-label="Disabled switch" checked={false} disabled />
+        <Switch aria-label="Loading switch" size="lg" checked loading />
+        <SwitchSkeleton size="md" aria-hidden="true" />
+      </div>
+    ))
   })
 })

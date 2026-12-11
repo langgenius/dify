@@ -2,6 +2,7 @@
 
 import type { MouseEvent, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Progress, ProgressIndicator, ProgressTrack } from '@langgenius/dify-ui/progress'
 import { useAtomValueRawSync } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -33,6 +34,11 @@ function IndexingProgress() {
   if (!indexingTask) return null
 
   const progressKnown = indexingTask.progress_total > 0
+  const progressText = t(($) => $['overview.indexedDocuments'], {
+    ns: 'knowledgeOverview',
+    indexed: indexingTask.progress_completed,
+    total: indexingTask.progress_total,
+  })
   return (
     <section className="flex h-29.75 flex-col rounded-xl bg-background-section p-4">
       <h2 className="text-[18px] leading-[1.2] font-semibold text-text-primary">
@@ -47,26 +53,25 @@ function IndexingProgress() {
         {t(($) => $['overview.indexingConnectedDescription'], { ns: 'knowledgeOverview' })}
       </p>
       <div className="mt-3">
-        <div
-          role="progressbar"
+        <Progress
+          value={progressKnown ? indexingTask.progress_completed : null}
+          max={progressKnown ? indexingTask.progress_total : undefined}
           aria-label={t(($) => $['overview.indexing'], { ns: 'knowledgeOverview' })}
-          aria-valuemin={0}
           aria-valuemax={progressKnown ? indexingTask.progress_total : undefined}
-          aria-valuenow={progressKnown ? indexingTask.progress_completed : undefined}
-          className="h-2 overflow-hidden rounded-full bg-util-colors-gray-gray-200"
+          getAriaValueText={(_formattedValue, value) =>
+            value === null
+              ? t(($) => $['overview.indexingInProgress'], { ns: 'knowledgeOverview' })
+              : progressText
+          }
         >
-          <div
-            className="h-full rounded-full bg-components-progress-bar-progress-solid"
-            style={{ width: `${indexingTask.progress_percent}%` }}
-          />
-        </div>
-        <p className="mt-2.5 system-xs-regular text-text-tertiary">
-          {t(($) => $['overview.indexedDocuments'], {
-            ns: 'knowledgeOverview',
-            indexed: indexingTask.progress_completed,
-            total: indexingTask.progress_total,
-          })}
-        </p>
+          <ProgressTrack className="h-2 rounded-full bg-util-colors-gray-gray-200">
+            <ProgressIndicator
+              className="rounded-full"
+              style={progressKnown ? { width: `${indexingTask.progress_percent}%` } : undefined}
+            />
+          </ProgressTrack>
+        </Progress>
+        <p className="mt-2.5 system-xs-regular text-text-tertiary">{progressText}</p>
       </div>
     </section>
   )
@@ -137,7 +142,7 @@ function EmptyKnowledgeOnboarding() {
               aria-busy={pendingAction === 'source' || undefined}
               aria-disabled={pendingAction !== undefined}
               className={cn(
-                'flex h-26.25 flex-col items-center justify-center rounded-[10px] border border-divider-regular bg-components-panel-on-panel-item-bg text-center outline-hidden transition-colors hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+                'flex h-26.25 flex-col items-center justify-center rounded-[10px] border border-divider-regular bg-components-panel-on-panel-item-bg text-center outline-hidden transition-colors hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 pendingAction !== undefined && 'pointer-events-none opacity-50',
               )}
               href={newKnowledgeAddSourcePath(knowledgeSpaceId)}
@@ -167,7 +172,7 @@ function EmptyKnowledgeOnboarding() {
               aria-busy={pendingAction === 'upload' || undefined}
               aria-disabled={pendingAction !== undefined}
               className={cn(
-                'flex h-26.25 flex-col items-center justify-center rounded-[10px] border border-divider-regular bg-components-panel-on-panel-item-bg text-center outline-hidden transition-colors hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+                'flex h-26.25 flex-col items-center justify-center rounded-[10px] border border-divider-regular bg-components-panel-on-panel-item-bg text-center outline-hidden transition-colors hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 pendingAction !== undefined && 'pointer-events-none opacity-50',
               )}
               href={`${newKnowledgeDocumentsPath(knowledgeSpaceId)}?upload=1`}

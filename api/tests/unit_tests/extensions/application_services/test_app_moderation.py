@@ -454,6 +454,7 @@ def test_independent_model_checks_do_not_serialize_or_deduplicate(same_text: boo
     ],
 )
 @pytest.mark.parametrize("registered", [False, True], ids=["standalone", "registered"])
+@pytest.mark.usefixtures("hosted_moderation_quota")
 def test_direct_app_routes_input_and_output_to_exactly_one_openai_backend(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],

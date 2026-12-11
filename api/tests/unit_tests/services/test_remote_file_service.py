@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import override
 from unittest.mock import MagicMock, call, patch
@@ -9,7 +9,7 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.file.remote_file_metadata import FileInfo, InvalidRemoteFileMetadataError
-from core.helper.ssrf_proxy import MaxRetriesExceededError
+from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS, MaxRetriesExceededError
 from core.tools.errors import ToolSSRFError
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import Storage
@@ -33,6 +33,10 @@ from services.remote_file_service import (
 )
 
 REMOTE_URL = "https://example.com/files/report.pdf"
+PDF_BYTES = b"%PDF-1.4 remote report"
+REDIRECT_URL = "https://example.com/latest-report"
+# The pooled SSRF client's default offer when brotli and zstandard are installed, as in production.
+COMPRESSING_CLIENT_HEADERS = {"Accept-Encoding": "gzip, deflate, br, zstd"}
 pytestmark = pytest.mark.usefixtures("storage")
 
 
@@ -132,7 +136,7 @@ def test_fetch_info_uses_successful_head_response(remote_file_service: RemoteFil
 
     assert result.content_type == "application/pdf"
     assert result.content_length == 42
-    make_request.assert_called_once_with("HEAD", url=REMOTE_URL)
+    make_request.assert_called_once_with("HEAD", url=REMOTE_URL, headers=IDENTITY_ENCODING_HEADERS)
 
 
 def test_fetch_info_falls_back_to_get(remote_file_service: RemoteFileService) -> None:
@@ -148,8 +152,8 @@ def test_fetch_info_falls_back_to_get(remote_file_service: RemoteFileService) ->
     assert result.content_type == "application/octet-stream"
     assert result.content_length is None
     assert make_request.call_args_list == [
-        call("HEAD", url=REMOTE_URL),
-        call("GET", url=REMOTE_URL, timeout=3, stream_response=True),
+        call("HEAD", url=REMOTE_URL, headers=IDENTITY_ENCODING_HEADERS),
+        call("GET", url=REMOTE_URL, headers=IDENTITY_ENCODING_HEADERS, timeout=3, stream_response=True),
     ]
 
 
@@ -277,8 +281,15 @@ def test_upload_reuses_get_fallback_content_and_returns_signed_result(
         )
 
     assert make_request.call_args_list == [
-        call("HEAD", url=REMOTE_URL),
-        call("GET", url=REMOTE_URL, timeout=3, follow_redirects=True, stream_response=True),
+        call("HEAD", url=REMOTE_URL, headers=IDENTITY_ENCODING_HEADERS),
+        call(
+            "GET",
+            url=REMOTE_URL,
+            headers=IDENTITY_ENCODING_HEADERS,
+            timeout=3,
+            follow_redirects=True,
+            stream_response=True,
+        ),
     ]
     upload.assert_called_once_with(
         filename="report.pdf",
@@ -419,8 +430,8 @@ def test_upload_fetches_content_after_successful_head(
         result = remote_file_service.upload_from_url(url=REMOTE_URL, actor=actor, tenant_id="tenant-id")
 
     assert make_request.call_args_list == [
-        call("HEAD", url=REMOTE_URL),
-        call("GET", url=REMOTE_URL, follow_redirects=True, stream_response=True),
+        call("HEAD", url=REMOTE_URL, headers=IDENTITY_ENCODING_HEADERS),
+        call("GET", url=REMOTE_URL, headers=IDENTITY_ENCODING_HEADERS, follow_redirects=True, stream_response=True),
     ]
     assert upload.call_args.kwargs["content"] == b"downloaded content"
     assert upload.call_args.kwargs["tenant_id"] == "tenant-id"
@@ -449,8 +460,8 @@ def test_upload_rejects_body_larger_than_successful_head_claim(
             remote_file_service.upload_from_url(url=REMOTE_URL, actor=_actor(), tenant_id="tenant-id")
 
     assert make_request.call_args_list == [
-        call("HEAD", url=REMOTE_URL),
-        call("GET", url=REMOTE_URL, follow_redirects=True, stream_response=True),
+        call("HEAD", url=REMOTE_URL, headers=IDENTITY_ENCODING_HEADERS),
+        call("GET", url=REMOTE_URL, headers=IDENTITY_ENCODING_HEADERS, follow_redirects=True, stream_response=True),
     ]
     assert stream.chunks_yielded == 2
     assert stream.closed is True
@@ -602,3 +613,91 @@ def test_upload_rejects_file_that_exceeds_size_limit(
 
     size_limit.assert_called_once_with(extension="pdf")
     upload.assert_not_called()
+
+
+class _NegotiatingOrigin:
+    """Serves Brotli whenever a request offers it, the way the origin in the 502 report did."""
+
+    def __init__(self, *, head_status: int, honours_identity: bool = True) -> None:
+        self._head_status = head_status
+        self._honours_identity = honours_identity
+        self.accept_encodings: list[str] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        accept_encoding = request.headers.get("Accept-Encoding", "")
+        self.accept_encodings.append(accept_encoding)
+        if request.url == httpx.URL(REDIRECT_URL):
+            return httpx.Response(httpx.codes.FOUND, headers={"Location": REMOTE_URL})
+        if request.method == "HEAD" and self._head_status != httpx.codes.OK:
+            return httpx.Response(self._head_status)
+        if "br" in accept_encoding or not self._honours_identity:
+            headers = {"Content-Type": "application/pdf", "Content-Encoding": "br"}
+            body = b"brotli-bytes"
+        else:
+            headers = {"Content-Type": "application/pdf"}
+            body = PDF_BYTES
+        headers["Content-Length"] = str(len(body))
+        if request.method == "HEAD":
+            return httpx.Response(httpx.codes.OK, headers=headers)
+        return httpx.Response(httpx.codes.OK, headers=headers, stream=httpx.ByteStream(body))
+
+
+@pytest.fixture
+def ssrf_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[_NegotiatingOrigin], None]]:
+    clients: list[httpx.Client] = []
+
+    def route_to(origin: _NegotiatingOrigin) -> None:
+        client = httpx.Client(transport=httpx.MockTransport(origin.handle), headers=COMPRESSING_CLIENT_HEADERS)
+        clients.append(client)
+        monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _: client)
+
+    yield route_to
+    for client in clients:
+        client.close()
+
+
+@pytest.mark.parametrize("head_status", [httpx.codes.OK, httpx.codes.METHOD_NOT_ALLOWED])
+@pytest.mark.parametrize("url", [REMOTE_URL, REDIRECT_URL])
+def test_upload_negotiates_identity_with_compressing_origin(
+    remote_file_service: RemoteFileService,
+    ssrf_client: Callable[[_NegotiatingOrigin], None],
+    storage: Storage,
+    sqlite_session: Session,
+    head_status: int,
+    url: str,
+) -> None:
+    origin = _NegotiatingOrigin(head_status=head_status)
+    ssrf_client(origin)
+
+    result = remote_file_service.upload_from_url(url=url, actor=_actor(), tenant_id="tenant-id")
+
+    assert set(origin.accept_encodings) == {"identity"}
+    upload_file = sqlite_session.get(UploadFile, result.id)
+    assert upload_file is not None
+    assert storage.load_once(upload_file.key) == PDF_BYTES
+
+
+def test_upload_rejects_origin_that_ignores_identity(
+    remote_file_service: RemoteFileService,
+    ssrf_client: Callable[[_NegotiatingOrigin], None],
+    upload: MagicMock,
+) -> None:
+    ssrf_client(_NegotiatingOrigin(head_status=httpx.codes.OK, honours_identity=False))
+
+    with pytest.raises(RemoteFileInvalidResponseError):
+        remote_file_service.upload_from_url(url=REMOTE_URL, actor=_actor(), tenant_id="tenant-id")
+
+    upload.assert_not_called()
+
+
+def test_fetch_info_negotiates_identity(
+    remote_file_service: RemoteFileService,
+    ssrf_client: Callable[[_NegotiatingOrigin], None],
+) -> None:
+    origin = _NegotiatingOrigin(head_status=httpx.codes.OK)
+    ssrf_client(origin)
+
+    result = remote_file_service.fetch_info(url=REMOTE_URL)
+
+    assert origin.accept_encodings == ["identity"]
+    assert result.content_length == len(PDF_BYTES)

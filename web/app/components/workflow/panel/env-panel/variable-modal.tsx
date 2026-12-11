@@ -1,3 +1,4 @@
+import type { ChangeEvent } from 'react'
 import type { EnvironmentVariable, EnvironmentVariableValue } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -7,13 +8,12 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Input } from '@langgenius/dify-ui/input'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
-import { useEffect } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { isLLMEnvironmentVariableValue } from '@/app/components/workflow/llm-environment-variable'
 import { LLMEnvironmentVariableValueField } from '@/app/components/workflow/llm-environment-variable-value-field'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
 import { checkKeys, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 
@@ -23,15 +23,38 @@ type ModalPropsType = {
   onSave: (env: EnvironmentVariable) => void
 }
 
+const getEnvInitialValue = (
+  env: EnvironmentVariable | undefined,
+  envSecrets: Record<string, string>,
+): EnvironmentVariableValue | undefined => {
+  if (!env) return undefined
+  return env.value_type === 'secret' ? envSecrets[env.id] : env.value
+}
+
 const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
-  const secretLabelId = React.useId()
+  const secretLabelId = useId()
 
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'modelProvider'])
   const workflowStore = useWorkflowStore()
-  const [type, setType] = React.useState<EnvironmentVariable['value_type']>('string')
-  const [name, setName] = React.useState('')
-  const [value, setValue] = React.useState<EnvironmentVariableValue>()
-  const [description, setDescription] = React.useState<string>('')
+  const envSecrets = useStore((s) => s.envSecrets)
+  const [type, setType] = useState<EnvironmentVariable['value_type']>(
+    () => env?.value_type ?? 'string',
+  )
+  const [name, setName] = useState(() => env?.name ?? '')
+  const [value, setValue] = useState<EnvironmentVariableValue | undefined>(() =>
+    getEnvInitialValue(env, envSecrets),
+  )
+  const [description, setDescription] = useState<string>(() => env?.description ?? '')
+  const [prevEnv, setPrevEnv] = useState(env)
+  if (prevEnv !== env) {
+    setPrevEnv(env)
+    if (env) {
+      setType(env.value_type)
+      setName(env.name)
+      setValue(getEnvInitialValue(env, envSecrets))
+      setDescription(env.description)
+    }
+  }
   const originalLLMMode =
     env?.value_type === 'llm' && isLLMEnvironmentVariableValue(env.value)
       ? env.value.mode
@@ -53,7 +76,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
     return true
   }
 
-  const handleVarNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleVarNameChange = (e: ChangeEvent<HTMLInputElement>) => {
     replaceSpaceWithUnderscoreInVarNameInput(e.target)
     if (!!e.target.value && !checkVariableName(e.target.value)) return
     setName(e.target.value || '')
@@ -121,16 +144,6 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
     })
     onClose()
   }
-
-  useEffect(() => {
-    if (env) {
-      setType(env.value_type)
-      setName(env.name)
-      const envSecrets = workflowStore.getState().envSecrets
-      setValue(env.value_type === 'secret' ? envSecrets[env.id] : env.value)
-      setDescription(env.description)
-    }
-  }, [env, workflowStore])
 
   return (
     <form
