@@ -147,6 +147,21 @@ class TestCSVExtractor:
         with pytest.raises(RuntimeError, match="all detected encodings failed"):
             extractor.extract()
 
+    def test_extract_empty_detection_list_raises_with_original_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        extractor = CSVExtractor("dummy.csv", autodetect_encoding=True)
+
+        def always_raise[**P](*args: P.args, **kwargs: P.kwargs) -> None:
+            raise UnicodeDecodeError("utf-8", b"x", 0, 1, "detection found nothing")
+
+        monkeypatch.setattr("builtins.open", always_raise)
+        monkeypatch.setattr(csv_module, "detect_file_encodings", lambda _: [])
+
+        with pytest.raises(RuntimeError, match="all detected encodings failed") as excinfo:
+            extractor.extract()
+
+        assert isinstance(excinfo.value.__cause__, UnicodeDecodeError)
+        assert str(excinfo.value.__cause__) == str(UnicodeDecodeError("utf-8", b"x", 0, 1, "detection found nothing"))
+
     def test_extract_decodable_file_without_rows_returns_no_documents(self, tmp_path: Path) -> None:
         file_path = tmp_path / "header-only.csv"
         file_path.write_text("id,body\n", encoding="utf-8")
