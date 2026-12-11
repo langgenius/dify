@@ -79,7 +79,7 @@ function CalendarNavigation({
   onNextClick,
   ...navProps
 }: NavProps) {
-  const navigation = React.useContext(NavigationContext)
+  const navigation = React.use(NavigationContext)
   if (!navigation) throw new Error('CalendarNavigation requires CalendarGrid.')
   return (
     <nav {...navProps} className="flex h-10 items-center justify-between px-2 pt-2">
@@ -92,7 +92,7 @@ function CalendarNavigation({
           onClick={onPreviousClick}
         >
           <span
-            className="i-ri-arrow-up-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+            className="i-dify-ui-ri-arrow-up-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
             aria-hidden="true"
           />
         </IconButton>
@@ -103,7 +103,7 @@ function CalendarNavigation({
           onClick={onNextClick}
         >
           <span
-            className="i-ri-arrow-down-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+            className="i-dify-ui-ri-arrow-down-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
             aria-hidden="true"
           />
         </IconButton>
@@ -124,7 +124,7 @@ const calendarClassNames = {
   [UI.Week]: 'flex h-8 gap-0.5',
   [UI.Day]: 'flex size-8 items-center justify-center p-0 text-center',
   [UI.DayButton]:
-    'relative flex size-8 items-center justify-center rounded-lg text-text-secondary system-sm-medium hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-state-accent-solid disabled:cursor-default',
+    'relative flex size-8 items-center justify-center rounded-lg text-text-secondary system-sm-medium outline-offset-0 outline-state-accent-solid hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-solid disabled:cursor-default',
   [SelectionState.selected]:
     '[&>button]:bg-components-button-primary-bg [&>button]:text-components-button-primary-text [&>button]:hover:bg-components-button-primary-bg forced-colors:[&>button]:outline forced-colors:[&>button]:outline-[Highlight]',
   [DayFlag.outside]:

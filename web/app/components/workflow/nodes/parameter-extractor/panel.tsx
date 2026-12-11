@@ -1,8 +1,7 @@
-import type { FC } from 'react'
 import type { ParameterExtractorNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import { FieldCollapse } from '@/app/components/workflow/nodes/_base/components/collapse'
@@ -23,8 +22,8 @@ import useConfig from './use-config'
 const i18nPrefix = 'nodes.parameterExtractor'
 const i18nCommonPrefix = 'common'
 
-const Panel: FC<NodePanelProps<ParameterExtractorNodeType>> = ({ id, data }) => {
-  const instructionLabelId = React.useId()
+const Panel = ({ id, data }: NodePanelProps<ParameterExtractorNodeType>) => {
+  const instructionLabelId = useId()
 
   const { t } = useTranslation(['workflow', 'workflowModels'])
 
@@ -208,4 +207,4 @@ const Panel: FC<NodePanelProps<ParameterExtractorNodeType>> = ({ id, data }) => 
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

@@ -1,30 +1,35 @@
 'use client'
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
-import type { FC } from 'react'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import UsageInfo from '@/app/components/billing/usage-info'
+import { UsageInfo } from '@/app/components/billing/usage-info'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
-import { useEducationDiscount } from '../hooks/use-education-discount'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
-import VectorSpaceInfo from '../usage-info/vector-space-info'
-import { Professional, Sandbox, Team } from './assets'
+import { VectorSpaceInfo } from '../usage-info/vector-space-info'
+import Professional from './assets/professional'
+import Sandbox from './assets/sandbox'
+import Team from './assets/team'
+import { PlanLimitCards } from './plan-limit-cards'
 
-type Props = Readonly<{
+type Props = {
   loc: string
-}>
+}
 
-const selectEducationPlanStatus = ({ allow_refresh, is_student }: EducationStatusResponse) => ({
+const selectEducationPlanStatus = ({
+  allow_refresh,
+  can_redeem_discount,
+  is_student,
+}: EducationStatusResponse) => ({
   isAboutToExpire: allow_refresh,
+  canRedeemEducationDiscount: can_redeem_discount,
   isEducationAccount: is_student,
 })
 
@@ -34,7 +39,7 @@ export function PlanLoading() {
   )
 }
 
-const PlanComp: FC<Props> = ({ loc }) => {
+export function PlanComp({ loc }: Props) {
   const { t } = useTranslation(['billing', 'education'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -55,11 +60,21 @@ const PlanComp: FC<Props> = ({ loc }) => {
       select: selectEducationPlanStatus,
     }),
   )
-  const { isAboutToExpire = false, isEducationAccount = false } = educationStatus ?? {}
+  const {
+    isAboutToExpire = false,
+    canRedeemEducationDiscount = false,
+    isEducationAccount = false,
+  } = educationStatus ?? {}
   const type = features.billing.subscription.plan
-  const appRunsQuota = getAppRunsQuota(features.api_rate_limit, type)
 
-  const { handleEducationDiscount, isEducationDiscountLoading } = useEducationDiscount()
+  const educationCheckout = useMutation(
+    consoleQuery.billing.subscription.get.mutationOptions({
+      onSuccess: ({ url }) => {
+        window.location.href = url
+      },
+    }),
+  )
+  const isEducationDiscountLoading = educationCheckout.isPending || educationCheckout.isSuccess
   if (isVectorSpacePending && !hasFetchedVectorSpace) return <PlanLoading />
 
   return (
@@ -95,12 +110,15 @@ const PlanComp: FC<Props> = ({ loc }) => {
             {isCloudEdition &&
               enableEducationPlan &&
               isEducationAccount &&
+              canRedeemEducationDiscount &&
               type === 'sandbox' &&
               isCurrentWorkspaceManager && (
                 <Button
                   variant="ghost"
                   className="h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal"
-                  onClick={handleEducationDiscount}
+                  onClick={() =>
+                    educationCheckout.mutate({ query: { plan: 'professional', interval: 'year' } })
+                  }
                   disabled={isEducationDiscountLoading}
                 >
                   <span className="i-ri-graduation-cap-line size-4 shrink-0" aria-hidden="true" />
@@ -125,20 +143,29 @@ const PlanComp: FC<Props> = ({ loc }) => {
         </div>
       </div>
       {/* Plan detail */}
-      <div className="grid grid-cols-1 content-start gap-1 p-2 @min-[28rem]/plan:grid-cols-2 @min-[42rem]/plan:grid-cols-3">
-        <UsageInfo
-          iconClassName="i-ri-apps-2-line"
-          name={t(($) => $['usagePage.buildApps'], { ns: 'billing' })}
-          quota={getCountQuota(features.apps)}
-        />
+      <div className="grid auto-rows-[minmax(7rem,auto)] grid-cols-1 content-start gap-1 p-2 @min-[28rem]/plan:grid-cols-2 @min-[42rem]/plan:grid-cols-3">
         <UsageInfo
           iconClassName="i-ri-group-line"
           name={t(($) => $['usagePage.teamMembers'], { ns: 'billing' })}
           quota={getCountQuota(features.members)}
         />
         <UsageInfo
+          iconClassName="i-ri-apps-2-line"
+          name={t(($) => $['usagePage.buildApps'], { ns: 'billing' })}
+          quota={getCountQuota(features.apps)}
+        />
+        {features.app_runs && (
+          <UsageInfo
+            iconClassName="i-ri-play-circle-line"
+            name={t(($) => $['usagePage.appRuns'], { ns: 'billing' })}
+            quota={getAppRunsQuota(features.app_runs)}
+            tooltip={t(($) => $['usagePage.appRunsTooltip'], { ns: 'billing' })}
+            unlimitedText={t(($) => $['pricing.runs.unlimited'], { ns: 'billing' })}
+          />
+        )}
+        <UsageInfo
           iconClassName="i-ri-book-2-line"
-          name={t(($) => $['usagePage.documentsUploadQuota'], { ns: 'billing' })}
+          name={t(($) => $['usagePage.knowledgeDocuments'], { ns: 'billing' })}
           quota={getCountQuota(features.documents_upload_quota)}
         />
         <VectorSpaceInfo isSandboxPlan={type === 'sandbox'} vectorSpace={vectorSpace} />
@@ -153,18 +180,8 @@ const PlanComp: FC<Props> = ({ loc }) => {
           quota={getTriggerEventsQuota(features.trigger_event, type)}
           tooltip={t(($) => $['plansCommon.triggerEvents.tooltip'], { ns: 'billing' }) as string}
         />
-        <UsageInfo
-          iconClassName={'i-custom-vender-workflow-api-aggregate'}
-          name={t(($) => $['plansCommon.apiRateLimit'], { ns: 'billing' })}
-          quota={appRunsQuota}
-          tooltip={
-            appRunsQuota.limit === 'unlimited'
-              ? undefined
-              : (t(($) => $['plansCommon.apiRateLimitTooltip'], { ns: 'billing' }) as string)
-          }
-        />
+        {isCloudEdition && <PlanLimitCards plan={type} />}
       </div>
     </div>
   )
 }
-export default React.memo(PlanComp)

@@ -4,9 +4,7 @@ import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiAddLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ExternalApiDialogContent } from '@/app/components/datasets/external-api/external-api-modal/dialog-content'
@@ -21,11 +19,11 @@ type ExternalApiSelectionProps = {
   onChange: (data: { external_knowledge_api_id?: string; external_knowledge_id?: string }) => void
 }
 
-const ExternalApiSelection: React.FC<ExternalApiSelectionProps> = ({
+const ExternalApiSelection = ({
   external_knowledge_api_id,
   external_knowledge_id,
   onChange,
-}) => {
+}: ExternalApiSelectionProps) => {
   const { t } = useTranslation(['dataset'])
   const router = useRouter()
   const externalKnowledgeApiQueryOptions =
@@ -78,7 +76,7 @@ const ExternalApiSelection: React.FC<ExternalApiSelectionProps> = ({
             />
           ) : (
             <DialogTrigger render={<Button variant="tertiary" className="justify-start" />}>
-              <RiAddLine className="size-4 text-text-tertiary" />
+              <span aria-hidden="true" className="i-ri-add-line size-4 text-text-tertiary" />
               <span className="system-sm-regular text-text-tertiary">
                 {t(($) => $.noExternalKnowledge, { ns: 'dataset' })}
               </span>

@@ -2,11 +2,11 @@
 
 from dataclasses import dataclass, replace
 from inspect import unwrap
-from typing import override
+from typing import Never, override
 
 import pytest
 from flask import Flask
-from flask_restx import Api
+from flask_restx import Api, Resource
 from pytest_mock import MockerFixture
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
@@ -339,6 +339,57 @@ def test_email_login_translates_invalid_code(monkeypatch: pytest.MonkeyPatch, co
             EmailCodeLoginVerifyPayload(email="user@example.com", code="bad", token="email-token"),
             context,
         )
+
+
+class ServiceMustNotBeCalled:
+    def __getattr__(self, name: str) -> Never:
+        raise AssertionError(f"disabled login method reached the service: {name}")
+
+
+@pytest.mark.parametrize(
+    ("resource", "path", "payload", "disabled_switch"),
+    [
+        pytest.param(
+            LoginApi,
+            "/web/login",
+            {"email": "owner@example.com", "password": "Valid1234"},
+            "is_email_password_login_enabled",
+            id="password",
+        ),
+        pytest.param(
+            EmailCodeLoginSendEmailApi,
+            "/web/email-code-login",
+            {"email": "owner@example.com"},
+            "is_email_code_login_enabled",
+            id="send-code",
+        ),
+        pytest.param(
+            EmailCodeLoginApi,
+            "/web/email-code-login/validity",
+            {"email": "owner@example.com", "code": "123456", "token": "email-token"},
+            "is_email_code_login_enabled",
+            id="verify-code",
+        ),
+    ],
+)
+def test_login_endpoints_reject_disabled_login_method(
+    monkeypatch: pytest.MonkeyPatch,
+    app: Flask,
+    resource: type[Resource],
+    path: str,
+    payload: dict[str, str],
+    disabled_switch: str,
+) -> None:
+    bind_service(monkeypatch, ServiceMustNotBeCalled())
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: True)
+    monkeypatch.setattr(console_wraps.SystemFeatureService, disabled_switch, lambda: False)
+    api = Api(app)
+    api.add_resource(resource, path)
+
+    response = app.test_client().post(path, json=payload)
+
+    assert response.status_code == 403
 
 
 def test_logout_expires_the_webapp_cookie_with_legacy_sso_same_site(app: Flask, context: RequestContext) -> None:

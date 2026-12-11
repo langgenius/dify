@@ -1,0 +1,69 @@
+---
+title: Preview Card
+description: A hover preview of a link destination for sighted pointer and keyboard users.
+---
+
+import { PreviewCardDelayDemo } from './demos/delay'
+import { PreviewCardDetachedTriggersDemo } from './demos/detached-triggers'
+import { PreviewCardHeroDemo } from './demos/hero'
+
+<Demo preview={<PreviewCardHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `PreviewCard` as a non-interactive enhancement for a link destination, such as a member profile or a cited document. Use `Popover` when opening the popup is the trigger's purpose or its content must be reachable on touch and with assistive technology.
+- Keep the link as the only accessible interface. The popup is not reachable on touch or by screen readers, so everything it shows also exists at the linked destination.
+- Keep the popup free of buttons, links and fields. Users cannot move focus into it.
+- `PreviewCardTrigger` renders a real link. Give it an `href` and visible link text, which also names it.
+- Several links can share one root through a handle from `createPreviewCardHandle`. Each trigger passes its item as `payload`, and the root's function child reads the payload of the hovered or focused link.
+- The default delays suit links in prose. Shorten `delay` and `closeDelay` on the trigger for dense lists where users scan many links in a row.
+
+## Anatomy
+
+```tsx
+import {
+  PreviewCard,
+  PreviewCardContent,
+  PreviewCardTrigger,
+} from '@langgenius/dify-ui/preview-card'
+```
+
+```tsx
+<PreviewCard>
+  <PreviewCardTrigger />
+  <PreviewCardContent />
+</PreviewCard>
+```
+
+`PreviewCardContent` bundles the portal, positioner and styled popup and takes `side`, `align` and their offsets. Compose `PreviewCardPortal`, `PreviewCardPositioner` and `PreviewCardPopup` directly, with `PreviewCardViewport`, only when a surface needs more than those options.
+
+## Examples
+
+### Links sharing one preview
+
+Two citations in a sentence share one root through a handle. Each link passes its document as `payload`.
+
+<Demo preview={<PreviewCardDetachedTriggersDemo />}>
+  <include meta='title="detached-triggers.tsx"'>./demos/detached-triggers.tsx</include>
+</Demo>
+
+### Shorter delays in a list
+
+A member list shares one root through a handle and sets shorter `delay` and `closeDelay` values on each trigger, so a single preview follows the pointer smoothly while scanning down the list.
+
+<Demo preview={<PreviewCardDelayDemo />}>
+  <include meta='title="delay.tsx"'>./demos/delay.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key      | Action                                                                                        |
+| -------- | --------------------------------------------------------------------------------------------- |
+| `Tab`    | Focusing the link opens the preview after the trigger's `delay`. Moving focus away closes it. |
+| `Escape` | Closes the preview. Focus stays on the link.                                                  |
+
+## API reference
+
+<ApiReference module="preview-card" />

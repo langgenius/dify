@@ -606,10 +606,7 @@ describe('useInsertSnippet', () => {
       expect(sourceGraph).toEqual(originalGraph)
     })
 
-    it.each([
-      { enabled: true, description: 'leaves routed outputs for the user to connect' },
-      { enabled: false, description: 'automatically connects the ordinary Agent output' },
-    ])('$description when inserting an Agent snippet into an edge', async ({ enabled }) => {
+    const insertAgentSnippetIntoEdge = async (enabled: boolean) => {
       const nodes = [
         createNode({ id: 'start', position: { x: 0, y: 0 }, data: { type: 'start' } }),
         createNode({ id: 'end', position: { x: 600, y: 0 }, data: { type: 'end' } }),
@@ -660,25 +657,39 @@ describe('useInsertSnippet', () => {
 
       const { nodes: nextNodes, edges: nextEdges } = getCanvas(result.current.reactFlowStore)
       const insertedAgent = nextNodes.find((node) => node.data.type === 'agent')!
-      const expectedEdges = [
+      return { insertedAgent, nextEdges }
+    }
+
+    it('leaves routed outputs for the user to connect when inserting an Agent snippet into an edge', async () => {
+      const { insertedAgent, nextEdges } = await insertAgentSnippetIntoEdge(true)
+
+      expect(nextEdges).toEqual([
         expect.objectContaining({
           source: 'start',
           sourceHandle: 'source',
           target: insertedAgent.id,
           targetHandle: 'target',
         }),
-      ]
-      if (!enabled) {
-        expectedEdges.push(
-          expect.objectContaining({
-            source: insertedAgent.id,
-            sourceHandle: 'source',
-            target: 'end',
-            targetHandle: 'target',
-          }),
-        )
-      }
-      expect(nextEdges).toEqual(expectedEdges)
+      ])
+    })
+
+    it('automatically connects the ordinary Agent output when inserting an Agent snippet into an edge', async () => {
+      const { insertedAgent, nextEdges } = await insertAgentSnippetIntoEdge(false)
+
+      expect(nextEdges).toEqual([
+        expect.objectContaining({
+          source: 'start',
+          sourceHandle: 'source',
+          target: insertedAgent.id,
+          targetHandle: 'target',
+        }),
+        expect.objectContaining({
+          source: insertedAgent.id,
+          sourceHandle: 'source',
+          target: 'end',
+          targetHandle: 'target',
+        }),
+      ])
     })
 
     it.each(['iteration', 'loop'] as const)(

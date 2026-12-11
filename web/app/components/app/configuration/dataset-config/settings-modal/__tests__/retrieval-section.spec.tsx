@@ -5,9 +5,8 @@ import type { RetrievalConfig } from '@/types/app'
 import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { ChunkingMode, DataSourceType, RerankingModeEnum } from '@/models/datasets'
+import { ChunkingMode, DataSourceType, IndexingType, RerankingModeEnum } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -204,7 +203,7 @@ describe('RetrievalSection', () => {
 
     expect(screen.getByText('dataset.retrieval.semantic_search.title')).toBeInTheDocument()
     const learnMoreLink = screen.getByRole('link', {
-      name: 'datasetSettings.form.retrievalSetting.learnMore',
+      name: 'datasetSettings.form.retrievalSetting.learnMore common.operation.opensInNewTab',
     })
     expect(learnMoreLink).toHaveAttribute(
       'href',

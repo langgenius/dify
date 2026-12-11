@@ -1,4 +1,4 @@
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 
 type TourStep = 'members' | 'comment' | 'playback'
 

@@ -1,7 +1,9 @@
 import json
 from collections import UserString
 from collections.abc import Generator
+from contextlib import closing
 from datetime import datetime
+from time import perf_counter
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch, sentinel
 
@@ -1330,21 +1332,45 @@ def _workflow() -> Workflow:
 
 
 def _build_minimal_workflow_entry(
-    monkeypatch: pytest.MonkeyPatch,
     *,
     response_stream_filter: ResponseStreamFilter | None = None,
-) -> workflow_entry.WorkflowEntry:
-    """Construct a minimal WorkflowEntry with Engine construction mocked out."""
-    graph_engine = MagicMock()
-    graph_runtime_state = sentinel.runtime_state
+) -> WorkflowEntry:
+    """Build an initialized entry whose real in-memory graph emits a test answer.
 
-    monkeypatch.setattr(workflow_entry, "ExecutionContextLayer", MagicMock())
-    monkeypatch.setattr(workflow_entry, "Engine", MagicMock(return_value=graph_engine))
-    monkeypatch.setattr(workflow_entry, "InMemoryChannel", MagicMock(return_value=sentinel.command_channel))
+    The optional response filter must belong to this workflow. Construction does
+    not execute the graph or start services; run the returned entry to emit events.
+    """
+    params = build_test_graph_init_params()
+    graph_runtime_state = RuntimeState(
+        workflow_id=params.workflow_id,
+        variable_pool=VariablePool(),
+        start_at=perf_counter(),
+    )
+    graph = (
+        Graph.new()
+        .add_root(
+            StartNode(
+                "start",
+                StartNodeData(title="Start", variables=[]),
+                init_params=params,
+                runtime_state=graph_runtime_state,
+            )
+        )
+        .add_node(
+            AnswerNode(
+                "answer",
+                AnswerNodeData(title="Answer", answer="Test answer"),
+                init_params=params,
+                runtime_state=graph_runtime_state,
+            ),
+            from_node_id="start",
+        )
+        .build()
+    )
 
-    return workflow_entry.WorkflowEntry(
-        graph_config={"nodes": [], "edges": []},
-        graph=sentinel.graph,
+    return WorkflowEntry(
+        graph_config=params.graph_config,
+        graph=graph,
         call_depth=0,
         graph_runtime_state=graph_runtime_state,
         response_stream_filter=response_stream_filter,
@@ -1381,91 +1407,72 @@ class TestWorkflowEntryHelpersCases:
             assert "Maximum execution steps exceeded: 3 > 2" in events[-1].reason
             assert not any(isinstance(event, NodeRunSucceededEvent) and event.node_id == "tool" for event in events)
 
-        def test_workflow_entry_stores_supplied_response_stream_filter(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_workflow_entry_stores_supplied_response_stream_filter(self) -> None:
+            """Given a supplied filter, construction exposes the same filter."""
             supplied_filter = ResponseStreamFilter()
-            entry = _build_minimal_workflow_entry(monkeypatch, response_stream_filter=supplied_filter)
+            entry = _build_minimal_workflow_entry(response_stream_filter=supplied_filter)
 
-            assert entry._response_stream_filter is supplied_filter
+            assert entry.response_stream_filter is supplied_filter
 
-        def test_workflow_entry_defaults_to_fresh_response_stream_filter(self, monkeypatch: pytest.MonkeyPatch) -> None:
-            entry = _build_minimal_workflow_entry(monkeypatch, response_stream_filter=None)
+        def test_workflow_entry_defaults_to_fresh_response_stream_filter(self) -> None:
+            """Without a supplied filter, construction provides a response filter."""
+            entry = _build_minimal_workflow_entry(response_stream_filter=None)
 
-            assert isinstance(entry._response_stream_filter, ResponseStreamFilter)
+            assert isinstance(entry.response_stream_filter, DifyResponseStreamFilter)
 
     class TestWorkflowEntryRun:
-        def test_run_swallows_generate_task_stopped_errors(self):
-            entry = object.__new__(workflow_entry.WorkflowEntry)
-            entry.graph_engine = MagicMock()
-            entry.graph_engine.run.side_effect = GenerateTaskStoppedError()
-            entry._response_stream_filter = ResponseStreamFilter()
+        def test_run_swallows_generate_task_stopped_errors(self) -> None:
+            """Given a running entry, a consumer stop closes its event stream."""
+            entry = _build_minimal_workflow_entry()
 
-            assert list(entry.run()) == []
+            with closing(entry.run()) as events:
+                assert isinstance(next(events), GraphRunStartedEvent)
+                with pytest.raises(StopIteration):
+                    events.throw(GenerateTaskStoppedError())
 
-        def test_iter_dify_graph_engine_events_applies_response_stream_filter(self):
-            graph_engine = MagicMock()
-            graph_engine.run.return_value = iter([sentinel.raw_event])
+        def test_iter_dify_graph_engine_events_applies_response_stream_filter(self) -> None:
+            """Given a real engine, the default filters emit answers without internal frames."""
+            entry = _build_minimal_workflow_entry()
 
-            with (
-                patch.object(
-                    workflow_entry.EngineEventFilterContext,
-                    "from_engine",
-                    return_value=sentinel.filter_context,
-                ) as from_engine,
-                patch.object(
-                    workflow_entry,
-                    "DifyResponseStreamFilter",
-                    return_value=sentinel.response_stream_filter,
-                ) as response_stream_filter_cls,
-                patch.object(
-                    workflow_entry,
-                    "HumanInputFormEventFilter",
-                    return_value=sentinel.human_input_filter,
-                ),
-                patch.object(
-                    workflow_entry,
-                    "filter_engine_events",
-                    return_value=iter([sentinel.filtered_event]),
-                ) as filter_engine_events,
-            ):
-                events = list(workflow_entry.iter_dify_graph_engine_events(graph_engine))
+            events = list(iter_dify_graph_engine_events(entry.graph_engine))
 
-            assert events == [sentinel.filtered_event]
-            from_engine.assert_called_once_with(graph_engine)
-            response_stream_filter_cls.assert_called_once_with()
-            filter_engine_events.assert_called_once_with(
-                graph_engine.run.return_value,
-                context=sentinel.filter_context,
-                filters=[sentinel.human_input_filter, sentinel.response_stream_filter],
+            assert (
+                "".join(event.chunk for event in events if isinstance(event, NodeRunStreamChunkEvent)) == "Test answer"
             )
+            assert not any(isinstance(event, (FrameStartedEvent, FrameVariablesUpdatedEvent)) for event in events)
+            assert isinstance(events[-1], GraphRunSucceededEvent)
+            assert events[-1].outputs["answer"] == "Test answer"
 
-        def test_run_delegates_to_dify_event_iterator(self):
-            entry = object.__new__(workflow_entry.WorkflowEntry)
-            entry.graph_engine = sentinel.graph_engine
-            entry._response_stream_filter = sentinel.response_stream_filter
-
-            with patch.object(
-                workflow_entry,
-                "iter_dify_graph_engine_events",
-                return_value=iter([sentinel.filtered_event]),
-            ) as iter_dify_graph_engine_events:
-                events = list(entry.run())
-
-            assert events == [sentinel.filtered_event]
-            iter_dify_graph_engine_events.assert_called_once_with(
-                sentinel.graph_engine, sentinel.response_stream_filter
-            )
-
-        def test_run_emits_failed_event_for_unexpected_errors(self):
-            entry = object.__new__(workflow_entry.WorkflowEntry)
-            entry.graph_engine = MagicMock()
-            entry.graph_engine.run.side_effect = RuntimeError("boom")
-            entry._response_stream_filter = ResponseStreamFilter()
+        def test_run_streams_answer_with_supplied_response_filter(self) -> None:
+            """Given a real graph and filter, run emits its answer and saves filter state."""
+            response_stream_filter = ResponseStreamFilter()
+            entry = _build_minimal_workflow_entry(response_stream_filter=response_stream_filter)
 
             events = list(entry.run())
 
-            assert len(events) == 1
-            assert isinstance(events[0], GraphRunFailedEvent)
-            assert events[0].error == "boom"
+            assert (
+                "".join(event.chunk for event in events if isinstance(event, NodeRunStreamChunkEvent)) == "Test answer"
+            )
+            assert not any(isinstance(event, (FrameStartedEvent, FrameVariablesUpdatedEvent)) for event in events)
+            assert isinstance(events[-1], GraphRunSucceededEvent)
+            assert events[-1].outputs["answer"] == "Test answer"
+
+            snapshot = response_stream_filter.dumps()
+            restored_filter = ResponseStreamFilter()
+            restored_filter.loads(snapshot)
+            assert restored_filter.dumps() == snapshot
+
+        def test_run_emits_failed_event_for_unexpected_errors(self) -> None:
+            """Given a running entry, a consumer error emits failure and closes the stream."""
+            entry = _build_minimal_workflow_entry()
+
+            with closing(entry.run()) as events:
+                assert isinstance(next(events), GraphRunStartedEvent)
+                failed_event = events.throw(RuntimeError("boom"))
+
+                assert isinstance(failed_event, GraphRunFailedEvent)
+                assert failed_event.error == "boom"
+                assert list(events) == []
 
     class TestWorkflowEntrySingleStepRun:
         @pytest.mark.parametrize("node_type", [BuiltinNodeTypes.LOOP, BuiltinNodeTypes.ITERATION])

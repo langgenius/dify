@@ -4,7 +4,7 @@ from io import BytesIO
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import yaml
@@ -18,17 +18,32 @@ from core.rbac import RBACPermission, RBACResourceScope
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import DeploymentEdition
 from models import Account, App, AppMode
+from models.agent import (
+    Agent,
+    AgentConfigDraft,
+    AgentConfigDraftType,
+    AgentConfigRevision,
+    AgentConfigRevisionOperation,
+    AgentConfigSnapshot,
+    AgentKind,
+    AgentScope,
+    AgentSource,
+)
+from models.agent_config_entities import AgentSoulConfig
 from models.enums import CustomizeTokenStrategy
 from models.model import AppModelConfig, AppModelConfigDict, IconType, Site
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.workflow import Workflow
-from services.agent.dsl_entities import AgentPackage
+from services.agent.dsl_entities import AgentAppDsl
+from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.roster_package_entities import PackageIcon
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import PreparedAppPackage
+from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import ImportStatus
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.entities.site_dsl import SiteDsl
-from services.errors.app import DraftChangedError, WorkflowNotFoundError
+from services.errors.app import AppImportListModeMismatchError, DraftChangedError, WorkflowNotFoundError
 from services.errors.base import NoPermissionError
 from services.workflow.graph_diff import draft_token
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -1024,7 +1039,7 @@ def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pyt
     )
     retire_unowned = Mock()
     monkeypatch.setattr(
-        "services.app_dsl_service.WorkflowAgentRetirementService.retire_unowned",
+        "services.app_dsl_service.retire_unowned_workflow_agents",
         retire_unowned,
     )
 
@@ -1201,19 +1216,285 @@ def test_workflow_export_filters_test_credentials_but_keeps_personal_requirement
     assert workflow.graph_dict["nodes"][0]["data"] == node_data
 
 
+@dataclass(frozen=True)
+class _AgentAppExportSource:
+    app: App
+    agent: Agent
+    published: AgentConfigSnapshot
+    active: AgentConfigSnapshot
+    draft: AgentConfigDraft
+
+
+@pytest.fixture
+def agent_app_export_source(sqlite_session: Session) -> _AgentAppExportSource:
+    """Materialize distinct visible, active and editable configurations in the caller's transaction."""
+    app = _app(mode=AppMode.AGENT)
+    agent = Agent(
+        tenant_id=app.tenant_id,
+        name="Backing agent",
+        scope=AgentScope.ROSTER,
+        source=AgentSource.AGENT_APP,
+        app_id=app.id,
+        backing_app_id=app.id,
+    )
+
+    def soul(note: str, max_calls_per_run: int) -> AgentSoulConfig:
+        """Distinguish each configuration by its note and portable tool quota."""
+        return AgentSoulConfig.model_validate(
+            {
+                "config_note": note,
+                "tools": {
+                    "dify_tools": [
+                        {
+                            "provider_type": "plugin",
+                            "provider_id": "langgenius/search/search",
+                            "tool_name": "search",
+                            "credential_type": "unauthorized",
+                            "max_calls_per_run": max_calls_per_run,
+                        }
+                    ]
+                },
+            }
+        )
+
+    published = AgentConfigSnapshot(
+        tenant_id=app.tenant_id, agent_id=agent.id, version=1, config_snapshot=soul("published", 2)
+    )
+    active = AgentConfigSnapshot(
+        tenant_id=app.tenant_id, agent_id=agent.id, version=2, config_snapshot=soul("active", 3)
+    )
+    agent.active_config_snapshot_id = active.id
+    draft = AgentConfigDraft(
+        tenant_id=app.tenant_id,
+        agent_id=agent.id,
+        draft_type=AgentConfigDraftType.DRAFT,
+        config_snapshot=soul("draft", 5),
+    )
+    sqlite_session.add_all(
+        [
+            app,
+            agent,
+            published,
+            active,
+            draft,
+            AgentConfigRevision(
+                tenant_id=app.tenant_id,
+                agent_id=agent.id,
+                revision=1,
+                current_snapshot_id=published.id,
+                operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
+            ),
+            AgentConfigDraft(
+                tenant_id=app.tenant_id,
+                agent_id=agent.id,
+                draft_type=AgentConfigDraftType.DEBUG_BUILD,
+                draft_owner_key="editor",
+                account_id="editor",
+                config_snapshot=soul("debug", 8),
+            ),
+        ]
+    )
+    sqlite_session.flush()
+    return _AgentAppExportSource(app, agent, published, active, draft)
+
+
+@pytest.mark.parametrize(
+    ("explicit_version", "has_draft", "expected_note", "expected_max_calls"),
+    [(True, True, "published", 2), (False, True, "draft", 5), (False, False, "active", 3)],
+)
+def test_agent_app_export_uses_caller_session_and_selected_configuration(
+    sqlite_session: Session,
+    agent_app_export_source: _AgentAppExportSource,
+    explicit_version: bool,
+    has_draft: bool,
+    expected_note: str,
+    expected_max_calls: int,
+) -> None:
+    """Select the visible revision or normal draft, falling back to the active snapshot rather than debug drafts."""
+    source = agent_app_export_source
+    if not has_draft:
+        sqlite_session.delete(source.draft)
+        sqlite_session.flush()
+
+    prepared = AppDslService.load_export_data(
+        source.app,
+        session=sqlite_session,
+        version_id=UUID(source.published.id) if explicit_version else None,
+    )
+
+    assert sqlite_session.in_transaction()
+    assert prepared.tenant_id == source.app.tenant_id
+    assert prepared.dependency_identifiers == ["langgenius/search"]
+    data = prepared.data
+    assert data["version"] == CURRENT_APP_DSL_VERSION
+    assert data["kind"] == "app"
+    assert data["app"] == {
+        "name": "Existing app",
+        "description": "",
+        "mode": "agent",
+        "icon_type": "emoji",
+        "icon": "robot",
+        "icon_background": "#FFFFFF",
+        "use_icon_as_answer_icon": False,
+    }
+    assert data["agent"] == {"package_ref": "agent_1"}
+    assert data["dependencies"] == []
+    assert "workflow" not in data
+    assert "model_config" not in data
+    assert "site" not in data
+    dsl = AgentAppDsl.model_validate(data)
+    assert dsl.package.metadata.name == source.agent.name
+    assert dsl.package.soul.config_note == expected_note
+    assert dsl.package.soul.tools.dify_tools[0].max_calls_per_run == expected_max_calls
+
+
+@pytest.mark.parametrize(
+    ("has_draft_bindings", "has_active_snapshot", "expected"),
+    [
+        (True, True, [("draft-first", 1), ("draft-second", 8)]),
+        (False, True, [("active-skill", 3)]),
+        (True, False, [("draft-first", 1), ("draft-second", 8)]),
+        (False, False, []),
+    ],
+    ids=["draft-precedence", "snapshot-fallback", "draft-with-no-snapshot", "no-bindings-or-active-snapshot"],
+)
+def test_agent_app_export_selects_draft_workspace_skills(
+    sqlite_session: Session,
+    agent_app_export_source: _AgentAppExportSource,
+    has_draft_bindings: bool,
+    has_active_snapshot: bool,
+    expected: list[tuple[str, int]],
+) -> None:
+    """Export normal-draft bindings in priority order, falling back only to the active snapshot's bindings."""
+    source = agent_app_export_source
+    tenant_id = source.app.tenant_id
+    agent_id = source.agent.id
+    skills = {
+        name: Skill(
+            id=str(uuid4()),
+            tenant_id=tenant_id,
+            name=name,
+            display_name=f"{name} display",
+            description=f"{name} details",
+        )
+        for name in ("draft-first", "draft-second", "active-skill", "published-skill")
+    }
+    sqlite_session.add_all(skills.values())
+    sqlite_session.add_all(
+        [
+            AgentSkillBindingSnapshot(
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                config_snapshot_id=source.active.id,
+                skill_id=skills["active-skill"].id,
+                priority=3,
+            ),
+            AgentSkillBindingSnapshot(
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                config_snapshot_id=source.published.id,
+                skill_id=skills["published-skill"].id,
+                priority=2,
+            ),
+        ]
+    )
+    if has_draft_bindings:
+        sqlite_session.add_all(
+            [
+                AgentSkillBinding(tenant_id=tenant_id, agent_id=agent_id, skill_id=skills[name].id, priority=priority)
+                for name, priority in (("draft-second", 8), ("draft-first", 1))
+            ]
+        )
+    if not has_active_snapshot:
+        source.agent.active_config_snapshot_id = None
+    sqlite_session.flush()
+
+    prepared = AppDslService.load_export_data(source.app, session=sqlite_session)
+
+    package = AgentAppDsl.model_validate(prepared.data).package
+    assert package.soul.config_note == "draft"
+    assert [skill.model_dump(mode="json") for skill in package.workspace_skills] == [
+        {"name": name, "display_name": f"{name} display", "description": f"{name} details", "priority": priority}
+        for name, priority in expected
+    ]
+
+
+def test_agent_app_export_requires_owned_backing_agent(sqlite_session: Session) -> None:
+    """An Agent in a different workspace cannot back the admitted App for export."""
+    app = _app(mode=AppMode.AGENT)
+    sqlite_session.add_all(
+        [
+            app,
+            Agent(
+                tenant_id=str(uuid4()),
+                name="Foreign agent",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                app_id=app.id,
+            ),
+        ]
+    )
+    sqlite_session.flush()
+
+    with pytest.raises(ValueError, match="no active backing Agent"):
+        AppDslService.load_export_data(app, session=sqlite_session)
+
+
+def test_agent_app_export_requires_active_snapshot_without_shared_draft(
+    sqlite_session: Session, agent_app_export_source: _AgentAppExportSource
+) -> None:
+    """Do not produce a DSL for an absent active version when no normal draft exists."""
+    source = agent_app_export_source
+    sqlite_session.delete(source.draft)
+    source.agent.active_config_snapshot_id = str(uuid4())
+    sqlite_session.flush()
+
+    with pytest.raises(ValueError, match="Agent package source snapshot is unavailable"):
+        AppDslService.load_export_data(source.app, session=sqlite_session)
+
+
+def test_agent_app_export_rejects_hidden_explicit_version(
+    sqlite_session: Session, agent_app_export_source: _AgentAppExportSource
+) -> None:
+    """An explicit snapshot must be visible, even if it is currently active."""
+    source = agent_app_export_source
+    with pytest.raises(AgentVersionNotFoundError):
+        AppDslService.load_export_data(source.app, session=sqlite_session, version_id=UUID(source.active.id))
+
+
+def test_agent_app_export_explicit_version_requires_native_agent(
+    sqlite_session: Session, agent_app_export_source: _AgentAppExportSource
+) -> None:
+    """Preserve the native-only history filter for an otherwise eligible App-backed record."""
+    source = agent_app_export_source
+    source.agent.agent_kind = AgentKind.EXTERNAL_A2A
+    sqlite_session.flush()
+
+    with pytest.raises(AgentNotFoundError):
+        AppDslService.load_export_data(source.app, session=sqlite_session, version_id=UUID(source.published.id))
+
+
+def test_agent_app_export_preserves_admitted_app_backing_lookup(
+    sqlite_session: Session, agent_app_export_source: _AgentAppExportSource
+) -> None:
+    """The generic App DSL path uses the admitted App ID, not the stricter template source lookup."""
+    source = agent_app_export_source
+    source.agent.backing_app_id = str(uuid4())
+    sqlite_session.flush()
+
+    prepared = AppDslService.load_export_data(source.app, session=sqlite_session)
+    assert AgentAppDsl.model_validate(prepared.data).package.soul.config_note == "draft"
+
+
 @pytest.mark.parametrize(
     "mode",
-    [AppMode.AGENT, AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION],
+    [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION],
 )
 def test_export_dsl_preserves_envelope_and_mode_specific_content(
     mode: AppMode, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
 ) -> None:
+    """Verify that other App modes keep their envelope and mode-specific content."""
     app = _app(mode=mode)
-    package = AgentPackage.model_validate({"metadata": {"name": app.name}, "soul": {}})
-    monkeypatch.setattr(
-        "services.app_dsl_service.AgentDslService.export_agent_app",
-        lambda *_args, **_kwargs: ("agent_1", {"agent_1": package}),
-    )
     monkeypatch.setattr(
         "services.app_dsl_service.DependenciesAnalysisService.generate_dependencies", lambda *_args, **_kwargs: []
     )
@@ -1241,13 +1522,7 @@ def test_export_dsl_preserves_envelope_and_mode_specific_content(
         "icon_background": "#FFFFFF",
         "use_icon_as_answer_icon": False,
     }
-    if mode == AppMode.AGENT:
-        assert data["agent"] == {"package_ref": "agent_1"}
-        assert AgentPackage.model_validate(data["agent_packages"]["agent_1"]) == package
-        assert data["dependencies"] == []
-        assert "workflow" not in data
-        assert "model_config" not in data
-    elif mode in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}:
+    if mode in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}:
         assert data["workflow"] == {"fixture": "workflow"}
         assert "agent" not in data
         assert "model_config" not in data
@@ -1608,3 +1883,96 @@ def test_confirmed_import_reports_creation_only_for_new_apps(
     assert result.status == ImportStatus.COMPLETED
     assert result.app_created is not overwrite
     assert (result.app_id == existing.id) is overwrite
+
+
+def _dsl(mode: str, *, version: str = CURRENT_APP_DSL_VERSION) -> str:
+    return yaml.safe_dump({"version": version, "kind": "app", "app": {"name": "Imported", "mode": mode}})
+
+
+@pytest.mark.parametrize(
+    ("list_mode", "mode"),
+    [
+        ("all", "agent"),
+        ("agent", "workflow"),
+        ("agent", "advanced-chat"),
+        ("agent", "agent-chat"),
+        ("workflow", "advanced-chat"),
+    ],
+)
+@pytest.mark.parametrize("version", [CURRENT_APP_DSL_VERSION, "99.0.0"])
+def test_import_rejects_an_app_the_list_mode_does_not_show(
+    monkeypatch: pytest.MonkeyPatch,
+    unbound_session: Session,
+    list_mode: AppListMode,
+    mode: str,
+    version: str,
+) -> None:
+    def unexpected_side_effect(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("A mismatched list mode must be rejected before import side effects")
+
+    monkeypatch.setattr("services.app_dsl_service.redis_client.setex", unexpected_side_effect)
+    service = AppDslService(unbound_session)
+    monkeypatch.setattr(service, "_check_app_quota", unexpected_side_effect)
+    monkeypatch.setattr(service, "_create_or_update_app", unexpected_side_effect)
+
+    with pytest.raises(AppImportListModeMismatchError) as caught:
+        service.import_app(
+            account=_account(),
+            import_mode="yaml-content",
+            yaml_content=_dsl(mode, version=version),
+            list_mode=list_mode,
+        )
+
+    assert (caught.value.list_mode, caught.value.app_mode) == (list_mode, mode)
+
+
+def test_import_fails_an_unknown_app_mode_before_staging_a_pending_import(
+    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+) -> None:
+    def unexpected_side_effect(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("An unknown app mode must fail before import side effects")
+
+    monkeypatch.setattr("services.app_dsl_service.redis_client.setex", unexpected_side_effect)
+    service = AppDslService(unbound_session)
+    monkeypatch.setattr(service, "_check_app_quota", unexpected_side_effect)
+
+    result = service.import_app(
+        account=_account(),
+        import_mode="yaml-content",
+        yaml_content=_dsl("unknown", version="99.0.0"),
+        list_mode="agent",
+    )
+
+    assert (result.status, result.error) == (ImportStatus.FAILED, "'unknown' is not a valid AppMode")
+
+
+@pytest.mark.parametrize(
+    ("list_mode", "mode"),
+    [
+        (None, "agent"),
+        (None, "workflow"),
+        ("all", "workflow"),
+        ("all", "agent-chat"),
+        ("agent", "agent"),
+        ("workflow", "workflow"),
+    ],
+)
+def test_import_creates_an_app_the_list_mode_shows(
+    monkeypatch: pytest.MonkeyPatch, unbound_session: Session, list_mode: AppListMode | None, mode: str
+) -> None:
+    service = AppDslService(unbound_session)
+    monkeypatch.setattr(service, "_check_app_quota", lambda _account: None)
+    monkeypatch.setattr(service, "_create_or_update_app", lambda **_kwargs: _app(mode=AppMode(mode)))
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
+        lambda *_args, **_kwargs: None,
+    )
+
+    result = service.import_app(
+        account=_account(),
+        import_mode="yaml-content",
+        yaml_content=_dsl(mode),
+        list_mode=list_mode,
+    )
+
+    assert (result.status, result.app_mode) == (ImportStatus.COMPLETED, mode)

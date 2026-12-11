@@ -7,10 +7,10 @@ import {
 } from '@/app/components/base/skeleton'
 import Title from './title'
 
-type Props = Readonly<{
+type Props = {
   wrapClassName: string
   loadingFileName?: string
-}>
+}
 
 export const LoadingPlaceholder = ({ className }: { className?: string }) => (
   <div className={cn('h-2 rounded-xs bg-text-quaternary opacity-20', className)} />

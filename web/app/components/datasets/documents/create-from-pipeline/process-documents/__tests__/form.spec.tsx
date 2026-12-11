@@ -28,7 +28,9 @@ function Harness({ onSubmit = vi.fn(), onPreview = vi.fn(), isRunning = false })
         onPreview={onPreview}
         isRunning={isRunning}
       />
-      <button onClick={() => ref.current?.submit()}>Process documents</button>
+      <button type="button" onClick={() => ref.current?.submit()}>
+        Process documents
+      </button>
     </>
   )
 }

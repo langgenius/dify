@@ -2,6 +2,7 @@
 
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { PluginDetail } from '../../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -13,19 +14,21 @@ import {
   MenuItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import Badge from '@/app/components/base/badge'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
-import { AuthCategory, PluginAuth } from '@/app/components/plugins/plugin-auth'
+import PluginAuth from '@/app/components/plugins/plugin-auth/plugin-auth'
+import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { OperationMenu } from '@/app/components/plugins/plugin-detail-panel/operation-menu'
 import { BUILTIN_TOOLS_ARRAY } from '@/app/components/plugins/readme-panel/constants'
 import { useReadmePanelStore } from '@/app/components/plugins/readme-panel/store'
+import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
 import { selectToolCollections } from '@/app/components/tools/utils/query-select'
-import { API_PREFIX } from '@/config'
 import { useGetLanguage } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketplace/client'
@@ -45,29 +48,18 @@ import {
   timeOfDayToDayjs,
 } from '../../reference-setting-modal/auto-update-setting/utils'
 import { PluginCategoryEnum } from '../../types'
-import { HeaderModals, PluginSourceBadge } from './components'
-import { useDetailHeaderState, usePluginOperations } from './hooks'
+import HeaderModals from './components/header-modals'
+import PluginSourceBadge from './components/plugin-source-badge'
+import { useDetailHeaderState } from './hooks/use-detail-header-state'
+import { usePluginOperations } from './hooks/use-plugin-operations'
 
-type Props = Readonly<{
+type Props = {
   canDeletePlugin?: boolean
   canUpdatePlugin?: boolean
   detail: PluginDetail
   isReadmeView?: boolean
   onHide?: () => void
   onUpdate?: (isDelete?: boolean) => void
-}>
-
-const getIconSrc = (
-  icon: string | undefined,
-  iconDark: string | undefined,
-  theme: string,
-  tenantId: string,
-): string => {
-  const iconFileName = theme === 'dark' && iconDark ? iconDark : icon
-  if (!iconFileName) return ''
-  return iconFileName.startsWith('http')
-    ? iconFileName
-    : `${API_PREFIX}/workspaces/current/plugin/icon?tenant_id=${tenantId}&filename=${iconFileName}`
 }
 
 const DetailHeader = ({
@@ -149,10 +141,21 @@ const DetailHeader = ({
     return collectionList.find((collection) => collection.name === providerKey)
   }, [collectionList, providerKey])
 
-  const iconSrc = getIconSrc(icon, icon_dark, theme, tenant_id)
   const canViewReadme =
     !!detail.plugin_unique_identifier && !BUILTIN_TOOLS_ARRAY.includes(detail.id)
   const { auto_upgrade: autoUpgradeInfo } = referenceSetting || {}
+  const nextUpdateLabel =
+    isAutoUpgradeEnabled && !isReadmeView
+      ? t(($) => $['autoUpdate.nextUpdateTime'], {
+          ns: 'plugin',
+          time: timeOfDayToDayjs(
+            convertUTCDaySecondsToLocalSeconds(
+              autoUpgradeInfo?.upgrade_time_of_day || 0,
+              timezone!,
+            ),
+          ).format('hh:mm A'),
+        })
+      : ''
   const handleViewReadme = useCallback(() => {
     openReadmePanel({
       detail,
@@ -192,14 +195,11 @@ const DetailHeader = ({
       <GitHubInstallDialog handle={githubDialog} onUpdated={handleUpdatedFromMarketplace} />
       <div className="flex">
         {/* Plugin Icon */}
-        <div
-          className={cn(
-            'overflow-hidden rounded-xl border border-components-panel-border-subtle',
-            isReadmeView && 'bg-components-panel-bg',
-          )}
-        >
-          <Icon src={iconSrc} />
-        </div>
+        <Icon
+          src={getWorkspacePluginIconUrl(icon, tenant_id)}
+          darkSrc={getWorkspacePluginIconUrl(icon_dark, tenant_id)}
+          category={category}
+        />
 
         {/* Plugin Info */}
         <div className="ms-3 w-0 grow">
@@ -229,7 +229,11 @@ const DetailHeader = ({
                       className="relative mx-1 h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.25 system-xs-medium text-text-tertiary"
                     >
                       {hasNewVersion && (
-                        <span className="absolute -inset-e-0.5 -top-0.5 size-1.5 rounded-xs border border-components-badge-status-light-error-border-inner bg-components-badge-status-light-error-bg shadow-sm" />
+                        <StatusDot
+                          status="error"
+                          size="small"
+                          className="absolute -inset-e-0.5 -top-0.5"
+                        />
                       )}
                       <span>{isFromGitHub ? (meta?.version ?? version) : version}</span>
                       {canChangeVersion && !loadingVersions && (
@@ -256,9 +260,7 @@ const DetailHeader = ({
                         onClick={() => handleVersionSelect(item)}
                       >
                         <span>{item.version}</span>
-                        {version === item.version && (
-                          <Badge className="shrink-0" variant="dimm" text="CURRENT" />
-                        )}
+                        {version === item.version && <Badge>CURRENT</Badge>}
                         <span className="ms-auto text-text-tertiary">
                           {formatDate(item.created_at, dateFormat)}
                         </span>
@@ -281,31 +283,23 @@ const DetailHeader = ({
 
             {/* Auto Update Badge */}
             {isAutoUpgradeEnabled && !isReadmeView && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <div>
-                      <Badge className="me-1 cursor-pointer px-1">
-                        <span
-                          aria-hidden
-                          className="i-custom-vender-system-auto-update-line size-3"
-                        />
-                      </Badge>
-                    </div>
-                  }
-                />
-                <TooltipContent>
-                  {t(($) => $['autoUpdate.nextUpdateTime'], {
-                    ns: 'plugin',
-                    time: timeOfDayToDayjs(
-                      convertUTCDaySecondsToLocalSeconds(
-                        autoUpgradeInfo?.upgrade_time_of_day || 0,
-                        timezone!,
-                      ),
-                    ).format('hh:mm A'),
-                  })}
-                </TooltipContent>
-              </Tooltip>
+              <Popover>
+                <PopoverTrigger
+                  openOnHover
+                  aria-label={nextUpdateLabel}
+                  className="me-1 inline-flex rounded-[5px]"
+                >
+                  <Badge size="md">
+                    <span
+                      aria-hidden="true"
+                      className="i-custom-vender-system-auto-update-line size-3"
+                    />
+                  </Badge>
+                </PopoverTrigger>
+                <PopoverContent className="px-2.5 py-1.5 system-xs-medium text-text-secondary">
+                  {nextUpdateLabel}
+                </PopoverContent>
+              </Popover>
             )}
 
             {/* Update Button */}

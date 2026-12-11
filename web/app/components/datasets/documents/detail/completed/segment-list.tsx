@@ -2,10 +2,10 @@ import type {
   ChildChunkResponse,
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
+import type { Ref } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChunkingMode } from '@/models/datasets'
@@ -46,7 +46,7 @@ const SegmentList = ({
   embeddingAvailable,
   onClearFilter,
 }: ISegmentListProps & {
-  ref: React.Ref<HTMLDivElement>
+  ref: Ref<HTMLDivElement>
 }) => {
   const { t } = useTranslation(['datasetDocuments'])
   const docForm = useDocumentContext((s) => s.docForm)
@@ -60,8 +60,8 @@ const SegmentList = ({
       : GeneralListSkeleton
   }, [docForm, parentMode])
 
-  // Loading skeleton
-  if (isLoading) return <Skeleton />
+  // Loading skeleton; an empty result kept from the previous search says nothing about the next one
+  if (isLoading || (isPlaceholderData && items.length === 0)) return <Skeleton />
   // Search result is empty
   if (items.length === 0) {
     return (

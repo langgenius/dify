@@ -54,6 +54,7 @@ from core.errors.error import (
 )
 from core.file import remote_fetcher
 from core.helper import encrypter
+from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
 from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import ToolParameter
@@ -1286,13 +1287,18 @@ class TestTrialFileUploadCases:
         assert file.created_by_role == CreatorUserRole.ACCOUNT
         assert harness.io.saved == {file.key: _CONTENT}
         assert harness.io.requests == [
-            ("HEAD", _REMOTE_URL, {}),
+            ("HEAD", _REMOTE_URL, {"headers": IDENTITY_ENCODING_HEADERS}),
             (
                 "GET",
                 _REMOTE_URL,
-                {"follow_redirects": True, "stream_response": True}
+                {"headers": IDENTITY_ENCODING_HEADERS, "follow_redirects": True, "stream_response": True}
                 if head_status == 200
-                else {"timeout": 3, "follow_redirects": True, "stream_response": True},
+                else {
+                    "headers": IDENTITY_ENCODING_HEADERS,
+                    "timeout": 3,
+                    "follow_redirects": True,
+                    "stream_response": True,
+                },
             ),
         ]
         assert harness.usage() is None

@@ -1,0 +1,87 @@
+---
+title: Progress
+description: A bar or circle that shows how far a task has run.
+---
+
+import { ProgressCircleDemo } from './demos/circle'
+import { ProgressCircleSizesDemo } from './demos/circle-sizes'
+import { ProgressHeroDemo } from './demos/hero'
+import { ProgressIndeterminateDemo } from './demos/indeterminate'
+import { ProgressLiveDemo } from './demos/live'
+
+<Demo preview={<ProgressHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- **Use Progress for task completion**: Progress shows how far a running task, such as an upload, an import or an indexing run, has moved toward done. A value that sits in a range and can rise or fall at any time, such as quota usage, storage or a score, uses `Meter`. Both draw the same bar, but assistive technology announces them as `progressbar` and `meter`, so choose by meaning, not by look.
+- **Pass `null` while the amount is unknown**: A `null` value makes the progress indeterminate. The bar hides its indicator, `aria-valuenow` is removed, and Base UI falls back to the English value text "indeterminate progress"; pass a localized `getAriaValueText` in other locales. Use `Spinner` instead when no track needs to show.
+- **Name the progress**: Use `ProgressLabel` for a visible label; it names the root. `ProgressCircle` has no label part, so it requires `aria-label` or `aria-labelledby`.
+- **Describe the value in task terms**: Set `max` to the real total and `getAriaValueText` when a percentage alone does not say what is counted. `ProgressValue` takes a render function for the same visible text.
+- **Keep completion announcements with the feature**: Progress exposes the current value on request. Announcing that a task finished or failed belongs to the feature's status owner.
+
+## Anatomy
+
+```tsx
+import {
+  Progress,
+  ProgressCircle,
+  ProgressIndicator,
+  ProgressLabel,
+  ProgressTrack,
+  ProgressValue,
+} from '@langgenius/dify-ui/progress'
+```
+
+```tsx
+<Progress>
+  <ProgressLabel />
+  <ProgressValue />
+  <ProgressTrack>
+    <ProgressIndicator />
+  </ProgressTrack>
+</Progress>
+
+<ProgressCircle />
+```
+
+The linear parts style Base UI Progress and leave the layout of the label and value to the caller. `ProgressCircle` is a single part that draws a pie from the value.
+
+## Examples
+
+### Indeterminate
+
+With `value={null}` the track stays empty until the task can report an amount. Keep `ProgressIndicator` inside `ProgressTrack` so it hides automatically while indeterminate and appears once a number arrives. The indeterminate bar does not animate, so this example adds a decorative `SpinnerIcon` to show the task is running.
+
+<Demo preview={<ProgressIndeterminateDemo />}>
+  <include meta='title="indeterminate.tsx"'>./demos/indeterminate.tsx</include>
+</Demo>
+
+### Updating value
+
+The indicator width follows `value` with a transition that is removed for reduced motion. Here `max` is the segment count, and the value text counts segments instead of a percentage. The button uses `loading` so it keeps focus while the run is in progress.
+
+<Demo preview={<ProgressLiveDemo />}>
+  <include meta='title="live.tsx"'>./demos/live.tsx</include>
+</Demo>
+
+### Circle
+
+`ProgressCircle` fits rows and dense lists. `color` takes `blue` (the default), `gray`, `warning`, `error` or `white` (for dark or accent surfaces). A `null` value draws an empty circle.
+
+<Demo preview={<ProgressCircleDemo />}>
+  <include meta='title="circle.tsx"'>./demos/circle.tsx</include>
+</Demo>
+
+### Circle sizes
+
+`small` (the default), `medium` and `large` render 12, 16 and 20 pixels.
+
+<Demo preview={<ProgressCircleSizesDemo />}>
+  <include meta='title="circle-sizes.tsx"'>./demos/circle-sizes.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="progress" />

@@ -47,6 +47,7 @@ from controllers.console.error import (
 from controllers.console.wraps import (
     decrypt_code_field,
     decrypt_password_field,
+    email_code_login_enabled,
     email_password_login_enabled,
     model_validate,
     setup_required,
@@ -398,6 +399,7 @@ class EmailCodeLoginSendEmailApi(Resource):
         TurnstileVerificationFailedError,
     )
     @setup_required
+    @email_code_login_enabled
     @console_ns.expect(console_ns.models[EmailCodeSendPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultDataResponse.__name__])
     @model_validate(EmailCodeSendPayload)
@@ -437,6 +439,7 @@ class EmailCodeLoginApi(Resource):
         WorkspacesLimitExceeded,
     )
     @setup_required
+    @email_code_login_enabled
     @console_ns.expect(console_ns.models[EmailCodeLoginPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
     @decrypt_code_field

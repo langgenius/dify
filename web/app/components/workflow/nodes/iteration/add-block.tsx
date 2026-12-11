@@ -1,7 +1,6 @@
 import type { IterationNodeType } from './types'
 import type { OnSelectBlock } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiAddLine } from '@remixicon/react'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockSelector from '@/app/components/workflow/block-selector'
@@ -42,7 +41,7 @@ const AddBlock = ({ iterationNodeData }: AddBlockProps) => {
       size="medium"
       className="relative data-popup-open:bg-components-button-secondary-bg-hover"
     >
-      <RiAddLine aria-hidden className="size-4" />
+      <span aria-hidden="true" className="i-ri-add-line size-4" />
       {t(($) => $['common.addBlock'], { ns: 'workflow' })}
     </Button>
   )

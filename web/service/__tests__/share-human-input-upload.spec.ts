@@ -57,8 +57,8 @@ describe('human input form upload services', () => {
   })
 
   it('should preserve the legacy underscore definition and submit endpoints', async () => {
-    const { submitHumanInputForm } = await import('../share')
-    const { humanInputFormQueryOptions } = await import('../share-queries')
+    const { submitHumanInputForm } = await import('@/service/share')
+    const { humanInputFormQueryOptions } = await import('@/service/share-queries')
     const queryClient = new QueryClient()
     mockPublicRequest
       .mockResolvedValueOnce({ form_content: 'review' })
@@ -81,7 +81,7 @@ describe('human input form upload services', () => {
   })
 
   it('should fetch upload token before local file upload', async () => {
-    const { uploadHumanInputFormLocalFile } = await import('../share')
+    const { uploadHumanInputFormLocalFile } = await import('@/service/share')
     const file = new File(['content'], 'test.txt', { type: 'text/plain' })
     const onProgressCallback = vi.fn()
     const onSuccessCallback = vi.fn()
@@ -128,7 +128,7 @@ describe('human input form upload services', () => {
   })
 
   it('should fetch upload token before remote file upload', async () => {
-    const { uploadHumanInputFormRemoteFileInfo } = await import('../share')
+    const { uploadHumanInputFormRemoteFileInfo } = await import('@/service/share')
 
     mockPublicRequest.mockResolvedValueOnce({
       upload_token: 'hitl-remote-token',
@@ -164,7 +164,7 @@ describe('human input form upload services', () => {
   })
 
   it('should cancel local upload before requesting a token when the form is already denied', async () => {
-    const { uploadHumanInputFormLocalFile } = await import('../share')
+    const { uploadHumanInputFormLocalFile } = await import('@/service/share')
     window.history.replaceState({}, '', '/form/already-denied')
     handleAppAccessError(403, { code: 'ip_access_denied' }, captureAppAccessScope())
     const onErrorCallback = vi.fn()
@@ -187,7 +187,7 @@ describe('human input form upload services', () => {
   it.each(['IP denial', 'navigation'])(
     'should cancel the pending upload chain after %s without uploading to the new scope',
     async (interruption) => {
-      const { uploadHumanInputFormRemoteFileInfo } = await import('../share')
+      const { uploadHumanInputFormRemoteFileInfo } = await import('@/service/share')
       const formToken = `pending-${interruption}`
       window.history.replaceState({}, '', `/form/${formToken}`)
       let finishToken!: (value: { upload_token: string; expires_at: number }) => void
@@ -218,7 +218,7 @@ describe('human input form upload services', () => {
   )
 
   it('should treat a token error received after navigation as upload cancellation', async () => {
-    const { uploadHumanInputFormRemoteFileInfo } = await import('../share')
+    const { uploadHumanInputFormRemoteFileInfo } = await import('@/service/share')
     window.history.replaceState({}, '', '/form/failed-token')
     let rejectToken!: (error: Response) => void
     mockPublicRequest.mockReturnValueOnce(
@@ -239,7 +239,7 @@ describe('human input form upload services', () => {
   })
 
   it('should preserve a normal token failure while the form is still active', async () => {
-    const { uploadHumanInputFormRemoteFileInfo } = await import('../share')
+    const { uploadHumanInputFormRemoteFileInfo } = await import('@/service/share')
     window.history.replaceState({}, '', '/form/unavailable-token')
     const tokenError = createHttpError(new Response(null, { status: 503 }))
     mockPublicRequest.mockRejectedValueOnce(tokenError)
@@ -251,7 +251,7 @@ describe('human input form upload services', () => {
   })
 
   it('should preserve an IP denial returned by the token request', async () => {
-    const { uploadHumanInputFormRemoteFileInfo } = await import('../share')
+    const { uploadHumanInputFormRemoteFileInfo } = await import('@/service/share')
     window.history.replaceState({}, '', '/form/token-denied')
     const tokenError = createHttpError(new Response(null, { status: 403 }), {
       code: 'ip_access_denied',

@@ -7,11 +7,12 @@ import {
   FieldLabel,
   FieldValidity,
 } from '@langgenius/dify-ui/field'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
-import { InputGroup, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -20,7 +21,11 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SecretInput } from '@/app/components/base/secret-input'
+import { TextLink } from '@/app/components/base/text-link'
+import { useDocLink } from '@/context/i18n'
 
 type ExternalConnectionFieldsProps = {
   settings: ExternalConnectionSettings
@@ -47,7 +52,9 @@ export function ExternalConnectionFields({
   showEndpointDivider = false,
   onChange,
 }: ExternalConnectionFieldsProps) {
-  const { t } = useTranslation(['agentRoster'])
+  const { t } = useTranslation(['agentRoster', 'common'])
+  const docLink = useDocLink({ product: 'self-host' })
+  const endpointLabelId = useId()
   const inputRef = useMergedRefs(endpointRef, focusEndpoint)
   const options = [
     { value: 'none', label: t(($) => $['external.connection.none']) },
@@ -76,14 +83,30 @@ export function ExternalConnectionFields({
           return t(($) => $['external.connection.endpointInvalid'])
         }}
       >
-        <FieldLabel>{t(($) => $['external.connection.endpoint'])}</FieldLabel>
+        <div className="flex items-center gap-0.5">
+          <FieldLabel id={endpointLabelId}>
+            {t(($) => $['external.connection.endpoint'])}
+          </FieldLabel>
+          <Infotip>
+            <InfotipTrigger aria-labelledby={endpointLabelId} />
+            <InfotipContent aria-labelledby={endpointLabelId}>
+              {t(($) => $['external.connection.endpointHint'])}{' '}
+              <TextLink
+                href={docLink('/use-dify/build/new-agent/external-agents#connect')}
+                target="_blank"
+              >
+                {t(($) => $['operation.learnMore'], { ns: 'common' })}
+              </TextLink>
+            </InfotipContent>
+          </Infotip>
+        </div>
         <Input
           ref={inputRef}
           value={settings.endpoint}
           onValueChange={(value) => updateSetting('endpoint', value)}
           placeholder="https://"
           type="url"
-          autoComplete="url"
+          autoComplete="off"
           maxLength={4096}
           required
         />
@@ -113,6 +136,7 @@ export function ExternalConnectionFields({
             <SelectLabel>{t(($) => $['external.connection.authentication'])}</SelectLabel>
             <SelectTrigger>
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
           </div>
           <SelectContent>
@@ -141,21 +165,17 @@ export function ExternalConnectionFields({
           }}
         >
           <FieldLabel>{t(($) => $['external.connection.token'])}</FieldLabel>
-          <InputGroup>
-            <InputGroupInput
-              type="password"
-              autoComplete="off"
-              placeholder={
-                verified && settings.token === ''
-                  ? '••••••••••••'
-                  : t(($) => $['external.connection.tokenPlaceholder'])
-              }
-              value={settings.token}
-              onValueChange={(value) => updateSetting('token', value)}
-              required={!hasCredential && !verified}
-              maxLength={8192}
-            />
-          </InputGroup>
+          <SecretInput
+            placeholder={
+              verified && settings.token === ''
+                ? '••••••••••••'
+                : t(($) => $['external.connection.tokenPlaceholder'])
+            }
+            value={settings.token}
+            onValueChange={(value) => updateSetting('token', value)}
+            required={!hasCredential && !verified}
+            maxLength={8192}
+          />
           {hasCredential && !verified && (
             <FieldDescription>{t(($) => $['external.connection.keepToken'])}</FieldDescription>
           )}

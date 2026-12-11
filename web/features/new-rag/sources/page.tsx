@@ -9,12 +9,15 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useCallback, useState } from 'react'
@@ -172,7 +175,7 @@ function SourcesPageContent({
         </div>
       ) : waitingForInitialSource && !sources?.length ? (
         <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-          <LoadingPlaceholder />
+          <Spinner aria-label={tCommon(($) => $.loading)} />
           <p className="body-sm-regular text-text-tertiary">
             {t(($) => $.awaitingInitialSource, { ns: 'knowledgeSources' })}
           </p>
@@ -192,9 +195,12 @@ function SourcesPageContent({
                 {t(($) => $.sourceFilterLabel, { ns: 'knowledgeSources' })}
               </SelectLabel>
               <SelectTrigger className="@min-[768px]/knowledge-content:w-35">
-                {filter === 'all'
-                  ? t(($) => $.allSources, { ns: 'knowledgeSources' })
-                  : t(($) => $[`sourceStatus.${filter}`])}
+                <SelectValue>
+                  {filter === 'all'
+                    ? t(($) => $.allSources, { ns: 'knowledgeSources' })
+                    : t(($) => $[`sourceStatus.${filter}`])}
+                </SelectValue>
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">

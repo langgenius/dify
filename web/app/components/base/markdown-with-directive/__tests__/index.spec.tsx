@@ -138,7 +138,7 @@ describe('markdown-with-directive', () => {
     it('should retain safe external links with opener isolation', () => {
       render(<MarkdownWithDirective markdown="[Langfuse](https://langfuse.com)" />)
 
-      const link = screen.getByRole('link', { name: 'Langfuse' })
+      const link = screen.getByRole('link', { name: 'Langfuse common.operation.opensInNewTab' })
       expect(link).toHaveAttribute('href', 'https://langfuse.com/')
       expect(link).toHaveAttribute('target', '_blank')
       expect(link).toHaveAttribute('rel', 'noopener noreferrer')

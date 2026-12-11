@@ -1,7 +1,6 @@
-import type { FC } from 'react'
 import type { ImageFile, VisionSettings } from '@/types/app'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useEffectEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TransferMethod } from '@/types/app'
 import { useImageFiles } from './hooks'
@@ -13,7 +12,7 @@ type PasteImageLinkButtonProps = {
   onUpload: (imageFile: ImageFile) => void
   disabled?: boolean
 }
-const PasteImageLinkButton: FC<PasteImageLinkButtonProps> = ({ onUpload, disabled }) => {
+const PasteImageLinkButton = ({ onUpload, disabled }: PasteImageLinkButtonProps) => {
   const { t } = useTranslation(['common'])
   const [open, setOpen] = useState(false)
 
@@ -61,18 +60,22 @@ type TextGenerationImageUploaderProps = {
   onFilesChange: (files: ImageFile[]) => void
   disabled?: boolean
 }
-const TextGenerationImageUploader: FC<TextGenerationImageUploaderProps> = ({
+const TextGenerationImageUploader = ({
   settings,
   onFilesChange,
   disabled,
-}) => {
+}: TextGenerationImageUploaderProps) => {
   const { t } = useTranslation(['common'])
 
   const { files, onUpload, onRemove, onImageLinkLoadError, onImageLinkLoadSuccess, onReUpload } =
     useImageFiles()
 
+  const handleFilesChange = useEffectEvent((nextFiles: ImageFile[]) => {
+    onFilesChange(nextFiles)
+  })
+
   useEffect(() => {
-    onFilesChange(files)
+    handleFilesChange(files)
   }, [files])
 
   const localUpload = (

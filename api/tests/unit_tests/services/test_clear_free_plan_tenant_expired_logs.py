@@ -587,7 +587,16 @@ def test_process_without_tenant_ids_batches_and_scales_interval(
         def now(cls, tz: datetime.tzinfo | None = None) -> Self:
             # Return an instance of the subclass, as ``datetime.now`` does; the
             # value is the frozen instant the test pinned.
-            return cls.fromtimestamp(fixed_now.timestamp(), tz=fixed_now.tzinfo)
+            return cls(
+                fixed_now.year,
+                fixed_now.month,
+                fixed_now.day,
+                fixed_now.hour,
+                fixed_now.minute,
+                fixed_now.second,
+                fixed_now.microsecond,
+                tzinfo=fixed_now.tzinfo,
+            )
 
     monkeypatch.setattr(service_module.datetime, "datetime", FixedDateTime)
     _configure_process_boundaries(monkeypatch, sqlite_engine)
@@ -662,7 +671,16 @@ def test_process_without_tenant_ids_all_intervals_too_many_uses_min_interval(
         def now(cls, tz: datetime.tzinfo | None = None) -> Self:
             # Return an instance of the subclass, as ``datetime.now`` does; the
             # value is the frozen instant the test pinned.
-            return cls.fromtimestamp(fixed_now.timestamp(), tz=fixed_now.tzinfo)
+            return cls(
+                fixed_now.year,
+                fixed_now.month,
+                fixed_now.day,
+                fixed_now.hour,
+                fixed_now.minute,
+                fixed_now.second,
+                fixed_now.microsecond,
+                tzinfo=fixed_now.tzinfo,
+            )
 
     monkeypatch.setattr(service_module.datetime, "datetime", FixedDateTime)
     _configure_process_boundaries(monkeypatch, sqlite_engine)

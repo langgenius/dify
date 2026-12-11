@@ -1,7 +1,7 @@
 services:
   # The postgres database.
   db_postgres:
-    image: postgres:15-alpine
+    image: ${POSTGRES_IMAGE:-postgres:15-alpine}
     profiles:
       - ""
       - postgresql
@@ -41,7 +41,7 @@ services:
       retries: 30
 
   db_mysql:
-    image: mysql:8.0
+    image: ${MYSQL_IMAGE:-mysql:8.0}
     profiles:
       - mysql
     restart: always
@@ -154,10 +154,27 @@ services:
       - dify_agent_local_sandbox_home:/home/dify
       - dify_agent_local_sandbox_workspace:/workspace
 
+  # Initialize the bind mount before the plugin daemon runs as UID 1001.
+  init_permissions:
+    image: busybox:latest
+    command:
+      - sh
+      - -c
+      - |
+        if [ ! -f /app/storage/.init_permissions ]; then
+          chown -R 1001:1001 /app/storage && touch /app/storage/.init_permissions
+        fi
+    volumes:
+      - ./volumes/plugin_daemon:/app/storage
+    restart: "no"
+
   # plugin daemon
   plugin_daemon:
-    image: langgenius/dify-plugin-daemon:0.6.15-local
+    image: langgenius/dify-plugin-daemon:0.6.16-local
     restart: always
+    depends_on:
+      init_permissions:
+        condition: service_completed_successfully
     env_file:
       - ./middleware.env
     extra_hosts:

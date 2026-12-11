@@ -9,7 +9,7 @@ import { useCallback, useState } from 'react'
 import { useFormattingChangedDispatcher } from '@/app/components/app/configuration/debug/hooks'
 import { ANNOTATION_DEFAULT } from '@/config'
 
-export function useFeatureConfigurationState() {
+export function useFeatureConfiguration() {
   const [introduction, setIntroduction] = useState('')
   const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
   const [moreLikeThisConfig, setMoreLikeThisConfig] = useState<MoreLikeThisConfig>({

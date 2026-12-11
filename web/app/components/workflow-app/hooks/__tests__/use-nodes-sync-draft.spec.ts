@@ -6,11 +6,9 @@ import type { EnvironmentVariablePatch } from '@/service/workflow'
 import { act } from '@testing-library/react'
 import { createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
-import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
@@ -228,59 +226,68 @@ describe('useNodesSyncDraft', () => {
       expect(mockCollaborationRequestWorkflowSync).not.toHaveBeenCalled()
     })
 
-    it.each(['draft sync', 'page close'] as const)(
-      'removes Workflow LLM memory from %s without changing the canvas nodes',
-      async (savePath) => {
-        const memory = {
-          enabled: false,
-          role_prefix: { user: '', assistant: '' },
-          window: { enabled: false, size: 10 },
-        }
-        const containers = [
-          createNode({ id: 'iteration', data: { type: BlockEnum.Iteration, title: 'Iteration' } }),
-          createNode({ id: 'loop', data: { type: BlockEnum.Loop, title: 'Loop' } }),
-        ]
-        const canvasNodes = [
-          createNode({ id: 'llm', data: { type: BlockEnum.LLM, title: 'LLM', memory } }),
-          createNode({
-            id: 'iteration-llm',
-            parentId: 'iteration',
-            data: { type: BlockEnum.LLM, title: 'Iteration LLM', memory },
-          }),
-          createNode({
-            id: 'loop-llm',
-            parentId: 'loop',
-            data: { type: BlockEnum.LLM, title: 'Loop LLM', memory },
-          }),
-        ]
-        const { result } = renderUseNodesSyncDraft({ nodes: [...containers, ...canvasNodes] })
-
-        await act(async () => {
-          if (savePath === 'draft sync') await result.current.doSyncWorkflowDraft()
-          else result.current.syncWorkflowDraftWhenPageClose()
-        })
-
-        const expectedPayload = expect.objectContaining({
-          graph: expect.objectContaining({
-            nodes: expect.arrayContaining(
-              canvasNodes.map((node) =>
-                expect.objectContaining({
-                  id: node.id,
-                  data: { type: BlockEnum.LLM, title: node.data.title, desc: '' },
-                }),
-              ),
+    const createWorkflowLlmMemoryScenario = () => {
+      const memory = {
+        enabled: false,
+        role_prefix: { user: '', assistant: '' },
+        window: { enabled: false, size: 10 },
+      }
+      const containers = [
+        createNode({ id: 'iteration', data: { type: BlockEnum.Iteration, title: 'Iteration' } }),
+        createNode({ id: 'loop', data: { type: BlockEnum.Loop, title: 'Loop' } }),
+      ]
+      const canvasNodes = [
+        createNode({ id: 'llm', data: { type: BlockEnum.LLM, title: 'LLM', memory } }),
+        createNode({
+          id: 'iteration-llm',
+          parentId: 'iteration',
+          data: { type: BlockEnum.LLM, title: 'Iteration LLM', memory },
+        }),
+        createNode({
+          id: 'loop-llm',
+          parentId: 'loop',
+          data: { type: BlockEnum.LLM, title: 'Loop LLM', memory },
+        }),
+      ]
+      const { result } = renderUseNodesSyncDraft({ nodes: [...containers, ...canvasNodes] })
+      const expectedPayload = expect.objectContaining({
+        graph: expect.objectContaining({
+          nodes: expect.arrayContaining(
+            canvasNodes.map((node) =>
+              expect.objectContaining({
+                id: node.id,
+                data: { type: BlockEnum.LLM, title: node.data.title, desc: '' },
+              }),
             ),
-          }),
-        })
-        if (savePath === 'draft sync')
-          expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(draftRequest(expectedPayload))
-        else
-          expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(draftRequest(expectedPayload), {
-            context: { keepalive: true },
-          })
-        canvasNodes.forEach((node) => expect(node.data).toHaveProperty('memory', memory))
-      },
-    )
+          ),
+        }),
+      })
+      return { result, canvasNodes, memory, expectedPayload }
+    }
+
+    it('removes Workflow LLM memory from draft sync without changing the canvas nodes', async () => {
+      const { result, canvasNodes, memory, expectedPayload } = createWorkflowLlmMemoryScenario()
+
+      await act(async () => {
+        await result.current.doSyncWorkflowDraft()
+      })
+
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(draftRequest(expectedPayload))
+      canvasNodes.forEach((node) => expect(node.data).toHaveProperty('memory', memory))
+    })
+
+    it('removes Workflow LLM memory from page close without changing the canvas nodes', async () => {
+      const { result, canvasNodes, memory, expectedPayload } = createWorkflowLlmMemoryScenario()
+
+      await act(async () => {
+        result.current.syncWorkflowDraftWhenPageClose()
+      })
+
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(draftRequest(expectedPayload), {
+        context: { keepalive: true },
+      })
+      canvasNodes.forEach((node) => expect(node.data).toHaveProperty('memory', memory))
+    })
 
     it('preserves LLM memory in chatflow apps', async () => {
       const memory = {
@@ -504,7 +511,6 @@ describe('useNodesSyncDraft', () => {
                     agent_task: externalAgentData.agent_task,
                     agent_declared_outputs: externalAgentData.agent_declared_outputs,
                     external_wait: externalAgentData.external_wait,
-                    error_strategy: ErrorHandleTypeEnum.failBranch,
                   }),
                 }),
               ],
@@ -515,6 +521,7 @@ describe('useNodesSyncDraft', () => {
       )
       const savedNode = mockSyncWorkflowDraft.mock.lastCall![0].params.graph.nodes[1]
       expect(savedNode.data).not.toHaveProperty('_isTempNode')
+      expect(savedNode.data).not.toHaveProperty('error_strategy')
     })
 
     it('keeps pending inline Agent v2 nodes in draft without incomplete bindings', async () => {
@@ -1020,28 +1027,32 @@ describe('useNodesSyncDraft', () => {
         error: draftNotSyncError,
         notRefresh: false,
         refreshes: 1,
+        expectedRefreshCalls: [[true]],
       },
       {
         scenario: 'an out-of-date draft with refresh disabled',
         error: draftNotSyncError,
         notRefresh: true,
         refreshes: 0,
+        expectedRefreshCalls: [],
       },
       {
         scenario: 'another API error',
         error: () => createHttpError(new Response(null, { status: 400 }), { code: 'other_error' }),
         notRefresh: false,
         refreshes: 0,
+        expectedRefreshCalls: [],
       },
       {
         scenario: 'a non-JSON error',
         error: () => createHttpError(new Response(null, { status: 502 })),
         notRefresh: false,
         refreshes: 0,
+        expectedRefreshCalls: [],
       },
     ])(
       'reports $scenario and refreshes $refreshes time(s)',
-      async ({ error, notRefresh, refreshes }) => {
+      async ({ error, notRefresh, expectedRefreshCalls }) => {
         mockSyncWorkflowDraft.mockRejectedValue(error())
         const callbacks = { onError: vi.fn(), onSettled: vi.fn() }
         const { result, store } = renderUseNodesSyncDraft()
@@ -1052,8 +1063,7 @@ describe('useNodesSyncDraft', () => {
           ).resolves.toBeNull()
         })
 
-        expect(mockHandleRefreshWorkflowDraft).toHaveBeenCalledTimes(refreshes)
-        if (refreshes) expect(mockHandleRefreshWorkflowDraft).toHaveBeenCalledWith(true)
+        expect(mockHandleRefreshWorkflowDraft.mock.calls).toEqual(expectedRefreshCalls)
         expect(callbacks.onError).toHaveBeenCalledOnce()
         expect(callbacks.onSettled).toHaveBeenCalledOnce()
         expect(store.getState().syncWorkflowDraftHash).toBe('hash-123')
@@ -1191,12 +1201,12 @@ describe('useNodesSyncDraft', () => {
       {
         scenario: 'a follower cannot flush the shared graph',
         session: { connected: true, leader: false, canFlushGraphOnPageClose: false },
-        posts: 0,
+        expectedCalls: [],
       },
       {
         scenario: 'the trusted sole leader flushes while hidden',
         session: { connected: true, leader: true, canFlushGraphOnPageClose: true },
-        posts: 1,
+        expectedCalls: [[expect.anything(), { context: { keepalive: true } }]],
       },
       {
         // Without a connection there is no leader election; skipping would drop the edits.
@@ -1207,7 +1217,7 @@ describe('useNodesSyncDraft', () => {
           canFlushGraphOnPageClose: false,
           canUseLocalDraftFallback: true,
         },
-        posts: 1,
+        expectedCalls: [[expect.anything(), { context: { keepalive: true } }]],
       },
       {
         scenario: 'an established collaboration disconnected',
@@ -1217,22 +1227,21 @@ describe('useNodesSyncDraft', () => {
           canFlushGraphOnPageClose: false,
           canUseLocalDraftFallback: false,
         },
-        posts: 0,
+        expectedCalls: [],
       },
-    ])('posts $posts keepalive save(s) when $scenario', async ({ session, posts }) => {
-      useCollaborationSession(session)
-      const { result } = renderUseNodesSyncDraft({ isCollaborationEnabled: true })
+    ])(
+      'posts $expectedCalls.length keepalive save(s) when $scenario',
+      async ({ session, expectedCalls }) => {
+        useCollaborationSession(session)
+        const { result } = renderUseNodesSyncDraft({ isCollaborationEnabled: true })
 
-      await act(async () => {
-        result.current.syncWorkflowDraftWhenPageClose()
-      })
-
-      expect(mockSyncWorkflowDraft).toHaveBeenCalledTimes(posts)
-      if (posts)
-        expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(expect.anything(), {
-          context: { keepalive: true },
+        await act(async () => {
+          result.current.syncWorkflowDraftWhenPageClose()
         })
-    })
+
+        expect(mockSyncWorkflowDraft.mock.calls).toEqual(expectedCalls)
+      },
+    )
   })
 
   describe('collaboration', () => {

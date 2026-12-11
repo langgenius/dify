@@ -69,7 +69,11 @@ it.each(['ltr', 'rtl'] as const)(
             <NuqsProvider>
               <div style={{ marginInline: 'auto', paddingTop: 300, width: 240 }}>
                 <AccountMenu
-                  trigger={({ ariaLabel }) => <button aria-label={ariaLabel}>Account</button>}
+                  trigger={({ ariaLabel }) => (
+                    <button type="button" aria-label={ariaLabel}>
+                      Account
+                    </button>
+                  )}
                 />
               </div>
             </NuqsProvider>
@@ -139,6 +143,7 @@ it.each(['keyboard', 'pointer'])(
     await userEvent.keyboard('{Escape}')
     await expect.element(trigger).toHaveFocus()
     expect(trigger.element().matches(':focus-visible')).toBe(true)
-    expect(getComputedStyle(trigger.element()).boxShadow).not.toBe('none')
+    expect(getComputedStyle(trigger.element()).outlineStyle).toBe('solid')
+    expect(getComputedStyle(trigger.element()).outlineWidth).toBe('2px')
   },
 )

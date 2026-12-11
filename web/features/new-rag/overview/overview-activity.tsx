@@ -20,10 +20,12 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
@@ -187,9 +189,14 @@ function RecentActivity({ onOpenAll }: { onOpenAll: () => void }) {
   const members =
     useQuery(consoleQuery.workspaces.current.members.get.queryOptions({ input: {} })).data
       ?.accounts ?? []
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const formatWhen = (value: string) => {
     const timestamp = new Date(value)
-    const elapsedMinutes = Math.max(0, Math.floor((Date.now() - timestamp.getTime()) / 60_000))
+    const elapsedMinutes = Math.max(0, Math.floor((now - timestamp.getTime()) / 60_000))
     const relativeTime = new Intl.RelativeTimeFormat(i18n.language, { numeric: 'auto' })
     if (elapsedMinutes < 60) return relativeTime.format(-elapsedMinutes, 'minute')
     const elapsedHours = Math.floor(elapsedMinutes / 60)
@@ -594,9 +601,10 @@ function ActivityDrawer({
                   <SelectTrigger
                     ref={rangeTriggerRef}
                     aria-label={t(($) => $['overview.timeRange'], { ns: 'knowledgeOverview' })}
-                    className="h-6 w-20 min-w-0 shrink-0 border-0 bg-background-section shadow-none"
+                    className="h-6 w-20 min-w-0 shrink-0 bg-background-section shadow-none"
                   >
-                    <span className="truncate">{rangeTriggerLabel[range]}</span>
+                    <SelectValue>{rangeTriggerLabel[range]}</SelectValue>
+                    <SelectIcon />
                   </SelectTrigger>
                   <SelectContent>
                     {activityRanges.map((value) => (
@@ -624,9 +632,10 @@ function ActivityDrawer({
                 >
                   <SelectTrigger
                     aria-label={t(($) => $['overview.operator'], { ns: 'knowledgeOverview' })}
-                    className="h-6 w-50 min-w-0 shrink-0 border-0 bg-background-section shadow-none"
+                    className="h-6 w-50 min-w-0 shrink-0 bg-background-section shadow-none"
                   >
-                    <span className="truncate">{operatorLabel}</span>
+                    <SelectValue>{operatorLabel}</SelectValue>
+                    <SelectIcon />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">
@@ -774,7 +783,7 @@ function ActivityDrawer({
                     </p>
                     <button
                       type="button"
-                      className="mt-3 system-xs-medium text-text-accent outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                      className="mt-3 system-xs-medium text-text-accent outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={clearFilters}
                     >
                       {tCommon(($) => $['operation.clear'])}

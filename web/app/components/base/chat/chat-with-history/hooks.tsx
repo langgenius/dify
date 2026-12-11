@@ -19,6 +19,7 @@ import {
   useWebAppSidebarCollapseState,
 } from '@/app/components/base/chat/storage'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
+import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
 import { InputVarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
@@ -48,7 +49,6 @@ import {
 } from '@/service/share-queries'
 import { getWebAppConversationScopeId, resolveWebAppAddress } from '@/service/webapp-address'
 import { TransferMethod } from '@/types/app'
-import { addFileInfos, sortAgentSorts } from '../../../tools/utils'
 import { enrichSubmittedHumanInputFormData } from '../chat/answer/human-input-content/submitted-utils'
 import {
   buildChatItemTree,
@@ -589,14 +589,17 @@ export const useChatWithHistory = (
   ])
   const [clearChatList, setClearChatList] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
+  const [prevAppChatListError, setPrevAppChatListError] = useState<unknown>(null)
+  if (prevAppChatListError !== appChatListError) {
+    setPrevAppChatListError(appChatListError)
+    if (appChatListError instanceof EnvironmentConversationNotFoundError) {
+      setNewConversationId('')
+      setClearChatList(true)
+    }
+  }
   useEffect(() => {
-    if (!(appChatListError instanceof EnvironmentConversationNotFoundError)) return
-
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- A missing Environment conversation resets the active conversation.
-    setNewConversationId('')
-    handleConversationIdInfoChange('')
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- A missing Environment conversation must clear the rendered chat.
-    setClearChatList(true)
+    if (appChatListError instanceof EnvironmentConversationNotFoundError)
+      handleConversationIdInfoChange('')
   }, [appChatListError, handleConversationIdInfoChange])
   const appPrevChatTree = useMemo(
     () =>
@@ -610,14 +613,8 @@ export const useChatWithHistory = (
     return appPinnedConversationData?.data || []
   }, [appPinnedConversationData])
   const { t } = useTranslation(['appDebug', 'common', 'share'])
-  const newConversationInputsRef = useRef<Record<string, any>>({})
-  const [newConversationInputs, setNewConversationInputs] = useState<Record<string, any>>({})
   const [initInputs, setInitInputs] = useState<Record<string, any>>({})
   const [initUserVariables, setInitUserVariables] = useState<Record<string, any>>({})
-  const handleNewConversationInputsChange = useCallback((newInputs: Record<string, any>) => {
-    newConversationInputsRef.current = newInputs
-    setNewConversationInputs(newInputs)
-  }, [])
   const inputsForms = useMemo(() => {
     return (appParams?.user_input_form || [])
       .filter((item: any) => !item.external_data_tool)
@@ -692,6 +689,31 @@ export const useChatWithHistory = (
         }
       })
   }, [initInputs, appParams])
+  const defaultNewConversationInputs = useMemo(() => {
+    const conversationInputs: Record<string, any> = {}
+    inputsForms.forEach((item: any) => {
+      conversationInputs[item.variable] = item.default === '' ? null : (item.default ?? null)
+    })
+    return conversationInputs
+  }, [inputsForms])
+  const [newConversationInputs, setNewConversationInputs] = useState<Record<string, any>>(
+    defaultNewConversationInputs,
+  )
+  const [prevDefaultNewConversationInputs, setPrevDefaultNewConversationInputs] = useState(
+    defaultNewConversationInputs,
+  )
+  if (prevDefaultNewConversationInputs !== defaultNewConversationInputs) {
+    setPrevDefaultNewConversationInputs(defaultNewConversationInputs)
+    setNewConversationInputs(defaultNewConversationInputs)
+  }
+  const newConversationInputsRef = useRef<Record<string, any>>(newConversationInputs)
+  useEffect(() => {
+    newConversationInputsRef.current = newConversationInputs
+  }, [newConversationInputs])
+  const handleNewConversationInputsChange = useCallback((newInputs: Record<string, any>) => {
+    newConversationInputsRef.current = newInputs
+    setNewConversationInputs(newInputs)
+  }, [])
   const allInputsHidden = useMemo(() => {
     return inputsForms.length > 0 && inputsForms.every((item) => item.hide === true)
   }, [inputsForms])
@@ -704,14 +726,6 @@ export const useChatWithHistory = (
       setInitUserVariables(userVariables)
     })()
   }, [])
-  useEffect(() => {
-    const conversationInputs: Record<string, any> = {}
-    inputsForms.forEach((item: any) => {
-      conversationInputs[item.variable] = item.default === '' ? null : (item.default ?? null)
-    })
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- New input definitions reset the editable conversation defaults.
-    handleNewConversationInputsChange(conversationInputs)
-  }, [handleNewConversationInputsChange, inputsForms])
   const conversationList = useMemo(() => {
     const data = (appConversationData?.data ?? []).slice()
     if (showNewConversationItemInList && data[0]?.id !== '') {
@@ -739,11 +753,21 @@ export const useChatWithHistory = (
     currentConversationLatestInputs || {},
   )
   const currentConversationItemId = currentConversationItem?.id
-  useEffect(() => {
+  const [prevCurrentConversationSync, setPrevCurrentConversationSync] = useState({
+    id: currentConversationItemId,
+    latestInputs: currentConversationLatestInputs,
+  })
+  if (
+    prevCurrentConversationSync.id !== currentConversationItemId ||
+    prevCurrentConversationSync.latestInputs !== currentConversationLatestInputs
+  ) {
+    setPrevCurrentConversationSync({
+      id: currentConversationItemId,
+      latestInputs: currentConversationLatestInputs,
+    })
     if (currentConversationItemId !== undefined)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Selected conversation changes intentionally resync the editable input snapshot.
       setCurrentConversationInputs(currentConversationLatestInputs || {})
-  }, [currentConversationItemId, currentConversationLatestInputs])
+  }
   const checkInputsRequired = useCallback(
     (silent?: boolean) => {
       if (allInputsHidden) return true
