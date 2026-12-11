@@ -12,6 +12,7 @@ import type {
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -354,7 +355,7 @@ function SkillBuilderSession({
   const thinkingElapsedSecondsRef = useRef(0)
   const isSendingRef = useRef(false)
   const isComposingRef = useRef(false)
-  const compositionEndTimerRef = useRef<number | undefined>(undefined)
+  const compositionEndTimeout = useTimeout()
   const detailRef = useRef(detail)
   const selectedFileRef = useRef(selectedFile)
   const assistAbortControllerRef = useRef<AbortController | null>(null)
@@ -452,7 +453,6 @@ function SkillBuilderSession({
 
   useEffect(() => {
     return () => {
-      window.clearTimeout(compositionEndTimerRef.current)
       assistAbortControllerRef.current?.abort()
       attachmentUploadGenerationRef.current += 1
     }
@@ -501,16 +501,15 @@ function SkillBuilderSession({
   }
 
   const handleCompositionStart = () => {
-    window.clearTimeout(compositionEndTimerRef.current)
+    compositionEndTimeout.clear()
     isComposingRef.current = true
   }
 
   const handleCompositionEnd = () => {
     // Safari can fire compositionend before the Enter keydown that confirms the composition.
-    window.clearTimeout(compositionEndTimerRef.current)
-    compositionEndTimerRef.current = window.setTimeout(() => {
+    compositionEndTimeout.start(50, () => {
       isComposingRef.current = false
-    }, 50)
+    })
   }
 
   const handleAttachmentChange = async (file: File | undefined) => {
