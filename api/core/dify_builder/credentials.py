@@ -3,7 +3,7 @@
 Pure, no I/O, stdlib-only -- ``core/dify_builder`` must not import from
 ``services``, so this is the single shared home for ``is_credential_key``
 (moved here in the Task 3 review fix round) and its params-only sibling
-``is_credential_param_key``. Both ``core/dify_builder/handlers_fix.py``
+``is_credential_param_key``. Both ``services/dify_builder/application/handlers_fix.py``
 (deciding which start variables a mocked/prefilled form must skip) and
 ``services/dify_builder/agent/build.py`` (deciding which literals to ground)
 need the SAME rule, so there is one definition; ``user_supplied.py`` imports
