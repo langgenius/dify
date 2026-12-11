@@ -6,7 +6,6 @@ root_packages =
     context
     configs
     controllers
-    controllers.common
     domain
     extensions
     factories
