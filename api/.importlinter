@@ -6,6 +6,7 @@ root_packages =
     context
     configs
     controllers
+    controllers.common
     domain
     extensions
     factories
@@ -56,6 +57,7 @@ forbidden_modules =
     controllers.common.session
     core
     extensions.ext_database
+    extensions.ext_storage
     models
     repositories
     sqlalchemy
@@ -1892,12 +1894,14 @@ forbidden_modules =
     controllers.common.session
     core.db
     extensions.ext_database
+    extensions.ext_storage
     models
     repositories
     services.agent.agent_app_service
     services.agent.app_composer
     services.agent.build_session_service
     services.agent.composer_service
+    services.agent.console_runtime
     services.agent.dsl_service
     services.agent.knowledge_gateway
     services.agent.knowledge_spaces
@@ -2721,18 +2725,20 @@ forbidden_modules =
     core.db
     extensions
     flask
-    models.account
-    models.agent
-    models.dataset
-    models.model
-    models.skill
-    models.tools
-    models.workflow
+    models
     repositories
     sqlalchemy
     tasks
     werkzeug
 allow_indirect_imports = True
+ignore_imports =
+    services.agent.composer_candidates -> models.agent_config_entities
+    services.agent.composer_validator -> models.agent_config_entities
+    services.agent.config_skill_normalize_service -> models.agent_config_entities
+    services.agent.dependency_service -> models.agent_config_entities
+    services.agent.knowledge_runtime_config -> models.agent_config_entities
+    services.agent.prompt_mentions -> models.agent_config_entities
+    services.agent.session_policy -> models.agent_config_entities
 
 [importlinter:contract:agent-workspace-allocation-service-boundary]
 name = Agent Workspace allocation uses its store and allocator contracts
