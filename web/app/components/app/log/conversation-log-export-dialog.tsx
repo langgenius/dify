@@ -132,7 +132,6 @@ function ConversationLogExportSession({
           <LogSelectField
             label={t(($) => $['export.annotationStatus'], { ns: 'appLog' })}
             value={annotation_status ?? 'all'}
-            clearedValue="all"
             items={filterOptions.annotations}
             onChange={(nextStatus) =>
               setSelection((previous) => ({ ...previous, annotation_status: nextStatus }))

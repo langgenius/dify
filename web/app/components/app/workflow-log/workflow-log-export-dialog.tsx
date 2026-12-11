@@ -118,7 +118,6 @@ function WorkflowLogExportSession({
           <LogSelectField
             label={t(($) => $['table.header.status'], { ns: 'appLog' })}
             value={status ?? 'all'}
-            clearedValue="all"
             items={filterOptions.statuses}
             onChange={(nextStatus) =>
               setSelection((previous) => ({ ...previous, status: nextStatus }))

@@ -93,7 +93,6 @@ export function LogTimeRangePicker<T extends string>({
         <LogSelectField<T | 'custom'>
           label={label}
           value={value.period}
-          clearedValue={clearedPeriod}
           items={items}
           onChange={selectPeriod}
           disabled={disabled}

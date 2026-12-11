@@ -217,17 +217,13 @@ it('copies Workflow list filters including custom time range into export and res
     .poll(() => latestPreviewQuery()?.created_at__before)
     .toBe('2026-11-22T23:59:59.999999Z')
 
-  await dialog
-    .getByRole('button', { name: 'appLog.export.clearFilter:{"label":"appLog.export.timeRange"}' })
-    .click()
+  await timeRange.click()
+  await page.getByRole('option', { name: 'appLog.filter.period.last7days' }).click()
   await expect.element(timeRange).toHaveTextContent('appLog.filter.period.last7days')
   await expect.poll(latestPreviewQuery).toMatchObject(defaultRange)
 
-  await dialog
-    .getByRole('button', {
-      name: 'appLog.export.clearFilter:{"label":"appLog.table.header.status"}',
-    })
-    .click()
+  await status.click()
+  await page.getByRole('option', { name: 'appLog.status.all' }).click()
   await expect.element(status).toHaveTextContent('appLog.status.all')
   await expect.poll(latestPreviewQuery).not.toHaveProperty('status')
   expect(latestPreviewQuery()).toMatchObject({

@@ -111,11 +111,7 @@ it('keeps custom date controls and filter values aligned inside a narrow export 
   await page.viewport(320, 900)
   const dialog = await renderExportDialog()
   const period = dialog.getByRole('combobox', { name: appLog['export.timeRange'] })
-  const clearPeriod = dialog.getByRole('button', {
-    name: appLog['export.clearFilter'].replace('{{label}}', appLog['export.timeRange']),
-  })
   await expect.element(period).toHaveTextContent(appLog['filter.period.last7days'])
-  await expect.element(clearPeriod).not.toBeInTheDocument()
 
   await period.click()
   await page.getByRole('option', { name: appLog['filter.period.custom'] }).click()
@@ -143,28 +139,20 @@ it('keeps custom date controls and filter values aligned inside a narrow export 
   await page.getByRole('option', { name: notAnnotated, exact: true }).click()
   await expect.element(status).toHaveTextContent(notAnnotated)
 
-  await expect.element(clearPeriod).toBeVisible()
   const periodChevron = period.element().querySelector('[aria-hidden="true"]')
   expect(periodChevron).not.toBeNull()
   expect(periodChevron!.checkVisibility()).toBe(true)
-  expect(clearPeriod.element().getBoundingClientRect().right).toBeLessThanOrEqual(
-    periodChevron!.getBoundingClientRect().left,
-  )
 
-  await clearPeriod.click()
+  await period.click()
+  await page.getByRole('option', { name: appLog['filter.period.last7days'], exact: true }).click()
   await expect.element(period).toHaveTextContent(appLog['filter.period.last7days'])
-  await expect.element(period).toHaveFocus()
   await expect.element(startDate).not.toBeInTheDocument()
   await expect.element(endDate).not.toBeInTheDocument()
-  await expect.element(clearPeriod).not.toBeInTheDocument()
   await expect.element(status).toHaveTextContent(notAnnotated)
 
-  const clearStatus = dialog.getByRole('button', {
-    name: appLog['export.clearFilter'].replace('{{label}}', appLog['export.annotationStatus']),
-  })
-  await clearStatus.click()
+  await status.click()
+  await page.getByRole('option', { name: appLog['filter.annotation.all'], exact: true }).click()
   await expect.element(status).toHaveTextContent(appLog['filter.annotation.all'])
-  await expect.element(clearStatus).not.toBeInTheDocument()
 })
 
 it('keeps the export dialog height stable while recounting after an identity change', async () => {
