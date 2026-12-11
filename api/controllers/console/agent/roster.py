@@ -39,7 +39,6 @@ from controllers.console.app.app import (
 from controllers.console.app.app import (
     UpdateAppPayload as GenericUpdateAppPayload,
 )
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.app.response import app_detail_response
 from controllers.console.error import ApiKeyLimitExceededHTTPError
 from controllers.console.flask_admission import console_account_admission
@@ -489,7 +488,7 @@ class AgentAppListApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>")
-class AgentAppApi(ConsoleAppResource):
+class AgentAppApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Agent app detail", console_ns.models[AgentAppDetailWithSite.__name__])
     @console_account_admission(
@@ -558,7 +557,7 @@ class AgentAppApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/publish")
-class AgentPublishApi(ConsoleAppResource):
+class AgentPublishApi(Resource):
     @error_responses(
         AgentModelNotConfiguredError,
         AgentNotFoundError,
@@ -596,7 +595,7 @@ class AgentPublishApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/copy")
-class AgentAppCopyApi(ConsoleAppResource):
+class AgentAppCopyApi(Resource):
     @error_responses(AgentNameConflictError, AgentNotFoundError, AgentVersionNotFoundError)
     @console_ns.expect(console_ns.models[AgentAppCopyPayload.__name__])
     @console_ns.response(
@@ -639,7 +638,7 @@ class AgentAppCopyApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/api-keys")
-class AgentApiKeyListApi(ConsoleAppResource):
+class AgentApiKeyListApi(Resource):
     @console_ns.response(200, "Agent service API keys", console_ns.models[ApiKeyList.__name__])
     @console_account_admission(
         allowed_roles=API_KEY_EDIT_ROLES,
@@ -664,7 +663,7 @@ class AgentApiKeyListApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/api-keys/<uuid:api_key_id>")
-class AgentApiKeyApi(ConsoleAppResource):
+class AgentApiKeyApi(Resource):
     @console_ns.response(204, "Agent service API key deleted")
     @console_account_admission(
         allowed_roles=API_KEY_DELETE_ROLES,
@@ -736,7 +735,7 @@ def _agent_log_query() -> AgentLogQuery:
 
 
 @console_ns.route("/agent/<uuid:agent_id>/logs")
-class AgentLogsApi(ConsoleAppResource):
+class AgentLogsApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.doc(params=query_params_from_model(AgentLogsQuery))
     @console_ns.response(HTTPStatus.OK, "Agent logs", console_ns.models[AgentLogListResponse.__name__])
@@ -754,7 +753,7 @@ class AgentLogsApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
-class AgentLogMessagesApi(ConsoleAppResource):
+class AgentLogMessagesApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.doc(params=query_params_from_model(AgentLogsQuery))
     @console_ns.response(HTTPStatus.OK, "Agent log messages", console_ns.models[AgentLogMessageListResponse.__name__])
@@ -774,7 +773,7 @@ class AgentLogMessagesApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/log-sources")
-class AgentLogSourcesApi(ConsoleAppResource):
+class AgentLogSourcesApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Agent log sources", console_ns.models[AgentLogSourceListResponse.__name__])
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
@@ -788,7 +787,7 @@ class AgentLogSourcesApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/statistics/summary")
-class AgentStatisticsSummaryApi(ConsoleAppResource):
+class AgentStatisticsSummaryApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.doc(params=query_params_from_model(AgentStatisticsQuery))
     @console_ns.response(
@@ -814,7 +813,7 @@ class AgentStatisticsSummaryApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/versions")
-class AgentRosterVersionsApi(ConsoleAppResource):
+class AgentRosterVersionsApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Agent versions", console_ns.models[AgentConfigSnapshotListResponse.__name__])
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentId())])
@@ -827,7 +826,7 @@ class AgentRosterVersionsApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/versions/<uuid:version_id>")
-class AgentRosterVersionDetailApi(ConsoleAppResource):
+class AgentRosterVersionDetailApi(Resource):
     @error_responses(AgentNotFoundError, AgentVersionNotFoundError)
     @console_ns.response(
         HTTPStatus.OK, "Agent version detail", console_ns.models[AgentConfigSnapshotDetailResponse.__name__]
@@ -844,7 +843,7 @@ class AgentRosterVersionDetailApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/versions/<uuid:version_id>/restore")
-class AgentRosterVersionRestoreApi(ConsoleAppResource):
+class AgentRosterVersionRestoreApi(Resource):
     @error_responses(AgentNotFoundError, AgentVersionNotFoundError)
     @console_ns.response(
         HTTPStatus.OK, "Agent version restored", console_ns.models[AgentConfigSnapshotRestoreResponse.__name__]

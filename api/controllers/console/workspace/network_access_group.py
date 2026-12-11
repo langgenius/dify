@@ -12,7 +12,6 @@ from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.billing.error import BillingOperationFailedError, BillingUnavailableError
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.flask_admission import console_account_admission
@@ -489,7 +488,7 @@ class CurrentWorkspaceNetworkAccessGroupCurrentIPCheckApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/network-access-group")
-class AppNetworkAccessGroupApi(ConsoleAppResource):
+class AppNetworkAccessGroupApi(Resource):
     @error_responses(AppNotFoundError, *_CONTROL_PLANE_ERRORS, console_errors.NetworkAccessUnsupportedAppModeError)
     @console_ns.response(
         200,
@@ -553,7 +552,7 @@ class AppNetworkAccessGroupApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/network-access-group/status")
-class AppNetworkAccessGroupStatusApi(ConsoleAppResource):
+class AppNetworkAccessGroupStatusApi(Resource):
     @error_responses(AppNotFoundError, *_CONTROL_PLANE_ERRORS, console_errors.NetworkAccessUnsupportedAppModeError)
     @console_ns.response(
         200,

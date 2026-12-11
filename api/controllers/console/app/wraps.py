@@ -18,7 +18,6 @@ from libs.external_api import document_errors
 from libs.login import current_account_with_tenant
 from models import App, AppMode
 from services.app.console_gateway import load_console_app_model
-from services.app.console_service import ConsoleResourceQuotaDisabledError
 
 __all__ = [
     "get_app_model",
@@ -29,10 +28,7 @@ __all__ = [
 def _load_app_model(session: Session | scoped_session, app_id: str) -> App | None:
     """Load the tenant-scoped Console app row through the given session."""
     _, current_tenant_id = current_account_with_tenant()
-    try:
-        return load_console_app_model(session, workspace_id=current_tenant_id, app_id=app_id)
-    except ConsoleResourceQuotaDisabledError as error:
-        raise AppQuotaDisabledError() from error
+    return load_console_app_model(session, workspace_id=current_tenant_id, app_id=app_id)
 
 
 def _load_app_model_from_scoped_session(app_id: str) -> App | None:

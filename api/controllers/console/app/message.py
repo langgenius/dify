@@ -2,6 +2,7 @@ import logging
 from http import HTTPStatus
 from uuid import UUID
 
+from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 
 from controllers.common.controller_schemas import MessageFeedbackPayload as _MessageFeedbackPayloadBase
@@ -19,7 +20,6 @@ from controllers.console.app.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.explore.error import AppSuggestedQuestionsAfterAnswerDisabledError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
@@ -111,7 +111,7 @@ register_response_schema_models(
 
 
 @console_ns.route("/apps/<uuid:app_id>/chat-messages")
-class ChatMessageListApi(ConsoleAppResource):
+class ChatMessageListApi(Resource):
     @error_responses(AppNotFoundError, AppUnavailableError)
     @console_ns.doc("list_chat_messages")
     @console_ns.doc(description="Get chat messages for a conversation with pagination")
@@ -131,7 +131,7 @@ class ChatMessageListApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages")
-class AgentChatMessageListApi(ConsoleAppResource):
+class AgentChatMessageListApi(Resource):
     @error_responses(AgentNotFoundError, AppUnavailableError)
     @console_ns.doc("list_agent_chat_messages")
     @console_ns.doc(description="Get Agent App chat messages for a conversation with pagination")
@@ -153,7 +153,7 @@ class AgentChatMessageListApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/feedbacks")
-class MessageFeedbackApi(ConsoleAppResource):
+class MessageFeedbackApi(Resource):
     @error_responses(AppNotFoundError, AppUnavailableError, MessageFeedbackRatingRequiredError)
     @console_ns.doc("create_message_feedback")
     @console_ns.doc(description="Create or update message feedback (like/dislike)")
@@ -172,7 +172,7 @@ class MessageFeedbackApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/feedbacks")
-class AgentMessageFeedbackApi(ConsoleAppResource):
+class AgentMessageFeedbackApi(Resource):
     @error_responses(AgentNotFoundError, AppUnavailableError, MessageFeedbackRatingRequiredError)
     @console_ns.doc("create_agent_message_feedback")
     @console_ns.doc(description="Create or update Agent App message feedback")
@@ -193,7 +193,7 @@ class AgentMessageFeedbackApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/chat-messages/<uuid:message_id>/suggested-questions")
-class MessageSuggestedQuestionApi(ConsoleAppResource):
+class MessageSuggestedQuestionApi(Resource):
     @error_responses(
         AgentVersionNotFoundError,
         AppNotFoundError,
@@ -228,7 +228,7 @@ class MessageSuggestedQuestionApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages/<uuid:message_id>/suggested-questions")
-class AgentMessageSuggestedQuestionApi(ConsoleAppResource):
+class AgentMessageSuggestedQuestionApi(Resource):
     @error_responses(
         AgentNotFoundError,
         AgentVersionNotFoundError,
@@ -264,7 +264,7 @@ class AgentMessageSuggestedQuestionApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/messages/<uuid:message_id>")
-class MessageApi(ConsoleAppResource):
+class MessageApi(Resource):
     @error_responses(AppNotFoundError, AppUnavailableError)
     @console_ns.doc("get_message")
     @console_ns.doc(description="Get message details by ID")
@@ -280,7 +280,7 @@ class MessageApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/messages/<uuid:message_id>")
-class AgentMessageApi(ConsoleAppResource):
+class AgentMessageApi(Resource):
     @error_responses(AgentNotFoundError, AppUnavailableError)
     @console_ns.doc("get_agent_message")
     @console_ns.doc(description="Get Agent App message details by ID")

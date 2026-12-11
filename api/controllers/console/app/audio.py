@@ -28,7 +28,6 @@ from controllers.console.app.error import (
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
 )
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.app.wraps import get_app_model
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
@@ -241,7 +240,7 @@ class ChatMessageAudioApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/audio-to-text")
-class AgentChatMessageAudioApi(ConsoleAppResource):
+class AgentChatMessageAudioApi(Resource):
     @error_responses(
         AgentNotFoundError,
         AgentVersionNotFoundError,
@@ -381,7 +380,7 @@ class ChatMessageTextApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/text-to-audio")
-class AgentChatMessageTextApi(ConsoleAppResource):
+class AgentChatMessageTextApi(Resource):
     @error_responses(
         AgentNotFoundError,
         AppUnavailableError,
@@ -479,7 +478,7 @@ class TextModesApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/text-to-audio/voices")
-class AgentTextToSpeechVoicesApi(ConsoleAppResource):
+class AgentTextToSpeechVoicesApi(Resource):
     @error_responses(
         AgentNotFoundError,
         CompletionRequestError,

@@ -3,12 +3,12 @@
 from http import HTTPStatus
 from uuid import UUID
 
+from flask_restx import Resource
 from pydantic import BaseModel, Field
 
 from controllers.common.rbac import AgentId, RBACCheck, RBACPermission
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
 from extensions.ext_application_services import application_services
@@ -93,7 +93,7 @@ def _build_draft_response(draft: AgentBuildDraft) -> dict[str, object]:
 
 
 @console_ns.route("/agent/<uuid:agent_id>/debug-conversation/refresh")
-class AgentDebugConversationRefreshApi(ConsoleAppResource):
+class AgentDebugConversationRefreshApi(Resource):
     @error_responses(AgentBuildSandboxNotFoundError, AgentNotFoundError)
     @console_ns.response(
         HTTPStatus.OK,
@@ -119,7 +119,7 @@ class AgentDebugConversationRefreshApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/build-draft")
-class AgentBuildDraftApi(ConsoleAppResource):
+class AgentBuildDraftApi(Resource):
     @error_responses(AgentVersionNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Agent build draft", console_ns.models[AgentBuildDraftResponse.__name__])
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent build draft not found")
@@ -177,7 +177,7 @@ class AgentBuildDraftApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/build-draft/checkout")
-class AgentBuildDraftCheckoutApi(ConsoleAppResource):
+class AgentBuildDraftCheckoutApi(Resource):
     @error_responses(AgentBuildSandboxNotFoundError, AgentNotFoundError, AgentVersionNotFoundError)
     @console_ns.expect(console_ns.models[AgentBuildDraftCheckoutPayload.__name__])
     @console_ns.response(
@@ -206,7 +206,7 @@ class AgentBuildDraftCheckoutApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/build-draft/apply")
-class AgentBuildDraftApplyApi(ConsoleAppResource):
+class AgentBuildDraftApplyApi(Resource):
     @error_responses(
         AgentBuildSandboxNotFoundError,
         AgentHomeSnapshotCreateFailedError,

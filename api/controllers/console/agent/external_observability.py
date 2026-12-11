@@ -12,7 +12,6 @@ from werkzeug.exceptions import BadRequest, Conflict, Forbidden, Gone, NotFound
 
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -320,7 +319,7 @@ class ExternalAgentTracingConfigApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/external-agent-invocations/<uuid:invocation_id>/trace-capture")
-class AppExternalAgentTraceCaptureApi(ConsoleAppResource):
+class AppExternalAgentTraceCaptureApi(Resource):
     @console_ns.doc("app_external_agent_invocation_trace_capture")
     @console_ns.response(
         200,

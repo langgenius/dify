@@ -6,6 +6,7 @@ from typing import Literal
 from uuid import UUID
 
 from flask import request
+from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 from werkzeug.exceptions import NotFound
 
@@ -13,7 +14,6 @@ from controllers.common.rbac import AgentId, PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.agent.tracing import TraceProviderSupportResponse
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
@@ -182,7 +182,7 @@ def _retry(context: RequestContext, app_id: str, kind: TraceSourceKind, source_i
 
 
 @console_ns.route("/agent/<uuid:agent_id>/trace-runs/<uuid:message_id>")
-class AgentTraceRunApi(ConsoleAppResource):
+class AgentTraceRunApi(Resource):
     @error_responses(TraceSourceNotFoundError, TraceNodeNotFoundError)
     @console_ns.doc("get_agent_trace_run", params=query_params_from_model(TraceRunQuery))
     @console_ns.response(
@@ -194,7 +194,7 @@ class AgentTraceRunApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/trace-runs/<uuid:message_id>/retry")
-class AgentTraceRunRetryApi(ConsoleAppResource):
+class AgentTraceRunRetryApi(Resource):
     @error_responses(*_TRACE_ERRORS.values())
     @console_ns.doc("retry_agent_trace_run", params=query_params_from_model(TraceRunQuery))
     @console_ns.expect(console_ns.models[TraceRunRetryPayload.__name__])
@@ -210,7 +210,7 @@ class AgentTraceRunRetryApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/trace-runs/<string:source_kind>/<uuid:source_id>")
-class AppTraceRunApi(ConsoleAppResource):
+class AppTraceRunApi(Resource):
     @error_responses(TraceSourceNotFoundError, TraceNodeNotFoundError)
     @console_ns.doc(
         "get_app_trace_run",
@@ -228,7 +228,7 @@ class AppTraceRunApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/trace-runs/<string:source_kind>/<uuid:source_id>/retry")
-class AppTraceRunRetryApi(ConsoleAppResource):
+class AppTraceRunRetryApi(Resource):
     @error_responses(*_TRACE_ERRORS.values())
     @console_ns.doc(
         "retry_app_trace_run",

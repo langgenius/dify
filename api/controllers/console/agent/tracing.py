@@ -6,6 +6,7 @@ from typing import Literal
 from uuid import UUID
 
 from flask import request
+from flask_restx import Resource
 from pydantic import Field
 from werkzeug.exceptions import NotFound
 
@@ -25,7 +26,6 @@ from controllers.console.app.error import (
     UnsupportedTracingProviderError,
 )
 from controllers.console.app.ops_trace import TraceAppConfigResponse, TraceConfigPayload, TraceProviderQuery
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
@@ -104,7 +104,7 @@ def _tracing_call[T](call: Callable[[], T]) -> T:
 
 
 @console_ns.route("/agent/<uuid:agent_id>/trace")
-class AgentTraceApi(ConsoleAppResource):
+class AgentTraceApi(Resource):
     @console_ns.doc("get_agent_trace")
     @console_ns.response(200, "Agent tracing settings", console_ns.models[AppTraceResponse.__name__])
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_MONITOR, AgentId())])
@@ -135,7 +135,7 @@ class AgentTraceApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/trace-config")
-class AgentTraceConfigApi(ConsoleAppResource):
+class AgentTraceConfigApi(Resource):
     @error_responses(
         AppNotFoundError, TracingConfigProcessingError, TracingProviderUnavailableError, UnsupportedTracingProviderError
     )
@@ -237,7 +237,7 @@ def _provider_capabilities():
 
 
 @console_ns.route("/agent/<uuid:agent_id>/trace-capabilities")
-class AgentTraceCapabilitiesApi(ConsoleAppResource):
+class AgentTraceCapabilitiesApi(Resource):
     @error_responses(TracingProviderUnavailableError, UnsupportedTracingProviderError)
     @console_ns.doc("get_agent_trace_capabilities", params=query_params_from_model(TraceProviderQuery))
     @console_ns.response(
@@ -250,7 +250,7 @@ class AgentTraceCapabilitiesApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/trace-capabilities")
-class AppTraceCapabilitiesApi(ConsoleAppResource):
+class AppTraceCapabilitiesApi(Resource):
     @error_responses(TracingProviderUnavailableError, UnsupportedTracingProviderError)
     @console_ns.doc("get_app_trace_capabilities", params=query_params_from_model(TraceProviderQuery))
     @console_ns.response(

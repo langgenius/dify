@@ -2,27 +2,28 @@ import datetime as _mcp_server_response_datetime
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime as _mcp_server_admission_datetime
-from functools import partial
 from inspect import unwrap
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
-from flask import Flask
+from flask import Blueprint, Flask
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Conflict, Forbidden, NotFound, UnprocessableEntity
 
 from controllers.common.rbac import PlainApp, RBACCheck
+from controllers.console import api as console_api
 from controllers.console import console_ns, flask_admission
 from controllers.console.app import mcp_server
 from controllers.console.app import mcp_server as module
-from controllers.console.app.error import AppNotFoundError, AppQuotaDisabledError
+from controllers.console.app.error import AppNotFoundError
 from controllers.console.app.mcp_server import (
     AppMCPServerController,
     AppMCPServerRefreshController,
     AppMCPServerResponse,
 )
 from controllers.console.wraps import RBACPermission
+from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
@@ -69,7 +70,6 @@ class TestMcpServerAdmissionCases:
     @staticmethod
     @pytest.mark.parametrize("method", [AppMCPServerController.get, *MUTATIONS])
     def test_disabled_app_is_rejected_by_the_mcp_operation(
-        app: Flask,
         sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
         method: Callable[..., object],
@@ -86,18 +86,22 @@ class TestMcpServerAdmissionCases:
         servers = AppMCPServerService(servers=AppMCPServerRepository(session_factory=sqlite_session_factory))
         monkeypatch.setattr(module, "application_services", lambda: SimpleNamespace(app_mcp_servers=servers))
         resource = (
-            AppMCPServerRefreshController()
-            if method is AppMCPServerRefreshController.post
-            else AppMCPServerController()
+            AppMCPServerRefreshController if method is AppMCPServerRefreshController.post else AppMCPServerController
         )
-        monkeypatch.setattr(resource, method.__name__, partial(admission(method), resource))
-        with (
-            app.test_request_context(method=method.__name__.upper(), json={"id": SERVER_ID, "parameters": {}}),
-            pytest.raises(AppQuotaDisabledError) as error,
-        ):
-            resource.dispatch_request(app_id=_MCP_SERVER_ADMISSION_APP_ID)
-        assert error.value.code == 403
-        assert error.value.error_code == "app_disabled"
+        monkeypatch.setattr(resource, method.__name__, admission(method))
+        blueprint = Blueprint("mcp_console", __name__)
+        api = ExternalApi(blueprint)
+        api.error_handlers = console_api.error_handlers.copy()
+        api.add_resource(resource, "/apps/<uuid:app_id>/mcp")
+        http_app = Flask(__name__)
+        http_app.register_blueprint(blueprint)
+        response = http_app.test_client().open(
+            f"/apps/{_MCP_SERVER_ADMISSION_APP_ID}/mcp",
+            method=method.__name__.upper(),
+            json={"id": SERVER_ID, "parameters": {}},
+        )
+        assert response.status_code == 403
+        assert response.get_json()["code"] == "app_disabled"
 
     @staticmethod
     @pytest.mark.parametrize("method", MUTATIONS)

@@ -17,12 +17,13 @@ from controllers.common.errors import (
     register_moderation_error_handlers,
     register_permission_error_handler,
 )
-from controllers.console.app.error import AppQuotaDisabledError
+from controllers.console.app.error import AppNotFoundError, AppQuotaDisabledError
 from controllers.console.error import NotInitValidateError, NotSetupError, UnauthorizedAndForceLogout
 from controllers.console.workspace.error import AccountNotInitializedError
 from libs.external_api import ExternalApi
 from machinery.errors import ActiveWorkspaceRequiredError
 from services.agent.errors import AgentQuotaDisabledError
+from services.app.console_service import ConsoleAppNotFoundError, ConsoleResourceQuotaDisabledError
 from services.retention.workflow_run.archive_log_service import (
     WorkflowRunArchiveDownloadNotReadyError,
     WorkflowRunArchiveDownloadTaskNotFoundError,
@@ -56,6 +57,17 @@ api.document_generic_errors(
     UnauthorizedError,
     InternalServerError,
 )
+
+
+@api.errorhandler(ConsoleAppNotFoundError)  # pyrefly: ignore[not-callable] - Flask-RESTX decorator typing
+def _handle_console_app_lookup_error(error: ConsoleAppNotFoundError):
+    """Translate workspace lookups only; public and catalog lookups keep their own contracts."""
+    got_request_exception.send(current_app, exception=error)
+    if isinstance(error, ConsoleResourceQuotaDisabledError):
+        response = AgentQuotaDisabledError() if error.resource_type == "agent" else AppQuotaDisabledError()
+        return response.data, response.code
+    missing = AppNotFoundError(str(error) or None)
+    return missing.data, missing.code
 
 
 @api.errorhandler(ActiveWorkspaceRequiredError)  # pyrefly: ignore[not-callable] - Flask-RESTX decorator typing
@@ -101,6 +113,7 @@ def _handle_workflow_run_archive_download_not_ready_error(
 # Flask-RESTX dispatches in registration order; the shared Exception handler
 # must not shadow these Console-specific error mappings.
 for error_type in (
+    ConsoleAppNotFoundError,
     ActiveWorkspaceRequiredError,
     WorkflowRunArchiveInvalidMonthError,
     WorkflowRunArchiveNotFoundError,

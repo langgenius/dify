@@ -21,6 +21,7 @@ from werkzeug.test import TestResponse
 from yarl import URL
 
 from constants import HEADER_NAME_CSRF_TOKEN
+from controllers.console import api as console_api
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
 from controllers.console.agent.build_session import (
     AgentBuildDraftApi,
@@ -238,6 +239,7 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
         manager.init_app(app)
         blueprint = Blueprint("console", __name__, url_prefix="/console/api")
         api = ExternalApi(blueprint)
+        api.error_handlers = console_api.error_handlers.copy()
         workflow_composer = "/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
         snippet_composer = "/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
         api.add_resource(WorkflowAgentComposerApi, workflow_composer)

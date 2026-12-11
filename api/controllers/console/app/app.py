@@ -3,6 +3,7 @@ from http import HTTPStatus
 from typing import Literal, Self, override
 
 from flask import send_file
+from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator, model_validator
 from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
@@ -25,7 +26,6 @@ from controllers.console.app.error import (
     TracingProviderUnavailableError,
     UnsupportedTracingProviderError,
 )
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.app.response import app_detail_response
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.models import LoadBalancingPayload
@@ -311,7 +311,7 @@ _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, Tenan
 _ADMIN_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
 
 
-class AppResource(ConsoleAppResource):
+class AppResource(Resource):
     """Translate application failures at the HTTP boundary for all app routes."""
 
     @override

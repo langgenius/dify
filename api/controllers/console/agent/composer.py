@@ -11,7 +11,6 @@ from controllers.common.schema import query_params_from_model, register_response
 from controllers.common.wraps import rbac_permission_required
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
@@ -139,7 +138,7 @@ def _copy_workflow_composer_response(
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer")
-class WorkflowAgentComposerApi(ConsoleAppResource):
+class WorkflowAgentComposerApi(Resource):
     @error_responses(AgentNotFoundError, AgentVersionNotFoundError)
     @console_ns.response(
         HTTPStatus.OK, "Workflow agent composer state", console_ns.models[WorkflowAgentComposerResponse.__name__]
@@ -192,7 +191,7 @@ class WorkflowAgentComposerApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/copy-from-roster")
-class WorkflowAgentComposerCopyFromRosterApi(ConsoleAppResource):
+class WorkflowAgentComposerCopyFromRosterApi(Resource):
     @error_responses(
         AgentNotFoundError, AgentVersionConflictError, AgentVersionNotFoundError, InvalidComposerConfigError
     )
@@ -221,7 +220,7 @@ class WorkflowAgentComposerCopyFromRosterApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/validate")
-class WorkflowAgentComposerValidateApi(ConsoleAppResource):
+class WorkflowAgentComposerValidateApi(Resource):
     @error_responses(AgentSoulLockedError, InvalidComposerConfigError, PlaintextSecretNotAllowedError)
     @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
     @console_ns.response(
@@ -244,7 +243,7 @@ class WorkflowAgentComposerValidateApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/candidates")
-class WorkflowAgentComposerCandidatesApi(ConsoleAppResource):
+class WorkflowAgentComposerCandidatesApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Workflow agent composer candidates", console_ns.models[AgentComposerCandidatesResponse.__name__]
     )
@@ -260,7 +259,7 @@ class WorkflowAgentComposerCandidatesApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/impact")
-class WorkflowAgentComposerImpactApi(ConsoleAppResource):
+class WorkflowAgentComposerImpactApi(Resource):
     @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
     @console_ns.response(
         HTTPStatus.OK, "Workflow agent composer impact", console_ns.models[AgentComposerImpactResponse.__name__]
@@ -282,7 +281,7 @@ class WorkflowAgentComposerImpactApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/save-to-roster")
-class WorkflowAgentComposerSaveToRosterApi(ConsoleAppResource):
+class WorkflowAgentComposerSaveToRosterApi(Resource):
     @error_responses(
         AgentNameConflictError,
         AgentNotFoundError,
@@ -499,7 +498,7 @@ def _composer_errors() -> Generator[None]:
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer")
-class AgentComposerApi(ConsoleAppResource):
+class AgentComposerApi(Resource):
     @error_responses(AgentNotFoundError, AgentVersionNotFoundError)
     @console_ns.response(
         HTTPStatus.OK, "Agent app composer state", console_ns.models[AgentAppComposerResponse.__name__]
@@ -537,7 +536,7 @@ class AgentComposerApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer/validate")
-class AgentComposerValidateApi(ConsoleAppResource):
+class AgentComposerValidateApi(Resource):
     @error_responses(
         AgentNotFoundError,
         AgentSoulLockedError,
@@ -559,7 +558,7 @@ class AgentComposerValidateApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer/candidates")
-class AgentComposerCandidatesApi(ConsoleAppResource):
+class AgentComposerCandidatesApi(Resource):
     @error_responses(AgentVersionNotFoundError)
     @console_ns.response(
         HTTPStatus.OK, "Agent app composer candidates", console_ns.models[AgentComposerCandidatesResponse.__name__]

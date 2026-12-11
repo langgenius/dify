@@ -2,6 +2,7 @@ from datetime import datetime
 from http import HTTPStatus
 from uuid import UUID
 
+from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 
 from controllers.common.errors import InvalidArgumentError
@@ -9,7 +10,6 @@ from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
@@ -98,7 +98,7 @@ def _resolve_statistic_time_range(
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/statistics/daily-conversations")
-class WorkflowDailyRunsStatistic(ConsoleAppResource):
+class WorkflowDailyRunsStatistic(Resource):
     @console_ns.doc("get_workflow_daily_runs_statistic")
     @console_ns.doc(description="Get workflow daily runs statistics")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -128,7 +128,7 @@ class WorkflowDailyRunsStatistic(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/statistics/daily-terminals")
-class WorkflowDailyTerminalsStatistic(ConsoleAppResource):
+class WorkflowDailyTerminalsStatistic(Resource):
     @console_ns.doc("get_workflow_daily_terminals_statistic")
     @console_ns.doc(description="Get workflow daily terminals statistics")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -158,7 +158,7 @@ class WorkflowDailyTerminalsStatistic(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/statistics/token-costs")
-class WorkflowDailyTokenCostStatistic(ConsoleAppResource):
+class WorkflowDailyTokenCostStatistic(Resource):
     @console_ns.doc("get_workflow_daily_token_cost_statistic")
     @console_ns.doc(description="Get workflow daily token cost statistics")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -188,7 +188,7 @@ class WorkflowDailyTokenCostStatistic(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/statistics/average-app-interactions")
-class WorkflowAverageAppInteractionStatistic(ConsoleAppResource):
+class WorkflowAverageAppInteractionStatistic(Resource):
     @console_ns.doc("get_workflow_average_app_interaction_statistic")
     @console_ns.doc(description="Get workflow average app interaction statistics")
     @console_ns.doc(params={"app_id": "Application ID"})

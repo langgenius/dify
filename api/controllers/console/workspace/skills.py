@@ -15,7 +15,6 @@ from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.common.session import with_session
 from controllers.console import console_ns
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.error import SkillFilenameMissingError, SkillRequestError
 from controllers.console.wraps import (
@@ -842,7 +841,7 @@ class WorkspaceSkillVersionApi(Resource):
 
 
 @console_ns.route("/workspaces/current/agents/<string:agent_id>/skills")
-class WorkspaceAgentSkillBindingsApi(ConsoleAppResource):
+class WorkspaceAgentSkillBindingsApi(Resource):
     @console_ns.response(200, "Agent Skill bindings", console_ns.models[AgentSkillBindingsResponse.__name__])
     @console_account_admission()
     @with_session

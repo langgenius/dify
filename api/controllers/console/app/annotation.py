@@ -3,6 +3,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from flask import request
+from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 
 from controllers.common.errors import (
@@ -16,7 +17,6 @@ from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AnnotationIdsRequiredError, AnnotationImportRateLimitError, AppNotFoundError
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
@@ -167,7 +167,7 @@ register_response_schema_models(
 
 
 @console_ns.route("/apps/<uuid:app_id>/annotations/count")
-class MessageAnnotationCountApi(ConsoleAppResource):
+class MessageAnnotationCountApi(Resource):
     @error_responses(AppNotFoundError)
     @console_ns.doc("get_annotation_count")
     @console_ns.doc(description="Get count of message annotations for the app")
@@ -189,7 +189,7 @@ class MessageAnnotationCountApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/annotation-reply/<string:action>")
-class AnnotationReplyActionApi(ConsoleAppResource):
+class AnnotationReplyActionApi(Resource):
     @console_ns.doc("annotation_reply_action")
     @console_ns.doc(description="Enable or disable annotation reply for an app")
     @console_ns.doc(params={"app_id": "Application ID", "action": "Action to perform (enable/disable)"})
@@ -230,7 +230,7 @@ class AnnotationReplyActionApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/annotation-setting")
-class AppAnnotationSettingDetailApi(ConsoleAppResource):
+class AppAnnotationSettingDetailApi(Resource):
     @console_ns.doc("get_annotation_setting")
     @console_ns.doc(description="Get annotation settings for an app")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -255,7 +255,7 @@ class AppAnnotationSettingDetailApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/annotation-settings/<uuid:annotation_setting_id>")
-class AppAnnotationSettingUpdateApi(ConsoleAppResource):
+class AppAnnotationSettingUpdateApi(Resource):
     @console_ns.doc("update_annotation_setting")
     @console_ns.doc(description="Update annotation settings for an app")
     @console_ns.doc(params={"app_id": "Application ID", "annotation_setting_id": "Annotation setting ID"})
@@ -292,7 +292,7 @@ class AppAnnotationSettingUpdateApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/annotation-reply/<string:action>/status/<uuid:job_id>")
-class AnnotationReplyActionStatusApi(ConsoleAppResource):
+class AnnotationReplyActionStatusApi(Resource):
     @console_ns.doc("get_annotation_reply_action_status")
     @console_ns.doc(description="Get status of annotation reply action job")
     @console_ns.doc(params={"app_id": "Application ID", "job_id": "Job ID", "action": "Action type"})
@@ -328,7 +328,7 @@ class AnnotationReplyActionStatusApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/annotations")
-class AnnotationApi(ConsoleAppResource):
+class AnnotationApi(Resource):
     @console_ns.doc("list_annotations")
     @console_ns.doc(description="Get annotations for an app with pagination")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -413,7 +413,7 @@ class AnnotationApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/annotations/export")
-class AnnotationExportApi(ConsoleAppResource):
+class AnnotationExportApi(Resource):
     @console_ns.doc("export_annotations")
     @console_ns.doc(description="Export all annotations for an app with CSV injection protection")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -452,7 +452,7 @@ class AnnotationExportApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/annotations/<uuid:annotation_id>")
-class AnnotationUpdateDeleteApi(ConsoleAppResource):
+class AnnotationUpdateDeleteApi(Resource):
     @console_ns.doc("update_delete_annotation")
     @console_ns.doc(description="Update or delete an annotation")
     @console_ns.doc(params={"app_id": "Application ID", "annotation_id": "Annotation ID"})
@@ -501,7 +501,7 @@ class AnnotationUpdateDeleteApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/annotations/batch-import")
-class AnnotationBatchImportApi(ConsoleAppResource):
+class AnnotationBatchImportApi(Resource):
     @error_responses(NoFileUploadedError, TooManyFilesError)
     @console_ns.doc("batch_import_annotations")
     @console_ns.doc(description="Batch import annotations from CSV file with rate limiting and security checks")
@@ -569,7 +569,7 @@ class AnnotationBatchImportApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/annotations/batch-import-status/<uuid:job_id>")
-class AnnotationBatchImportStatusApi(ConsoleAppResource):
+class AnnotationBatchImportStatusApi(Resource):
     @console_ns.doc("get_batch_import_status")
     @console_ns.doc(description="Get status of batch import job")
     @console_ns.doc(params={"app_id": "Application ID", "job_id": "Job ID"})
@@ -603,7 +603,7 @@ class AnnotationBatchImportStatusApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/annotations/<uuid:annotation_id>/hit-histories")
-class AnnotationHitHistoryListApi(ConsoleAppResource):
+class AnnotationHitHistoryListApi(Resource):
     @console_ns.doc("list_annotation_hit_histories")
     @console_ns.doc(description="Get hit histories for an annotation")
     @console_ns.doc(params={"app_id": "Application ID", "annotation_id": "Annotation ID"})

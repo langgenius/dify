@@ -11,13 +11,13 @@ Soul owns.
 
 from uuid import UUID
 
+from flask_restx import Resource
 from pydantic import BaseModel, Field
 
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import AgentId, RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, validate_request
 from extensions.ext_application_services import application_services
@@ -63,7 +63,7 @@ register_response_schema_models(console_ns, SimpleResultResponse)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/features")
-class AgentAppFeatureConfigResource(ConsoleAppResource):
+class AgentAppFeatureConfigResource(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.doc("update_agent_app_features")
     @console_ns.doc(description="Update an Agent App's presentation features (opener, follow-up, citations, ...)")

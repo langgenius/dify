@@ -4,13 +4,13 @@ from http import HTTPStatus
 from uuid import UUID
 
 from flask import request
+from flask_restx import Resource
 from pydantic import BaseModel, Field
 
 from configs import dify_config
 from controllers.common.rbac import AgentId, RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, model_validate
 from extensions.ext_application_services import application_services
@@ -71,7 +71,7 @@ def _serialize_agent_api_access(access: AgentApiAccess) -> dict[str, object]:
 
 
 @console_ns.route("/agent/<uuid:agent_id>/api-access")
-class AgentApiAccessApi(ConsoleAppResource):
+class AgentApiAccessApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Agent service API access", console_ns.models[AgentApiAccessResponse.__name__])
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_ACCESS_POINT_VIEW, AgentId())])
@@ -85,7 +85,7 @@ class AgentApiAccessApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/api-enable")
-class AgentApiStatusApi(ConsoleAppResource):
+class AgentApiStatusApi(Resource):
     @error_responses(AgentAccessNotReadyError, AgentNotFoundError)
     @console_ns.expect(console_ns.models[AgentApiStatusPayload.__name__])
     @console_ns.response(

@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from flask_restx import Resource
 from pydantic import BaseModel, Field
 
 from controllers.common.rbac import PlainApp, RBACCheck
@@ -16,7 +17,6 @@ from controllers.console.app.error import (
     TracingProviderUnavailableError,
     UnsupportedTracingProviderError,
 )
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
@@ -102,7 +102,7 @@ register_response_schema_models(console_ns, TraceAppConfigResponse)
 
 
 @console_ns.route("/apps/<uuid:app_id>/trace-config")
-class TraceAppConfigApi(ConsoleAppResource):
+class TraceAppConfigApi(Resource):
     """
     Manage trace app configurations
     """

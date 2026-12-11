@@ -11,6 +11,7 @@ from typing import Literal, NoReturn
 from uuid import UUID
 
 from dify_agent.client import DifyAgentClientError, DifyAgentHTTPError
+from flask_restx import Resource
 from pydantic import BaseModel, Field
 
 from clients.agent_backend.errors import backend_error_detail, backend_reported_failure
@@ -29,7 +30,6 @@ from controllers.console.app.error import (
     AgentSandboxUnavailableHTTPError,
     AppNotFoundError,
 )
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, validate_request
 from extensions.ext_application_services import application_services
@@ -157,7 +157,7 @@ def _handle(exc: Exception) -> NoReturn:
 
 
 @console_ns.route("/agent/<uuid:agent_id>/sandbox")
-class AgentAppSandboxInfoResource(ConsoleAppResource):
+class AgentAppSandboxInfoResource(Resource):
     @error_responses(AgentNotFoundError, AgentSandboxBindingNotFoundHTTPError)
     @console_ns.doc("get_agent_app_sandbox_info")
     @console_ns.doc(description="Get basic information for an Agent App conversation sandbox")
@@ -176,7 +176,7 @@ class AgentAppSandboxInfoResource(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/sandbox/files")
-class AgentAppSandboxListResource(ConsoleAppResource):
+class AgentAppSandboxListResource(Resource):
     @error_responses(
         AgentBackendUnreachableError,
         AgentNotFoundError,
@@ -201,7 +201,7 @@ class AgentAppSandboxListResource(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/sandbox/files/read")
-class AgentAppSandboxReadResource(ConsoleAppResource):
+class AgentAppSandboxReadResource(Resource):
     @error_responses(
         AgentBackendUnreachableError,
         AgentNotFoundError,
@@ -226,7 +226,7 @@ class AgentAppSandboxReadResource(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/sandbox/files/download")
-class AgentAppSandboxDownloadResource(ConsoleAppResource):
+class AgentAppSandboxDownloadResource(Resource):
     @error_responses(
         AgentBackendUnreachableError,
         AgentNotFoundError,
@@ -252,7 +252,7 @@ class AgentAppSandboxDownloadResource(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-runs/<uuid:workflow_run_id>/agent-nodes/<string:node_id>/sandbox/files")
-class WorkflowAgentSandboxListResource(ConsoleAppResource):
+class WorkflowAgentSandboxListResource(Resource):
     @error_responses(
         AgentBackendUnreachableError,
         AgentSandboxBindingNotFoundHTTPError,
@@ -288,7 +288,7 @@ class WorkflowAgentSandboxListResource(ConsoleAppResource):
 @console_ns.route(
     "/apps/<uuid:app_id>/workflow-runs/<uuid:workflow_run_id>/agent-nodes/<string:node_id>/sandbox/files/read"
 )
-class WorkflowAgentSandboxReadResource(ConsoleAppResource):
+class WorkflowAgentSandboxReadResource(Resource):
     @error_responses(
         AgentBackendUnreachableError,
         AgentSandboxBindingNotFoundHTTPError,
@@ -324,7 +324,7 @@ class WorkflowAgentSandboxReadResource(ConsoleAppResource):
 @console_ns.route(
     "/apps/<uuid:app_id>/workflow-runs/<uuid:workflow_run_id>/agent-nodes/<string:node_id>/sandbox/files/download"
 )
-class WorkflowAgentSandboxDownloadResource(ConsoleAppResource):
+class WorkflowAgentSandboxDownloadResource(Resource):
     @error_responses(
         AgentBackendUnreachableError,
         AgentSandboxBindingNotFoundHTTPError,

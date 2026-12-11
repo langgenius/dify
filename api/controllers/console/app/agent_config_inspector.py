@@ -26,7 +26,6 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.app.error import AgentNotBoundError, AppNotFoundError, AppUnavailableError
 from controllers.console.app.preview_admission import get_preview_app
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
@@ -635,7 +634,7 @@ def _file_delete_response(target: AgentConfigSelection, name: str) -> dict[str, 
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/manifest")
-class AgentConfigManifestByAgentApi(ConsoleAppResource):
+class AgentConfigManifestByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("get_agent_config_manifest_by_agent")
     @console_ns.doc(params={"agent_id": "Agent ID", **query_params_from_model(AgentConfigByAgentQuery)})
@@ -653,7 +652,7 @@ class AgentConfigManifestByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/manifest")
-class AgentConfigManifestApi(ConsoleAppResource):
+class AgentConfigManifestApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("get_agent_config_manifest")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(AgentConfigQuery)})
@@ -667,7 +666,7 @@ class AgentConfigManifestApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/skills/upload")
-class AgentConfigSkillUploadByAgentApi(ConsoleAppResource):
+class AgentConfigSkillUploadByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("upload_agent_config_skill_by_agent")
     @console_ns.doc(
@@ -692,7 +691,7 @@ class AgentConfigSkillUploadByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/skills/upload")
-class AgentConfigSkillUploadApi(ConsoleAppResource):
+class AgentConfigSkillUploadApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("upload_agent_config_skill")
     @console_ns.doc(
@@ -716,7 +715,7 @@ class AgentConfigSkillUploadApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/skills")
-class AgentConfigSkillsByAgentApi(ConsoleAppResource):
+class AgentConfigSkillsByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("get_agent_config_skills_by_agent")
     @console_ns.doc(params={"agent_id": "Agent ID", **query_params_from_model(AgentConfigByAgentQuery)})
@@ -732,7 +731,7 @@ class AgentConfigSkillsByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/skills")
-class AgentConfigSkillsApi(ConsoleAppResource):
+class AgentConfigSkillsApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("get_agent_config_skills")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(AgentConfigQuery)})
@@ -744,7 +743,7 @@ class AgentConfigSkillsApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/files")
-class AgentConfigFilesByAgentApi(ConsoleAppResource):
+class AgentConfigFilesByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("get_agent_config_files_by_agent")
     @console_ns.doc(params={"agent_id": "Agent ID", **query_params_from_model(AgentConfigByAgentQuery)})
@@ -782,7 +781,7 @@ class AgentConfigFilesByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/files")
-class AgentConfigFilesApi(ConsoleAppResource):
+class AgentConfigFilesApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("get_agent_config_files")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(AgentConfigQuery)})
@@ -816,7 +815,7 @@ class AgentConfigFilesApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/files/batch")
-class AgentConfigFilesUploadByAgentApi(ConsoleAppResource):
+class AgentConfigFilesUploadByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("upload_agent_config_files_by_agent")
     @console_ns.doc(params={"agent_id": "Agent ID", **query_params_from_model(AgentConfigByAgentQuery)})
@@ -841,7 +840,7 @@ class AgentConfigFilesUploadByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/files/batch")
-class AgentConfigFilesUploadApi(ConsoleAppResource):
+class AgentConfigFilesUploadApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("upload_agent_config_files")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(AgentConfigQuery)})
@@ -866,7 +865,7 @@ class AgentConfigFilesUploadApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/skills/<string:name>/inspect")
-class AgentConfigSkillInspectByAgentApi(ConsoleAppResource):
+class AgentConfigSkillInspectByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("inspect_agent_config_skill_by_agent")
     @console_ns.doc(
@@ -886,7 +885,7 @@ class AgentConfigSkillInspectByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/skills/<string:name>/inspect")
-class AgentConfigSkillInspectApi(ConsoleAppResource):
+class AgentConfigSkillInspectApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("inspect_agent_config_skill")
     @console_ns.doc(
@@ -906,7 +905,7 @@ class AgentConfigSkillInspectApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/skills/<string:name>/files/preview")
-class AgentConfigSkillFilePreviewByAgentApi(ConsoleAppResource):
+class AgentConfigSkillFilePreviewByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("preview_agent_config_skill_file_by_agent")
     @console_ns.doc(
@@ -935,7 +934,7 @@ class AgentConfigSkillFilePreviewByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/skills/<string:name>/files/preview")
-class AgentConfigSkillFilePreviewApi(ConsoleAppResource):
+class AgentConfigSkillFilePreviewApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("preview_agent_config_skill_file")
     @console_ns.doc(
@@ -960,7 +959,7 @@ class AgentConfigSkillFilePreviewApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/skills/<string:name>/download")
-class AgentConfigSkillDownloadByAgentApi(ConsoleAppResource):
+class AgentConfigSkillDownloadByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("download_agent_config_skill_by_agent")
     @console_ns.doc(
@@ -980,7 +979,7 @@ class AgentConfigSkillDownloadByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/skills/<string:name>/download")
-class AgentConfigSkillDownloadApi(ConsoleAppResource):
+class AgentConfigSkillDownloadApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("download_agent_config_skill")
     @console_ns.doc(
@@ -1000,7 +999,7 @@ class AgentConfigSkillDownloadApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/skills/<string:name>/files/download")
-class AgentConfigSkillFileDownloadByAgentApi(ConsoleAppResource):
+class AgentConfigSkillFileDownloadByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("download_agent_config_skill_file_by_agent")
     @console_ns.doc(
@@ -1035,7 +1034,7 @@ class AgentConfigSkillFileDownloadByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/skills/<string:name>/files/download")
-class AgentConfigSkillFileDownloadApi(ConsoleAppResource):
+class AgentConfigSkillFileDownloadApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("download_agent_config_skill_file")
     @console_ns.doc(
@@ -1070,7 +1069,7 @@ class AgentConfigSkillFileDownloadApi(ConsoleAppResource):
     "/agent/<uuid:agent_id>/config/skills/<string:name>/files/content",
     endpoint="agent_config_skill_file_download_content_by_agent_api",
 )
-class AgentConfigSkillFileDownloadContentByAgentApi(ConsoleAppResource):
+class AgentConfigSkillFileDownloadContentByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
     def get(self, context: RequestContext, agent_id: UUID, name: str) -> Response:
@@ -1091,7 +1090,7 @@ class AgentConfigSkillFileDownloadContentByAgentApi(ConsoleAppResource):
     "/apps/<uuid:app_id>/agent/config/skills/<string:name>/files/content",
     endpoint="agent_config_skill_file_download_content_api",
 )
-class AgentConfigSkillFileDownloadContentApi(ConsoleAppResource):
+class AgentConfigSkillFileDownloadContentApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_account_admission()
     def get(self, context: RequestContext, app_id: UUID, name: str) -> Response:
@@ -1105,7 +1104,7 @@ class AgentConfigSkillFileDownloadContentApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/skills/<string:name>")
-class AgentConfigSkillByAgentApi(ConsoleAppResource):
+class AgentConfigSkillByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("delete_agent_config_skill_by_agent")
     @console_ns.doc(
@@ -1123,7 +1122,7 @@ class AgentConfigSkillByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/skills/<string:name>")
-class AgentConfigSkillApi(ConsoleAppResource):
+class AgentConfigSkillApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("delete_agent_config_skill")
     @console_ns.doc(
@@ -1144,7 +1143,7 @@ class AgentConfigSkillApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/files/<string:name>/preview")
-class AgentConfigFilePreviewByAgentApi(ConsoleAppResource):
+class AgentConfigFilePreviewByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("preview_agent_config_file_by_agent")
     @console_ns.doc(
@@ -1162,7 +1161,7 @@ class AgentConfigFilePreviewByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/files/<string:name>/preview")
-class AgentConfigFilePreviewApi(ConsoleAppResource):
+class AgentConfigFilePreviewApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("preview_agent_config_file")
     @console_ns.doc(
@@ -1180,7 +1179,7 @@ class AgentConfigFilePreviewApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/files/<string:name>/download")
-class AgentConfigFileDownloadByAgentApi(ConsoleAppResource):
+class AgentConfigFileDownloadByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("download_agent_config_file_by_agent")
     @console_ns.doc(
@@ -1200,7 +1199,7 @@ class AgentConfigFileDownloadByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/files/<string:name>/download")
-class AgentConfigFileDownloadApi(ConsoleAppResource):
+class AgentConfigFileDownloadApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("download_agent_config_file")
     @console_ns.doc(
@@ -1220,7 +1219,7 @@ class AgentConfigFileDownloadApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/config/files/<string:name>")
-class AgentConfigFileByAgentApi(ConsoleAppResource):
+class AgentConfigFileByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
     @console_ns.doc("delete_agent_config_file_by_agent")
     @console_ns.doc(
@@ -1238,7 +1237,7 @@ class AgentConfigFileByAgentApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/agent/config/files/<string:name>")
-class AgentConfigFileApi(ConsoleAppResource):
+class AgentConfigFileApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
     @console_ns.doc("delete_agent_config_file")
     @console_ns.doc(

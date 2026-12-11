@@ -3,6 +3,7 @@ from decimal import Decimal
 from http import HTTPStatus
 from uuid import UUID
 
+from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 
 from controllers.common.errors import InvalidArgumentError
@@ -10,7 +11,6 @@ from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, model_validate
 from extensions.ext_application_services import application_services
@@ -152,7 +152,7 @@ def _resolve_statistic_time_range(
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/daily-messages")
-class DailyMessageStatistic(ConsoleAppResource):
+class DailyMessageStatistic(Resource):
     @console_ns.doc("get_daily_message_statistics")
     @console_ns.doc(description="Get daily message statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -182,7 +182,7 @@ class DailyMessageStatistic(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/daily-conversations")
-class DailyConversationStatistic(ConsoleAppResource):
+class DailyConversationStatistic(Resource):
     @console_ns.doc("get_daily_conversation_statistics")
     @console_ns.doc(description="Get daily conversation statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -212,7 +212,7 @@ class DailyConversationStatistic(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/daily-end-users")
-class DailyTerminalsStatistic(ConsoleAppResource):
+class DailyTerminalsStatistic(Resource):
     @console_ns.doc("get_daily_terminals_statistics")
     @console_ns.doc(description="Get daily terminal/end-user statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -242,7 +242,7 @@ class DailyTerminalsStatistic(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/token-costs")
-class DailyTokenCostStatistic(ConsoleAppResource):
+class DailyTokenCostStatistic(Resource):
     @console_ns.doc("get_daily_token_cost_statistics")
     @console_ns.doc(description="Get daily token cost statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -272,7 +272,7 @@ class DailyTokenCostStatistic(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/average-session-interactions")
-class AverageSessionInteractionStatistic(ConsoleAppResource):
+class AverageSessionInteractionStatistic(Resource):
     @console_ns.doc("get_average_session_interaction_statistics")
     @console_ns.doc(description="Get average session interaction statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -306,7 +306,7 @@ class AverageSessionInteractionStatistic(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/user-satisfaction-rate")
-class UserSatisfactionRateStatistic(ConsoleAppResource):
+class UserSatisfactionRateStatistic(Resource):
     @console_ns.doc("get_user_satisfaction_rate_statistics")
     @console_ns.doc(description="Get user satisfaction rate statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -336,7 +336,7 @@ class UserSatisfactionRateStatistic(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/average-response-time")
-class AverageResponseTimeStatistic(ConsoleAppResource):
+class AverageResponseTimeStatistic(Resource):
     @console_ns.doc("get_average_response_time_statistics")
     @console_ns.doc(description="Get average response time statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -370,7 +370,7 @@ class AverageResponseTimeStatistic(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/tokens-per-second")
-class TokensPerSecondStatistic(ConsoleAppResource):
+class TokensPerSecondStatistic(Resource):
     @console_ns.doc("get_tokens_per_second_statistics")
     @console_ns.doc(description="Get tokens per second statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})

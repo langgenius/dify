@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
 from constants import HEADER_NAME_CSRF_TOKEN
+from controllers.console import api as console_api
 from controllers.console.app import workflow_trigger
 from controllers.console.wraps import _is_setup_completed
 from enums import DeploymentEdition
@@ -173,6 +174,7 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
         login_manager.init_app(app)
         blueprint = Blueprint("console", __name__, url_prefix="/console/api")
         api = ExternalApi(blueprint)
+        api.error_handlers = console_api.error_handlers.copy()
         for endpoint in _ENDPOINTS:
             api.add_resource(endpoint.resource, f"/apps/<uuid:app_id>/{endpoint.path}")
         app.register_blueprint(blueprint)

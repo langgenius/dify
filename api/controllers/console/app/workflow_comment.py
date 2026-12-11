@@ -3,13 +3,13 @@ from contextlib import contextmanager
 from datetime import datetime
 from uuid import UUID
 
+from flask_restx import Resource
 from pydantic import BaseModel, Field, computed_field, field_validator
 
 from controllers.common.errors import ForbiddenError, InvalidArgumentError, NotFoundError
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
 from enums.account import TenantAccountRole
@@ -236,7 +236,7 @@ def _translate_errors() -> Generator[None]:
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/comments")
-class WorkflowCommentListApi(ConsoleAppResource):
+class WorkflowCommentListApi(Resource):
     """API for listing and creating workflow comments."""
 
     @error_responses(AppNotFoundError, ForbiddenError)
@@ -276,7 +276,7 @@ class WorkflowCommentListApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/comments/<string:comment_id>")
-class WorkflowCommentDetailApi(ConsoleAppResource):
+class WorkflowCommentDetailApi(Resource):
     """API for managing individual workflow comments."""
 
     @error_responses(AppNotFoundError, ForbiddenError)
@@ -336,7 +336,7 @@ class WorkflowCommentDetailApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/comments/<string:comment_id>/resolve")
-class WorkflowCommentResolveApi(ConsoleAppResource):
+class WorkflowCommentResolveApi(Resource):
     """API for resolving and reopening workflow comments."""
 
     @error_responses(AppNotFoundError, ForbiddenError)
@@ -353,7 +353,7 @@ class WorkflowCommentResolveApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/comments/<string:comment_id>/replies")
-class WorkflowCommentReplyApi(ConsoleAppResource):
+class WorkflowCommentReplyApi(Resource):
     """API for managing comment replies."""
 
     @error_responses(AppNotFoundError, ForbiddenError)
@@ -386,7 +386,7 @@ class WorkflowCommentReplyApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/comments/<string:comment_id>/replies/<string:reply_id>")
-class WorkflowCommentReplyDetailApi(ConsoleAppResource):
+class WorkflowCommentReplyDetailApi(Resource):
     """API for managing individual comment replies."""
 
     @error_responses(AppNotFoundError, ForbiddenError)
@@ -433,7 +433,7 @@ class WorkflowCommentReplyDetailApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/comments/mention-users")
-class WorkflowCommentMentionUsersApi(ConsoleAppResource):
+class WorkflowCommentMentionUsersApi(Resource):
     """API for getting mentionable users for workflow comments."""
 
     @error_responses(AppNotFoundError, ForbiddenError)

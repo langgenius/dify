@@ -1,6 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
+from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
@@ -11,7 +12,6 @@ from controllers.common.rbac import PlainApp, RBACCheck, enforce_rbac_checks
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.common.session import with_session
 from controllers.console import console_ns
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.app.wraps import get_app_model
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
@@ -140,7 +140,7 @@ register_response_schema_models(
 
 
 @console_ns.route("/apps/<uuid:app_id>/advanced-chat/workflow-runs")
-class AdvancedChatAppWorkflowRunListApi(ConsoleAppResource):
+class AdvancedChatAppWorkflowRunListApi(Resource):
     @console_ns.doc("get_advanced_chat_workflow_runs")
     @console_ns.doc(description="Get advanced chat workflow run list")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -174,7 +174,7 @@ class AdvancedChatAppWorkflowRunListApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/advanced-chat/workflow-runs/count")
-class AdvancedChatAppWorkflowRunCountApi(ConsoleAppResource):
+class AdvancedChatAppWorkflowRunCountApi(Resource):
     @console_ns.doc("get_advanced_chat_workflow_runs_count")
     @console_ns.doc(description="Get advanced chat workflow runs count statistics")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -205,7 +205,7 @@ class AdvancedChatAppWorkflowRunCountApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-runs")
-class WorkflowRunListApi(ConsoleAppResource):
+class WorkflowRunListApi(Resource):
     @console_ns.doc("get_workflow_runs")
     @console_ns.doc(description="Get workflow run list")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -238,7 +238,7 @@ class WorkflowRunListApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-runs/count")
-class WorkflowRunCountApi(ConsoleAppResource):
+class WorkflowRunCountApi(Resource):
     @console_ns.doc("get_workflow_runs_count")
     @console_ns.doc(description="Get workflow runs count statistics")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -269,7 +269,7 @@ class WorkflowRunCountApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-runs/<uuid:run_id>")
-class WorkflowRunDetailApi(ConsoleAppResource):
+class WorkflowRunDetailApi(Resource):
     @console_ns.doc("get_workflow_run_detail")
     @console_ns.doc(description="Get workflow run detail")
     @console_ns.doc(params={"app_id": "Application ID", "run_id": "Workflow run ID"})
@@ -300,7 +300,7 @@ class WorkflowRunDetailApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-runs/<uuid:run_id>/node-executions")
-class WorkflowRunNodeExecutionListApi(ConsoleAppResource):
+class WorkflowRunNodeExecutionListApi(Resource):
     @console_ns.doc("get_workflow_run_node_executions")
     @console_ns.doc(description="Get workflow run node execution list")
     @console_ns.doc(params={"app_id": "Application ID", "run_id": "Workflow run ID"})
@@ -328,7 +328,7 @@ class WorkflowRunNodeExecutionListApi(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-runs/<uuid:run_id>/node-executions/<string:node_execution_id>/children")
-class WorkflowToolNodeExecutionListApi(ConsoleAppResource):
+class WorkflowToolNodeExecutionListApi(Resource):
     @console_ns.doc("get_workflow_tool_node_executions")
     @console_ns.doc(description="Get the internal node executions of one workflow tool invocation")
     @console_ns.doc(
@@ -368,7 +368,7 @@ class WorkflowToolNodeExecutionListApi(ConsoleAppResource):
 
 
 @console_ns.route("/workflow/<string:workflow_run_id>/pause-details")
-class ConsoleWorkflowPauseDetailsApi(ConsoleAppResource):
+class ConsoleWorkflowPauseDetailsApi(Resource):
     """Console API for getting workflow pause details."""
 
     @console_ns.doc("get_workflow_pause_details")

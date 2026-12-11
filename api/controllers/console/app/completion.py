@@ -26,7 +26,6 @@ from controllers.console.app.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.app.wraps import get_app_model, with_session
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
@@ -288,7 +287,7 @@ class ChatMessageApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages")
-class AgentChatMessageApi(ConsoleAppResource):
+class AgentChatMessageApi(Resource):
     @error_responses(
         AgentNotFoundError,
         AgentPreviewUnavailableError,
@@ -334,7 +333,7 @@ class AgentChatMessageApi(ConsoleAppResource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/build-chat/finalize")
-class AgentBuildChatFinalizeApi(ConsoleAppResource):
+class AgentBuildChatFinalizeApi(Resource):
     @error_responses(
         AgentNotFoundError,
         AppUnavailableError,
@@ -392,7 +391,7 @@ class ChatMessageStopApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages/<string:task_id>/stop")
-class AgentChatMessageStopApi(ConsoleAppResource):
+class AgentChatMessageStopApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.doc("stop_agent_chat_message")
     @console_ns.doc(description="Stop a running Agent App chat message generation")

@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 from werkzeug.exceptions import Conflict, NotFound
 
@@ -10,7 +11,6 @@ from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
-from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, validate_request
 from extensions.ext_application_services import application_services
@@ -77,7 +77,7 @@ register_schema_models(console_ns, MCPServerCreatePayload, MCPServerUpdatePayloa
 
 
 @console_ns.route("/apps/<uuid:app_id>/server")
-class AppMCPServerController(ConsoleAppResource):
+class AppMCPServerController(Resource):
     @error_responses(AppNotFoundError)
     @console_ns.doc("get_app_mcp_server")
     @console_ns.doc(description="Get MCP server configuration for an application")
@@ -148,7 +148,7 @@ class AppMCPServerController(ConsoleAppResource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/server/refresh")
-class AppMCPServerRefreshController(ConsoleAppResource):
+class AppMCPServerRefreshController(Resource):
     @error_responses(AppNotFoundError)
     @console_ns.doc("refresh_app_mcp_server")
     @console_ns.doc(description="Refresh MCP server configuration and regenerate server code")
