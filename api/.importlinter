@@ -2750,6 +2750,77 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
+[importlinter:contract:authorization-server-application-boundary]
+name = Authorization server use cases, ports and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.authorization_server.authorization
+    services.authorization_server.clients
+    services.authorization_server.connections
+    services.authorization_server.contracts
+    services.authorization_server.errors
+    services.authorization_server.oauth
+    services.authorization_server.ports
+    services.authorization_server.registry
+    services.authorization_server.verify
+forbidden_modules =
+    configs
+    controllers
+    core.db
+    extensions
+    flask
+    libs.helper
+    libs.rate_limit
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:knowledge-agent-application-boundary]
+name = Knowledge agent use cases, ports and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.knowledge_agent.authentication
+    services.knowledge_agent.connections
+    services.knowledge_agent.contracts
+    services.knowledge_agent.errors
+    services.knowledge_agent.oauth
+    services.knowledge_agent.policy
+    services.knowledge_agent.profile
+forbidden_modules =
+    configs
+    controllers
+    core.db
+    extensions
+    flask
+    libs.helper
+    libs.rate_limit
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:openapi-resource-application-boundary]
+name = OpenAPI resource rules and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.openapi_resource
+forbidden_modules =
+    configs
+    controllers
+    core.db
+    extensions
+    flask
+    libs.helper
+    libs.rate_limit
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
 [importlinter:contract:mcp-resource-boundary]
 name = MCP protected resources reach the authorization server only through its contracts
 type = forbidden
@@ -2786,10 +2857,26 @@ allow_indirect_imports = True
 name = MCP transports reach persistence only through the composition root
 type = forbidden
 source_modules =
-    controllers.openapi.auth
+    controllers.console.auth.mcp_authorize
+    controllers.console.knowledge_fs.agent_access
     controllers.mcp.knowledge_agent
     controllers.mcp.oauth
     controllers.well_known
+forbidden_modules =
+    core.db
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+# The composition root (extensions.ext_application_services) wires repositories,
+# so only direct imports are checked here.
+allow_indirect_imports = True
+
+[importlinter:contract:openapi-auth-transport-boundary]
+name = The openapi auth pipeline reaches repositories only through the composition root
+type = forbidden
+source_modules =
+    controllers.openapi.auth
 forbidden_modules =
     repositories
 allow_indirect_imports = True

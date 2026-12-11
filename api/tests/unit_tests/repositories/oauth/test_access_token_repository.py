@@ -5,14 +5,12 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TokenType
-from extensions.ext_redis import RedisClientWrapper
 from models.account import Account, AccountStatus
 from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.oauth.access_token_repository import (
@@ -27,8 +25,6 @@ TOKEN_HASH = "token-hash"
 KEY = TOKEN_CACHE_KEY_FMT.format(hash=TOKEN_HASH)
 # Far ahead: a cached entry past its expiry is read from the database.
 EXPIRES_AT = datetime(2099, 1, 1, tzinfo=UTC)
-# Account sessions never touch the token cache.
-UNUSED_CACHE = RedisClientWrapper()
 # Fixed, not computed: a parametrize value is part of the test id, which every xdist worker must agree on.
 PAST = datetime(2000, 1, 1, tzinfo=UTC)
 
@@ -60,14 +56,33 @@ def _cached(account_id: str | None, token_id: str, *, client_id: str | None = "c
     )
 
 
-def _commands_sent(commands: MagicMock) -> list[object]:
-    return [sent.args[0] for sent in commands.call_args_list]
+class FakeTokenCache:
+    """The token cache's Redis commands: ``get`` answers ``stored``; every command is recorded in ``sent``."""
+
+    def __init__(self, stored: str | bytes | bytearray | None = None) -> None:
+        self.stored = stored
+        self.sent: list[tuple[object, ...]] = []
+
+    def get(self, name: str, /) -> str | bytes | bytearray | None:
+        self.sent.append(("GET", name))
+        return self.stored
+
+    def setex(self, name: str, time: int, value: str, /) -> None:
+        self.sent.append(("SETEX", name, time, value))
+
+    def delete(self, *names: str | bytes) -> int:
+        self.sent.append(("DEL", *names))
+        return len(names)
+
+    def commands(self) -> list[object]:
+        return [sent[0] for sent in self.sent]
 
 
 def _lookup(
-    session_maker: sessionmaker[Session], redis: RedisClientWrapper = UNUSED_CACHE
+    session_maker: sessionmaker[Session], redis: FakeTokenCache | None = None
 ) -> SQLAlchemyOAuthAccessTokenRepository:
-    return SQLAlchemyOAuthAccessTokenRepository(session_factory=session_maker, redis_client=redis)
+    # Account sessions never touch the token cache.
+    return SQLAlchemyOAuthAccessTokenRepository(session_factory=session_maker, redis_client=redis or FakeTokenCache())
 
 
 def _seed(session_maker: sessionmaker[Session], *, expires_at: datetime, grant: OAuthGrant | None = None) -> str:
@@ -98,9 +113,7 @@ def _seed(session_maker: sessionmaker[Session], *, expires_at: datetime, grant: 
 
 @pytest.mark.parametrize("account_id", [None, "12345678-1234-5678-1234-567812345678"])
 @pytest.mark.parametrize("encoding", ["str", "bytes", "bytearray"])
-def test_token_cache_round_trip(
-    redis_transport: tuple[RedisClientWrapper, MagicMock], account_id: str | None, encoding: str
-) -> None:
+def test_token_cache_round_trip(account_id: str | None, encoding: str) -> None:
     token_id = str(uuid4())
     payload = json.dumps(_entry(account_id, token_id))
     raw: str | bytes | bytearray = payload
@@ -108,34 +121,27 @@ def test_token_cache_round_trip(
         raw = payload.encode()
     elif encoding == "bytearray":
         raw = bytearray(payload.encode())
-    redis, commands = redis_transport
-    commands.return_value = raw
+    redis = FakeTokenCache(raw)
 
     assert _lookup(sessionmaker(), redis).find_live(TOKEN_HASH) == _cached(account_id, token_id)
 
 
-def test_token_cache_accepts_legacy_entries_without_client_id(
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
-) -> None:
+def test_token_cache_accepts_legacy_entries_without_client_id() -> None:
     token_id = str(uuid4())
     payload = _entry(None, token_id)
     del payload["client_id"]
-    redis, commands = redis_transport
-    commands.return_value = json.dumps(payload)
+    redis = FakeTokenCache(json.dumps(payload))
 
     assert _lookup(sessionmaker(), redis).find_live(TOKEN_HASH) == _cached(None, token_id, client_id=None)
 
 
 @pytest.mark.parametrize("raw", ["invalid", b"invalid", bytearray(b"invalid")])
-def test_token_cache_negative_entry_is_answered_without_the_database(
-    redis_transport: tuple[RedisClientWrapper, MagicMock], raw: str | bytes | bytearray
-) -> None:
-    redis, commands = redis_transport
-    commands.return_value = raw
+def test_token_cache_negative_entry_is_answered_without_the_database(raw: str | bytes | bytearray) -> None:
+    redis = FakeTokenCache(raw)
 
     # An unbound session maker: reading the database would raise.
     assert _lookup(sessionmaker(), redis).find_live(TOKEN_HASH) is None
-    assert _commands_sent(commands) == ["GET"]
+    assert redis.commands() == ["GET"]
 
 
 @pytest.mark.parametrize(
@@ -144,14 +150,12 @@ def test_token_cache_negative_entry_is_answered_without_the_database(
 )
 def test_token_cache_treats_a_miss_or_malformed_payload_as_a_miss(
     sqlite_session_factory: sessionmaker[Session],
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
     raw: str | bytes | None,
 ) -> None:
-    redis, commands = redis_transport
-    commands.return_value = raw
+    redis = FakeTokenCache(raw)
 
     assert _lookup(sqlite_session_factory, redis).find_live(TOKEN_HASH) is None
-    commands.assert_called_with("SETEX", KEY, NEGATIVE_TTL_SECONDS, "invalid")
+    assert redis.sent[-1] == ("SETEX", KEY, NEGATIVE_TTL_SECONDS, "invalid")
 
 
 @pytest.mark.parametrize(
@@ -172,25 +176,20 @@ def test_token_cache_treats_a_miss_or_malformed_payload_as_a_miss(
 )
 def test_token_cache_treats_invalid_fields_as_miss(
     sqlite_session_factory: sessionmaker[Session],
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
     field: str,
     value: str | int | list[None] | dict[str, None] | None,
 ) -> None:
     """An invalid field, or an expiry that has passed, in serialized cache data is treated as a cache miss."""
-    redis, commands = redis_transport
-    commands.return_value = json.dumps({**_entry(None, str(uuid4())), field: value})
+    redis = FakeTokenCache(json.dumps({**_entry(None, str(uuid4())), field: value}))
 
     assert _lookup(sqlite_session_factory, redis).find_live(TOKEN_HASH) is None
-    commands.assert_called_with("SETEX", KEY, NEGATIVE_TTL_SECONDS, "invalid")
+    assert redis.sent[-1] == ("SETEX", KEY, NEGATIVE_TTL_SECONDS, "invalid")
 
 
-def test_token_lookup_recovers_from_malformed_cache(
-    sqlite_session_factory: sessionmaker[Session], redis_transport: tuple[RedisClientWrapper, MagicMock]
-) -> None:
+def test_token_lookup_recovers_from_malformed_cache(sqlite_session_factory: sessionmaker[Session]) -> None:
     expires_at = datetime.now(UTC) + timedelta(hours=1)
     token_id = _seed(sqlite_session_factory, expires_at=expires_at)
-    redis, commands = redis_transport
-    commands.return_value = "[]"
+    redis = FakeTokenCache("[]")
 
     found = _lookup(sqlite_session_factory, redis).find_live(TOKEN_HASH)
 
@@ -205,14 +204,12 @@ def test_token_lookup_recovers_from_malformed_cache(
         "expires_at": expires_at.isoformat(),
         "grant_id": None,
     }
-    commands.assert_called_with("SETEX", KEY, POSITIVE_TTL_SECONDS, json.dumps(entry))
+    assert redis.sent[-1] == ("SETEX", KEY, POSITIVE_TTL_SECONDS, json.dumps(entry))
 
 
-def test_an_expired_row_is_revoked_and_cached_as_invalid(
-    sqlite_session_factory: sessionmaker[Session], redis_transport: tuple[RedisClientWrapper, MagicMock]
-) -> None:
+def test_an_expired_row_is_revoked_and_cached_as_invalid(sqlite_session_factory: sessionmaker[Session]) -> None:
     token_id = _seed(sqlite_session_factory, expires_at=datetime.now(UTC) - timedelta(seconds=1))
-    redis, commands = redis_transport
+    redis = FakeTokenCache()
 
     assert _lookup(sqlite_session_factory, redis).find_live(TOKEN_HASH) is None
 
@@ -220,7 +217,7 @@ def test_an_expired_row_is_revoked_and_cached_as_invalid(
         row = session.get(OAuthAccessToken, token_id)
         assert row is not None
         assert (row.revoked_at is not None, row.token_hash) == (True, None)
-    commands.assert_called_with("SETEX", KEY, NEGATIVE_TTL_SECONDS, "invalid")
+    assert redis.sent[-1] == ("SETEX", KEY, NEGATIVE_TTL_SECONDS, "invalid")
 
 
 @pytest.mark.parametrize(
@@ -233,7 +230,6 @@ def test_an_expired_row_is_revoked_and_cached_as_invalid(
 )
 def test_a_row_whose_grant_has_ended_is_not_live_and_not_cached(
     sqlite_session_factory: sessionmaker[Session],
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
     ended: dict[str, datetime],
 ) -> None:
     grant = OAuthGrant(
@@ -242,10 +238,10 @@ def test_a_row_whose_grant_has_ended_is_not_live_and_not_cached(
     for field, value in ended.items():
         setattr(grant, field, value)
     _seed(sqlite_session_factory, expires_at=datetime.now(UTC) + timedelta(hours=1), grant=grant)
-    redis, commands = redis_transport
+    redis = FakeTokenCache()
 
     assert _lookup(sqlite_session_factory, redis).find_live(TOKEN_HASH) is None
-    assert _commands_sent(commands) == ["GET"]
+    assert redis.commands() == ["GET"]
 
 
 ACCOUNT_ID = "11111111-1111-1111-1111-111111111111"
