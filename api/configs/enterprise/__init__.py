@@ -40,6 +40,21 @@ class EnterpriseFeatureConfig(BaseSettings):
         default=False,
     )
 
+    RBAC_AUTO_INCLUDE_APP_ACCESS_POLICY_KEY: str = Field(
+        description="Access policy key for workspace members automatically included in apps.",
+        default="default",
+    )
+
+    RBAC_AUTO_INCLUDE_DATASET_ACCESS_POLICY_KEY: str = Field(
+        description="Access policy key for workspace members automatically included in knowledge bases.",
+        default="default",
+    )
+
+    RBAC_AUTO_INCLUDE_AGENT_ACCESS_POLICY_KEY: str = Field(
+        description="Access policy key for workspace members automatically included in agents.",
+        default="default",
+    )
+
     ENTERPRISE_RBAC_REQUEST_TIMEOUT: int = Field(
         ge=1,
         description="Maximum timeout in seconds for inner RBAC requests.",
