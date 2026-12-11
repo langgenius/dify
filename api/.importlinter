@@ -2992,3 +2992,18 @@ forbidden_modules =
     services.log_deletion.settings_adapters
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:service-api-log-deletion-controller-boundary]
+name = Service API log deletion endpoints reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.service_api.app.log_deletion
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
+    services.log_deletion.settings_adapters
+    sqlalchemy
+allow_indirect_imports = True

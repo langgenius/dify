@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.log_deletion import LogDeletionKind
 from enums import CloudPlan
 from machinery.context import RequestContext
 from models import (
@@ -26,6 +27,7 @@ from services.log_deletion import (
     AppApiLogDeletionSettings,
     AppApiLogDeletionSettingsService,
     AppLogDeletionTarget,
+    LogDeletionApiDisabledAppError,
     LogDeletionAppNotFoundError,
     LogDeletionEntitlementUnavailableError,
     LogDeletionForbiddenError,
@@ -257,3 +259,62 @@ def test_sqlalchemy_settings_repository_enforces_workspace_and_hidden_agent_scop
         assert reloaded is not None
         assert reloaded.enable_api_log_deletion is True
         assert reloaded.updated_by == _ACCOUNT_ID
+
+
+def test_authorize_service_api_access_enforces_mode_toggle_and_cloud_entitlement() -> None:
+    # Missing app -> not found.
+    missing_svc, _, _ = _build_service(target=None)
+    with pytest.raises(LogDeletionAppNotFoundError):
+        missing_svc.authorize_service_api_access(
+            tenant_id=_TENANT_ID, app_id=_APP_ID, expected_log_kind=LogDeletionKind.WORKFLOW
+        )
+
+    # Mode mismatch -> unsupported app mode.
+    wf_enabled = AppLogDeletionTarget(
+        tenant_id=_TENANT_ID, app_id=_APP_ID, mode="workflow", enable_api_log_deletion=True
+    )
+    mismatch_svc, _, mismatch_entitlement = _build_service(target=wf_enabled, requires_paid=True, has_paid=True)
+    with pytest.raises(LogDeletionUnsupportedAppModeAppError):
+        mismatch_svc.authorize_service_api_access(
+            tenant_id=_TENANT_ID, app_id=_APP_ID, expected_log_kind=LogDeletionKind.CONVERSATION
+        )
+    assert mismatch_entitlement.checked_tenants == []
+
+    # Toggle disabled -> api disabled without querying billing.
+    wf_disabled = AppLogDeletionTarget(
+        tenant_id=_TENANT_ID, app_id=_APP_ID, mode="workflow", enable_api_log_deletion=False
+    )
+    disabled_svc, _, disabled_entitlement = _build_service(target=wf_disabled, requires_paid=True, has_paid=True)
+    with pytest.raises(LogDeletionApiDisabledAppError):
+        disabled_svc.authorize_service_api_access(
+            tenant_id=_TENANT_ID, app_id=_APP_ID, expected_log_kind=LogDeletionKind.WORKFLOW
+        )
+    assert disabled_entitlement.checked_tenants == []
+
+    # Cloud free plan with toggle enabled -> paid plan required.
+    free_svc, _, free_entitlement = _build_service(target=wf_enabled, requires_paid=True, has_paid=False)
+    with pytest.raises(LogDeletionPaidPlanRequiredAppError):
+        free_svc.authorize_service_api_access(
+            tenant_id=_TENANT_ID, app_id=_APP_ID, expected_log_kind=LogDeletionKind.WORKFLOW
+        )
+    assert free_entitlement.checked_tenants == [_TENANT_ID]
+
+    # Cloud paid plan with toggle enabled -> returns target.
+    paid_svc, _, paid_entitlement = _build_service(target=wf_enabled, requires_paid=True, has_paid=True)
+    assert (
+        paid_svc.authorize_service_api_access(
+            tenant_id=_TENANT_ID, app_id=_APP_ID, expected_log_kind=LogDeletionKind.WORKFLOW
+        )
+        == wf_enabled
+    )
+    assert paid_entitlement.checked_tenants == [_TENANT_ID]
+
+    # Self-hosted skips billing check.
+    self_hosted_svc, _, self_hosted_entitlement = _build_service(target=wf_enabled, requires_paid=False, has_paid=False)
+    assert (
+        self_hosted_svc.authorize_service_api_access(
+            tenant_id=_TENANT_ID, app_id=_APP_ID, expected_log_kind=LogDeletionKind.WORKFLOW
+        )
+        == wf_enabled
+    )
+    assert self_hosted_entitlement.checked_tenants == []

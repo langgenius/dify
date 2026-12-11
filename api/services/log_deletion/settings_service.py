@@ -4,16 +4,21 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from domain.log_deletion import (
+    ApiLogDeletionDisabledError,
+    LogDeletionKind,
     LogDeletionPaidPlanRequiredError,
     LogDeletionPermissionDeniedError,
     LogDeletionUnsupportedAppModeError,
+    ensure_app_mode_matches_log_kind,
     ensure_can_change_api_log_deletion_toggle,
+    ensure_can_invoke_service_api_log_deletion,
     ensure_can_manage_log_deletion,
     ensure_supported_log_deletion_app_mode,
 )
 from machinery.context import RequestContext
 
 from .errors import (
+    LogDeletionApiDisabledAppError,
     LogDeletionAppNotFoundError,
     LogDeletionForbiddenError,
     LogDeletionPaidPlanRequiredAppError,
@@ -159,3 +164,41 @@ class AppApiLogDeletionSettingsService:
         if updated is None:
             raise LogDeletionAppNotFoundError("App not found.")
         return updated
+
+    def authorize_service_api_access(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        expected_log_kind: LogDeletionKind,
+    ) -> AppLogDeletionTarget:
+        """Verify mode compatibility, per-app toggle, and Cloud paid entitlement for Service API log deletion."""
+        target = self._store.get_target(tenant_id=tenant_id, app_id=app_id)
+        if target is None:
+            raise LogDeletionAppNotFoundError("App not found.")
+
+        try:
+            ensure_app_mode_matches_log_kind(target.mode, expected_log_kind)
+        except LogDeletionUnsupportedAppModeError as exc:
+            raise LogDeletionUnsupportedAppModeAppError(str(exc)) from exc
+
+        requires_paid = self._entitlement.requires_paid_plan()
+        has_paid = (
+            self._entitlement.has_paid_plan(tenant_id=tenant_id)
+            if (target.enable_api_log_deletion and requires_paid)
+            else False
+        )
+        try:
+            ensure_can_invoke_service_api_log_deletion(
+                app_mode=target.mode,
+                enable_api_log_deletion=target.enable_api_log_deletion,
+                requires_paid_plan=requires_paid,
+                has_paid_plan=has_paid,
+            )
+        except LogDeletionUnsupportedAppModeError as exc:
+            raise LogDeletionUnsupportedAppModeAppError(str(exc)) from exc
+        except ApiLogDeletionDisabledError as exc:
+            raise LogDeletionApiDisabledAppError(str(exc)) from exc
+        except LogDeletionPaidPlanRequiredError as exc:
+            raise LogDeletionPaidPlanRequiredAppError(str(exc)) from exc
+        return target

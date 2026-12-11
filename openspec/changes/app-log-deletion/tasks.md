@@ -38,8 +38,8 @@ Each section corresponds to one independently reviewable incremental delivery st
 
 ## 6. Service API Surface (Step 6)
 
-- [ ] 6.1 Implement `api/controllers/service_api/app/log_deletion.py` (`preview`, `create`, `list`, `get`, `cancel`) with `service_api_app_admission`, `enable_api` + `enable_api_log_deletion` + Cloud paid-plan runtime checks (including post-downgrade rejection), strict no-default filter schemas (`extra="forbid"`, mandatory UTC bounds, `end_user_session_ids`, workflow non-terminal status rejection), and OpenAPI schema registration.
-  - Verification: Targeted Service API contract tests covering `ApiToken`, `ResourceAccessToken` (`X-Dify-App-ID`), toggle disabled (`403`), Cloud free/downgraded (`403` `paid_plan_required`), missing/undeclared/non-terminal filter (`400`), active task conflict (`409`), and end-to-end preview/create/status/list/cancel flows.
+- [x] 6.1 Implement `api/controllers/service_api/app/log_deletion.py` (`preview`, `create`, `list`, `get`, `cancel`) with `service_api_app_admission`, `enable_api` + `enable_api_log_deletion` + Cloud paid-plan runtime checks (including post-downgrade rejection), strict no-default filter schemas (`extra="forbid"`, mandatory UTC bounds, `end_user_session_ids`, workflow non-terminal status rejection), and OpenAPI schema registration.
+  - Verification: Targeted Service API HTTP tests (`test_log_deletion.py`) and OpenAPI contract tests (`test___init__.py`) covering `ApiToken`, `ResourceAccessToken` (`X-Dify-App-ID`), toggle disabled (`403`), `enable_api=False` (`403`), Cloud free/downgraded (`403` `paid_plan_required`), billing unavailable (`503`), mode mismatch / unsupported mode (`400`), missing/undeclared/naive/non-terminal filter (`400`), active task conflict (`409`), cancel terminal (`409`), and end-to-end preview/create/get/list/cancel flows across conversation, workflow, and agent routes.
 
 ## 7. Console API Surface (Step 7)
 
