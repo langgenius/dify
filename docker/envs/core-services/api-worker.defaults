@@ -479,6 +479,10 @@ OPENDAL_FS_ROOT=${OPENDAL_FS_ROOT-storage}
 # S3_SECRET_KEY=
 # S3_ADDRESS_STYLE=auto
 # S3_USE_AWS_MANAGED_IAM=false
+# Connection and per-socket-read timeouts in seconds; keepalive for pooled connections.
+# S3_CONNECT_TIMEOUT=10
+# S3_READ_TIMEOUT=15
+# S3_TCP_KEEPALIVE=true
 # ARCHIVE_STORAGE_ENABLED=false
 # ARCHIVE_STORAGE_ENDPOINT=
 # ARCHIVE_STORAGE_ARCHIVE_BUCKET=
