@@ -396,13 +396,16 @@ def _url_rest(text: str) -> str | None:
     return None
 
 
-def _decode_url_text(text: str) -> str:
+def _decode_url_text(text: str, *, preserve_url: bool = False) -> str:
     """Decode percent escapes until the text stops changing, bounded because escapes nest.
 
     A fixed small number of passes reaches double-encoded text without letting
     nested escapes cost more than a constant multiple of the input length.
+    When a parameter contains a nested URL, stop before decoding its own delimiters.
     """
     for _ in range(_URL_UNQUOTE_PASSES):
+        if preserve_url and _url_rest(text) is not None:
+            return text
         decoded = unquote(text)
         if decoded == text:
             return decoded
@@ -417,9 +420,11 @@ def _url_words(text: str) -> set[str]:
 
 
 _URL_AUTHORITY_END = re.compile(r"[/?#]")
-_ENCODED_URL_AUTHORITY_END = re.compile(r"%(?:25){0,2}(?:2f|3f|23)", re.IGNORECASE)
+_ENCODED_URL_AUTHORITY_END = re.compile(r"(%(?:25){0,2})(?:2f|3f|23)", re.IGNORECASE)
 _ENCODED_QUERY = re.compile(r"%(?:25){0,2}3f", re.IGNORECASE)
 _ENCODED_FRAGMENT = re.compile(r"%(?:25){0,2}23", re.IGNORECASE)
+_ENCODED_SEMICOLON = re.compile(r"(%(?:25){0,2})3b", re.IGNORECASE)
+_ENCODED_AMPERSAND = re.compile(r"%(?:25){0,2}26", re.IGNORECASE)
 _ENCODED_EQUALS = re.compile(r"%(?:25){0,2}3d", re.IGNORECASE)
 _URL_FILE_EXTENSION = re.compile(r"\.(?:avif|gif|html?|jpe?g|pdf|png|svg|webp)$", re.IGNORECASE)
 _CREDENTIAL_PARAMETERS = frozenset(
@@ -468,26 +473,63 @@ def _is_credential_parameter(name: str) -> bool:
     )
 
 
-def _url_parameter_text(parameters: str, separator: str = "&") -> Iterable[str]:
-    """Extract readable parameter names and values, excluding credential fields."""
-    for parameter in parameters.split(separator):
+def _url_parameter_text(
+    parameters: str,
+    separator: str = "&",
+    *,
+    encoded_prefix: str | None = None,
+    inspect_nested: bool = True,
+) -> Iterable[str]:
+    """Extract readable parameter names and values without forwarding credential fields.
+
+    A legacy tail can encode its structural separators. Match only that layer,
+    preserving escapes from values that were already encoded before the tail.
+    """
+    encoded_separator = _ENCODED_AMPERSAND if separator == "&" else _ENCODED_SEMICOLON
+    if encoded_prefix is not None:
+        separator_code = "26" if separator == "&" else "3b"
+        encoded_token = encoded_prefix + separator_code
+        legacy_parameters = re.split(encoded_token, parameters, flags=re.IGNORECASE)
+        if len(legacy_parameters) > 1:
+            if separator in parameters:
+                return
+            parts = legacy_parameters
+        else:
+            parts = parameters.split(separator)
+    else:
+        parts = parameters.split(separator)
+
+    for parameter in parts:
         key, equals, value = parameter.partition("=")
         if not equals:
             encoded_equals = _ENCODED_EQUALS.search(parameter)
             if encoded_equals:
-                key, equals, value = parameter[: encoded_equals.start()], "=", parameter[encoded_equals.end() :]
+                # There is no safe split for an ambiguously encoded assignment
+                # inside a normal URL component.
+                if encoded_prefix is not None or not encoded_separator.search(parameter):
+                    key, equals, value = parameter[: encoded_equals.start()], "=", parameter[encoded_equals.end() :]
+                else:
+                    value = ""
+            else:
+                value = parameter
         if equals:
             name = _decode_url_text(key.replace("+", " "))
-            if not _is_credential_parameter(name):
-                if _is_parameter_name_prose(name):
-                    yield name
-                text = _decode_url_text(value.replace("+", " "))
-                if _is_parameter_prose(text):
-                    yield text
-        else:
-            text = _decode_url_text(parameter.replace("+", " "))
-            if _is_parameter_prose(text):
-                yield text
+            if _is_credential_parameter(name):
+                value = ""
+            elif _is_parameter_name_prose(name):
+                yield name
+        text = _decode_url_text(value.replace("+", " "), preserve_url=True)
+        if _url_rest(text) is not None:
+            projected = _url_inspection(text, inspect_nested=False) if inspect_nested else None
+            if projected:
+                yield projected
+        elif _is_parameter_prose(text):
+            yield text
+
+
+def _encoded_url_separator(prefix: str | None, suffix: str) -> re.Pattern[str] | None:
+    """Match a legacy structural separator at the encoding depth of the URL boundary."""
+    return re.compile(prefix + suffix, re.IGNORECASE) if prefix else None
 
 
 def _split_url_tail(text: str, separator: str, encoded: re.Pattern[str] | None) -> tuple[str, str]:
@@ -498,7 +540,7 @@ def _split_url_tail(text: str, separator: str, encoded: re.Pattern[str] | None) 
     return head, value
 
 
-def _url_inspection(text: str) -> str | None:
+def _url_inspection(text: str, *, inspect_nested: bool = True) -> str | None:
     """Return readable URL components with credentials and opaque parameters omitted.
 
     None means the value is ordinary text. An empty string means the URL has
@@ -522,21 +564,29 @@ def _url_inspection(text: str) -> str | None:
     if colon and port.isdigit():
         host = hostname
 
-    path_and_query, fragment = _split_url_tail(tail, "#", _ENCODED_FRAGMENT if encoded_end else None)
-    raw_path, query = _split_url_tail(path_and_query, "?", _ENCODED_QUERY if encoded_end else None)
+    encoded_prefix = encoded_end[1] if encoded_end else None
+    path_and_query, fragment = _split_url_tail(tail, "#", _encoded_url_separator(encoded_prefix, "23"))
+    raw_path, query = _split_url_tail(path_and_query, "?", _encoded_url_separator(encoded_prefix, "3f"))
     path_segments: list[str] = []
     path_parameters: list[str] = []
+    if encoded_prefix and (_ENCODED_QUERY.search(raw_path) or _ENCODED_FRAGMENT.search(raw_path)):
+        # Avoid emitting a tail whose encoded path/query boundary is ambiguous.
+        raw_path = ""
     for part in raw_path.strip("/").split("/"):
         # Partition structural separators while they are still literal; recognize
         # escaped semicolons separately without decoding parameter values twice.
         segment, separator, parameters = part.partition(";")
+        parameter_prefix = None
         if not separator:
-            encoded_separator = re.search(r"%(?:25){0,2}3b", part, re.IGNORECASE)
+            encoded_separator = _ENCODED_SEMICOLON.search(part)
             if encoded_separator:
                 segment = part[: encoded_separator.start()]
                 parameters = part[encoded_separator.end() :]
+                parameter_prefix = encoded_separator[1]
         path_segments.append(_decode_url_text(segment))
-        path_parameters.extend(_url_parameter_text(parameters, ";"))
+        path_parameters.extend(
+            _url_parameter_text(parameters, ";", encoded_prefix=parameter_prefix, inspect_nested=inspect_nested)
+        )
     segment_words = [_url_words(_URL_FILE_EXTENSION.sub("", part)) for part in path_segments]
     parts: list[str] = []
     decoded_host_words = _url_words(host)
@@ -558,8 +608,8 @@ def _url_inspection(text: str) -> str | None:
     ):
         parts.append(" ".join(filter(None, path_segments)))
     parts.extend(path_parameters)
-    parts.extend(_url_parameter_text(query))
-    parts.extend(_url_parameter_text(fragment))
+    parts.extend(_url_parameter_text(query, encoded_prefix=encoded_prefix, inspect_nested=inspect_nested))
+    parts.extend(_url_parameter_text(fragment, encoded_prefix=encoded_prefix, inspect_nested=inspect_nested))
     return "\n".join(parts)
 
 

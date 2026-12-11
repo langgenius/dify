@@ -1763,3 +1763,26 @@ def test_platform_checks_short_alphanumeric_base64_prose() -> None:
     assert len(encoded) < 128
     assert encoded.isalnum()
     assert _platform_checked_inputs(json.dumps({"caption": encoded})) == [prose]
+
+
+@pytest.mark.parametrize(
+    ("tail", "expected"),
+    [
+        pytest.param(
+            "/doc?note=Library%26Archive%20opens&signature=TEST_MARKER", ["Library&Archive opens"], id="literal"
+        ),
+        pytest.param("%2Fdoc%23note%3DLibrary%20opens%26access_token%3DTEST_MARKER", ["Library opens"], id="fragment"),
+        pytest.param("/doc%3Bnote%3DLibrary%20opens%3Bsignature%3DTEST_MARKER", ["Library opens"], id="matrix"),
+        pytest.param("%2Fdoc%3Fnote=Library%20opens%26signature%3DTEST_MARKER&page=1", [], id="mixed-query"),
+        pytest.param("%2Fdoc%3Fsignature%3DTEST_MARKER%2523Library%20opens", [], id="escaping-in-signature"),
+        pytest.param("/doc?note%3DLibrary%20opens%26signature%3DTEST_MARKER", [], id="ambiguous-literal"),
+        pytest.param(
+            "/doc?next=" + quote("https://assets.example.test/a?note=Library%20opens&signature=TEST_MARKER", safe=""),
+            ["Library opens"],
+            id="nested-url",
+        ),
+    ],
+)
+def test_platform_distinguishes_encoded_url_separators_from_value_data(tail: str, expected: list[str]) -> None:
+    payload = json.dumps({"source": "https://example.test" + tail})
+    assert _platform_checked_inputs(payload) == expected
