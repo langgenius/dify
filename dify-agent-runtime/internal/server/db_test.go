@@ -3,6 +3,7 @@ package server
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -353,28 +354,33 @@ func TestTransitionStatusNonExitedLeavesExitCodeNil(t *testing.T) {
 }
 
 func TestTransitionStatusOverridePreservesRecordedExitCode(t *testing.T) {
-	dir := t.TempDir()
-	db := setupTestDB(t, dir)
-	defer func() { _ = db.Close() }()
+	for _, recordedCode := range []int{0, 130} {
+		t.Run(fmt.Sprintf("exit_code_%d", recordedCode), func(t *testing.T) {
+			dir := t.TempDir()
+			db := setupTestDB(t, dir)
+			defer func() { _ = db.Close() }()
 
-	insertTestJob(t, db, "job-override", StatusRunning)
-	if err := db.RecordRunnerExit("job-override", 130, "2025-01-15T12:00:00Z"); err != nil {
-		t.Fatalf("RecordRunnerExit: %v", err)
-	}
+			jobID := fmt.Sprintf("job-override-%d", recordedCode)
+			insertTestJob(t, db, jobID, StatusRunning)
+			if err := db.RecordRunnerExit(jobID, recordedCode, "2025-01-15T12:00:00Z"); err != nil {
+				t.Fatalf("RecordRunnerExit: %v", err)
+			}
 
-	row, err := db.TransitionStatus("job-override", TransitionOpts{
-		AllowedFrom:       []JobStatusName{StatusCreated, StatusStarting, StatusRunning},
-		AllowOverrideFrom: []JobStatusName{StatusExited},
-		Target:            StatusTerminated,
-	})
-	if err != nil {
-		t.Fatalf("TransitionStatus(terminated): %v", err)
-	}
-	if row.Status != StatusTerminated {
-		t.Errorf("status = %q, want %q", row.Status, StatusTerminated)
-	}
-	if row.ExitCode == nil || *row.ExitCode != 130 {
-		t.Errorf("exit_code = %v, want 130", row.ExitCode)
+			row, err := db.TransitionStatus(jobID, TransitionOpts{
+				AllowedFrom:       []JobStatusName{StatusCreated, StatusStarting, StatusRunning},
+				AllowOverrideFrom: []JobStatusName{StatusExited},
+				Target:            StatusTerminated,
+			})
+			if err != nil {
+				t.Fatalf("TransitionStatus(terminated): %v", err)
+			}
+			if row.Status != StatusTerminated {
+				t.Errorf("status = %q, want %q", row.Status, StatusTerminated)
+			}
+			if row.ExitCode == nil || *row.ExitCode != recordedCode {
+				t.Errorf("exit_code = %v, want %d", row.ExitCode, recordedCode)
+			}
+		})
 	}
 }
 
