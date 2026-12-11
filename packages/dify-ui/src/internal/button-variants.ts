@@ -1,3 +1,10 @@
+import { focusRingClassName } from './focus'
+
+export const sharedButtonBaseClassName = [
+  focusRingClassName,
+  'inline-flex touch-manipulation items-center justify-center select-none data-disabled:cursor-not-allowed',
+]
+
 export const sharedButtonVariants = {
   primary: [
     'bg-components-button-primary-bg text-components-button-primary-text shadow-primary-button inset-ring-[0.5px] inset-ring-components-button-primary-border',
