@@ -5,13 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from services.authorization_server.contracts import (
+    MAX_SIGN_INS_PER_SERVER,
     AuthorizationUrlSettings,
     Connection,
     ConnectionDirectory,
     ResourcePolicy,
 )
 from services.authorization_server.errors import ConnectionNotFoundError
-from services.authorization_server.oauth import MAX_SIGN_INS_PER_SERVER
 from services.openapi_resource.profile import OPENAPI_RESOURCE
 
 

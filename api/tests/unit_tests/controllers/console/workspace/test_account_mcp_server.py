@@ -10,7 +10,7 @@ from controllers.console.workspace import account
 from controllers.console.workspace.account import AccountMcpConnectionApi, AccountMcpConnectionsApi, AccountMcpServerApi
 from libs.exception import RelayedHTTPError
 from machinery.context import RequestContext
-from services.authorization_server.oauth import MAX_SIGN_INS_PER_SERVER
+from services.authorization_server.contracts import MAX_SIGN_INS_PER_SERVER
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_agent import deployment_application_services
 

@@ -18,6 +18,8 @@ ClientMetadataFetcher = Callable[[str], tuple[int, bytes]]
 Clock = Callable[[], datetime]
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
+# Live OAuth sign-ins one account may hold on one MCP server; personal tokens are not counted.
+MAX_SIGN_INS_PER_SERVER = 50
 
 
 class Reach(StrEnum):

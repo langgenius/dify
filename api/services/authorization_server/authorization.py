@@ -22,6 +22,7 @@ from libs.uuid_utils import uuidv7
 from machinery.context import RequestContext
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import (
+    MAX_SIGN_INS_PER_SERVER,
     AuthorizationRequest,
     AuthorizationServerSettings,
     AuthorizationUrls,
@@ -50,7 +51,6 @@ from services.authorization_server.errors import (
 )
 from services.authorization_server.oauth import (
     ACCESS_TOKEN_TTL_SECONDS,
-    MAX_SIGN_INS_PER_SERVER,
     is_pkce_challenge,
     parse_requested_scopes,
     redirect_uri_matches,

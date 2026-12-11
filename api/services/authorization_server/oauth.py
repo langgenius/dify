@@ -12,8 +12,6 @@ from services.authorization_server.contracts import is_loopback_url
 
 ACCESS_TOKEN_TTL_SECONDS = 60 * 60
 AUTHORIZATION_CODE_TTL_SECONDS = 60
-# Live OAuth sign-ins one account may hold on one MCP server; personal tokens are not counted.
-MAX_SIGN_INS_PER_SERVER = 50
 
 _PKCE_VERIFIER = re.compile(r"^[A-Za-z0-9\-._~]{43,128}$")
 _PKCE_CHALLENGE = re.compile(r"^[A-Za-z0-9\-_]{43,128}$")

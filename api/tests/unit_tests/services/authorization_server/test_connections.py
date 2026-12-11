@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from services.authorization_server.contracts import AuthorizationUrlSettings, Reach
+from services.authorization_server.contracts import MAX_SIGN_INS_PER_SERVER, AuthorizationUrlSettings, Reach
 from services.authorization_server.errors import AuthorizationServerError, ConnectionNotFoundError
-from services.authorization_server.oauth import MAX_SIGN_INS_PER_SERVER
 from services.openapi_resource.profile import OPENAPI_RESOURCE
 from services.openapi_resource.server import OpenApiMcpDirectory
 from tests.helpers.unit.knowledge_agent import OPENAPI_URL, World, authorize, exchange, register
