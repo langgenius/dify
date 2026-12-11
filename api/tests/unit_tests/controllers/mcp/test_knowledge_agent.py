@@ -17,7 +17,12 @@ import controllers.mcp.knowledge_agent as module
 from controllers.mcp import oauth
 from controllers.mcp._http import MAX_BODY
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, DCR_RATE_WINDOW_SECONDS
-from services.authorization_server.contracts import AccessError, AuthorizationUrls, OAuthError
+from services.authorization_server.contracts import (
+    CONNECTIONS_UNAVAILABLE,
+    AccessError,
+    AuthorizationUrls,
+    OAuthError,
+)
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from tests.helpers.unit.knowledge_agent import (
     SETTINGS,
@@ -83,7 +88,9 @@ def service(monkeypatch: pytest.MonkeyPatch) -> StubService:
     monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", True)
     monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "https://dify.test")
     monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
-    monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
+    monkeypatch.setattr(
+        "services.knowledge_agent.get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True)
+    )
     facade = FakeKnowledgeFacade()
     monkeypatch.setattr(module, "get_knowledge_fs_runtime", lambda _maker: FakeKnowledgeRuntime(facade=facade))
     monkeypatch.setattr(module, "application_services", lambda: knowledge_application_services(facade))
@@ -227,7 +234,9 @@ def world(
     monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", True)
     monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "https://dify.test")
     monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
-    monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
+    monkeypatch.setattr(
+        "services.knowledge_agent.get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True)
+    )
     monkeypatch.setattr(module, "get_knowledge_fs_runtime", lambda _maker: FakeKnowledgeRuntime(facade=facade))
     monkeypatch.setattr(module, "application_services", lambda: knowledge_application_services(facade))
     with knowledge_agent_world(sqlite_session_factory) as built:
@@ -702,16 +711,15 @@ def test_the_endpoint_answers_404_while_agent_knowledge_base_is_off(
     app: Flask, service: StubService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     built: list[object] = []
-    monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=False))
+    monkeypatch.setattr(
+        "services.knowledge_agent.get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=False)
+    )
     monkeypatch.setattr(module, "get_knowledge_fs_runtime", built.append)
     response = _post_raw(app, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
     assert response.status_code == 404
-    assert json.loads(response.get_data()) == {
-        "error": "not_found",
-        "error_description": "Agent Knowledge Base is not enabled",
-    }
+    assert json.loads(response.get_data()) == {"error": "not_found", "error_description": CONNECTIONS_UNAVAILABLE}
     assert built == []
-    assert service.tokens == ["dfok_x"]
+    assert service.tokens == []
 
 
 def test_get_and_delete_say_which_method_to_use(app: Flask) -> None:

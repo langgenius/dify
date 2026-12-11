@@ -13,6 +13,7 @@ from werkzeug.test import TestResponse
 
 from controllers import well_known
 from services.mcp_authorization import build_authorization_server
+from tests.helpers.unit.knowledge_agent import knowledge_fs_features
 
 
 @pytest.fixture
@@ -23,6 +24,9 @@ def client(
 ) -> FlaskClient:
     monkeypatch.setattr(
         well_known, "mcp_authorization_server", lambda: build_authorization_server(sqlite_session_factory)
+    )
+    monkeypatch.setattr(
+        "services.knowledge_agent.get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True)
     )
     config_overrides(
         KNOWLEDGE_AGENT_ACCESS_ENABLED=True,
@@ -72,6 +76,18 @@ def test_discovery_documents(client: FlaskClient, config_overrides: Callable[...
     assert client.get("/.well-known/oauth-authorization-server").status_code == 200
     config_overrides(OPENAPI_MCP_ENABLED=False)
     assert client.get("/.well-known/oauth-authorization-server").status_code == 404
+
+
+def test_knowledge_discovery_is_a_404_while_agent_knowledge_base_is_off(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: with KnowledgeFS off, clients were sent to a consent page with no knowledge bases to list."""
+    monkeypatch.setattr(
+        "services.knowledge_agent.get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=False)
+    )
+    for path in ("oauth-protected-resource/mcp/knowledge", "oauth-protected-resource/openapi/v1/mcp/knowledge"):
+        assert client.get(f"/.well-known/{path}").status_code == 404
+    assert client.get("/.well-known/oauth-authorization-server").status_code == 200
 
 
 def test_discovery_built_from_the_host_header_is_not_cacheable(

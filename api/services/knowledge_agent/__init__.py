@@ -17,14 +17,20 @@ from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
+from services.knowledge_fs.feature_service import get_knowledge_fs_features
+
+
+def knowledge_agent_enabled() -> bool:
+    """Whether this deployment offers agent access: its own switch, and Agent Knowledge Base itself."""
+    return bool(dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED) and get_knowledge_fs_features().enabled
 
 
 def knowledge_agent_policy(session_maker: sessionmaker[Session]) -> KnowledgeAgentAccessPolicy:
-    """The access rules over this deployment's switch and the workspace's knowledge bases."""
+    """The access rules over this deployment's switches and the workspace's knowledge bases."""
     return KnowledgeAgentAccessPolicy(
         session_maker=session_maker,
         spaces=SQLKnowledgeAgentSpacePort(session_maker),
-        enabled=lambda: bool(dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED),
+        enabled=knowledge_agent_enabled,
     )
 
 

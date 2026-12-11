@@ -20,10 +20,13 @@ from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
 from extensions.ext_application_services import application_services
 from services.authorization_server.contracts import CONNECTIONS_UNAVAILABLE, ChallengeError, challenge
-from services.knowledge_agent import KnowledgeAgentAuthFailure, knowledge_agent_origin_allowed
+from services.knowledge_agent import (
+    KnowledgeAgentAuthFailure,
+    knowledge_agent_enabled,
+    knowledge_agent_origin_allowed,
+)
 from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
-from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.mcp_authorization import authorization_urls, knowledge_agent_access_service
 
@@ -38,7 +41,7 @@ class KnowledgeAgentMcpApi(Resource):
             return json_response({"error": "forbidden_origin", "error_description": "Origin not allowed"}, 403)
         service = knowledge_agent_access_service()
         urls = authorization_urls(request.host_url)
-        if not dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED:
+        if not knowledge_agent_enabled():
             return json_response({"error": "not_found", "error_description": CONNECTIONS_UNAVAILABLE}, 404)
         header = request.headers.get("Authorization", "")
         scheme, _, token = header.partition(" ")
@@ -93,10 +96,6 @@ class KnowledgeAgentMcpApi(Resource):
                     },
                 },
                 400,
-            )
-        if not get_knowledge_fs_features().enabled:
-            return json_response(
-                {"error": "not_found", "error_description": "Agent Knowledge Base is not enabled"}, 404
             )
         runtime = get_knowledge_fs_runtime(session_factory.get_session_maker())
         server = KnowledgeAgentMcpServer(

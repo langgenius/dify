@@ -62,7 +62,9 @@ def app(world: World, monkeypatch: pytest.MonkeyPatch, config_overrides: Callabl
     facade = FakeKnowledgeFacade()
     monkeypatch.setattr(knowledge_route, "knowledge_agent_access_service", lambda: world.service)
     monkeypatch.setattr(oauth_route, "mcp_authorization_server", lambda: world.authorization)
-    monkeypatch.setattr(knowledge_route, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
+    monkeypatch.setattr(
+        "services.knowledge_agent.get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True)
+    )
     monkeypatch.setattr(knowledge_route, "get_knowledge_fs_runtime", lambda _maker: FakeKnowledgeRuntime(facade=facade))
     monkeypatch.setattr(knowledge_route, "application_services", lambda: knowledge_application_services(facade))
     built = DifyApp(__name__)

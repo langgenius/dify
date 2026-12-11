@@ -104,6 +104,7 @@ CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://:${REDIS_PASSWORD:-difyai123456}@
 # DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR=60
 # ENABLE_OAUTH_BEARER=true
 # Personal agents (Claude Code, Codex) reading Agent Knowledge Bases over MCP at /openapi/v1/mcp/knowledge (and /mcp/knowledge).
+# Needs Agent Knowledge Base (KNOWLEDGE_FS_ENABLED) on as well.
 # KNOWLEDGE_AGENT_ACCESS_ENABLED=true
 
 # Container variable mappings; keep these expressions unchanged in the copy.
