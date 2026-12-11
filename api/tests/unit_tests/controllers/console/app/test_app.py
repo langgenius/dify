@@ -93,6 +93,7 @@ from models.workflow import Workflow, WorkflowType
 from repositories.app.response import app_record
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app.console_service import (
+    AppExportAgentNotFoundError,
     AppExportPaidPlanRequiredError,
     ConsoleAppNotFoundError,
     ConsoleResourceQuotaDisabledError,
@@ -1558,6 +1559,16 @@ class TestConsoleAppApiCases:
             assert "example.ifpkg" in response.headers["Content-Disposition"]
             response.close()
         assert archive.closed
+
+    @staticmethod
+    def test_export_preserves_agent_missing_error(
+        app: Flask, boundary: AppBoundary, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            boundary, "export", lambda *_args: (_ for _ in ()).throw(AppExportAgentNotFoundError("Agent not found"))
+        )
+        with app.test_request_context("/"), pytest.raises(NotFound, match="Agent not found"):
+            invoke(controller.AppExportApi, controller.AppExportApi.get, app_id=_CONSOLE_APP_API_APP_ID)
 
     @staticmethod
     def test_export_closes_archive_when_send_file_fails(
