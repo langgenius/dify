@@ -78,15 +78,20 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
         Completing membership does not create a workspace or change Builder history.
         Without setup, preserve the profile and advance only an uninitialized account.
         Missing accounts, workspaces, or required memberships leave state unchanged. The
-        membership row lock serializes acceptance of an existing seat with seat disablement.
+        workspace and membership row locks serialize invitation acceptance with seat
+        disablement on subscription downgrade.
         """
         with self._session_factory() as session:
             tenant_id = session.scalar(
-                select(Tenant.id).where(
+                select(Tenant.id)
+                .where(
                     Tenant.id == invitation.workspace_id,
                     Tenant.status == TenantStatus.NORMAL,
                 )
+                .with_for_update()
             )
+            if tenant_id is None:
+                return None
             account = session.scalar(
                 select(Account)
                 .where(
@@ -95,7 +100,7 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
                 )
                 .with_for_update()
             )
-            if tenant_id is None or account is None:
+            if account is None:
                 return None
 
             membership = session.scalar(
