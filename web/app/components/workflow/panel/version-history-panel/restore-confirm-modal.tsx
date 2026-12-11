@@ -1,5 +1,4 @@
-import type { FC } from 'react'
-import type { FetchWorkflowDraftResponse } from '@/types/workflow'
+import type { WorkflowVersionListItem } from '@/service/workflow-queries'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -10,23 +9,22 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 
 type RestoreConfirmModalProps = {
   isOpen: boolean
-  versionInfo: FetchWorkflowDraftResponse
+  versionInfo: WorkflowVersionListItem
   onClose: () => void
-  onRestore: (item: FetchWorkflowDraftResponse) => void
+  onRestore: (item: WorkflowVersionListItem) => void
 }
 
-const RestoreConfirmModal: FC<RestoreConfirmModalProps> = ({
+const RestoreConfirmModal = ({
   isOpen,
   versionInfo,
   onClose,
   onRestore,
-}) => {
+}: RestoreConfirmModalProps) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowHistory'])
 
   return (

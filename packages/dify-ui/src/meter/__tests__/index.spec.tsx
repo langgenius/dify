@@ -1,4 +1,6 @@
+import { describe, expect, it } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from '../index'
 
 describe('Meter compound primitives', () => {
@@ -78,5 +80,33 @@ describe('Meter compound primitives', () => {
 
     await expect.element(screen.getByText('Score')).toBeInTheDocument()
     await expect.element(screen.getByText('42%')).toBeInTheDocument()
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across tones and composed label/value layouts in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="flex w-[320px] flex-col gap-4">
+          <Meter value={42} aria-label="Quota used">
+            <MeterTrack>
+              <MeterIndicator />
+            </MeterTrack>
+          </Meter>
+          <Meter value={85} aria-label="Storage warning">
+            <div className="flex items-center justify-between">
+              <MeterLabel>Storage</MeterLabel>
+              <MeterValue />
+            </div>
+            <MeterTrack className="mt-2">
+              <MeterIndicator tone="warning" />
+            </MeterTrack>
+          </Meter>
+          <Meter value={100} aria-label="Quota exhausted">
+            <MeterTrack>
+              <MeterIndicator tone="error" />
+            </MeterTrack>
+          </Meter>
+        </div>
+      ))
+    })
   })
 })

@@ -143,6 +143,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     # Import other controllers
     from . import (
         apikey,
+        dify_builder,
+        dify_builder_policy,
         evaluation,
         extension,
         feature,
@@ -158,8 +160,13 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         system,
         workflow_run_archive,
     )
+    from . import knowledge_fs as knowledge_fs_controllers
     from .agent import api_access as agent_api_access
     from .agent import composer as agent_composer
+    from .agent import difyctl_pat as agent_difyctl_pat
+    from .agent import external as external_agents
+    from .agent import external_observability, external_tests, external_workflow_bindings
+    from .agent import log_export as agent_log_export
     from .agent import roster as agent_roster
     from .agent import tracing as agent_tracing
     from .agent import tracing_runs as agent_tracing_runs
@@ -177,6 +184,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         audio,
         completion,
         conversation,
+        conversation_log_export,
         conversation_variables,
         generator,
         mcp_server,
@@ -190,6 +198,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         workflow_comment,
         workflow_draft_variable,
         workflow_human_input_v2,
+        workflow_log_export,
         workflow_node_output_inspector,
         workflow_run,
         workflow_statistic,
@@ -241,11 +250,11 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         saved_message,
         trial,
     )
+    from .explore import connections as installed_app_connections
     from .human_input_v2 import channel as human_input_channel
     from .human_input_v2 import contact as human_input_contact
     from .human_input_v2 import form as human_input_v2_form
     from .knowledge_fs import features as knowledge_fs_features
-    from .knowledge_fs import resources as knowledge_fs_resources
     from .snippets import snippet_workflow, snippet_workflow_draft_variable
     from .socketio import workflow as socketio_workflow
 
@@ -258,6 +267,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         agent_providers,
         endpoint,
         load_balancing_config,
+        log_export_results,
         members,
         model_providers,
         models,
@@ -273,6 +283,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
     return (
         apikey,
+        dify_builder,
+        dify_builder_policy,
         evaluation,
         extension,
         file_scan,
@@ -291,6 +303,12 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         workflow_run_archive,
         agent_api_access,
         agent_composer,
+        agent_difyctl_pat,
+        external_agents,
+        external_observability,
+        external_tests,
+        external_workflow_bindings,
+        agent_log_export,
         agent_roster,
         agent_tracing,
         agent_tracing_runs,
@@ -305,6 +323,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         audio,
         completion,
         conversation,
+        conversation_log_export,
         conversation_variables,
         generator,
         mcp_server,
@@ -318,6 +337,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         workflow_comment,
         workflow_draft_variable,
         workflow_human_input_v2,
+        workflow_log_export,
         workflow_node_output_inspector,
         workflow_run,
         workflow_statistic,
@@ -348,13 +368,14 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         rag_pipeline_import,
         rag_pipeline_workflow,
         banner,
+        installed_app_connections,
         installed_app,
         parameter,
         recommended_app,
         saved_message,
         trial,
         knowledge_fs_features,
-        knowledge_fs_resources,
+        knowledge_fs_controllers,
         snippet_workflow,
         snippet_workflow_draft_variable,
         socketio_workflow,
@@ -364,6 +385,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         endpoint,
         human_input_contact,
         load_balancing_config,
+        log_export_results,
         members,
         model_providers,
         models,
@@ -380,6 +402,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
 (
     apikey,
+    dify_builder,
+    dify_builder_policy,
     evaluation,
     extension,
     file_scan,
@@ -398,6 +422,12 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     workflow_run_archive,
     agent_api_access,
     agent_composer,
+    agent_difyctl_pat,
+    external_agents,
+    external_observability,
+    external_tests,
+    external_workflow_bindings,
+    agent_log_export,
     agent_roster,
     agent_tracing,
     agent_tracing_runs,
@@ -412,6 +442,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     audio,
     completion,
     conversation,
+    conversation_log_export,
     conversation_variables,
     generator,
     mcp_server,
@@ -425,6 +456,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     workflow_comment,
     workflow_draft_variable,
     workflow_human_input_v2,
+    workflow_log_export,
     workflow_node_output_inspector,
     workflow_run,
     workflow_statistic,
@@ -455,13 +487,14 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     rag_pipeline_import,
     rag_pipeline_workflow,
     banner,
+    installed_app_connections,
     installed_app,
     parameter,
     recommended_app,
     saved_message,
     trial,
     knowledge_fs_features,
-    knowledge_fs_resources,
+    knowledge_fs_controllers,
     snippet_workflow,
     snippet_workflow_draft_variable,
     socketio_workflow,
@@ -471,6 +504,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     endpoint,
     human_input_contact,
     load_balancing_config,
+    log_export_results,
     members,
     model_providers,
     models,
@@ -497,6 +531,8 @@ __all__ = [
     "agent_app_sandbox",
     "agent_composer",
     "agent_config_inspector",
+    "agent_difyctl_pat",
+    "agent_log_export",
     "agent_providers",
     "agent_roster",
     "agent_tracing",
@@ -513,6 +549,7 @@ __all__ = [
     "compliance",
     "console_ns",
     "conversation",
+    "conversation_log_export",
     "conversation_variables",
     "data_source",
     "data_source_bearer_auth",
@@ -522,11 +559,17 @@ __all__ = [
     "datasets_segments",
     "datasource_auth",
     "datasource_content_preview",
+    "dify_builder",
+    "dify_builder_policy",
     "email_register",
     "endpoint",
     "evaluation",
     "extension",
     "external",
+    "external_agents",
+    "external_observability",
+    "external_tests",
+    "external_workflow_bindings",
     "feature",
     "file_scan",
     "forgot_password",
@@ -538,9 +581,11 @@ __all__ = [
     "human_input_v2_form",
     "init_validate",
     "installed_app",
+    "installed_app_connections",
+    "knowledge_fs_controllers",
     "knowledge_fs_features",
-    "knowledge_fs_resources",
     "load_balancing_config",
+    "log_export_results",
     "login",
     "mcp_server",
     "members",
@@ -587,6 +632,7 @@ __all__ = [
     "workflow_comment",
     "workflow_draft_variable",
     "workflow_human_input_v2",
+    "workflow_log_export",
     "workflow_node_output_inspector",
     "workflow_run",
     "workflow_run_archive",

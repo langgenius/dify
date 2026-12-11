@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "Cod de autentificare în {application_title}",
+    "logo_alt": "Sigla Dify",
+    "title": "Codul tău de autentificare în {application_title}",
+    "description": "Copiază și inserează acest cod. Este valabil doar 5 minute.",
+    "tips": "Dacă nu ai solicitat autentificarea, poți ignora acest e-mail."
+  },
+  "invite_member": {
+    "subject": "Invitație într-un spațiu de lucru din {application_title}",
+    "logo_alt": "Sigla Dify",
+    "greeting": "Bună, {to}!",
+    "invitation": "{inviter_name} te invită să te alături spațiului nostru de lucru din {application_title}, o platformă dedicată dezvoltării de aplicații bazate pe LLM. În {application_title} poți explora, crea și colabora cu alte persoane pentru a dezvolta și opera aplicații de inteligență artificială.",
+    "instructions": "Apasă butonul de mai jos pentru a te autentifica în {application_title} și a te alătura spațiului de lucru.",
+    "button": "Autentifică-te aici",
+    "fallback": "Dacă butonul nu funcționează, copiază acest link și inserează-l în browser:",
+    "signoff": "Cu stimă,",
+    "team": "Echipa {application_title}"
+  },
+  "reset_password": {
+    "subject": "Setează parola pentru {application_title}",
+    "logo_alt": "Sigla Dify",
+    "title": "Setează parola pentru {application_title}",
+    "description": "Copiază și inserează acest cod. Este valabil doar 5 minute.",
+    "tips": "Dacă nu ai făcut această solicitare, poți ignora acest e-mail."
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "Resetează parola pentru {application_title}",
+    "logo_alt": "Sigla Dify",
+    "title": "Această adresă de e-mail nu este înregistrată",
+    "greeting": "Bună!",
+    "description": "Am primit o solicitare de resetare a parolei, dar această adresă de e-mail nu este asociată niciunui cont.",
+    "sign_up_prompt": "Înregistrează-te aici:",
+    "sign_up_button": "Creează un cont",
+    "tips": "Dacă nu ai solicitat această acțiune, poți ignora acest e-mail.",
+    "footer": "Acest e-mail a fost trimis automat. Te rugăm să nu răspunzi la acest mesaj."
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "Resetează parola pentru {application_title}",
+    "logo_alt": "Sigla Dify",
+    "title": "Această adresă de e-mail nu este înregistrată",
+    "greeting": "Bună!",
+    "description": "Am primit o solicitare de resetare a parolei, dar această adresă de e-mail nu este asociată niciunui cont.",
+    "tips": "Dacă nu ai solicitat această acțiune, poți ignora acest e-mail.",
+    "footer": "Acest e-mail a fost trimis automat. Te rugăm să nu răspunzi la acest mesaj."
+  },
+  "email_register": {
+    "subject": "Creează-ți contul în {application_title}",
+    "logo_alt": "Sigla Dify",
+    "title": "Cod de înregistrare în {application_title}",
+    "description": "Codul tău de înregistrare în {application_title}",
+    "branded_description": "Codul tău de înregistrare",
+    "validity": "Copiază și inserează acest cod. Este valabil doar 5 minute.",
+    "tips": "Dacă nu ai solicitat acest cod, poți ignora acest e-mail.",
+    "branded_tips": "Dacă nu ai solicitat acest cod, poți ignora acest e-mail."
+  },
+  "email_register_when_account_exist": {
+    "subject": "Creează-ți contul în {application_title}",
+    "logo_alt": "Sigla Dify",
+    "title": "Există deja un cont asociat acestei adrese de e-mail",
+    "greeting": "Bună, {account_name}!",
+    "description": "Am primit o solicitare de înregistrare, dar această adresă de e-mail este deja asociată unui cont. Autentifică-te aici:",
+    "button": "Autentifică-te",
+    "fallback": "Dacă butonul nu funcționează, copiază acest link și inserează-l în browser:",
+    "reset_prompt": "Dacă ai uitat parola, o poți reseta aici:",
+    "reset_button": "Resetează parola",
+    "tips": "Dacă nu ai solicitat această acțiune, poți ignora acest e-mail.",
+    "footer": "Acest e-mail a fost trimis automat. Te rugăm să nu răspunzi la acest mesaj."
+  },
+  "change_email_old": {
+    "subject": "Verifică adresa de e-mail actuală",
+    "logo_alt": "Sigla Dify",
+    "title": "Verifică solicitarea de schimbare a adresei de e-mail",
+    "details": "Am primit o solicitare de schimbare a adresei de e-mail asociate contului tău din {application_title}.\nPentru a confirma schimbarea, folosește codul de verificare de mai jos.",
+    "branded_details": "Am primit o solicitare de schimbare a adresei de e-mail asociate contului tău.\nPentru a confirma schimbarea, folosește codul de verificare de mai jos.",
+    "validity": "Acest cod este valabil doar 5 minute:",
+    "tips": "Dacă nu ai făcut această solicitare, ignoră acest e-mail sau contactează imediat echipa de asistență."
+  },
+  "change_email_new": {
+    "subject": "Confirmă noua adresă de e-mail",
+    "logo_alt": "Sigla Dify",
+    "title": "Confirmă noua adresă de e-mail",
+    "details": "Ești pe cale să schimbi adresa de e-mail asociată contului tău din {application_title}.\nPentru a confirma schimbarea, folosește codul de verificare de mai jos.",
+    "branded_details": "Ești pe cale să schimbi adresa de e-mail asociată contului tău.\nPentru a confirma schimbarea, folosește codul de verificare de mai jos.",
+    "validity": "Acest cod este valabil doar 5 minute:",
+    "tips": "Dacă nu ai făcut această solicitare, ignoră acest e-mail sau contactează imediat echipa de asistență."
+  },
+  "change_email_completed": {
+    "subject": "Adresa de e-mail folosită la autentificare a fost schimbată",
+    "logo_alt": "Sigla Dify",
+    "title": "Adresa de e-mail folosită la autentificare a fost schimbată",
+    "description": "Acum te poți autentifica în {application_title} cu noua adresă de e-mail:",
+    "support_prefix": "Dacă nu ai făcut această schimbare, scrie la ",
+    "support_suffix": ".",
+    "branded_tips": "Dacă nu ai făcut această schimbare, ignoră acest e-mail sau contactează imediat echipa de asistență."
+  },
+  "owner_transfer_confirm": {
+    "subject": "Confirmă transferul dreptului de proprietate asupra spațiului de lucru",
+    "title": "Confirmă transferul dreptului de proprietate asupra spațiului de lucru",
+    "logo_alt": "Sigla Dify",
+    "request": "Am primit o solicitare de transfer al dreptului de proprietate asupra spațiului tău de lucru „{WorkspaceName}”.",
+    "instructions": "Pentru a confirma acțiunea, folosește codul de verificare de mai jos.",
+    "expiration": "Acest cod este valabil doar 5 minute:",
+    "warning": "Reține:",
+    "immediate": "Transferul va intra în vigoare imediat după confirmare și nu poate fi anulat.",
+    "permissions": "După transfer, nu vei mai avea permisiuni de proprietar pentru acest spațiu de lucru. Persoana care primește spațiul de lucru va prelua rolul de proprietar.",
+    "unexpected_request": "Dacă nu ai făcut această solicitare, ignoră acest e-mail sau contactează imediat echipa de asistență."
+  },
+  "owner_transfer_old_notify": {
+    "subject": "Dreptul de proprietate asupra spațiului de lucru a fost transferat",
+    "logo_alt": "Sigla Dify",
+    "ownership": "Ai transferat cu succes dreptul de proprietate asupra spațiului de lucru „{WorkspaceName}” către {NewOwnerEmail}.",
+    "permissions": "Nu mai ai permisiuni de proprietar pentru acest spațiu de lucru.",
+    "support": "Dacă nu ai inițiat transferul sau ai nelămuriri, scrie imediat la support@dify.ai.",
+    "branded_support": "Dacă nu ai inițiat transferul sau ai nelămuriri, contactează imediat echipa de asistență."
+  },
+  "owner_transfer_new_notify": {
+    "subject": "Ai preluat dreptul de proprietate asupra spațiului {WorkspaceName}",
+    "logo_alt": "Sigla Dify",
+    "ownership": "Ți-a fost atribuit dreptul de proprietate asupra spațiului de lucru „{WorkspaceName}”.",
+    "permissions": "Acum ai toate drepturile de administrare pentru acest spațiu de lucru.",
+    "support": "Dacă ai întrebări, scrie la support@dify.ai.",
+    "branded_support": "Dacă ai întrebări, contactează echipa de asistență."
+  },
+  "account_deletion_success": {
+    "subject": "Contul tău Dify.AI a fost șters",
+    "logo_alt": "Sigla Dify",
+    "confirmation": "Îți confirmăm că am șters contul tău Dify.AI, conform solicitării tale. Nu mai poți accesa contul și nu te mai poți autentifica folosind datele anterioare. Dacă vrei să folosești din nou serviciile Dify.AI, va trebui să îți creezi un cont nou după 30 de zile. Îți mulțumim pentru timpul petrecut alături de Dify.AI și ne pare rău că pleci. Dacă ai întrebări despre ștergerea contului, contactează echipa noastră de asistență.",
+    "thanks": "Îți mulțumim că ai făcut parte din comunitatea Dify.AI.",
+    "signoff": "Cu stimă,",
+    "team": "Echipa Dify.AI"
+  },
+  "account_deletion_verification": {
+    "subject": "Confirmă ștergerea contului tău Dify.AI",
+    "logo_alt": "Sigla Dify",
+    "instructions": "Am primit o solicitare de ștergere a contului tău Dify. Pentru a-ți proteja contul și a confirma acțiunea, folosește codul de verificare de mai jos:",
+    "steps_title": "Pentru a finaliza ștergerea contului:",
+    "step_return": "Revino la pagina de ștergere a contului de pe site-ul nostru.",
+    "step_enter": "Introdu codul de verificare de mai sus.",
+    "step_confirm": "Apasă pe „Confirmă ștergerea”.",
+    "warning": "Reține:",
+    "expiration": "Codul este valabil 5 minute.",
+    "workspaces": "Spațiile de lucru pentru care ai rolul de proprietar vor fi puse în coadă pentru ștergere definitivă.",
+    "user_data": "Toate datele tale de utilizator vor fi puse în coadă pentru ștergere definitivă."
+  },
+  "workflow_comment_mention": {
+    "subject": "Ai fost menționat într-un comentariu dintr-un flux de lucru",
+    "logo_alt": "Sigla Dify",
+    "greeting": "Bună, {mentioned_name}!",
+    "mention": "{commenter_name} te-a menționat în {app_name}.",
+    "reply": "[link]Deschide {application_title}[/link] pentru a răspunde la comentariu."
+  },
+  "log_export_ready": {
+    "subject": "Exportul jurnalelor este gata",
+    "logo_alt": "Sigla Dify",
+    "ready": "Fișierul CSV cu jurnale este gata de descărcare.",
+    "app_ready": "Fișierul CSV cu jurnalele aplicației „{app_name}” este gata de descărcare.",
+    "button": "Descarcă CSV",
+    "expiration": "Disponibil până la {expires_at}."
+  },
+  "document_clean_notify": {
+    "subject": "Dify: dezactivare automată a documentelor din bazele de cunoștințe",
+    "logo_alt": "Sigla Dify",
+    "document_title": "Notificare privind dezactivarea documentelor",
+    "heading": "Unele documente din baza ta de cunoștințe au fost dezactivate",
+    "greeting": "Bună, {userName}!",
+    "reason": "Ne cerem scuze pentru neplăceri. Pentru a menține performanța, am dezactivat din bazele tale de cunoștințe documentele care nu au fost actualizate sau accesate în ultimele 30 de zile:",
+    "knowledge_detail": "Baza de cunoștințe {{dataset_name}}. Număr de documente: {{document_count}}",
+    "reenable_hint": "Le poți reactiva oricând.",
+    "button": "Reactivează în Dify",
+    "signoff": "Cu stimă,",
+    "team": "Echipa Dify"
+  },
+  "queue_monitor_alert": {
+    "subject": "Alertă: coada seturilor de date a depășit limita de sarcini în așteptare",
+    "logo_alt": "Sigla Dify",
+    "title": "Alertă de monitorizare a cozilor",
+    "summary": "Sistemul a detectat o anomalie într-o coadă care necesită atenția ta:",
+    "alert_title": "Alertă privind sarcinile din coadă",
+    "alert_detail": "Coada „{queue_name}”. Sarcini în așteptare: {queue_length} (prag: {threshold})",
+    "steps_title": "Acțiuni recomandate:",
+    "step_check": "Verifică în panoul de control al sistemului starea procesării cozii.",
+    "step_verify": "Verifică dacă există blocaje în procesare.",
+    "step_scale": "Dacă este necesar, ia în considerare suplimentarea proceselor de lucru.",
+    "additional": "Informații suplimentare:",
+    "timestamp": "Ora declanșării alertei: {alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "Confirmă trimiterea formularului de aprobare",
+    "instructions": "Folosește acest cod de verificare pentru a trimite formularul de aprobare:",
+    "expiration": "Acest cod expiră în 10 minute."
+  }
+}

@@ -70,6 +70,20 @@ it('renders a streamed chart once its JSON is complete and preserves its drawing
   expect(canvas.getBoundingClientRect().right).toBeLessThanOrEqual(600)
 })
 
+it('keeps the first completed chart when the streamed source keeps changing', async () => {
+  const source = (description: string) =>
+    JSON.stringify({ title: { text: 'Chart' }, aria: { enabled: true, label: { description } } })
+  const screen = await render(
+    <CodeBlock className="language-echarts">{source('First chart')}</CodeBlock>,
+  )
+  await expect.element(screen.getByRole('img', { name: 'First chart' })).toBeVisible()
+  await screen.rerender(
+    <CodeBlock className="language-echarts">{source('Second chart')}</CodeBlock>,
+  )
+  await expect.element(screen.getByRole('img', { name: 'First chart' })).toBeVisible()
+  await expect.element(screen.getByRole('img', { name: 'Second chart' })).not.toBeInTheDocument()
+})
+
 it.each(['{a:1}', 'not a json {'])(
   'renders an error drawing instead of leaving malformed chart content loading: %s',
   async (source) => {

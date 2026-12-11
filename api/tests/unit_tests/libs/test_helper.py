@@ -378,6 +378,20 @@ def test_rate_limiter_uses_injected_redis(monkeypatch: pytest.MonkeyPatch) -> No
     assert redis_client.zcard.called is True
 
 
+@pytest.mark.parametrize(("ms", "seconds"), [(0, 0), (1, 1), (999, 1), (1000, 1), (1001, 2)])
+def test_atomic_admission_preserves_precision_and_legacy_wait_units(
+    redis_transport: tuple[RedisClientWrapper, MagicMock], ms: int, seconds: int
+) -> None:
+    redis, commands = redis_transport
+    commands.return_value = ms
+    limiter = _rate_limiter_helper_module.RateLimiter(
+        prefix="quota", max_attempts=2, time_window=60, redis_client=redis
+    )
+    assert limiter.acquire_ms("shared") == ms
+    assert limiter.acquire("shared") == seconds
+    assert limiter.retry_after("shared") == seconds
+
+
 @pytest.mark.parametrize("acquired", [True, False])
 def test_reservation_uses_one_atomic_command_and_keeps_successful_slots(
     redis_transport: tuple[RedisClientWrapper, MagicMock], monkeypatch: pytest.MonkeyPatch, acquired: bool
@@ -566,3 +580,18 @@ def test_token_manager_roundtrip_validates_email_change_phase_as_string(monkeypa
 
     with pytest.raises(ValidationError):
         TokenManager.get_token_data("token-456", "change_email")
+
+
+def test_compact_generate_response_sets_sse_no_buffering_headers() -> None:
+    from flask import Flask
+
+    from libs.helper import compact_generate_response
+
+    app = Flask(__name__)
+    with app.test_request_context("/v1/workflows/run"):
+        response = compact_generate_response(iter(['data: {"event": "workflow_started"}\n\n']))
+        assert response.status_code == 200
+        assert response.mimetype == "text/event-stream"
+        assert response.headers["Cache-Control"] == "no-cache"
+        assert response.headers["X-Accel-Buffering"] == "no"
+        assert response.get_data(as_text=True) == 'data: {"event": "workflow_started"}\n\n'

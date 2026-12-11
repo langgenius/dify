@@ -68,14 +68,9 @@ describe('Build draft actions', () => {
       const user = userEvent.setup()
       createEnvironment({ buildDraft: createBuildDraft() }).render()
       expect(await screen.findByText('Earlier answer')).toBeVisible()
-      if (action === 'restart') {
-        await user.click(restartButton())
-        expect(api.discard).not.toHaveBeenCalled()
-        await confirm(user)
-      } else {
-        await user.click(discardButton())
-        await confirm(user)
-      }
+      await user.click(action === 'restart' ? restartButton() : discardButton())
+      expect(api.discard).not.toHaveBeenCalled()
+      await confirm(user)
       await waitFor(() => expect(promptEditor()).toHaveAttribute('contenteditable', 'true'))
       expect(promptEditor()).toHaveTextContent('Draft instructions')
       expect(screen.queryByText('Earlier answer')).not.toBeInTheDocument()
@@ -144,6 +139,8 @@ describe('Version restoration', () => {
     await waitFor(() => expect(promptEditor()).toHaveTextContent('Restored instructions'))
     expect(promptEditor()).toHaveAttribute('contenteditable', 'true')
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    // The restore mutation refreshes the composer once; the editor does not fetch it again.
+    expect(api.getComposer).toHaveBeenCalledTimes(1)
   })
 
   it('shows the selected version read-only and restores it through the composer action', async () => {

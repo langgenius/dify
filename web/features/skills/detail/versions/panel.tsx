@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -83,7 +84,7 @@ function CurrentDraftItem({
       aria-current={isActive ? 'true' : undefined}
       onClick={onSelect}
       className={cn(
-        'flex w-full items-start gap-1 rounded-lg py-1 ps-2 pe-1.25 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+        'flex w-full items-start gap-1 rounded-lg py-1 ps-2 pe-1.25 text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isActive ? 'bg-state-accent-active' : 'hover:bg-state-base-hover',
       )}
     >
@@ -148,7 +149,7 @@ function VersionFilter({
             <button
               key={filterValue}
               type="button"
-              className="flex h-8 w-full cursor-pointer items-center justify-between gap-1 rounded-lg px-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="flex h-8 w-full items-center justify-between gap-1 rounded-lg px-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={() => {
                 onChange(filterValue)
                 setOpen(false)
@@ -193,7 +194,7 @@ function VersionRow({
   const [dialog, setDialog] = useState<'rename' | 'restore' | 'delete' | null>(null)
   const renameMutation = useMutation(
     consoleQuery.workspaces.current.skills.bySkillId.versions.byVersionId.patch.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const restoreMutation = useMutation(
@@ -264,7 +265,7 @@ function VersionRow({
       <li className="group relative">
         <div
           className={cn(
-            'relative flex w-full items-start gap-1 rounded-lg py-1 ps-2 pe-1.25 text-start outline-hidden focus-within:ring-2 focus-within:ring-state-accent-solid',
+            'relative flex w-full items-start gap-1 rounded-lg py-1 ps-2 pe-1.25 text-start outline-hidden focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid',
             selected ? 'bg-state-accent-active' : 'hover:bg-state-base-hover',
           )}
         >
@@ -272,7 +273,7 @@ function VersionRow({
           <button
             type="button"
             aria-current={selected ? 'true' : undefined}
-            className="min-w-0 flex-1 cursor-pointer py-0.5 text-start outline-hidden"
+            className="min-w-0 flex-1 py-0.5 text-start outline-hidden"
             onClick={() => onSelect(version.id)}
           >
             <span className="flex min-w-0 flex-col gap-0.5">
@@ -286,9 +287,9 @@ function VersionRow({
                   {versionTitle}
                 </span>
                 {version.is_latest && (
-                  <span className="shrink-0 rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
+                  <Badge tone="accent" size="xs">
                     {t(($) => $['skillManagement.detail.latest'])}
-                  </span>
+                  </Badge>
                 )}
               </span>
               {version.publish_note && (
@@ -310,7 +311,7 @@ function VersionRow({
           <Menu modal={false}>
             <MenuTrigger
               aria-label={tCommon(($) => $['operation.more'])}
-              className="absolute inset-e-1 top-1 flex size-6 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg p-1 opacity-0 shadow-xs group-hover:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100"
+              className="absolute inset-e-1 top-1 flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg p-1 opacity-0 shadow-xs group-hover:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100"
             >
               <span aria-hidden className="i-ri-more-fill size-4 text-text-tertiary" />
             </MenuTrigger>
@@ -465,7 +466,7 @@ export function SkillVersionPanel({
           <button
             type="button"
             aria-label={t(($) => $['skillManagement.detail.closeVersions'])}
-            className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md p-0.5 text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex size-6 shrink-0 items-center justify-center rounded-md p-0.5 text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={onClose}
           >
             <span aria-hidden className="i-ri-close-line size-4" />
@@ -490,7 +491,7 @@ export function SkillVersionPanel({
                 </p>
                 <button
                   type="button"
-                  className="mt-2 rounded-md px-2 py-1 system-xs-medium text-text-accent outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="mt-2 rounded-md px-2 py-1 system-xs-medium text-text-accent outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={() => setFilterValue('all')}
                 >
                   {tWorkflow(($) => $['versionHistory.filter.reset'], { ns: 'workflowHistory' })}

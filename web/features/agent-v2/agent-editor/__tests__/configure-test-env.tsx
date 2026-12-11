@@ -1,12 +1,13 @@
 import type {
-  AgentAppComposerResponse,
-  AgentBuildDraftResponse,
   AgentConfigSnapshotDetailResponse,
   AgentSoulConfig,
   MessageDetailResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type userEvent from '@testing-library/user-event'
-import { zAgentAppComposerResponse } from '@dify/contracts/api/console/agent/zod.gen'
+import {
+  zAgentAppComposerResponse,
+  zAgentBuildDraftResponse,
+} from '@dify/contracts/api/console/agent/zod.gen'
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { createStore, Provider } from 'jotai'
@@ -25,7 +26,7 @@ import { createAgentFixture } from '@/test/fixtures/agent'
 import { renderWithNuqs } from '@/test/nuqs-testing'
 import { AgentConfigurePage } from '../roster-page'
 
-const ssePost = vi.hoisted(() => vi.fn<typeof import('@/service/base').ssePost>())
+const ssePost = vi.hoisted(() => vi.fn<import('@/test/stream-recorder').RecordedStreamCall>())
 const api = vi.hoisted(() => ({
   getAgent: vi.fn(),
   getComposer: vi.fn(),
@@ -51,10 +52,26 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
   usePathname: () => '/agents/agent-1/configure',
 }))
 vi.mock('@/app/notifications', () => ({ toast: { error: api.error, success: api.success } }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: api.track }))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  ssePost,
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.track }))
+const streams = await vi.hoisted(async () => {
+  const { createStreamRecorder } = await import('@/test/stream-recorder')
+  return createStreamRecorder({ post: ssePost, get: vi.fn() })
+})
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: streams.streamEvents,
+}))
+vi.mock('@/service/workflow-events', () => ({
+  workflowRunEventsRequest: streams.workflowRunEventsRequest,
+}))
+vi.mock('@/service/console-chat-messages', () => streams.consoleChatMessages)
+vi.mock('@/service/debug', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/debug')>()),
+  appCompletionMessagesSender: streams.appCompletionMessagesSender,
+}))
+vi.mock('@/service/share', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/share')>()),
+  chatMessagesSender: streams.chatMessagesSender,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -86,6 +103,7 @@ vi.mock('@/service/console', async (importOriginal) => {
         binary: false,
         truncated: false,
       }),
+      'agent.byAgentId.difyctlPat.get': async () => ({ enabled: false }),
       'agent.byAgentId.sandbox.get': async () => ({ workspace_cwd: '.' }),
       'agent.byAgentId.sandbox.files.get': async () => ({
         path: '.',
@@ -132,7 +150,7 @@ export const createSoul = (
   prompt: { system_prompt: prompt },
   ...overrides,
 })
-export const createComposer = (soul = createSoul()): AgentAppComposerResponse =>
+export const createComposer = (soul = createSoul()) =>
   zAgentAppComposerResponse.parse({
     variant: 'agent_app',
     active_config_is_published: false,
@@ -145,14 +163,13 @@ export const createComposer = (soul = createSoul()): AgentAppComposerResponse =>
       status: 'active',
     },
     agent_soul: soul,
-  } satisfies AgentAppComposerResponse)
-export const createBuildDraft = (
-  soul = createSoul('Built instructions'),
-): AgentBuildDraftResponse => ({
-  variant: 'agent_app',
-  agent_soul: soul,
-  draft: { id: 'build-1', agent_id: 'agent-1', draft_type: 'debug_build' },
-})
+  })
+export const createBuildDraft = (soul = createSoul('Built instructions')) =>
+  zAgentBuildDraftResponse.parse({
+    variant: 'agent_app',
+    agent_soul: soul,
+    draft: { id: 'build-1', agent_id: 'agent-1', draft_type: 'debug_build' },
+  })
 const publishedVersion: AgentConfigSnapshotDetailResponse = {
   id: 'version-2',
   version: 2,
@@ -225,8 +242,8 @@ export function createEnvironment({
   permissions = Object.values(AgentPermission),
   conversationId = 'old-build',
 }: {
-  composer?: AgentAppComposerResponse | null
-  buildDraft?: AgentBuildDraftResponse
+  composer?: ReturnType<typeof createComposer> | null
+  buildDraft?: ReturnType<typeof createBuildDraft>
   edition?: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE'
   previewEnabled?: boolean
   permissions?: string[]
@@ -274,11 +291,11 @@ export function createEnvironment({
   if (conversationId) history.set(conversationId, [createMessage(conversationId)])
   if (composer) {
     api.getComposer.mockResolvedValue(composer)
-    queryClient.setQueryData<AgentAppComposerResponse>(composerKey, composer)
+    queryClient.setQueryData(composerKey, composer)
   } else api.getComposer.mockReturnValue(new Promise(() => {}))
   if (buildDraft) {
     api.getBuildDraft.mockResolvedValue(buildDraft)
-    queryClient.setQueryData<AgentBuildDraftResponse>(buildDraftKey, buildDraft)
+    queryClient.setQueryData(buildDraftKey, buildDraft)
   }
   const store = createStore()
   store.set(queryClientAtom, queryClient)

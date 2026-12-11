@@ -1,4 +1,4 @@
-import type { FC, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import type { Resources } from './index'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -108,7 +108,7 @@ function SourceOpenAction({ source }: { source: Resources['sources'][number] }) 
   )
 }
 
-const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
+const Popup = ({ data, showHitInfo = false }: PopupProps) => {
   const { t } = useTranslation(['common'])
   const fileType =
     data.dataSourceType !== 'notion' ? /\.([^.]*)$/.exec(data.documentName)?.[1] || '' : 'notion'
@@ -133,7 +133,7 @@ const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
       })
       if (res?.url) downloadUrl({ url: res.url, fileName: data.documentName })
     } catch {
-      // The request layer reports the error; allow retry without an unhandled rejection.
+      // The mutation cache reports the error; allow retry without an unhandled rejection.
     }
   }
 
@@ -170,7 +170,7 @@ const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
                 !!(data.documentId || data.sources?.[0]?.document_id) ? (
                   <button
                     type="button"
-                    className="cursor-pointer truncate border-none bg-transparent p-0 text-start text-text-tertiary hover:underline"
+                    className="truncate border-none bg-transparent p-0 text-start text-text-tertiary hover:underline"
                     onClick={handleDownloadUploadFile}
                     disabled={isDownloading}
                   >

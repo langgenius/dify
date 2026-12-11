@@ -1,4 +1,5 @@
 import io
+import json
 import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -9,7 +10,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from flask import Flask
+from flask import Flask, Response, request
 from flask_restx import Resource
 from pydantic import ValidationError
 from sqlalchemy import Engine, event, select
@@ -17,11 +18,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from controllers.console import api as console_api
+from controllers.console import bp as console_bp
 from controllers.console.app import app as app_module
 from controllers.console.app import app_import as console
 from controllers.console.app import app_import as controller
 from controllers.console.app import app_import as import_module
-from controllers.console.app.error import AppNotFoundError, DraftWorkflowNotSync
+from controllers.console.app.error import AppImportListModeMismatchHttpError, AppNotFoundError, DraftWorkflowNotSync
 from controllers.inner_api.app import dsl as inner
 from controllers.openapi import app_dsl as openapi
 from controllers.openapi._errors import OpenApiErrorFormatter
@@ -35,21 +38,28 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode
 from services import app_import_source
 from services.agent.errors import InvalidRosterAgentPackageError
-from services.agent.roster_package_importer import RosterAgentPackageImportResult
+from services.agent.roster_package import RosterAgentPackageImportResult
 from services.app.console_gateway import AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import AppPackageService, PreparedAppPackage
 from services.billing_client import transport
 from services.enterprise.enterprise_service import EnterpriseService
-from services.entities.dsl_entities import AppImportPackage, AppImportParams, DslImportWarning, Import, ImportStatus
+from services.entities.dsl_entities import (
+    AppImportPackage,
+    AppImportParams,
+    DslImportWarning,
+    Import,
+    ImportStatus,
+)
 from services.entities.feature_entities import FeatureModel, LimitationModel
-from services.errors.app import DraftChangedError
+from services.errors.app import AppImportListModeMismatchError, DraftChangedError
 from services.errors.base import NoPermissionError
 from services.feature_service import FeatureService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAgentPackageSource, RecommendedAppPackageService
 from services.system_feature_service import SystemFeatureService
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.controllers.error_contract import violation
 from tests.unit_tests.controllers.conftest import ControllerTestServices
 
 """Console imports finalize persistence before publishing permissions and access settings."""
@@ -273,6 +283,35 @@ class TestAppImportApiCases:
         assert exc_info.value.code == 409
 
     @staticmethod
+    def test_list_mode_mismatch_is_a_documented_bad_request(
+        app_query_services: ControllerTestServices, app: Flask, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def mismatched(*_args: object, **_kwargs: object) -> Never:
+            raise AppImportListModeMismatchError(list_mode="all", app_mode=AppMode.AGENT)
+
+        monkeypatch.setattr(app_query_services.apps.console, "import_app", mismatched)
+        context = RequestContext("request", None, "actor", "workspace")
+        console_app = Flask(__name__)
+        console_app.extensions["application_services"] = app.extensions["application_services"]
+        console_app.register_blueprint(console_bp)
+        with console_app.test_request_context(
+            "/console/api/apps/imports", method="POST", json={"mode": "yaml-content", "list_mode": "all"}
+        ):
+            import_api = controller.AppImportApi()
+            with pytest.raises(AppImportListModeMismatchHttpError) as exc_info:
+                unwrap(import_api.post)(import_api, context)
+            served = Response(json.dumps(exc_info.value.data), status=400, mimetype="application/json")
+            assert request.url_rule is not None
+            assert violation(console_api, served) is None
+
+        assert exc_info.value.data == {
+            "code": "app_import_list_mode_mismatch",
+            "message": "An app of type 'agent' is not listed in mode 'all'.",
+            "status": 400,
+            "details": {"list_mode": "all", "app_mode": "agent"},
+        }
+
+    @staticmethod
     def test_import_response_schema_hides_creation_marker() -> None:
         assert "app_created" not in controller.console_ns.models[Import.__name__].__schema__["properties"]
 
@@ -307,7 +346,8 @@ def _mock_download(monkeypatch: pytest.MonkeyPatch, content: bytes | None = None
 @dataclass(frozen=True)
 class AgentImportCall:
     tenant_id: str
-    account: Account
+    account_id: str
+    interface_language: str | None
     content: bytes
 
 
@@ -332,8 +372,10 @@ class Imports:
             self.packages.append(package)
         return Import(id="import-1", status=self.status, app_id="app-1", app_created=self.app_created)
 
-    def agent(self, *, source: BinaryIO, tenant_id: str, account: Account) -> RosterAgentPackageImportResult:
-        self.agent_calls.append(AgentImportCall(tenant_id, account, source.read()))
+    def agent(
+        self, *, source: BinaryIO, tenant_id: str, account_id: str, interface_language: str | None
+    ) -> RosterAgentPackageImportResult:
+        self.agent_calls.append(AgentImportCall(tenant_id, account_id, interface_language, source.read()))
         return RosterAgentPackageImportResult(app_id="app-1", agent_id="agent-1", warnings=self.warnings)
 
 
@@ -360,7 +402,7 @@ class TestRosterPackageRoutesCases:
     ) -> Imports:
         config_overrides(RBAC_ENABLED=False, DEPLOYMENT_EDITION="COMMUNITY")
         actor, tenant = str(uuid4()), str(uuid4())
-        account = Account(name="Importer", email="importer@example.com")
+        account = Account(name="Importer", email="importer@example.com", interface_language="ja-JP")
         account.id = actor
         workspace = Tenant(name="Workspace")
         workspace.id = tenant
@@ -411,8 +453,8 @@ class TestRosterPackageRoutesCases:
         assert imports.dsl_calls == []
         (call,) = imports.agent_calls
         assert call.tenant_id == imports.context.active_workspace_id
-        assert call.account.id == imports.context.account_id
-        assert call.account.is_admin_or_owner is True
+        assert call.account_id == imports.context.account_id
+        assert call.interface_language == "ja-JP"
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -534,6 +576,17 @@ class TestRosterPackageRoutesCases:
         assert denied in scenes
         if not from_url:
             assert RBACPermission.APP_IMPORT_EXPORT_DSL not in scenes
+        assert imports.agent_calls == []
+
+    @staticmethod
+    def test_json_list_mode_reaches_the_import(app: Flask, imports: Imports) -> None:
+        _post(app, imports, json={"mode": "yaml-content", "yaml_content": "app: {}", "list_mode": "agent"})
+        assert [params.list_mode for params in imports.dsl_calls] == ["agent"]
+
+    @staticmethod
+    def test_all_list_mode_rejects_an_uploaded_agent_package_before_importing(app: Flask, imports: Imports) -> None:
+        with pytest.raises(AppImportListModeMismatchHttpError):
+            _post(app, imports, data={"list_mode": "all", "file": (_roster_archive(), "agent.ifpkg")})
         assert imports.agent_calls == []
 
     @staticmethod
@@ -666,8 +719,10 @@ class TestRosterPackageRoutesCases:
         catalog.get_package_source.assert_called_once_with(str(template_id), version_id)
         import_template.assert_called_once()
         assert import_template.call_args.kwargs["source"] == source
+        assert import_template.call_args.kwargs["exporter"] is transfers._agent_packages
         assert import_template.call_args.kwargs["tenant_id"] == imports.context.active_workspace_id
-        assert import_template.call_args.kwargs["account"].id == imports.context.account_id
+        assert import_template.call_args.kwargs["account_id"] == imports.context.account_id
+        assert import_template.call_args.kwargs["interface_language"] == "ja-JP"
         assert import_template.call_args.kwargs["name"] == "My Agent"
 
     @staticmethod

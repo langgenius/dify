@@ -9,15 +9,13 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine } from '@remixicon/react'
-import { useBoolean } from 'ahooks'
 import { capitalize } from 'es-toolkit/string'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import { VarType } from '@/app/components/workflow/types'
-import { variableTransformer } from '@/app/components/workflow/utils'
+import { variableTransformer } from '@/app/components/workflow/utils/variable'
 import VariableTag from '../../_base/components/variable-tag'
 
 const options = [VarKindType.variable, VarKindType.constant]
@@ -43,7 +41,7 @@ const ConditionNumberInput = ({
   const searchInputRef = useRef<HTMLInputElement>(null)
   const { t } = useTranslation(['workflowLogic'])
   const [variableSelectorVisible, setVariableSelectorVisible] = useState(false)
-  const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean()
+  const [isFocus, setIsFocus] = useState(false)
 
   const handleSelectVariable = useCallback(
     (valueSelector: ValueSelector) => {
@@ -58,7 +56,7 @@ const ConditionNumberInput = ({
       <Menu>
         <MenuTrigger render={<Button className="shrink-0" variant="ghost" size="small" />}>
           {capitalize(numberVarType)}
-          <RiArrowDownSLine className="size-3.5" />
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
         </MenuTrigger>
         <MenuContent
           align="start"
@@ -139,8 +137,8 @@ const ConditionNumberInput = ({
               value={value}
               onChange={(e) => onValueChange(e.target.value)}
               placeholder={t(($) => $['nodes.ifElse.enterValue'], { ns: 'workflowLogic' })}
-              onFocus={setFocus}
-              onBlur={setBlur}
+              onFocus={() => setIsFocus(true)}
+              onBlur={() => setIsFocus(false)}
             />
             {!isFocus && unit && (
               <div className="absolute inset-e-2 top-[50%] translate-y-[-50%] system-sm-regular text-text-tertiary">

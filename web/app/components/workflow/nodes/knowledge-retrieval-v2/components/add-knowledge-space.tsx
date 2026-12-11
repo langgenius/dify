@@ -1,7 +1,7 @@
 'use client'
 
-import type { FC } from 'react'
 import type { KnowledgeRetrievalV2SpaceSummary } from '../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -14,10 +14,12 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useInfiniteScroll } from 'ahooks'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
 import { canBindControlSpace, toControlSpaceSummary } from '../config-helpers'
@@ -25,13 +27,13 @@ import { canBindControlSpace, toControlSpaceSummary } from '../config-helpers'
 const SPACE_PAGE_SIZE = 50
 const MAX_CONTROL_SPACES = 10
 
-type Props = Readonly<{
+type Props = {
   modal?: boolean
   onChange: (spaces: KnowledgeRetrievalV2SpaceSummary[]) => void
   selectedSpaces: KnowledgeRetrievalV2SpaceSummary[]
-}>
+}
 
-const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
+const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const [isOpen, setIsOpen] = useState(false)
   const selectedIds = useMemo(
@@ -76,19 +78,6 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
     [draftIds, summaryMap],
   )
 
-  useInfiniteScroll(
-    async () => {
-      if (!spacesQuery.hasNextPage || spacesQuery.isFetchingNextPage) return { list: [] }
-      await spacesQuery.fetchNextPage()
-      return { list: [] }
-    },
-    {
-      target: listRef,
-      isNoMore: () => spacesQuery.hasNextPage === false,
-      reloadDeps: [spacesQuery.hasNextPage, spacesQuery.isFetchingNextPage],
-    },
-  )
-
   const close = useCallback(() => {
     setDraftIds(selectedIds)
     setIsOpen(false)
@@ -112,7 +101,7 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
       <button
         type="button"
         aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $['nodes.knowledgeRetrievalV2.knowledgeSpaces'], { ns: 'workflow' })}`}
-        className="cursor-pointer rounded-md border-none bg-transparent p-1 outline-hidden select-none hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+        className="rounded-md border-none bg-transparent p-1 outline-hidden select-none hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={() => {
           setDraftIds(selectedIds)
           setIsOpen(true)
@@ -176,10 +165,10 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
 
               {spaces.length > 0 && (
                 <div ref={listRef} className="max-h-71.5 overflow-y-auto">
-                  <fieldset className="min-w-0 space-y-1">
-                    <legend className="sr-only">
+                  <Fieldset className="space-y-1">
+                    <FieldsetLegend className="sr-only">
                       {t(($) => $['nodes.knowledgeRetrievalV2.selectTitle'], { ns: 'workflow' })}
-                    </legend>
+                    </FieldsetLegend>
                     {spaces.map((space) => {
                       const summary = toControlSpaceSummary(space)
                       const selected = draftIds.includes(summary.control_space_id)
@@ -209,14 +198,11 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
                             {summary.name}
                           </span>
                           {unavailable && (
-                            <span
-                              id={`${rowId}-status`}
-                              className="ms-1 shrink-0 rounded-md border border-divider-deep px-1 text-xs leading-4.5 text-text-tertiary"
-                            >
+                            <Badge id={`${rowId}-status`} size="md" className="ms-1">
                               {t(($) => $['nodes.knowledgeRetrievalV2.unavailable'], {
                                 ns: 'workflow',
                               })}
-                            </span>
+                            </Badge>
                           )}
                           <Checkbox
                             id={rowId}
@@ -230,8 +216,12 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
                         </label>
                       )
                     })}
-                  </fieldset>
-                  {spacesQuery.isFetchingNextPage && <LoadingPlaceholder />}
+                  </Fieldset>
+                  {spacesQuery.isFetchingNextPage && (
+                    <div className="flex w-full items-center justify-center">
+                      <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+                    </div>
+                  )}
                   {spacesQuery.isFetchNextPageError && !spacesQuery.isFetchingNextPage && (
                     <div
                       role="alert"
@@ -246,6 +236,16 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
                         {t(($) => $['operation.retry'], { ns: 'common' })}
                       </Button>
                     </div>
+                  )}
+                  {spacesQuery.hasNextPage && (
+                    <InfiniteScrollSentinel
+                      canLoadMore={!spacesQuery.isFetching && !spacesQuery.isFetchNextPageError}
+                      onLoadMore={() => {
+                        void spacesQuery.fetchNextPage({ cancelRefetch: false })
+                      }}
+                      preloadDistance={100}
+                      scrollContainerRef={listRef}
+                    />
                   )}
                 </div>
               )}

@@ -21,7 +21,7 @@ describe('billing quotas', () => {
   })
 
   it('treats -1 as unlimited and keeps zero as zero capacity for periodic quotas', () => {
-    expect(getAppRunsQuota({ usage: 9, limit: -1, reset_date: -1 }, 'team')).toEqual({
+    expect(getAppRunsQuota({ usage: 9, limit: -1, reset_date: -1 })).toEqual({
       usage: 9,
       limit: 'unlimited',
     })
@@ -46,7 +46,7 @@ describe('billing quotas', () => {
     },
     {
       name: 'periodic limit -1',
-      quota: getAppRunsQuota({ usage: 9, limit: -1, reset_date: -1 }, 'team'),
+      quota: getAppRunsQuota({ usage: 9, limit: -1, reset_date: -1 }),
       reached: false,
     },
     {
@@ -68,17 +68,12 @@ describe('billing quotas', () => {
     expect(getTriggerEventsQuota(quota, 'sandbox').resetInDays).toBeUndefined()
   })
 
-  it('falls back to the end of the month for Sandbox App Runs without a reset date', () => {
-    expect(getAppRunsQuota({ usage: 1, limit: 5000, reset_date: inSevenDays }, 'sandbox')).toEqual({
+  it('shows the App Runs reset only when Billing reports one', () => {
+    expect(getAppRunsQuota({ usage: 1, limit: 500, reset_date: inSevenDays })).toEqual({
       usage: 1,
-      limit: 5000,
+      limit: 500,
       resetInDays: 7,
     })
-    expect(getAppRunsQuota({ usage: 1, limit: 5000, reset_date: -1 }, 'sandbox').resetInDays).toBe(
-      23,
-    )
-    expect(
-      getAppRunsQuota({ usage: 1, limit: 5000, reset_date: -1 }, 'professional').resetInDays,
-    ).toBeUndefined()
+    expect(getAppRunsQuota({ usage: 1, limit: 500, reset_date: -1 }).resetInDays).toBeUndefined()
   })
 })

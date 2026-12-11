@@ -11,10 +11,13 @@ from sqlalchemy.orm import Session
 from core.db.session_factory import session_factory
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
+from core.workflow.file_reference import build_file_reference
 from extensions.ext_redis import redis_client
+from graphon.file import File, FileTransferMethod, FileType
 from models.dataset import Dataset, Document, DocumentSegment, DocumentSegmentSummary
 from models.enums import SegmentStatus, SummaryStatus
-from services.knowledge.resource_scope import DatasetRef, SegmentRef
+from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from services.knowledge.entities.resource_scope import DatasetRef, SegmentRef
 from services.knowledge.summaries.adapters import SummaryIndexAdapter
 
 logger = logging.getLogger(__name__)
@@ -173,6 +176,29 @@ def _load_eligible_inputs(
     return dataset, segment, summary, dataset.summary_index_setting
 
 
+def _load_summary_images(ref: SegmentRef) -> list[File]:
+    """Load images for the scoped segment in a bounded read before model I/O.
+
+    Prefer bound images to Markdown file references; propagate a missing owner chain.
+    """
+    repository = SQLAlchemySegmentRepository(session_factory=session_factory.get_session_maker())
+    return [
+        File(
+            file_id=file.id,
+            filename=file.name,
+            extension=f".{file.extension}",
+            mime_type=file.mime_type,
+            file_type=FileType.IMAGE,
+            transfer_method=FileTransferMethod.LOCAL_FILE,
+            remote_url=file.source_url,
+            reference=build_file_reference(record_id=file.id),
+            size=file.size,
+            storage_key=file.storage_key,
+        )
+        for file in repository.get_summary_image_files(ref)
+    ]
+
+
 @shared_task(queue="dataset_summary")
 def regenerate_segment_summary_task(
     tenant_id: str,
@@ -203,7 +229,7 @@ def regenerate_segment_summary_task(
                 summary.error = None
                 session.commit()
             summary_content, usage = SummaryIndexAdapter.generate_summary_for_segment(
-                segment, dataset, setting, session=session
+                segment, dataset, setting, session=session, image_loader=lambda: _load_summary_images(ref)
             )
             if not summary_content.strip():
                 raise ValueError("Generated summary is empty")

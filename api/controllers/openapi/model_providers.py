@@ -63,7 +63,7 @@ from services.model_provider.service import ModelProviderService
 _CREATE: Final = workspace_write_guards(RBACPermission.CREDENTIAL_CREATE, roles=ADMIN_ROLES)
 _MANAGE: Final = workspace_write_guards(RBACPermission.CREDENTIAL_MANAGE, roles=ADMIN_ROLES)
 _USE: Final = workspace_write_guards(RBACPermission.CREDENTIAL_USE, roles=ADMIN_ROLES)
-_PREFERENCES: Final = workspace_write_guards(RBACPermission.PLUGIN_PREFERENCES, roles=ADMIN_ROLES)
+_MODEL_CONFIG: Final = workspace_write_guards(RBACPermission.PLUGIN_MODEL_CONFIG, roles=ADMIN_ROLES)
 
 _PROVIDER_EXAMPLE: Final = "langgenius/openai/openai"
 _OLLAMA_EXAMPLE: Final = "langgenius/ollama/ollama"
@@ -612,23 +612,24 @@ class ProviderModelsApi(Resource):
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
-        summary="Delete a custom model and its credentials",
+        summary="Delete a custom model, keeping its saved credentials",
         examples=(
             Example(
                 title="Remove a custom model",
                 input={"provider": _OLLAMA_EXAMPLE, "model": "llama3", "model_type": "llm"},
             ),
         ),
-        requirements=_PREFERENCES,
+        requirements=_MODEL_CONFIG,
         query=ModelRefQuery,
         returns=(HTTPStatus.OK, SimpleResultResponse, "Model deleted"),
     )
     def delete(self, ctx: Context, workspace_id: str, provider: str, *, query: ModelRefQuery):
-        """Delete a custom model and its credentials.
+        """Delete a custom model, keeping its saved credentials.
 
         `model` and `model_type` are required query parameters. Answers 404
         when the provider's `custom_models` list has no entry with that model
-        and type.
+        and type. To remove the credentials too, delete them with
+        `delete.model.credential`: deleting the last one also removes the model.
         """
         ref = ModelRef(model=query.model, model_type=query.model_type)
         if _custom_model(_provider(ctx.workspace.id, provider), ref) is None:
@@ -683,7 +684,7 @@ class DefaultModelApi(Resource):
                 input={"model_type": "llm", "provider": _PROVIDER_EXAMPLE, "model": "gpt-4o"},
             ),
         ),
-        requirements=_PREFERENCES,
+        requirements=_MODEL_CONFIG,
         body=DefaultModelPayload,
         returns=(HTTPStatus.OK, DefaultModelResponse, "Default model set"),
     )
@@ -828,7 +829,7 @@ class ModelSettingsApi(Resource):
                 },
             ),
         ),
-        requirements=_PREFERENCES,
+        requirements=_MODEL_CONFIG,
         body=ModelSettingsPutPayload,
         returns=(HTTPStatus.OK, ModelSettingsResponse, "Model settings"),
     )

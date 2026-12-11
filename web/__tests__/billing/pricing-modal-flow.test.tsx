@@ -1,8 +1,8 @@
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
+import type { ReactElement } from 'react'
 import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
 import { ALL_PLANS } from '@/app/components/billing/config'
 import { Pricing } from '@/app/components/billing/pricing'
 import {
@@ -26,7 +26,7 @@ let mockEducationEnabled = false
 const navigateToCheckout = vi.fn()
 const mockGetSubscription = vi.hoisted(() => vi.fn())
 
-const render = async (ui: React.ReactElement) => {
+const render = async (ui: ReactElement) => {
   const { queryClient, wrapper } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: 'CLOUD' },
     accountProfile: mockConsoleState.userProfile as { email?: string },
@@ -56,20 +56,12 @@ vi.mock('@/context/i18n', () => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: new Proxy(actual.consoleClient, {
-      get(target, prop, receiver) {
-        if (prop === 'billing') {
-          return {
-            invoices: {
-              get: vi.fn().mockResolvedValue({ url: 'https://invoice.example.com' }),
-            },
-            subscription: { get: mockGetSubscription },
-          }
-        }
-        return Reflect.get(target, prop, receiver)
-      },
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'billing.invoices.get': vi.fn().mockResolvedValue({ url: 'https://invoice.example.com' }),
+      'billing.subscription.get': mockGetSubscription,
     }),
   }
 })
@@ -152,10 +144,9 @@ describe('Pricing Modal Flow', () => {
       )
 
       await waitFor(() => {
-        expect(mockGetSubscription).toHaveBeenCalledWith(
-          { query: { plan: 'professional', interval: 'month' } },
-          { context: { silent: true } },
-        )
+        expect(mockGetSubscription).toHaveBeenCalledWith({
+          query: { plan: 'professional', interval: 'month' },
+        })
         expect(navigateToCheckout).toHaveBeenCalledWith('https://pay.example.com')
       })
     })
@@ -172,10 +163,9 @@ describe('Pricing Modal Flow', () => {
       await user.click(screen.getByRole('button', { name: 'education.useEducationDiscount' }))
 
       await waitFor(() => {
-        expect(mockGetSubscription).toHaveBeenCalledWith(
-          { query: { plan: 'professional', interval: 'year' } },
-          { context: { silent: true } },
-        )
+        expect(mockGetSubscription).toHaveBeenCalledWith({
+          query: { plan: 'professional', interval: 'year' },
+        })
         expect(navigateToCheckout).toHaveBeenCalledWith('https://pay.example.com')
       })
     })
@@ -186,7 +176,9 @@ describe('Pricing Modal Flow', () => {
       const user = userEvent.setup()
       await render(<Pricing />)
 
-      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+      await waitFor(() =>
+        expect(document.querySelector('[aria-busy="true"]')).not.toBeInTheDocument(),
+      )
       expect(screen.getByRole('radio', { name: 'billing.pricing.monthly' })).toBeChecked()
       await user.click(screen.getByRole('radio', { name: /billing\.pricing\.annually/ }))
       expect(
@@ -202,10 +194,9 @@ describe('Pricing Modal Flow', () => {
       await waitFor(() =>
         expect(navigateToCheckout).toHaveBeenCalledWith('https://pay.example.com'),
       )
-      expect(mockGetSubscription).toHaveBeenCalledWith(
-        { query: { plan: 'team', interval: 'year' } },
-        { context: { silent: true } },
-      )
+      expect(mockGetSubscription).toHaveBeenCalledWith({
+        query: { plan: 'team', interval: 'year' },
+      })
     })
 
     it('should block non-manager members even when billing permission keys are present', async () => {
@@ -219,7 +210,9 @@ describe('Pricing Modal Flow', () => {
       const user = userEvent.setup()
       await render(<Pricing />)
 
-      await user.click(screen.getByRole('button', { name: 'billing.plansCommon.startBuilding' }))
+      await user.click(
+        screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' }),
+      )
 
       expect(mockGetSubscription).not.toHaveBeenCalled()
       expect(window.open).not.toHaveBeenCalled()
@@ -229,9 +222,6 @@ describe('Pricing Modal Flow', () => {
       setupContexts({ type: 'sandbox' })
       await render(<Pricing />)
 
-      expect(
-        screen.queryByRole('button', { name: 'billing.plansCommon.startForFree' }),
-      ).not.toBeInTheDocument()
       expect(screen.queryByText('billing.plansCommon.currentPlan')).not.toBeInTheDocument()
       expect(screen.getByText('billing.plansCommon.mostPopular')).toBeVisible()
     })

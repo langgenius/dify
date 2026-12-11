@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 import pytest
@@ -8,11 +8,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
+from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
+from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
+from graphon.file import File
 from graphon.model_runtime.entities.llm_entities import LLMUsage
-from models.dataset import Dataset, Document, DocumentSegment, DocumentSegmentSummary
+from models.dataset import Dataset, Document, DocumentSegment, DocumentSegmentSummary, SegmentAttachmentBinding
 from models.enums import DataSourceType, DocumentCreatedFrom, SegmentStatus, SummaryStatus
-from services.knowledge.resource_scope import DatasetRef, SegmentRef
+from services.knowledge.entities.resource_scope import DatasetRef, SegmentRef
 from tasks import regenerate_segment_summary_task as task_module
+from tests.helpers.unit.model_factories import make_upload_file
 
 
 class SummaryJob(TypedDict, closed=True):
@@ -192,6 +196,51 @@ def test_latest_edit_replaces_token_and_superseded_delivery_does_not_generate(
     assert not summary_queue.tokens
     summary_queue.run()
     assert generations == ["edited content"]
+
+
+def test_queued_summary_uses_scoped_attachments_and_document_language(
+    summary_queue: SummaryQueue,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At delivery, only bound images belonging to the same owner chain reach the summary model."""
+    with sqlite_session_factory.begin() as session:
+        document = session.get_one(Document, "document-1")
+        document.doc_language = "Japanese"
+        for file_id, doc_id in [("local-image", "document-1"), ("other-image", "other-document")]:
+            session.add(make_upload_file(file_id=file_id, extension="png", mime_type="image/png"))
+            session.add(
+                SegmentAttachmentBinding(
+                    tenant_id="tenant-1",
+                    dataset_id="dataset-1",
+                    document_id=doc_id,
+                    segment_id="segment-1",
+                    attachment_id=file_id,
+                )
+            )
+    model_inputs: list[tuple[str | None, list[str | None]]] = []
+
+    def generate(
+        tenant_id: str,
+        text: str,
+        summary_index_setting: SummaryIndexSettingDict,
+        *,
+        document_language: str | None,
+        image_loader: Callable[[], list[File]],
+    ) -> tuple[str, LLMUsage]:
+        """Capture resolved model inputs and return a fixed summary without external I/O."""
+        assert tenant_id == "tenant-1"
+        assert text == "edited content"
+        assert summary_index_setting["enable"]
+        model_inputs.append((document_language, [file.related_id for file in image_loader()]))
+        return "updated summary", LLMUsage.empty_usage()
+
+    monkeypatch.setattr(ParagraphIndexProcessor, "generate_summary_from_inputs", generate)
+    monkeypatch.setattr(task_module.SummaryIndexAdapter, "update_summary_for_segment", lambda *_args, **_kwargs: None)
+    summary_queue.schedule(sqlite_session_factory)
+    summary_queue.run()
+    assert model_inputs == [("Japanese", ["local-image"])]
+    assert not summary_queue.tokens
 
 
 @pytest.mark.parametrize("change", ["new_edit", "manual_edit", "content_hash", "settings", "disabled", "deleted"])

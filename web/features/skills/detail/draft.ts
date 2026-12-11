@@ -75,3 +75,22 @@ function getDraftSkillName(parsedSkillMd: ParsedMarkdownContent, displayName: st
 
   return generatedName || undefined
 }
+
+/** Whether two details hold the same draft files, regardless of their order. */
+export function haveSameDraftFiles(detail: SkillDetailResponse, other: SkillDetailResponse) {
+  const files = detail.files ?? []
+  const otherFiles = new Map((other.files ?? []).map((file) => [file.path, file]))
+  return (
+    files.length === otherFiles.size &&
+    files.every((file) => {
+      const otherFile = otherFiles.get(file.path)
+      return (
+        !!otherFile &&
+        otherFile.kind === file.kind &&
+        otherFile.hash === file.hash &&
+        otherFile.size === file.size &&
+        otherFile.content === file.content
+      )
+    })
+  )
+}

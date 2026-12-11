@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Node, NodeOutPutVar, Var } from '../../../types'
 import type {
   CaseItem,
@@ -15,20 +14,9 @@ import type {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import {
-  Select,
-  SelectItem,
-  SelectItemText,
-  SelectList,
-  SelectPopup,
-  SelectPortal,
-  SelectPositioner,
-  SelectTrigger,
-} from '@langgenius/dify-ui/select'
-import { RiAddLine, RiDeleteBinLine } from '@remixicon/react'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -38,7 +26,7 @@ import { useGetAvailableVars } from '../../variable-assigner/hooks'
 import ConditionAdd from './condition-add'
 import ConditionList from './condition-list'
 
-type Props = Readonly<{
+type Props = {
   isSubVariable?: boolean
   caseId?: string
   conditionId?: string
@@ -59,9 +47,11 @@ type Props = Readonly<{
   availableNodes: Node[]
   varsIsVarFileAttribute?: Record<string, boolean>
   filterVar: (varPayload: Var) => boolean
-}>
+}
 
-const ConditionWrap: FC<Props> = ({
+export type ConditionWrapProps = Props
+
+const ConditionWrap = ({
   isSubVariable,
   caseId,
   conditionId,
@@ -82,7 +72,7 @@ const ConditionWrap: FC<Props> = ({
   availableNodes = [],
   varsIsVarFileAttribute = {},
   filterVar = () => true,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workflowLogic'])
 
   const getAvailableVars = useGetAvailableVars()
@@ -185,6 +175,7 @@ const ConditionWrap: FC<Props> = ({
                       handleToggleSubVariableConditionLogicalOperator
                     }
                     isSubVariable={isSubVariable}
+                    renderConditionWrap={renderConditionWrap}
                   />
                 </div>
               )}
@@ -198,37 +189,28 @@ const ConditionWrap: FC<Props> = ({
                 )}
               >
                 {isSubVariable ? (
-                  <Select
-                    value={null}
-                    disabled={readOnly}
-                    onValueChange={(value) =>
-                      value && handleAddSubVariableCondition?.(caseId!, conditionId!, value)
-                    }
-                  >
-                    <SelectTrigger
-                      render={<div />}
-                      nativeButton={false}
-                      className="border-0 bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent [&>*:last-child]:hidden"
-                    >
-                      <Button size="small" disabled={readOnly}>
-                        <RiAddLine className="size-3.5" />
-                        {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
-                      </Button>
-                    </SelectTrigger>
-                    <SelectPortal>
-                      <SelectPositioner>
-                        <SelectPopup className="w-41.25">
-                          <SelectList className="max-h-none p-1">
-                            {subVarOptions.map((option) => (
-                              <SelectItem key={option.value} value={option.value}>
-                                <SelectItemText>{option.name}</SelectItemText>
-                              </SelectItem>
-                            ))}
-                          </SelectList>
-                        </SelectPopup>
-                      </SelectPositioner>
-                    </SelectPortal>
-                  </Select>
+                  <Menu disabled={readOnly}>
+                    <MenuTrigger
+                      render={
+                        <Button size="small" disabled={readOnly}>
+                          <span aria-hidden="true" className="i-ri-add-line size-3.5" />
+                          {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
+                        </Button>
+                      }
+                    />
+                    <MenuContent align="start" className="w-41.25">
+                      {subVarOptions.map((option) => (
+                        <MenuItem
+                          key={option.value}
+                          onClick={() =>
+                            handleAddSubVariableCondition?.(caseId!, conditionId!, option.value)
+                          }
+                        >
+                          {option.name}
+                        </MenuItem>
+                      ))}
+                    </MenuContent>
+                  </Menu>
                 ) : (
                   <ConditionAdd
                     disabled={readOnly}
@@ -248,7 +230,7 @@ const ConditionWrap: FC<Props> = ({
                     onMouseEnter={() => setWillDeleteCaseId(item.case_id)}
                     onMouseLeave={() => setWillDeleteCaseId('')}
                   >
-                    <RiDeleteBinLine className="size-3.5" />
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-3.5" />
                     {t(($) => $['operation.remove'], { ns: 'common' })}
                   </Button>
                 )}
@@ -264,11 +246,17 @@ const ConditionWrap: FC<Props> = ({
           disabled={readOnly}
           onClick={() => handleAddSubVariableCondition?.(caseId!, conditionId!)}
         >
-          <RiAddLine className="size-3.5" />
+          <span aria-hidden="true" className="i-ri-add-line size-3.5" />
           {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
         </Button>
       )}
     </>
   )
 }
-export default React.memo(ConditionWrap)
+const MemoConditionWrap = memo(ConditionWrap)
+
+function renderConditionWrap(props: ConditionWrapProps) {
+  return <MemoConditionWrap {...props} />
+}
+
+export default MemoConditionWrap

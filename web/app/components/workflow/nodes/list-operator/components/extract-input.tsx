@@ -1,22 +1,20 @@
 'use client'
-import type { FC } from 'react'
 import type { Var } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import { VarType } from '../../../types'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   readOnly: boolean
   value: string
   onChange: (value: string) => void
-}>
+}
 
-const ExtractInput: FC<Props> = ({ nodeId, readOnly, value, onChange }) => {
+const ExtractInput = ({ nodeId, readOnly, value, onChange }: Props) => {
   const { t } = useTranslation(['workflowIntegrations'])
 
   const [isFocus, setIsFocus] = useState(false)
@@ -47,7 +45,7 @@ const ExtractInput: FC<Props> = ({ nodeId, readOnly, value, onChange }) => {
         onFocusChange={setIsFocus}
         placeholder={
           !readOnly
-            ? t(($) => $['nodes.http.extractListPlaceholder'], { ns: 'workflowIntegrations' })!
+            ? t(($) => $['nodes.http.extractListPlaceholder'], { ns: 'workflowIntegrations' })
             : ''
         }
         placeholderClassName="truncate leading-[21px]!"
@@ -55,4 +53,4 @@ const ExtractInput: FC<Props> = ({ nodeId, readOnly, value, onChange }) => {
     </div>
   )
 }
-export default React.memo(ExtractInput)
+export default memo(ExtractInput)

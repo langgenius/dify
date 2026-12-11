@@ -8,8 +8,8 @@ from flask import Blueprint, Flask
 from flask_login import LoginManager, UserMixin
 from flask_restx import Api, Namespace, Resource
 from pydantic import BaseModel
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import Engine, event, insert, select
+from sqlalchemy.orm import Session, scoped_session, sessionmaker
 from werkzeug.exceptions import HTTPException
 
 from controllers.common.rbac import RBAC_CHECKS_ATTR, DatasetId, PlainApp, RBACCheck, Workspace
@@ -58,6 +58,7 @@ from models.dataset import RateLimitLog
 from services.entities.feature_entities import LicenseStatus
 from services.errors.billing import BillingUpstreamUnavailableError
 from tests.helpers.unit.config_override import config_overrides_context
+from tests.unit_tests.database_fixtures import BoundDatabase
 
 
 @pytest.fixture(autouse=True)
@@ -873,11 +874,22 @@ class TestEditionChecks:
         def evaluation_view():
             return "evaluation_success"
 
-        config_overrides(DEPLOYMENT_EDITION=edition)
+        config_overrides(DEPLOYMENT_EDITION=edition, ENABLE_EVALUATION=True)
 
         assert evaluation_view() == "evaluation_success"
 
-    def test_evaluation_edition_required_rejects_community(self) -> None:
+    @pytest.mark.parametrize(
+        ("edition", "enabled"),
+        [
+            (DeploymentEdition.COMMUNITY, True),
+            (DeploymentEdition.ENTERPRISE, False),
+            (DeploymentEdition.CLOUD, False),
+        ],
+    )
+    def test_evaluation_edition_required_rejects_unavailable_deployments(
+        self, config_overrides: Callable[..., None], edition: DeploymentEdition, enabled: bool
+    ) -> None:
+        config_overrides(DEPLOYMENT_EDITION=edition, ENABLE_EVALUATION=enabled)
         app = Flask(__name__)
 
         @evaluation_edition_required
@@ -959,7 +971,7 @@ class TestBillingPaidPlanRequired:
 
     @pytest.mark.parametrize("plan", ["professional", "team"])
     def test_evaluation_guard_allows_cloud_paid_plan(self, config_overrides: Callable[..., None], plan: str) -> None:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_EVALUATION=True)
 
         @evaluation_paid_plan_required
         def evaluation_view() -> str:
@@ -980,7 +992,7 @@ class TestBillingPaidPlanRequired:
         get_workspace_plan.assert_called_once_with("tenant123")
 
     def test_evaluation_guard_rejects_cloud_sandbox(self, config_overrides: Callable[..., None]) -> None:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_EVALUATION=True)
 
         @evaluation_paid_plan_required
         def evaluation_view() -> str:
@@ -1004,7 +1016,7 @@ class TestBillingPaidPlanRequired:
         assert exc_info.value.error_code == "paid_plan_required"
 
     def test_evaluation_guard_skips_billing_for_enterprise(self, config_overrides: Callable[..., None]) -> None:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, ENABLE_EVALUATION=True)
 
         @evaluation_paid_plan_required
         def evaluation_view() -> str:
@@ -1022,7 +1034,7 @@ class TestBillingPaidPlanRequired:
             assert evaluation_view() == "allowed"
 
     def test_evaluation_guard_fails_closed_on_billing_error(self, config_overrides: Callable[..., None]) -> None:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_EVALUATION=True)
 
         @evaluation_paid_plan_required
         def evaluation_view() -> str:
@@ -1044,7 +1056,7 @@ class TestBillingPaidPlanRequired:
         assert exc_info.value.code == 503
 
     def test_evaluation_guard_serves_documented_paid_plan_error(self, config_overrides: Callable[..., None]) -> None:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_EVALUATION=True)
         app = Flask(__name__)
         blueprint = Blueprint("evaluation_plan_guard", __name__, url_prefix="/check")
         api = ExternalApi(blueprint)
@@ -1406,6 +1418,77 @@ class TestSystemSetup:
         with patch("controllers.console.wraps.db.session", sqlite_session):
             with pytest.raises(NotSetupError):
                 admin_view()
+
+    @staticmethod
+    def _request_session(
+        sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    ) -> scoped_session[Session]:
+        """The request-scoped ``db.session`` the wrapped view and later wrappers share."""
+        registry = scoped_session(sqlite_session_factory)
+        monkeypatch.setattr(wraps_module, "db", BoundDatabase(registry))
+        return registry
+
+    @pytest.mark.parametrize("complete", [True, False], ids=["complete", "missing"])
+    def test_uncached_setup_read_leaves_no_request_transaction(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        sqlite_engine: Engine,
+        monkeypatch: pytest.MonkeyPatch,
+        complete: bool,
+    ) -> None:
+        """The setup read ends before the wrapped view and the later wrappers' external checks."""
+        if complete:
+            with sqlite_session_factory.begin() as session:
+                session.add(DifySetup(version="1.0"))
+        registry = self._request_session(sqlite_session_factory, monkeypatch)
+        opened: list[int] = []
+        event.listen(sqlite_engine, "begin", lambda _conn: opened.append(1))
+        event.listen(sqlite_engine, "commit", lambda _conn: opened.append(-1))
+        event.listen(sqlite_engine, "rollback", lambda _conn: opened.append(-1))
+        observed: list[tuple[bool, int]] = []
+
+        @setup_required
+        def admin_view() -> str:
+            observed.append((registry().in_transaction(), max(0, sum(opened))))
+            return "admin_success"
+
+        if complete:
+            assert admin_view() == "admin_success"
+            assert observed == [(False, 0)]
+        else:
+            with pytest.raises(NotSetupError):
+                admin_view()
+        assert not registry().in_transaction()
+        assert max(0, sum(opened)) == 0
+        registry.remove()
+
+    @pytest.mark.parametrize("write", ["orm_flushed", "core_dml"])
+    def test_setup_read_never_touches_a_callers_request_transaction(
+        self, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, write: str
+    ) -> None:
+        """A request transaction already holding another owner's write is left exactly as it was."""
+        with sqlite_session_factory.begin() as session:
+            session.add(DifySetup(version="1.0"))
+        registry = self._request_session(sqlite_session_factory, monkeypatch)
+        scoped = registry()
+        if write == "orm_flushed":
+            scoped.add(DifySetup(version="caller-write"))
+            scoped.flush()
+        else:
+            scoped.execute(insert(DifySetup).values(version="caller-write"))
+
+        @setup_required
+        def admin_view() -> str:
+            return "admin_success"
+
+        assert admin_view() == "admin_success"
+        staged = select(DifySetup.version).where(DifySetup.version == "caller-write")
+        assert scoped.in_transaction()
+        assert scoped.scalar(staged) == "caller-write"
+        with sqlite_session_factory() as other:
+            assert other.scalar(staged) is None
+        scoped.rollback()
+        registry.remove()
 
 
 class TestEnterpriseLicense:

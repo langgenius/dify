@@ -17,7 +17,8 @@ import {
 } from '@langgenius/dify-ui/context-menu'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { formatForDisplay, matchesKeyboardEvent } from '@tanstack/react-hotkeys'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getSkillFileIconClass } from './file-format'
@@ -98,7 +99,7 @@ export function FileTreeNameInput({
         value={name}
         placeholder={placeholder}
         disabled={loading}
-        className="h-5 w-0 min-w-0 flex-1 rounded-[5px] border border-components-input-border-active bg-components-input-bg-active px-1 py-0.5 system-xs-regular text-text-secondary shadow-xs outline-hidden placeholder:text-text-quaternary focus:ring-0 disabled:cursor-wait"
+        className="h-5 w-0 min-w-0 flex-1 rounded-[5px] border border-components-input-border-active bg-components-input-bg-active px-1 py-0.5 system-xs-regular text-text-secondary shadow-xs outline-hidden placeholder:text-text-quaternary disabled:cursor-wait"
         onBlur={() => {
           if (name.trim()) handleSubmit()
           else onCancel()
@@ -141,6 +142,7 @@ function FileActionMenuItems({
   onRename: () => void
   onUploadFiles: () => void
 }) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
   const ActionItem = kind === 'context' ? ContextMenuItem : MenuItem
@@ -276,7 +278,7 @@ function FileActions({
         <MenuTrigger
           aria-label={tCommon(($) => $['operation.more'])}
           className={cn(
-            'relative z-10 size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary data-popup-open:flex data-popup-open:bg-state-base-hover',
+            'relative z-10 size-5 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary data-popup-open:flex data-popup-open:bg-state-base-hover',
             visible ? 'flex' : 'hidden group-hover:flex',
           )}
           onClick={(event) => event.stopPropagation()}
@@ -411,7 +413,7 @@ export function FileTreeItem({
 }) {
   const { t } = useTranslation(['skill'])
   const contextUploadInputRef = useRef<HTMLInputElement>(null)
-  const expandTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const expandTimeout = useTimeout()
   const isDragging = draggingPaths.includes(node.path)
   const isDropTarget = node.type === 'directory' && dropTarget?.path === node.path
   const isSelected = selectedPaths.includes(node.path)
@@ -442,13 +444,6 @@ export function FileTreeItem({
     action(node.path)
   }
 
-  useEffect(
-    () => () => {
-      if (expandTimerRef.current) clearTimeout(expandTimerRef.current)
-    },
-    [],
-  )
-
   const handleDragStart = (event: DragEvent<HTMLElement>) => {
     if (readonly) {
       event.preventDefault()
@@ -473,7 +468,7 @@ export function FileTreeItem({
   }
 
   const handleDragEnd = () => {
-    if (expandTimerRef.current) clearTimeout(expandTimerRef.current)
+    expandTimeout.clear()
     onSetDraggingPaths([])
     onSetDropTarget(undefined)
   }
@@ -486,11 +481,10 @@ export function FileTreeItem({
     const operation = Array.from(event.dataTransfer.types).includes('Files') ? 'upload' : 'move'
     event.dataTransfer.dropEffect = operation === 'upload' ? 'copy' : 'move'
     onSetDropTarget({ operation, path: node.path })
-    if (isCollapsed && node.children?.length && !expandTimerRef.current) {
-      expandTimerRef.current = setTimeout(() => {
+    if (isCollapsed && node.children?.length && !expandTimeout.isStarted()) {
+      expandTimeout.start(2000, () => {
         onExpandFolder(node.path)
-        expandTimerRef.current = undefined
-      }, 2000)
+      })
     }
   }
 
@@ -499,10 +493,7 @@ export function FileTreeItem({
     if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))
       return
 
-    if (expandTimerRef.current) {
-      clearTimeout(expandTimerRef.current)
-      expandTimerRef.current = undefined
-    }
+    expandTimeout.clear()
     onSetDropTarget(undefined)
   }
 
@@ -511,10 +502,7 @@ export function FileTreeItem({
 
     event.preventDefault()
     event.stopPropagation()
-    if (expandTimerRef.current) {
-      clearTimeout(expandTimerRef.current)
-      expandTimerRef.current = undefined
-    }
+    expandTimeout.clear()
     onSetDropTarget(undefined)
 
     const droppedFiles = Array.from(event.dataTransfer.files)
@@ -587,6 +575,7 @@ export function FileTreeItem({
           />
         ) : (
           renderWithContextMenu(
+            // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Context-menu wrapper handles right-click row selection while its inner button and FileActions provide keyboard activation.
             <div
               data-skill-file-tree-item
               draggable={!readonly}
@@ -605,7 +594,7 @@ export function FileTreeItem({
             >
               <button
                 type="button"
-                className="flex h-full w-0 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="flex h-full w-0 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 title={node.path}
                 onClick={(event) => onItemSelect(node, event)}
                 onDoubleClick={() => onToggleFolder(node.path)}
@@ -704,6 +693,7 @@ export function FileTreeItem({
   return (
     <li className="min-w-0">
       {renderWithContextMenu(
+        // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Context-menu wrapper handles right-click row selection while its inner button and FileActions provide keyboard activation.
         <div
           data-skill-file-tree-item
           draggable={!readonly}
@@ -721,7 +711,7 @@ export function FileTreeItem({
         >
           <button
             type="button"
-            className="flex h-full w-0 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex h-full w-0 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             title={node.path}
             onClick={(event) => {
               onItemSelect(node, event)

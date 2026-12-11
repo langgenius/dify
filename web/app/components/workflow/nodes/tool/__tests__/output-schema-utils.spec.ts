@@ -263,6 +263,12 @@ describe('output-schema-utils', () => {
         )
         expect(result.type).toBe(VarType.arrayFile)
       })
+
+      it('should keep a bare object schema as object instead of misclassifying it as file', () => {
+        const result = resolveVarType({ type: 'object', description: '' }, schemaDefinitions)
+        expect(result.type).toBe(VarType.object)
+        expect(result.schemaType).toBe('')
+      })
     })
 
     describe('nested arrays', () => {

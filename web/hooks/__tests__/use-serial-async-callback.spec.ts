@@ -41,10 +41,9 @@ it('rejects a failed call while allowing an already queued successor to run', as
     .mockReturnValueOnce(first.promise)
     .mockResolvedValueOnce('ok')
   const { result } = renderHook(() => useSerialAsyncCallback(fn))
-  const failed = expect(result.current()).rejects.toBe(error)
+  const firstCall = result.current()
   const next = result.current()
-  await act(async () => first.reject(error))
-  await failed
+  await Promise.all([expect(firstCall).rejects.toBe(error), act(async () => first.reject(error))])
   await expect(next).resolves.toBe('ok')
   expect(fn).toHaveBeenCalledTimes(2)
 })

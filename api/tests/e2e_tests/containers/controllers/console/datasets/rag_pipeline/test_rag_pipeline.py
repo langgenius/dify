@@ -1,15 +1,14 @@
 """Integration coverage for customized pipeline template persistence."""
 
-from collections.abc import Callable
 from inspect import unwrap
-from typing import cast
 from uuid import uuid4
 
+import yaml
 from flask import Flask
 from sqlalchemy.orm import Session
 
-from controllers.common.schema import JsonResponseWithStatus
 from controllers.console.datasets.rag_pipeline.rag_pipeline import CustomizedPipelineTemplateApi
+from machinery.context import RequestContext
 from models.dataset import PipelineCustomizedTemplate
 
 
@@ -18,7 +17,6 @@ def test_export_customized_pipeline_template_from_database(
     db_session_with_containers: Session,
 ) -> None:
     api = CustomizedPipelineTemplateApi()
-    method = unwrap(cast(Callable[..., JsonResponseWithStatus], api.post))
     template = PipelineCustomizedTemplate(
         tenant_id=str(uuid4()),
         name="Test Template",
@@ -26,7 +24,14 @@ def test_export_customized_pipeline_template_from_database(
         chunk_structure="hierarchical",
         icon={"icon": "📘"},
         position=0,
-        yaml_content="yaml-data",
+        yaml_content=yaml.safe_dump(
+            {
+                "workflow": {
+                    "graph": {"nodes": []},
+                    "environment_variables": [{"name": "token", "value_type": "secret", "value": "private-value"}],
+                }
+            }
+        ),
         install_count=0,
         language="en-US",
         created_by=str(uuid4()),
@@ -36,7 +41,11 @@ def test_export_customized_pipeline_template_from_database(
     db_session_with_containers.expire_all()
 
     with flask_app_with_containers.test_request_context("/"):
-        response, status = method(api, db_session_with_containers, template.tenant_id, template.id)
+        context = RequestContext("export", None, template.created_by, template.tenant_id)
+        response, status = unwrap(CustomizedPipelineTemplateApi.post)(api, context, template.id)
 
     assert status == 200
-    assert response == {"data": "yaml-data"}
+    assert yaml.safe_load(response["data"])["workflow"] == {
+        "graph": {"nodes": []},
+        "environment_variables": [{"name": "token", "value_type": "secret", "value": ""}],
+    }

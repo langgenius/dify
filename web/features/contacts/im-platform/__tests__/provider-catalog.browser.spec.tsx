@@ -1,3 +1,4 @@
+import { zGetWorkspacesCurrentHumanInputV2ChannelProvidersResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { QueryClient } from '@tanstack/react-query'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -8,33 +9,39 @@ import common from '@/i18n/locales/en-US/common.json'
 import contacts from '@/i18n/locales/en-US/contacts.json'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
+import { installFakeApi } from '@/test/fake-api'
 import { ContactsImPlatformRuntimeProvider } from '../composition'
 import { ContactsImPlatformManagementSurface } from '../management-surface'
 import { channelSummary } from './fixtures/channel-client'
-import { defaultResponse, json } from './fixtures/http'
+import { providers, syncRun } from './fixtures/http'
 
-const network = vi.hoisted(() => ({
-  handle: vi.fn<(request: Request) => Promise<Response> | Response>(),
-}))
 vi.unmock('react-i18next')
-// boundary: catalog and configured channels arrive through the generated client's HTTP adapter.
-vi.mock('@/service/base', async () => {
-  const { httpErrorFromResponse } = await import('@/service/http-error')
-  return {
-    request: async (_url: string, _init: RequestInit, options: { request: Request }) => {
-      const response = await network.handle(options.request)
-      if (!response.ok) throw await httpErrorFromResponse(response)
-      return response
-    },
-  }
-})
 
 async function setup(hasActiveIM: boolean) {
-  network.handle.mockImplementation((request) => {
-    if (new URL(request.url).pathname.endsWith('/channels'))
-      return json({ channels: hasActiveIM ? [channelSummary({ provider: 'slack' })] : [] })
-    return defaultResponse(request)
-  })
+  onTestFinished(
+    installFakeApi({
+      console: {
+        workspaces: {
+          current: {
+            humanInput: {
+              v2: {
+                channelProviders: {
+                  get: () =>
+                    zGetWorkspacesCurrentHumanInputV2ChannelProvidersResponse.parse(providers),
+                },
+                channels: {
+                  get: () => ({
+                    channels: hasActiveIM ? [channelSummary({ provider: 'slack' })] : [],
+                  }),
+                },
+                imSyncRuns: { latest: { get: () => ({ run: syncRun() }) } },
+              },
+            },
+          },
+        },
+      },
+    }),
+  )
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -66,30 +73,51 @@ async function setup(hasActiveIM: boolean) {
   return client
 }
 
-describe.each([
-  { hasActiveIM: false, action: 'Connect' },
-  { hasActiveIM: true, action: 'Replace' },
-])('$action an IM provider from the catalog', ({ hasActiveIM, action }) => {
-  it.each([
-    { name: 'Microsoft Teams', fields: ['Tenant ID', 'Client ID', 'Client Secret'] },
-    { name: 'WeCom', fields: ['Corp ID', 'Agent ID', 'Secret'] },
-  ])('shows $name and opens its credential form', async ({ name, fields }) => {
-    const client = await setup(hasActiveIM)
-    try {
-      const provider = page.getByRole('group', { name, exact: true })
-      await expect.element(provider).toBeVisible()
-      await provider.getByRole('button', { name: `${name} — ${action}` }).click()
-      if (hasActiveIM) {
+const catalogProviders = [
+  { name: 'Microsoft Teams', fields: ['Tenant ID', 'Client ID', 'Client Secret'] },
+  { name: 'WeCom', fields: ['Corp ID', 'Agent ID', 'Secret'] },
+]
+
+async function expectCredentialFormOpensAndCloses(fields: string[]) {
+  const dialog = page.getByRole('dialog')
+  for (const field of fields) await expect.element(dialog.getByLabelText(field)).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+}
+
+describe('Connect an IM provider from the catalog', () => {
+  it.each(catalogProviders)(
+    'shows $name and opens its credential form',
+    async ({ name, fields }) => {
+      const client = await setup(false)
+      try {
+        const provider = page.getByRole('group', { name, exact: true })
+        await expect.element(provider).toBeVisible()
+        await provider.getByRole('button', { name: `${name} — Connect` }).click()
+        await expectCredentialFormOpensAndCloses(fields)
+      } finally {
+        client.clear()
+      }
+    },
+  )
+})
+
+describe('Replace an IM provider from the catalog', () => {
+  it.each(catalogProviders)(
+    'shows $name and opens its credential form',
+    async ({ name, fields }) => {
+      const client = await setup(true)
+      try {
+        const provider = page.getByRole('group', { name, exact: true })
+        await expect.element(provider).toBeVisible()
+        await provider.getByRole('button', { name: `${name} — Replace` }).click()
         const confirmation = page.getByRole('alertdialog', { name: `Replace Slack with ${name}?` })
         await expect.element(confirmation).toBeVisible()
         await confirmation.getByRole('button', { name: 'Replace', exact: true }).click()
+        await expectCredentialFormOpensAndCloses(fields)
+      } finally {
+        client.clear()
       }
-      const dialog = page.getByRole('dialog')
-      for (const field of fields) await expect.element(dialog.getByLabelText(field)).toBeVisible()
-      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
-      await expect.element(dialog).not.toBeInTheDocument()
-    } finally {
-      client.clear()
-    }
-  })
+    },
+  )
 })
