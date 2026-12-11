@@ -680,7 +680,7 @@
   },
   "web/app/components/app/overview/app-chart-utils.ts": {
     "typescript/no-deprecated": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/app/overview/embedded/index.tsx": {
@@ -1457,9 +1457,6 @@
     }
   },
   "web/app/components/base/markdown-blocks/code-block.tsx": {
-    "react/set-state-in-effect": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 2
     }
@@ -2248,7 +2245,7 @@
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 2
     }
   },
   "web/app/components/datasets/documents/detail/new-segment.tsx": {
@@ -4184,11 +4181,6 @@
       "count": 6
     }
   },
-  "web/app/components/workflow/hooks/use-node-data-update.ts": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-node-keyboard-interactions.ts": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -4502,9 +4494,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 7
-    },
-    "typescript/no-floating-promises": {
-      "count": 4
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -5433,9 +5422,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 5
-    },
-    "typescript/no-floating-promises": {
-      "count": 4
     }
   },
   "web/app/components/workflow/panel/env-panel/index.tsx": {
@@ -5735,7 +5721,7 @@
   },
   "web/features/agent-v2/agent-detail/monitoring/chart-utils.ts": {
     "typescript/no-deprecated": {
-      "count": 2
+      "count": 1
     }
   },
   "web/features/agent-v2/agent-detail/sidebar-actions.tsx": {
@@ -5853,11 +5839,6 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/build-draft-refresh.ts": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/external-agent/invocation-trace.tsx": {
     "dify/prefer-react-component": {
       "count": 1
@@ -5865,7 +5846,7 @@
   },
   "web/features/agent-v2/external-agent/monitoring/chart.tsx": {
     "typescript/no-deprecated": {
-      "count": 2
+      "count": 1
     }
   },
   "web/features/agent-v2/external-agent/overview/agent-skills.tsx": {
@@ -6061,14 +6042,6 @@
       "count": 1
     }
   },
-  "web/features/home/banner/banner.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    },
-    "react/memo-dependencies": {
-      "count": 1
-    }
-  },
   "web/features/home/home-content/home-content.tsx": {
     "react/refs": {
       "count": 1
@@ -6207,9 +6180,6 @@
   },
   "web/features/new-rag/documents/row-actions/use-document-row-actions.ts": {
     "react/memo-dependencies": {
-      "count": 5
-    },
-    "typescript/no-floating-promises": {
       "count": 5
     }
   },

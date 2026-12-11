@@ -31,11 +31,13 @@ from extensions.application_services.agent import (
     AgentAppServices,
     build_agent_app_repository,
     build_agent_app_services,
+    build_agent_difyctl_pat_service,
     build_agent_file_request_service,
     build_agent_invite_options_service,
     build_agent_llm_inner_service,
     build_agent_observability,
     build_agent_resource_collection_service,
+    build_agent_sandbox_usage_service,
     build_agent_tool_inner_service,
     build_agent_version_service,
     build_workflow_composer,
@@ -152,6 +154,7 @@ from services.account.service import AccountSetupProvisioner
 from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.agent.agent_tracing_config_service import AgentTracingConfigService
 from services.agent.app_composer import redact_published_agent_composer
+from services.agent.difyctl_pat_service import AgentDifyctlPatService
 from services.agent.file_request_service import AgentFileRequestService
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.llm_inner_service import AgentLLMInnerService
@@ -159,6 +162,7 @@ from services.agent.observability_contracts import AgentLogExportFilters, AgentO
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.roster_package import RosterAgentPackageExporter
+from services.agent.runtime_usage_service import SandboxUsageService
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
@@ -424,6 +428,7 @@ class ApplicationServices:
     agent_file_requests: AgentFileRequestService
     agent_llm: AgentLLMInnerService
     agent_tools: AgentToolInnerService
+    agent_sandbox_usage: SandboxUsageService
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
     plugin_tools: PluginToolInvocationService
@@ -434,6 +439,7 @@ class ApplicationServices:
     workflow_composer_store: WorkflowComposerStore
     workflow_composer: WorkflowComposer
     agent_versions: AgentVersionService
+    agent_difyctl_pat: AgentDifyctlPatService
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
     agent_log_exports: LogExportTaskService[AgentLogExportFilters]
@@ -900,6 +906,9 @@ def build_application_services(
     )
     agent_observability = build_agent_observability(database_client=database_client)
     agent_log_csv = AgentLogCsvWriter(logs=agent_observability)
+    personal_access_tokens = build_personal_access_token_service(
+        database_client=database_client, apps=apps.console, datasets=knowledge.datasets
+    )
     workflow_log_csv = WorkflowLogCsvWriter(logs=workflow_app_logs)
     conversation_log_csv = ConversationLogCsvWriter(logs=conversations)
     conversation_log_exports = LogExportTaskService(
@@ -982,6 +991,7 @@ def build_application_services(
             database_client=database_client,
             knowledge_retrieval=knowledge.retrieval,
         ),
+        agent_sandbox_usage=build_agent_sandbox_usage_service(database_client=database_client),
         plugin_apps=PluginAppInvocationService(
             session_factory=database_client,
             execution_driver=WorkflowRunAgg.run,
@@ -1042,6 +1052,10 @@ def build_application_services(
         agent_resource_collection=build_agent_resource_collection_service(store=agent_resource_store),
         workflow_agent_retirement=workflow_agent_retirement,
         agent_versions=build_agent_version_service(database_client=database_client),
+        agent_difyctl_pat=build_agent_difyctl_pat_service(
+            database_client=database_client,
+            personal_access_tokens=personal_access_tokens,
+        ),
         agent_invite_options=build_agent_invite_options_service(
             store=agent_roster_repository, rbac_members=rbac.members
         ),
@@ -1077,9 +1091,7 @@ def build_application_services(
             dataset_access=dataset_dependencies.access,
         ),
         resource_access_tokens=build_resource_access_token_service(database_client=database_client),
-        personal_access_tokens=build_personal_access_token_service(
-            database_client=database_client, apps=apps.console, datasets=knowledge.datasets
-        ),
+        personal_access_tokens=personal_access_tokens,
         openapi_executions=OpenApiExecutionService(
             runs=lambda: WorkflowRepositoryFactory.create_api_workflow_run_repository(database_client),
         ),

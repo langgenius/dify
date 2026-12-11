@@ -239,7 +239,7 @@ sessionImport: {
 }
 ```
 
-The proxy serves an import page at its root, `http://localhost:<port>/`, and prints that URL on startup. Open it on the same host the frontend uses to call the proxy, because the imported cookies belong to that host.
+The proxy serves an import page at `http://localhost:<port>/__session-import` and prints that URL on startup. Its root only returns a short plain-text note that points there, so opening the proxy port does not present the import as a required step; check sign-in on the app itself first. Open it on the same host the frontend uses to call the proxy, because the imported cookies belong to that host.
 
 1. Sign in on the upstream site, then in DevTools → Network right-click any API request → Copy → Copy as cURL.
 2. Paste it into the import page. The proxy reads `cookieName` from the pasted text, sends it to `refreshPath` through the route that matches that path, stores the returned cookies with that route's `cookieRewrite`, and redirects to `redirectTo`.

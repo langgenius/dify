@@ -51,6 +51,7 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { ORPCError } from '@orpc/client'
 import { matchesKeyboardEvent, useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -227,7 +228,7 @@ export function SkillFileTree({
   const activeUploadRef = useRef<AbortController | undefined>(undefined)
   const cancelUploadRef = useRef(false)
   const stopSidebarResizeRef = useRef<() => void>(() => undefined)
-  const closeSidebarFloatingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const closeSidebarFloatingTimeout = useTimeout()
 
   useEffect(() => {
     const fetchedReferenceCount = referencesQuery.data?.data?.length
@@ -247,20 +248,18 @@ export function SkillFileTree({
   useEffect(
     () => () => {
       stopSidebarResizeRef.current()
-      if (closeSidebarFloatingTimerRef.current) clearTimeout(closeSidebarFloatingTimerRef.current)
     },
     [],
   )
 
   const openSidebarFloatingPreview = () => {
     if (!collapsed) return
-    if (closeSidebarFloatingTimerRef.current) clearTimeout(closeSidebarFloatingTimerRef.current)
+    closeSidebarFloatingTimeout.clear()
     setSidebarFloating(true)
   }
 
   const closeSidebarFloatingPreview = () => {
-    if (closeSidebarFloatingTimerRef.current) clearTimeout(closeSidebarFloatingTimerRef.current)
-    closeSidebarFloatingTimerRef.current = setTimeout(() => setSidebarFloating(false), 120)
+    closeSidebarFloatingTimeout.start(120, () => setSidebarFloating(false))
   }
 
   const handleSidebarResizePointerDown = useCallback(

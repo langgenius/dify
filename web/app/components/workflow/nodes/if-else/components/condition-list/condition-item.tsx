@@ -23,6 +23,7 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -261,6 +262,7 @@ const ConditionItem = ({
   ])
 
   const { schemaTypeDefinitions } = useMatchSchemaType()
+  const rerenderTimeout = useTimeout()
   const handleVarChange = useCallback(
     (valueSelector: ValueSelector, _varItem: Var) => {
       const { conversationVariables, setControlPromptEditorRerenderKey, dataSourceList } =
@@ -288,8 +290,8 @@ const ConditionItem = ({
         delete draft.key
         delete draft.sub_variable_condition
         delete draft.numberVarType
-        setTimeout(() => setControlPromptEditorRerenderKey(Date.now()))
       })
+      rerenderTimeout.start(0, () => setControlPromptEditorRerenderKey(Date.now()))
       doUpdateCondition(newCondition)
       setOpen(false)
     },
@@ -302,6 +304,7 @@ const ConditionItem = ({
       buildInTools,
       customTools,
       mcpTools,
+      rerenderTimeout,
       workflowTools,
       workflowStore,
     ],

@@ -56,7 +56,7 @@ it('validates the URL, prevents duplicate imports, then replaces the editable sc
   const error = screen.getByRole('dialog', { name: 'tools.createTool.urlError' })
   await expect.element(error).toBeVisible()
   await error.hover()
-  await error.getByRole('button', { name: 'Close notification' }).click()
+  await error.getByRole('button', { name: 'common.toast.close' }).click()
   await expect.element(error).not.toBeInTheDocument()
   await expect.element(popup).not.toBeInTheDocument()
   await trigger.click()
