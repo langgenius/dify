@@ -40,17 +40,16 @@ describe('EvaluationUpgradePreview', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('shares its read-only layout without the upgrade card, keeping the docs link usable', () => {
+  it('shares its read-only layout without the upgrade card', () => {
     renderWithConsoleQuery(<EvaluationPreviewLayout resourceType="snippets" />, {
       systemFeatures: { deployment_edition: 'CLOUD' },
     })
 
     expect(screen.queryByText('evaluation.upgradePreview.title')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Upgrade from/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /common\.operation\.learnMore/ })).toHaveAttribute(
-      'href',
-      expect.stringContaining('/use-dify/evaluate/run-evaluations'),
-    )
+    expect(
+      screen.queryByRole('link', { name: /common\.operation\.learnMore/ }),
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /evaluation\.metrics\.add/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: /evaluation\.batch\.uploadAndRun/ })).toBeDisabled()
   })

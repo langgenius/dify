@@ -51,7 +51,7 @@ it('links the custom evaluator guide from its explanation', async () => {
   render(
     <SelectorFooter
       {...props}
-      infoDocPath="/use-dify/evaluate/custom-evaluators"
+      infoDocPath="/use-dify/build/chatbot"
       onClick={vi.fn()}
     />,
   )
@@ -60,7 +60,7 @@ it('links the custom evaluator guide from its explanation', async () => {
   const docLink = await screen.findByRole('link', { name: /operation\.learnMore/ })
   expect(docLink).toHaveAttribute(
     'href',
-    'https://docs.example.com/use-dify/evaluate/custom-evaluators',
+    'https://docs.example.com/use-dify/build/chatbot',
   )
   expect(docLink).toHaveAttribute('target', '_blank')
 })
