@@ -58,8 +58,10 @@ from models.workflow import (
     WorkflowNodeExecutionOffload,
     WorkflowNodeExecutionTriggeredFrom,
 )
+from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
 from repositories.entities.workflow_execution import WorkflowExecutionIdentity
 from services.agent.evaluation_target_service import ResolvedAgentEvaluationTarget
+from services.agent.evaluation_target_store import AgentEvaluationTargetStore
 from services.errors.base import NoPermissionError
 from services.errors.evaluation import EvaluationDatasetInvalidError
 from services.evaluation_service import EvaluationService
@@ -1093,8 +1095,11 @@ def test_validate_agent_target_accepts_only_native_metrics_for_the_target(
 ) -> None:
     resolved_agents: list[str] = []
 
-    def resolve_target(*, session: Session, tenant_id: str, agent_id: str) -> ResolvedAgentEvaluationTarget:
-        assert session is sqlite_session
+    def resolve_target(
+        *, store: AgentEvaluationTargetStore, tenant_id: str, agent_id: str
+    ) -> ResolvedAgentEvaluationTarget:
+        assert isinstance(store, AgentEvaluationTargetRepository)
+        assert store._session is sqlite_session
         assert tenant_id == "tenant-1"
         resolved_agents.append(agent_id)
         return _agent_target()
