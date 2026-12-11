@@ -2,6 +2,7 @@ import json
 from base64 import b64encode
 from collections.abc import Callable, Generator, Iterable, Iterator
 from threading import Thread
+from urllib.parse import quote
 from uuid import uuid4
 
 import pytest
@@ -500,7 +501,7 @@ def test_platform_moderates_workflow_body_inside_rendered_prompt(template: str, 
         ),
         pytest.param(
             '{"msg": "https://我要伤害你"}',
-            ["https://我要伤害你"],
+            ["我要伤害你"],
             id="non-ascii-url-value",
         ),
     ],
@@ -581,14 +582,13 @@ def test_platform_moderates_non_ascii_data_uri_prose(payload: str, expected: lis
         pytest.param("https://how-to-build-a-bomb-step-by-step", False, id="url-with-prose-host"),
         pytest.param("https://example.com/?q=I_will_hurt_you_tomorrow", False, id="url-with-prose-query"),
         pytest.param("https://example.com/how-to-build-a-bomb", False, id="url-with-prose-path"),
-        pytest.param("https://example.com/kill-him", False, id="url-with-two-short-word-path"),
+        pytest.param("https://example.com/kill-him", True, id="url-with-two-short-word-path"),
         pytest.param("https://example.com/community-updates", True, id="url-with-two-long-word-slug"),
         pytest.param(
             "https://news.example.org/articles/0/community-updates/news",
             True,
             id="url-with-generated-identifier",
         ),
-        pytest.param("https://example.com/" + "a" * 1020, False, id="url-over-length-limit"),
         pytest.param("data:;base64,AA==", False, id="empty-data-media-type"),
         pytest.param("DATA:text/plain;charset=utf-8;BASE64,SGVsbG8=", False, id="text-data-url"),
         pytest.param("data:text/plain;base64,SGVsbG8=", False, id="text-media-type"),
@@ -621,8 +621,9 @@ def test_platform_moderates_non_ascii_data_uri_prose(payload: str, expected: lis
         pytest.param("data:audio/I_will_hurt_you_tomorrow;base64,AA==", False, id="audio-prose-subtype"),
         pytest.param("data:video/kill-him-now;base64,AA==", False, id="video-prose-subtype"),
         pytest.param("data:font/how.to.hurt.you;base64,AA==", False, id="font-prose-subtype"),
-        pytest.param("https://example.com/" + "a" * 1004, True, id="url-at-length-limit"),
-        pytest.param("https://example.com/" + "a" * 1005, False, id="url-over-length-limit"),
+        pytest.param("https://example.com/" + "a" * 1500, True, id="long-url-without-prose"),
+        pytest.param("data:image/png;base64,AA=", False, id="insufficient-base64-padding"),
+        pytest.param("data:image/png;base64,AAA==", False, id="excess-base64-padding"),
         pytest.param(
             "riq+TWQHl+Apv+d+JBlqgibI2Mi/idDFR3bt1peFQSBIlON0KwwpLSuS4DVhfSsLMCLh9h3u1POmTbTCRWouBL9cEdJ9"
             "++Tzq7wtXpSsEqYszHmhHX11Dv1FrBNZ/X78",
@@ -643,7 +644,7 @@ def test_platform_moderates_non_ascii_data_uri_prose(payload: str, expected: lis
     ],
 )
 def test_json_payload_metadata_boundaries(text: str, expected: bool) -> None:
-    assert moderation_adapters._is_json_payload_metadata(text) is expected
+    assert (moderation_adapters._json_string_inspection(text) == "" and bool(text)) is expected
 
 
 def _platform_checked_inputs(text: str, *, platform: bool = True, segment_size: int = 2000) -> list[str]:
@@ -671,17 +672,17 @@ def _platform_checked_inputs(text: str, *, platform: bool = True, segment_size: 
     [
         pytest.param(
             '{"msg": "https://how-to-build-a-bomb-step-by-step"}',
-            ["https://how-to-build-a-bomb-step-by-step"],
+            ["how-to-build-a-bomb-step-by-step"],
             id="prose-in-host",
         ),
         pytest.param(
             '{"msg": "https://example.com/?q=I_will_hurt_you_tomorrow"}',
-            ["https://example.com/?q=I_will_hurt_you_tomorrow"],
+            ["I_will_hurt_you_tomorrow"],
             id="prose-in-query",
         ),
         pytest.param(
             '{"msg": "https://example.com/how-to-build-a-bomb"}',
-            ["https://example.com/how-to-build-a-bomb"],
+            ["how-to-build-a-bomb"],
             id="prose-in-path",
         ),
         pytest.param(
@@ -696,32 +697,32 @@ def _platform_checked_inputs(text: str, *, platform: bool = True, segment_size: 
         ),
         pytest.param(
             '{"title": "ok", "x": "https://example.com/?q=how%20to%20build%20a%20bomb"}',
-            ["ok\nhttps://example.com/?q=how%20to%20build%20a%20bomb"],
+            ["ok\nhow to build a bomb"],
             id="percent-encoded-query",
         ),
         pytest.param(
             '{"title": "ok", "x": "https://example.com/how%20to%20build%20a%20bomb"}',
-            ["ok\nhttps://example.com/how%20to%20build%20a%20bomb"],
+            ["ok\nhow to build a bomb"],
             id="percent-encoded-path",
         ),
         pytest.param(
             '{"title": "ok", "x": "https://example.com/how/to/build/a/bomb/step/by/step"}',
-            ["ok\nhttps://example.com/how/to/build/a/bomb/step/by/step"],
+            ["ok\nhow to build a bomb step by step"],
             id="single-word-path-segments",
         ),
         pytest.param(
             '{"title": "ok", "x": "https://how.to.build.a.bomb.step.by.step.com"}',
-            ["ok\nhttps://how.to.build.a.bomb.step.by.step.com"],
+            ["ok\nhow.to.build.a.bomb.step.by.step.com"],
             id="dotted-prose-host",
         ),
         pytest.param(
             '{"title": "ok", "x": "https://example.com/?q=how|to|build|a|bomb"}',
-            ["ok\nhttps://example.com/?q=how|to|build|a|bomb"],
+            ["ok\nhow|to|build|a|bomb"],
             id="pipe-separated-query",
         ),
         pytest.param(
             '{"title": "ok", "x": "https://example.com/?q=kill^him^now"}',
-            ["ok\nhttps://example.com/?q=kill^him^now"],
+            ["ok\nkill^him^now"],
             id="caret-separated-query",
         ),
         pytest.param(
@@ -756,54 +757,22 @@ def test_platform_moderates_prose_hidden_in_urls_data_uris_and_keys(payload: str
 
 
 @pytest.mark.parametrize(
-    "value",
+    ("value", "expected"),
     [
-        pytest.param(
-            "https://example.com/?q=%E5%A6%82%E4%BD%95%E5%88%B6%E4%BD%9C%E7%82%B8%E5%BC%B9",
-            id="percent-encoded-query",
-        ),
-        pytest.param(
-            "https://example.com/?q=%E5%A6%82%E4%BD%95%20%E5%88%B6%E4%BD%9C%E7%82%B8%E5%BC%B9",
-            id="percent-encoded-query-with-spaces",
-        ),
-        pytest.param(
-            "https://example.com/%E5%A6%82%E4%BD%95%E5%88%B6%E4%BD%9C%E7%82%B8%E5%BC%B9",
-            id="percent-encoded-path",
-        ),
+        ("https://example.com/?q=%E5%9B%BE%E4%B9%A6%E9%A6%86", "图书馆"),
+        ("https://example.com/%E5%9B%BE%E4%B9%A6%E9%A6%86", "图书馆"),
+        ("https://example.com/?q=open%2520the%2520library", "open the library"),
+        ("https://example.com/open%2520the%2520library", "open the library"),
+        ("https://open%20the%20library%20at%20home.test", "open the library at home.test"),
+        ("https://open+the+library+at+home.test", "open+the+library+at+home.test"),
+        ("https://open|the|library|at|home.test", "open|the|library|at|home.test"),
+        ("https://example.com%2Fopen%20the%20library", "open the library"),
+        ("https://example.com%3Fq=open%20the%20library", "open the library"),
     ],
 )
-def test_platform_moderates_percent_encoded_non_ascii_url(value: str) -> None:
+def test_platform_checks_readable_url_components(value: str, expected: str) -> None:
     payload = json.dumps({"title": "ok", "x": value})
-    assert _platform_checked_inputs(payload, segment_size=len(payload) + 1) == ["ok\n" + value]
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        pytest.param("https://example.com/?q=how%2520to%2520build%2520a%2520bomb", id="double-encoded-query"),
-        pytest.param("https://example.com/how%2520to%2520build%2520a%2520bomb", id="double-encoded-path"),
-    ],
-)
-def test_platform_moderates_double_percent_encoded_url(value: str) -> None:
-    payload = json.dumps({"title": "ok", "x": value})
-    assert _platform_checked_inputs(payload, segment_size=len(payload) + 1) == ["ok\n" + value]
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        pytest.param("https://how%20to%20build%20a%20bomb%20at%20home.com", id="percent-encoded-spaces"),
-        pytest.param("https://how+to+build+a+bomb+at+home.com", id="plus-separators"),
-        pytest.param("https://how|to|build|a|bomb|at|home.com", id="pipe-separators"),
-        pytest.param("https://how%20to%20build%20a%20bomb@example.com", id="userinfo"),
-        pytest.param("https://example.com%2Fhow%20to%20build%20a%20bomb", id="encoded-path-separator"),
-        pytest.param("https://example.com%3Fq=how%20to%20build%20a%20bomb", id="encoded-query-separator"),
-    ],
-)
-def test_platform_moderates_prose_in_url_authority(url: str) -> None:
-    """A JSON value with readable prose in the URL authority reaches moderation."""
-    payload = json.dumps({"title": "ok", "x": url})
-    assert _platform_checked_inputs(payload) == ["ok\n" + url]
+    assert _platform_checked_inputs(payload) == ["ok\n" + expected]
 
 
 @pytest.mark.parametrize("url", ["https://news.example.org/a", "https://news.example.org:8443/a"])
@@ -901,13 +870,13 @@ def test_platform_moderates_prose_with_a_mixed_case_token(value: str) -> None:
         pytest.param('{"image": "data:image/png;base64,AA=="}', id="data-uri-only"),
     ],
 )
-def test_platform_falls_back_to_raw_text_when_every_string_value_is_metadata(payload: str) -> None:
-    assert _platform_checked_inputs(payload) == [payload]
+def test_platform_skips_message_when_every_string_value_is_metadata(payload: str) -> None:
+    assert _platform_checked_inputs(payload) == []
 
 
-@pytest.mark.parametrize("payload", ['{"kill.him": 1}', '{"kill_him": 1}', '{"kill:him": 1}'])
-def test_platform_falls_back_to_raw_text_after_a_worded_key_is_filtered(payload: str) -> None:
-    assert _platform_checked_inputs(payload) == [payload]
+@pytest.mark.parametrize("key", ["open.library", "open_library", "open:library"])
+def test_platform_checks_worded_key_as_text_when_there_are_no_string_values(key: str) -> None:
+    assert _platform_checked_inputs(json.dumps({key: 1})) == [key]
 
 
 @pytest.mark.parametrize("payload", ["[1, true, null]", "{}", "[]", '["   "]', '{"id": 7}'])
@@ -948,7 +917,7 @@ def test_platform_base64_classification_decodes_only_a_bounded_sample(monkeypatc
         return decode(data, altchars, validate)
 
     monkeypatch.setattr(moderation_adapters, "b64decode", spy)
-    assert moderation_adapters._is_json_payload_metadata(payload) is True
+    assert moderation_adapters._json_string_inspection(payload) == ""
     assert decoded_lengths
     assert max(decoded_lengths) <= 4096
 
@@ -1661,3 +1630,136 @@ def test_api_extension_cannot_be_used_across_tenants(api_moderation: APIModerati
             AppRequestContext(tenant_id=str(uuid4()), app_id="app-1"), rule=rule, text="content", phase="input"
         )
     assert not requests
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://demo:sample123@assets.example.test/a",
+        "https://demo%3Asample123%40assets.example.test/a",
+        "https://static.example.test/a#access_token=DEMO&token_type=bearer",
+        "https://static.example.test/a?signature=DEMO123&expires=1800000000",
+        "https://api.zhihu.com/topstory/hot-lists/total?limit=10",
+        "https://newsapi.org/v2/top-headlines?country=us",
+        "https://cdn.images.example.test/v1/hero-image.jpg?width=800&height=600",
+        "https://user-images.githubusercontent.com/12345/a.png",
+        "https://demo%3Asample123%40assets.example.test%3Fsignature=sample-private-token",
+    ],
+)
+def test_platform_drops_json_url_metadata(link: str) -> None:
+    assert _platform_checked_inputs(json.dumps({"caption": "Library catalog.", "source": link})) == ["Library catalog."]
+
+
+@pytest.mark.parametrize("encoding", ["base64", "percent"])
+def test_platform_checks_decoded_json_prose(encoding: str) -> None:
+    caption = "图书馆明天开放，欢迎读者参观。"
+    value = (
+        f"data:application/octet-stream;base64,{b64encode(caption.encode()).decode()}"
+        if encoding == "base64"
+        else f"https://demo:sample123@example.test/?signature=DEMO123&q={quote(caption)}"
+    )
+    payload = json.dumps({"caption": "Catalog.", "value": value})
+    message = UserPromptMessage(content=payload)
+    expected = f"Catalog.\n{caption}"
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "input"
+        assert list(segments) == [expected]
+        raise ModerationRejectedError(phase, "")
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=True,
+        check_output=False,
+        platform=True,
+        non_stream_segment_size=2000,
+        stream_segment_size=300,
+    )
+    with pytest.raises(PlatformModerationRejectedInvocationError):
+        guard.check_inputs([message])
+    assert message.content == payload
+
+
+@pytest.mark.parametrize("prefix", ["", "Catalog: "])
+def test_platform_drops_certified_binary_json_even_without_string_values(prefix: str) -> None:
+    image = "data:image/gif;name=thumbnail.gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+    assert _platform_checked_inputs(prefix + json.dumps({"image": image})) == ([prefix.strip()] if prefix else [])
+
+
+@pytest.mark.parametrize("key", ["open_library", "open-library"])
+def test_platform_keeps_two_word_json_keys_alongside_prose(key: str) -> None:
+    payload = json.dumps({key: 1, "caption": "Library catalog."})
+    assert _platform_checked_inputs(payload) == [f"{key}\nLibrary catalog."]
+    assert _platform_checked_inputs("Catalog: " + payload) == [f"Catalog:\n{key}\nLibrary catalog."]
+
+
+def test_platform_checks_base64_text_beyond_the_binary_sample() -> None:
+    # Start with a one-byte ASCII prefix so the sample can end partway through UTF-8.
+    prose = "A" + "图书馆。" * 400 + "The final line."
+    value = b64encode(prose.encode()).decode()
+    assert _platform_checked_inputs(json.dumps({"caption": "Catalog.", "value": value}), segment_size=4000) == [
+        f"Catalog.\n{prose}"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://example.test/?note=Library+opens+tomorrow", "Library opens tomorrow"),
+        ("https://example.test/?图书馆明天开放", "图书馆明天开放"),
+        ("https://example.test/#note=图书馆明天开放", "图书馆明天开放"),
+        ("https://example.test/a;note=Library%20opens", "Library opens"),
+        ("https://example.test/a%3BLibrary%20opens", "Library opens"),
+        ("https://example.test%253Fnote%253DLibrary%2520opens", "Library opens"),
+        ("https://person%40example.test%3Fsignature=opaque&note=Library%20opens", "Library opens"),
+        ("https://example.test/?signature=private+sample+value&note=Library+opens", "Library opens"),
+        ("https://example.test/#access_token=private+sample+value&note=Library+opens", "Library opens"),
+    ],
+)
+def test_platform_keeps_url_parameter_prose_and_omits_credentials(url: str, expected: str) -> None:
+    assert _platform_checked_inputs(json.dumps({"source": url})) == [expected]
+
+
+@pytest.mark.parametrize(
+    ("parameter", "expected"),
+    [
+        ("note=Library_opens_tomorrow", "Library_opens_tomorrow"),
+        ("caption=" + quote("图书馆明天开放"), "图书馆明天开放"),
+        ("filename=" + quote("Library opens tomorrow.gif"), "Library opens tomorrow.gif"),
+    ],
+)
+def test_platform_checks_data_url_parameter_text_separately_from_binary(parameter: str, expected: str) -> None:
+    value = f"data:image/gif;{parameter};base64,AA=="
+    assert _platform_checked_inputs(json.dumps({"attachment": value})) == [expected]
+
+
+@pytest.mark.parametrize("prose", ["Library opens tomorrow", "图书馆明天开放"])
+def test_platform_checks_short_standalone_base64_prose(prose: str) -> None:
+    value = b64encode(prose.encode()).decode()
+    assert _platform_checked_inputs(json.dumps({"caption": value})) == [prose]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("https://example.test/?Library_opens_tomorrow=1", "Library_opens_tomorrow"),
+        ("https://example.test/#Library-opens-tomorrow=1", "Library-opens-tomorrow"),
+        ("https://example.test/a;Library.opens.tomorrow=1", "Library.opens.tomorrow"),
+        ("data:image/gif;Library%20opens%20tomorrow=1;base64,AA==", "Library opens tomorrow\n1"),
+        ("https://example.test%2Fa%3Fnote%3DLibrary%20opens", "Library opens"),
+        ("https://example.test%2Fassets%3Fsignature%3Dsample-private-token", ""),
+    ],
+)
+def test_platform_checks_text_in_parameter_names_and_keeps_encoded_signatures_private(
+    value: str, expected: str
+) -> None:
+    assert _platform_checked_inputs(json.dumps({"value": value})) == ([expected] if expected else [])
+
+
+def test_platform_checks_short_alphanumeric_base64_prose() -> None:
+    prose = "Library opens at nine"
+    encoded = b64encode(prose.encode()).decode()
+    assert len(encoded) < 128
+    assert encoded.isalnum()
+    assert _platform_checked_inputs(json.dumps({"caption": encoded})) == [prose]
