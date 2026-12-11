@@ -5,51 +5,45 @@ import { Button as BaseButton } from '@base-ui/react/button'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
 import {
+  sharedButtonBaseClassName,
   sharedButtonDestructiveCompoundVariants,
   sharedButtonToneVariants,
   sharedButtonVariants,
 } from '../internal/button-variants'
-import { focusRingClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 /**
  * Returns the class names of `Button` for a variant, size, and tone, so a link can share the
  * button's look without button semantics.
  */
-const buttonVariants = cva(
-  [
-    focusRingClassName,
-    'inline-flex items-center justify-center overflow-hidden whitespace-nowrap data-disabled:cursor-not-allowed',
-  ],
-  {
-    variants: {
-      variant: sharedButtonVariants,
-      /**
-       * The height, padding, and type scale of the button.
-       * @default 'medium'
-       */
-      size: {
-        small: 'h-6 gap-1 rounded-md px-2.25 text-xs font-medium',
-        medium: 'h-8 gap-1 rounded-lg px-3.5 text-[13px] leading-4 font-medium',
-        large: 'h-9 gap-1.5 rounded-[10px] px-4 text-sm font-semibold',
-      },
-      tone: sharedButtonToneVariants,
+const buttonVariants = cva([...sharedButtonBaseClassName, 'overflow-hidden whitespace-nowrap'], {
+  variants: {
+    variant: sharedButtonVariants,
+    /**
+     * The height, padding, and type scale of the button.
+     * @default 'medium'
+     */
+    size: {
+      small: 'h-6 gap-1 rounded-md px-2.25 text-xs font-medium',
+      medium: 'h-8 gap-1 rounded-lg px-3.5 text-[13px] leading-4 font-medium',
+      large: 'h-9 gap-1.5 rounded-[10px] px-4 text-sm font-semibold',
     },
-    compoundVariants: [
-      {
-        variant: 'primary',
-        size: 'small',
-        class: 'gap-0.75 px-2',
-      },
-      ...sharedButtonDestructiveCompoundVariants,
-    ],
-    defaultVariants: {
-      variant: 'secondary',
-      size: 'medium',
-      tone: 'default',
-    },
+    tone: sharedButtonToneVariants,
   },
-)
+  compoundVariants: [
+    {
+      variant: 'primary',
+      size: 'small',
+      class: 'gap-0.75 px-2',
+    },
+    ...sharedButtonDestructiveCompoundVariants,
+  ],
+  defaultVariants: {
+    variant: 'secondary',
+    size: 'medium',
+    tone: 'default',
+  },
+})
 
 type ButtonVariantProps = NonNullableVariantProps<typeof buttonVariants>
 type AccentButtonVariant = 'secondary-accent' | 'ghost-accent'
