@@ -15,6 +15,7 @@ import {
   SelectLabel,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useCallback, useState } from 'react'
@@ -172,7 +173,7 @@ function SourcesPageContent({
         </div>
       ) : waitingForInitialSource && !sources?.length ? (
         <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-          <LoadingPlaceholder />
+          <Spinner aria-label={tCommon(($) => $.loading)} />
           <p className="body-sm-regular text-text-tertiary">
             {t(($) => $.awaitingInitialSource, { ns: 'knowledgeSources' })}
           </p>

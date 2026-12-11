@@ -424,7 +424,7 @@ const ensureShellctlSandboxImage = async () => {
       shellctlImage,
       '.',
     ],
-    cwd: difyAgentRuntimeDir,
+    cwd: rootDir,
   })
 }
 

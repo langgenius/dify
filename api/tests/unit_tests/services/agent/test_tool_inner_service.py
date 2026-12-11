@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import Connection, Engine, create_engine, event
+from sqlalchemy import Connection, Engine, create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import core.db.session_factory as session_factory_module
@@ -21,17 +21,32 @@ from core.tools.errors import (
     ToolProviderNotFoundError,
 )
 from core.workflow.file_reference import build_file_reference, is_canonical_file_reference, resolve_file_record_id
+from extensions.application_services.agent import build_agent_tool_inner_service
 from graphon.file import File, FileTransferMethod, FileType
 from models import ToolFile
 from models.model import App, AppMode
-from services.agent_tool_inner_service import AgentToolInnerService
+from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from services.agent.tool_inner_service import AgentToolInnerService
 from services.entities.agent_tool_inner import AgentToolInvokeRequest
-from services.errors.agent_tool_inner import AgentToolInnerServiceError
+from services.errors.agent_inner import (
+    AgentInnerAppNotFoundError,
+    AgentInnerAppTenantMismatchError,
+    AgentToolCredentialInvalidError,
+    AgentToolDeclarationNotFoundError,
+    AgentToolInvocationFailedError,
+    AgentToolParametersInvalidError,
+    AgentToolUnexpectedError,
+)
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
-def _service() -> AgentToolInnerService:
-    return AgentToolInnerService(knowledge_retrieval=make_knowledge_retriever())
+def _service(session: Session) -> AgentToolInnerService:
+    session_factory = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
+    return build_agent_tool_inner_service(
+        apps=AppDefinitionQueryRepository(session_factory=session_factory),
+        database_client=session_factory,
+        knowledge_retrieval=make_knowledge_retriever(),
+    )
 
 
 def _request() -> AgentToolInvokeRequest:
@@ -97,14 +112,14 @@ def _messages() -> Generator[ToolInvokeMessage]:
 def _invoke_observation(session: Session, messages: list[ToolInvokeMessage]) -> str:
     """Exercise the public service with the resolved tool's transformed messages."""
     with (
-        patch("services.agent_tool_inner_service.ToolManager.get_agent_tool_runtime", return_value=_FakeTool()),
-        patch("services.agent_tool_inner_service.ToolEngine.generic_invoke", return_value=iter(messages)),
+        patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", return_value=_FakeTool()),
+        patch("services.agent.tool_runtime_gateway.ToolEngine.generic_invoke", return_value=iter(messages)),
         patch(
-            "services.agent_tool_inner_service.ToolFileMessageTransformer.transform_tool_invoke_messages",
+            "services.agent.tool_runtime_gateway.ToolFileMessageTransformer.transform_tool_invoke_messages",
             side_effect=lambda messages, **_kwargs: messages,
         ),
     ):
-        return _service().invoke(_request(), session=session).observation
+        return _service(session).invoke(_request()).observation
 
 
 @pytest.mark.parametrize("message_type", ["image_link", "binary_link", "link"])
@@ -161,24 +176,42 @@ def test_media_tool_observations_read_tool_files_committed_in_separate_transacti
         monkeypatch.setattr("core.tools.tool_file_manager.storage.save", lambda *_args: None)
         with snapshot_factory() as setup_session:
             _persist_app(setup_session)
+            service = _service(setup_session)
 
         blob_message = ToolInvokeMessage(
             type=ToolInvokeMessage.MessageType.BLOB,
             message=ToolInvokeMessage.BlobMessage(blob=b"png-bytes"),
             meta={"mime_type": "image/png", "filename": "chart.png"},
         )
+        pinned_reads: list[ToolFile | None] = []
+
+        def execute_tool(*, session: Session, **_kwargs: object) -> Generator[ToolInvokeMessage]:
+            # Pin the actual tool execution transaction before the transformer
+            # commits its ToolFile independently of that transaction.
+            assert session.get(App, "app-1") is not None
+
+            @event.listens_for(session, "before_commit")
+            def _check_pinned_snapshot(execution_session: Session) -> None:
+                pinned_reads.append(
+                    execution_session.scalar(
+                        select(ToolFile).where(ToolFile.tenant_id == "tenant-1", ToolFile.name == "chart.png")
+                    )
+                )
+
+            yield blob_message
+
         with (
-            snapshot_factory() as outer_session,
-            patch("services.agent_tool_inner_service.ToolManager.get_agent_tool_runtime", return_value=_FakeTool()),
-            patch("services.agent_tool_inner_service.ToolEngine.generic_invoke", return_value=iter([blob_message])),
+            patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", return_value=_FakeTool()),
+            patch("services.agent.tool_runtime_gateway.ToolEngine.generic_invoke", side_effect=execute_tool),
         ):
-            response = _service().invoke(_request(), session=outer_session)
+            response = service.invoke(_request())
             summary = json.loads(response.observation.split("Tool generated media file: ")[1].split(" (call")[0])
             record_id = resolve_file_record_id(summary["reference"])
             assert record_id is not None
-            # Prove the outer session's MVCC snapshot remained pinned before the ToolFile commit.
-            assert outer_session.get(ToolFile, record_id) is None
 
+        assert pinned_reads == [None]
+        with snapshot_factory() as persisted:
+            assert persisted.get(ToolFile, record_id) is not None
         assert summary["transfer_method"] == "tool_file"
         assert (summary["filename"], summary["mime_type"], summary["size"]) == ("chart.png", "image/png", 9)
     finally:
@@ -303,22 +336,30 @@ def test_invoke_uses_agent_tool_runtime_and_returns_observation(
     expected_tool_invoke_from: ToolInvokeFrom,
 ) -> None:
     fake_tool = _FakeTool()
-    _persist_app(sqlite_session)
+    app = _persist_app(sqlite_session)
+
+    def execute_tool(*, session: Session, **_kwargs: object) -> Generator[ToolInvokeMessage]:
+        current_app = session.get_one(App, app.id)
+        current_app.name = "intermediate tool commit"
+        session.commit()
+        current_app.name = "completed tool invocation"
+        session.flush()
+        yield from _messages()
 
     with (
         patch(
-            "services.agent_tool_inner_service.ToolManager.get_agent_tool_runtime",
+            "services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime",
             return_value=fake_tool,
         ) as mock_get_runtime,
-        patch("services.agent_tool_inner_service.ToolEngine.generic_invoke", return_value=_messages()) as mock_invoke,
+        patch("services.agent.tool_runtime_gateway.ToolEngine.generic_invoke", side_effect=execute_tool) as mock_invoke,
         patch(
-            "services.agent_tool_inner_service.ToolFileMessageTransformer.transform_tool_invoke_messages",
+            "services.agent.tool_runtime_gateway.ToolFileMessageTransformer.transform_tool_invoke_messages",
             side_effect=lambda messages, **_kwargs: messages,
         ),
     ):
         request = _request()
         request.caller.workflow_id = workflow_id
-        response = _service().invoke(request, session=sqlite_session)
+        response = _service(sqlite_session).invoke(request)
 
     assert response.observation == "ok"
     assert response.metadata == {
@@ -338,42 +379,50 @@ def test_invoke_uses_agent_tool_runtime_and_returns_observation(
     assert fake_tool.runtime.dify_run_context.trace_session_id == "trace-session-1"
     assert fake_tool.runtime.tool_invoke_from is expected_tool_invoke_from
     mock_invoke.assert_called_once()
+    sqlite_session.refresh(app)
+    assert app.name == "completed tool invocation"
 
 
 def test_invoke_raises_app_not_found_when_session_has_no_app(sqlite_session: Session) -> None:
-    with pytest.raises(AgentToolInnerServiceError) as exc_info:
-        _service().invoke(_request(), session=sqlite_session)
+    with pytest.raises(AgentInnerAppNotFoundError) as exc_info:
+        _service(sqlite_session).invoke(_request())
 
-    assert exc_info.value.error_code == "app_not_found"
-    assert exc_info.value.status_code == 404
-    assert exc_info.value.description == "App not found."
+    assert str(exc_info.value) == "App not found."
 
 
 def test_invoke_raises_app_tenant_mismatch_when_app_belongs_to_other_tenant(sqlite_session: Session) -> None:
     _persist_app(sqlite_session, tenant_id="tenant-2")
 
-    with pytest.raises(AgentToolInnerServiceError) as exc_info:
-        _service().invoke(_request(), session=sqlite_session)
+    with pytest.raises(AgentInnerAppTenantMismatchError) as exc_info:
+        _service(sqlite_session).invoke(_request())
 
-    assert exc_info.value.error_code == "app_tenant_mismatch"
-    assert exc_info.value.status_code == 403
-    assert exc_info.value.description == "App does not belong to the caller tenant."
+    assert str(exc_info.value) == "App does not belong to the caller tenant."
 
 
 def test_invoke_maps_tool_runtime_app_not_found_value_error_to_specific_error_code(sqlite_session: Session) -> None:
     fake_tool = _FakeTool()
-    _persist_app(sqlite_session)
+    app = _persist_app(sqlite_session)
+
+    def fail_after_intermediate_commit(*, session: Session, **_kwargs: object) -> None:
+        current_app = session.get_one(App, app.id)
+        current_app.name = "intermediate tool commit"
+        session.commit()
+        current_app.name = "uncommitted tool invocation"
+        session.flush()
+        raise ValueError("app not found")
 
     with (
-        patch("services.agent_tool_inner_service.ToolManager.get_agent_tool_runtime", return_value=fake_tool),
-        patch("services.agent_tool_inner_service.ToolEngine.generic_invoke", side_effect=ValueError("app not found")),
+        patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", return_value=fake_tool),
+        patch(
+            "services.agent.tool_runtime_gateway.ToolEngine.generic_invoke", side_effect=fail_after_intermediate_commit
+        ),
     ):
-        with pytest.raises(AgentToolInnerServiceError) as exc_info:
-            _service().invoke(_request(), session=sqlite_session)
+        with pytest.raises(AgentInnerAppNotFoundError) as exc_info:
+            _service(sqlite_session).invoke(_request())
 
-    assert exc_info.value.error_code == "app_not_found"
-    assert exc_info.value.status_code == 404
-    assert exc_info.value.description == "App not found."
+    assert str(exc_info.value) == "App not found."
+    sqlite_session.refresh(app)
+    assert app.name == "intermediate tool commit"
 
 
 def test_invoke_maps_tool_invoke_error_without_private_tool_engine_helper(sqlite_session: Session) -> None:
@@ -381,33 +430,36 @@ def test_invoke_maps_tool_invoke_error_without_private_tool_engine_helper(sqlite
     _persist_app(sqlite_session)
 
     with (
-        patch("services.agent_tool_inner_service.ToolManager.get_agent_tool_runtime", return_value=fake_tool),
+        patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", return_value=fake_tool),
         patch(
-            "services.agent_tool_inner_service.ToolEngine.generic_invoke",
+            "services.agent.tool_runtime_gateway.ToolEngine.generic_invoke",
             side_effect=ToolInvokeError("workflow crashed"),
         ),
     ):
-        with pytest.raises(AgentToolInnerServiceError) as exc_info:
-            _service().invoke(_request(), session=sqlite_session)
+        with pytest.raises(AgentToolInvocationFailedError) as exc_info:
+            _service(sqlite_session).invoke(_request())
 
-    assert exc_info.value.error_code == "agent_tool_invoke_failed"
+    assert str(exc_info.value) == "workflow crashed"
 
 
 @pytest.mark.parametrize(
-    ("error", "expected_code"),
+    ("error", "expected_error"),
     [
-        (ToolProviderNotFoundError("provider gone"), "agent_tool_declaration_not_found"),
-        (ToolProviderCredentialValidationError("credential invalid"), "agent_tool_credential_invalid"),
-        (ToolParameterValidationError("query is required"), "tool_parameters_invalid"),
+        (ToolProviderNotFoundError("provider gone"), AgentToolDeclarationNotFoundError),
+        (ToolProviderCredentialValidationError("credential invalid"), AgentToolCredentialInvalidError),
+        (ToolParameterValidationError("query is required"), AgentToolParametersInvalidError),
+        (ValueError("invalid tool request"), AgentToolInvocationFailedError),
+        (RuntimeError("unexpected runtime failure"), AgentToolUnexpectedError),
     ],
 )
-def test_invoke_maps_runtime_lookup_errors_to_service_error_codes(
-    sqlite_session: Session, error: Exception, expected_code: str
+def test_invoke_maps_runtime_lookup_errors_to_domain_errors(
+    sqlite_session: Session, error: Exception, expected_error: type[Exception]
 ) -> None:
     _persist_app(sqlite_session)
 
-    with patch("services.agent_tool_inner_service.ToolManager.get_agent_tool_runtime", side_effect=error):
-        with pytest.raises(AgentToolInnerServiceError) as exc_info:
-            _service().invoke(_request(), session=sqlite_session)
+    with patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", side_effect=error):
+        with pytest.raises(expected_error) as exc_info:
+            _service(sqlite_session).invoke(_request())
 
-    assert exc_info.value.error_code == expected_code
+    assert str(exc_info.value) == str(error)
+    assert exc_info.value.__cause__ is error

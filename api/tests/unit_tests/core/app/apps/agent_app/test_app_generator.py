@@ -27,6 +27,7 @@ import core.app.features.annotation_reply.annotation_reply as annotation_mod
 import core.moderation.input_moderation as input_moderation_mod
 from clients.agent_backend import FakeAgentBackendRunClient
 from clients.agent_backend import factory as agent_backend_factory
+from clients.agent_backend.request_builder import DIFY_SHELL_LAYER_ID
 from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
 from core.app.apps.agent_app import app_generator
@@ -532,6 +533,25 @@ class TestAppGeneratorCases:
 
             assert runner.run.call_args.kwargs["agent_config_snapshot_id"] == "s"
             assert runner.run.call_args.kwargs["session_scope_snapshot_id"] is None
+
+        def test_worker_forwards_agent_difyctl_pat_encrypted_to_runner(
+            self, generator, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+        ):
+            runner, _ = self._wire(generator, mocker)
+            agent_with_pat = _agent(agent_id="a")
+            agent_with_pat.difyctl_pat_encrypted = "enc:worker-pat"
+            resolved_config = _app_generator_snapshot(snapshot_id="s", agent_id="a")
+            monkeypatch.setattr(
+                generator,
+                "_resolve_agent_by_id",
+                lambda *_args, **_kwargs: (agent_with_pat, resolved_config, AgentSoulConfig()),
+            )
+            queue_manager = _FakeQueueManager()
+
+            self._call(generator, mocker, queue_manager)
+
+            runner.run.assert_called_once()
+            assert runner.run.call_args.kwargs["difyctl_pat_encrypted"] == "enc:worker-pat"
 
         def test_worker_passes_files_to_backend_runner_without_rewriting_query(self, generator, mocker: MockerFixture):
             runner, _ = self._wire(generator, mocker, guard_query="你看得见这张图片吗")
@@ -1373,6 +1393,9 @@ def test_finalization_commits_mapping_and_retries_without_creating_chat_state(
             ).model_dump(mode="json")
         }
     )
+    agent = sqlite_session.get(Agent, "agent1")
+    assert agent is not None
+    agent.difyctl_pat_encrypted = "enc:unused-pat"
     binding = sqlite_session.get(AgentWorkspaceBinding, "binding-1")
     assert binding is not None
     binding.session_snapshot = history.model_dump_json()
@@ -1413,8 +1436,12 @@ def test_finalization_commits_mapping_and_retries_without_creating_chat_state(
     def reject_input_guard(*_args: object, **_kwargs: object) -> None:
         pytest.fail("Internal finalization invoked input moderation or annotation lookup")
 
+    def reject_pat_decrypt(*_args: object, **_kwargs: object) -> str:
+        pytest.fail("Internal finalization must not decrypt Agent difyctl PAT")
+
     monkeypatch.setattr(input_moderation_mod.InputModeration, "check", reject_input_guard)
     monkeypatch.setattr(annotation_mod.AnnotationReplyFeature, "query", reject_input_guard)
+    monkeypatch.setattr("core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token", reject_pat_decrypt)
     generator = AgentAppGenerator()
     generator.finalize_build_chat(
         app_model=app_model,
@@ -1432,6 +1459,8 @@ def test_finalization_commits_mapping_and_retries_without_creating_chat_state(
     assert context.config["user_from"] == "account"
     assert context.config["invoke_from"] == "debugger"
     assert context.config["trace_id"] == "trace-1"
+    shell_layer = next(layer for layer in client.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID)
+    assert "difyctl_token" not in shell_layer.config
     generator.finalize_build_chat(app_model=app_model, user=user, conversation_id="conv", session=sqlite_session)
     assert client.request is not None
     assert client.request.session_snapshot == history

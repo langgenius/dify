@@ -1,6 +1,6 @@
 """Authenticated HTTP contract backed by the real accounting service and DB."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import TypedDict
 from uuid import uuid4
 
@@ -9,11 +9,17 @@ import sqlalchemy as sa
 from flask import Flask
 from flask.testing import FlaskClient
 from pydantic import JsonValue
+from redis import Redis
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.inner_api import bp as inner_api_bp
 from controllers.inner_api import inner_api_ns
-from models.agent_sandbox_usage import AgentSandboxUsageEvent
+from controllers.inner_api.agent.errors import sandbox_usage_http_error
+from enums import DeploymentEdition
+from extensions.ext_application_services import build_application_services
+from extensions.ext_redis import RedisClientWrapper
+from models.agent_sandbox_usage import AgentSandboxExecution, AgentSandboxUsageEvent
+from services.errors.agent_inner import SandboxUsageError, SandboxUsageFailure
 from tests.helpers.unit.config_override import config_overrides_context
 
 PROJECT = "431de237-596f-4d59-8a85-20a9846bf243"
@@ -32,11 +38,9 @@ class _BatchPayload(TypedDict):
     events: list[_EventPayload]
 
 
-@pytest.fixture
-def client() -> Iterator[FlaskClient]:
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(inner_api_bp)
+@pytest.fixture(autouse=True)
+def usage_config() -> Iterator[None]:
+    """Set up trusted Agent admission and a valid default metering scope for each test."""
     with config_overrides_context(
         PLUGIN_DAEMON_KEY="test-daemon",
         INNER_API_KEY_FOR_PLUGIN="test-inner",
@@ -44,7 +48,36 @@ def client() -> Iterator[FlaskClient]:
         AGENT_SANDBOX_METERING_PROJECT_ID=PROJECT,
         AGENT_SANDBOX_METERING_START_AT="2026-09-20T00:00:00Z",
     ):
-        yield app.test_client()
+        yield
+
+
+@pytest.fixture
+def client_factory(sqlite_session_factory: sessionmaker[Session]) -> Iterator[Callable[[], FlaskClient]]:
+    """Wire a real Inner API, capturing metering configuration over the test database."""
+    with Redis() as connection:
+        redis = RedisClientWrapper()
+        redis.initialize(connection)
+
+        def build_client() -> FlaskClient:
+            """Build a client with the configuration in effect when this factory is called."""
+            app = Flask(__name__)
+            app.config["TESTING"] = True
+            app.extensions["application_services"] = build_application_services(
+                database_client=sqlite_session_factory,
+                deployment_edition=DeploymentEdition.COMMUNITY,
+                initialization_password="",
+                redis=redis,
+            )
+            app.register_blueprint(inner_api_bp)
+            return app.test_client()
+
+        yield build_client
+
+
+@pytest.fixture
+def client(client_factory: Callable[[], FlaskClient]) -> FlaskClient:
+    """Serve the authenticated routes with the default metering scope."""
+    return client_factory()
 
 
 def payload() -> _BatchPayload:
@@ -110,9 +143,11 @@ def test_state_rejects_invalid_query_before_activation(
 ) -> None:
     response = client.get(f"/inner/api/agent/sandbox-usage/state{query}", headers={"X-Inner-Api-Key": "test-inner"})
     assert response.status_code == 400
-    body = response.get_json()
-    assert isinstance(body, dict)
-    assert body["code"] == "sandbox_usage_invalid_request"
+    assert response.get_json() == {
+        "code": "sandbox_usage_invalid_request",
+        "message": "Invalid sandbox usage request.",
+        "status": 400,
+    }
     with sqlite_session_factory() as session:
         assert session.scalar(sa.select(sa.func.count()).select_from(AgentSandboxUsageEvent)) == 0
 
@@ -131,31 +166,70 @@ def test_state_rejects_project_outside_allowlist_without_activation(
         assert session.scalar(sa.select(sa.func.count()).select_from(AgentSandboxUsageEvent)) == 0
 
 
-def test_state_reports_start_change_conflict_and_preserves_activation(client: FlaskClient) -> None:
+def test_state_reports_start_change_conflict_and_preserves_activation(
+    client: FlaskClient, client_factory: Callable[[], FlaskClient]
+) -> None:
     url = f"/inner/api/agent/sandbox-usage/state?project_id={PROJECT}"
     headers = {"X-Inner-Api-Key": "test-inner"}
     original = client.get(url, headers=headers)
     assert original.status_code == 200
     with config_overrides_context(AGENT_SANDBOX_METERING_START_AT="2026-09-21T00:00:00Z"):
-        changed = client.get(url, headers=headers)
+        changed = client_factory().get(url, headers=headers)
     assert changed.status_code == 409
-    body = changed.get_json()
-    assert isinstance(body, dict)
-    assert body["code"] == "sandbox_metering_start_is_immutable"
+    assert changed.get_json() == {
+        "code": "sandbox_metering_start_is_immutable",
+        "message": "sandbox_metering_start_is_immutable",
+        "status": 409,
+    }
     restored = client.get(url, headers=headers)
     assert restored.status_code == 200
     assert restored.json == original.json
 
 
-def test_state_reports_invalid_start_as_configuration_error(client: FlaskClient) -> None:
+def test_state_reports_invalid_start_as_configuration_error(client_factory: Callable[[], FlaskClient]) -> None:
     with config_overrides_context(AGENT_SANDBOX_METERING_START_AT="2026-09-20T00:00:00"):
-        response = client.get(
+        response = client_factory().get(
             f"/inner/api/agent/sandbox-usage/state?project_id={PROJECT}", headers={"X-Inner-Api-Key": "test-inner"}
         )
     assert response.status_code == 503
     body = response.get_json()
     assert isinstance(body, dict)
     assert body["code"] == "sandbox_metering_start_not_configured"
+
+
+def test_disabled_metering_reports_empty_state_and_rejects_ingestion(
+    client_factory: Callable[[], FlaskClient], sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Report an inactive project without creating ledger data; suppress all ingestion while disabled."""
+    with config_overrides_context(AGENT_SANDBOX_METERING_ENABLED=False):
+        client = client_factory()
+    headers = {"X-Inner-Api-Key": "test-inner"}
+
+    state = client.get("/inner/api/agent/sandbox-usage/state?project_id=other-project", headers=headers)
+    ingestion = client.post("/inner/api/agent/sandbox-usage/events", json=payload(), headers=headers)
+
+    assert state.status_code == 200
+    assert state.get_json() == {
+        "enabled": False,
+        "project_id": "other-project",
+        "started_at": None,
+        "checkpoint_at": None,
+        "full_scan_at": None,
+        "diagnostics": {
+            "unresolved_events": 0,
+            "conflict_events": 0,
+            "open_executions": 0,
+            "unattributed_executions": 0,
+        },
+    }
+    assert ingestion.status_code == 503
+    assert ingestion.get_json() == {
+        "code": "sandbox_metering_disabled",
+        "message": "sandbox_metering_disabled",
+        "status": 503,
+    }
+    with sqlite_session_factory() as session:
+        assert session.scalar(sa.select(sa.func.count()).select_from(AgentSandboxUsageEvent)) == 0
 
 
 def test_events_ack_only_after_persisted_and_duplicate_is_idempotent(
@@ -180,6 +254,36 @@ def test_events_ack_only_after_persisted_and_duplicate_is_idempotent(
             )
             == 1
         )
+
+
+def test_rejected_batch_rolls_back_activation_and_previous_event(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Reject an invalid second event without committing the valid first event or activating metering."""
+    body = payload()
+    body["events"].append(
+        {
+            "id": "reserved-event",
+            "source": "application",
+            "type": "allocation_registered",
+            "timestamp": body["events"][0]["timestamp"],
+            "payload": {},
+        }
+    )
+
+    response = client.post(
+        "/inner/api/agent/sandbox-usage/events", json=body, headers={"X-Inner-Api-Key": "test-inner"}
+    )
+
+    assert response.status_code == 400
+    assert response.get_json() == {
+        "code": "unsupported_application_event",
+        "message": "unsupported_application_event",
+        "status": 400,
+    }
+    with sqlite_session_factory() as session:
+        assert session.scalar(sa.select(sa.func.count()).select_from(AgentSandboxUsageEvent)) == 0
+        assert session.scalar(sa.select(sa.func.count()).select_from(AgentSandboxExecution)) == 0
 
 
 def test_ingestion_rejects_other_project_and_oversized_batch(client: FlaskClient) -> None:
@@ -217,3 +321,12 @@ def test_schema_and_http_exclude_business_operation_envelope_fields(client: Flas
         headers={"X-Inner-Api-Key": "test-inner"},
     )
     assert response.status_code == 400
+
+
+def test_every_sandbox_usage_failure_maps_to_its_static_http_error() -> None:
+    """Every domain failure reason must map to a matching static HTTP error contract."""
+    for reason in SandboxUsageFailure:
+        http_error = sandbox_usage_http_error(SandboxUsageError(reason))
+        assert http_error.error_code == reason.value
+        assert http_error.description == reason.value
+        assert http_error.code in {400, 403, 409, 503}

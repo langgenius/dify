@@ -1002,6 +1002,16 @@ class WorkflowConfig(BaseSettings):
     Configuration for workflow execution
     """
 
+    AGENT_V2_ACTION_LOG_MAX_BYTES: PositiveInt = Field(
+        description="Maximum stored, ASCII-escaped JSON bytes of tool history per Agent V2 node, including retries",
+        default=256 * 1024,
+    )
+
+    AGENT_V2_ACTION_LOG_MAX_COUNT: PositiveInt = Field(
+        description="Maximum saved tool calls per Agent V2 node, including retries",
+        default=100,
+    )
+
     WORKFLOW_MAX_EXECUTION_STEPS: PositiveInt = Field(
         description="Maximum number of steps allowed in a single workflow execution",
         default=500,

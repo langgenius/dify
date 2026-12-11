@@ -948,6 +948,7 @@ class AgentAppRunner:
         image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
         session_scope_snapshot_id: str | None | _DefaultSessionScopeSnapshotId = _DEFAULT_SESSION_SCOPE_SNAPSHOT_ID,
         build_draft_id: str | None = None,
+        difyctl_pat_encrypted: str | None = None,
     ) -> None:
         """Execute a validated chat turn, publishing and persisting its message state.
 
@@ -980,6 +981,7 @@ class AgentAppRunner:
             image_detail_config=image_detail_config,
             idempotency_key=message_id,
             stored=stored,
+            difyctl_pat_encrypted=difyctl_pat_encrypted,
         )
 
         create_response = self._agent_backend_client.create_run(runtime.request)
@@ -1079,6 +1081,9 @@ class AgentAppRunner:
         terminal event. Transport timeouts and execution deadline expiry use
         the same public error. The runtime may update the config note.
         Chat records, history snapshots, and message traces belong to chat turns.
+        Intentionally leaves ``difyctl_pat_encrypted=None`` so the internal
+        config-note turn never decrypts or injects an Agent PAT into the shell
+        layer (least privilege, and invalid PATs cannot block draft saving).
 
         Discard terminal.session_snapshot even after success: if build-draft/apply
         fails, continued Build chat or another Apply must reuse history without the
@@ -1215,6 +1220,7 @@ class AgentAppRunner:
         idempotency_key: str,
         stored: StoredAgentAppSession,
         collect_message_trace: bool = True,
+        difyctl_pat_encrypted: str | None = None,
     ) -> AgentAppRuntimeRequest:
         """Build a request from resolved workspace state without changing that state.
 
@@ -1239,6 +1245,7 @@ class AgentAppRunner:
                 backend_binding_ref=backend_binding_ref,
                 session_snapshot=session_snapshot,
                 collect_message_trace=collect_message_trace,
+                difyctl_pat_encrypted=difyctl_pat_encrypted,
             )
         )
 

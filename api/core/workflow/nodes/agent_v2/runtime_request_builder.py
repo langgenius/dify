@@ -52,8 +52,10 @@ from clients.agent_backend import (
 from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
 from core.app.llm import model_access
+from core.helper.encrypter import decrypt_token
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.system_variables import SystemVariableKey, get_system_text, get_system_value
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
@@ -162,8 +164,9 @@ class WorkflowAgentRuntimeRequest:
     node_job: WorkflowNodeJobConfig
     metadata: dict[str, Any]
     available_tools: tuple[AgentRuntimeToolDefinition, ...] = ()
-    # Display labels belong to the prepared API run, never the native request.
+    # Display labels and icons belong to the prepared API run, never the native request.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
 
 
 class WorkflowAgentRuntimeRequestBuilder:
@@ -262,7 +265,11 @@ class WorkflowAgentRuntimeRequestBuilder:
             ModelProviderID(agent_soul.model.model_provider),
             agent_soul.model.plugin_id,
         )
-        shell_config = build_shell_layer_config(agent_soul)
+        shell_config = build_shell_layer_config(
+            agent_soul,
+            tenant_id=context.dify_context.tenant_id,
+            difyctl_pat_encrypted=context.agent.difyctl_pat_encrypted,
+        )
 
         tracing_hooks = application_tracing_hooks()
         request = self._request_builder.build_for_workflow_node(
@@ -348,6 +355,9 @@ class WorkflowAgentRuntimeRequestBuilder:
                 else ()
             ),
             tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
+            tool_icons={
+                name: icon if isinstance(icon, str) else icon.copy() for name, icon in tool_layers.tool_icons.items()
+            },
         )
 
     @staticmethod
@@ -869,8 +879,22 @@ class WorkflowAgentRuntimeRequestBuilder:
             schema["required"] = required
 
 
-def build_shell_layer_config(agent_soul: AgentSoulConfig) -> DifyShellLayerConfig:
-    """Map Agent Soul shell-adjacent fields into the Agent backend shell config."""
+def build_shell_layer_config(
+    agent_soul: AgentSoulConfig,
+    *,
+    tenant_id: str | None = None,
+    difyctl_pat_encrypted: str | None = None,
+) -> DifyShellLayerConfig:
+    """Map Agent Soul shell-adjacent fields into the Agent backend shell config.
+
+    Also serves as the centralized decryption point for an Agent's optional
+    ``difyctl_pat_encrypted`` across both Agent App and Workflow Agent run paths,
+    keeping plaintext PATs in memory on the wire request rather than in
+    ``AgentSoulConfig``, shell ``env``, or ``secret_refs``.
+    """
+    difyctl_token: str | None = None
+    if tenant_id and difyctl_pat_encrypted:
+        difyctl_token = decrypt_token(tenant_id, difyctl_pat_encrypted)
     return DifyShellLayerConfig(
         cli_tools=[
             tool
@@ -881,6 +905,7 @@ def build_shell_layer_config(agent_soul: AgentSoulConfig) -> DifyShellLayerConfi
         secret_refs=[
             secret for secret in (_shell_secret_ref(item) for item in agent_soul.env.secret_refs) if secret is not None
         ],
+        difyctl_token=difyctl_token,
     )
 
 

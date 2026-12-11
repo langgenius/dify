@@ -160,6 +160,12 @@ _DEFAULT_WORKING_LOCATION_PROMPT = """Working location:
 - Changes in `$HOME` or `cwd` do not update the saved Agent state."""
 _SHELL_LAYER_SUFFIX_PROMPT = """Environment variables may contain API keys, tokens, or credentials.
 You may refer to environment variable names when needed."""
+_DIFYCTL_GUIDANCE_PROMPT = """Dify CLI (difyctl):
+
+- Always invoke via `dify-agent difyctl <args...>` (never run bare `difyctl`). Authentication and the default workspace are injected automatically over the reverse tunnel; do not run `login`, `logout`, or `use server`.
+- Always pass `--json`. Discover available server operations and schemas with `dify-agent difyctl help --json` and `dify-agent difyctl help <words> --json`. Confirm with the user before destructive operations.
+- If an API call returns `403`, this Agent's Personal Access Token does not have permission for that workspace or app. Tell the user to grant access on their account's Personal Access Tokens page; do not attempt to log in again.
+- Full usage guidelines and topic references are available read-only at `/usr/local/share/dify-agent/skills/difyctl/SKILL.md` and sibling `references/` (such as `operations.md`, `build-workflow.md`, `plugins.md`, `workspace-skills.md`). Read them on demand for complex tasks (e.g. authoring Workflow DSL, handling streaming `hints` / human-input pauses, or plugin management), replacing `difyctl` command prefixes with `dify-agent difyctl` (ignore MCP and `setup.md`)."""
 
 
 class ShellToolErrorObservation(TypedDict):
@@ -283,6 +289,7 @@ class Capability(AbstractCapability[Deps]):
                         and services.agent_stub_token_factory is not None
                     )
                     resolved_execution_context = execution_context
+                    resolved_difyctl_token = session.config.difyctl_token
 
                     # Read live ``session.agent_stub_session_id`` on each inbound stream
                     # so KnowledgeFS session rotation takes effect without reconnecting;
@@ -293,6 +300,7 @@ class Capability(AbstractCapability[Deps]):
                             session_id=session.agent_stub_session_id,
                             scope=[AGENT_STUB_TOKEN_SCOPE_CONNECT],
                             token_id="",
+                            difyctl_token=resolved_difyctl_token,
                         )
 
                     session.agent_stub_tunnel_id = await channel_stack.enter_async_context(
@@ -384,7 +392,10 @@ class ShellSession:
         context = self._resolve_execution_context()
         is_build_draft = context is not None and context.agent_config_version_kind == "build_draft"
         working = _BUILD_DRAFT_WORKING_LOCATION_PROMPT if is_build_draft else _DEFAULT_WORKING_LOCATION_PROMPT
-        return f"{_SHELL_LAYER_PREFIX_PROMPT}\n\n{working}"
+        sections = [_SHELL_LAYER_PREFIX_PROMPT, working]
+        if self.config.difyctl_token and self.agent_stub_tunnel_id is not None:
+            sections.append(_DIFYCTL_GUIDANCE_PROMPT)
+        return "\n\n".join(sections)
 
     async def _tool_run(self, script: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> ShellRunToolResult:
         """Start a shell job in the current workspace and return its output and status."""
@@ -666,13 +677,15 @@ class ShellSession:
     ) -> dict[str, str]:
         env = _shell_config_env(self.config)
         env["HOME"] = self._require_resource().layout.home_dir
+        execution_context = self._resolve_execution_context()
+        if execution_context is not None and execution_context.tenant_id:
+            env["DIFY_AGENT_WORKSPACE_ID"] = execution_context.tenant_id
         if not include_agent_stub_env:
             return env
         if self.deps.services.agent_stub_channel_mode == "tunnel":
             if require_agent_stub_env:
                 raise RuntimeError("Agent Stub reverse tunnel is required in tunnel channel mode.")
             return env
-        execution_context = self._resolve_execution_context()
         agent_stub_env = build_shell_agent_stub_env(
             agent_stub_api_base_url=self.deps.services.agent_stub_api_base_url,
             execution_context=execution_context,

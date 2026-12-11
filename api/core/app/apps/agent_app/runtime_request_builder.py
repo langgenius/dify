@@ -106,6 +106,7 @@ class AgentAppRuntimeBuildContext:
     session_snapshot: SessionSnapshot | None = None
     inputs: Mapping[str, Any] = field(default_factory=dict)
     collect_message_trace: bool = True
+    difyctl_pat_encrypted: str | None = None
 
 
 AgentAppRuntimeToolDefinition = AgentRuntimeToolDefinition
@@ -212,7 +213,11 @@ class AgentAppRuntimeRequestBuilder:
         )
 
         tracing_hooks = application_tracing_hooks()
-        shell_config = build_shell_layer_config(agent_soul)
+        shell_config = build_shell_layer_config(
+            agent_soul,
+            tenant_id=context.dify_context.tenant_id,
+            difyctl_pat_encrypted=context.difyctl_pat_encrypted,
+        )
         request = self._request_builder.build_for_agent_app(
             AgentBackendAgentAppRunInput(
                 model=AgentBackendModelConfig(
