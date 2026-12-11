@@ -85,7 +85,7 @@ def test_workflow_history_queries_skip_unused_payload_columns(
 
     inputs = {"question": "What changed in this draft?"}
     outputs = {"answer": "The summary now includes the draft title."}
-    graph = {"nodes": [{"id": "start", "data": {"type": "start"}}], "edges": []}
+    graph: dict[str, list[dict[str, object]]] = {"nodes": [{"id": "start", "data": {"type": "start"}}], "edges": []}
     newest_at = datetime(2026, 11, 26, 10)
     with sqlite_session_factory.begin() as session:
         newest = session.get_one(WorkflowRun, workflow_run.id)
