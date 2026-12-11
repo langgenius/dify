@@ -10,6 +10,7 @@ import type {
 import type { ComponentType } from 'react'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
 import { zConsentSection, zGrantScope, zReach } from '@dify/contracts/api/console/mcp/zod.gen'
+import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
@@ -28,6 +29,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { ConsentActions } from '@/features/auth-consent/consent-actions'
 import { ConsentHeading } from '@/features/auth-consent/consent-heading'
@@ -35,12 +37,16 @@ import { SignInPrompt } from '@/features/auth-consent/sign-in-prompt'
 import { SignedInAccount } from '@/features/auth-consent/signed-in-account'
 import { KnowledgeBaseConsent } from '@/features/new-rag/knowledge-base-consent'
 import useDocumentTitle from '@/hooks/use-document-title'
+import Link from '@/next/link'
 import { useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
 import { MCP_AUTHORIZATION_PARAMS } from './authorization-params'
 
 const MCP_AUTHORIZE_PATH = '/account/mcp/authorize'
+// Where the member sees and disconnects their signed-in agents.
+const ACCOUNT_PATH = '/account'
+const SIGN_IN_LIMIT_REACHED = 'sign_in_limit_reached'
 
 type AuthorizationParams = Partial<Record<(typeof MCP_AUTHORIZATION_PARAMS)[number], string>>
 type SectionAnswers = NonNullable<McpAuthorizationPayload['sections']>
@@ -72,6 +78,19 @@ const CHOICE_LABELS = {
 function isLoopbackHost(host: string): boolean {
   const name = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]
   return name === 'localhost' || name === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(name ?? '')
+}
+
+/** The limit the server refused a sign-in at; undefined for any other error. */
+function signInLimit(error: unknown): number | undefined {
+  if (!(error instanceof ORPCError) || error.code !== SIGN_IN_LIMIT_REACHED) return undefined
+  const data: unknown = error.data
+  const details =
+    typeof data === 'object' && data !== null && 'details' in data ? data.details : undefined
+  const limit =
+    typeof details === 'object' && details !== null && 'limit' in details
+      ? details.limit
+      : undefined
+  return typeof limit === 'number' ? limit : undefined
 }
 
 function authorizationParams(searchParams: URLSearchParams): AuthorizationParams {
@@ -173,9 +192,10 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
   // one-time request must not be answered again while this page is still on screen.
   const decided = decide.isPending || decide.isSuccess
   const answered = form.sections.every((section) => answers[section] !== undefined)
-  const explained = form.sections.some((section) =>
-    CONSENT_SECTIONS[section].explains(decide.error),
-  )
+  const limit = signInLimit(decide.error)
+  const explained =
+    limit !== undefined ||
+    form.sections.some((section) => CONSENT_SECTIONS[section].explains(decide.error))
   const workspaceList = workspaces.data?.workspaces ?? []
   const labelValues = { workspace: workspace.name }
 
@@ -314,6 +334,20 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
           />
         )
       })}
+
+      {limit !== undefined && (
+        <Alert type="error">
+          <AlertTitle>
+            {t(($) => $['agents.signInLimitTitle'], { limit, resource: resource.name })}
+          </AlertTitle>
+          <AlertDescription>
+            {t(($) => $['agents.signInLimitDescription'])}{' '}
+            <TextLink render={<Link href={ACCOUNT_PATH} />}>
+              {t(($) => $['agents.manageSignedInAgents'])}
+            </TextLink>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {decide.isError && !explained && (
         <p role="alert" className="body-xs-regular text-text-destructive">

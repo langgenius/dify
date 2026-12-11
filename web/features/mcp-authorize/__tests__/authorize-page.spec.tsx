@@ -399,6 +399,47 @@ describe('McpAuthorizePage', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  it('says the member is at the sign-in limit and links to where they disconnect agents', async () => {
+    api.describe.mockResolvedValue(describedOpenapi)
+    api.decide.mockRejectedValue(
+      createHttpError(new Response(null, { status: 409 }), {
+        code: 'sign_in_limit_reached',
+        message: 'limit',
+        details: { limit: 50 },
+      }),
+    )
+    const user = userEvent.setup()
+    renderWithConsoleQuery(<McpAuthorizePage />)
+
+    await user.click(await screen.findByRole('button', { name: /allow/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('You have 50 agents signed in to Dify')
+    expect(alert).not.toHaveTextContent(enKnowledgeSpace['agents.errorGeneric'])
+    expect(
+      screen.getByRole('link', { name: enKnowledgeSpace['agents.manageSignedInAgents'] }),
+    ).toHaveAttribute('href', '/account')
+    expect(screen.getByRole('button', { name: /allow/i })).toBeEnabled()
+  })
+
+  it('falls back to the generic error when a limit refusal carries no limit', async () => {
+    api.describe.mockResolvedValue(describedOpenapi)
+    api.decide.mockRejectedValue(
+      createHttpError(new Response(null, { status: 409 }), {
+        code: 'sign_in_limit_reached',
+        message: 'limit',
+      }),
+    )
+    const user = userEvent.setup()
+    renderWithConsoleQuery(<McpAuthorizePage />)
+
+    await user.click(await screen.findByRole('button', { name: /allow/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      enKnowledgeSpace['agents.errorGeneric'],
+    )
+  })
+
   it('shows the generic error for a refusal no section explains', async () => {
     api.describe.mockResolvedValue(describedOpenapi)
     api.decide.mockRejectedValue(

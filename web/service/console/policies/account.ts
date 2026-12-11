@@ -59,6 +59,28 @@ export function accountPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['ac
         },
       },
     },
+    mcpServer: {
+      connections: {
+        byGrantId: {
+          delete: {
+            mutationOptions: {
+              // The dialog closes once the list no longer shows the agent. A 404 means it was
+              // already gone, so the list is refreshed then too.
+              onSuccess: (_data, _variables, _onMutateResult, context) =>
+                invalidateQueryKeys(context.client, [
+                  consoleQuery.account.mcpServer.connections.get.key(),
+                ]),
+              onError: (error, _variables, _onMutateResult, context) => {
+                if (getHttpErrorStatus(error) !== 404) return
+                return invalidateQueryKeys(context.client, [
+                  consoleQuery.account.mcpServer.connections.get.key(),
+                ])
+              },
+            },
+          },
+        },
+      },
+    },
     personalAccessTokens: {
       byTokenId: {
         delete: {

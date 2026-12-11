@@ -7,6 +7,8 @@ import McpServerConnect from '../mcp-server-connect'
 
 const api = vi.hoisted(() => ({
   mcpServer: vi.fn<typeof consoleClient.account.mcpServer.get>(),
+  connections: vi.fn<typeof consoleClient.account.mcpServer.connections.get>(),
+  workspaces: vi.fn<typeof consoleClient.workspaces.get>(),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -16,6 +18,8 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'account.mcpServer.get': api.mcpServer,
+      'account.mcpServer.connections.get': api.connections,
+      'workspaces.get': api.workspaces,
     }),
   }
 })
@@ -31,6 +35,11 @@ const renderAvailable = async () => {
   await screen.findByRole('heading', { name: 'accountSettings.mcpServer.title' })
 }
 
+beforeEach(() => {
+  api.connections.mockResolvedValue({ data: [], limit: 50 })
+  api.workspaces.mockResolvedValue({ workspaces: [] })
+})
+
 describe('McpServerConnect', () => {
   it('says the server is off instead of showing how to connect', async () => {
     api.mcpServer.mockResolvedValue({ mcp_enabled: false, mcp_url: MCP_URL })
@@ -40,6 +49,10 @@ describe('McpServerConnect', () => {
     expect(screen.getByRole('status')).toHaveTextContent('accountSettings.mcpServer.offTitle')
     expect(screen.queryByText(MCP_URL)).not.toBeInTheDocument()
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    // Signed-in agents stay listed so they can still be disconnected.
+    expect(
+      await screen.findByRole('heading', { name: 'accountSettings.mcpServer.agentsTitle' }),
+    ).toBeInTheDocument()
   })
 
   it('shows nothing when the details cannot be loaded', async () => {

@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { DIFY_MCP_SERVER } from '@/features/mcp-connect/agents'
 import { ConnectAgentCard } from '@/features/mcp-connect/connect-agent-card'
 import { consoleQuery } from '@/service/console'
+import McpConnections from './mcp-connections'
 
 /** How to connect an agent to the openapi MCP server, or that it is off on this deployment. */
 export default function McpServerConnect() {
@@ -47,6 +48,7 @@ export default function McpServerConnect() {
             <AlertDescription>{t(($) => $['mcpServer.offDescription'])}</AlertDescription>
           </Alert>
         )}
+        <McpConnections />
       </section>
       <div className="mb-6 border border-divider-subtle" />
     </>
