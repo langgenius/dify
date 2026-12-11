@@ -1,6 +1,6 @@
 import datetime as _mcp_server_response_datetime
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime as _mcp_server_admission_datetime
 from inspect import unwrap
 from types import SimpleNamespace
@@ -23,6 +23,7 @@ from controllers.console.app.mcp_server import (
     AppMCPServerResponse,
 )
 from controllers.console.wraps import RBACPermission
+from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
@@ -70,6 +71,7 @@ class TestMcpServerAdmissionCases:
     @staticmethod
     @pytest.mark.parametrize("method", [AppMCPServerController.get, *MUTATIONS])
     def test_disabled_app_is_rejected_by_the_mcp_operation(
+        application_service_graph: ApplicationServices,
         sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
         method: Callable[..., object],
@@ -84,7 +86,8 @@ class TestMcpServerAdmissionCases:
                 make_app(app_id=str(_MCP_SERVER_ADMISSION_APP_ID), tenant_id="workspace", status=AppStatus.DISABLED)
             )
         servers = AppMCPServerService(servers=AppMCPServerRepository(session_factory=sqlite_session_factory))
-        monkeypatch.setattr(module, "application_services", lambda: SimpleNamespace(app_mcp_servers=servers))
+        services = replace(application_service_graph, app_mcp_servers=servers)
+        monkeypatch.setattr(module, "application_services", lambda: services)
         resource = (
             AppMCPServerRefreshController if method is AppMCPServerRefreshController.post else AppMCPServerController
         )

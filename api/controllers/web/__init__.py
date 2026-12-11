@@ -1,6 +1,5 @@
 from collections import OrderedDict
 from types import ModuleType
-from typing import cast
 
 from flask import Blueprint
 from flask_restx import Namespace
@@ -58,7 +57,8 @@ def _handle_webapp_disabled(_error: WebAppQuotaDisabledError):
 
 
 # Flask-RESTX uses registration order, not exception specificity.
-cast(OrderedDict[type[Exception], object], api.error_handlers).move_to_end(WebAppQuotaDisabledError, last=False)
+assert isinstance(api.error_handlers, OrderedDict)
+api.error_handlers.move_to_end(WebAppQuotaDisabledError, last=False)
 
 # Create namespace
 web_ns = Namespace("web", description="Web application API operations", path="/")

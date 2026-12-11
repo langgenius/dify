@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, create_autospec
+from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
@@ -73,6 +73,7 @@ def _service(recorder: _SpyRecorder) -> AppGenerateService:
 )
 def test_app_generate_service_records_only_production_ordinary_apps(
     monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
     invoke_from: InvokeFrom,
     record_run_start: bool,
     is_universal: bool,
@@ -90,7 +91,7 @@ def test_app_generate_service_records_only_production_ordinary_apps(
         args={"inputs": {}, "query": "hi"},
         invoke_from=invoke_from,
         record_run_start=record_run_start,
-        session=MagicMock(spec=Session),
+        session=sqlite_session,
         streaming=False,
     )
 
@@ -99,6 +100,7 @@ def test_app_generate_service_records_only_production_ordinary_apps(
 
 
 def test_app_generate_service_does_not_record_when_guardrails_reject(
+    sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     recorder = _SpyRecorder()
@@ -115,7 +117,7 @@ def test_app_generate_service_does_not_record_when_guardrails_reject(
             user=_account(),
             args={"inputs": {}, "query": "hi"},
             invoke_from=InvokeFrom.SERVICE_API,
-            session=MagicMock(spec=Session),
+            session=sqlite_session,
             streaming=False,
         )
 
@@ -123,6 +125,7 @@ def test_app_generate_service_does_not_record_when_guardrails_reject(
 
 
 def test_app_generate_service_passes_roster_callback_for_agent_mode(
+    sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     recorder = _SpyRecorder()
@@ -161,7 +164,7 @@ def test_app_generate_service_passes_roster_callback_for_agent_mode(
             args={"inputs": {}, "query": "hi"},
             invoke_from=invoke_from,
             record_run_start=record_run_start,
-            session=MagicMock(spec=Session),
+            session=sqlite_session,
             streaming=True,
         )
 

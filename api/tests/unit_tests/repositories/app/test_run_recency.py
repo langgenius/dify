@@ -3,20 +3,18 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, cast
 from uuid import uuid4
 
 import pytest
+from redis import Redis
 from sqlalchemy.orm import Session, sessionmaker
 
-if TYPE_CHECKING:
-    from redis import Redis
-
+from domain.app_quota import ResourceKind
 from extensions.ext_redis import RedisClientWrapper
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.model import App, AppMode
 from repositories.app.run_recency_repository import AppRunRecencyRepository, RedisRunRecencyThrottle
-from services.app.run_recency import AppRunRecencyService, ResourceKind
+from services.app.run_recency import AppRunRecencyService
 
 T0 = datetime(2026, 12, 1, 12, 0, 0)
 
@@ -71,7 +69,9 @@ def _make_redis_wrapper(
     monkeypatch.setattr("configs.dify_config.REDIS_KEY_PREFIX", prefix)
     backend = _FakeRedisSetNxEx()
     wrapper = RedisClientWrapper()
-    wrapper.initialize(cast("Redis[bytes]", backend))
+    client = Redis()
+    monkeypatch.setattr(client, "set", backend.set)
+    wrapper.initialize(client)
     return wrapper, backend
 
 

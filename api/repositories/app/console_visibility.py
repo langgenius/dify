@@ -53,7 +53,7 @@ def resolve_console_app[T](
         return None
     item, disabled = row
     if disabled:
-        raise ConsoleResourceQuotaDisabledError("app")
+        raise ConsoleResourceQuotaDisabledError()
     return item
 
 

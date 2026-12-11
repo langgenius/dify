@@ -9,6 +9,7 @@ from dataclasses import replace
 from typing import BinaryIO, Literal, Protocol
 from uuid import uuid4
 
+from domain.app_quota import ResourceKind
 from machinery.context import RequestContext
 from models.model import AppMode
 from services.agent.errors import InvalidRosterAgentPackageError
@@ -52,7 +53,7 @@ class ConsoleAppNotFoundError(Exception):
 class ConsoleResourceQuotaDisabledError(ConsoleAppNotFoundError):
     """A visible resource is locked by quota rather than missing."""
 
-    def __init__(self, resource_type: Literal["app", "agent"] = "app") -> None:
+    def __init__(self, resource_type: ResourceKind = ResourceKind.APP) -> None:
         self.resource_type = resource_type
         super().__init__(f"{resource_type.capitalize()} disabled by quota")
 

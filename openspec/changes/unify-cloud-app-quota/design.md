@@ -6,12 +6,12 @@ Dify and Billing each count ordinary Apps and non-archived Roster Agents other t
 
 Use the existing status field on the counted resource. Ordinary Apps use `normal` and `disabled`. Roster Agents use `active`, `disabled` and `archived` in `agents.status`; do not add `agents.quota_status` or mirror transitions onto a backing App. Workflow-only Agents do not enter the quota-disabled state.
 
-| Operation | Ordinary App | Roster Agent | Change in slots |
-| --- | --- | --- | --- |
-| Create | absent → normal | absent → active | +1 |
-| Disable for quota | normal → disabled | active → disabled | 0 |
-| Restore from quota disablement | disabled → normal | disabled → active | 0 |
-| Delete App or archive Agent | normal/disabled → absent | active/disabled → archived | -1 |
+| Operation                      | Ordinary App             | Roster Agent               | Change in slots |
+| ------------------------------ | ------------------------ | -------------------------- | --------------- |
+| Create                         | absent → normal          | absent → active            | +1              |
+| Disable for quota              | normal → disabled        | active → disabled          | 0               |
+| Restore from quota disablement | disabled → normal        | disabled → active          | 0               |
+| Delete App or archive Agent    | normal/disabled → absent | active/disabled → archived | -1              |
 
 Repeated disable, restore or archive operations do not consume or release additional slots. Archival supersedes disablement: a quota restore must never revive an archived Agent, even if it races with archive. Use source-state predicates on updates. Keep the Agent's normal archive bookkeeping on the archive path only. A quota transition must preserve publication, External Agent enablement, bindings, RBAC, settings and edit timestamps.
 

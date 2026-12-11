@@ -825,7 +825,7 @@ def test_disabled_after_enqueue_never_starts_or_replays_after_restoration(
     app.status = AppStatus.DISABLED
     sqlite_session.commit()
     _bind_task_session(monkeypatch, sqlite_session)
-    recency = mocker.Mock(spec=AppRunRecencyRecorder)
+    recency = mocker.create_autospec(AppRunRecencyRecorder, instance=True, spec_set=True)
     generator = mocker.patch.object(async_workflow_tasks, "WorkflowAppGenerator")
     data = WorkflowTaskData(workflow_trigger_log_id=trigger.id)
     async_workflow_tasks._execute_workflow_common(

@@ -13,10 +13,10 @@ from datetime import datetime
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.app_quota import ResourceKind
 from extensions.ext_redis import RedisClientWrapper
 from models.agent import Agent, AgentKind, AgentScope, AgentStatus
 from models.model import App, AppMode
-from services.app.run_recency import ResourceKind
 
 
 def _eligible(model: type[Agent] | type[App]) -> sa.ColumnElement[bool]:

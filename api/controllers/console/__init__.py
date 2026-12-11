@@ -20,6 +20,7 @@ from controllers.common.errors import (
 from controllers.console.app.error import AppNotFoundError, AppQuotaDisabledError
 from controllers.console.error import NotInitValidateError, NotSetupError, UnauthorizedAndForceLogout
 from controllers.console.workspace.error import AccountNotInitializedError
+from domain.app_quota import ResourceKind
 from libs.external_api import ExternalApi
 from machinery.errors import ActiveWorkspaceRequiredError
 from services.agent.errors import AgentQuotaDisabledError
@@ -64,7 +65,9 @@ def _handle_console_app_lookup_error(error: ConsoleAppNotFoundError):
     """Translate workspace lookups only; public and catalog lookups keep their own contracts."""
     got_request_exception.send(current_app, exception=error)
     if isinstance(error, ConsoleResourceQuotaDisabledError):
-        response = AgentQuotaDisabledError() if error.resource_type == "agent" else AppQuotaDisabledError()
+        response = (
+            AgentQuotaDisabledError() if error.resource_type == ResourceKind.ROSTER_AGENT else AppQuotaDisabledError()
+        )
         return response.data, response.code
     missing = AppNotFoundError(str(error) or None)
     return missing.data, missing.code

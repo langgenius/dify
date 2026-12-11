@@ -28,6 +28,7 @@ from models.account import Account
 from models.enums import AppStatus
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
+from services.app.run_recency import AppRunRecencyRecorder
 from services.app_definition_query_service import AppExecutionUnavailableError, ServiceApiEndUserAuthError
 from services.app_generate_service import AppGenerateService
 from services.errors.app import (
@@ -253,8 +254,11 @@ def test_generate_rechecks_stale_app_before_guardrails_or_recency(
     sqlite_session.expunge(app)
     sqlite_session.get_one(App, app.id).status = AppStatus.DISABLED
     sqlite_session.commit()
-    recency = mocker.Mock()
-    service = AppGenerateService(knowledge_retrieval=mocker.Mock(spec=KnowledgeRetriever), run_recency=recency)
+    recency = mocker.create_autospec(AppRunRecencyRecorder, instance=True, spec_set=True)
+    service = AppGenerateService(
+        knowledge_retrieval=mocker.create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+        run_recency=recency,
+    )
     start = mocker.patch.object(service, "_run_with_guardrails")
     with pytest.raises(AppExecutionUnavailableError):
         service.generate(app, _make_user(), {}, InvokeFrom.SERVICE_API, session=sqlite_session)

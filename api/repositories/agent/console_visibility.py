@@ -3,6 +3,7 @@
 from sqlalchemy import Select
 from sqlalchemy.orm import Session
 
+from domain.app_quota import ResourceKind
 from repositories.app.availability import agent_quota_disabled
 from services.app.console_service import ConsoleResourceQuotaDisabledError
 
@@ -14,5 +15,5 @@ def resolve_console_agent[T](session: Session, scoped_target: Select[tuple[T]]) 
         return None
     target, disabled = row
     if disabled:
-        raise ConsoleResourceQuotaDisabledError("agent")
+        raise ConsoleResourceQuotaDisabledError(ResourceKind.ROSTER_AGENT)
     return target
