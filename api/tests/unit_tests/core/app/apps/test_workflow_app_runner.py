@@ -4,6 +4,7 @@ import json
 from collections.abc import Generator, Mapping
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
 from typing import Protocol, override, runtime_checkable
@@ -47,6 +48,7 @@ from core.app.entities.queue_entities import (
     QueueWorkflowStartedEvent,
     QueueWorkflowSucceededEvent,
 )
+from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
 from core.repositories.human_input_repository import HumanInputFormRepositoryImpl, HumanInputFormSubmissionRepository
@@ -111,7 +113,7 @@ from models.enums import CreatorUserRole, MessageStatus, WorkflowRunTriggeredFro
 from models.execution_extra_content import HumanInputContent
 from models.human_input import HumanInputForm
 from models.model import AppMode
-from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom
+from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from services.external_agents.io_contracts import JsonObject
@@ -1569,9 +1571,11 @@ def _make_paused_workflow(
     return entry
 
 
-def _resume_events(runner: WorkflowBasedAppRunner, entry: WorkflowEntry) -> Generator[EngineEvent]:
+def _resume_events(
+    runner: WorkflowBasedAppRunner, entry: WorkflowEntry, entity: WorkflowAppGenerateEntity | None = None
+) -> Generator[EngineEvent]:
     """Resume through orchestration with actual repositories and the real Engine."""
-    entity = WorkflowAppGenerateEntity(
+    entity = entity or WorkflowAppGenerateEntity(
         user_from=UserFrom.ACCOUNT,
         task_id="task",
         app_config=WorkflowUIBasedAppConfig(
@@ -1613,6 +1617,49 @@ def _resume_events(runner: WorkflowBasedAppRunner, entry: WorkflowEntry) -> Gene
         workflow_execution_repository=runs,
         workflow_node_execution_repository=nodes,
     ).iter_events()
+
+
+def test_pre_filter_pause_finishes_the_original_run(sqlite_session: Session) -> None:
+    # Dify 1.15.0 wrote this envelope after Start, with only the Answer left to run.
+    fixture = Path(__file__).with_name("fixtures") / "dify_1_15_scheduling_pause.json"
+    saved = WorkflowResumptionContext.loads(fixture.read_text())
+    entity = saved.get_generate_entity()
+    assert isinstance(entity, WorkflowAppGenerateEntity)
+    state = RuntimeState.from_snapshot(saved.serialized_graph_runtime_state)
+    queue = WorkflowAppQueueManager(entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
+    runner = _workflow_app_runner(queue_manager=queue, app_id=entity.app_config.app_id)
+    graph = runner._init_graph(
+        graph_config={
+            "nodes": [
+                {"id": "start", "data": {"type": "start", "title": "start", "variables": []}},
+                {"id": "done", "data": {"type": "answer", "title": "done", "answer": "done"}},
+            ],
+            "edges": [{"source": "start", "target": "done"}],
+        },
+        graph_runtime_state=state,
+        workflow_id=entity.app_config.workflow_id,
+        tenant_id=entity.app_config.tenant_id,
+        user_id=entity.user_id,
+        user_from=entity.user_from,
+        invoke_from=entity.invoke_from,
+        call_depth=entity.call_depth,
+    )
+    entry = WorkflowEntry(
+        graph=graph,
+        graph_config=graph.graph_config or {},
+        graph_runtime_state=state,
+        call_depth=entity.call_depth,
+        response_stream_filter=saved.get_response_stream_filter(),
+    )
+    for event in _resume_events(runner, entry, entity):
+        runner.handle_event(entry, event)
+    events = [message.event for message in queue.listen()]
+    assert isinstance(events[-1], QueueWorkflowSucceededEvent), events[-1]
+    assert [event.node_id for event in events if isinstance(event, QueueNodeStartedEvent)] == ["done"]
+    assert "".join(event.text for event in events if isinstance(event, QueueTextChunkEvent)) == "done"
+    run = sqlite_session.get(WorkflowRun, entity.workflow_execution_id)
+    assert run is not None
+    assert run.status == "succeeded"
 
 
 class TestWorkflowHumanInputCompletionCases:
@@ -1801,12 +1848,16 @@ class TestWorkflowHumanInputCompletionCases:
         runner = _workflow_app_runner(queue_manager=queue, app_id="app")
         entry = _make_paused_workflow(runner, [first, second])
 
+        late_completed = False
+
         def complete_second_form_during_execution(event: AppQueueEvent, publish_from: PublishFrom) -> None:
+            nonlocal late_completed
             WorkflowAppQueueManager.publish(queue, event, publish_from)
             # The second submission arrives after the initial completion query,
             # while this real Engine attempt is already processing node events.
-            if not isinstance(event, QueueNodeStartedEvent):
+            if late_completed or not isinstance(event, QueueNodeStartedEvent):
                 return
+            late_completed = True
             repository = HumanInputFormSubmissionRepository()
             if late_status == HumanInputFormStatus.SUBMITTED:
                 repository.mark_submitted(

@@ -124,9 +124,7 @@ class WorkflowResumptionContext(BaseModel):
     generate_entity: _GenerateEntityUnion
     serialized_graph_runtime_state: str
     elapsed_time: float = Field(default=0.0, ge=0, allow_inf_nan=False)
-    # Optional so that a workflow run paused before this field existed still
-    # loads: it just degrades to fresh-filter behavior on resume for that one
-    # stale run.
+    # Historical pause records may contain only the engine's execution state.
     serialized_response_stream_filter_state: str | None = None
 
     def dumps(self) -> str:
@@ -151,9 +149,10 @@ class WorkflowResumptionContext(BaseModel):
         return self.generate_entity.entity
 
     def get_response_stream_filter(self) -> ResponseStreamFilter:
+        if self.serialized_response_stream_filter_state is None:
+            return ResponseStreamFilter.for_legacy_resume()
         response_stream_filter = ResponseStreamFilter()
-        if self.serialized_response_stream_filter_state is not None:
-            response_stream_filter.loads(self.serialized_response_stream_filter_state)
+        response_stream_filter.loads(self.serialized_response_stream_filter_state)
         return response_stream_filter
 
 

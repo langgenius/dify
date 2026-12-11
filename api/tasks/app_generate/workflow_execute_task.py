@@ -635,14 +635,13 @@ def _resume_app_execution(
 
     try:
         resumption_context = WorkflowResumptionContext.loads(pause_entity.get_state().decode())
+        graph_runtime_state = RuntimeState.from_snapshot(resumption_context.serialized_graph_runtime_state)
+        response_stream_filter = resumption_context.get_response_stream_filter()
     except Exception:
         logger.exception("Failed to load resumption context for workflow run %s", workflow_run_id)
         raise
 
     generate_entity = resumption_context.get_generate_entity()
-
-    graph_runtime_state = RuntimeState.from_snapshot(resumption_context.serialized_graph_runtime_state)
-    response_stream_filter = resumption_context.get_response_stream_filter()
 
     conversation = None
     message = None

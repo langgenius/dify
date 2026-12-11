@@ -456,6 +456,14 @@ must forward `/callbacks/human-input/v2/im/` to the API and preserve the request
 body, and provider signature headers. Copy the channel's Callback URL into the
 provider's interaction configuration after changing the public origin.
 
+### Upgrading workers that resume paused workflows
+
+When upgrading from 1.21.0, stop the old workers from consuming `workflow_based_app_execution` and let them finish their active and reserved tasks.
+Start the upgraded workers on that queue, then update the API.
+Resume tasks submitted during the switch wait in the queue.
+The upgraded runtime reads older reply checkpoints and writes v4 at the next pause.
+If you roll back the API, keep upgraded workers as the only consumers of this queue until all runs with v4 checkpoints finish and all producers use the older runtime.
+
 ### Ops tracing rolling upgrades
 
 New tracing tasks use `OPS_TRACE_QUEUE=ops_trace_v2` by default. Set it consistently on the API,
