@@ -101,12 +101,33 @@ it('clears a guide parameter that is not true without opening the guide', async 
 
 it('holds the demo on its final frame under reduced motion until played', async () => {
   await setup({ pageOwner: true, searchParams: '?agent_type=external&guide=true' })
-  const play = guide().getByRole('button', { name: 'Play', exact: true })
+
+  await expect.element(guide().getByText('A2A 1.0')).toBeInTheDocument()
+  await expect.element(guide().getByText('Verify connection')).not.toBeInTheDocument()
+  const play = guide().getByRole('button', { name: 'Play demo', exact: true })
   await expect.element(play).toBeVisible()
 
   await play.click()
 
-  await expect.element(guide().getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await expect
+    .element(guide().getByRole('button', { name: 'Pause demo', exact: true }))
+    .toBeVisible()
+  await expect.element(guide().getByText('Verify connection')).toBeInTheDocument()
+})
+
+it('keeps the chosen playback when moving to the next step', async () => {
+  await setup({ pageOwner: true, searchParams: '?agent_type=external&guide=true' })
+  await guide().getByRole('button', { name: 'Play demo', exact: true }).click()
+  await expect
+    .element(guide().getByRole('button', { name: 'Pause demo', exact: true }))
+    .toBeVisible()
+
+  await next().click()
+
+  await expect.element(guide().getByText('Step 2 of 3')).toBeVisible()
+  await expect
+    .element(guide().getByRole('button', { name: 'Pause demo', exact: true }))
+    .toBeVisible()
 })
 
 it('starts a fresh session each time the guide reopens', async () => {

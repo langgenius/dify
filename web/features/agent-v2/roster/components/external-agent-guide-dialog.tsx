@@ -2,6 +2,7 @@
 
 import type { ReactNode, RefObject } from 'react'
 import type { ExternalAgentGuideEntryPoint } from './external-agent-guide-analytics'
+import type { ExternalAgentGuidePlayback } from './external-agent-guide-scene-context'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -18,6 +19,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useAtomValue } from 'jotai'
+import dynamic from 'next/dynamic'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createTemplateAppHref } from '@/app/components/apps/query-params'
@@ -26,16 +28,54 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import Link from '@/next/link'
 import { hasPermission } from '@/utils/permission'
 import { useExternalAgentGuideTracking } from './external-agent-guide-analytics'
-import {
-  ExternalAgentGuideConnectScene,
-  ExternalAgentGuideOrchestrateScene,
-  ExternalAgentGuideTestScene,
-} from './external-agent-guide-scene'
 
 const steps = ['connect', 'test', 'orchestrate'] as const
 const sampleEndpoint =
   'https://byoa-template.dify.ai/t/b2b-lead-scoring/.well-known/agent-card.json'
 const lastStep = steps.length - 1
+const sampleAgent = {
+  name: 'B2B Lead Scoring Agent',
+  skill: 'Score & Qualify B2B Lead',
+  request:
+    'Lead: Sarah Chen, VP of Engineering at Acme FinTech (450 employees). Budget: $45,000/year. Looking to roll out an enterprise platform into production this quarter with SSO and SOC 2 compliance.',
+}
+const sampleDifyAgents = [
+  {
+    name: 'Support Assistant',
+    role: 'Customer support',
+    icon: '🎧',
+    background: 'var(--color-components-icon-bg-blue-soft)',
+  },
+  {
+    name: 'Research Analyst',
+    role: 'Market research',
+    icon: '🔎',
+    background: 'var(--color-components-icon-bg-indigo-soft)',
+  },
+] as const
+
+function SceneLoading() {
+  return (
+    <div className="aspect-video w-full rounded-xl bg-background-section @max-[480px]:hidden" />
+  )
+}
+
+const ExternalAgentGuideConnectScene = dynamic(
+  () =>
+    import('./external-agent-guide-connect-scene').then((m) => m.ExternalAgentGuideConnectScene),
+  { ssr: false, loading: SceneLoading },
+)
+const ExternalAgentGuideTestScene = dynamic(
+  () => import('./external-agent-guide-test-scene').then((m) => m.ExternalAgentGuideTestScene),
+  { ssr: false, loading: SceneLoading },
+)
+const ExternalAgentGuideOrchestrateScene = dynamic(
+  () =>
+    import('./external-agent-guide-orchestrate-scene').then(
+      (m) => m.ExternalAgentGuideOrchestrateScene,
+    ),
+  { ssr: false, loading: SceneLoading },
+)
 
 type GuideStepKey = (typeof steps)[number]
 
@@ -86,6 +126,7 @@ function GuideSession({
 }: ExternalAgentGuideDialogContentProps & { primaryRef: RefObject<HTMLButtonElement | null> }) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const [step, setStep] = useState(0)
+  const [playback, setPlayback] = useState<ExternalAgentGuidePlayback>('auto')
   const track = useExternalAgentGuideTracking()
   const canBrowseTemplates = hasPermission(
     useAtomValue(workspacePermissionKeysAtom),
@@ -151,7 +192,10 @@ function GuideSession({
             <StepStack step={step}>
               {(key) =>
                 t(($) => $[`external.guide.${key}.description`], {
+                  endpoint: t(($) => $['external.connection.endpoint']),
+                  overview: t(($) => $['external.overview.title']),
                   test: t(($) => $['external.overview.test']),
+                  examples: t(($) => $['external.overview.examples']),
                   external: t(($) => $['roster.nodeSelector.tabs.external']),
                 })
               }
@@ -161,9 +205,31 @@ function GuideSession({
         <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </DialogHeader>
       <DialogBody className="@container flex flex-col gap-3">
-        {step === 0 && <ExternalAgentGuideConnectScene endpoint={sampleEndpoint} />}
-        {step === 1 && <ExternalAgentGuideTestScene />}
-        {step === 2 && <ExternalAgentGuideOrchestrateScene />}
+        {step === 0 && (
+          <ExternalAgentGuideConnectScene
+            endpoint={sampleEndpoint}
+            agentName={sampleAgent.name}
+            skill={sampleAgent.skill}
+            playback={playback}
+            onPlaybackChange={setPlayback}
+          />
+        )}
+        {step === 1 && (
+          <ExternalAgentGuideTestScene
+            sampleName={sampleAgent.skill}
+            sampleRequest={sampleAgent.request}
+            playback={playback}
+            onPlaybackChange={setPlayback}
+          />
+        )}
+        {step === 2 && (
+          <ExternalAgentGuideOrchestrateScene
+            agentName={sampleAgent.name}
+            difyAgents={sampleDifyAgents}
+            playback={playback}
+            onPlaybackChange={setPlayback}
+          />
+        )}
         <StepStack step={step} as="div">
           {(key) =>
             key === 'connect' ? (
