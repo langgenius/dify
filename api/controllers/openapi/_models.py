@@ -645,13 +645,27 @@ class PluginListResponse(Hinted):
 class PluginInstallPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    identifiers: list[str] = Field(
+    identifiers: list[str] | None = Field(
+        default=None,
         min_length=1,
         description=(
             "Versioned plugin ids such as langgenius/openai:0.2.1@sha256…, from get.marketplace.plugin "
-            "(identifier) or check.console_app.dependency"
+            "(identifier) or check.console_app.dependency. Leave out when sending package"
         ),
     )
+    package: UploadPart | None = Field(
+        default=None,
+        description=(
+            "A plugin package file (.difypkg) to install instead of marketplace identifiers; "
+            "works without the marketplace"
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _one_source(self) -> PluginInstallPayload:
+        if (self.identifiers is None) == (self.package is None):
+            raise ValueError("give exactly one of identifiers or package")
+        return self
 
 
 class PluginTaskStartResponse(Hinted):

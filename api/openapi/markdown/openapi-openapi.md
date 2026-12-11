@@ -2933,7 +2933,7 @@ accepted.
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [PluginInstallPayload](#plugininstallpayload)<br> |
+| Yes | **application/json**: [PluginInstallPayload](#plugininstallpayload)<br>**multipart/form-data**: [PluginInstallPayload](#plugininstallpayload)<br> |
 
 #### Responses
 
@@ -5221,7 +5221,8 @@ Strict (extra='forbid').
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| identifiers | [ string ] | Versioned plugin ids such as langgenius/openai:0.2.1@sha256…, from get.marketplace.plugin (identifier) or check.console_app.dependency | Yes |
+| identifiers | [ string ] | Versioned plugin ids such as langgenius/openai:0.2.1@sha256…, from get.marketplace.plugin (identifier) or check.console_app.dependency. Leave out when sending package | No |
+| package | string | A plugin package file (.difypkg) to install instead of marketplace identifiers; works without the marketplace | No |
 
 #### PluginInstallTaskStatus
 

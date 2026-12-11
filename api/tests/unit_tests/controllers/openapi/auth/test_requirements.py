@@ -2093,7 +2093,10 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "workspaces.members.update_role": _REQ_ROLE_MANAGE,
     "plugins.marketplace": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "plugins.list": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "plugins.install": _req_plugin_write(RBACPermission.PLUGIN_INSTALL),
+    "plugins.install": (
+        *_req_plugin_write(RBACPermission.PLUGIN_INSTALL),
+        CapRequestBody(max_bytes=lambda: 0, max_parts=lambda: 0),
+    ),
     "plugins.task": _REQ_PLUGIN_TASK,
     "plugins.delete": _req_plugin_write(RBACPermission.PLUGIN_DELETE),
     "model_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
