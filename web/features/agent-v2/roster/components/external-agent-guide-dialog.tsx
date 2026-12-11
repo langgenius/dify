@@ -34,20 +34,19 @@ function SceneLoading() {
   )
 }
 
+const loadTestScene = () => import('./external-agent-guide-test-scene')
+const loadOrchestrateScene = () => import('./external-agent-guide-orchestrate-scene')
 const ExternalAgentGuideConnectScene = dynamic(
   () =>
     import('./external-agent-guide-connect-scene').then((m) => m.ExternalAgentGuideConnectScene),
   { ssr: false, loading: SceneLoading },
 )
 const ExternalAgentGuideTestScene = dynamic(
-  () => import('./external-agent-guide-test-scene').then((m) => m.ExternalAgentGuideTestScene),
+  () => loadTestScene().then((m) => m.ExternalAgentGuideTestScene),
   { ssr: false, loading: SceneLoading },
 )
 const ExternalAgentGuideOrchestrateScene = dynamic(
-  () =>
-    import('./external-agent-guide-orchestrate-scene').then(
-      (m) => m.ExternalAgentGuideOrchestrateScene,
-    ),
+  () => loadOrchestrateScene().then((m) => m.ExternalAgentGuideOrchestrateScene),
   { ssr: false, loading: SceneLoading },
 )
 
@@ -105,6 +104,8 @@ function GuideSession({
 
   useEffect(() => {
     onSessionStart()
+    void loadTestScene()
+    void loadOrchestrateScene()
     return () => onSessionEnd()
   }, [])
 
