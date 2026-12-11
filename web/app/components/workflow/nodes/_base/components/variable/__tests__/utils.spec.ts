@@ -1005,7 +1005,7 @@ describe('structFieldToVarType', () => {
 })
 
 describe('getVarType for LLM structured_output child fields', () => {
-  it('resolves primitive, array, and nested structured_output child field types', () => {
+  const createBaseArgs = () => {
     const llmNode = createNode<LLMNodeType>({
       ...createLLMNodeData([]),
       structured_output_enabled: true,
@@ -1030,12 +1030,15 @@ describe('getVarType for LLM structured_output child fields', () => {
       },
     })
 
-    const baseArgs = {
+    return {
       availableNodes: [llmNode],
       isChatflow: false,
       allPluginInfoList: {},
     }
+  }
 
+  it('resolves primitive, array, and nested structured_output child field types', () => {
+    const baseArgs = createBaseArgs()
     expect(getVarType({ ...baseArgs, valueSelector: ['node-1', 'structured_output'] })).toBe(
       VarType.object,
     )
@@ -1060,5 +1063,18 @@ describe('getVarType for LLM structured_output child fields', () => {
         valueSelector: ['node-1', 'structured_output', 'meta', 'flags'],
       }),
     ).toBe(VarType.arrayBoolean)
+  })
+
+  it.each([
+    { fieldPath: ['scores'], itemType: VarType.number },
+    { fieldPath: ['meta', 'flags'], itemType: VarType.boolean },
+  ])('resolves a $itemType Iteration item from $fieldPath', ({ fieldPath, itemType }) => {
+    expect(
+      getVarType({
+        ...createBaseArgs(),
+        isIterationItem: true,
+        valueSelector: ['node-1', 'structured_output', ...fieldPath],
+      }),
+    ).toBe(itemType)
   })
 })

@@ -943,8 +943,16 @@ const getIterationItemType = ({
       curr = Array.isArray(curr) ? curr.find((v) => v.variable === key) : []
 
       if (isLast) arrayType = curr?.type
-      else if (curr?.type === VarType.object || curr?.type === VarType.file)
-        curr = curr.children || []
+      else if (curr?.type === VarType.object || curr?.type === VarType.file) {
+        const children: Var['children'] = curr.children
+        if (children && !Array.isArray(children)) {
+          let field: StructField | undefined = children.schema
+          for (const property of valueSelector.slice(i + 1)) field = field?.properties?.[property]
+          arrayType = structFieldToVarType(field)
+          break
+        }
+        curr = children ?? []
+      }
     }
   }
 
