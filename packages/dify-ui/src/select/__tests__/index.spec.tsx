@@ -711,13 +711,6 @@ describe('Select wrappers', () => {
 
     it('has no axe violations in placeholder state across light and dark themes', async () => {
       await expectA11yThemes({
-        rules: [
-          {
-            // `SelectValue` renders placeholder text in a DOM `<span>` with `components-input-text-placeholder` on `components-input-bg-normal` (2.31:1 light, 2.03:1 dark).
-            id: 'color-contrast',
-            selector: '*:not(span[data-placeholder])',
-          },
-        ],
         render: () => (
           <div className="w-64">
             <Select>
