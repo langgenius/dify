@@ -4,9 +4,8 @@ from functools import wraps
 from flask import current_app, request
 from flask_login import user_logged_in
 from pydantic import BaseModel
-from sqlalchemy.orm import sessionmaker
 
-from extensions.ext_database import db
+from core.db.session_factory import session_factory
 from libs.login import current_user
 from models.account import Tenant
 from models.enums import DEFAULT_END_USER_SESSION_ID
@@ -27,7 +26,7 @@ def get_user(tenant_id: str, user_id: str | None) -> EndUser:
     continue to surface as ValueError("user not found").
     """
     try:
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
+        with session_factory.get_session_maker().begin() as session:
             return resolve_plugin_end_user_in_session(session, tenant_id=tenant_id, user_id=user_id)
     except Exception as exc:
         raise ValueError("user not found") from exc
@@ -47,7 +46,8 @@ def get_user_tenant[**P, R](view_func: Callable[P, R]) -> Callable[P, R]:
         if not user_id:
             user_id = DEFAULT_END_USER_SESSION_ID
 
-        tenant_model = db.session.get(Tenant, tenant_id)
+        with session_factory.create_session() as session:
+            tenant_model = session.get(Tenant, tenant_id)
 
         if not tenant_model:
             raise ValueError("tenant not found")

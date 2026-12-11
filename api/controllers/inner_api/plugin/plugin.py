@@ -9,6 +9,7 @@ from controllers.console.wraps import setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.plugin.wraps import get_user_tenant, plugin_data
 from controllers.inner_api.wraps import plugin_inner_api_only
+from core.db.session_factory import session_factory
 from core.plugin.backwards_invocation.base import BaseBackwardsInvocation, BaseBackwardsInvocationResponse
 from core.plugin.backwards_invocation.encrypt import PluginEncrypter
 from core.plugin.backwards_invocation.model import PluginModelBackwardsInvocation
@@ -36,7 +37,6 @@ from core.plugin.entities.request import (
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.signature import bind_file_uri, get_signed_file_uri_for_plugin
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from graphon.model_runtime.errors.invoke import (
     InvokeConnectionError,
     InvokeRateLimitError,
@@ -609,7 +609,8 @@ class PluginDownloadFileRequestApi(Resource):
         the Plugin-selected external or internal files base URL, then returns
         the existing backward-invocation envelope.
         """
-        tenant_model = db.session.get(Tenant, payload.tenant_id)
+        with session_factory.create_session() as session:
+            tenant_model = session.get(Tenant, payload.tenant_id)
         if tenant_model is None:
             raise ValueError("tenant not found")
 
