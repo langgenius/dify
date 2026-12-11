@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} 個のインテグレーションがインストールされていません",
   "nodes.common.retry.maxRetries": "最大試行回数",
   "nodes.common.retry.ms": "ミリ秒",
-  "nodes.common.retry.retries": "再試行回数：{{num}}",
   "nodes.common.retry.retriesLabel": "再試行",
   "nodes.common.retry.retry": "再試行",
   "nodes.common.retry.retryFailed": "再試行失敗",

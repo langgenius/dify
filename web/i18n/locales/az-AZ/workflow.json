@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} inteqrasiya quraşdırılmayıb",
   "nodes.common.retry.maxRetries": "Maksimum təkrar cəhd sayı",
   "nodes.common.retry.ms": "ms",
-  "nodes.common.retry.retries": "{{num}} təkrar cəhd",
   "nodes.common.retry.retriesLabel": "Təkrar cəhdlər",
   "nodes.common.retry.retry": "Yenidən cəhd et",
   "nodes.common.retry.retryFailed": "Təkrar cəhd uğursuz oldu",

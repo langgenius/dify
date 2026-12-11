@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} การผสานรวมยังไม่ได้ติดตั้ง",
   "nodes.common.retry.maxRetries": "การลองซ้ําสูงสุด",
   "nodes.common.retry.ms": "นางสาว",
-  "nodes.common.retry.retries": "{{num}} ลอง",
   "nodes.common.retry.retriesLabel": "การลองใหม่",
   "nodes.common.retry.retry": "ลอง",
   "nodes.common.retry.retryFailed": "ลองใหม่ล้มเหลว",

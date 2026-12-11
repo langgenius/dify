@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} integracijaov ni nameščenih",
   "nodes.common.retry.maxRetries": "maksimalno število poskusov",
   "nodes.common.retry.ms": "ms",
-  "nodes.common.retry.retries": "{{num}} Poskusi",
   "nodes.common.retry.retriesLabel": "Poskusi",
   "nodes.common.retry.retry": "Poskusi znova",
   "nodes.common.retry.retryFailed": "Ponovi neuspeh",

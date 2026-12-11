@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}}개의 통합이 설치되지 않았습니다",
   "nodes.common.retry.maxRetries": "최대 재시도 횟수",
   "nodes.common.retry.ms": "ms",
-  "nodes.common.retry.retries": "{{num}} 재시도",
   "nodes.common.retry.retriesLabel": "재시도",
   "nodes.common.retry.retry": "재시도",
   "nodes.common.retry.retryFailed": "재시도 실패",

@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} integrations not installed",
   "nodes.common.retry.maxRetries": "max retries",
   "nodes.common.retry.ms": "ms",
-  "nodes.common.retry.retries": "{{num}} Retries",
   "nodes.common.retry.retriesLabel": "Retries",
   "nodes.common.retry.retry": "Retry",
   "nodes.common.retry.retryFailed": "Retry failed",

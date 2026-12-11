@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "ການເຊື່ອມຕໍ່ {{count}} ລາຍການຍັງບໍ່ໄດ້ຕິດຕັ້ງ",
   "nodes.common.retry.maxRetries": "ລອງໃໝ່ສູງສຸດ",
   "nodes.common.retry.ms": "ມິນລິວິນາທີ (ms)",
-  "nodes.common.retry.retries": "ລອງໃໝ່ {{num}} ຄັ້ງ",
   "nodes.common.retry.retriesLabel": "ລອງໃໝ່",
   "nodes.common.retry.retry": "ລອງໃໝ່",
   "nodes.common.retry.retryFailed": "ລອງໃໝ່ບໍ່ສຳເລັດ",

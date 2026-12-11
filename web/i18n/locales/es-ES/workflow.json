@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} integraciones no instalados",
   "nodes.common.retry.maxRetries": "Número máximo de reintentos",
   "nodes.common.retry.ms": "Sra.",
-  "nodes.common.retry.retries": "{{num}} Reintentos",
   "nodes.common.retry.retriesLabel": "Reintentos",
   "nodes.common.retry.retry": "Reintentar",
   "nodes.common.retry.retryFailed": "Error en el reintento",

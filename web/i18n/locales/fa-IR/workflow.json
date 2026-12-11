@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} یکپارچه‌سازی نصب نشده است",
   "nodes.common.retry.maxRetries": "حداکثر تلاش مجدد",
   "nodes.common.retry.ms": "ms",
-  "nodes.common.retry.retries": "{{num}} تلاش مجدد",
   "nodes.common.retry.retriesLabel": "تلاش‌های مجدد",
   "nodes.common.retry.retry": "تلاش مجدد",
   "nodes.common.retry.retryFailed": "تلاش مجدد ناموفق بود",

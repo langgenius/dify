@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} інтеграцій не встановлено",
   "nodes.common.retry.maxRetries": "Максимальна кількість повторних спроб",
   "nodes.common.retry.ms": "МС",
-  "nodes.common.retry.retries": "{{num}} Спроб",
   "nodes.common.retry.retriesLabel": "Повтори",
   "nodes.common.retry.retry": "Повторити",
   "nodes.common.retry.retryFailed": "Повторна спроба не вдалася",

@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} 個整合未安裝",
   "nodes.common.retry.maxRetries": "最大重試次數",
   "nodes.common.retry.ms": "毫秒",
-  "nodes.common.retry.retries": "{{num}}重試",
   "nodes.common.retry.retriesLabel": "重試",
   "nodes.common.retry.retry": "重試",
   "nodes.common.retry.retryFailed": "重試失敗",

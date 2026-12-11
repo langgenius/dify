@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} integrări neinstalate",
   "nodes.common.retry.maxRetries": "numărul maxim de încercări",
   "nodes.common.retry.ms": "Ms",
-  "nodes.common.retry.retries": "{{num}} Încercări",
   "nodes.common.retry.retriesLabel": "Încercări",
   "nodes.common.retry.retry": "Reîncercare",
   "nodes.common.retry.retryFailed": "Reîncercarea a eșuat",

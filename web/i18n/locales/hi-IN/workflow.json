@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} एकीकरण इंस्टॉल नहीं हैं",
   "nodes.common.retry.maxRetries": "अधिकतम पुनः प्रयास करता है",
   "nodes.common.retry.ms": "सुश्री",
-  "nodes.common.retry.retries": "{{num}} पुनर्प्रयास",
   "nodes.common.retry.retriesLabel": "पुनर्प्रयास",
   "nodes.common.retry.retry": "पुनर्प्रयास",
   "nodes.common.retry.retryFailed": "पुनः प्रयास विफल रहा",

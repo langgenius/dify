@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} integrações não instalados",
   "nodes.common.retry.maxRetries": "Máximo de tentativas",
   "nodes.common.retry.ms": "ms",
-  "nodes.common.retry.retries": "{{num}} Tentativas",
   "nodes.common.retry.retriesLabel": "Tentativas",
   "nodes.common.retry.retry": "Repetir",
   "nodes.common.retry.retryFailed": "Falha na nova tentativa",

@@ -359,7 +359,6 @@
   "nodes.common.pluginsNotInstalled": "{{count}} إضافات غير مثبتة",
   "nodes.common.retry.maxRetries": "الحد الأقصى لإعادة المحاولة",
   "nodes.common.retry.ms": "مللي ثانية",
-  "nodes.common.retry.retries": "{{num}} إعادة محاولة",
   "nodes.common.retry.retriesLabel": "إعادة المحاولة",
   "nodes.common.retry.retry": "إعادة المحاولة",
   "nodes.common.retry.retryFailed": "فشلت إعادة المحاولة",
