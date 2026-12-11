@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from pathlib import Path
 from typing import Any, override
 from unittest.mock import patch
 
@@ -175,21 +176,30 @@ def test_builtin_tool_provider_init_raises_when_provider_yaml_missing() -> None:
             _ConcreteBuiltinProvider()
 
 
-def test_builtin_tool_provider_handles_empty_credentials_and_oauth() -> None:
-    provider_yaml = _provider_yaml()
-    provider_yaml["identity"]["tags"] = None
-    provider_yaml.pop("credentials_for_provider")
-    provider_yaml["oauth_schema"] = None
+def test_builtin_tool_provider_handles_empty_credentials_and_oauth(tmp_path: Path) -> None:
+    (tmp_path / "test_provider.yaml").write_text(
+        """identity:
+  author: Dify
+  name: fake_provider
+  label:
+    en_US: Fake Provider
+  description:
+    en_US: Fake description
+  icon: icon.svg
+  tags: null
+oauth_schema: null
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "tools").mkdir()
 
-    with (
-        patch("core.tools.builtin_tool.provider.load_yaml_file_cached", side_effect=[provider_yaml, _tool_yaml()]),
-        patch("core.tools.builtin_tool.provider.listdir", return_value=["tool_a.yaml"]),
-        patch(
-            "core.tools.builtin_tool.provider.load_single_subclass_from_source",
-            return_value=_FakeBuiltinTool,
-        ),
-    ):
-        provider = _ConcreteBuiltinProvider()
+    class _TempBuiltinProvider(_ConcreteBuiltinProvider):
+        @property
+        @override
+        def provider_directory(self) -> str:
+            return str(tmp_path)
+
+    provider = _TempBuiltinProvider()
 
     assert provider.get_oauth_client_schema() == []
     assert provider.get_supported_credential_types() == []
