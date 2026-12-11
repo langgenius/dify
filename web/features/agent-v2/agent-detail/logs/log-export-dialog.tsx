@@ -18,7 +18,7 @@ import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
 import { AgentLogSourcePicker } from './components/source-picker'
-import { agentLogPeriods, defaultAgentLogFilters, toAgentLogQuery } from './log-filters'
+import { agentLogPeriods, toAgentLogQuery } from './log-filters'
 
 const exportsApi = consoleQuery.agent.byAgentId.logExports
 const identityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
@@ -108,7 +108,6 @@ function AgentLogExportSession({
           <LogTimeRangePicker
             variant="field"
             value={selection}
-            clearedPeriod={defaultAgentLogFilters.period}
             options={agentLogPeriods.map((period) => ({
               value: period,
               label: t(($) => $[`agentDetail.logs.filters.period.${period}`], { ns: 'agentV2' }),

@@ -213,7 +213,11 @@ export const stylingContractRules = {
   'shadcn/no-restyle': [
     'error',
     {
-      componentImports: ['^@langgenius/dify-ui/', '^@/app/components/base/text-link$'],
+      componentImports: [
+        '^@langgenius/dify-ui/',
+        '^@/app/components/base/date-time-picker/',
+        '^@/app/components/base/text-link$',
+      ],
       allow: ['*'],
       contracts: [
         {

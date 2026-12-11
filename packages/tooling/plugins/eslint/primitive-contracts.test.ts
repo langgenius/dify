@@ -436,6 +436,7 @@ it('allows valid Select, Picker, Menu, and ContextMenu part contracts', () => {
       ContextMenuSeparator,
     } from '@langgenius/dify-ui/context-menu'
     import { DatePickerIcon } from '@langgenius/dify-ui/date-picker'
+    import { DatePickerIcon as WebDatePickerIcon } from '@/app/components/base/date-time-picker/date-picker'
     import { DateTimePickerIcon } from '@langgenius/dify-ui/date-time-picker'
     import { MenuCheckboxItemIndicator, MenuRadioItemIndicator } from '@langgenius/dify-ui/menu'
     import {
@@ -452,6 +453,7 @@ it('allows valid Select, Picker, Menu, and ContextMenu part contracts', () => {
       <ComboboxIcon />
       <AutocompleteIcon />
       <DatePickerIcon />
+      <WebDatePickerIcon />
       <TimePickerIcon />
       <DateTimePickerIcon />
       <SelectItemIndicator />
@@ -506,6 +508,7 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
       ContextMenuSeparator,
     } from '@langgenius/dify-ui/context-menu'
     import { DatePickerIcon } from '@langgenius/dify-ui/date-picker'
+    import { DatePickerIcon as WebDatePickerIcon } from '@/app/components/base/date-time-picker/date-picker'
     import { DateTimePickerIcon } from '@langgenius/dify-ui/date-time-picker'
     import { MenuCheckboxItemIndicator, MenuRadioItemIndicator } from '@langgenius/dify-ui/menu'
     import {
@@ -522,6 +525,7 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
       <ComboboxIcon className="text-text-quaternary" />
       <AutocompleteIcon className="text-text-tertiary" />
       <DatePickerIcon className="size-3" />
+      <WebDatePickerIcon className="text-text-tertiary" />
       <TimePickerIcon className="text-text-secondary" />
       <DateTimePickerIcon className="opacity-50" />
       <SelectItemIndicator className="${indicatorRejected.join(' ')}" />
@@ -542,7 +546,7 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
     ['SelectIcon', iconRejected],
     ['ComboboxIcon', ['text-text-quaternary']],
     ['AutocompleteIcon', ['text-text-tertiary']],
-    ['DatePickerIcon', ['size-3']],
+    ['DatePickerIcon', ['size-3', 'text-text-tertiary']],
     ['TimePickerIcon', ['text-text-secondary']],
     ['DateTimePickerIcon', ['opacity-50']],
     ['SelectItemIndicator', indicatorRejected],
