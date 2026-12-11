@@ -19,6 +19,7 @@ from dify_agent.layers.shell.layer import (
     DEFAULT_TERMINATE_GRACE_SECONDS,
     ShellSession,
     State,
+    render_prompt_observation_from_result,
 )
 from dify_agent.adapters.shell.protocols import (
     ShellCommandResult,
@@ -378,6 +379,99 @@ def test_shell_run_formats_large_non_truncated_output_without_tail_lookup() -> N
         assert "-tail" in output
 
     asyncio.run(scenario())
+    assert commands.tail_calls == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "edge_bytes"),
+    [
+        pytest.param("A" * 4096, 4096, id="exact-edge-4096"),
+        pytest.param("A" * 4097, 4096, id="edge-plus-one-4097"),
+        pytest.param("A" * 3000 + "MIDDLE_MARKER" + "Z" * 3000, 4096, id="mid-range-6013"),
+        pytest.param("A" * 4090 + "MIDDLE_MARKER" + "Z" * 4089, 4096, id="exact-budget-8192"),
+        pytest.param("a" * 4095 + "中" * 100, 4096, id="utf8-straddling-edge"),
+        pytest.param("B" * 32, 16, id="custom-edge-exact-budget-32"),
+    ],
+)
+def test_render_prompt_observation_preserves_non_truncated_output_within_budget(
+    payload: str,
+    edge_bytes: int,
+) -> None:
+    expected_offset = len(payload.encode("utf-8"))
+    result = _command_result(
+        "job-within-budget",
+        status="exited",
+        done=True,
+        exit_code=0,
+        output=payload,
+        offset=expected_offset,
+        truncated=False,
+        output_path="/tmp/output.log",
+    )
+    commands = FakeCommands()
+
+    observation = asyncio.run(render_prompt_observation_from_result(commands, result, edge_bytes=edge_bytes))
+
+    assert observation.text == payload
+    assert observation.output_path == "/tmp/output.log"
+    assert observation.offset == expected_offset
+    assert commands.tail_calls == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "edge_bytes", "omitted_marker", "chars_within_budget"),
+    [
+        pytest.param("A" * 4096 + "!" + "Z" * 4096, 4096, "!", False, id="budget-plus-one-8193"),
+        pytest.param(
+            "H" * 11 + "中" * 1400 + "MIDDLE_MARKER" + "中" * 1400 + "T" * 11,
+            4096,
+            "MIDDLE_MARKER",
+            True,
+            id="utf8-bytes-over-budget",
+        ),
+        pytest.param("A" * 16 + "!" + "Z" * 16, 16, "!", False, id="custom-edge-budget-plus-one-33"),
+    ],
+)
+def test_render_prompt_observation_truncates_non_truncated_output_over_budget(
+    payload: str,
+    edge_bytes: int,
+    omitted_marker: str,
+    chars_within_budget: bool,
+) -> None:
+    max_output_size_bytes = 2 * edge_bytes
+    payload_bytes = len(payload.encode("utf-8"))
+    assert payload_bytes > max_output_size_bytes
+    if chars_within_budget:
+        assert len(payload) <= max_output_size_bytes
+
+    result = _command_result(
+        "job-over-budget",
+        status="exited",
+        done=True,
+        exit_code=0,
+        output=payload,
+        offset=payload_bytes,
+        truncated=False,
+        output_path="/tmp/output.log",
+    )
+    commands = FakeCommands()
+
+    observation = asyncio.run(render_prompt_observation_from_result(commands, result, edge_bytes=edge_bytes))
+
+    head, marker, tail, path_hint = observation.text.splitlines()
+    assert len(head.encode("utf-8")) <= edge_bytes
+    assert len(tail.encode("utf-8")) <= edge_bytes
+    assert payload.startswith(head)
+    assert payload.endswith(tail)
+    assert len(head.encode("utf-8")) + len(tail.encode("utf-8")) < payload_bytes
+    assert omitted_marker not in observation.text
+    assert (
+        marker
+        == f"... (truncated in middle because the max output size is limited to {max_output_size_bytes} bytes) ..."
+    )
+    assert path_hint == "(check the /tmp/output.log for full output)"
+    assert observation.output_path == "/tmp/output.log"
+    assert observation.offset == payload_bytes
     assert commands.tail_calls == []
 
 
@@ -1149,29 +1243,3 @@ def test_redact_output_skips_short_jwe_values() -> None:
         assert "short" in output
 
     asyncio.run(scenario())
-
-
-def test_render_prompt_observation_does_not_truncate_or_duplicate_output_between_edge_and_limit() -> None:
-    """Outputs between edge_bytes (4 KiB) and 2 * edge_bytes (8 KiB) must render verbatim without middle truncation."""
-    from dify_agent.layers.shell.layer import render_prompt_observation_from_result
-
-    payload = "A" * 3000 + "MIDDLE_MARKER" + "Z" * 3000  # 6,013 bytes (> 4096, <= 8192)
-    result = _command_result(
-        "job-4k-8k",
-        status="exited",
-        done=True,
-        exit_code=0,
-        output=payload,
-        truncated=False,
-        offset=len(payload),
-    )
-    commands = FakeCommands(
-        run_handler=lambda *_args: result,
-        tail_handler=lambda _: result,
-    )
-
-    observation = asyncio.run(render_prompt_observation_from_result(commands, result, edge_bytes=4096))
-
-    assert observation.text == payload
-    assert "truncated in middle" not in observation.text
-    assert observation.text.count("MIDDLE_MARKER") == 1
