@@ -1,5 +1,5 @@
 import type { consoleClient } from '@/service/console'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -21,8 +21,15 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 const MCP_URL = 'https://api.dify.test/openapi/v1/mcp'
+const OTHER_TAB = 'common.mcpConnect.otherClient'
 
 const renderSection = () => renderWithConsoleQuery(<McpServerConnect />)
+
+const renderAvailable = async () => {
+  api.mcpServer.mockResolvedValue({ available: true, mcp_url: MCP_URL })
+  renderSection()
+  await screen.findByRole('heading', { name: 'accountSettings.mcpServer.title' })
+}
 
 describe('McpServerConnect', () => {
   it('shows nothing while the deployment does not offer the server', async () => {
@@ -41,35 +48,69 @@ describe('McpServerConnect', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('gives the URL, transport and the commands that add the server as dify', async () => {
-    api.mcpServer.mockResolvedValue({ available: true, mcp_url: MCP_URL })
-    renderSection()
+  it('shows the URL, transport and the Claude Code command first', async () => {
+    await renderAvailable()
 
-    expect(
-      await screen.findByRole('heading', { name: 'accountSettings.mcpServer.title' }),
-    ).toBeInTheDocument()
     expect(screen.getByText(MCP_URL)).toBeInTheDocument()
     expect(
       screen.getByText('common.mcpConnect.transport:{"name":"Streamable HTTP"}'),
     ).toBeInTheDocument()
-    expect(screen.getByText(`claude mcp add --transport http dify ${MCP_URL}`)).toBeInTheDocument()
-    expect(screen.getByText(`codex mcp add dify --url ${MCP_URL}`)).toBeInTheDocument()
-    expect(screen.getByText('codex mcp login dify')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Claude Code' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('tabpanel')).toHaveTextContent(
+      `claude mcp add --transport http dify ${MCP_URL}`,
+    )
   })
 
-  it('keeps the personal token config folded until asked for', async () => {
+  it('shows one agent at a time', async () => {
     const user = userEvent.setup()
-    api.mcpServer.mockResolvedValue({ available: true, mcp_url: MCP_URL })
-    renderSection()
+    await renderAvailable()
 
-    const summary = await screen.findByText('accountSettings.mcpServer.tokenTitle')
+    await user.click(screen.getByRole('tab', { name: 'Codex' }))
+
+    const panel = screen.getByRole('tabpanel')
+    expect(panel).toHaveTextContent(`codex mcp add dify --url ${MCP_URL}`)
+    expect(panel).toHaveTextContent('codex mcp login dify')
+    expect(panel).not.toHaveTextContent('claude mcp add')
+  })
+
+  it('lists what a generic client form asks for under Other', async () => {
+    const user = userEvent.setup()
+    await renderAvailable()
+
+    await user.click(screen.getByRole('tab', { name: OTHER_TAB }))
+
+    const panel = screen.getByRole('tabpanel')
+    const valueOf = (label: string) =>
+      within(panel).getByText(label).parentElement?.querySelector('dd')
+    expect(valueOf('common.mcpConnect.serverName')).toHaveTextContent('dify')
+    expect(valueOf('common.mcpConnect.connectionType')).toHaveTextContent('HTTPStreamable HTTP')
+    expect(valueOf('common.mcpConnect.url')).toHaveTextContent(MCP_URL)
+    expect(valueOf('common.mcpConnect.authentication')).toHaveTextContent('OAuth')
+  })
+
+  it('keeps the personal token config folded and matches it to the chosen tab', async () => {
+    const user = userEvent.setup()
+    await renderAvailable()
+
+    const summary = screen.getByText('common.mcpConnect.tokenTitle')
     const details = summary.closest('details')
     expect(details).not.toHaveAttribute('open')
 
     await user.click(summary)
 
     expect(details).toHaveAttribute('open')
-    expect(details).toHaveTextContent('bearer_token_env_var = "DIFY_TOKEN"')
+    expect(details).toHaveTextContent('accountSettings.mcpServer.tokenHint')
     expect(details).toHaveTextContent(`"Authorization": "Bearer $${'{DIFY_TOKEN}'}"`)
+    expect(details).not.toHaveTextContent('bearer_token_env_var')
+
+    await user.click(screen.getByRole('tab', { name: 'Codex' }))
+    expect(details).toHaveTextContent('bearer_token_env_var = "DIFY_TOKEN"')
+
+    await user.click(screen.getByRole('tab', { name: OTHER_TAB }))
+    expect(details).toHaveTextContent('common.mcpConnect.otherClientToken')
+    expect(details).not.toHaveTextContent('bearer_token_env_var')
   })
 })
