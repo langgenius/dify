@@ -1,10 +1,10 @@
 import importlib
 import json
 import sys
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import Iterator, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from types import ModuleType, SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,7 +15,12 @@ from core.rag.models.document import Document
 from models.dataset import Dataset
 
 if TYPE_CHECKING:
-    from dify_vdb_opengauss.opengauss import OpenGaussConfig
+    from dify_vdb_opengauss.opengauss import OpenGauss, OpenGaussConfig
+
+
+def _unpatched_execute_values(*args: object, **kwargs: object) -> None:
+    del args, kwargs
+    raise AssertionError("tests that insert rows must patch psycopg2.extras.execute_values")
 
 
 def _build_fake_psycopg2_modules() -> dict[str, FakeModule]:
@@ -28,11 +33,9 @@ def _build_fake_psycopg2_modules() -> dict[str, FakeModule]:
         def __init__[**P](self, *args: P.args, **kwargs: P.kwargs) -> None:
             self.args = args
             self.kwargs = kwargs
-            self.getconn = MagicMock()
-            self.putconn = MagicMock()
 
     psycopg2_pool.SimpleConnectionPool = SimpleConnectionPool
-    psycopg2_extras.execute_values = MagicMock()
+    psycopg2_extras.execute_values = _unpatched_execute_values
 
     psycopg2.pool = psycopg2_pool
     psycopg2.extras = psycopg2_extras
@@ -41,6 +44,92 @@ def _build_fake_psycopg2_modules() -> dict[str, FakeModule]:
         "psycopg2.pool": psycopg2_pool,
         "psycopg2.extras": psycopg2_extras,
     }
+
+
+class _RecordingCursor:
+    """In-memory DB-API cursor that records SQL, replays rows and can fail on ``execute``."""
+
+    def __init__(
+        self,
+        rows: Sequence[tuple[object, ...]] = (),
+        *,
+        fetchone_result: tuple[object, ...] | None = None,
+    ) -> None:
+        self._rows = list(rows)
+        self.fetchone_result = fetchone_result
+        self.execute_error: Exception | None = None
+        self.executed_sql: list[str] = []
+        self.executed_params: list[object] = []
+        self.closed = False
+
+    def __iter__(self) -> Iterator[tuple[object, ...]]:
+        return iter(self._rows)
+
+    def execute(self, query: str, parameters: object = None) -> None:
+        self.executed_sql.append(query)
+        self.executed_params.append(parameters)
+        if self.execute_error is not None:
+            raise self.execute_error
+
+    def fetchone(self) -> tuple[object, ...] | None:
+        return self.fetchone_result
+
+    def close(self) -> None:
+        self.closed = True
+
+    def replace_rows(self, rows: Sequence[tuple[object, ...]]) -> None:
+        self._rows = list(rows)
+        self.executed_sql.clear()
+        self.executed_params.clear()
+
+
+class _RecordingConnection:
+    def __init__(self, cursor: _RecordingCursor) -> None:
+        self._cursor = cursor
+        self.commits = 0
+
+    def cursor(self) -> _RecordingCursor:
+        return self._cursor
+
+    def commit(self) -> None:
+        self.commits += 1
+
+
+class _RecordingPool:
+    """Stands in for ``SimpleConnectionPool``: records its arguments and every connection handed back."""
+
+    def __init__(self, connection: _RecordingConnection) -> None:
+        self.connection = connection
+        self.args: tuple[object, ...] = ()
+        self.kwargs: dict[str, object] = {}
+        self.checkouts = 0
+        self.returned: list[_RecordingConnection] = []
+
+    def getconn(self) -> _RecordingConnection:
+        self.checkouts += 1
+        return self.connection
+
+    def putconn(self, connection: _RecordingConnection) -> None:
+        self.returned.append(connection)
+
+
+class _RedisCache:
+    """Serves the ``lock``/``get``/``set`` calls the collection and index setup make on the Redis client."""
+
+    def __init__(self, preset: Sequence[str] = ()) -> None:
+        self.values: dict[str, tuple[object, int | None]] = dict.fromkeys(preset, (1, None))
+        self.locks: list[tuple[str, int]] = []
+
+    def lock(self, name: str, timeout: int) -> AbstractContextManager[None]:
+        self.locks.append((name, timeout))
+        return nullcontext()
+
+    def get(self, key: str) -> object:
+        cached = self.values.get(key)
+        return cached[0] if cached else None
+
+    def set(self, key: str, value: object, ex: int | None = None) -> None:
+        self.values[key] = (value, ex)
 
 
 @pytest.fixture
@@ -95,292 +184,275 @@ def test_opengauss_config_validation_rejects_min_greater_than_max(opengauss_modu
         opengauss_module.OpenGaussConfig.model_validate(values)
 
 
-def test_init_sets_table_name_and_vector_type(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    pool = MagicMock()
-    monkeypatch.setattr(opengauss_module.psycopg2.pool, "SimpleConnectionPool", MagicMock(return_value=pool))
+def _build_vector(
+    module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    cursor: _RecordingCursor,
+    *,
+    enable_pq: bool = False,
+    cache: _RedisCache | None = None,
+) -> tuple["OpenGauss", _RecordingPool]:
+    """Construct ``OpenGauss`` normally, with its connection pool and Redis cache served from memory."""
+    pool = _RecordingPool(_RecordingConnection(cursor))
 
-    vector = opengauss_module.OpenGauss("collection_1", _config(opengauss_module))
+    def _create_pool(*args: object, **kwargs: object) -> _RecordingPool:
+        pool.args = args
+        pool.kwargs = kwargs
+        return pool
+
+    monkeypatch.setattr(module.psycopg2.pool, "SimpleConnectionPool", _create_pool)
+    if cache is not None:
+        monkeypatch.setattr(module, "redis_client", cache)
+    return module.OpenGauss("collection_1", _config(module, enable_pq=enable_pq)), pool
+
+
+def test_init_builds_pool_from_config_and_sets_table_name(
+    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vector, pool = _build_vector(opengauss_module, monkeypatch, _RecordingCursor())
 
     assert vector.table_name == "embedding_collection_1"
     assert vector.get_type() == "opengauss"
     assert vector.pool is pool
+    assert pool.args == (1, 5)
+    assert pool.kwargs == {
+        "host": "localhost",
+        "port": 6600,
+        "user": "postgres",
+        "password": "password",
+        "database": "dify",
+    }
 
 
 def test_create_index_with_pq_executes_pq_sql(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    pool = MagicMock()
-    monkeypatch.setattr(opengauss_module.psycopg2.pool, "SimpleConnectionPool", MagicMock(return_value=pool))
-
-    lock = MagicMock()
-    lock.__enter__.return_value = None
-    lock.__exit__.return_value = None
-    monkeypatch.setattr(opengauss_module.redis_client, "lock", MagicMock(return_value=lock))
-    monkeypatch.setattr(opengauss_module.redis_client, "get", MagicMock(return_value=None))
-    monkeypatch.setattr(opengauss_module.redis_client, "set", MagicMock())
-
-    vector = opengauss_module.OpenGauss("collection_1", _config(opengauss_module, enable_pq=True))
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_ctx() -> Generator[MagicMock]:
-        yield cursor
-
-    vector._get_cursor = _cursor_ctx
-    vector._create_index(1536)
-
-    executed_sql = [call.args[0] for call in cursor.execute.call_args_list]
-    assert any("enable_pq=on" in sql for sql in executed_sql)
-    assert any("SET hnsw_earlystop_threshold = 320" in sql for sql in executed_sql)
-    opengauss_module.redis_client.set.assert_called_once()
-
-
-def test_create_index_skips_index_sql_for_large_dimension(
-    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pool = MagicMock()
-    monkeypatch.setattr(opengauss_module.psycopg2.pool, "SimpleConnectionPool", MagicMock(return_value=pool))
-
-    lock = MagicMock()
-    lock.__enter__.return_value = None
-    lock.__exit__.return_value = None
-    monkeypatch.setattr(opengauss_module.redis_client, "lock", MagicMock(return_value=lock))
-    monkeypatch.setattr(opengauss_module.redis_client, "get", MagicMock(return_value=None))
-    monkeypatch.setattr(opengauss_module.redis_client, "set", MagicMock())
-
-    vector = opengauss_module.OpenGauss("collection_1", _config(opengauss_module, enable_pq=False))
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_ctx() -> Generator[MagicMock]:
-        yield cursor
-
-    vector._get_cursor = _cursor_ctx
-    vector._create_index(3072)
-
-    cursor.execute.assert_not_called()
-    opengauss_module.redis_client.set.assert_called_once()
-
-
-def test_search_by_vector_validates_top_k(opengauss_module: ModuleType) -> None:
-    vector = opengauss_module.OpenGauss.__new__(opengauss_module.OpenGauss)
-
-    with pytest.raises(ValueError, match="top_k must be a positive integer"):
-        vector.search_by_vector([0.1, 0.2], top_k=0)
-
-
-def test_delete_by_ids_short_circuits_with_empty_input(
-    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pool = MagicMock()
-    monkeypatch.setattr(opengauss_module.psycopg2.pool, "SimpleConnectionPool", MagicMock(return_value=pool))
-    vector = opengauss_module.OpenGauss("collection_1", _config(opengauss_module))
-    vector._get_cursor = MagicMock()
-
-    vector.delete_by_ids([])
-
-    vector._get_cursor.assert_not_called()
-
-
-def test_get_cursor_closes_commits_and_returns_connection(opengauss_module: ModuleType) -> None:
-    vector = opengauss_module.OpenGauss.__new__(opengauss_module.OpenGauss)
-    pool = MagicMock()
-    conn = MagicMock()
-    cur = MagicMock()
-    pool.getconn.return_value = conn
-    conn.cursor.return_value = cur
-    vector.pool = pool
-
-    with vector._get_cursor() as got_cur:
-        assert got_cur is cur
-
-    cur.close.assert_called_once()
-    conn.commit.assert_called_once()
-    pool.putconn.assert_called_once_with(conn)
-
-
-def test_create_calls_collection_insert_and_index(opengauss_module: ModuleType) -> None:
-    vector = opengauss_module.OpenGauss.__new__(opengauss_module.OpenGauss)
-    vector._create_collection = MagicMock()
-    vector.add_texts = MagicMock()
-    vector._create_index = MagicMock()
-    docs = [Document(page_content="text", metadata={"doc_id": "seg-1"})]
-
-    vector.create(docs, [[0.1, 0.2]])
-
-    vector._create_collection.assert_called_once_with(2)
-    vector.add_texts.assert_called_once_with(docs, [[0.1, 0.2]])
-    vector._create_index.assert_called_once_with(2)
-
-
-def test_create_index_returns_early_on_cache_hit(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    pool = MagicMock()
-    monkeypatch.setattr(opengauss_module.psycopg2.pool, "SimpleConnectionPool", MagicMock(return_value=pool))
-
-    lock = MagicMock()
-    lock.__enter__.return_value = None
-    lock.__exit__.return_value = None
-    monkeypatch.setattr(opengauss_module.redis_client, "lock", MagicMock(return_value=lock))
-    monkeypatch.setattr(opengauss_module.redis_client, "get", MagicMock(return_value=1))
-    monkeypatch.setattr(opengauss_module.redis_client, "set", MagicMock())
-
-    vector = opengauss_module.OpenGauss("collection_1", _config(opengauss_module))
-    vector._get_cursor = MagicMock()
+    cursor = _RecordingCursor()
+    cache = _RedisCache()
+    vector, pool = _build_vector(opengauss_module, monkeypatch, cursor, enable_pq=True, cache=cache)
 
     vector._create_index(1536)
 
-    vector._get_cursor.assert_not_called()
-    opengauss_module.redis_client.set.assert_not_called()
+    assert len(cursor.executed_sql) == 2
+    assert "enable_pq=on, pq_m=384" in cursor.executed_sql[0]
+    assert cursor.executed_sql[1] == "SET hnsw_earlystop_threshold = 320"
+    assert cache.locks == [("vector_index_collection_1_lock", 60)]
+    assert cache.values == {"vector_index_collection_1": (1, 3600)}
+    assert pool.returned == [pool.connection]
 
 
 def test_create_index_without_pq_executes_standard_index_sql(
     opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pool = MagicMock()
-    monkeypatch.setattr(opengauss_module.psycopg2.pool, "SimpleConnectionPool", MagicMock(return_value=pool))
+    cursor = _RecordingCursor()
+    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor, cache=_RedisCache())
 
-    lock = MagicMock()
-    lock.__enter__.return_value = None
-    lock.__exit__.return_value = None
-    monkeypatch.setattr(opengauss_module.redis_client, "lock", MagicMock(return_value=lock))
-    monkeypatch.setattr(opengauss_module.redis_client, "get", MagicMock(return_value=None))
-    monkeypatch.setattr(opengauss_module.redis_client, "set", MagicMock())
-
-    vector = opengauss_module.OpenGauss("collection_1", _config(opengauss_module, enable_pq=False))
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_ctx() -> Generator[MagicMock]:
-        yield cursor
-
-    vector._get_cursor = _cursor_ctx
     vector._create_index(1536)
 
-    sql = [call.args[0] for call in cursor.execute.call_args_list]
-    assert any("embedding_cosine_embedding_collection_1_idx" in query for query in sql)
+    assert len(cursor.executed_sql) == 1
+    assert "embedding_cosine_embedding_collection_1_idx" in cursor.executed_sql[0]
+    assert "enable_pq" not in cursor.executed_sql[0]
 
 
-def test_add_texts_uses_execute_values(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    pool = MagicMock()
-    monkeypatch.setattr(opengauss_module.psycopg2.pool, "SimpleConnectionPool", MagicMock(return_value=pool))
-    vector = opengauss_module.OpenGauss("collection_1", _config(opengauss_module))
-    cursor = MagicMock()
-    opengauss_module.psycopg2.extras.execute_values.reset_mock()
+def test_create_index_skips_index_sql_for_large_dimension(
+    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cursor = _RecordingCursor()
+    cache = _RedisCache()
+    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor, cache=cache)
 
-    @contextmanager
-    def _cursor_ctx() -> Generator[MagicMock]:
-        yield cursor
+    vector._create_index(3072)
 
-    vector._get_cursor = _cursor_ctx
-    docs = [
+    assert cursor.executed_sql == []
+    assert cache.values == {"vector_index_collection_1": (1, 3600)}
+
+
+def test_create_index_returns_early_on_cache_hit(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    cursor = _RecordingCursor()
+    cache = _RedisCache(preset=["vector_index_collection_1"])
+    vector, pool = _build_vector(opengauss_module, monkeypatch, cursor, cache=cache)
+
+    vector._create_index(1536)
+
+    assert pool.checkouts == 0
+    assert cache.values == {"vector_index_collection_1": (1, None)}
+
+
+def test_create_collection_cache_and_create_path(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    cursor = _RecordingCursor()
+    cache = _RedisCache(preset=["vector_indexing_collection_1"])
+    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor, cache=cache)
+
+    vector._create_collection(1536)
+    assert cursor.executed_sql == []
+
+    cache.values.clear()
+    vector._create_collection(1536)
+
+    assert len(cursor.executed_sql) == 1
+    assert "CREATE TABLE IF NOT EXISTS embedding_collection_1" in cursor.executed_sql[0]
+    assert "vector(1536)" in cursor.executed_sql[0]
+    assert cache.values == {"vector_indexing_collection_1": (1, 3600)}
+    assert cache.locks == [("vector_indexing_collection_1_lock", 20)] * 2
+
+
+def test_create_builds_collection_inserts_then_indexes(
+    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cursor = _RecordingCursor()
+    cache = _RedisCache()
+    vector, pool = _build_vector(opengauss_module, monkeypatch, cursor, cache=cache)
+    inserted: list[tuple[str, list[tuple[object, ...]]]] = []
+
+    def _record_values(cur: _RecordingCursor, sql: str, values: list[tuple[object, ...]]) -> None:
+        cur.executed_sql.append(sql)
+        inserted.append((sql, values))
+
+    monkeypatch.setattr(opengauss_module.psycopg2.extras, "execute_values", _record_values)
+
+    vector.create([Document(page_content="text", metadata={"doc_id": "seg-1"})], [[0.1, 0.2]])
+
+    assert len(cursor.executed_sql) == 3
+    assert "vector(2)" in cursor.executed_sql[0]
+    assert cursor.executed_sql[1].startswith("INSERT INTO embedding_collection_1")
+    assert "embedding_cosine_embedding_collection_1_idx" in cursor.executed_sql[2]
+    assert inserted[0][1] == [("seg-1", "text", json.dumps({"doc_id": "seg-1"}), [0.1, 0.2])]
+    assert cache.values == {
+        "vector_indexing_collection_1": (1, 3600),
+        "vector_index_collection_1": (1, 3600),
+    }
+    assert len(pool.returned) == 3
+
+
+def test_add_texts_skips_documents_without_metadata(
+    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vector, _ = _build_vector(opengauss_module, monkeypatch, _RecordingCursor())
+    inserted: list[tuple[str, list[tuple[object, ...]]]] = []
+    monkeypatch.setattr(
+        opengauss_module.psycopg2.extras,
+        "execute_values",
+        lambda cur, sql, values: inserted.append((sql, values)),
+    )
+    # Document.metadata cannot be None, so a plain record stands in for the metadata-less input add_texts skips.
+    docs: list[Any] = [
         Document(page_content="text-1", metadata={"doc_id": "seg-1", "document_id": "d-1"}),
         SimpleNamespace(page_content="text-2", metadata=None),
     ]
-    monkeypatch.setattr(opengauss_module.uuid, "uuid4", lambda: "generated-uuid")
 
     ids = vector.add_texts(docs, [[0.1], [0.2]])
 
     assert ids == ["seg-1"]
-    opengauss_module.psycopg2.extras.execute_values.assert_called_once()
+    assert inserted == [
+        (
+            "INSERT INTO embedding_collection_1 (id, text, meta, embedding) VALUES %s",
+            [("seg-1", "text-1", json.dumps({"doc_id": "seg-1", "document_id": "d-1"}), [0.1])],
+        )
+    ]
 
 
-def test_text_exists_and_get_by_ids(opengauss_module: ModuleType) -> None:
-    vector = opengauss_module.OpenGauss.__new__(opengauss_module.OpenGauss)
-    vector.table_name = "embedding_collection_1"
-    cursor = MagicMock()
-    cursor.fetchone.return_value = ("seg-1",)
-    cursor.__iter__.return_value = iter([({"doc_id": "1"}, "text-1"), ({"doc_id": "2"}, "text-2")])
-
-    @contextmanager
-    def _cursor_ctx() -> Generator[MagicMock]:
-        yield cursor
-
-    vector._get_cursor = _cursor_ctx
+def test_get_cursor_closes_commits_and_returns_connection(
+    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cursor = _RecordingCursor(fetchone_result=("seg-1",))
+    vector, pool = _build_vector(opengauss_module, monkeypatch, cursor)
 
     assert vector.text_exists("seg-1") is True
+
+    assert cursor.closed is True
+    assert pool.connection.commits == 1
+    assert pool.returned == [pool.connection]
+
+
+def test_get_cursor_returns_connection_when_query_fails(
+    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cursor = _RecordingCursor()
+    cursor.execute_error = RuntimeError("connection lost")
+    vector, pool = _build_vector(opengauss_module, monkeypatch, cursor)
+
+    with pytest.raises(RuntimeError, match="connection lost"):
+        vector.text_exists("seg-1")
+
+    assert cursor.closed is True
+    assert pool.returned == [pool.connection]
+
+
+def test_text_exists_and_get_by_ids(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    cursor = _RecordingCursor(fetchone_result=None)
+    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor)
+
+    assert vector.text_exists("seg-1") is False
+    assert cursor.executed_params == [("seg-1",)]
+
+    cursor.replace_rows([({"doc_id": "1"}, "text-1"), ({"doc_id": "2"}, "text-2")])
     docs = vector.get_by_ids(["seg-1", "seg-2"])
-    assert len(docs) == 2
-    assert docs[0].page_content == "text-1"
+
+    assert [doc.page_content for doc in docs] == ["text-1", "text-2"]
+    assert [doc.metadata for doc in docs] == [{"doc_id": "1"}, {"doc_id": "2"}]
+    assert cursor.executed_params == [(("seg-1", "seg-2"),)]
 
 
-def test_delete_and_metadata_field_queries(opengauss_module: ModuleType) -> None:
-    vector = opengauss_module.OpenGauss.__new__(opengauss_module.OpenGauss)
-    vector.table_name = "embedding_collection_1"
-    cursor = MagicMock()
+def test_delete_by_ids_short_circuits_with_empty_input(
+    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vector, pool = _build_vector(opengauss_module, monkeypatch, _RecordingCursor())
 
-    @contextmanager
-    def _cursor_ctx() -> Generator[MagicMock]:
-        yield cursor
+    vector.delete_by_ids([])
 
-    vector._get_cursor = _cursor_ctx
+    assert pool.checkouts == 0
+
+
+def test_delete_and_metadata_field_queries(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    cursor = _RecordingCursor()
+    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor)
 
     vector.delete_by_ids(["seg-1", "seg-2"])
     vector.delete_by_metadata_field("document_id", "doc-1")
     vector.delete()
 
-    sql = [call.args[0] for call in cursor.execute.call_args_list]
-    assert any("DELETE FROM embedding_collection_1 WHERE id IN %s" in query for query in sql)
-    assert any("meta->>%s = %s" in query for query in sql)
-    assert any("DROP TABLE IF EXISTS embedding_collection_1" in query for query in sql)
+    assert cursor.executed_sql == [
+        "DELETE FROM embedding_collection_1 WHERE id IN %s",
+        "DELETE FROM embedding_collection_1 WHERE meta->>%s = %s",
+        "DROP TABLE IF EXISTS embedding_collection_1",
+    ]
+    assert cursor.executed_params == [(("seg-1", "seg-2"),), ("document_id", "doc-1"), None]
 
 
-def test_search_by_vector_and_full_text(opengauss_module: ModuleType) -> None:
-    vector = opengauss_module.OpenGauss.__new__(opengauss_module.OpenGauss)
-    vector.table_name = "embedding_collection_1"
-    cursor = MagicMock()
-    cursor.__iter__.return_value = iter(
+def test_search_by_vector_and_full_text(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    cursor = _RecordingCursor(
         [
             ({"doc_id": "1"}, "text-1", 0.1),
             ({"doc_id": "2"}, "text-2", 0.6),
         ]
     )
-
-    @contextmanager
-    def _cursor_ctx() -> Generator[MagicMock]:
-        yield cursor
-
-    vector._get_cursor = _cursor_ctx
+    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor)
 
     docs = vector.search_by_vector([0.1, 0.2], top_k=2, score_threshold=0.5)
+
     assert len(docs) == 1
+    assert docs[0].page_content == "text-1"
     assert docs[0].metadata["score"] == pytest.approx(0.9)
+    assert "LIMIT 2" in cursor.executed_sql[0]
+    assert cursor.executed_params == [(json.dumps([0.1, 0.2]),)]
 
-    cursor.__iter__.return_value = iter([({"doc_id": "3"}, "full-text", 0.8)])
+    cursor.replace_rows([({"doc_id": "3"}, "full-text", 0.8)])
     full_docs = vector.search_by_full_text("hello world", top_k=2)
-    assert len(full_docs) == 1
-    assert full_docs[0].page_content == "full-text"
+
+    assert [doc.page_content for doc in full_docs] == ["full-text"]
+    assert full_docs[0].metadata["score"] == 0.8
+    assert cursor.executed_params == [("'hello world'", "'hello world'")]
 
 
-def test_search_by_full_text_validates_top_k(opengauss_module: ModuleType) -> None:
-    vector = opengauss_module.OpenGauss.__new__(opengauss_module.OpenGauss)
+@pytest.mark.parametrize("method", ["search_by_vector", "search_by_full_text"])
+def test_search_validates_top_k_before_querying(
+    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    vector, pool = _build_vector(opengauss_module, monkeypatch, _RecordingCursor())
+    query: object = [0.1, 0.2] if method == "search_by_vector" else "query"
+
     with pytest.raises(ValueError, match="top_k must be a positive integer"):
-        vector.search_by_full_text("query", top_k=0)
+        getattr(vector, method)(query, top_k=0)
 
-
-def test_create_collection_cache_and_create_path(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    pool = MagicMock()
-    monkeypatch.setattr(opengauss_module.psycopg2.pool, "SimpleConnectionPool", MagicMock(return_value=pool))
-    lock = MagicMock()
-    lock.__enter__.return_value = None
-    lock.__exit__.return_value = None
-    monkeypatch.setattr(opengauss_module.redis_client, "lock", MagicMock(return_value=lock))
-    monkeypatch.setattr(opengauss_module.redis_client, "set", MagicMock())
-
-    vector = opengauss_module.OpenGauss("collection_1", _config(opengauss_module))
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_ctx() -> Generator[MagicMock]:
-        yield cursor
-
-    vector._get_cursor = _cursor_ctx
-
-    monkeypatch.setattr(opengauss_module.redis_client, "get", MagicMock(return_value=1))
-    vector._create_collection(1536)
-    cursor.execute.assert_not_called()
-
-    monkeypatch.setattr(opengauss_module.redis_client, "get", MagicMock(return_value=None))
-    vector._create_collection(1536)
-    cursor.execute.assert_called_once()
-    opengauss_module.redis_client.set.assert_called_once()
+    assert pool.checkouts == 0
 
 
 def test_opengauss_factory_uses_existing_or_generated_collection(
