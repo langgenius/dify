@@ -72,6 +72,13 @@ def test_skips_malformed_rows_with_extra_columns() -> None:
     ]
 
 
+def test_rejects_overwide_first_row_before_it_shifts_annotation_columns() -> None:
+    stream = BytesIO(b"question,answer\nHow do I start?,Press Start,extra\nHow do I stop?,Press Stop\n")
+
+    with pytest.raises(AnnotationImportValidationError, match="more fields than the CSV header"):
+        parse_annotation_csv(stream, min_records=1, max_records=5)
+
+
 def test_enforces_minimum_valid_record_count() -> None:
     with pytest.raises(AnnotationImportValidationError, match=r"at least 2 valid.*Found 1 valid"):
         parse_annotation_csv(BytesIO(b"question,answer\nq,a\n,\n"), min_records=2, max_records=5)
