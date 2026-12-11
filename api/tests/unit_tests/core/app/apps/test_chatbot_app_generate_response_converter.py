@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from typing import Any
 
-from core.app.apps.chatbot_app_generate_response_converter import ChatbotAppGenerateResponseConverter
+from core.app.apps.chatbot_app_generate_response_converter import (
+    ChatbotAppGenerateResponseConverter,
+    ResponseMetadata,
+)
 from core.app.entities.task_entities import (
     AppStreamResponse,
     ChatbotAppBlockingResponse,
@@ -15,7 +17,7 @@ from core.app.entities.task_entities import (
 )
 
 
-def _build_blocking_response(metadata: dict[str, Any] | None = None) -> ChatbotAppBlockingResponse:
+def _build_blocking_response(metadata: ResponseMetadata | None = None) -> ChatbotAppBlockingResponse:
     return ChatbotAppBlockingResponse(
         task_id="task-1",
         data=ChatbotAppBlockingResponse.Data(
@@ -76,7 +78,7 @@ def _build_stream_response() -> Generator[AppStreamResponse]:
 
 
 def test_convert_blocking_full_and_simple_response() -> None:
-    metadata: dict[str, Any] = {
+    metadata: ResponseMetadata = {
         "usage": {"total_tokens": 5},
         "retriever_resources": [
             {

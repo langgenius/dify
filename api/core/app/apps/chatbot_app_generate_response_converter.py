@@ -1,5 +1,5 @@
 from collections.abc import Generator
-from typing import Any, cast, override
+from typing import Any, TypedDict, override
 
 from pydantic import JsonValue
 
@@ -12,6 +12,22 @@ from core.app.entities.task_entities import (
     MessageEndStreamResponse,
     PingStreamResponse,
 )
+
+
+class RetrieverResource(TypedDict, total=False):
+    dataset_id: str
+    dataset_name: str
+    document_id: str
+    document_name: str
+    segment_id: str
+    position: int
+    score: float
+    content: str
+
+
+class ResponseMetadata(TypedDict, total=False):
+    usage: dict[str, int]
+    retriever_resources: list[RetrieverResource]
 
 
 class ChatbotAppGenerateResponseConverter(AppGenerateResponseConverter[ChatbotAppBlockingResponse]):
@@ -49,11 +65,8 @@ class ChatbotAppGenerateResponseConverter(AppGenerateResponseConverter[ChatbotAp
         """
         response = cls.convert_blocking_full_response(blocking_response)
 
-        metadata = response.get("metadata", {})
-        if isinstance(metadata, dict):
-            response["metadata"] = cls._get_simple_metadata(metadata)
-        else:
-            response["metadata"] = {}
+        metadata = blocking_response.data.metadata
+        response["metadata"] = cls._get_simple_metadata(metadata) if isinstance(metadata, dict) else {}
 
         return response
 
@@ -68,7 +81,8 @@ class ChatbotAppGenerateResponseConverter(AppGenerateResponseConverter[ChatbotAp
         :return:
         """
         for chunk in stream_response:
-            chunk = cast(ChatbotAppStreamResponse, chunk)
+            if not isinstance(chunk, ChatbotAppStreamResponse):
+                continue
             sub_stream_response = chunk.stream_response
 
             if isinstance(sub_stream_response, PingStreamResponse):
@@ -100,7 +114,8 @@ class ChatbotAppGenerateResponseConverter(AppGenerateResponseConverter[ChatbotAp
         :return:
         """
         for chunk in stream_response:
-            chunk = cast(ChatbotAppStreamResponse, chunk)
+            if not isinstance(chunk, ChatbotAppStreamResponse):
+                continue
             sub_stream_response = chunk.stream_response
 
             if isinstance(sub_stream_response, PingStreamResponse):
