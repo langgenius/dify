@@ -180,3 +180,102 @@ it('reconciles only the Agent export status after a lost email preference respon
   expect(client.getQueryState(latest)?.isInvalidated).toBe(false)
   expect(client.getQueryState(otherStatus)?.isInvalidated).toBe(false)
 })
+
+const resultsApi = consoleQuery.workspaces.current.logExports.results
+const resultActionsApi = resultsApi.byExportKind.byTargetId.byTaskId
+const resultScope = { workspace_id: 'ws-1', account_id: 'acc-1' }
+
+it('batches concurrent log export result dismissals through the domain fallback without racing a refetch', async () => {
+  const client = createClient()
+  const resultsKey = resultsApi.get.infiniteKey({
+    input: (offset: number) => ({ query: { ...resultScope, offset } }),
+    initialPageParam: 0,
+  })
+  const firstResult = {
+    kind: 'workflow' as const,
+    app_id: 'app-1',
+    app_name: 'App 1',
+    task_id: 'task-1',
+    status: 'ready' as const,
+    expires_at: '2026-12-20T00:00:00Z',
+    start: null,
+    end: null,
+  }
+  const secondResult = { ...firstResult, task_id: 'task-2' }
+  client.setQueryData(resultsKey, {
+    pages: [{ results: [firstResult, secondResult], has_active: false, next_offset: null }],
+    pageParams: [0],
+  })
+  const readResults = vi.fn(async () => ({
+    pages: [{ results: [], has_active: false, next_offset: null }],
+    pageParams: [0],
+  }))
+  watch(client, resultsKey, readResults)
+  readResults.mockClear()
+
+  const firstDelete = createDeferred<Response>()
+  const secondDelete = createDeferred<Response>()
+  request.mockReturnValueOnce(firstDelete.promise).mockReturnValueOnce(secondDelete.promise)
+
+  const m1 = new MutationObserver(client, resultActionsApi.delete.mutationOptions())
+  const m2 = new MutationObserver(client, resultActionsApi.delete.mutationOptions())
+  const p1 = m1.mutate({
+    params: { export_kind: 'workflow', target_id: 'app-1', task_id: 'task-1' },
+    query: resultScope,
+  })
+  const p2 = m2.mutate({
+    params: { export_kind: 'workflow', target_id: 'app-1', task_id: 'task-2' },
+    query: resultScope,
+  })
+
+  firstDelete.resolve(new Response(null, { status: 204 }))
+  await p1
+  // First delete settled while second is still pending: domain fallback must wait.
+  expect(readResults).not.toHaveBeenCalled()
+
+  secondDelete.resolve(new Response(null, { status: 204 }))
+  await p2
+  await vi.waitFor(() => expect(readResults).toHaveBeenCalledTimes(1))
+})
+
+it('does not refetch log export results or latest when dismiss or retry fails', async () => {
+  const client = createClient()
+  const resultsKey = resultsApi.get.infiniteKey({
+    input: (offset: number) => ({ query: { ...resultScope, offset } }),
+    initialPageParam: 0,
+  })
+  client.setQueryData(resultsKey, {
+    pages: [{ results: [], has_active: false, next_offset: null }],
+    pageParams: [0],
+  })
+  client.setQueryData(workflowLatest, { task: null })
+  const readResults = vi.fn(async () => ({
+    pages: [{ results: [], has_active: false, next_offset: null }],
+    pageParams: [0],
+  }))
+  const readLatest = vi.fn(async () => ({ task: null }))
+  watch(client, resultsKey, readResults)
+  watch(client, workflowLatest, readLatest)
+  readResults.mockClear()
+  readLatest.mockClear()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+
+  request.mockRejectedValueOnce(new TypeError('503'))
+  await expect(
+    new MutationObserver(client, resultActionsApi.delete.mutationOptions()).mutate({
+      params: { export_kind: 'workflow', target_id: 'app-1', task_id: 'task-1' },
+      query: resultScope,
+    }),
+  ).rejects.toThrow('503')
+
+  request.mockRejectedValueOnce(new TypeError('429'))
+  await expect(
+    new MutationObserver(client, resultActionsApi.post.mutationOptions()).mutate({
+      params: { export_kind: 'workflow', target_id: 'app-1', task_id: 'task-1' },
+      query: resultScope,
+    }),
+  ).rejects.toThrow('429')
+
+  expect(readResults).not.toHaveBeenCalled()
+  expect(readLatest).not.toHaveBeenCalled()
+})

@@ -1,8 +1,7 @@
 // GENERATE BY script
 // DON NOT EDIT IT MANUALLY
 //
-// Generated from: https://raw.githubusercontent.com/langgenius/dify-docs/refs/heads/docs/evaluation/docs.json
-// External Agent guide navigation from: https://github.com/langgenius/dify-docs/pull/1298
+// Generated from: https://raw.githubusercontent.com/langgenius/dify-docs/refs/heads/main/docs.json
 
 // Language prefixes
 export type DocLanguage = 'en' | 'zh' | 'ja'
@@ -12,11 +11,14 @@ export type DocsProduct = 'cloud' | 'self-host'
 type UseDifyPath =
   | '/use-dify/build/additional-features'
   | '/use-dify/build/agent'
+  | '/use-dify/build/app-builder'
   | '/use-dify/build/chatbot'
   | '/use-dify/build/goto-anything'
+  | '/use-dify/build/new-agent/a2a-endpoint-example'
   | '/use-dify/build/new-agent/build'
   | '/use-dify/build/new-agent/external-agents'
   | '/use-dify/build/new-agent/overview'
+  | '/use-dify/build/new-agent/prepare-external-agents'
   | '/use-dify/build/orchestrate-node'
   | '/use-dify/build/predefined-error-handling-logic'
   | '/use-dify/build/shortcut-key'
@@ -30,9 +32,6 @@ type UseDifyPath =
   | '/use-dify/debug/history-and-logs'
   | '/use-dify/debug/step-run'
   | '/use-dify/debug/variable-inspect'
-  | '/use-dify/evaluate/custom-evaluators'
-  | '/use-dify/evaluate/metrics'
-  | '/use-dify/evaluate/run-evaluations'
   | '/use-dify/getting-started/introduction'
   | '/use-dify/knowledge-base/create-knowledge-base'
   | '/use-dify/knowledge-base/maintain-knowledge-base'
@@ -75,6 +74,7 @@ type UseDifyPath =
   | '/use-dify/monitor/integrations/integrate-arize'
   | '/use-dify/monitor/integrations/integrate-langfuse'
   | '/use-dify/monitor/integrations/integrate-langsmith'
+  | '/use-dify/monitor/integrations/integrate-opentelemetry'
   | '/use-dify/monitor/integrations/integrate-opik'
   | '/use-dify/monitor/integrations/integrate-phoenix'
   | '/use-dify/monitor/integrations/integrate-weave'
@@ -97,6 +97,7 @@ type UseDifyPath =
   | '/use-dify/nodes/question-classifier'
   | '/use-dify/nodes/start'
   | '/use-dify/nodes/template'
+  | '/use-dify/nodes/tool-node-authorization'
   | '/use-dify/nodes/tools'
   | '/use-dify/nodes/trigger/overview'
   | '/use-dify/nodes/trigger/plugin-trigger'
@@ -111,6 +112,7 @@ type UseDifyPath =
   | '/use-dify/publish/publish-to-marketplace'
   | '/use-dify/publish/webapp/chatflow-webapp'
   | '/use-dify/publish/webapp/embedding-in-websites'
+  | '/use-dify/publish/webapp/web-app-authorization'
   | '/use-dify/publish/webapp/web-app-settings'
   | '/use-dify/publish/webapp/workflow-webapp'
   | '/use-dify/workspace/api-extension/api-extension'
@@ -181,6 +183,7 @@ type ApiReferencePath =
 // Cli paths
 type CliPath =
   | '/cli/build-apps'
+  | '/cli/connect-over-mcp'
   | '/cli/create-and-update-apps-from-dsl-files'
   | '/cli/find-and-run-commands'
   | '/cli/get-started'
@@ -432,11 +435,14 @@ export const docPathProductAvailability = {
   '/deploy/troubleshooting/weaviate-v4-migration': ['self-host'],
   '/use-dify/build/additional-features': ['cloud', 'self-host'],
   '/use-dify/build/agent': ['cloud', 'self-host'],
+  '/use-dify/build/app-builder': ['self-host'],
   '/use-dify/build/chatbot': ['cloud', 'self-host'],
   '/use-dify/build/goto-anything': ['cloud', 'self-host'],
+  '/use-dify/build/new-agent/a2a-endpoint-example': ['self-host'],
   '/use-dify/build/new-agent/build': ['cloud', 'self-host'],
   '/use-dify/build/new-agent/external-agents': ['self-host'],
   '/use-dify/build/new-agent/overview': ['cloud', 'self-host'],
+  '/use-dify/build/new-agent/prepare-external-agents': ['self-host'],
   '/use-dify/build/orchestrate-node': ['cloud', 'self-host'],
   '/use-dify/build/predefined-error-handling-logic': ['cloud', 'self-host'],
   '/use-dify/build/shortcut-key': ['cloud', 'self-host'],
@@ -450,9 +456,6 @@ export const docPathProductAvailability = {
   '/use-dify/debug/history-and-logs': ['cloud', 'self-host'],
   '/use-dify/debug/step-run': ['cloud', 'self-host'],
   '/use-dify/debug/variable-inspect': ['cloud', 'self-host'],
-  '/use-dify/evaluate/custom-evaluators': ['cloud'],
-  '/use-dify/evaluate/metrics': ['cloud'],
-  '/use-dify/evaluate/run-evaluations': ['cloud'],
   '/use-dify/getting-started/introduction': ['cloud', 'self-host'],
   '/use-dify/knowledge-base/create-knowledge-base': ['cloud'],
   '/use-dify/knowledge-base/maintain-knowledge-base': ['cloud'],
@@ -495,6 +498,7 @@ export const docPathProductAvailability = {
   '/use-dify/monitor/integrations/integrate-arize': ['cloud', 'self-host'],
   '/use-dify/monitor/integrations/integrate-langfuse': ['cloud', 'self-host'],
   '/use-dify/monitor/integrations/integrate-langsmith': ['cloud', 'self-host'],
+  '/use-dify/monitor/integrations/integrate-opentelemetry': ['cloud', 'self-host'],
   '/use-dify/monitor/integrations/integrate-opik': ['cloud', 'self-host'],
   '/use-dify/monitor/integrations/integrate-phoenix': ['cloud', 'self-host'],
   '/use-dify/monitor/integrations/integrate-weave': ['cloud', 'self-host'],
@@ -517,6 +521,7 @@ export const docPathProductAvailability = {
   '/use-dify/nodes/question-classifier': ['cloud', 'self-host'],
   '/use-dify/nodes/start': ['cloud', 'self-host'],
   '/use-dify/nodes/template': ['cloud', 'self-host'],
+  '/use-dify/nodes/tool-node-authorization': ['self-host'],
   '/use-dify/nodes/tools': ['cloud', 'self-host'],
   '/use-dify/nodes/trigger/overview': ['cloud', 'self-host'],
   '/use-dify/nodes/trigger/plugin-trigger': ['cloud', 'self-host'],
@@ -531,6 +536,7 @@ export const docPathProductAvailability = {
   '/use-dify/publish/publish-to-marketplace': ['cloud', 'self-host'],
   '/use-dify/publish/webapp/chatflow-webapp': ['cloud', 'self-host'],
   '/use-dify/publish/webapp/embedding-in-websites': ['cloud', 'self-host'],
+  '/use-dify/publish/webapp/web-app-authorization': ['self-host'],
   '/use-dify/publish/webapp/web-app-settings': ['cloud', 'self-host'],
   '/use-dify/publish/webapp/workflow-webapp': ['cloud', 'self-host'],
   '/use-dify/workspace/api-extension/api-extension': ['cloud', 'self-host'],

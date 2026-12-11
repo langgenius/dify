@@ -93,6 +93,7 @@
   "code.invitation_account_mismatch": "To zaproszenie zostało wysłane na inne konto. Zaloguj się na zaproszone konto.",
   "code.knowledge_fs_space_not_found": "Nie znaleziono Bazy wiedzy Agent.",
   "code.limit_exceeded": "Spowodowałoby to przekroczenie limitu członków, miejsc lub przestrzeni roboczych w Twoim planie lub licencji.",
+  "code.log_export_result_not_found": "Ten nieudany eksport logów nie jest już dostępny.",
   "code.malformed_upload_token": "Link do przesyłania ma nieprawidłowy format.",
   "code.member_not_in_tenant": "Członek nie należy do tej przestrzeni roboczej.",
   "code.message_cursor_not_found": "Lista wiadomości została zmieniona. Odśwież ją i spróbuj ponownie.",

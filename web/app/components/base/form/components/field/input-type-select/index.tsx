@@ -1,7 +1,14 @@
 import type { LabelProps } from '../../label'
 import type { FileTypeSelectOption, InputType } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@langgenius/dify-ui/select'
+import {
+  Select,
+  SelectContent,
+  SelectIcon,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { useFieldContext } from '../../../form-context'
 import Label from '../../label'
 import { useInputTypeOptions } from './hooks'
@@ -43,7 +50,10 @@ const InputTypeSelectField = ({
         onValueChange={handleInputTypeChange}
       >
         <SelectTrigger id={field.name} className="gap-x-0.5 ps-2">
-          <Trigger option={selected} />
+          <SelectValue className="flex items-center">
+            <Trigger option={selected} />
+          </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent className="w-92 bg-components-panel-bg-blur shadow-shadow-shadow-5">
           {inputTypeOptions.map((option: FileTypeSelectOption) => (

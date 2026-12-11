@@ -93,6 +93,7 @@
   "code.invitation_account_mismatch": "यह निमंत्रण किसी दूसरे खाते को भेजा गया था। आमंत्रित खाते से साइन इन करें।",
   "code.knowledge_fs_space_not_found": "Agent ज्ञान आधार नहीं मिला।",
   "code.limit_exceeded": "इससे आपकी योजना या लाइसेंस की सदस्य, सीट या वर्कस्पेस सीमा पार हो जाएगी।",
+  "code.log_export_result_not_found": "यह विफल लॉग एक्सपोर्ट अब उपलब्ध नहीं है।",
   "code.malformed_upload_token": "अपलोड लिंक का प्रारूप गलत है।",
   "code.member_not_in_tenant": "यह सदस्य इस वर्कस्पेस में नहीं है।",
   "code.message_cursor_not_found": "संदेश सूची बदल गई है। इसे रीफ़्रेश करें और फिर से प्रयास करें।",

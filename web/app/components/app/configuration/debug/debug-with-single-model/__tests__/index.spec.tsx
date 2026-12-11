@@ -116,7 +116,7 @@ function setup({
             chatContainerRef={createRef<HTMLDivElement>()}
             checkCanSend={checkCanSend}
           />
-          <AppToaster manager={appConfigurationToastManager} />
+          <AppToaster toastManager={appConfigurationToastManager} />
           <AppToaster />
         </EventEmitterContextProvider>
       </FeaturesProvider>

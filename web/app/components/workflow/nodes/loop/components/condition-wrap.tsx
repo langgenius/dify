@@ -14,16 +14,7 @@ import type {
 } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Select,
-  SelectItem,
-  SelectItemText,
-  SelectList,
-  SelectPopup,
-  SelectPortal,
-  SelectPositioner,
-  SelectTrigger,
-} from '@langgenius/dify-ui/select'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '../../../types'
@@ -131,37 +122,26 @@ const ConditionWrap = ({
             )}
           >
             {isSubVariable ? (
-              <Select
-                value={null}
-                disabled={readOnly}
-                onValueChange={(value) =>
-                  value && handleAddSubVariableCondition?.(conditionId!, value)
-                }
-              >
-                <SelectTrigger
-                  render={<div />}
-                  nativeButton={false}
-                  className="border-0 bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent [&>*:last-child]:hidden"
-                >
-                  <Button size="small" disabled={readOnly}>
-                    <span aria-hidden="true" className="i-ri-add-line size-3.5" />
-                    {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
-                  </Button>
-                </SelectTrigger>
-                <SelectPortal>
-                  <SelectPositioner>
-                    <SelectPopup className="w-41.25">
-                      <SelectList className="max-h-none p-1">
-                        {subVarOptions.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            <SelectItemText>{option.name}</SelectItemText>
-                          </SelectItem>
-                        ))}
-                      </SelectList>
-                    </SelectPopup>
-                  </SelectPositioner>
-                </SelectPortal>
-              </Select>
+              <Menu disabled={readOnly}>
+                <MenuTrigger
+                  render={
+                    <Button size="small" disabled={readOnly}>
+                      <span aria-hidden="true" className="i-ri-add-line size-3.5" />
+                      {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
+                    </Button>
+                  }
+                />
+                <MenuContent align="start" className="w-41.25">
+                  {subVarOptions.map((option) => (
+                    <MenuItem
+                      key={option.value}
+                      onClick={() => handleAddSubVariableCondition?.(conditionId!, option.value)}
+                    >
+                      {option.name}
+                    </MenuItem>
+                  ))}
+                </MenuContent>
+              </Menu>
             ) : (
               <ConditionAdd
                 disabled={readOnly}

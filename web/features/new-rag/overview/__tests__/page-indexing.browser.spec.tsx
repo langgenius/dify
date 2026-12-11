@@ -326,9 +326,17 @@ describe('KnowledgeOverviewPage indexing', () => {
         page.getByText('knowledgeOverview.overview.indexedDocuments:{"indexed":1,"total":2}'),
       )
       .toBeInTheDocument()
+    const progressbar = page.getByRole('progressbar', {
+      name: 'knowledgeOverview.overview.indexing',
+    })
+    await expect.element(progressbar).toHaveAttribute('aria-valuenow', '1')
+    await expect.element(progressbar).toHaveAttribute('aria-valuemax', '2')
     await expect
-      .element(page.getByRole('progressbar', { name: 'knowledgeOverview.overview.indexing' }))
-      .toHaveAttribute('aria-valuenow', '1')
+      .element(progressbar)
+      .toHaveAttribute(
+        'aria-valuetext',
+        'knowledgeOverview.overview.indexedDocuments:{"indexed":1,"total":2}',
+      )
     await expect
       .element(page.getByRole('heading', { name: 'knowledgeOverview.overview.noSources' }))
       .not.toBeInTheDocument()
@@ -348,6 +356,9 @@ describe('KnowledgeOverviewPage indexing', () => {
     })
     await expect.element(progressbar).not.toHaveAttribute('aria-valuemax')
     await expect.element(progressbar).not.toHaveAttribute('aria-valuenow')
+    await expect
+      .element(progressbar)
+      .toHaveAttribute('aria-valuetext', 'knowledgeOverview.overview.indexingInProgress')
   })
 
   it('keeps the generic first-indexing title when the task has no source', async () => {

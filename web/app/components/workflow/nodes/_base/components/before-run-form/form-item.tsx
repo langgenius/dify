@@ -7,6 +7,7 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dif
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -230,8 +231,9 @@ const FormItem = ({
               onChange(nextValue)
             }}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger>
               <SelectValue placeholder={t(($) => $['placeholder.select'], { ns: 'common' })} />
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {(payload.options || []).map((option) => (

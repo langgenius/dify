@@ -88,6 +88,8 @@
   "export.noIdentities": "Niciun rezultat potrivit.",
   "export.noMatches": "Nu există înregistrări potrivite",
   "export.noMatchesDescription": "Încearcă un alt interval de timp sau modifică filtrele. Exportul este disponibil doar dacă există cel puțin o înregistrare potrivită.",
+  "export.notificationFailed": "Exportul jurnalelor a eșuat",
+  "export.notificationReady": "Exportul jurnalelor este gata",
   "export.previewAgentDescription": "Fiecare rând conține o întrebare și un răspuns din WebApp sau o execuție a unui nod Agent din fluxul de lucru, cu sursă, ID-uri, identitate, marcaj temporal, stare și feedback.",
   "export.previewChatflowDescription": "Fiecare rând conține o întrebare și răspunsul ei, identitatea, ID-urile conversației și mesajului, data și ora, starea conversației și feedbackul.",
   "export.previewCompletionDescription": "Fiecare rând conține intrările și rezultatul unei generări, identitatea, ID-ul mesajului, data și ora și feedbackul.",

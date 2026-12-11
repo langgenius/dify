@@ -338,6 +338,8 @@
   "theme.label": "Darstellung",
   "theme.light": "Hell",
   "theme.system": "System",
+  "toast.close": "Benachrichtigung schließen",
+  "toast.notifications": "Benachrichtigungen",
   "triggerPage.description": "Wandle Drittanbieter-Ereignisse in Eingaben um, die deine Apps erkennen und verarbeiten können — automatisiere Workflows ohne manuelle Auslöser.",
   "unit.char": "Zeichen",
   "userProfile.about": "Über",
