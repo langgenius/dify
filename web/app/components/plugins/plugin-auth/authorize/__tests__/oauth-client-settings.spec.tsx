@@ -97,7 +97,7 @@ it('keeps the source popover open when typing in the OAuth settings dialog', asy
           if (!next) onPopoverClose()
         }}
       >
-        <PopoverTrigger render={<button>OAuth</button>} />
+        <PopoverTrigger render={<button type="button">OAuth</button>} />
         <PopoverContent>
           <OAuthClientSettings
             open={open}

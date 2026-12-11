@@ -10,7 +10,7 @@ import {
   passthroughRequestErrorCodes,
   planLimitMessages,
   requestErrorTemplates,
-} from '../request-error-codes'
+} from '@/service/request-error-codes'
 
 /**
  * Framework codes that only name the HTTP status, such as Werkzeug's `not_found` (`forbidden` is

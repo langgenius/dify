@@ -1,34 +1,22 @@
 'use client'
-import { useTranslation } from 'react-i18next'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { CreateAppDialogShell } from '../dialog-shell'
 import AppList from './template-list'
 
-type CreateAppDialogProps = {
-  legacyLayout?: boolean
-  show: boolean
-  onClose: () => void
+type CreateAppDialogProps = Pick<DialogProps, 'open' | 'onOpenChange' | 'actionsRef'> & {
   onCreateFromBlank?: () => void
   onCreated?: () => void
   templateMode?: 'agent'
 }
 
 const CreateAppTemplateDialog = ({
-  legacyLayout,
-  show,
-  onClose,
   onCreateFromBlank,
   onCreated,
   templateMode,
+  ...rootProps
 }: CreateAppDialogProps) => {
-  const { t } = useTranslation(['app'])
-
   return (
-    <CreateAppDialogShell
-      legacyLayout={legacyLayout}
-      show={show}
-      title={t(($) => $['newApp.startFromTemplate'], { ns: 'app' })}
-      onClose={onClose}
-    >
+    <CreateAppDialogShell {...rootProps}>
       <AppList
         onCreateFromBlank={onCreateFromBlank}
         onCreated={onCreated}

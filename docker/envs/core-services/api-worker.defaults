@@ -331,6 +331,10 @@ AGENT_BACKEND_BASE_URL=${AGENT_BACKEND_BASE_URL-http://agent_backend:5050}
 # Workflow and HTTP request limits
 # ------------------------------
 # WORKFLOW_MAX_EXECUTION_STEPS=500
+# Agent V2 tool history per node across retries. Positive integers, independent of execution quotas.
+# The byte limit counts stored JSON, where each non-ASCII character is escaped to 6 or 12 bytes.
+# AGENT_V2_ACTION_LOG_MAX_BYTES=262144
+# AGENT_V2_ACTION_LOG_MAX_COUNT=100
 # Outer execution limit for Workflow and Chatflow callers. Agent Backend may
 # stop the internal model/tool loop sooner when its run timeout is lower.
 # To allow all Agent call paths to run for one hour, set this value,

@@ -20,6 +20,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services import snippet_dsl_service
+from services.agent.dsl_entities import parse_agent_node_graph
 from services.snippet_dsl_service import (
     IMPORT_INFO_REDIS_EXPIRY,
     ImportMode,
@@ -1015,19 +1016,20 @@ def test_extract_dependencies_from_workflow_graph_covers_model_variants(service:
 def test_append_workflow_export_data_filters_credentials_and_extracts_dependencies(
     service: SnippetDslService,
 ) -> None:
-    empty_data: dict[str, object] = {}
-    workflow_dict = {
-        "graph": {
+    graph = parse_agent_node_graph(
+        {
             "nodes": [
-                {"data": empty_data},
+                {"id": "empty-node", "data": {}},
                 {
+                    "id": "tool-node",
                     "data": {
                         "type": BuiltinNodeTypes.TOOL,
                         "credential_id": "secret",
                         "tool_configurations": {"provider_type": "builtin", "provider": "langgenius/google"},
-                    }
+                    },
                 },
                 {
+                    "id": "agent-node",
                     "data": {
                         "type": BuiltinNodeTypes.AGENT,
                         "agent_parameters": {
@@ -1041,14 +1043,13 @@ def test_append_workflow_export_data_filters_credentials_and_extracts_dependenci
                                 ]
                             }
                         },
-                    }
+                    },
                 },
-            ]
-        },
-        "environment_variables": [{"name": "SECRET"}],
-        "conversation_variables": [{"name": "memory"}],
-    }
-    workflow = _workflow(graph=workflow_dict["graph"])
+            ],
+            "edges": [],
+        }
+    )
+    workflow = _workflow(graph=graph)
     export_data = {}
 
     service._append_workflow_export_data(
@@ -1069,19 +1070,21 @@ def test_append_workflow_export_data_filters_credentials_and_extracts_dependenci
 def test_append_workflow_export_data_rewrites_knowledge_dataset_ids(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    workflow_dict = {
-        "graph": {
+    graph = parse_agent_node_graph(
+        {
             "nodes": [
                 {
+                    "id": "retrieval-node",
                     "data": {
                         "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
                         "dataset_ids": ["dataset-1", "dataset-2"],
-                    }
+                    },
                 }
-            ]
-        },
-    }
-    workflow = _workflow(graph=workflow_dict["graph"])
+            ],
+            "edges": [],
+        }
+    )
+    workflow = _workflow(graph=graph)
     monkeypatch.setattr(
         service,
         "_encrypt_dataset_id",

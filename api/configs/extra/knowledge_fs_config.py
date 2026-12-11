@@ -42,6 +42,13 @@ class KnowledgeFSConfig(BaseSettings):
     KNOWLEDGE_FS_LIFECYCLE_LEASE_SECONDS: PositiveInt = Field(default=60, le=600)
     KNOWLEDGE_FS_LIFECYCLE_BATCH_SIZE: PositiveInt = Field(default=25, le=1_000)
     KNOWLEDGE_FS_BASE_URL: str | None = Field(default=None, description="KnowledgeFS gateway base URL.")
+    KNOWLEDGE_FS_ALLOW_INSECURE_HTTP: bool = Field(
+        default=False,
+        description=(
+            "Accept a plain HTTP KnowledgeFS base URL in production. Enable only when KnowledgeFS is "
+            "reachable solely over a trusted private network, such as a cluster-internal Service."
+        ),
+    )
     KNOWLEDGE_FS_CAPABILITY_V2_ENABLED: bool = Field(
         default=False,
         description="Prepare resource-scoped Capability v2 issuance; disabled until rollout approval.",

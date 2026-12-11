@@ -1,6 +1,12 @@
 import type { LogExportKind } from '../types'
 import { logExportSubmissionStorageKey } from '../submission-storage'
 
+export const logExportAccountId = '3b2c8333-0192-48e2-a2ae-1823f9f6ec79'
+
+export const logExportResultDismissHandlers = {
+  results: { byExportKind: { byTargetId: { byTaskId: { delete: () => undefined } } } },
+}
+
 export type CapturedLogExportDownload = {
   href: string
   target: string | null

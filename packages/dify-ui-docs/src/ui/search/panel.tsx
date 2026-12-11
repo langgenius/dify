@@ -29,10 +29,10 @@ const suggestedGroups: SearchResultGroup[] = suggestions.map(({ label, pages }) 
   id: label,
   label,
   meta: '',
-  items: pages.flatMap((key) => {
+  items: pages.map((key): SearchResult => {
     const [section = '', slug = ''] = key.split('/')
     const entry = findNavigationEntry(section, slug)
-    if (!entry) return []
+    if (!entry) throw new Error(`Unknown suggested search page: ${key}`)
     const url = pagePath(entry)
     return {
       id: url,
@@ -40,7 +40,7 @@ const suggestedGroups: SearchResultGroup[] = suggestions.map(({ label, pages }) 
       kind: 'page',
       title: entry.title,
       excerpt: '',
-    } satisfies SearchResult
+    }
   }),
 }))
 

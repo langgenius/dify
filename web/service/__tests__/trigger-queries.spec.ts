@@ -22,7 +22,7 @@ import {
   updateTriggerSubscriptionMutationOptions,
   verifyAndUpdateTriggerSubscriptionBuilderMutationOptions,
   verifyTriggerSubscriptionMutationOptions,
-} from '../trigger-queries'
+} from '@/service/trigger-queries'
 
 const { mocks, PROVIDER, SUBSCRIPTION, BUILDER } = vi.hoisted(() => {
   const PROVIDER = 'workspaces.current.triggerProvider.byProvider'

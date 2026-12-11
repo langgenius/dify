@@ -580,10 +580,12 @@ describe('app-publisher sections', () => {
   })
 
   async function openWorkflowKindDetails({
+    expectedDescription,
     expectedLabel,
     publishedAt,
     workflowKind,
   }: {
+    expectedDescription: RegExp
     expectedLabel: RegExp
     publishedAt: number | undefined
     workflowKind: 'standard' | 'evaluation'
@@ -612,13 +614,14 @@ describe('app-publisher sections', () => {
     )
 
     await user.click(screen.getByRole('button', { name: /^common\.operation\.viewDetails:/ }))
-    await screen.findByText(/common\.evaluationWorkflowDescription/)
+    expect(await screen.findByText(expectedDescription)).toBeInTheDocument()
     return { user, expectedLabel, onRequestKindChange, onPublishEvaluation }
   }
 
   it('should expose publishAsEvaluationWorkflow for an unpublished standard workflow', async () => {
     const { user, expectedLabel, onRequestKindChange, onPublishEvaluation } =
       await openWorkflowKindDetails({
+        expectedDescription: /^workflow\.common\.evaluationWorkflowDescription$/,
         expectedLabel: /^workflow\.common\.publishAsEvaluationWorkflow$/,
         publishedAt: undefined,
         workflowKind: 'standard',
@@ -633,12 +636,14 @@ describe('app-publisher sections', () => {
 
   it.each([
     {
+      expectedDescription: /^workflow\.common\.evaluationWorkflowDescription$/,
       expectedLabel: /^workflow\.common\.switchToEvaluationWorkflow$/,
       publishedAt: Date.now(),
       workflowKind: 'standard' as const,
       expectedTarget: 'evaluation' as const,
     },
     {
+      expectedDescription: /^workflow\.common\.switchToStandardWorkflowDescription$/,
       expectedLabel: /^workflow\.common\.switchToStandardWorkflow$/,
       publishedAt: Date.now(),
       workflowKind: 'evaluation' as const,
@@ -646,8 +651,9 @@ describe('app-publisher sections', () => {
     },
   ])(
     'should expose $expectedLabel for a published $workflowKind workflow',
-    async ({ expectedLabel, expectedTarget, publishedAt, workflowKind }) => {
+    async ({ expectedDescription, expectedLabel, expectedTarget, publishedAt, workflowKind }) => {
       const { user, onRequestKindChange, onPublishEvaluation } = await openWorkflowKindDetails({
+        expectedDescription,
         expectedLabel,
         publishedAt,
         workflowKind,

@@ -4,6 +4,7 @@ import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -12,6 +13,7 @@ import {
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { skipToken, useQuery } from '@tanstack/react-query'
@@ -130,9 +132,11 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
         >
           <SelectTrigger
             aria-label={t(($) => $['voice.voiceSettings.language'], { ns: 'appDebug' })}
-            className="w-full"
           >
-            {languageItem ? formatLanguageName(languageItem) : localLanguagePlaceholder}
+            <SelectValue>
+              {languageItem ? formatLanguageName(languageItem) : localLanguagePlaceholder}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectPortal>
             <SelectPositioner>
@@ -168,9 +172,9 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
             <div className="grow">
               <SelectTrigger
                 aria-label={t(($) => $['voice.voiceSettings.voice'], { ns: 'appDebug' })}
-                className="w-full"
               >
-                {voiceItem?.name ?? localVoicePlaceholder}
+                <SelectValue>{voiceItem?.name ?? localVoicePlaceholder}</SelectValue>
+                <SelectIcon />
               </SelectTrigger>
               <SelectPortal>
                 <SelectPositioner>

@@ -108,7 +108,8 @@ class RagPipelineImportConfirmApi(Resource):
         return _import_response(result)
 
 
-@console_ns.route("/rag/pipelines/imports/<uuid:pipeline_id>/check-dependencies")
+@console_ns.route("/rag/pipelines/imports/<string:pipeline_id>/check-dependencies")
+@console_ns.doc(params={"pipeline_id": {"in": "path", "format": "uuid"}})
 class RagPipelineImportCheckDependenciesApi(Resource):
     @console_ns.response(
         200,
@@ -124,7 +125,8 @@ class RagPipelineImportCheckDependenciesApi(Resource):
         return dump_response(RagPipelineImportCheckDependenciesResponse, {"leaked_dependencies": result}), 200
 
 
-@console_ns.route("/rag/pipelines/<uuid:pipeline_id>/exports")
+@console_ns.route("/rag/pipelines/<string:pipeline_id>/exports")
+@console_ns.doc(params={"pipeline_id": {"in": "path", "format": "uuid"}})
 class RagPipelineExportApi(Resource):
     @console_ns.doc(params=query_params_from_model(IncludeSecretQuery))
     @console_ns.response(200, "Pipeline exported", console_ns.models[SimpleDataResponse.__name__])

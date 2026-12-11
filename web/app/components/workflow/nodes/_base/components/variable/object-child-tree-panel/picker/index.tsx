@@ -1,5 +1,5 @@
 'use client'
-import type { StructuredOutput } from '../../../../../llm/types'
+import type { Field as FieldType, StructuredOutput } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
@@ -11,7 +11,7 @@ type Props = {
   root: { nodeId?: string; nodeName?: string; attrName: string; attrAlias?: string }
   payload: StructuredOutput
   readonly?: boolean
-  onSelect?: (valueSelector: ValueSelector) => void
+  onSelect?: (valueSelector: ValueSelector, field?: FieldType) => void
   onHovering?: (value: boolean) => void
 }
 

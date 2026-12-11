@@ -22,6 +22,7 @@ from repositories.external_agents.workflow_bindings import (
     project_external_bindings,
     sync_external_bindings,
 )
+from services.agent.dsl_entities import parse_agent_node_graph
 from services.agent.dsl_service import AgentDslService
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.app_dsl_service import AppDslService
@@ -177,7 +178,7 @@ def test_export_never_enters_native_package_or_exports_connection(domain: Bindin
         workflow = stored(session, Workflow, workflow_id)
         sync_external_bindings(session=session, workflow=workflow, account_id=context.account_id)
         exported, packages = AgentDslService(session).export_workflow_packages(
-            workflow=workflow, graph=workflow.graph_dict
+            workflow=workflow, graph=parse_agent_node_graph(workflow.graph_dict)
         )
         assert packages == {}
         binding = exported["nodes"][0]["data"]["agent_binding"]
@@ -244,7 +245,7 @@ def test_disabled_same_workspace_dsl_reference_restores_only_when_currently_acce
         workflow = stored(session, Workflow, workflow_id)
         sync_external_bindings(session=session, workflow=workflow, account_id=context.account_id)
         exported, _packages = AgentDslService(session).export_workflow_packages(
-            workflow=workflow, graph=workflow.graph_dict
+            workflow=workflow, graph=parse_agent_node_graph(workflow.graph_dict)
         )
     with sessions() as session:
         importer = AppDslService(session, external_access=CurrentAssetAccess())

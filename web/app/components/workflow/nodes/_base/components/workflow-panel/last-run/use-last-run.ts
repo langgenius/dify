@@ -334,7 +334,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
     setIsRunAfterSingleRun(true)
     setTabType(TabType.lastRun)
     callRunApi(data, () => {
-      invalidLastRun()
+      void invalidLastRun()
     })
     hideSingleRun()
   }
@@ -424,13 +424,13 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
       hideSingleRun()
       return
     }
-    invalidLastRun()
+    void invalidLastRun()
     setTabType(TabType.lastRun)
     hideSingleRun()
   }
 
   const showSingleRunWithDraftSync = () => {
-    handleSyncWorkflowDraft(true)
+    void handleSyncWorkflowDraft(true)
     showSingleRun()
   }
 
@@ -455,7 +455,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
       callRunApi({}, async () => {
         setIsRunAfterSingleRun(true)
         setNodeRunning()
-        invalidLastRun()
+        void invalidLastRun()
         setTabType(TabType.lastRun)
       })
     } else {

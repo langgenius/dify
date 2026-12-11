@@ -2,6 +2,7 @@ import type { MonitoringApps } from './data'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -45,6 +46,7 @@ export function MonitoringAppsFilter({
     >
       <SelectTrigger aria-label={t(($) => $['external.monitoring.apps'])} className="w-35">
         <SelectValue />
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent className="w-65">
         {items.map((item) => (

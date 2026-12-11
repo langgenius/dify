@@ -27,8 +27,8 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
 
 const EXTENDED_FILENAME = /(?:^|;)\s*filename\*=UTF-8'[^']*'([^;]*)/i
 
-const QUOTED_FILENAME = /filename="([^"]+)"/
-const BARE_FILENAME = /filename=([^;]+)/
+const QUOTED_FILENAME = /filename="([^"]+)"/i
+const BARE_FILENAME = /filename=([^;]+)/i
 const NOT_A_FILE_NAME: readonly string[] = ['', '.', '..']
 
 // Only the last part of the server's name is used, so the file stays in the folder.

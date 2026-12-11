@@ -8,6 +8,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -211,6 +212,7 @@ export function AccessControlPolicyField({
             <SelectValue placeholder={placeholder}>
               {(value) => policies.find((policy) => policy.id === value)?.name ?? placeholder}
             </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent className="max-w-[var(--anchor-width)] min-w-[var(--anchor-width)]">
             {policyOptions}

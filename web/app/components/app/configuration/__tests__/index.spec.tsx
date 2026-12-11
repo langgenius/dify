@@ -39,7 +39,7 @@ describe('Configuration', () => {
     expect(configurationViewport).toHaveTextContent('Configuration error')
 
     const globalViewport = screen
-      .getAllByRole('region', { name: 'Notifications' })
+      .getAllByRole('region', { name: 'common.toast.notifications' })
       .find((viewport) => viewport !== configurationViewport)
     if (!globalViewport) throw new Error('Global toast viewport was not rendered')
 
