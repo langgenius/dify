@@ -1334,6 +1334,8 @@ export const zAgentConfigSkillInspectResponse = z.object({
 
 /**
  * AgentDifyctlPatHealth
+ *
+ * Derived health of a bound managed ``difyctl`` PAT.
  */
 export const zAgentDifyctlPatHealth = z.enum(['access_issue', 'active', 'revoked'])
 
