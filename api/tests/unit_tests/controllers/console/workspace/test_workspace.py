@@ -25,6 +25,7 @@ from controllers.console.workspace import workspace as controller
 from controllers.console.workspace.error import AccountNotInitializedError, CurrentWorkspaceArchivedError
 from controllers.console.workspace.workspace import WorkspacePermissionApi
 from enums import CloudPlan, DeploymentEdition
+from enums.account import TenantAccountJoinStatus
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_redis import RedisClientWrapper
 from libs import login as login_adapter
@@ -293,7 +294,10 @@ class TestWorkspaceCases:
     @staticmethod
     def test_workspace_list_serialization(workspaces: WorkspaceMocks) -> None:
         workspaces.queries.list_for_account.return_value = (
-            WorkspaceSummary("workspace-1", "Test", "team", "normal", NOW, None, True),
+            WorkspaceSummary("workspace-1", "Test", "team", "normal", NOW, None, True, TenantAccountJoinStatus.ACTIVE),
+            WorkspaceSummary(
+                "workspace-2", "Restricted", "sandbox", "normal", NOW, None, False, TenantAccountJoinStatus.DISABLED
+            ),
         )
         body, status = unwrap(controller.TenantListApi.get)(controller.TenantListApi(), CONTEXT)
         assert status == HTTPStatus.OK
@@ -306,7 +310,18 @@ class TestWorkspaceCases:
                 "created_at": int(NOW.timestamp()),
                 "last_opened_at": None,
                 "current": True,
-            }
+                "member_status": "active",
+            },
+            {
+                "id": "workspace-2",
+                "name": "Restricted",
+                "plan": "sandbox",
+                "status": "normal",
+                "created_at": int(NOW.timestamp()),
+                "last_opened_at": None,
+                "current": False,
+                "member_status": "disabled",
+            },
         ]
         workspaces.queries.list_for_account.assert_called_once_with(CONTEXT)
 

@@ -518,6 +518,12 @@ def test_disabled_member_profile_exposes_status_and_blocks_workspace_routes_with
     )
     listed = browser.get("/console/api/workspaces")
     assert listed.status_code == 200, listed.json
+    member_statuses = {item["id"]: item["member_status"] for item in listed.get_json()["workspaces"]}
+    assert member_statuses == {
+        restricted_id: "disabled",
+        other_disabled_id: "disabled",
+        active_id: "active",
+    }
     switched = browser.post("/console/api/workspaces/switch", json={"tenant_id": active_id})
     assert switched.status_code == 200, switched.json
     assert switched.get_json()["new_tenant"]["id"] == active_id
