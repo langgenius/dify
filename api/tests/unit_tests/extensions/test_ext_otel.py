@@ -9,7 +9,7 @@ affected request.
 """
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import flask
 import pytest
@@ -65,3 +65,42 @@ def test_duplicate_teardown_does_not_log_detach_failure(
 
     assert calls == 1, "the instrumentation teardown never ran, so nothing was exercised"
     assert "Failed to detach context" not in caplog.text
+
+
+def test_init_app_installs_gc_metrics_on_the_meter_provider_and_stops_them_at_exit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from opentelemetry.sdk.metrics import MeterProvider
+
+    from configs import dify_config
+    from dify_app import DifyApp
+    from extensions import ext_otel
+
+    def stop_gc_metrics() -> None:
+        pass
+
+    installed: list[object] = []
+    providers: list[MeterProvider] = []
+    registered: list[object] = []
+
+    def init_gc_metrics(provider: MeterProvider) -> Callable[[], None]:
+        installed.append(provider)
+        return stop_gc_metrics
+
+    monkeypatch.setattr(dify_config, "OTEL_EXPORTER_TYPE", "console")
+    monkeypatch.setattr("opentelemetry.metrics.set_meter_provider", providers.append)
+    monkeypatch.setattr("opentelemetry.trace.set_tracer_provider", lambda _provider: None)
+    monkeypatch.setattr("extensions.otel.gc_metrics.init_gc_metrics", init_gc_metrics)
+    monkeypatch.setattr("extensions.otel.instrumentation.init_instruments", lambda _app: None)
+    monkeypatch.setattr("extensions.otel.runtime.setup_context_propagation", lambda: None)
+    monkeypatch.setattr("services.moderation_tracing.configure_moderation_tracing", lambda **_kwargs: None)
+    monkeypatch.setattr(ext_otel.atexit, "register", registered.append)
+
+    ext_otel.init_app(DifyApp(__name__))
+    try:
+        assert len(providers) == 1
+        assert installed == providers
+        assert stop_gc_metrics in registered
+    finally:
+        for provider in providers:
+            provider.shutdown()
