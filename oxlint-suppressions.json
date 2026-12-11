@@ -2245,7 +2245,7 @@
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 2
     }
   },
   "web/app/components/datasets/documents/detail/new-segment.tsx": {
@@ -5836,11 +5836,6 @@
   },
   "web/features/agent-v2/agent-editor/workflow-sync.ts": {
     "react/refs": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/build-draft-refresh.ts": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
