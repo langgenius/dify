@@ -1,6 +1,7 @@
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -38,6 +39,7 @@ export function SelectTypedValueDemo() {
           <SelectLabel>Deployment region</SelectLabel>
           <SelectTrigger>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
         </div>
         <SelectContent>
