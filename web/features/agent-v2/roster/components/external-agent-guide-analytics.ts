@@ -8,7 +8,7 @@ type GuideEvent =
   | { action: 'opened'; entry_point: ExternalAgentGuideEntryPoint }
   | { action: 'step_viewed' | 'skipped'; step: number }
   | { action: 'sandbox_popover_opened' | 'sandbox_url_copied' | 'completed' }
-  | { action: 'cta_clicked'; cta: 'connect' | 'templates' | 'dismiss' }
+  | { action: 'cta_clicked'; cta: 'connect' | 'dismiss' }
 
 export function useExternalAgentGuideTracking() {
   const { id, plan } = useAtomValue(currentWorkspaceAtom)

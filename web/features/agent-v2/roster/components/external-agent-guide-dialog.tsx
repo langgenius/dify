@@ -3,7 +3,7 @@
 import type { ReactNode, RefObject } from 'react'
 import type { ExternalAgentGuideEntryPoint } from './external-agent-guide-analytics'
 import type { ExternalAgentGuidePlayback } from './external-agent-guide-scene-context'
-import { Button, buttonVariants } from '@langgenius/dify-ui/button'
+import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   DialogBody,
@@ -18,15 +18,10 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { createTemplateAppHref } from '@/app/components/apps/query-params'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import Link from '@/next/link'
-import { hasPermission } from '@/utils/permission'
 import { useExternalAgentGuideTracking } from './external-agent-guide-analytics'
 
 const steps = ['connect', 'test', 'orchestrate'] as const
@@ -128,10 +123,6 @@ function GuideSession({
   const [step, setStep] = useState(0)
   const [playback, setPlayback] = useState<ExternalAgentGuidePlayback>('auto')
   const track = useExternalAgentGuideTracking()
-  const canBrowseTemplates = hasPermission(
-    useAtomValue(workspacePermissionKeysAtom),
-    'app.create_and_management',
-  )
   const onSessionStart = useEffectEvent(() => {
     track({ action: 'opened', entry_point: entryPoint })
     track({ action: 'step_viewed', step: 1 })
@@ -201,10 +192,25 @@ function GuideSession({
               }
             </StepStack>
           </DialogDescription>
+          <StepStack step={step} as="div" className="mt-1.5">
+            {(key) =>
+              key === 'connect' ? (
+                <SampleAgentPopover track={track} />
+              ) : key === 'orchestrate' && connection === 'admin_required' ? (
+                <p className="system-xs-regular text-text-secondary">
+                  {t(($) => $['external.guide.adminRequired'])}
+                </p>
+              ) : key === 'orchestrate' && connection === 'execution_disabled' ? (
+                <p className="system-xs-regular text-text-secondary">
+                  {t(($) => $['external.api.executionDisabled'])}
+                </p>
+              ) : null
+            }
+          </StepStack>
         </div>
         <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </DialogHeader>
-      <DialogBody className="@container flex flex-col gap-3">
+      <DialogBody className="@container">
         {step === 0 && (
           <ExternalAgentGuideConnectScene
             endpoint={sampleEndpoint}
@@ -230,23 +236,6 @@ function GuideSession({
             onPlaybackChange={setPlayback}
           />
         )}
-        <StepStack step={step} as="div">
-          {(key) =>
-            key === 'connect' ? (
-              <SampleAgentPopover track={track} />
-            ) : key === 'orchestrate' ? (
-              <div className="flex flex-col gap-3 system-xs-regular text-text-tertiary">
-                {canBrowseTemplates && <p>{t(($) => $['external.guide.templateHint'])}</p>}
-                {connection === 'admin_required' && (
-                  <p>{t(($) => $['external.guide.adminRequired'])}</p>
-                )}
-                {connection === 'execution_disabled' && (
-                  <p>{t(($) => $['external.api.executionDisabled'])}</p>
-                )}
-              </div>
-            ) : null
-          }
-        </StepStack>
       </DialogBody>
       <DialogFooter>
         <Button variant="secondary" onClick={() => (step === 0 ? onClose() : goTo(step - 1))}>
@@ -254,18 +243,6 @@ function GuideSession({
             ? t(($) => $['operation.skip'], { ns: 'common' })
             : t(($) => $['operation.back'], { ns: 'common' })}
         </Button>
-        {atLastStep && canBrowseTemplates && (
-          <Link
-            href={createTemplateAppHref}
-            className={buttonVariants({ variant: 'secondary' })}
-            onClick={() => {
-              track({ action: 'cta_clicked', cta: 'templates' })
-              onClose()
-            }}
-          >
-            {t(($) => $['external.guide.browseTemplates'])}
-          </Link>
-        )}
         <Button ref={primaryRef} variant="primary" onClick={handlePrimary}>
           {!atLastStep
             ? t(($) => $['external.guide.next'])
@@ -281,14 +258,16 @@ function GuideSession({
 function StepStack({
   step,
   as: Cell = 'span',
+  className,
   children,
 }: {
   step: number
   as?: 'span' | 'div'
+  className?: string
   children: (key: GuideStepKey) => ReactNode
 }) {
   return (
-    <Cell className="grid">
+    <Cell className={cn('grid', className)}>
       {steps.map((key, index) => (
         <Cell
           key={key}

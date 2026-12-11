@@ -58,8 +58,6 @@ export const appCreationQueryParsers = {
 
 const serializeAppCreationQuery = createSerializer(appCreationQueryParsers)
 
-export const createTemplateAppHref = serializeAppCreationQuery('/apps', { create: 'template' })
-
 export const createWorkflowAppHref = serializeAppCreationQuery('/apps', {
   create: 'blank',
   mode: 'workflow',

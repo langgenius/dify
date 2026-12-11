@@ -191,7 +191,7 @@ it('hands focus to the connect dialog when the guide was opened from the header'
   expect(document.activeElement).toBe(endpoint.element())
 })
 
-it('closes for an editor and offers templates only with app creation permission', async () => {
+it('closes for an editor with the admin note and no template actions', async () => {
   await setup({
     pageOwner: true,
     role: 'editor',
@@ -202,9 +202,7 @@ it('closes for an editor and offers templates only with app creation permission'
   await next().click()
 
   await expect.element(guide().getByText(/connects external agents/)).toBeVisible()
-  await expect
-    .element(guide().getByRole('link', { name: 'Browse templates' }))
-    .toHaveAttribute('href', '/apps?create=template')
+  await expect.element(guide().getByRole('link')).not.toBeInTheDocument()
   await expect
     .element(guide().getByRole('button', { name: 'Connect external agent' }))
     .not.toBeInTheDocument()
@@ -215,21 +213,6 @@ it('closes for an editor and offers templates only with app creation permission'
     { action: 'cta_clicked', cta: 'dismiss' },
     { action: 'completed' },
   ])
-})
-
-it('hides the templates link without app creation permission', async () => {
-  await setup({
-    pageOwner: true,
-    role: 'editor',
-    searchParams: '?agent_type=external&guide=true',
-  })
-  await next().click()
-  await next().click()
-
-  await expect.element(guide().getByRole('button', { name: 'Got it' })).toBeVisible()
-  await expect
-    .element(guide().getByRole('link', { name: 'Browse templates' }))
-    .not.toBeInTheDocument()
 })
 
 it('reveals the sample agent on hover and tracks copying its endpoint', async () => {
