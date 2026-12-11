@@ -1,3 +1,4 @@
+import os
 import ssl
 import sys
 import threading
@@ -7,7 +8,7 @@ from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from queue import Empty
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from typing import TypedDict
 from unittest.mock import MagicMock, Mock, patch
 from zoneinfo import ZoneInfo
@@ -34,6 +35,7 @@ from services.knowledge_fs.lifecycle_readiness import KnowledgeFSLifecycleWorker
 from tasks.application_trace_task import export_application_trace
 from tasks.trace_delivery_task import deliver_trace_event, retry_trace_export
 from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
+from tests.helpers.unit.worker_bootstrap import preserve_worker_bootstrap_state
 
 """Tests for Celery SSL configuration."""
 
@@ -49,9 +51,8 @@ class _CeleryTaskAnnotation(TypedDict, total=False):
 def external_worker_application_factory(monkeypatch: pytest.MonkeyPatch) -> Iterator[type[Celery]]:
     """Load the real dedicated factory while isolating process-start side effects.
 
-    The shared entrypoint boundary supplies actual application objects. Only
-    Billiard's process-wide mode change is intercepted; the selected production
-    Celery class and each Dify constructor execute normally in the tests.
+    Only Billiard's process-wide mode change is intercepted; the selected
+    production Celery class and dedicated broker application execute normally.
     """
     monkeypatch.setattr(ext_celery, "_celery_application_factory", Celery)
     monkeypatch.setattr(ext_celery, "_celery_application_created", False)
@@ -67,12 +68,11 @@ def external_worker_application_factory(monkeypatch: pytest.MonkeyPatch) -> Iter
             CELERY_BROKER_URL="memory://",
             CELERY_BACKEND="disabled",
             DISABLE_TELEMETRY=True,
+            SECRET_KEY="external-worker-test",
+            SENTRY_DSN="",
+            LOG_FILE="",
         ),
     ):
-        holder = Celery("factory-bootstrap-boundary", broker="memory://", set_as_current=False)
-        shared_entrypoint = ModuleType("celery_entrypoint")
-        shared_entrypoint.__dict__.update(app=DifyApp("factory-bootstrap-boundary"), celery=holder)
-        monkeypatch.setitem(sys.modules, "celery_entrypoint", shared_entrypoint)
         name = "external_agent_celery_entrypoint"
         spec = spec_from_file_location(name, Path(__file__).resolve().parents[3] / f"{name}.py")
         assert spec is not None
@@ -80,13 +80,18 @@ def external_worker_application_factory(monkeypatch: pytest.MonkeyPatch) -> Iter
         module = module_from_spec(spec)
         monkeypatch.setitem(sys.modules, name, module)
         try:
-            spec.loader.exec_module(module)
+            # Restore process globals before yielding to pytest's call phase;
+            # do not detach/close capture handlers across fixture phases.
+            with preserve_worker_bootstrap_state():
+                spec.loader.exec_module(module)
             factory = module.__dict__["ExternalSpawnCelery"]
             assert isinstance(factory, type)
             assert issubclass(factory, Celery)
             yield factory
         finally:
-            holder.close()
+            celery_app = module.__dict__.get("celery")
+            if isinstance(celery_app, Celery):
+                celery_app.close()
 
 
 def test_worker_factory_can_be_selected_before_constructing_real_dify_app(
@@ -140,6 +145,29 @@ def test_worker_factory_same_selection_remains_idempotent_after_initialization(
         first.close()
         if second is not None:
             second.close()
+
+
+def test_spawn_reconstruction_initializes_only_the_child_application(
+    external_worker_application_factory: type[Celery], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = sys.modules[external_worker_application_factory.__module__]
+    app = module.__dict__["app"]
+    celery_app = module.__dict__["celery"]
+    initialize_calls: list[DifyApp] = []
+
+    def initialize(application: DifyApp) -> None:
+        assert os.environ["FORKED_BY_MULTIPROCESSING"] == "1"
+        initialize_calls.append(application)
+
+    monkeypatch.setattr(module, "initialize_external_agent_task_runtime", initialize)
+    monkeypatch.setenv("FORKED_BY_MULTIPROCESSING", "parent")
+    reconstruct, args = celery_app.__reduce__()
+    assert args == (os.getpid(),)
+    assert reconstruct(*args) is celery_app
+    assert os.environ["FORKED_BY_MULTIPROCESSING"] == "parent"
+    assert not initialize_calls
+    assert reconstruct(-1) is celery_app
+    assert initialize_calls == [app]
 
 
 @pytest.mark.parametrize(

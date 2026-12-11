@@ -324,6 +324,43 @@ def test_orphan_send_phase_is_rejected_before_post_and_unknown_after_boundary(
         assert len(session.scalars(select(ExternalAgentInvocation)).all()) == 1
 
 
+def test_reconcile_batches_orphans_without_counting_active_leases(domain: Domain) -> None:
+    """A live lease must not starve bounded recovery of later orphaned markers."""
+    repo, sessions, scope, agent, _ = domain
+    values = []
+    for number in range(3):
+        at = NOW + timedelta(seconds=number)
+        value = repo.create(scope, draft(agent, job={"page_session_id": str(number), "input_lease_ids": []}), now=at)
+        with sessions() as session:
+            command = session.scalars(
+                select(ExternalAgentCommand).where(
+                    ExternalAgentCommand.invocation_id == value.id, ExternalAgentCommand.kind == CommandKind.DISPATCH
+                )
+            ).one()
+            command_id = command.id
+        present(repo.lease_command(scope, command_id, now=at, lease_seconds=120 if number else 240))
+        permit = present(repo.acquire_dispatch(scope, value.id, now=at))
+        present(repo.begin_send(scope, permit, now=at))
+        values.append(value)
+
+    at = NOW + timedelta(seconds=150)
+    assert repo.recovery_scopes(now=at, limit=1) == (scope,)
+    assert repo.reconcile(scope, now=at, limit=1) == 1
+    assert repo.get(scope, values[0].id).submission_state == SubmissionState.SEND_STARTED
+    assert repo.get(scope, values[1].id).submission_state == SubmissionState.UNKNOWN
+    assert repo.get(scope, values[2].id).submission_state == SubmissionState.SEND_STARTED
+    assert repo.reconcile(scope, now=at, limit=1) == 1
+    assert repo.get(scope, values[2].id).submission_state == SubmissionState.UNKNOWN
+    assert repo.reconcile(scope, now=at, limit=1) == 0
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_reconcile_rejects_nonpositive_batch(domain: Domain, limit: int) -> None:
+    repo, _, scope, _, _ = domain
+    with pytest.raises(ValueError, match="batch must be positive"):
+        repo.reconcile(scope, now=NOW, limit=limit)
+
+
 def test_save_cas_rejects_stale_updates_and_output_resurrection(domain: Domain) -> None:
     repo, _, scope, agent, _ = domain
     queued = repo.create(scope, draft(agent), now=NOW)
@@ -1593,11 +1630,11 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
     workflow_domain: WorkflowDomain,
 ) -> None:
     from adapters.external_agents.workflow_node import (
-        DifyExternalWorkflowWake,
         ExternalAgentNode,
         ExternalAgentNodeData,
         ExternalAgentNodeDependencies,
     )
+    from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
     from core.app.entities.app_invoke_entities import InvokeFrom
     from graphon.engine import Engine
     from graphon.engine_events import GraphRunPausedEvent, NodeRunSucceededEvent
@@ -1692,7 +1729,7 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
 def test_wake_delivery_is_not_consumption_and_claimed_resume_crash_fails_at_persistent_budget(
     workflow_domain: WorkflowDomain,
 ) -> None:
-    from adapters.external_agents.workflow_node import DifyExternalWorkflowWake
+    from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
 
     domain, identity, workflow_id, _ = workflow_domain
     repo, sessions, scope, agent, _ = domain
@@ -1763,11 +1800,11 @@ def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variab
     workflow_domain: WorkflowDomain, distinct_caller_pk: bool
 ) -> None:
     from adapters.external_agents.workflow_node import (
-        DifyExternalWorkflowWake,
         ExternalAgentNode,
         ExternalAgentNodeData,
         ExternalAgentNodeDependencies,
     )
+    from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
     from graphon.enums import WorkflowNodeExecutionMetadataKey
     from graphon.runtime import VariablePool
     from services.workflow_service import WorkflowService

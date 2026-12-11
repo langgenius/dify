@@ -3,8 +3,8 @@
 The Celery pool remains prefork, preserving process recycling and POSIX task
 timeouts. Its process start method is spawn: native storage/runtime objects and
 threads from the parent application never cross into a task process. Child
-unpickling imports this same bootstrap and rebuilds the complete local Dify
-application rather than serializing a parent FlaskTask closure or Flask app.
+unpickling imports this same bootstrap and initializes a narrow process-local
+worker runtime rather than serializing a parent FlaskTask closure or Flask app.
 """
 
 import os
@@ -27,14 +27,15 @@ def process_local_celery(parent_pid: int) -> Celery:
     """Resolve the fully initialized application in this newly spawned process.
 
     Pickle calls this module-level function after importing this bootstrap.
-    Import completion establishes the database, models, composition root and
-    existing Flask task context wrapper before any command can execute. In a
+    Child reconstruction establishes the database, models, composition root
+    and existing Flask task context wrapper before any command can execute. In a
     cold child, the exec marker tells Celery's own process_initializer to build
     its fast-trace cache with the real worker hostname. Parent deserialization
     leaves the parent environment unchanged.
     """
     if os.getpid() != parent_pid:
         os.environ["FORKED_BY_MULTIPROCESSING"] = "1"
+        initialize_external_agent_task_runtime(app)
     return celery
 
 
@@ -44,7 +45,7 @@ class ExternalSpawnCelery(Celery):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Forward trusted composition options with a bounded cold-start window.
 
-        Importing the full Dify application may exceed the process pool's four
+        Initializing a cold task runtime may exceed the process pool's four
         second warm-fork default. This readiness limit governs only process
         initialization; each command keeps its original soft/hard and I/O limits.
         """
@@ -70,6 +71,8 @@ from extensions.ext_celery import configure_worker_application_factory  # noqa: 
 
 configure_worker_application_factory(ExternalSpawnCelery)
 
-from celery_entrypoint import app, celery  # noqa: E402
+from external_agent_worker_app import create_external_agent_worker_app, initialize_external_agent_task_runtime  # noqa: E402
+
+app, celery = create_external_agent_worker_app()
 
 __all__ = ["app", "celery"]

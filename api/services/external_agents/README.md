@@ -63,9 +63,9 @@ new starts, business Send operations and retry dispatches are blocked. Both peri
 
 | Work | Queue and recovery |
 | --- | --- |
-| Durable command scan | Scheduled on `EXTERNAL_AGENTS_QUEUE` (default `external_agents`); once per second while enabled and every five seconds in drain-only mode. It publishes admitted commands to that same dedicated queue. |
+| Durable command scan | Scheduled on `EXTERNAL_AGENTS_QUEUE` (default `external_agents`); once per second while enabled and every five seconds in drain-only mode. It recovers one bounded batch and publishes admitted commands to that same dedicated queue; soft/hard limits 100/110 seconds. |
 | Send/GetTask/Cancel/Wake | Dedicated prefork external-agent workers, default concurrency 4 and prefetch 1; SQL command and query leases fence redelivery. |
-| Maintenance | Dedicated `EXTERNAL_AGENTS_QUEUE`, every 60 seconds by default while enabled or draining. Runs bounded GC before scheduling exports. |
+| Maintenance | Dedicated `EXTERNAL_AGENTS_QUEUE`, every 60 seconds by default while enabled or draining. Runs bounded GC before scheduling exports; soft/hard limits 100/110 seconds. |
 | Third-party trace delivery | Existing `OPS_TRACE_QUEUE` (default `ops_trace_v2`), separate from runtime and GC. Soft/hard task limits are 40/45 seconds. |
 
 Trace publication also has a 120-second SQL lease. A worker can claim a published intent immediately; publication
@@ -116,6 +116,24 @@ read the same merged container environment. The dedicated service uses `MODE=ext
 selects `EXTERNAL_AGENTS_QUEUE` at container startup and then enters the ordinary worker path with prefork and
 prefetch 1. It does not resolve the queue or override the admission flag through Compose interpolation. Generic
 `CELERY_QUEUES`/`CELERY_WORKER_QUEUES` settings do not redirect this dedicated worker away from the producer queue.
+
+The dedicated Celery parent registers only External Agent tasks. Its prefork
+pool still uses Billiard **spawn**: each child creates its own database/session,
+Redis, storage, file-runtime, key-provider and External Agent services, with
+configured LogStore/Sentry/OTel support. It does not load HTTP blueprints or
+the general workflow/knowledge/plugin task catalog. The parent opens storage
+only if an unset `SECRET_KEY` needs its persisted-key fallback before spawning.
+
+The one-second scanner interval is unchanged to preserve scheduling latency.
+This service defaults to **2,000 tasks per child** instead of the generic 50
+and a **1,048,576 KiB child RSS** recycle threshold (1 GiB, checked after a
+task, not a container hard limit). `EXTERNAL_AGENTS_MAX_TASKS_PER_CHILD`
+takes precedence over an explicit `MAX_TASKS_PER_CHILD`; both must be
+positive for this service. `EXTERNAL_AGENTS_MAX_MEMORY_PER_CHILD` is a
+nonnegative KiB value; 0 disables the RSS threshold. These entrypoint controls
+do not alter general workers or Beat. Drain and maintenance limits remain
+below the 120-second command publication lease; interrupted work is recovered
+from durable state, not by replaying a business Send.
 
 ## Console API overview
 
