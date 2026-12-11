@@ -25,18 +25,20 @@ export default function McpServerConnect() {
         <p className="mt-1 mb-4 body-xs-regular text-text-tertiary">
           {t(($) => $['mcpServer.description'])}
         </p>
-        <ConnectAgent mcpUrl={data.mcp_url} server={DIFY_MCP_SERVER} />
-        <details className="mt-4 rounded-lg border border-divider-subtle">
-          <summary className="cursor-pointer px-3 py-2 system-sm-medium text-text-primary">
-            {t(($) => $['mcpServer.tokenTitle'])}
-          </summary>
-          <div className="flex flex-col gap-2.5 px-3 pb-3">
-            <p className="system-xs-regular text-text-tertiary">
-              {t(($) => $['mcpServer.tokenHint'])}
-            </p>
-            <TokenSnippets mcpUrl={data.mcp_url} server={DIFY_MCP_SERVER} />
-          </div>
-        </details>
+        <div className="rounded-lg border border-divider-regular bg-components-panel-bg p-4">
+          <ConnectAgent mcpUrl={data.mcp_url} server={DIFY_MCP_SERVER} />
+          <details className="mt-4 border-t border-divider-subtle pt-3">
+            <summary className="cursor-pointer system-sm-medium text-text-primary">
+              {t(($) => $['mcpServer.tokenTitle'])}
+            </summary>
+            <div className="flex flex-col gap-2.5 pt-3">
+              <p className="system-xs-regular text-text-tertiary">
+                {t(($) => $['mcpServer.tokenHint'])}
+              </p>
+              <TokenSnippets mcpUrl={data.mcp_url} server={DIFY_MCP_SERVER} />
+            </div>
+          </details>
+        </div>
       </section>
       <div className="mb-6 border border-divider-subtle" />
     </>
