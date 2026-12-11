@@ -1,8 +1,9 @@
 import json
 import threading
+import time
 import uuid
 from collections import defaultdict, deque
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from datetime import timedelta
 from typing import Any, override
 from unittest.mock import MagicMock, create_autospec
@@ -1567,3 +1568,54 @@ class TestAppGenerateServiceStreamingIntegrationCases:
         # Verify publish happened and consumer received in order
         assert published_order == ["workflow_started", "workflow_finished"]
         assert [m.get("event") for m in received] == ["workflow_started", "workflow_finished"]
+
+
+@pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+def test_streaming_dispatch_timestamp_is_captured_on_subscription(
+    mode: AppMode,
+    app: Flask,
+    sqlite_engine: Engine,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> None:
+    """The queued JSON measures from actual enqueue, excluding subscriber setup."""
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, PUBSUB_REDIS_CHANNEL_TYPE="streams")
+    monkeypatch.setattr(ags_module, "RateLimit", _DummyRateLimit)
+    monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
+    app_model = _make_app(mode)
+    workflow = _make_workflow()
+    workflow._features = "{}"
+    workflow.version = "published"
+    workflow.type = WorkflowType.WORKFLOW if mode == AppMode.WORKFLOW else WorkflowType.CHAT
+    app_model.workflow_id = workflow.id
+    user = _make_user()
+    sqlite_session.add_all([app_model, workflow, user])
+    sqlite_session.commit()
+    callbacks: list[Callable[[], None]] = []
+    dispatched: list[str] = []
+
+    def retrieve_events(*_args: object, on_subscribe: Callable[[], None]) -> Iterator[str]:
+        callbacks.append(on_subscribe)
+        return iter(())
+
+    monkeypatch.setattr(MessageBasedAppGenerator, "retrieve_events", retrieve_events)
+    monkeypatch.setattr(ags_module.workflow_based_app_execution_task, "delay", dispatched.append)
+    monkeypatch.setattr(time, "time", lambda: 1000.0)
+    knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
+    AppGenerateService(knowledge_retrieval=knowledge_retrieval).generate(
+        app_model=app_model,
+        user=user,
+        args={"inputs": {}, "query": "hi"},
+        invoke_from=InvokeFrom.SERVICE_API,
+        streaming=True,
+        session=sqlite_session,
+    )
+    assert dispatched == []
+    monkeypatch.setattr(time, "time", lambda: 1005.0)
+    callbacks[0]()
+    callbacks[0]()
+    assert len(dispatched) == 1
+    payload = json.loads(dispatched[0])
+    assert payload.get("dispatched_at") == 1005.0
+    assert AppExecutionParams.model_validate_json(dispatched[0]).app_mode == mode
