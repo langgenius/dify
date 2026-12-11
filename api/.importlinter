@@ -40,6 +40,46 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
+[importlinter:contract:console-external-agent-controllers]
+name = Console External Agent controllers reach persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.console.agent.external
+    controllers.console.agent.external_errors
+    controllers.console.agent.external_observability
+    controllers.console.agent.external_tests
+    controllers.console.agent.external_workflow_bindings
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers.common.session
+    core
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:external-agents-repository-boundary]
+name = External Agent persistence adapters do not depend on transport, framework, or runtime configuration
+type = forbidden
+source_modules =
+    repositories.external_agents
+forbidden_modules =
+    adapters
+    celery
+    clients
+    configs
+    controllers
+    core
+    extensions
+    flask
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
 [importlinter:contract:domain-boundary]
 name = Domain code depends on no application, persistence, framework, configuration, queue, transport, or legacy kernel code
 type = forbidden
@@ -1809,6 +1849,22 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
+[importlinter:contract:inner-agent-errors-boundary]
+name = Agent Inner API error contracts stay free of persistence and transport wiring
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.errors
+forbidden_modules =
+    configs
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:console-agent-api-access-boundary]
 name = Agent API access and Sandbox controllers reach persistence through the composition root
 type = forbidden
@@ -1821,6 +1877,40 @@ forbidden_modules =
     repositories
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:console-agent-roster-and-app-controllers]
+name = Console Agent roster, log export, and Agent App controllers reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.console.agent.roster
+    controllers.console.agent.log_export
+    controllers.console.app.agent_app_access
+    controllers.console.app.agent_app_feature
+    controllers.console.app.agent_config_inspector
+forbidden_modules =
+    configs
+    controllers.common.session
+    core.db
+    extensions.ext_database
+    models
+    repositories
+    services.agent.agent_app_service
+    services.agent.app_composer
+    services.agent.build_session_service
+    services.agent.composer_service
+    services.agent.dsl_service
+    services.agent.knowledge_gateway
+    services.agent.knowledge_spaces
+    services.agent.roster_package
+    services.agent.sandbox_service
+    services.agent.version_service
+    services.agent.workflow_publish_service
+    services.agent.workspace_service
+    services.app_service
+    sqlalchemy
+allow_indirect_imports = True
+ignore_imports =
+    controllers.console.app.agent_app_feature -> models.agent_config_entities
 
 [importlinter:contract:console-app-trigger-controller-boundary]
 name = Console app trigger controller reaches persistence only through the composition root
@@ -2559,6 +2649,90 @@ forbidden_modules =
 allow_indirect_imports = True
 ignore_imports =
     repositories.agent.agent_observability_repository -> services.agent.observability_contracts
+
+[importlinter:contract:agent-query-repository-boundary]
+name = Shared Agent query and draft persistence depends on contracts rather than application services or transport
+type = forbidden
+source_modules =
+    repositories.agent.agent_app_composer_queries
+    repositories.agent.agent_app_queries
+    repositories.agent.agent_debug_conversations
+    repositories.agent.agent_drafts
+    repositories.agent.agent_version_queries
+    repositories.agent.upload_file_references
+forbidden_modules =
+    celery
+    clients
+    configs
+    controllers
+    extensions
+    flask
+    services.agent
+    tasks
+    werkzeug
+allow_indirect_imports = True
+ignore_imports =
+    repositories.agent.agent_app_composer_queries -> services.agent.app_composer_store
+    repositories.agent.agent_drafts -> services.agent.build_session_store
+
+[importlinter:contract:agent-tracing-config-service-boundary]
+name = Agent tracing config use case is framework and persistence neutral
+type = forbidden
+source_modules =
+    services.agent.agent_tracing_config_service
+forbidden_modules =
+    celery
+    clients
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:agent-pure-helpers-boundary]
+name = Pure Agent policy, validation, gateway, and package helper modules remain persistence and transport free
+type = forbidden
+source_modules =
+    services.agent.agent_app_feature_gateway
+    services.agent.build_snapshot_gateway
+    services.agent.composer_candidates
+    services.agent.composer_tools
+    services.agent.composer_validator
+    services.agent.config_skill_normalize_service
+    services.agent.dependency_service
+    services.agent.knowledge_citations
+    services.agent.knowledge_runtime_config
+    services.agent.llm_runtime_gateway
+    services.agent.prompt_mentions
+    services.agent.roster_package_entities
+    services.agent.roster_package_reader
+    services.agent.sandbox_file_gateway
+    services.agent.session_policy
+    services.agent.skill_package_service
+forbidden_modules =
+    celery
+    controllers
+    core.db
+    extensions
+    flask
+    models.account
+    models.agent
+    models.dataset
+    models.model
+    models.skill
+    models.tools
+    models.workflow
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
 
 [importlinter:contract:agent-workspace-allocation-service-boundary]
 name = Agent Workspace allocation uses its store and allocator contracts
