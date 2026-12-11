@@ -7,60 +7,57 @@ import { Button as BaseButton } from '@base-ui/react/button'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
 import {
+  sharedButtonBaseClassName,
   sharedButtonDestructiveCompoundVariants,
   sharedButtonToneVariants,
   sharedButtonVariants,
 } from '../internal/button-variants'
-import { focusRingClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 /**
  * Returns the class names of `IconButton` for a variant, size, and tone, so a link can share the
  * icon button's look without button semantics.
  */
-const iconButtonVariants = cva(
-  [focusRingClassName, 'inline-flex items-center justify-center data-disabled:cursor-not-allowed'],
-  {
-    variants: {
-      variant: {
-        default: [
-          'text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary',
-          'data-disabled:text-text-disabled data-disabled:hover:bg-transparent data-disabled:hover:text-text-disabled',
-        ],
-        ...sharedButtonVariants,
-      },
-      tone: sharedButtonToneVariants,
-      /**
-       * The square size of the button.
-       * @default 'md'
-       */
-      size: {
-        xs: 'size-4 rounded-sm p-0',
-        sm: 'size-5 rounded-md',
-        md: 'size-6 rounded-md p-0.5',
-        lg: 'size-8 rounded-lg p-1.5',
-        xl: 'size-9 rounded-lg p-2',
-      },
+const iconButtonVariants = cva(sharedButtonBaseClassName, {
+  variants: {
+    variant: {
+      default: [
+        'text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary',
+        'data-disabled:text-text-disabled data-disabled:hover:bg-transparent data-disabled:hover:text-text-disabled',
+      ],
+      ...sharedButtonVariants,
     },
-    compoundVariants: [
-      {
-        variant: 'default',
-        tone: 'destructive',
-        class: [
-          'text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive',
-          'not-data-disabled:focus-visible:bg-state-destructive-hover not-data-disabled:focus-visible:text-text-destructive',
-          'data-disabled:text-text-disabled data-disabled:hover:bg-transparent data-disabled:hover:text-text-disabled',
-        ],
-      },
-      ...sharedButtonDestructiveCompoundVariants,
-    ],
-    defaultVariants: {
-      variant: 'default',
-      tone: 'default',
-      size: 'md',
+    tone: sharedButtonToneVariants,
+    /**
+     * The square size of the button.
+     * @default 'md'
+     */
+    size: {
+      xs: 'size-4 rounded-sm p-0',
+      sm: 'size-5 rounded-md',
+      md: 'size-6 rounded-md p-0.5',
+      lg: 'size-8 rounded-lg p-1.5',
+      xl: 'size-9 rounded-lg p-2',
     },
   },
-)
+  compoundVariants: [
+    {
+      variant: 'default',
+      tone: 'destructive',
+      class: [
+        'text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive',
+        'not-data-disabled:focus-visible:bg-state-destructive-hover not-data-disabled:focus-visible:text-text-destructive',
+        'data-disabled:text-text-disabled data-disabled:hover:bg-transparent data-disabled:hover:text-text-disabled',
+      ],
+    },
+    ...sharedButtonDestructiveCompoundVariants,
+  ],
+  defaultVariants: {
+    variant: 'default',
+    tone: 'default',
+    size: 'md',
+  },
+})
 
 type IconButtonVariantProps = NonNullableVariantProps<typeof iconButtonVariants>
 type AccentIconButtonVariant = 'secondary-accent' | 'ghost-accent'
