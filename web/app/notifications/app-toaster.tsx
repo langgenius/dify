@@ -24,7 +24,7 @@ export function AppToaster({
       timeout={timeout}
       limit={limit}
       labels={{
-        viewport: labels?.viewport ?? (t(($) => $['toast.notifications']) || undefined),
+        notifications: labels?.notifications ?? (t(($) => $['toast.notifications']) || undefined),
         close: labels?.close ?? (t(($) => $['toast.close']) || undefined),
       }}
     />

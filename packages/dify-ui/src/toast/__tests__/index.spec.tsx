@@ -447,14 +447,14 @@ describe('@langgenius/dify-ui/toast', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('should use custom localized labels for the viewport and close button', async () => {
+  it('should use custom localized labels for the notifications region and close button', async () => {
     const localManager = createToastManager()
     const localToast = createToast(localManager)
     const screen = await render(
       <Toaster
         toastManager={localManager}
         timeout={0}
-        labels={{ viewport: '通知', close: '关闭通知' }}
+        labels={{ notifications: '通知', close: '关闭通知' }}
       />,
     )
 
@@ -476,20 +476,20 @@ describe('@langgenius/dify-ui/toast', () => {
 
   it.each([
     {
-      name: 'viewport only',
-      labels: { viewport: '通知' },
-      expectedViewport: '通知',
+      name: 'notifications only',
+      labels: { notifications: '通知' },
+      expectedNotifications: '通知',
       expectedClose: 'Close notification',
     },
     {
       name: 'close only',
       labels: { close: '关闭通知' },
-      expectedViewport: 'Notifications',
+      expectedNotifications: 'Notifications',
       expectedClose: '关闭通知',
     },
   ])(
     'should fall back to English defaults when labels provide $name',
-    async ({ labels, expectedViewport, expectedClose }) => {
+    async ({ labels, expectedNotifications, expectedClose }) => {
       const localManager = createToastManager()
       const localToast = createToast(localManager)
       const screen = await render(
@@ -498,7 +498,7 @@ describe('@langgenius/dify-ui/toast', () => {
 
       localToast.info('部分自定义标签')
 
-      const region = screen.getByRole('region', { name: expectedViewport })
+      const region = screen.getByRole('region', { name: expectedNotifications })
       await expect.element(region).toBeInTheDocument()
       await screen.getByRole('dialog', { name: '部分自定义标签' }).hover()
       await expect.element(region.getByRole('button', { name: expectedClose })).toBeInTheDocument()

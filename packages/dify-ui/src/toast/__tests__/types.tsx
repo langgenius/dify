@@ -79,7 +79,7 @@ export function toastTypeContracts() {
   expectTypeOf(promiseResult).toEqualTypeOf<Promise<ExportResult>>()
 
   const fullLabels: ToastLabels = {
-    viewport: 'Notifications',
+    notifications: 'Notifications',
     close: 'Close notification',
   }
   const toaster = (

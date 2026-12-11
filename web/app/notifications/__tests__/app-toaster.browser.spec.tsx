@@ -26,7 +26,7 @@ async function createI18n(language: 'en-US' | 'zh-Hans') {
 }
 
 describe('AppToaster localization', () => {
-  it('forwards localized default labels for the viewport and close button', async () => {
+  it('forwards localized default labels for the notifications region and close button', async () => {
     const i18n = await createI18n('zh-Hans')
     const manager = createToastManager()
     const toast = createToast(manager)
@@ -60,7 +60,7 @@ describe('AppToaster localization', () => {
 
     const screen = await render(
       <I18nextProvider i18n={i18n}>
-        <AppToaster toastManager={manager} timeout={0} labels={{ viewport: '应用通知' }} />
+        <AppToaster toastManager={manager} timeout={0} labels={{ notifications: '应用通知' }} />
       </I18nextProvider>,
     )
 

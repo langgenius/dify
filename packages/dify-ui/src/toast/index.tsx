@@ -22,10 +22,10 @@ type ToastType = 'success' | 'error' | 'warning' | 'info'
 
 type ToastLabels = {
   /**
-   * The accessible name of the notifications viewport region.
+   * The accessible name of the notifications region.
    * @default 'Notifications'
    */
-  viewport: string
+  notifications: string
   /**
    * The accessible name of the button that closes a toast.
    * @default 'Close notification'
@@ -34,7 +34,7 @@ type ToastLabels = {
 }
 
 const defaultLabels: ToastLabels = {
-  viewport: 'Notifications',
+  notifications: 'Notifications',
   close: 'Close notification',
 }
 
@@ -111,7 +111,7 @@ type ToasterProps = Pick<BaseToast.Provider.Props, 'timeout' | 'limit'> & {
    */
   offset?: ToasterOffset
   /**
-   * Accessible names for the built-in viewport and close button, usually translated strings.
+   * Accessible names for the notifications region and close button, usually translated strings.
    * Missing entries fall back to English.
    */
   labels?: Partial<ToastLabels>
@@ -309,7 +309,7 @@ function ToastCard({
   )
 }
 
-function ToastCards({ direction, closeLabel }: { direction: TextDirection; closeLabel: string }) {
+function ToastList({ direction, closeLabel }: { direction: TextDirection; closeLabel: string }) {
   const { toasts } = BaseToast.useToastManager<ToastData>()
   return toasts.map((item) => (
     <ToastCard key={item.id} toast={item} direction={direction} closeLabel={closeLabel} />
@@ -328,7 +328,7 @@ function ToastCards({ direction, closeLabel }: { direction: TextDirection; close
 function Toaster({ toastManager, timeout, limit, offset, labels }: ToasterProps) {
   const direction = useDirection()
   const resolvedLabels: ToastLabels = {
-    viewport: labels?.viewport ?? defaultLabels.viewport,
+    notifications: labels?.notifications ?? defaultLabels.notifications,
     close: labels?.close ?? defaultLabels.close,
   }
 
@@ -336,12 +336,12 @@ function Toaster({ toastManager, timeout, limit, offset, labels }: ToasterProps)
     <BaseToast.Provider toastManager={toastManager} timeout={timeout} limit={limit}>
       <BaseToast.Portal>
         <BaseToast.Viewport
-          aria-label={resolvedLabels.viewport}
+          aria-label={resolvedLabels.notifications}
           dir={direction === 'rtl' ? 'rtl' : undefined}
           className="pointer-events-none fixed inset-e-4 top-4 z-50 w-90 max-w-[calc(100vw-2rem)] overflow-visible sm:inset-e-8"
           style={offset}
         >
-          <ToastCards direction={direction} closeLabel={resolvedLabels.close} />
+          <ToastList direction={direction} closeLabel={resolvedLabels.close} />
         </BaseToast.Viewport>
       </BaseToast.Portal>
     </BaseToast.Provider>
