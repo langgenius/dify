@@ -16,6 +16,7 @@ from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.oauth.access_token_repository import (
     NEGATIVE_TTL_SECONDS,
     POSITIVE_TTL_SECONDS,
+    USE_RECORD_INTERVAL_SECONDS,
     SQLAlchemyOAuthAccessTokenRepository,
 )
 from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT
@@ -62,6 +63,7 @@ class FakeTokenCache:
     def __init__(self, stored: str | bytes | bytearray | None = None) -> None:
         self.stored = stored
         self.sent: list[tuple[object, ...]] = []
+        self.held: set[str] = set()
 
     def get(self, name: str, /) -> str | bytes | bytearray | None:
         self.sent.append(("GET", name))
@@ -73,6 +75,14 @@ class FakeTokenCache:
     def delete(self, *names: str | bytes) -> int:
         self.sent.append(("DEL", *names))
         return len(names)
+
+    def set(self, name: str, value: str, /, *, ex: int, nx: bool) -> bool | None:
+        """``SET NX``: only the first set of a key holds it."""
+        self.sent.append(("SET", name, value, ex))
+        if nx and name in self.held:
+            return None
+        self.held.add(name)
+        return True
 
     def commands(self) -> list[object]:
         return [sent[0] for sent in self.sent]
@@ -423,3 +433,47 @@ def test_revocation_disappears_from_listing_and_replay_preserves_audit_time(
         assert record.revoked_at.replace(tzinfo=UTC) == NOW
         assert record.token_hash is None
         assert (sibling.revoked_at, sibling.token_hash) == (None, "live-hash")
+
+
+def _last_used(session_maker: sessionmaker[Session], token_id: str) -> tuple[datetime | None, datetime | None]:
+    with session_maker() as session:
+        token = session.get_one(OAuthAccessToken, token_id)
+        grant = session.get(OAuthGrant, token.grant_id) if token.grant_id else None
+        return token.last_used_at, grant.last_used_at if grant else None
+
+
+def test_a_use_is_recorded_on_the_token_and_its_grant_once_per_window(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    grant = OAuthGrant(
+        tenant_id=None, account_id="", resource="/openapi/v1/mcp", kind="oauth", name="Claude", scope="openapi:read"
+    )
+    token_id = _seed(sqlite_session_factory, expires_at=EXPIRES_AT, grant=grant)
+    first, second = datetime(2026, 12, 11, 10, 0), datetime(2026, 12, 11, 10, 1)
+    clock = iter([first, second])
+    redis = FakeTokenCache()
+    repository = SQLAlchemyOAuthAccessTokenRepository(
+        session_factory=sqlite_session_factory, redis_client=redis, clock=lambda: next(clock)
+    )
+    with sqlite_session_factory() as session:
+        grant_id = session.get_one(OAuthAccessToken, token_id).grant_id
+
+    repository.record_use(token_id=token_id, grant_id=grant_id)
+    repository.record_use(token_id=token_id, grant_id=grant_id)
+
+    assert _last_used(sqlite_session_factory, token_id) == (first, first)
+    assert {sent[3] for sent in redis.sent if sent[0] == "SET"} == {USE_RECORD_INTERVAL_SECONDS}
+
+
+def test_a_use_of_a_token_without_a_grant_is_recorded_on_the_token(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    token_id = _seed(sqlite_session_factory, expires_at=EXPIRES_AT)
+    used = datetime(2026, 12, 11, 10, 0)
+    repository = SQLAlchemyOAuthAccessTokenRepository(
+        session_factory=sqlite_session_factory, redis_client=FakeTokenCache(), clock=lambda: used
+    )
+
+    repository.record_use(token_id=token_id, grant_id=None)
+
+    assert _last_used(sqlite_session_factory, token_id) == (used, None)

@@ -7,10 +7,8 @@ from datetime import datetime
 from typing import override
 
 import sqlalchemy as sa
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
-from libs.datetime_utils import ensure_aware_utc
 from models.account import Account, AccountStatus, TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
@@ -108,7 +106,6 @@ class SQLAlchemyKnowledgeAgentConnectionRepository(KnowledgeConnections, Workspa
                 member=membership_id is not None,
                 workspace_enabled=_switch_on(workspace_enabled),
                 client_name=client_name or grant.name,
-                last_used_at=ensure_aware_utc(grant.last_used_at),
                 control_space_ids=tuple(
                     session.scalars(
                         sa.select(KnowledgeAgentGrantSpace.control_space_id).where(
@@ -117,26 +114,6 @@ class SQLAlchemyKnowledgeAgentConnectionRepository(KnowledgeConnections, Workspa
                     ).all()
                 ),
             )
-
-    @override
-    def touch(self, *, grant_id: str, token_id: str, now: datetime, stale_before: datetime) -> None:
-        with self._sessions.begin() as session:
-            touched = session.execute(
-                sa.update(OAuthGrant)
-                .where(
-                    OAuthGrant.id == grant_id,
-                    sa.or_(OAuthGrant.last_used_at.is_(None), OAuthGrant.last_used_at < stale_before),
-                )
-                .values(last_used_at=now)
-                .execution_options(synchronize_session=False)
-            )
-            if isinstance(touched, CursorResult) and touched.rowcount == 1:
-                session.execute(
-                    sa.update(OAuthAccessToken)
-                    .where(OAuthAccessToken.id == token_id)
-                    .values(last_used_at=now)
-                    .execution_options(synchronize_session=False)
-                )
 
     @override
     def ownership(self, *, tenant_id: str, grant_id: str, now: datetime) -> GrantOwnership | None:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any, NotRequired, Protocol, override
 
@@ -32,6 +33,9 @@ logger = logging.getLogger(__name__)
 
 POSITIVE_TTL_SECONDS = 60
 NEGATIVE_TTL_SECONDS = 10
+# A token's uses within this window record its last use once.
+USE_RECORD_INTERVAL_SECONDS = 300
+_USE_RECORDED_KEY_FMT = "auth:token-used:{token_id}"
 AUDIT_OAUTH_EXPIRED = "oauth.token_expired"
 _NEGATIVE_ENTRY = "invalid"
 _NEGATIVE_ENTRIES = (_NEGATIVE_ENTRY, _NEGATIVE_ENTRY.encode())
@@ -43,6 +47,8 @@ class TokenCache(TokenCacheClient, Protocol):
     def get(self, name: str, /) -> Any: ...
 
     def setex(self, name: str, time: int, value: str, /) -> Any: ...
+
+    def set(self, name: str, value: str, /, *, ex: int, nx: bool) -> Any: ...
 
 
 class _CachedRow(TypedDict):
@@ -99,9 +105,40 @@ def _stored_grant(grant: OAuthGrant) -> StoredGrant:
 
 
 class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository):
-    def __init__(self, *, session_factory: sessionmaker[Session], redis_client: TokenCache) -> None:
+    def __init__(
+        self,
+        *,
+        session_factory: sessionmaker[Session],
+        redis_client: TokenCache,
+        clock: Callable[[], datetime] = utc_now,
+    ) -> None:
         self._sessions = session_factory
         self._redis = redis_client
+        self._now = clock
+
+    @override
+    def record_use(self, *, token_id: str, grant_id: str | None) -> None:
+        # SET NX lets one request per window through to the database.
+        if not self._redis.set(
+            _USE_RECORDED_KEY_FMT.format(token_id=token_id), "1", ex=USE_RECORD_INTERVAL_SECONDS, nx=True
+        ):
+            return
+        now = self._now()
+        with self._sessions.begin() as session:
+            session.execute(
+                sa.update(OAuthAccessToken)
+                .where(OAuthAccessToken.id == token_id)
+                .values(last_used_at=now)
+                .execution_options(synchronize_session=False)
+            )
+            if grant_id is None:
+                return
+            session.execute(
+                sa.update(OAuthGrant)
+                .where(OAuthGrant.id == grant_id)
+                .values(last_used_at=now)
+                .execution_options(synchronize_session=False)
+            )
 
     @override
     def find_live(self, token_hash: str) -> StoredToken | None:

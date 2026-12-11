@@ -12,15 +12,12 @@ changes take effect on the next request.
 from __future__ import annotations
 
 import secrets
-from datetime import timedelta
 
 from libs.hashing import sha256_hex
 from services.authorization_server.contracts import BearerVerifier, Clock, InvalidToken
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal, KnowledgeConnections
 from services.knowledge_agent.errors import AgentAccessDisabledError, InvalidBearerError
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
-
-_TOUCH_INTERVAL = timedelta(minutes=5)
 
 
 class KnowledgeAgentBearerAuthentication:
@@ -63,10 +60,6 @@ class KnowledgeAgentBearerAuthentication:
             raise InvalidBearerError()
         if not found.workspace_enabled:
             raise AgentAccessDisabledError()
-        if found.last_used_at is None or now - found.last_used_at > _TOUCH_INTERVAL:
-            self._connections.touch(
-                grant_id=found.grant_id, token_id=bearer.token_id, now=now, stale_before=now - _TOUCH_INTERVAL
-            )
         return KnowledgeAgentPrincipal(
             account_id=found.account_id,
             tenant_id=found.tenant_id,

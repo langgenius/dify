@@ -1,4 +1,4 @@
-"""Knowledge connections: grantless bearers, the conditional last-use touch and grant ownership."""
+"""Knowledge connections: grantless bearers and grant ownership."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from services.knowledge_agent.contracts import GrantOwnership
 from services.knowledge_agent.profile import KNOWLEDGE_ORIGINAL_PATH, KNOWLEDGE_RESOURCE
 
 NOW = datetime(2026, 9, 1, 12, tzinfo=UTC)
-STALE_BEFORE = NOW - timedelta(minutes=5)
 
 
 @dataclass
@@ -85,39 +84,11 @@ def seeded(sqlite_session_factory: sessionmaker[Session]) -> Seeded:
     )
 
 
-def _last_used(seeded: Seeded) -> tuple[datetime | None, datetime | None]:
-    with seeded.sessions() as session:
-        grant = session.scalar(sa.select(OAuthGrant.last_used_at).where(OAuthGrant.id == seeded.grant_id))
-        token = session.scalar(sa.select(OAuthAccessToken.last_used_at).where(OAuthAccessToken.id == seeded.token_id))
-    return grant, token
-
-
 def test_bearer_of_a_token_without_a_grant_is_none(seeded: Seeded) -> None:
     with seeded.sessions.begin() as session:
         session.execute(sa.update(OAuthAccessToken).values(grant_id=None))
     assert seeded.repository.bearer(seeded.token_id, now=NOW) is None
     assert seeded.repository.bearer("unknown", now=NOW) is None
-
-
-@pytest.mark.parametrize(
-    ("last_used_at", "touched"),
-    [
-        pytest.param(None, True, id="never-used"),
-        pytest.param(STALE_BEFORE - timedelta(seconds=1), True, id="stale"),
-        pytest.param(STALE_BEFORE, False, id="just-recorded"),
-    ],
-)
-def test_touch_records_a_use_only_when_the_last_one_is_stale(
-    seeded: Seeded, last_used_at: datetime | None, touched: bool
-) -> None:
-    with seeded.sessions.begin() as session:
-        session.execute(sa.update(OAuthGrant).values(last_used_at=last_used_at))
-    seeded.repository.touch(grant_id=seeded.grant_id, token_id=seeded.token_id, now=NOW, stale_before=STALE_BEFORE)
-    grant_used, token_used = _last_used(seeded)
-    if touched:
-        assert (grant_used, token_used) == (NOW.replace(tzinfo=None), NOW.replace(tzinfo=None))
-    else:
-        assert token_used is None
 
 
 def test_ownership_sees_unrevoked_grants_of_this_resource_and_workspace_only(seeded: Seeded) -> None:

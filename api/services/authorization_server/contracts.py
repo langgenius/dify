@@ -367,6 +367,10 @@ class TokenLookup(Protocol):
         """The live row stored under ``token_hash``; None when there is none or its grant has ended."""
         ...
 
+    def record_use(self, *, token_id: str, grant_id: str | None) -> None:
+        """Note that the token, and its grant if any, was just used; repeated uses within a few minutes write once."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class IssuedToken:

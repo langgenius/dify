@@ -41,6 +41,7 @@ class TokenVerifier(BearerVerifier):
             raise InvalidToken
         if not self._admits(stored, served):
             raise InvalidToken
+        self._lookup.record_use(token_id=stored.token_id, grant_id=stored.grant.grant_id if stored.grant else None)
         return _verified(stored, token_type)
 
     def _admits(self, stored: StoredToken, served: ProtectedResource) -> bool:

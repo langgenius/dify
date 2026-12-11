@@ -128,8 +128,6 @@ class BearerConnection:
     workspace_enabled: bool
     # The registered client's name, else the connection's own.
     client_name: str
-    # None means never used.
-    last_used_at: datetime | None
     control_space_ids: tuple[str, ...]
 
 
@@ -147,16 +145,11 @@ class KnowledgeConnections(Protocol):
     Each operation is one transaction of its own; ``tenant_id`` scopes every grant lookup.
 
     Concurrency: ``replace_spaces`` locks the grant row and re-reads it, so a connection revoked
-    or expired since the caller checked it is not written to. ``touch`` is a conditional write:
-    of concurrent requests that find the connection's last use stale, one records it.
+    or expired since the caller checked it is not written to.
     """
 
     def bearer(self, token_id: str, *, now: datetime) -> BearerConnection | None:
         """The bearer row with its connection, member and workspace facts; None when it has no connection."""
-        ...
-
-    def touch(self, *, grant_id: str, token_id: str, now: datetime, stale_before: datetime) -> None:
-        """Record a use of the connection and its bearer, unless one was recorded since ``stale_before``."""
         ...
 
     def ownership(self, *, tenant_id: str, grant_id: str, now: datetime) -> GrantOwnership | None:

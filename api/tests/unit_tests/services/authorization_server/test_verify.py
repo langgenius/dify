@@ -13,7 +13,7 @@ from sqlalchemy import update
 from constants.oauth_bearer import SubjectType, TokenType
 from libs.datetime_utils import utc_now
 from libs.hashing import sha256_hex
-from models.oauth import OAuthAccessToken
+from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT
 from services.authorization_server.contracts import BearerVerifier, InvalidToken
 from tests.helpers.unit.knowledge_agent import DeploymentSwitch, World
@@ -137,3 +137,22 @@ def test_a_grant_on_a_row_with_no_account_is_refused(
         )
     with pytest.raises(InvalidToken):
         verifier.verify(sso, resource="/openapi/v1/mcp")
+
+
+def _grant_last_used(world: World, token: str) -> object:
+    with world.sessions() as session:
+        row = session.query(OAuthAccessToken).filter_by(token_hash=sha256_hex(token)).one()
+        return session.get_one(OAuthGrant, row.grant_id).last_used_at
+
+
+def test_a_refused_token_records_no_use_and_an_accepted_one_does(
+    tokens: dict[str, str], verifier: BearerVerifier, world: World
+) -> None:
+    token = tokens["openapi_dfoa"]
+    with pytest.raises(InvalidToken):
+        verifier.verify(token, resource="/openapi/v1/mcp/knowledge")
+    assert _grant_last_used(world, token) is None
+
+    verifier.verify(token, resource="/openapi/v1/mcp")
+
+    assert _grant_last_used(world, token) is not None
