@@ -626,8 +626,10 @@ services:
   # `local_sandbox_proxy_network` (so its egress is forced through
   # agent_ssrf_proxy).
   # All non-agent_backend/localhost traffic goes through the Squid forward proxy
-  # on port 3128, which only allows agent_backend /agent-stub/ and the Dify API
-  # /files/* endpoints (see ssrf_proxy/squid-agent.conf.template).
+  # on port 3128. For internal/private destinations, it only allows
+  # agent_backend /agent-stub/*, Dify API /files/*, and any optional entries in
+  # dify_allow_private.conf; other private networks are denied while external
+  # HTTP/HTTPS egress is allowed (see ssrf_proxy/squid-agent.conf.template).
   local_sandbox:
     image: langgenius/dify-agent-local-sandbox:1.21.0
     command: ["shellctl", "serve", "--listen", "0.0.0.0:5004", "--require-auth-token"]
