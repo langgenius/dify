@@ -56,7 +56,7 @@ def upgrade():
     op.create_table(
         "oauth_grants",
         sa.Column("id", models.types.StringUUID(), **_id_kwargs()),
-        sa.Column("tenant_id", models.types.StringUUID(), nullable=True),
+        sa.Column("tenant_id", models.types.StringUUID(), nullable=False),
         sa.Column("account_id", models.types.StringUUID(), nullable=False),
         sa.Column("resource", sa.String(length=255), nullable=False),
         sa.Column("kind", sa.String(length=16), nullable=False),
