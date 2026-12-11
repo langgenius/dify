@@ -201,9 +201,9 @@ class ExternalInvocationService:
                 woke = True
         return woke
 
-    def reconcile(self, scope: RuntimeScope, *, now: datetime | None = None) -> int:
-        """Reject orphaned preparation or mark entered Send unknown, without replaying I/O."""
-        return self._store.reconcile(scope, now=self._clock.now() if now is None else now)
+    def reconcile(self, scope: RuntimeScope, *, now: datetime | None = None, limit: int = 100) -> int:
+        """Recover a bounded batch of orphaned preparations or entered Sends without replaying I/O."""
+        return self._store.reconcile(scope, now=self._clock.now() if now is None else now, limit=limit)
 
     def run_command(self, scope: RuntimeScope, command_id: str) -> None:
         """Lease and perform one bounded command; repeated delivery cannot resend business work.

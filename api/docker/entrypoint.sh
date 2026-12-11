@@ -3,6 +3,8 @@
 set -e
 
 CELERY_APPLICATION_MODULE="celery_entrypoint.celery"
+MAX_CHILD_TASKS="${MAX_TASKS_PER_CHILD:-50}"
+CHILD_MEMORY_OPTION=()
 
 # Resolve the dedicated queue from the container's merged env_file environment,
 # exactly as API/Beat configuration does, rather than Compose interpolation.
@@ -14,6 +16,21 @@ if [[ "${MODE}" == "external_agent_worker" ]]; then
   export CELERY_WORKER_QUEUES="${EXTERNAL_AGENTS_QUEUE:-external_agents}"
   export CELERY_WORKER_POOL=prefork
   export CELERY_PREFETCH_MULTIPLIER=1
+  # A one-second idle scanner must not force constant cold interpreter imports.
+  # A dedicated explicit limit wins; honor existing generic overrides otherwise.
+  MAX_CHILD_TASKS="${EXTERNAL_AGENTS_MAX_TASKS_PER_CHILD:-${MAX_TASKS_PER_CHILD:-2000}}"
+  if [[ ! "$MAX_CHILD_TASKS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "External Agent max tasks per child must be a positive integer." >&2
+    exit 1
+  fi
+  MAX_CHILD_MEMORY="${EXTERNAL_AGENTS_MAX_MEMORY_PER_CHILD:-1048576}"
+  if [[ ! "$MAX_CHILD_MEMORY" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    echo "External Agent max memory per child must be a nonnegative integer in KiB." >&2
+    exit 1
+  fi
+  if [[ "$MAX_CHILD_MEMORY" != "0" ]]; then
+    CHILD_MEMORY_OPTION=(--max-memory-per-child "$MAX_CHILD_MEMORY")
+  fi
   export MODE=worker
 fi
 
@@ -113,7 +130,7 @@ if [[ "${MODE}" == "worker" ]]; then
   echo "Starting Celery worker with queues: ${DEFAULT_QUEUES}"
 
   exec celery -A "${CELERY_APPLICATION_MODULE}" worker -P ${WORKER_POOL} $CONCURRENCY_OPTION \
-    --max-tasks-per-child ${MAX_TASKS_PER_CHILD:-50} --loglevel ${LOG_LEVEL:-INFO} \
+    --max-tasks-per-child "$MAX_CHILD_TASKS" "${CHILD_MEMORY_OPTION[@]}" --loglevel ${LOG_LEVEL:-INFO} \
     -Q "${DEFAULT_QUEUES}" \
     --prefetch-multiplier=${CELERY_PREFETCH_MULTIPLIER:-1}
 

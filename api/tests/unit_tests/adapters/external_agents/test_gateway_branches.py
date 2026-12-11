@@ -373,6 +373,44 @@ def test_stream_without_an_initial_task_remains_unknown(payload: bytes) -> None:
         assert len(peer.requests) == 1
 
 
+def test_many_artifact_updates_retain_last_accepted_receipt_and_order() -> None:
+    """Accumulated Parts and replacement metadata survive a later invalid event."""
+    initial = {"task": task(artifacts=[{"artifactId": "a", "parts": [{"text": "initial"}], "name": "old"}])}
+    updates = [
+        {
+            "artifactUpdate": {
+                "taskId": "task-1",
+                "contextId": "ctx-1",
+                "append": True,
+                "artifact": {"artifactId": "a", "parts": [{"text": str(index)}], "name": str(index)},
+            }
+        }
+        for index in range(100)
+    ]
+    invalid = {
+        "artifactUpdate": {
+            "taskId": "task-1",
+            "contextId": "ctx-1",
+            "append": True,
+            "artifact": {"artifactId": "missing", "parts": [{"text": "not admitted"}]},
+        }
+    }
+    with wire([stream(initial, *updates, invalid)]) as (adapter, spec, peer):
+        with pytest.raises(GatewayError) as failure:
+            adapter.send(spec, send_request(), streaming=True)
+        assert failure.value.code == "invalid_artifact_append"
+        receipt = failure.value.known_receipt
+        assert receipt is not None
+        assert receipt.payload["artifacts"] == [
+            {
+                "artifactId": "a",
+                "name": "99",
+                "parts": [{"text": "initial"}, *[{"text": str(index)} for index in range(100)]],
+            }
+        ]
+        assert len(peer.requests) == 1
+
+
 def test_initial_status_update_cannot_manufacture_a_task_before_an_initial_response() -> None:
     update = {"statusUpdate": {"taskId": "task-1", "contextId": "ctx-1", "status": {"state": "TASK_STATE_COMPLETED"}}}
     with wire([stream(update)]) as (adapter, spec, peer):

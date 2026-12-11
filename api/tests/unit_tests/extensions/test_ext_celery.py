@@ -7,7 +7,7 @@ from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from queue import Empty
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from typing import TypedDict
 from unittest.mock import MagicMock, Mock, patch
 from zoneinfo import ZoneInfo
@@ -49,9 +49,8 @@ class _CeleryTaskAnnotation(TypedDict, total=False):
 def external_worker_application_factory(monkeypatch: pytest.MonkeyPatch) -> Iterator[type[Celery]]:
     """Load the real dedicated factory while isolating process-start side effects.
 
-    The shared entrypoint boundary supplies actual application objects. Only
-    Billiard's process-wide mode change is intercepted; the selected production
-    Celery class and each Dify constructor execute normally in the tests.
+    Only Billiard's process-wide mode change is intercepted; the selected
+    production Celery class and dedicated broker application execute normally.
     """
     monkeypatch.setattr(ext_celery, "_celery_application_factory", Celery)
     monkeypatch.setattr(ext_celery, "_celery_application_created", False)
@@ -67,12 +66,9 @@ def external_worker_application_factory(monkeypatch: pytest.MonkeyPatch) -> Iter
             CELERY_BROKER_URL="memory://",
             CELERY_BACKEND="disabled",
             DISABLE_TELEMETRY=True,
+            SECRET_KEY="external-worker-test",
         ),
     ):
-        holder = Celery("factory-bootstrap-boundary", broker="memory://", set_as_current=False)
-        shared_entrypoint = ModuleType("celery_entrypoint")
-        shared_entrypoint.__dict__.update(app=DifyApp("factory-bootstrap-boundary"), celery=holder)
-        monkeypatch.setitem(sys.modules, "celery_entrypoint", shared_entrypoint)
         name = "external_agent_celery_entrypoint"
         spec = spec_from_file_location(name, Path(__file__).resolve().parents[3] / f"{name}.py")
         assert spec is not None
@@ -86,7 +82,9 @@ def external_worker_application_factory(monkeypatch: pytest.MonkeyPatch) -> Iter
             assert issubclass(factory, Celery)
             yield factory
         finally:
-            holder.close()
+            celery_app = module.__dict__.get("celery")
+            if isinstance(celery_app, Celery):
+                celery_app.close()
 
 
 def test_worker_factory_can_be_selected_before_constructing_real_dify_app(

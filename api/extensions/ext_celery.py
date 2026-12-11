@@ -13,7 +13,6 @@ from configs import dify_config
 from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions.redis_names import normalize_redis_key_prefix
-from extensions.workflow_warm_shutdown import setup_workflow_warm_shutdown_handler
 
 logger = logging.getLogger(__name__)
 
@@ -176,11 +175,13 @@ def get_celery_redis_global_keyprefix() -> str | None:
     return f"{normalized_prefix}:"
 
 
-def init_app(app: DifyApp) -> Celery:
+def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
     """Register Celery routes and the periodic tasks enabled by deployment settings.
 
     External Agent workers can consume previously published work in any mode.
     Beat publishes periodic work only during admission or an explicit drain.
+    The dedicated consumer registers only its own tasks; ordinary applications
+    retain the complete task catalog, Beat schedule and workflow shutdown hooks.
     """
     global _celery_application_created
 
@@ -253,6 +254,12 @@ def init_app(app: DifyApp) -> Celery:
 
     celery_app.set_default()
     app.extensions["celery"] = celery_app
+    if external_agent_worker:
+        celery_app.conf.update(imports=("tasks.external_agent_task",), beat_schedule={})
+        return celery_app
+
+    from extensions.workflow_warm_shutdown import setup_workflow_warm_shutdown_handler
+
     setup_workflow_warm_shutdown_handler()
 
     imports = [

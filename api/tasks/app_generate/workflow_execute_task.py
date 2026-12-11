@@ -60,10 +60,9 @@ from services.workflow.tool_credentials import requires_end_user_connections
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_test_execution import require_workflow_test_credentials
+from tasks.workflow_execution_contract import RESUME_APP_EXECUTION_TASK, WORKFLOW_BASED_APP_EXECUTION_QUEUE
 
 logger = logging.getLogger(__name__)
-
-WORKFLOW_BASED_APP_EXECUTION_QUEUE = "workflow_based_app_execution"
 
 
 class _UserType(StrEnum):
@@ -1035,7 +1034,7 @@ def _resume_workflow(
 @shared_task(
     bind=True,
     queue=WORKFLOW_BASED_APP_EXECUTION_QUEUE,
-    name="resume_app_execution",
+    name=RESUME_APP_EXECUTION_TASK,
     autoretry_for=(WorkflowTriggerPublicationError,),
     retry_backoff=True,
     max_retries=None,
