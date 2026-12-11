@@ -26,18 +26,20 @@ const OTHER_TAB = 'common.mcpConnect.otherClient'
 const renderSection = () => renderWithConsoleQuery(<McpServerConnect />)
 
 const renderAvailable = async () => {
-  api.mcpServer.mockResolvedValue({ available: true, mcp_url: MCP_URL })
+  api.mcpServer.mockResolvedValue({ mcp_enabled: true, mcp_url: MCP_URL })
   renderSection()
   await screen.findByRole('heading', { name: 'accountSettings.mcpServer.title' })
 }
 
 describe('McpServerConnect', () => {
-  it('shows nothing while the deployment does not offer the server', async () => {
-    api.mcpServer.mockResolvedValue({ available: false, mcp_url: MCP_URL })
-    const { container } = renderSection()
+  it('says the server is off instead of showing how to connect', async () => {
+    api.mcpServer.mockResolvedValue({ mcp_enabled: false, mcp_url: MCP_URL })
+    renderSection()
 
-    await waitFor(() => expect(api.mcpServer).toHaveBeenCalled())
-    expect(container).toBeEmptyDOMElement()
+    expect(await screen.findByText('accountSettings.mcpServer.statusOff')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('accountSettings.mcpServer.offTitle')
+    expect(screen.queryByText(MCP_URL)).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
   })
 
   it('shows nothing when the details cannot be loaded', async () => {
@@ -51,6 +53,7 @@ describe('McpServerConnect', () => {
   it('shows the URL, transport and the Claude Code command first', async () => {
     await renderAvailable()
 
+    expect(screen.getByText('accountSettings.mcpServer.statusOn')).toBeInTheDocument()
     expect(screen.getByText(MCP_URL)).toBeInTheDocument()
     expect(
       screen.getByText('common.mcpConnect.transport:{"name":"Streamable HTTP"}'),

@@ -431,7 +431,7 @@ export const zMissingInvitationCodeError = zErrorResponse.and(
  * AccountMcpServerResponse
  */
 export const zAccountMcpServerResponse = z.object({
-  available: z.boolean(),
+  mcp_enabled: z.boolean(),
   mcp_url: z.string(),
 })
 

@@ -358,7 +358,7 @@ export const integrates = {
 }
 
 /**
- * Where an agent connects to the openapi MCP server, and whether this deployment offers it
+ * Where an agent connects to the openapi MCP server, and whether it is on in this deployment
  */
 export const get7 = oc
   .route({
@@ -367,7 +367,7 @@ export const get7 = oc
     operationId: 'getAccountMcpServer',
     path: '/account/mcp-server',
     summary:
-      'Where an agent connects to the openapi MCP server, and whether this deployment offers it',
+      'Where an agent connects to the openapi MCP server, and whether it is on in this deployment',
     tags: ['console'],
   })
   .output(zGetAccountMcpServerResponse)

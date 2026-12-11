@@ -234,7 +234,7 @@ export type AccountIntegrateListResponse = {
 }
 
 export type AccountMcpServerResponse = {
-  available: boolean
+  mcp_enabled: boolean
   mcp_url: string
 }
 

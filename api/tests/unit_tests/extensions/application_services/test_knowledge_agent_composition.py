@@ -93,7 +93,7 @@ def test_the_openapi_server_is_offered_while_every_switch_is_on(
 
     def offered() -> tuple[bool, bool]:
         served = server.resource_metadata(OPENAPI_RESOURCE.path, urls) is not None
-        return served, authorization_server.openapi_mcp.describe("https://dify.test/").available
+        return served, authorization_server.openapi_mcp.describe("https://dify.test/").mcp_enabled
 
     assert offered() == (True, True)
     config_overrides(**{switch: False})

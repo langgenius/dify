@@ -38,6 +38,6 @@ def _deployment(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: session
     )
 
 
-def test_answers_whether_the_server_is_offered_and_its_url() -> None:
-    """When it is offered is pinned by the composition test of the openapi server."""
-    assert _details() == {"available": True, "mcp_url": _MCP_URL}
+def test_answers_whether_the_server_is_on_and_its_url() -> None:
+    """When it is on is pinned by the composition test of the openapi server."""
+    assert _details() == {"mcp_enabled": True, "mcp_url": _MCP_URL}

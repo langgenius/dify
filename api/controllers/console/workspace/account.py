@@ -172,7 +172,7 @@ register_schema_models(
 
 
 class AccountMcpServerResponse(ResponseModel):
-    available: bool = Field(description="Whether this deployment offers the openapi MCP server")
+    mcp_enabled: bool = Field(description="Whether the openapi MCP server is on in this deployment")
     mcp_url: str = Field(description="Where an agent connects to the openapi MCP server")
 
 
@@ -320,7 +320,7 @@ class AccountMcpServerApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountMcpServerResponse.__name__])
     @console_account_admission(require_active_workspace=False)
     def get(self, _request_context: RequestContext):
-        """Where an agent connects to the openapi MCP server, and whether this deployment offers it."""
+        """Where an agent connects to the openapi MCP server, and whether it is on in this deployment."""
         return dump_response(
             AccountMcpServerResponse, application_services().authorization_server.openapi_mcp.describe(request.host_url)
         )

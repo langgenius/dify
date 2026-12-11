@@ -53,7 +53,7 @@ const renderPage = ({
     { data: [], has_more: false, limit: 20, page: 1, total: 0 },
   )
   queryClient.setQueryData(consoleQuery.account.mcpServer.get.queryOptions().queryKey, {
-    available: false,
+    mcp_enabled: false,
     mcp_url: '',
   })
   queryClient.setQueryData(
