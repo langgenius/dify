@@ -35,6 +35,7 @@ from services.knowledge_fs.lifecycle_readiness import KnowledgeFSLifecycleWorker
 from tasks.application_trace_task import export_application_trace
 from tasks.trace_delivery_task import deliver_trace_event, retry_trace_export
 from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
+from tests.helpers.unit.worker_bootstrap import preserve_worker_bootstrap_state
 
 """Tests for Celery SSL configuration."""
 
@@ -68,6 +69,8 @@ def external_worker_application_factory(monkeypatch: pytest.MonkeyPatch) -> Iter
             CELERY_BACKEND="disabled",
             DISABLE_TELEMETRY=True,
             SECRET_KEY="external-worker-test",
+            SENTRY_DSN="",
+            LOG_FILE="",
         ),
     ):
         name = "external_agent_celery_entrypoint"
@@ -77,7 +80,10 @@ def external_worker_application_factory(monkeypatch: pytest.MonkeyPatch) -> Iter
         module = module_from_spec(spec)
         monkeypatch.setitem(sys.modules, name, module)
         try:
-            spec.loader.exec_module(module)
+            # Restore process globals before yielding to pytest's call phase;
+            # do not detach/close capture handlers across fixture phases.
+            with preserve_worker_bootstrap_state():
+                spec.loader.exec_module(module)
             factory = module.__dict__["ExternalSpawnCelery"]
             assert isinstance(factory, type)
             assert issubclass(factory, Celery)

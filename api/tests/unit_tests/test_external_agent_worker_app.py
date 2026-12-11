@@ -1,5 +1,6 @@
 """Exercise the dedicated task runtime in a fresh interpreter and isolated DB."""
 
+import logging
 import os
 import subprocess
 import sys
@@ -16,7 +17,17 @@ from configs import dify_config
 from context import execution_context
 from core.db import session_factory
 from dify_app import DifyApp
-from extensions import ext_celery, ext_key_provider, ext_logstore, ext_otel, ext_redis
+from extensions import (
+    ext_celery,
+    ext_database,
+    ext_key_provider,
+    ext_logging,
+    ext_logstore,
+    ext_otel,
+    ext_redis,
+    ext_timezone,
+    ext_warnings,
+)
 from extensions.application_services.external_agents import _resume_from_worker, _TaskObservationAccess
 from extensions.ext_database import db
 from extensions.ext_storage import storage
@@ -33,6 +44,7 @@ from models.base import TypeBase
 from services.external_agents.observability import InvocationObservationOwner, ObservationAccessDeniedError
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.redis_commands import RedisCommandEmulator
+from tests.helpers.unit.worker_bootstrap import preserve_worker_bootstrap_state
 
 
 def test_ordinary_app_cannot_initialize_dedicated_runtime() -> None:
@@ -40,6 +52,39 @@ def test_ordinary_app_cannot_initialize_dedicated_runtime() -> None:
     with pytest.raises(RuntimeError, match="requires the dedicated worker app"):
         initialize_external_agent_task_runtime(app)
     assert not app.extensions
+
+
+def test_worker_bootstrap_state_preserves_existing_handler_on_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Even failed startup must not close or replace the caller's log capture."""
+    apply_config_overrides(monkeypatch, LOG_FILE="")
+    root = logging.root
+    handler = logging.FileHandler(tmp_path / "original.log")
+    root.addHandler(handler)
+    original_stream = handler.stream
+    assert original_stream is not None
+
+    def interrupted_startup() -> None:
+        with preserve_worker_bootstrap_state():
+            app = DifyApp("interrupted-worker")
+            ext_timezone.init_app(app)
+            ext_logging.init_app(app)
+            ext_warnings.init_app(app)
+            assert handler not in root.handlers
+            assert handler.stream is original_stream
+            raise RuntimeError("startup interrupted")
+
+    try:
+        with pytest.raises(RuntimeError, match="startup interrupted"):
+            interrupted_startup()
+
+        assert handler in root.handlers
+        assert handler.stream is original_stream
+        assert not original_stream.closed
+    finally:
+        root.removeHandler(handler)
+        handler.close()
 
 
 @pytest.mark.parametrize("secret_key", ["external-worker-test", ""], ids=["configured", "persisted-fallback"])
@@ -77,6 +122,10 @@ def test_external_agent_worker_in_process_initialization(
     monkeypatch.setattr(ext_key_provider.key_provider_manager, "_provider", None)
     monkeypatch.setattr(session_factory, "_session_maker", None)
     monkeypatch.setattr(execution_context, "_capturer", None)
+    # The fresh subprocess test exercises actual process-wide gevent listener
+    # installation. Keep the shared pytest process from registering an
+    # unrelated Pool.reset hook while still running the real database init.
+    monkeypatch.setattr(ext_database, "_gevent_compatibility_setup", True)
 
     # The real SQL/file/key/service graph still initializes. Intercept only the
     # external telemetry boot hooks to verify their order without installing
@@ -99,7 +148,7 @@ def test_external_agent_worker_in_process_initialization(
     monkeypatch.setattr(ext_otel, "init_app", init_otel)
     monkeypatch.setattr(otel_runtime, "init_celery_worker", init_celery_otel)
 
-    with setup_default_app(TestApp()):
+    with preserve_worker_bootstrap_state(), setup_default_app(TestApp()):
         app, celery = create_external_agent_worker_app()
         try:
             assert "sqlalchemy" not in app.extensions
