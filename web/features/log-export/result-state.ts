@@ -1,5 +1,6 @@
 'use client'
 
+import type { QueryClient } from '@tanstack/react-query'
 import type { LogExportKind } from './types'
 import type { consoleClient } from '@/service/console'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -8,6 +9,9 @@ import { useEffect, useRef } from 'react'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+
+export const LOG_EXPORT_RESULTS_CHANGED = 'dify-log-export-results-changed'
 
 export const logExportResultsApi = consoleQuery.workspaces.current.logExports.results
 export const logExportResultApi = logExportResultsApi.byExportKind.byTargetId.byTaskId
@@ -85,4 +89,48 @@ export function useLogExportProgressNotification({
       }),
     )
   }, [accountId, dismiss, kind, open, targetId, taskId, terminal, workspaceId])
+}
+
+function openResultChannel() {
+  if (typeof window === 'undefined' || typeof window.BroadcastChannel !== 'function') return
+  try {
+    return new BroadcastChannel(LOG_EXPORT_RESULTS_CHANGED)
+  } catch {
+    // Refocus/reconnect will reconcile if cross-tab messaging is unavailable.
+  }
+}
+
+function isLogExportResultMutation(mutationKey?: readonly unknown[]) {
+  const path = mutationKey?.[0]
+  if (!Array.isArray(path) || path[0] !== 'console') return false
+  const segments = path.slice(1)
+  if (segments[0] === 'workspaces' && segments[1] === 'current' && segments[2] === 'logExports')
+    return true
+  const resource = segments[2]
+  return (
+    (resource === 'conversationLogExports' ||
+      resource === 'workflowLogExports' ||
+      resource === 'logExports') &&
+    segments.at(-1) === 'post'
+  )
+}
+
+export function useLogExportResultCrossTabSync(queryClient: QueryClient) {
+  useEffect(() => {
+    const channel = openResultChannel()
+    if (!channel) return
+    const handleMessage = () => {
+      void invalidateQueryKeys(queryClient, [logExportResultsApi.get.key()])
+    }
+    channel.addEventListener('message', handleMessage)
+    const unsubscribeMutation = queryClient.getMutationCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'success') return
+      if (isLogExportResultMutation(event.mutation.options.mutationKey)) channel.postMessage(null)
+    })
+    return () => {
+      unsubscribeMutation()
+      channel.removeEventListener('message', handleMessage)
+      channel.close()
+    }
+  }, [queryClient])
 }

@@ -18,11 +18,12 @@ import appLog from '@/i18n/locales/en-US/app-log.json'
 import common from '@/i18n/locales/en-US/common.json'
 import requestErrors from '@/i18n/locales/en-US/request-errors.json'
 import time from '@/i18n/locales/en-US/time.json'
-import { LOG_EXPORT_RESULTS_CHANGED } from '@/service/console/policies/shared'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createTestNavigation } from '@/test/next-navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { LOG_EXPORT_RESULTS_CHANGED } from '../result-state'
 import { ConsolePage } from './result-notifications-test-page'
 import { logExportAccountId } from './test-helpers'
 
@@ -170,8 +171,12 @@ export async function renderConsole(
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
+  const invalidation = createMutationInvalidation()
   const { wrapper: ConsoleProvider, queryClient } = createConsoleQueryWrapper({
-    queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
+    queryClient: createConsoleQueryClient({
+      caches: createErrorToastCaches({ onMutationSuccess: invalidation.onMutationSuccess }),
+      invalidation,
+    }),
     accountProfile: { id: logExportAccountId, timezone: 'UTC' },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
     systemFeatures: { deployment_edition: edition, is_email_setup: false },

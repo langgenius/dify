@@ -9,35 +9,8 @@ import type {
 import type { ConsoleClient } from '../index'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 
-export const LOG_EXPORT_RESULTS_CHANGED = 'dify-log-export-results-changed'
-let logExportResultsChannel: BroadcastChannel | undefined
-
-function openResultChannel() {
-  if (typeof window === 'undefined' || typeof window.BroadcastChannel !== 'function') return
-  try {
-    return new BroadcastChannel(LOG_EXPORT_RESULTS_CHANGED)
-  } catch {
-    // Refocus/reconnect will reconcile if cross-tab messaging is unavailable.
-  }
-}
-
-export function subscribeLogExportResultChanges(onChange: () => void) {
-  const channel = openResultChannel()
-  if (!channel) return () => {}
-  logExportResultsChannel = channel
-  channel.addEventListener('message', onChange)
-  return () => {
-    channel.close()
-    if (logExportResultsChannel === channel) logExportResultsChannel = undefined
-  }
-}
-
-export function refreshLogExportResults(query: RouterUtils<ConsoleClient>, client: QueryClient) {
+function refreshLogExportResults(query: RouterUtils<ConsoleClient>, client: QueryClient) {
   void invalidateQueryKeys(client, [query.workspaces.current.logExports.results.get.key()])
-  // The shared channel does not deliver a message back to its own observer.
-  const channel = logExportResultsChannel ?? openResultChannel()
-  channel?.postMessage(null)
-  if (channel !== logExportResultsChannel) channel?.close()
 }
 
 export async function removeLogExportResult(

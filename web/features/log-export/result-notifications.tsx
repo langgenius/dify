@@ -15,7 +15,6 @@ import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
-import { subscribeLogExportResultChanges } from '@/service/console/policies/shared'
 import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { describeRequestError } from '@/service/request-error-message'
@@ -25,6 +24,7 @@ import {
   logExportResultApi,
   logExportResultInput,
   logExportResultsApi,
+  useLogExportResultCrossTabSync,
   useLogExportResultScope,
   visibleLogExportProgressAtom,
 } from './result-state'
@@ -371,12 +371,7 @@ function LogExportResultTracker({
     retryPending,
   ])
 
-  useEffect(() => {
-    const refresh = () => {
-      void invalidateQueryKeys(queryClient, [logExportResultsApi.get.key()])
-    }
-    return subscribeLogExportResultChanges(refresh)
-  }, [queryClient])
+  useLogExportResultCrossTabSync(queryClient)
 
   // An idle tracker still drops a toast at its real deadline, without a periodic request.
   useEffect(() => {
