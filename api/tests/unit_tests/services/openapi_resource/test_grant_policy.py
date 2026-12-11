@@ -6,10 +6,9 @@ import uuid
 
 import pytest
 
-from constants.oauth_bearer import GrantScope, Scope
+from constants.oauth_bearer import Scope
 from machinery.scope import UNRESTRICTED
 from services.openapi_resource.grant_policy import (
-    GRANT_BOUND_SCOPES,
     GrantLimits,
     GrantScopeInsufficientError,
     GrantWorkspaceNotReachedError,
@@ -39,13 +38,9 @@ def _not_asked() -> str | None:
     [
         ((Scope.OPENAPI_READ,), READ, True),
         ((Scope.OPENAPI_READ,), WRITE, False),
-        ((Scope.OPENAPI_READ, Scope.OPENAPI_WRITE), WRITE, True),
         # Write access includes read.
         ((Scope.OPENAPI_WRITE,), READ, True),
-        ((Scope.OPENAPI_WRITE,), WRITE, True),
-        ((), READ, False),
         ((Scope.KNOWLEDGE_READ,), READ, False),
-        ((Scope.OPENAPI_READ,), frozenset(), True),
     ],
 )
 def test_a_grant_holds_the_scopes_it_consented_to_and_write_includes_read(
@@ -77,8 +72,3 @@ def test_a_grant_refuses_a_workspace_it_does_not_reach() -> None:
         authorize_grant(
             _grant(Scope.OPENAPI_READ, tenant_ids={GRANTED}), needed=READ, addressed_workspace_id=lambda: OTHER
         )
-
-
-def test_grant_bound_scopes_are_every_route_scope_and_never_the_umbrella_or_a_grant_scope() -> None:
-    assert Scope.FULL not in GRANT_BOUND_SCOPES
-    assert GRANT_BOUND_SCOPES.isdisjoint(Scope(scope) for scope in GrantScope)

@@ -30,7 +30,6 @@ from enums import DeploymentEdition
 from extensions.application_services.authorization_server import authorization_url_settings
 from libs.datetime_utils import utc_now
 from libs.hashing import sha256_hex
-from machinery.scope import IdScope
 from models import Account, App, OAuthAccessToken, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
@@ -265,7 +264,6 @@ class AdmittingVerifier(BearerVerifier):
 
 
 PROBE: Final = "/probe"
-_PROBE_SCOPE: Final = "probe_workspace_scope"
 # Replays a read op, so its 401 comes from the operation, not from the MCP route's own admission.
 CALL_READ_OP: Final[dict[str, object]] = {
     "jsonrpc": "2.0",
@@ -276,10 +274,9 @@ CALL_READ_OP: Final[dict[str, object]] = {
 
 
 def mount_probe(app: Flask) -> None:
-    """A view behind the router at ``PROBE``, with and without a ``<workspace_id>``; it records the workspace scope."""
+    """A view behind the router at ``PROBE``, with and without a ``<workspace_id>``."""
 
     def probe(*, ctx: Context, workspace_id: str | None = None) -> dict[str, bool]:
-        app.extensions[_PROBE_SCOPE] = ctx.personal_workspace_ids
         return {"ok": True}
 
     spec = EndpointSpec(requirements=(), catalog=CatalogMeta(op="test.probe", kind=Kind.OBJECT, summary="probe"))
@@ -295,16 +292,3 @@ def call_route(app: Flask, *, auth: AuthContext, method: str, path: str) -> Test
         return app.test_client().open(
             path, method=method, headers={"Authorization": f"Bearer {auth.token_type.prefix}admitted"}
         )
-
-
-def call_op(app: Flask, *, auth: AuthContext, method: str, workspace_id: str | None = None) -> TestResponse:
-    """``method`` on the probe, in ``workspace_id`` when given, with ``auth`` admitted."""
-    path = PROBE if workspace_id is None else f"{PROBE}/{workspace_id}"
-    return call_route(app, auth=auth, method=method, path=path)
-
-
-def seen_workspace_scope(app: Flask, *, auth: AuthContext) -> IdScope:
-    """The workspaces a listing on the workspace-less probe would be narrowed to for ``auth``."""
-    response = call_op(app, auth=auth, method="GET")
-    assert response.status_code == 200, response.get_data(as_text=True)
-    return app.extensions[_PROBE_SCOPE]

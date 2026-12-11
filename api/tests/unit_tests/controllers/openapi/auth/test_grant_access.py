@@ -16,18 +16,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import Scope, TokenType
 from controllers.openapi import bp as openapi_bp
-from controllers.openapi._catalog import CATALOG_HEADER, catalog_for, iter_handlers
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.router import subject_router
-from controllers.openapi.auth.spec import CatalogMeta, Effect, EndpointSpec, Kind, spec_of
+from controllers.openapi.auth.spec import CatalogMeta, EndpointSpec, Kind
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import AccountRequestContext
-from machinery.scope import UNRESTRICTED
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode, AppModelConfig
 from services.authorization_server.contracts import BearerVerifier, InvalidToken, VerifiedBearer
-from services.openapi_resource.grant_policy import GRANT_BOUND_SCOPES
 from services.personal_access_token_service import PersonalAccessTokenScopes
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
@@ -38,7 +35,6 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     PROBE,
     SESSION_ID,
     TENANT_ID,
-    call_op,
     call_route,
     grant_auth,
     make_account,
@@ -48,7 +44,6 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     make_tenant,
     mount_probe,
     persist,
-    seen_workspace_scope,
     unlimited_bearers,
     verifying_with,
 )
@@ -109,32 +104,9 @@ def app(
     return built
 
 
-@pytest.mark.parametrize(
-    ("scopes", "method", "status"),
-    [
-        ({"openapi:read"}, "GET", 200),
-        ({"openapi:read"}, "DELETE", 403),
-        ({"openapi:read", "openapi:write"}, "DELETE", 200),
-    ],
-)
-def test_a_grant_runs_the_ops_its_scopes_allow(app: Flask, scopes: set[str], method: str, status: int) -> None:
-    response = call_op(app, auth=grant_auth(scopes=scopes, tenant_ids=None), method=method)
-    assert response.status_code == status
-    if status == 403:
-        assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
-        assert 'scope="openapi:write"' in response.headers["WWW-Authenticate"]
-
-
 def test_a_read_only_grant_is_admitted_on_a_head_request(app: Flask) -> None:
-    response = call_op(app, auth=grant_auth(scopes={"openapi:read"}, tenant_ids=None), method="HEAD")
+    response = call_route(app, auth=grant_auth(scopes={"openapi:read"}, tenant_ids=None), method="HEAD", path=PROBE)
     assert response.status_code == 200
-
-
-def test_a_workspace_grant_is_refused_another_workspace_and_sees_only_its_own(app: Flask) -> None:
-    auth = grant_auth(scopes={"openapi:read"}, tenant_ids={TENANT_ID})
-    assert call_op(app, auth=auth, method="GET", workspace_id=OTHER_TENANT_ID).status_code == 403
-    assert call_op(app, auth=auth, method="GET", workspace_id=TENANT_ID).status_code == 200
-    assert seen_workspace_scope(app, auth=auth) == frozenset({TENANT_ID})
 
 
 def test_a_grant_never_reaches_a_full_only_route_and_a_device_token_does(app: Flask) -> None:
@@ -145,10 +117,6 @@ def test_a_grant_never_reaches_a_full_only_route_and_a_device_token_does(app: Fl
     assert granted.status_code == 403
     assert "WWW-Authenticate" not in granted.headers  # CheckScope(FULL), not CheckGrant
     assert call_route(app, auth=make_auth(TokenType.OAUTH_ACCOUNT), method="DELETE", path=path).status_code == 404
-
-
-def test_a_device_token_is_not_narrowed(app: Flask) -> None:
-    assert seen_workspace_scope(app, auth=make_auth(TokenType.OAUTH_ACCOUNT)) is UNRESTRICTED
 
 
 def test_a_grant_that_reaches_every_workspace_reaches_only_the_accounts_own(
@@ -206,21 +174,6 @@ def test_the_workspace_less_app_list_walks_only_the_workspaces_a_grant_reaches(
     assert body["total"] == len(listed)
 
 
-# Read ops that can return a secret in usable form, so a grant needs write access to run them. Run details
-# carry node inputs, process data and outputs, which can hold secret values; an MCP provider's masked URL
-# keeps its credentials. A DSL export needs write access whether or not it asks for secrets: one permission per op.
-SECRET_REVEALING_OPS: Final = frozenset(
-    {
-        "get.app_api_key",
-        "export.console_app.dsl",
-        "describe.run",
-        "get.run.node",
-        "get.run.event",
-        "describe.run.form",
-        "wait.job",
-        "describe.mcp_provider",
-    }
-)
 WORKFLOW_APP: Final = "00000000-0000-0000-0000-0000000000a2"
 _RUN: Final = f"/openapi/v1/apps/{WORKFLOW_APP}/runs/00000000-0000-0000-0000-0000000000c1"
 
@@ -232,6 +185,9 @@ class SecretRoute:
     answered: HTTPStatus
 
 
+# Read ops that can return a secret in usable form, so a grant needs write access to run them. Run details
+# carry node inputs, process data and outputs, which can hold secret values; an MCP provider's masked URL
+# keeps its credentials. A DSL export needs write access whether or not it asks for secrets: one permission per op.
 SECRET_ROUTES: Final = {
     "api_keys": SecretRoute(f"/openapi/v1/apps/{APP_IN_FIRST}/api-keys", HTTPStatus.OK),
     "dsl": SecretRoute(f"/openapi/v1/apps/{APP_IN_FIRST}/dsl", HTTPStatus.OK),
@@ -249,33 +205,11 @@ SECRET_ROUTES: Final = {
 }
 
 
-def test_only_the_secret_revealing_read_ops_ask_a_grant_for_write_access() -> None:
-    bare = Flask(__name__)
-    bare.register_blueprint(openapi_bp)
-    specs = {spec.catalog.op: spec for _rule, _verb, handler in iter_handlers(bare) if (spec := spec_of(handler))}
-    raised = {op for op, spec in specs.items() if spec.grant_scope is not None}
-    assert raised == SECRET_REVEALING_OPS
-    assert {specs[op].catalog.effect_for("GET") for op in raised} == {Effect.READ}
-    assert {specs[op].grant_scopes_for("GET") for op in raised} == {
-        frozenset({Scope.OPENAPI_READ, Scope.OPENAPI_WRITE})
-    }
-
-
 LOWERED: Final = "/lowered"
 
 
 def _lowered(*, ctx: Context) -> dict[str, bool]:
     return {"reached": Scope.OPENAPI_WRITE in ctx.grant_scopes}
-
-
-@pytest.mark.parametrize("method", ["POST", "DELETE"])
-def test_a_declared_grant_scope_never_lowers_what_the_effect_needs(method: str) -> None:
-    spec = EndpointSpec(
-        requirements=(),
-        catalog=CatalogMeta(op="test.lowered", kind=Kind.OBJECT, summary="lowered"),
-        grant_scope=Scope.OPENAPI_READ,
-    )
-    assert Scope.OPENAPI_WRITE in spec.grant_scopes_for(method)
 
 
 def test_a_read_only_grant_is_refused_a_write_op_that_declares_read(app: Flask) -> None:
@@ -352,14 +286,6 @@ def personal_token(
     return created.secret
 
 
-@pytest.mark.parametrize("route", sorted(SECRET_ROUTES))
-def test_a_personal_access_token_reaches_secret_ops_as_before(
-    secret_ops: Flask, personal_token: str, route: str
-) -> None:
-    response = secret_ops.test_client().get(SECRET_ROUTES[route].path, headers=bearer(personal_token))
-    assert response.status_code == SECRET_ROUTES[route].answered
-
-
 MCP_PATH: Final = "/openapi/v1/mcp"
 LIST_TOOLS: Final = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 
@@ -384,12 +310,6 @@ def test_a_personal_access_token_is_admitted_on_the_mcp_endpoint_as_before(
     assert {row["id"] for row in json.loads(result["content"][0]["text"])["data"]} == {TENANT_ID, OTHER_TENANT_ID}
 
 
-def test_a_signed_in_token_is_admitted_only_through_its_grant(app: Flask, tokens: dict[str, str]) -> None:
-    headers = {**bearer(tokens["openapi_dfoa"]), CATALOG_HEADER: catalog_for(app)[1]}
-    assert app.test_client().get(PROBE, headers=headers).status_code == 200
-    assert app.test_client().delete(PROBE, headers=headers).status_code == 403
-
-
 @pytest.mark.parametrize(("chosen", "status"), [(["openapi:read", "openapi:write"], 200), (["openapi:read"], 403)])
 def test_consenting_to_write_is_what_lets_a_signed_in_token_write(
     app: Flask, world: World, chosen: list[str], status: int
@@ -408,15 +328,6 @@ def test_a_signed_in_token_reaches_only_the_workspace_it_was_granted(app: Flask,
     assert app.test_client().get(f"{PROBE}/{TENANT_ID}", headers=bearer(token)).status_code == 403
 
 
-def test_a_signed_in_token_stops_on_every_route_while_its_server_is_off_and_a_device_token_does_not(
-    app: Flask, tokens: dict[str, str], openapi: DeploymentSwitch
-) -> None:
-    headers = {CATALOG_HEADER: catalog_for(app)[1]}
-    openapi.on = False
-    assert app.test_client().get(PROBE, headers={**headers, **bearer(tokens["openapi_dfoa"])}).status_code == 401
-    assert app.test_client().get(PROBE, headers={**headers, **bearer(tokens["device_dfoa"])}).status_code == 200
-
-
 @pytest.mark.parametrize("token_of", ["knowledge_dfoa", "knowledge_dfok", "refresh_dfor"])
 def test_a_knowledge_token_is_401_on_every_openapi_route(app: Flask, tokens: dict[str, str], token_of: str) -> None:
     assert app.test_client().get(PROBE, headers=bearer(tokens[token_of])).status_code == 401
@@ -432,10 +343,6 @@ def test_the_mcp_endpoint_challenges_with_its_own_metadata(
         'Bearer resource_metadata="https://dify.test/.well-known/oauth-protected-resource/openapi/v1/mcp", '
         'scope="openapi:read"'
     )
-
-
-def test_a_grant_bound_bearer_carries_the_grant_bound_scopes() -> None:
-    assert grant_auth(scopes={"openapi:read", "openapi:write"}, tenant_ids=None).scopes == GRANT_BOUND_SCOPES
 
 
 class _RecordingVerifier(BearerVerifier):

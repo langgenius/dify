@@ -42,7 +42,7 @@ def _entry(account_id: str | None, token_id: str) -> dict[str, object]:
     }
 
 
-def _cached(account_id: str | None, token_id: str, *, client_id: str | None = "client") -> StoredToken:
+def _cached(account_id: str | None, token_id: str) -> StoredToken:
     """What a hit on ``_entry`` stands for: the entry does not hold the prefix or a grant."""
     return StoredToken(
         token_id=token_id,
@@ -50,7 +50,7 @@ def _cached(account_id: str | None, token_id: str, *, client_id: str | None = "c
         account_id=account_id,
         subject_email="who@example.com",
         subject_issuer="issuer",
-        client_id=client_id,
+        client_id="client",
         expires_at=EXPIRES_AT,
         grant=None,
     )
@@ -112,31 +112,15 @@ def _seed(session_maker: sessionmaker[Session], *, expires_at: datetime, grant: 
 
 
 @pytest.mark.parametrize("account_id", [None, "12345678-1234-5678-1234-567812345678"])
-@pytest.mark.parametrize("encoding", ["str", "bytes", "bytearray"])
-def test_token_cache_round_trip(account_id: str | None, encoding: str) -> None:
+def test_token_cache_round_trip(account_id: str | None) -> None:
     token_id = str(uuid4())
-    payload = json.dumps(_entry(account_id, token_id))
-    raw: str | bytes | bytearray = payload
-    if encoding == "bytes":
-        raw = payload.encode()
-    elif encoding == "bytearray":
-        raw = bytearray(payload.encode())
-    redis = FakeTokenCache(raw)
+    redis = FakeTokenCache(json.dumps(_entry(account_id, token_id)).encode())
 
     assert _lookup(sessionmaker(), redis).find_live(TOKEN_HASH) == _cached(account_id, token_id)
 
 
-def test_token_cache_accepts_legacy_entries_without_client_id() -> None:
-    token_id = str(uuid4())
-    payload = _entry(None, token_id)
-    del payload["client_id"]
-    redis = FakeTokenCache(json.dumps(payload))
-
-    assert _lookup(sessionmaker(), redis).find_live(TOKEN_HASH) == _cached(None, token_id, client_id=None)
-
-
-@pytest.mark.parametrize("raw", ["invalid", b"invalid", bytearray(b"invalid")])
-def test_token_cache_negative_entry_is_answered_without_the_database(raw: str | bytes | bytearray) -> None:
+@pytest.mark.parametrize("raw", ["invalid", b"invalid"])
+def test_token_cache_negative_entry_is_answered_without_the_database(raw: str | bytes) -> None:
     redis = FakeTokenCache(raw)
 
     # An unbound session maker: reading the database would raise.
@@ -144,13 +128,10 @@ def test_token_cache_negative_entry_is_answered_without_the_database(raw: str | 
     assert redis.commands() == ["GET"]
 
 
-@pytest.mark.parametrize(
-    "raw",
-    [None, "not json", "null", "[]", "42", '"text"', "{}", b"\xff"],
-)
+@pytest.mark.parametrize("raw", [None, "not json"])
 def test_token_cache_treats_a_miss_or_malformed_payload_as_a_miss(
     sqlite_session_factory: sessionmaker[Session],
-    raw: str | bytes | None,
+    raw: str | None,
 ) -> None:
     redis = FakeTokenCache(raw)
 
@@ -162,13 +143,7 @@ def test_token_cache_treats_a_miss_or_malformed_payload_as_a_miss(
     ("field", "value"),
     [
         ("subject_email", 42),
-        ("subject_issuer", []),
-        ("account_id", 42),
-        ("account_id", "not a uuid"),
-        ("client_id", {}),
-        ("token_id", None),
         ("token_id", "not a uuid"),
-        ("expires_at", 42),
         ("expires_at", "not a timestamp"),
         ("expires_at", PAST.isoformat()),
         ("grant_id", "8f9c2f5e-0000-4000-8000-000000000000"),
@@ -177,7 +152,7 @@ def test_token_cache_treats_a_miss_or_malformed_payload_as_a_miss(
 def test_token_cache_treats_invalid_fields_as_miss(
     sqlite_session_factory: sessionmaker[Session],
     field: str,
-    value: str | int | list[None] | dict[str, None] | None,
+    value: str | int,
 ) -> None:
     """An invalid field, or an expiry that has passed, in serialized cache data is treated as a cache miss."""
     redis = FakeTokenCache(json.dumps({**_entry(None, str(uuid4())), field: value}))

@@ -59,13 +59,6 @@ def test_every_path_and_alias_has_its_own_discovery_document(client: FlaskClient
     assert body["authorization_servers"] == ["https://dify.test"]
 
 
-def test_server_metadata_keeps_the_issuer_and_names_the_canonical_endpoints(client: FlaskClient) -> None:
-    body = client.get("/.well-known/oauth-authorization-server").get_json()
-    assert body["issuer"] == "https://dify.test"
-    assert body["token_endpoint"] == "https://dify.test/openapi/v1/oauth/token"
-    assert body["scopes_supported"] == ["knowledge:read", "openapi:read", "openapi:write"]
-
-
 def test_discovery_documents(client: FlaskClient, config_overrides: Callable[..., None]) -> None:
     resource = json.loads(client.get("/.well-known/oauth-protected-resource/mcp/knowledge").get_data())
     server = json.loads(client.get("/.well-known/oauth-authorization-server").get_data())

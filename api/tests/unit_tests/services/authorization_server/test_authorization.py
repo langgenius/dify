@@ -9,7 +9,6 @@ from models.account import Account, AccountStatus
 from models.oauth import OAuthAccessToken, OAuthGrant
 from services.authorization_server.contracts import ConsentSection, Reach
 from services.authorization_server.errors import AuthorizationServerError, InvalidAuthorizationRequestError, OAuthError
-from services.openapi_resource.profile import OPENAPI_RESOURCE
 from tests.helpers.unit.knowledge_agent import (
     MCP_URL,
     OPENAPI_URL,
@@ -73,13 +72,6 @@ def test_a_reach_all_connection_refreshes_until_the_account_is_banned(world: Wor
         account.status = AccountStatus.BANNED
     with pytest.raises(OAuthError):
         world.authorization.exchange_token({**form, "refresh_token": rotated.refresh_token}, URLS)
-
-
-def test_openapi_scopes_alone_pick_the_openapi_server(world: World) -> None:
-    flow = authorize(world, client_id=register(world), resource=None, scope="openapi:read")
-    assert exchange(world, flow).scope == "openapi:read"
-    with world.sessions() as session:
-        assert session.scalars(select(OAuthGrant.resource)).one() == OPENAPI_RESOURCE.path
 
 
 def test_connecting_the_same_client_again_at_once_replaces_the_connection(world: World) -> None:

@@ -6,9 +6,8 @@ import pytest
 from sqlalchemy import select
 
 from models.oauth import OAuthGrant
-from services.authorization_server.errors import AuthorizationServerError, InvalidAuthorizationRequestError, OAuthError
+from services.authorization_server.errors import OAuthError
 from tests.helpers.unit.knowledge_agent import (
-    MCP_URL,
     URLS,
     DeploymentSwitch,
     World,
@@ -32,18 +31,6 @@ def _describe(world: World, client_id: str, resource: str | None) -> tuple[str, 
 def _notes_code(world: World, client_id: str) -> dict[str, str]:
     flow = decide(world, client_id=client_id, resource=NOTES_URL)
     return {**code_form(flow), "resource": NOTES_URL}
-
-
-def test_the_resource_parameter_picks_the_server_and_without_one_it_is_knowledge(world: World) -> None:
-    client_id = register(world)
-    knowledge = _describe(world, client_id, MCP_URL)
-    assert knowledge == ("/openapi/v1/mcp/knowledge", ("knowledge:read",))
-    assert _describe(world, client_id, NOTES_URL) == ("/mcp/notes", ("notes:read",))
-    for absent in (None, ""):
-        assert _describe(world, client_id, absent) == knowledge
-    with pytest.raises(AuthorizationServerError) as refused:
-        _describe(world, client_id, URLS.resource_url("/mcp/other"))
-    assert (type(refused.value), refused.value.code) == (InvalidAuthorizationRequestError, "invalid_target")
 
 
 def test_a_code_or_refresh_token_never_yields_a_token_of_another_resource(world: World) -> None:

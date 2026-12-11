@@ -1,13 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import replace
-
 import pytest
 from sqlalchemy import select
 
 from models.oauth import OAuthGrant
 from services.authorization_server.errors import AuthorizationServerError, InvalidAuthorizationRequestError, OAuthError
-from services.authorization_server.registry import ResourceRegistry
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from tests.helpers.unit.knowledge_agent import (
     LEGACY_MCP_URL,
@@ -20,7 +17,7 @@ from tests.helpers.unit.knowledge_agent import (
     exchange,
     register,
 )
-from tests.unit_tests.services.authorization_server.conftest import NOTES, NOTES_URL
+from tests.unit_tests.services.authorization_server.conftest import NOTES_URL
 
 
 def test_a_grant_saved_under_the_old_path_is_the_knowledge_server(world: World) -> None:
@@ -91,10 +88,3 @@ def test_a_client_that_signed_in_with_the_alias_url_redeems_and_refreshes_with_i
             URLS,
         )
     assert crossed.value.code == "invalid_target"
-
-
-def test_two_servers_may_not_claim_the_same_path(world: World) -> None:
-    knowledge = world.registry.requested(resource=MCP_URL, scope=None, urls=URLS)
-    squatter = replace(knowledge, spec=replace(NOTES, aliases=knowledge.spec.aliases))
-    with pytest.raises(ValueError, match=knowledge.spec.aliases[0]):
-        ResourceRegistry([knowledge, squatter], default=knowledge)

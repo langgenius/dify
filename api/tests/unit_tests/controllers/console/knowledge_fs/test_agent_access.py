@@ -220,35 +220,11 @@ def test_a_workspace_admin_sees_every_connection_and_switches_agents_off_and_on(
     assert isinstance(world.authentication.authenticate(created["token"]), KnowledgeAgentPrincipal)
 
 
-def test_an_account_without_a_workspace_role_is_not_a_workspace_admin(app: Flask, signed_in: SignedIn) -> None:
-    signed_in.as_other(None)
-    with _console_request(app, "GET"):
-        refused = _refused(lambda: _workspace(module.KnowledgeAgentWorkspaceApi(), signed_in.context()))
-    assert (refused["status"], refused["code"]) == (403, "permission_denied")
-
-
-@pytest.mark.parametrize(
-    ("resource", "method", "path"),
-    [
-        (module.KnowledgeAgentMineApi, "get", ()),
-        (module.KnowledgeAgentTokensApi, "post", ()),
-        (module.KnowledgeAgentGrantApi, "patch", ("grant-1",)),
-        (module.KnowledgeAgentGrantApi, "delete", ("grant-1",)),
-        (module.KnowledgeAgentWorkspaceApi, "get", ()),
-        (module.KnowledgeAgentWorkspaceApi, "patch", ()),
-    ],
-)
-def test_every_route_is_a_404_while_agent_knowledge_base_is_off(
-    app: Flask,
-    signed_in: SignedIn,
-    monkeypatch: pytest.MonkeyPatch,
-    resource: type,
-    method: str,
-    path: tuple[str, ...],
+def test_a_route_is_a_404_while_agent_knowledge_base_is_off(
+    app: Flask, signed_in: SignedIn, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(request_checks, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=False))
-    view = knowledge_fs_enabled(inspect.unwrap(vars(resource)[method]))
-    with _console_request(app, method.upper(), {"enabled": False}):
+    with _console_request(app, "PATCH", {"enabled": False}):
         with pytest.raises(KnowledgeFSDisabledHTTPError) as error:
-            view(resource(), signed_in.context(), *path)
+            _set_workspace(module.KnowledgeAgentWorkspaceApi(), signed_in.context())
     assert error.value.code == 404

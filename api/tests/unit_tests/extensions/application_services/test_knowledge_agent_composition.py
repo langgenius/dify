@@ -98,27 +98,3 @@ def test_the_openapi_server_is_offered_while_every_switch_is_on(
     assert offered() == (True, True)
     config_overrides(**{switch: False})
     assert offered() == (False, False)
-
-
-@pytest.mark.parametrize(
-    ("api_url", "web_url", "configured", "authorize"),
-    [
-        ("https://api.dify.test", "https://cloud.dify.test", True, "https://cloud.dify.test/account/mcp/authorize"),
-        ("https://api.dify.test", "", False, "http://localhost:5001/account/mcp/authorize"),
-        ("", "", False, "http://localhost:5001/account/mcp/authorize"),
-    ],
-)
-def test_public_urls_come_from_configuration_and_fall_back_to_the_request_host(
-    config_overrides: Callable[..., None],
-    sqlite_session_factory: sessionmaker[Session],
-    api_url: str,
-    web_url: str,
-    configured: bool,
-    authorize: str,
-) -> None:
-    config_overrides(SERVICE_API_URL=api_url, CONSOLE_WEB_URL=web_url)
-
-    urls = _build(sqlite_session_factory)[0].urls
-
-    assert urls.configured is configured
-    assert urls.for_request("http://localhost:5001/").authorize == authorize

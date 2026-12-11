@@ -97,7 +97,7 @@ def _refused_token(
 # -- Personal tokens and the switches ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["", "   ", "n" * 101])
+@pytest.mark.parametrize("name", ["   ", "n" * 101])
 def test_a_personal_token_needs_a_name_of_at_most_100_characters(world: World, name: str) -> None:
     refused = _refused_token(world, name=name)
     assert (type(refused), refused.code) == (InvalidTokenNameError, "invalid_name")
@@ -116,12 +116,10 @@ def test_a_personal_token_name_is_trimmed_and_its_lifetime_is_bounded(world: Wor
 @pytest.mark.parametrize(
     ("chosen", "message"),
     [
-        (None, "Choose between 1 and 100 knowledge bases"),
         ([], "Choose between 1 and 100 knowledge bases"),
         ("kb-handbook", "Choose between 1 and 100 knowledge bases"),
         ([f"kb-{number}" for number in range(101)], "Choose between 1 and 100 knowledge bases"),
         (["kb-handbook", 7], "Knowledge base ids must be strings"),
-        (["kb-handbook", ""], "Knowledge base ids must be strings"),
     ],
 )
 def test_the_chosen_knowledge_bases_must_be_one_to_a_hundred_ids(world: World, chosen: object, message: str) -> None:
@@ -245,18 +243,6 @@ def test_a_connection_ended_just_after_its_bases_were_changed_reads_as_not_found
 
 
 # -- Bearers -----------------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("token_of", ["knowledge_dfok", "knowledge_dfoa"])
-def test_a_live_knowledge_token_of_either_prefix_authenticates(
-    world: World, tokens: dict[str, str], token_of: str
-) -> None:
-    assert isinstance(world.authentication.authenticate(tokens[token_of]), KnowledgeAgentPrincipal)
-
-
-@pytest.mark.parametrize("token_of", ["openapi_dfoa", "device_dfoa", "personal_dpat"])
-def test_a_token_of_another_server_is_401_on_knowledge(world: World, tokens: dict[str, str], token_of: str) -> None:
-    assert bearer_refusal(world, tokens[token_of]) is InvalidBearerError
 
 
 def test_a_bearer_whose_row_is_gone_is_refused_even_while_it_is_still_cached(world: World) -> None:

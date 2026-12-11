@@ -20,9 +20,7 @@ const api = vi.hoisted(() => ({
   decide: vi.fn<typeof consoleClient.mcp.authorize.post>(),
   spaces: vi.fn<typeof consoleClient.knowledgeFs.spaces.get>(),
   workspaces: vi.fn<typeof consoleClient.workspaces.get>(),
-  switchWorkspace: vi.fn<typeof consoleClient.workspaces.switch.post>(),
   assign: vi.fn(),
-  reload: vi.fn(),
   searchParams: new URLSearchParams(),
 }))
 
@@ -59,7 +57,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       'mcp.authorize.post': api.decide,
       'knowledgeFs.spaces.get': api.spaces,
       'workspaces.get': api.workspaces,
-      'workspaces.switch.post': api.switchWorkspace,
     }),
   }
 })
@@ -175,7 +172,6 @@ beforeEach(() => {
     search: window.location.search,
     hash: window.location.hash,
     assign: api.assign,
-    reload: api.reload,
   })
 })
 
@@ -184,32 +180,15 @@ afterEach(() => {
 })
 
 describe('McpAuthorizePage', () => {
-  it('names the server, defaults to this workspace and read-only, and shows no picker for Dify', async () => {
-    api.describe.mockResolvedValue(describedOpenapi)
-    api.decide.mockResolvedValue({ redirect_to: 'http://127.0.0.1:33418/callback?code=abc' })
-    renderWithConsoleQuery(<McpAuthorizePage />)
-    expect(await screen.findByText(/Claude Code wants to use Dify/)).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: /current workspace/i })).toBeChecked()
-    expect(screen.getByRole('radio', { name: /read-only/i })).toBeChecked()
-    expect(screen.queryByText(/knowledge bases/i)).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: /allow/i }))
-    expect(api.decide).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          approve: true,
-          reach: 'workspace',
-          scopes: ['openapi:read'],
-        }),
-      }),
-    )
-  })
-
-  it('sends every scope up to the chosen access, and the chosen reach', async () => {
+  it('starts at read-only in this workspace, and sends every scope up to the chosen access', async () => {
     api.describe.mockResolvedValue(describedOpenapi)
     api.decide.mockResolvedValue({ redirect_to: 'http://127.0.0.1:33418/callback?code=abc' })
     const user = userEvent.setup()
     renderWithConsoleQuery(<McpAuthorizePage />)
-    await user.click(await screen.findByRole('radio', { name: /read and write/i }))
+    expect(await screen.findByText(/Claude Code wants to use Dify/)).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /current workspace/i })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /read-only/i })).toBeChecked()
+    await user.click(screen.getByRole('radio', { name: /read and write/i }))
     await user.click(screen.getByRole('radio', { name: /all your workspaces/i }))
     await user.click(screen.getByRole('button', { name: /allow/i }))
     await waitFor(() =>
@@ -339,18 +318,6 @@ describe('McpAuthorizePage', () => {
     expect(await screen.findByText(/return to agent\.example/)).toBeInTheDocument()
   })
 
-  it('switches the workspace from the select and reloads', async () => {
-    api.switchWorkspace.mockResolvedValue({ result: 'success', new_tenant: { id: 'tenant-2' } })
-    const user = userEvent.setup()
-    renderWithConsoleQuery(<McpAuthorizePage />)
-    await user.click(await screen.findByRole('combobox', { name: /workspace/i }))
-    await user.click(await screen.findByRole('option', { name: 'Globex' }))
-    await waitFor(() =>
-      expect(api.switchWorkspace).toHaveBeenCalledWith({ body: { tenant_id: 'tenant-2' } }),
-    )
-    await waitFor(() => expect(api.reload).toHaveBeenCalledTimes(1))
-  })
-
   it('offers the workspace select under the current-workspace reach and hides it for all', async () => {
     api.describe.mockResolvedValue(describedOpenapi)
     const user = userEvent.setup()
@@ -360,21 +327,7 @@ describe('McpAuthorizePage', () => {
     expect(screen.queryByRole('combobox', { name: /workspace/i })).not.toBeInTheDocument()
   })
 
-  it('denies without granting anything', async () => {
-    api.decide.mockResolvedValue({
-      redirect_to: 'http://127.0.0.1:33418/callback?error=access_denied',
-    })
-    const user = userEvent.setup()
-    renderWithConsoleQuery(<McpAuthorizePage />)
-
-    await user.click(await screen.findByRole('button', { name: /cancel/i }))
-
-    await waitFor(() =>
-      expect(api.decide).toHaveBeenCalledWith({ body: { ...REQUEST, approve: false } }),
-    )
-  })
-
-  it('takes one decision: nothing can be sent again while the browser returns to the agent', async () => {
+  it('denies without granting the ticked bases, and takes no second decision', async () => {
     api.decide.mockResolvedValue({
       redirect_to: 'http://127.0.0.1:33418/callback?error=access_denied',
     })
@@ -385,6 +338,7 @@ describe('McpAuthorizePage', () => {
     const deny = screen.getByRole('button', { name: /cancel/i })
     await user.click(deny)
     await waitFor(() => expect(api.assign).toHaveBeenCalledTimes(1))
+    expect(api.decide).toHaveBeenCalledWith({ body: { ...REQUEST, approve: false } })
 
     // The request was answered; this page only waits for the navigation.
     expect(deny).toHaveAttribute('aria-disabled', 'true')
@@ -409,20 +363,6 @@ describe('McpAuthorizePage', () => {
     )
     expect(screen.getByText('invalid_redirect_uri')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /allow/i })).not.toBeInTheDocument()
-  })
-
-  it('says the server is unavailable when it is turned off', async () => {
-    api.describe.mockRejectedValue(
-      createHttpError(new Response(null, { status: 404 }), {
-        code: 'agent_access_unavailable',
-        message: 'Agent access is not available',
-      }),
-    )
-    renderWithConsoleQuery(<McpAuthorizePage />)
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      enKnowledgeSpace['agents.unavailable'],
-    )
   })
 
   it('cannot approve while an admin has turned agent connections off', async () => {

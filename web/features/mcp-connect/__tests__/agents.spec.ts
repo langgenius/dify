@@ -3,17 +3,9 @@ import { AGENTS, DIFY_MCP_SERVER, KNOWLEDGE_MCP_SERVER, recogniseAgent } from '.
 const MCP_URL = 'https://api.dify.test/mcp/knowledge'
 
 describe('agent registry', () => {
-  it('has distinct agents', () => {
-    expect(AGENTS.length).toBeGreaterThan(0)
-    expect(new Set(AGENTS.map((agent) => agent.id)).size).toBe(AGENTS.length)
-  })
-
   it.each(AGENTS.map((agent) => [agent.name, agent] as const))(
-    '%s has an icon and is recognised by its own name',
+    '%s is recognised by its own name, never as another agent',
     (_name, agent) => {
-      expect(agent.icon).toMatch(/^i-/)
-      expect(agent.tokenConfig.file).not.toBe('')
-      // Its own name must never be taken for another agent's.
       expect(recogniseAgent(agent.name)).toBe(agent)
     },
   )

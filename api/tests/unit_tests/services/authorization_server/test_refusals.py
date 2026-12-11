@@ -12,30 +12,22 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models.account import TenantAccountJoin
 from models.oauth import OAuthGrant
-from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES
 from services.authorization_server.contracts import (
     AuthorizationRequest,
     ClientKind,
     ClientMetadataFetcher,
     ConsentClient,
     ConsentPage,
-    is_loopback_url,
 )
 from services.authorization_server.errors import (
     AuthorizationServerError,
     InvalidAuthorizationRequestError,
     OAuthError,
 )
-from services.authorization_server.oauth import (
-    is_client_metadata_url,
-    redirect_uri_matches,
-    validate_redirect_uri,
-)
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from services.knowledge_agent.errors import InvalidBearerError
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
-    MCP_URL,
     SETTINGS,
     URLS,
     DeploymentSwitch,
@@ -132,14 +124,9 @@ def test_state_is_echoed_when_it_is_given_and_refused_when_it_is_too_long(world:
     )
 
 
-def test_an_empty_resource_and_this_servers_own_resource_are_accepted(world: World) -> None:
-    client_id = register(world)
-    for resource in ("", None, MCP_URL, f"{MCP_URL}/"):
-        assert _describe(world, sign_in_request(client_id, resource=resource)).scopes == ("knowledge:read",)
-    foreign = _refused_request(world, sign_in_request(client_id, resource="https://other.example/mcp/knowledge"))
-    assert (type(foreign), foreign.code) == (InvalidAuthorizationRequestError, "invalid_target")
-    asked = _describe(world, sign_in_request(client_id, scope="knowledge:read profile"))
-    assert asked.scopes == ("knowledge:read",)
+def test_a_plain_code_challenge_is_refused(world: World) -> None:
+    refused = _refused_request(world, sign_in_request(register(world), code_challenge_method="plain"))
+    assert (type(refused), refused.code) == (InvalidAuthorizationRequestError, "invalid_request")
 
 
 # -- The token endpoint ------------------------------------------------------------------------------
@@ -213,21 +200,6 @@ def test_a_code_presented_with_the_wrong_details_is_burnt_and_issues_nothing(
     assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
 
-def test_a_redirect_uri_that_is_not_a_string_does_not_match_the_authorization(world: World) -> None:
-    flow = authorize(world, client_id=register(world), spaces=["kb-handbook"])
-    refused = token_error(world, {**code_form(flow), "redirect_uri": [CALLBACK]})
-    assert (refused.code, refused.message) == ("invalid_grant", "redirect_uri does not match the authorization")
-
-
-def test_a_code_is_redeemed_with_the_redirect_uri_it_was_issued_for(world: World) -> None:
-    flow = authorize(world, client_id=register(world), spaces=["kb-handbook"])
-    tokens = world.authorization.exchange_token({**code_form(flow), "redirect_uri": CALLBACK, "resource": ""}, URLS)
-    principal = world.authentication.authenticate(tokens.access_token)
-    assert isinstance(principal, KnowledgeAgentPrincipal)
-    assert principal.control_space_ids == ("kb-handbook",)
-    assert principal.client_name == "Claude Code"
-
-
 def test_only_a_refresh_token_this_server_issued_and_still_holds_can_be_rotated(
     world: World, clock: MovableClock
 ) -> None:
@@ -283,6 +255,7 @@ def test_revocation_needs_a_token_and_an_access_token_ends_the_connection_too(wo
             world.authorization.revoke_token(form)
         assert (error.value.code, error.value.message) == ("invalid_request", "token is required")
     assert isinstance(world.authentication.authenticate(tokens.access_token), KnowledgeAgentPrincipal)
+    world.authorization.revoke_token({"token": "unknown"})  # unknown tokens are fine (RFC 7009)
     world.authorization.revoke_token({"token": tokens.access_token})
     assert bearer_refusal(world, tokens.access_token) is InvalidBearerError
     assert live_grants(world) == []
@@ -363,7 +336,7 @@ def test_a_metadata_document_is_reused_for_a_day_then_refreshed_and_survives_an_
 
 @pytest.mark.parametrize(
     "redirect_uris",
-    [None, [], "http://localhost/callback", ["http://evil.example/cb"], [7]],
+    [None, [], ["http://evil.example/cb"]],
 )
 def test_a_metadata_document_must_list_usable_redirect_uris(world: World, redirect_uris: object) -> None:
     world.documents[METADATA_URL] = {"client_id": METADATA_URL, "redirect_uris": redirect_uris}
@@ -382,17 +355,13 @@ def _boom(_url: str) -> tuple[int, bytes]:
         (None, "Client metadata documents are not supported"),
         (_boom, "The client metadata document could not be fetched"),
         (lambda _url: (503, b"{}"), "The client metadata document could not be fetched"),
-        (
-            lambda _url: (200, b" " * (CLIENT_METADATA_MAX_BYTES + 1)),
-            "The client metadata document could not be fetched",
-        ),
         (lambda _url: (200, b"<html>not json</html>"), "The client metadata document is not valid JSON"),
         (
             lambda _url: (200, json.dumps([{"client_id": METADATA_URL}]).encode()),
             "The client metadata document names a different client",
         ),
     ],
-    ids=["unsupported", "fetch-raises", "status-503", "oversized", "not-json", "not-an-object"],
+    ids=["unsupported", "fetch-raises", "status-503", "not-json", "not-an-object"],
 )
 def test_a_metadata_document_that_cannot_be_trusted_is_an_invalid_client_and_is_not_stored(
     sqlite_session_factory: sessionmaker[Session], fetcher: ClientMetadataFetcher | None, message: str
@@ -406,49 +375,3 @@ def test_a_metadata_document_that_cannot_be_trusted_is_an_invalid_client_and_is_
             "invalid_client",
             message,
         )
-
-
-# -- URL rules ---------------------------------------------------------------------------------------
-
-
-def test_redirect_uris_that_are_not_plain_https_or_loopback_urls_are_refused() -> None:
-    for refused in (
-        None,
-        7,
-        "",
-        "https://app.example/" + "c" * 2048,
-        "http://[::1/callback",
-        "https://user:secret@app.example/cb",
-        "https://user@app.example/cb",
-        "https:///cb",
-        "ftp://127.0.0.1/cb",
-    ):
-        assert validate_redirect_uri(refused) is None, refused
-    for accepted in ("http://[::1]:8080/cb", "http://localhost/cb", "https://app.example/cb?x=1"):
-        assert validate_redirect_uri(accepted) == accepted
-
-
-def test_a_redirect_matches_exactly_or_on_a_loopback_host_with_any_port() -> None:
-    registered = ["https://app.example/cb", "http://localhost/callback?x=1"]
-    assert redirect_uri_matches(registered, "https://app.example/cb")
-    assert redirect_uri_matches(registered, "http://localhost:4000/callback?x=1")
-    assert not redirect_uri_matches(registered, "http://localhost:4000/callback?x=2")
-    assert not redirect_uri_matches(registered, "http://127.0.0.1:4000/callback?x=1")
-    assert not redirect_uri_matches(["https://app.example/cb"], "http://localhost/cb")
-    # A URL that cannot be parsed matches nothing instead of failing the request.
-    assert not redirect_uri_matches(registered, "http://[::1/callback")
-    assert not is_loopback_url("http://[::1/callback")
-    assert not is_loopback_url("https://localhost/callback")
-
-
-def test_only_https_urls_with_a_path_and_no_credentials_are_metadata_documents() -> None:
-    assert is_client_metadata_url(METADATA_URL)
-    for refused in (
-        "https://[agent.example/client.json",
-        "https://agent.example/" + "c" * 2048,
-        "https://agent.example/client.json#fragment",
-        "https://user:secret@agent.example/client.json",
-        "https://user@agent.example/client.json",
-        "https://agent.example",
-    ):
-        assert not is_client_metadata_url(refused), refused

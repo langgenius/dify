@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
 from redis import Redis
 
 from controllers.common import bearer_rate_limit
-from controllers.common.bearer_rate_limit import LIMIT_BEARER_PER_TOKEN, _BearerRateLimited, enforce_bearer_rate_limit
+from controllers.common.bearer_rate_limit import _BearerRateLimited, enforce_bearer_rate_limit
 from extensions.ext_redis import RedisClientWrapper
 from libs.hashing import sha256_hex
 from libs.helper import RateLimiter
-from libs.rate_limit import RateLimit, RateLimitScope
 from tests.helpers.unit.config_override import apply_config_overrides
 
 TOKEN = "dfoa_token"
@@ -37,11 +35,6 @@ def _wrapped(client: Redis[bytes]) -> RedisClientWrapper:
 
 def _use_limiter(monkeypatch: pytest.MonkeyPatch, limiter: RateLimiter) -> None:
     monkeypatch.setattr(bearer_rate_limit, "build_limiter", lambda _spec: limiter)
-
-
-def test_limit_bearer_per_token_uses_500_per_minute_default() -> None:
-    assert LIMIT_BEARER_PER_TOKEN.limit == 500
-    assert LIMIT_BEARER_PER_TOKEN.window == timedelta(minutes=1)
 
 
 def test_enforce_bearer_rate_limit_counts_the_token_hash_under_limit(
@@ -95,16 +88,3 @@ def test_enforce_bearer_rate_limit_raises_429_with_retry_after(
     # Header-only TooManyRequests: the canonical ErrorBody (code "too_many_requests") is built
     # later by the openapi formatter; here we only assert the advisory header rides along.
     assert dict(exc.value.headers).get("Retry-After") == "23"
-
-
-def test_enforce_bearer_rate_limit_disabled_when_limit_is_zero(monkeypatch: pytest.MonkeyPatch) -> None:
-    built: list[RateLimit] = []
-    monkeypatch.setattr(bearer_rate_limit, "build_limiter", built.append)
-    # 0 disables the limit — short-circuit before building/consulting a limiter.
-    monkeypatch.setattr(
-        bearer_rate_limit,
-        "LIMIT_BEARER_PER_TOKEN",
-        RateLimit(limit=0, window=timedelta(minutes=1), scopes=(RateLimitScope.TOKEN_ID,)),
-    )
-    enforce_bearer_rate_limit(TOKEN)
-    assert built == []

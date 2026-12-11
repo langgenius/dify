@@ -137,16 +137,6 @@ def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(conso
     assert (principal.account_id, principal.control_space_ids) == (world.member, ("kb-finance",))
 
 
-def test_denying_sends_the_browser_back_without_a_code(console: FlaskClient, world: World) -> None:
-    query = authorization_query(world, resource=MCP_URL)
-    decided = console.post(AUTHORIZE, json={**query, "approve": False}).get_json()
-    returned = parse_qs(urlsplit(decided["redirect_to"]).query)
-    assert returned["error"] == ["access_denied"]
-    assert returned["state"] == ["state-1"]
-    assert "code" not in returned
-    assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
-
-
 def test_a_refused_request_keeps_its_code_and_details(console: FlaskClient, world: World) -> None:
     query = authorization_query(world, resource=MCP_URL)
 

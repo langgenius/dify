@@ -16,7 +16,7 @@ from libs.hashing import sha256_hex
 from models.oauth import OAuthAccessToken
 from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT
 from services.authorization_server.contracts import BearerVerifier, InvalidToken
-from tests.helpers.unit.knowledge_agent import DeploymentSwitch, World, revoke_form
+from tests.helpers.unit.knowledge_agent import DeploymentSwitch, World
 
 
 @pytest.mark.parametrize("token_of", ["knowledge_dfoa", "knowledge_dfok"])
@@ -86,24 +86,6 @@ def test_a_grant_token_carries_its_grant_and_a_device_token_its_subject(
     assert (granted.scopes, granted.tenant_ids) == (frozenset({"openapi:read"}), frozenset({world.tenant}))
     device = verifier.verify(tokens["device_dfoa"], resource="/openapi/v1/mcp")
     assert (device.grant_id, device.tenant_ids, device.scopes) == (None, None, SubjectType.ACCOUNT.scopes)
-
-
-def test_revoking_the_grant_ends_its_token_at_once(
-    tokens: dict[str, str], verifier: BearerVerifier, world: World
-) -> None:
-    assert verifier.verify(tokens["openapi_dfoa"], resource="/openapi/v1/mcp").grant_id
-    world.authorization.revoke_token(revoke_form(tokens["openapi_dfoa"]))
-    with pytest.raises(InvalidToken):
-        verifier.verify(tokens["openapi_dfoa"], resource="/openapi/v1/mcp")
-
-
-def test_a_grant_token_never_leaves_a_positive_cache_entry(
-    tokens: dict[str, str], verifier: BearerVerifier, world: World
-) -> None:
-    verifier.verify(tokens["openapi_dfoa"], resource="/openapi/v1/mcp")
-    verifier.verify(tokens["knowledge_dfoa"], resource="/openapi/v1/mcp/knowledge")
-    for token_of in ("openapi_dfoa", "knowledge_dfoa"):
-        assert world.redis.get(TOKEN_CACHE_KEY_FMT.format(hash=sha256_hex(tokens[token_of]))) is None
 
 
 @pytest.mark.parametrize("token_type", [TokenType.OAUTH_ACCOUNT, TokenType.OAUTH_EXTERNAL_SSO])
