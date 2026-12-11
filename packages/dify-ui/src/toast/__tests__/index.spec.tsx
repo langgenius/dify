@@ -447,6 +447,66 @@ describe('@langgenius/dify-ui/toast', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('should use custom localized labels for the viewport and close button', async () => {
+    const localManager = createToastManager()
+    const localToast = createToast(localManager)
+    const screen = await render(
+      <Toaster
+        toastManager={localManager}
+        timeout={0}
+        labels={{ viewport: '通知', close: '关闭通知' }}
+      />,
+    )
+
+    localToast.success('已保存')
+
+    await expect.element(screen.getByRole('region', { name: '通知' })).toBeInTheDocument()
+    const toastDialog = screen.getByRole('dialog', { name: '已保存' })
+    await expect.element(toastDialog).toBeInTheDocument()
+    await toastDialog.hover()
+
+    const closeButton = screen.getByRole('button', { name: '关闭通知' })
+    await expect.element(closeButton).toBeInTheDocument()
+    await closeButton.click()
+
+    await vi.waitFor(() => {
+      expect(document.body).not.toHaveTextContent('已保存')
+    })
+  })
+
+  it.each([
+    {
+      name: 'viewport only',
+      labels: { viewport: '通知' },
+      expectedViewport: '通知',
+      expectedClose: 'Close notification',
+    },
+    {
+      name: 'close only',
+      labels: { close: '关闭通知' },
+      expectedViewport: 'Notifications',
+      expectedClose: '关闭通知',
+    },
+  ])(
+    'should fall back to English defaults when labels provide $name',
+    async ({ labels, expectedViewport, expectedClose }) => {
+      const localManager = createToastManager()
+      const localToast = createToast(localManager)
+      const screen = await render(
+        <Toaster toastManager={localManager} timeout={0} labels={labels} />,
+      )
+
+      localToast.info('部分自定义标签')
+
+      const region = screen.getByRole('region', { name: expectedViewport })
+      await expect.element(region).toBeInTheDocument()
+      await screen.getByRole('dialog', { name: '部分自定义标签' }).hover()
+      await expect.element(region.getByRole('button', { name: expectedClose })).toBeInTheDocument()
+
+      localToast.dismiss()
+    },
+  )
+
   it('should let pointer events pass through a toast while it is exiting', async () => {
     const onClick = vi.fn()
     const baseUIAnimationGlobal = globalThis as BaseUIAnimationGlobal
