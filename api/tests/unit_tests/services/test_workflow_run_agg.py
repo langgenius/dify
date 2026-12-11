@@ -591,9 +591,11 @@ class TestWorkflowRunAggCases:
             app_id="app",
         )
         entry = _make_paused_workflow(runner, [first, late])
+        late_submitted = False
         for event in _resume_events(runner, entry):
             runner.handle_event(entry, event)
-            if isinstance(event, NodeRunStartedEvent):
+            if not late_submitted and isinstance(event, NodeRunStartedEvent):
+                late_submitted = True
                 HumanInputFormSubmissionRepository().mark_submitted(
                     form_id=late.id,
                     recipient_id=None,
@@ -1204,7 +1206,6 @@ def test_chatflow_resumes_an_external_wait_after_streaming_a_child_answer(
     must survive the boundary, with each answer shown once and in order.
     """
     from dataclasses import replace
-    from importlib.metadata import distribution
 
     from flask import Flask
 
@@ -1455,17 +1456,6 @@ def test_chatflow_resumes_an_external_wait_after_streaming_a_child_answer(
         assert invocation.local_state == LocalState.WAITING
         pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run_id))
         terminal = first[-1]
-        if isinstance(terminal, QueueWorkflowFailedEvent) and (
-            terminal.error == "Snapshots containing child response progress are not supported yet"
-        ):
-            # Only the temporary #446 archive may skip this regression. A Graphon release
-            # that still cannot save the child reply state must fail this test.
-            graphon_origin = distribution("graphon").read_text("direct_url.json")
-            if graphon_origin and json.loads(graphon_origin).get("url") == (
-                "https://github.com/langgenius/graphon/archive/58e5c313c8518b25d7db353c0a3262eebfb00186.tar.gz"
-            ):
-                assert pause is None
-                pytest.xfail("Graphon #412 must support checkpointing child response progress")
         assert isinstance(terminal, QueueWorkflowPausedEvent), first
         assert len(terminal.reasons) == 1
         reason = terminal.reasons[0]
