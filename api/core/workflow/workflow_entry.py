@@ -1,6 +1,6 @@
 import logging
 import time
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from typing import Any, TypedDict
 from uuid import uuid4
 
@@ -41,7 +41,13 @@ from graphon.graph import Graph
 from graphon.graph_engine import GraphEngine, GraphEngineConfig
 from graphon.graph_engine.command_channels import CommandChannel, InMemoryChannel
 from graphon.graph_engine.layers import DebugLoggingLayer, ExecutionLimitsLayer, GraphEngineLayer
-from graphon.graph_events import GraphEngineEvent, GraphNodeEventBase, GraphRunFailedEvent, is_node_result_event
+from graphon.graph_events import (
+    GraphEngineEvent,
+    GraphNodeEventBase,
+    GraphRunFailedEvent,
+    NodeRunStreamChunkEvent,
+    is_node_result_event,
+)
 from graphon.nodes import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
 from graphon.nodes.container_effects import ContainerAwaitRequest
@@ -51,6 +57,32 @@ from models.workflow import Workflow
 
 logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()
+
+
+class _ContainerStreamFilter:
+    """Drop frame-local stream chunks before they reach the root response buffer.
+
+    Graphon 0.7.0 tracks buffered streams globally by selector and registers
+    nested response nodes, so multi-round Loop/Iteration runs fail on round 2
+    when a producer re-emits chunks for an already closed selector. Dify
+    publishes completed nested Answers on ``NodeRunSucceededEvent``, while
+    UI-authored outer responses only reference root or container-level outputs.
+    """
+
+    @property
+    def filter_id(self) -> str:
+        return "dify-container-stream"
+
+    def initialize(self, context: GraphEventFilterContext) -> None:
+        _ = context
+
+    def on_event(self, event: GraphEngineEvent) -> Iterable[GraphEngineEvent]:
+        if isinstance(event, NodeRunStreamChunkEvent) and (event.in_loop_id or event.in_iteration_id):
+            return ()
+        return (event,)
+
+    def flush(self) -> Iterable[GraphEngineEvent]:
+        return ()
 
 
 def iter_dify_graph_engine_events(
@@ -74,6 +106,7 @@ def iter_dify_graph_engine_events(
         context=GraphEventFilterContext.from_engine(engine),
         filters=[
             HumanInputFormEventFilter(form_repository=HumanInputFormSubmissionRepository()),
+            _ContainerStreamFilter(),
             response_stream_filter or ResponseStreamFilter(),
         ],
     )

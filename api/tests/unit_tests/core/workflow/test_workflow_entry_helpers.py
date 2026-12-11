@@ -193,6 +193,11 @@ class TestWorkflowEntryRun:
             ) as response_stream_filter_cls,
             patch.object(
                 workflow_entry,
+                "_ContainerStreamFilter",
+                return_value=sentinel.container_stream_filter,
+            ) as container_stream_filter_cls,
+            patch.object(
+                workflow_entry,
                 "HumanInputFormEventFilter",
                 return_value=sentinel.human_input_filter,
             ),
@@ -206,11 +211,16 @@ class TestWorkflowEntryRun:
 
         assert events == [sentinel.filtered_event]
         from_engine.assert_called_once_with(graph_engine)
+        container_stream_filter_cls.assert_called_once_with()
         response_stream_filter_cls.assert_called_once_with()
         filter_graph_events.assert_called_once_with(
             graph_engine.run.return_value,
             context=sentinel.filter_context,
-            filters=[sentinel.human_input_filter, sentinel.response_stream_filter],
+            filters=[
+                sentinel.human_input_filter,
+                sentinel.container_stream_filter,
+                sentinel.response_stream_filter,
+            ],
         )
 
     def test_run_delegates_to_dify_event_iterator(self):
