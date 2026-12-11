@@ -126,7 +126,6 @@
   "external.guide.open": "Hızlı kılavuz",
   "external.guide.orchestrate.description": "Herhangi bir Workflow veya Chatflow’a Agent düğümü ekleyip External’a geçirin ya da öne çıkan şablonla başlayın.",
   "external.guide.orchestrate.title": "Workflows ve Chatflows içinde kullanın",
-  "external.guide.quickStart": "Quick Start kılavuzunu okuyun",
   "external.guide.sample.copy": "Endpoint’i kopyala",
   "external.guide.sample.note": "Kural tabanlı demo (LLM yok); bağlantıyı ve Workflow kurulumunu denemek için.",
   "external.guide.sample.trigger": "Dify’ın örnek ajanını deneyin",

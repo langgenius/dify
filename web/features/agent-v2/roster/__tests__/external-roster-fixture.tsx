@@ -2,6 +2,7 @@ import type {
   ExternalAgentAssetResponse,
   ExternalAgentListResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
+import type { CloudPlan } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Mock } from 'vite-plus/test'
 import type { Locale } from '@/i18n/locale'
 import type { ConsoleClient } from '@/service/console'
@@ -50,7 +51,7 @@ export async function createRosterFixture({
   searchParams?: string
   pageOwner?: boolean
   workspacePermissionKeys?: string[]
-  plan?: 'professional'
+  plan?: CloudPlan
 } = {}) {
   const i18n = createInstance()
   await i18n.init({

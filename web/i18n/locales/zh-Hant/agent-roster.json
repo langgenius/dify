@@ -126,7 +126,6 @@
   "external.guide.open": "使用指南",
   "external.guide.orchestrate.description": "在任意 Workflow 或 Chatflow 中新增 Agent 節點並切換至 External 即可呼叫，也可直接使用官方範例範本快速上手。",
   "external.guide.orchestrate.title": "放入 Workflow 與 Chatflow 編排發布",
-  "external.guide.quickStart": "閱讀 Quick Start 指南",
   "external.guide.sample.copy": "複製 Endpoint",
   "external.guide.sample.note": "規則型範例（不含 LLM），僅用於體驗連線與工作流程編排。",
   "external.guide.sample.trigger": "試試 Dify 提供的範例",

@@ -130,7 +130,6 @@
   "external.guide.open": "Krótki przewodnik",
   "external.guide.orchestrate.description": "Dodaj węzeł Agent do dowolnego Workflow lub Chatflow i przełącz go na External albo zacznij od wyróżnionego szablonu.",
   "external.guide.orchestrate.title": "Użyj w Workflows i Chatflows",
-  "external.guide.quickStart": "Przeczytaj przewodnik Quick Start",
   "external.guide.sample.copy": "Kopiuj endpoint",
   "external.guide.sample.note": "Demo oparte na regułach (bez LLM) do wypróbowania połączenia i konfiguracji Workflow.",
   "external.guide.sample.trigger": "Wypróbuj przykładowego agenta Dify",

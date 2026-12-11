@@ -126,7 +126,6 @@
   "external.guide.open": "Panduan cepat",
   "external.guide.orchestrate.description": "Tambahkan node Agent ke Workflow atau Chatflow mana pun dan ganti ke External, atau mulai dari template unggulan.",
   "external.guide.orchestrate.title": "Gunakan di Workflows dan Chatflows",
-  "external.guide.quickStart": "Baca panduan Quick Start",
   "external.guide.sample.copy": "Salin endpoint",
   "external.guide.sample.note": "Demo berbasis aturan (tanpa LLM) untuk mencoba koneksi dan penyiapan Workflow.",
   "external.guide.sample.trigger": "Coba agen contoh Dify",

@@ -126,7 +126,6 @@
   "external.guide.open": "빠른 가이드",
   "external.guide.orchestrate.description": "아무 Workflow나 Chatflow에 Agent 노드를 추가하고 External로 전환하거나, 추천 템플릿으로 시작하세요.",
   "external.guide.orchestrate.title": "Workflows와 Chatflows에서 사용",
-  "external.guide.quickStart": "Quick Start 가이드 읽기",
   "external.guide.sample.copy": "엔드포인트 복사",
   "external.guide.sample.note": "규칙 기반 데모(LLM 없음)로, 연결과 Workflow 설정을 체험해 볼 수 있습니다.",
   "external.guide.sample.trigger": "Dify 샘플 에이전트 사용해 보기",

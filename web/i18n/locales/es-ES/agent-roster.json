@@ -128,7 +128,6 @@
   "external.guide.open": "Guía rápida",
   "external.guide.orchestrate.description": "Añade un nodo Agent a cualquier Workflow o Chatflow y cámbialo a External, o empieza con la plantilla destacada.",
   "external.guide.orchestrate.title": "Úsalo en Workflows y Chatflows",
-  "external.guide.quickStart": "Leer la guía Quick Start",
   "external.guide.sample.copy": "Copiar endpoint",
   "external.guide.sample.note": "Demo basada en reglas (sin LLM) para probar la conexión y la configuración del Workflow.",
   "external.guide.sample.trigger": "Prueba el agente de ejemplo de Dify",

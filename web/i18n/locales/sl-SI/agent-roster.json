@@ -130,7 +130,6 @@
   "external.guide.open": "Hitri vodnik",
   "external.guide.orchestrate.description": "Dodajte vozlišče Agent v poljuben Workflow ali Chatflow in ga preklopite na External ali pa začnite z izpostavljeno predlogo.",
   "external.guide.orchestrate.title": "Uporabite v Workflows in Chatflows",
-  "external.guide.quickStart": "Preberite vodnik Quick Start",
   "external.guide.sample.copy": "Kopiraj končno točko",
   "external.guide.sample.note": "Predstavitev na podlagi pravil (brez LLM) za preizkus povezave in nastavitve Workflow.",
   "external.guide.sample.trigger": "Preizkusite vzorčnega agenta Dify",

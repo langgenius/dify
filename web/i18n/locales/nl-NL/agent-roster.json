@@ -126,7 +126,6 @@
   "external.guide.open": "Snelstartgids",
   "external.guide.orchestrate.description": "Voeg een Agent-node toe aan een willekeurige Workflow of Chatflow en schakel die over naar External, of begin met de uitgelichte template.",
   "external.guide.orchestrate.title": "Gebruiken in Workflows en Chatflows",
-  "external.guide.quickStart": "Lees de Quick Start-gids",
   "external.guide.sample.copy": "Endpoint kopiëren",
   "external.guide.sample.note": "Regelgebaseerde demo (zonder LLM) om de verbinding en Workflow-configuratie uit te proberen.",
   "external.guide.sample.trigger": "Probeer de voorbeeldagent van Dify",

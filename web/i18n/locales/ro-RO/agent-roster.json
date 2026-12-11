@@ -128,7 +128,6 @@
   "external.guide.open": "Ghid rapid",
   "external.guide.orchestrate.description": "Adaugă un nod Agent în orice Workflow sau Chatflow și comută-l pe External, sau pornește de la șablonul recomandat.",
   "external.guide.orchestrate.title": "Folosește în Workflows și Chatflows",
-  "external.guide.quickStart": "Citește ghidul Quick Start",
   "external.guide.sample.copy": "Copiază endpoint-ul",
   "external.guide.sample.note": "Demo bazat pe reguli (fără LLM), pentru a încerca conexiunea și configurarea Workflow.",
   "external.guide.sample.trigger": "Încearcă agentul demonstrativ Dify",

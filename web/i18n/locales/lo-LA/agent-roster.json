@@ -126,7 +126,6 @@
   "external.guide.open": "ຄູ່ມືດ່ວນ",
   "external.guide.orchestrate.description": "ເພີ່ມໂນດ Agent ໃສ່ Workflow ຫຼື Chatflow ໃດກໍໄດ້ ແລ້ວປ່ຽນເປັນ External ຫຼື ເລີ່ມຈາກແມ່ແບບແນະນຳ.",
   "external.guide.orchestrate.title": "ໃຊ້ໃນ Workflows ແລະ Chatflows",
-  "external.guide.quickStart": "ອ່ານຄູ່ມື Quick Start",
   "external.guide.sample.copy": "ຄັດລອກ endpoint",
   "external.guide.sample.note": "ເດໂມແບບອີງກົດ (ບໍ່ໃຊ້ LLM) ສຳລັບທົດລອງການເຊື່ອມຕໍ່ ແລະ ການຕັ້ງຄ່າ Workflow.",
   "external.guide.sample.trigger": "ລອງໃຊ້ຕົວແທນຕົວຢ່າງຂອງ Dify",

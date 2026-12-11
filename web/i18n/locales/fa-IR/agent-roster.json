@@ -126,7 +126,6 @@
   "external.guide.open": "راهنمای سریع",
   "external.guide.orchestrate.description": "یک گره Agent به هر Workflow یا Chatflow اضافه کنید و آن را روی External بگذارید، یا از قالب ویژه شروع کنید.",
   "external.guide.orchestrate.title": "استفاده در Workflows و Chatflows",
-  "external.guide.quickStart": "خواندن راهنمای Quick Start",
   "external.guide.sample.copy": "کپی endpoint",
   "external.guide.sample.note": "دموی قاعده‌محور (بدون LLM) برای امتحان اتصال و راه‌اندازی Workflow.",
   "external.guide.sample.trigger": "عامل نمونهٔ Dify را امتحان کنید",

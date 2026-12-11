@@ -10,6 +10,7 @@ export const rosterQueryParamNames = {
   tagIds: 'tag_ids',
   createdByMe: 'created_by_me',
   sortBy: 'sort_by',
+  guide: 'guide',
 } as const
 
 export const rosterTagIdsQueryParser = parseAsArrayOf(
@@ -17,8 +18,9 @@ export const rosterTagIdsQueryParser = parseAsArrayOf(
   ';',
 ).withDefault([])
 
+export const rosterGuideQueryParser = parseAsBoolean.withDefault(false)
+
 export const externalRosterQueryParsers = {
-  guide: parseAsBoolean.withDefault(false),
   external_keyword: parseAsString.withDefault(''),
   external_tag_ids: rosterTagIdsQueryParser,
   external_status: parseAsStringLiteral(['all', 'enabled', 'disabled']).withDefault('all'),

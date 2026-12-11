@@ -126,7 +126,6 @@
   "external.guide.open": "Hướng dẫn nhanh",
   "external.guide.orchestrate.description": "Thêm node Agent vào bất kỳ Workflow hoặc Chatflow nào và chuyển sang External, hoặc bắt đầu từ mẫu nổi bật.",
   "external.guide.orchestrate.title": "Dùng trong Workflows và Chatflows",
-  "external.guide.quickStart": "Đọc hướng dẫn Quick Start",
   "external.guide.sample.copy": "Sao chép endpoint",
   "external.guide.sample.note": "Bản demo dựa trên quy tắc (không dùng LLM), để thử kết nối và thiết lập Workflow.",
   "external.guide.sample.trigger": "Dùng thử tác nhân mẫu của Dify",

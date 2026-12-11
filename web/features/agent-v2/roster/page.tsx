@@ -1,6 +1,6 @@
 'use client'
 
-import type { ExternalAgentGuideEntryPoint } from '@/features/agent-v2/external-agent/guide-analytics'
+import type { ExternalAgentGuideEntryPoint } from './components/external-agent-guide-analytics'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
@@ -29,16 +29,8 @@ export default function RosterPage() {
 
     const clearedFilters =
       type === 'dify'
-        ? {
-            keyword: null,
-            filter: null,
-            tag_ids: null,
-            created_by_me: null,
-            sort_by: null,
-            guide: null,
-          }
+        ? { keyword: null, filter: null, tag_ids: null, created_by_me: null, sort_by: null }
         : {
-            guide: null,
             external_keyword: null,
             external_tag_ids: null,
             external_status: null,

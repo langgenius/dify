@@ -6,7 +6,8 @@ import type {
   ExternalAgentConfirmationRequest,
   ExternalAgentEditRequest,
 } from './components/external-agent-actions'
-import type { ExternalAgentGuideEntryPoint } from '@/features/agent-v2/external-agent/guide-analytics'
+import type { ExternalAgentGuideEntryPoint } from './components/external-agent-guide-analytics'
+import type { ExternalAgentGuideConnection } from './components/external-agent-guide-dialog'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -32,20 +33,17 @@ import {
 } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
-import { useQueryStates } from 'nuqs'
+import { useQueryState, useQueryStates } from 'nuqs'
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { useExternalAgentGuideAnalytics } from '@/features/agent-v2/external-agent/guide-analytics'
 import { toExternalAgentListItem } from '@/features/agent-v2/external-agent/model'
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
-import { hasPermission } from '@/utils/permission'
 import { AgentRosterSkeleton } from './components/agent-roster-skeleton'
 import {
   ConnectExternalAgent,
@@ -57,7 +55,11 @@ import {
 } from './components/external-agent-actions'
 import { ExternalAgentGuideDialogContent } from './components/external-agent-guide-dialog'
 import { ExternalAgentList } from './components/external-agent-list'
-import { externalRosterQueryParsers } from './query-params'
+import {
+  externalRosterQueryParsers,
+  rosterGuideQueryParser,
+  rosterQueryParamNames,
+} from './query-params'
 
 const EMPTY_STATUS_COUNTS = {
   enabled_count: 0,
@@ -86,11 +88,6 @@ function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
   const [connectDialog] = useState(() => createDialogHandle())
   const connectTriggerId = useId()
   const connectAfterGuideRef = useRef(false)
-  const guideAnalytics = useExternalAgentGuideAnalytics()
-  const canBrowseTemplates = hasPermission(
-    useAtomValue(workspacePermissionKeysAtom),
-    'app.create_and_management',
-  )
   const update = useMutation(
     consoleQuery.externalAgents.byAgentId.info.patch.mutationOptions({
       meta: { errorToast: false },
@@ -117,12 +114,15 @@ function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
   const [tagManagementDialog] = useState(() => createDialogHandle())
   const sortLabelId = useId()
   const [filters, setFilters] = useQueryStates(externalRosterQueryParsers)
-  const openGuideFromUrl = filters.guide
+  const [guideFromUrl, setGuideFromUrl] = useQueryState(
+    rosterQueryParamNames.guide,
+    rosterGuideQueryParser,
+  )
   useEffect(() => {
-    if (!openGuideFromUrl || workspaceLoading) return
+    if (!guideFromUrl || workspaceLoading) return
     guideDialog.openWithPayload('notification')
-    void setFilters({ guide: null })
-  }, [openGuideFromUrl, workspaceLoading, guideDialog, setFilters])
+    void setGuideFromUrl(null)
+  }, [guideFromUrl, workspaceLoading, guideDialog, setGuideFromUrl])
   const urlTagIds = filters.external_tag_ids
   const tagCatalog = useQuery(
     consoleQuery.tags.get.queryOptions({
@@ -192,13 +192,16 @@ function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
   const list = useInfiniteQuery({ ...listOptions, placeholderData: keepPreviousData })
   const accessDenied =
     getHttpErrorStatus(capabilities.error) === 403 || getHttpErrorStatus(list.error) === 403
-  const canConnect = canManage && !accessDenied && capabilities.data?.enabled === true
+  const guideConnection: ExternalAgentGuideConnection = !canManage
+    ? 'admin_required'
+    : capabilities.data?.enabled === false
+      ? 'execution_disabled'
+      : !accessDenied && capabilities.data?.enabled === true
+        ? 'available'
+        : 'unavailable'
   const guide = (
     <Dialog
       handle={guideDialog}
-      onOpenChange={(open) => {
-        if (!open) guideAnalytics.trackClosed()
-      }}
       onOpenChangeComplete={(open) => {
         if (open || !connectAfterGuideRef.current) return
         connectAfterGuideRef.current = false
@@ -209,11 +212,7 @@ function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
         payload && (
           <ExternalAgentGuideDialogContent
             entryPoint={payload}
-            analytics={guideAnalytics}
-            canManage={canManage}
-            canConnect={canConnect}
-            executionDisabled={capabilities.data?.enabled === false}
-            canBrowseTemplates={canBrowseTemplates}
+            connection={guideConnection}
             onConnect={() => {
               connectAfterGuideRef.current = true
               guideDialog.close()

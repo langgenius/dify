@@ -126,7 +126,6 @@
   "external.guide.open": "คู่มือด่วน",
   "external.guide.orchestrate.description": "เพิ่มโหนด Agent ใน Workflow หรือ Chatflow ใดก็ได้ แล้วสลับเป็น External หรือเริ่มจากเทมเพลตแนะนำ",
   "external.guide.orchestrate.title": "ใช้งานใน Workflows และ Chatflows",
-  "external.guide.quickStart": "อ่านคู่มือ Quick Start",
   "external.guide.sample.copy": "คัดลอก endpoint",
   "external.guide.sample.note": "เดโมแบบอิงกฎ (ไม่ใช้ LLM) สำหรับทดลองการเชื่อมต่อและการตั้งค่า Workflow",
   "external.guide.sample.trigger": "ลองใช้เอเจนต์ตัวอย่างของ Dify",

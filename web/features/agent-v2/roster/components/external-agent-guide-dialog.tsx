@@ -1,10 +1,7 @@
 'use client'
 
-import type {
-  ExternalAgentGuideAnalytics,
-  ExternalAgentGuideEntryPoint,
-  ExternalAgentGuideStep,
-} from '@/features/agent-v2/external-agent/guide-analytics'
+import type { ReactNode, RefObject } from 'react'
+import type { ExternalAgentGuideEntryPoint } from './external-agent-guide-analytics'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -17,186 +14,153 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import { useAtomValue } from 'jotai'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { createTemplateAppHref } from '@/app/components/apps/query-params'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
-import { TextLink } from '@/app/components/base/text-link'
-import { EXTERNAL_AGENT_GUIDE_LAST_STEP } from '@/features/agent-v2/external-agent/guide-analytics'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import Link from '@/next/link'
-import { externalAgentGuideResources } from './external-agent-guide-resources'
+import { hasPermission } from '@/utils/permission'
+import { useExternalAgentGuideTracking } from './external-agent-guide-analytics'
 
-const steps = [
-  { key: 'connect', icon: 'i-ri-links-line' },
-  { key: 'test', icon: 'i-ri-play-circle-line' },
-  { key: 'orchestrate', icon: 'i-ri-flow-chart' },
-] as const
+const steps = ['connect', 'test', 'orchestrate'] as const
+const lastStep = steps.length - 1
+
+type GuideStepKey = (typeof steps)[number]
+
+export type ExternalAgentGuideConnection =
+  | 'available'
+  | 'admin_required'
+  | 'execution_disabled'
+  | 'unavailable'
 
 type ExternalAgentGuideDialogContentProps = {
   entryPoint: ExternalAgentGuideEntryPoint
-  analytics: ExternalAgentGuideAnalytics
-  canManage: boolean
-  canConnect: boolean
-  executionDisabled: boolean
-  canBrowseTemplates: boolean
+  connection: ExternalAgentGuideConnection
   onConnect: () => void
   onClose: () => void
 }
 
-export function ExternalAgentGuideDialogContent({
+export function ExternalAgentGuideDialogContent(props: ExternalAgentGuideDialogContentProps) {
+  const primaryRef = useRef<HTMLButtonElement>(null)
+
+  return (
+    <DialogContent className="w-145" initialFocus={primaryRef}>
+      <GuideSession {...props} primaryRef={primaryRef} />
+    </DialogContent>
+  )
+}
+
+function GuideSession({
   entryPoint,
-  analytics,
-  canManage,
-  canConnect,
-  executionDisabled,
-  canBrowseTemplates,
+  connection,
   onConnect,
   onClose,
-}: ExternalAgentGuideDialogContentProps) {
+  primaryRef,
+}: ExternalAgentGuideDialogContentProps & { primaryRef: RefObject<HTMLButtonElement | null> }) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const [step, setStep] = useState<ExternalAgentGuideStep>(1)
-  const primaryRef = useRef<HTMLButtonElement>(null)
-  const trackOpened = useEffectEvent(() => analytics.trackOpened(entryPoint))
-  const current = steps[step - 1]!
-  const lastStep = step === EXTERNAL_AGENT_GUIDE_LAST_STEP
-  const quickStartUrl = externalAgentGuideResources.quickStartUrl
+  const [step, setStep] = useState(0)
+  const track = useExternalAgentGuideTracking()
+  const canBrowseTemplates = hasPermission(
+    useAtomValue(workspacePermissionKeysAtom),
+    'app.create_and_management',
+  )
+  const onSessionStart = useEffectEvent(() => {
+    track({ action: 'opened', entry_point: entryPoint })
+    track({ action: 'step_viewed', step: 1 })
+  })
+  const onSessionEnd = useEffectEvent(() =>
+    track(step === lastStep ? { action: 'completed' } : { action: 'skipped', step: step + 1 }),
+  )
+  const atLastStep = step === lastStep
 
   useEffect(() => {
-    trackOpened()
+    onSessionStart()
+    return () => onSessionEnd()
   }, [])
 
-  function goTo(next: ExternalAgentGuideStep) {
+  function goTo(next: number) {
     setStep(next)
-    analytics.trackStep(next)
+    track({ action: 'step_viewed', step: next + 1 })
   }
 
   function handlePrimary() {
-    if (!lastStep) {
-      goTo((step + 1) as ExternalAgentGuideStep)
+    if (!atLastStep) {
+      goTo(step + 1)
       return
     }
-    if (canConnect) {
-      analytics.trackCta('connect')
+    if (connection === 'available') {
+      track({ action: 'cta_clicked', cta: 'connect' })
       onConnect()
     } else {
-      analytics.trackCta('dismiss')
+      track({ action: 'cta_clicked', cta: 'dismiss' })
       onClose()
     }
   }
 
   return (
-    <DialogContent className="w-145" initialFocus={primaryRef}>
+    <>
       <DialogHeader>
         <div aria-live="polite" className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <div aria-hidden className="flex items-center gap-1">
-              {steps.map((item, index) => (
+              {steps.map((key, index) => (
                 <span
-                  key={item.key}
+                  key={key}
                   className={cn(
                     'h-1 rounded-full transition-[width,background-color] motion-reduce:transition-none',
-                    index + 1 === step ? 'w-4 bg-state-accent-solid' : 'w-1 bg-divider-regular',
+                    index === step ? 'w-4 bg-state-accent-solid' : 'w-1 bg-divider-regular',
                   )}
                 />
               ))}
             </div>
             <p className="system-xs-medium text-text-accent">
-              {t(($) => $['external.guide.step'], {
-                current: step,
-                total: EXTERNAL_AGENT_GUIDE_LAST_STEP,
-              })}
+              {t(($) => $['external.guide.step'], { current: step + 1, total: steps.length })}
             </p>
           </div>
-          <div className="grid">
-            {steps.map((item, index) =>
-              index + 1 === step ? (
-                <div key={item.key} className="col-start-1 row-start-1 flex flex-col gap-1">
-                  <DialogTitle>{t(($) => $[`external.guide.${item.key}.title`])}</DialogTitle>
-                  <DialogDescription>
-                    {t(($) => $[`external.guide.${item.key}.description`])}
-                  </DialogDescription>
-                </div>
-              ) : (
-                <div
-                  key={item.key}
-                  aria-hidden
-                  className="invisible col-start-1 row-start-1 flex flex-col gap-1"
-                >
-                  <p className="title-2xl-semi-bold wrap-break-word">
-                    {t(($) => $[`external.guide.${item.key}.title`])}
-                  </p>
-                  <p className="system-xs-regular wrap-break-word">
-                    {t(($) => $[`external.guide.${item.key}.description`])}
-                  </p>
-                </div>
-              ),
-            )}
-          </div>
+          <DialogTitle>
+            <StepStack step={step}>{(key) => t(($) => $[`external.guide.${key}.title`])}</StepStack>
+          </DialogTitle>
+          <DialogDescription>
+            <StepStack step={step}>
+              {(key) => t(($) => $[`external.guide.${key}.description`])}
+            </StepStack>
+          </DialogDescription>
         </div>
         <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </DialogHeader>
-      <DialogBody className="flex flex-col gap-3">
-        <GuideMedia step={step} icon={current.icon} />
-        <div className="grid">
-          {steps.map((item, index) => (
-            <div
-              key={item.key}
-              aria-hidden={index + 1 !== step || undefined}
-              inert={index + 1 !== step}
-              className={cn(
-                'col-start-1 row-start-1 flex flex-col gap-3',
-                index + 1 !== step && 'invisible',
-              )}
-            >
-              {index === 0 && <SampleAgentPopover analytics={analytics} />}
-              {index + 1 === EXTERNAL_AGENT_GUIDE_LAST_STEP && (
-                <>
-                  {canBrowseTemplates && (
-                    <p className="system-xs-regular text-text-tertiary">
-                      {t(($) => $['external.guide.templateHint'])}
-                    </p>
-                  )}
-                  {!canManage && (
-                    <p className="system-xs-regular text-text-tertiary">
-                      {t(($) => $['external.guide.adminRequired'])}
-                    </p>
-                  )}
-                  {canManage && executionDisabled && (
-                    <p className="system-xs-regular text-text-tertiary">
-                      {t(($) => $['external.api.executionDisabled'])}
-                    </p>
-                  )}
-                  {quickStartUrl && (
-                    <TextLink
-                      href={quickStartUrl}
-                      target="_blank"
-                      onClick={() => analytics.trackCta('quick_start')}
-                      className="self-start system-xs-medium"
-                    >
-                      {t(($) => $['external.guide.quickStart'])}
-                    </TextLink>
-                  )}
-                </>
-              )}
-            </div>
-          ))}
-        </div>
+      <DialogBody>
+        <StepStack step={step} as="div">
+          {(key) =>
+            key === 'connect' ? (
+              <SampleAgentPopover track={track} />
+            ) : key === 'orchestrate' ? (
+              <div className="flex flex-col gap-3 system-xs-regular text-text-tertiary">
+                {canBrowseTemplates && <p>{t(($) => $['external.guide.templateHint'])}</p>}
+                {connection === 'admin_required' && (
+                  <p>{t(($) => $['external.guide.adminRequired'])}</p>
+                )}
+                {connection === 'execution_disabled' && (
+                  <p>{t(($) => $['external.api.executionDisabled'])}</p>
+                )}
+              </div>
+            ) : null
+          }
+        </StepStack>
       </DialogBody>
       <DialogFooter>
-        <Button
-          variant="secondary"
-          onClick={() => (step === 1 ? onClose() : goTo((step - 1) as ExternalAgentGuideStep))}
-        >
-          {step === 1
+        <Button variant="secondary" onClick={() => (step === 0 ? onClose() : goTo(step - 1))}>
+          {step === 0
             ? t(($) => $['operation.skip'], { ns: 'common' })
             : t(($) => $['operation.back'], { ns: 'common' })}
         </Button>
-        {lastStep && canBrowseTemplates && (
+        {atLastStep && canBrowseTemplates && (
           <Link
-            href="/apps?create=template"
+            href={createTemplateAppHref}
             className={buttonVariants({ variant: 'secondary' })}
             onClick={() => {
-              analytics.trackCta('templates')
+              track({ action: 'cta_clicked', cta: 'templates' })
               onClose()
             }}
           >
@@ -204,70 +168,60 @@ export function ExternalAgentGuideDialogContent({
           </Link>
         )}
         <Button ref={primaryRef} variant="primary" onClick={handlePrimary}>
-          {!lastStep
+          {!atLastStep
             ? t(($) => $['external.guide.next'])
-            : canConnect
+            : connection === 'available'
               ? t(($) => $['external.connect'])
               : t(($) => $['external.guide.gotIt'])}
         </Button>
       </DialogFooter>
-    </DialogContent>
+    </>
   )
 }
 
-function GuideMedia({ step, icon }: { step: ExternalAgentGuideStep; icon: string }) {
-  const media = externalAgentGuideResources.media[step - 1]
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', {})
-  const frameClassName =
-    'aspect-video w-full overflow-hidden rounded-xl border-[0.5px] border-divider-subtle bg-background-section-burn'
-
-  if (!media) {
-    return (
-      <div aria-hidden className={cn(frameClassName, 'flex items-center justify-center')}>
-        <span className="flex size-14 items-center justify-center rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xs">
-          <span className={cn(icon, 'size-6 text-text-accent')} />
-        </span>
-      </div>
-    )
-  }
-
-  if (reducedMotion) {
-    return (
-      <img aria-hidden alt="" src={media.poster} className={cn(frameClassName, 'object-cover')} />
-    )
-  }
-
+function StepStack({
+  step,
+  as: Cell = 'span',
+  children,
+}: {
+  step: number
+  as?: 'span' | 'div'
+  children: (key: GuideStepKey) => ReactNode
+}) {
   return (
-    <video
-      key={step}
-      aria-hidden
-      autoPlay
-      loop
-      muted
-      playsInline
-      poster={media.poster}
-      className={cn(frameClassName, 'object-cover')}
-    >
-      <source src={media.webm} type="video/webm" />
-      <source src={media.mp4} type="video/mp4" />
-    </video>
+    <Cell className="grid">
+      {steps.map((key, index) => (
+        <Cell
+          key={key}
+          aria-hidden={index !== step || undefined}
+          inert={index !== step}
+          className={cn('col-start-1 row-start-1', index !== step && 'invisible')}
+        >
+          {children(key)}
+        </Cell>
+      ))}
+    </Cell>
   )
 }
 
-function SampleAgentPopover({ analytics }: { analytics: ExternalAgentGuideAnalytics }) {
+function SampleAgentPopover({
+  track,
+}: {
+  track: ReturnType<typeof useExternalAgentGuideTracking>
+}) {
   const { t } = useTranslation(['agentRoster'])
-  const endpoint = externalAgentGuideResources.sampleEndpoint
+  const endpoint = 'https://byoa-template.dify.ai/t/b2b-lead-scoring/.well-known/agent-card.json'
 
   return (
     <Popover
       onOpenChange={(open) => {
-        if (open) analytics.trackSandboxOpened()
+        if (open) track({ action: 'sandbox_popover_opened' })
       }}
     >
       <PopoverTrigger
         openOnHover
         delay={150}
-        className="inline-flex items-center gap-1 self-start rounded-md system-xs-regular text-text-tertiary hover:text-text-secondary data-popup-open:text-text-secondary"
+        className="inline-flex items-center gap-1 rounded-md system-xs-regular text-text-tertiary hover:text-text-secondary data-popup-open:text-text-secondary"
       >
         <span aria-hidden className="i-ri-flask-line size-3.5" />
         <span className="underline decoration-dotted underline-offset-2">
@@ -290,7 +244,7 @@ function SampleAgentPopover({ analytics }: { analytics: ExternalAgentGuideAnalyt
               <CopyFeedback
                 content={endpoint}
                 copyLabel={t(($) => $['external.guide.sample.copy'])}
-                onClick={analytics.trackSandboxCopied}
+                onClick={() => track({ action: 'sandbox_url_copied' })}
               />
             </dd>
           </div>

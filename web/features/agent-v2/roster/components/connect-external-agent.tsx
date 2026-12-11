@@ -4,7 +4,7 @@ import type {
   ExternalAgentCreatePayload,
   ExternalAgentVerificationResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
-import type { DialogActions, DialogHandle } from '@langgenius/dify-ui/dialog'
+import type { DialogActions, DialogProps, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { RefObject } from 'react'
 import type { ExternalAgentConnectionDetails } from './external-agent-details-form'
 import type { ExternalConnectionSettings } from './external-connection-verification'
@@ -51,7 +51,10 @@ type CreateRecovery = {
   review: ExternalAgentVerificationResponse
 }
 
-export function ConnectExternalAgentTrigger({ handle, id }: { handle: DialogHandle; id?: string }) {
+export function ConnectExternalAgentTrigger({
+  handle,
+  id,
+}: Required<Pick<DialogTriggerProps, 'handle'>> & Pick<DialogTriggerProps, 'id'>) {
   const { t } = useTranslation(['agentRoster'])
   const capabilities = useQuery(consoleQuery.externalAgents.capabilities.get.queryOptions())
 
@@ -67,12 +70,14 @@ export function ConnectExternalAgentTrigger({ handle, id }: { handle: DialogHand
   )
 }
 
-export function ConnectExternalAgent({ handle }: { handle: DialogHandle }) {
+type ConnectExternalAgentProps = Required<Pick<DialogProps, 'handle'>>
+
+export function ConnectExternalAgent({ handle }: ConnectExternalAgentProps) {
   const { identityScope } = useExternalConnectionIdentity()
   return <ConnectExternalAgentDialog key={identityScope} handle={handle} />
 }
 
-function ConnectExternalAgentDialog({ handle }: { handle: DialogHandle }) {
+function ConnectExternalAgentDialog({ handle }: ConnectExternalAgentProps) {
   const router = useRouter()
   const analytics = useExternalAgentConnectionAnalytics('create')
   const dialogActionsRef = useRef<DialogActions>(null)

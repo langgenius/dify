@@ -304,7 +304,6 @@ export default interface Resources {
     'external.guide.open': 'Quick guide'
     'external.guide.orchestrate.description': 'Add an Agent node to any Workflow or Chatflow and switch it to External, or start from the featured template.'
     'external.guide.orchestrate.title': 'Use in Workflows and Chatflows'
-    'external.guide.quickStart': 'Read the Quick Start guide'
     'external.guide.sample.copy': 'Copy endpoint'
     'external.guide.sample.note': 'Rule-based demo (no LLM), for trying out the connection and workflow setup.'
     'external.guide.sample.trigger': "Try Dify's sample agent"

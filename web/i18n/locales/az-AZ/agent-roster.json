@@ -126,7 +126,6 @@
   "external.guide.open": "Sürətli bələdçi",
   "external.guide.orchestrate.description": "İstənilən Workflow və ya Chatflow-a Agent node əlavə edib External-a keçirin və ya seçilmiş şablonla başlayın.",
   "external.guide.orchestrate.title": "Workflows və Chatflows-da istifadə edin",
-  "external.guide.quickStart": "Quick Start bələdçisini oxuyun",
   "external.guide.sample.copy": "Endpoint-i kopyala",
   "external.guide.sample.note": "Qaydalara əsaslanan demo (LLM-siz), bağlantını və Workflow quraşdırmasını sınamaq üçün.",
   "external.guide.sample.trigger": "Dify-ın nümunə agentini sınayın",

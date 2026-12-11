@@ -126,7 +126,6 @@
   "external.guide.open": "त्वरित गाइड",
   "external.guide.orchestrate.description": "किसी भी Workflow या Chatflow में Agent नोड जोड़ें और उसे External पर स्विच करें, या फ़ीचर्ड टेम्पलेट से शुरू करें।",
   "external.guide.orchestrate.title": "Workflows और Chatflows में उपयोग करें",
-  "external.guide.quickStart": "Quick Start गाइड पढ़ें",
   "external.guide.sample.copy": "एंडपॉइंट कॉपी करें",
   "external.guide.sample.note": "नियम-आधारित डेमो (LLM के बिना), कनेक्शन और Workflow सेटअप को आज़माने के लिए।",
   "external.guide.sample.trigger": "Dify का नमूना एजेंट आज़माएँ",

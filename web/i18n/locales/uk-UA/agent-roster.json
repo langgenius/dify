@@ -130,7 +130,6 @@
   "external.guide.open": "Короткий посібник",
   "external.guide.orchestrate.description": "Додайте вузол Agent до будь-якого Workflow або Chatflow і перемкніть його на External або почніть із рекомендованого шаблону.",
   "external.guide.orchestrate.title": "Використовуйте в Workflows і Chatflows",
-  "external.guide.quickStart": "Прочитати посібник Quick Start",
   "external.guide.sample.copy": "Копіювати ендпоінт",
   "external.guide.sample.note": "Демо на основі правил (без LLM) для перевірки з’єднання та налаштування Workflow.",
   "external.guide.sample.trigger": "Спробуйте приклад агента Dify",

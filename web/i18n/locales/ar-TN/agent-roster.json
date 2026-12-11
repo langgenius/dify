@@ -134,7 +134,6 @@
   "external.guide.open": "دليل سريع",
   "external.guide.orchestrate.description": "أضف عقدة Agent إلى أي Workflow أو Chatflow وبدّلها إلى External، أو ابدأ من القالب المميّز.",
   "external.guide.orchestrate.title": "استخدمه في Workflows و Chatflows",
-  "external.guide.quickStart": "اقرأ دليل Quick Start",
   "external.guide.sample.copy": "نسخ endpoint",
   "external.guide.sample.note": "عرض تجريبي قائم على القواعد (دون LLM) لتجربة الاتصال وإعداد Workflow.",
   "external.guide.sample.trigger": "جرّب الوكيل التجريبي من Dify",
