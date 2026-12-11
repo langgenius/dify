@@ -152,8 +152,14 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         self._type_checker = type_checker
         self._failure_orchestrator = failure_orchestrator
         self._session_store = session_store
+        self._caller_persistence_error: Exception | None = None
         self._root_runtime_state = root_runtime_state if root_runtime_state is not None else runtime_state
         self._root_graph_config = root_graph_config if root_graph_config is not None else init_params.graph_config
+
+    def record_caller_persistence_result(self, *, error: Exception | None = None) -> None:
+        """Record the worker-side caller-row persistence result for this attempt."""
+
+        self._caller_persistence_error = error
 
     def _session_branch_id(self) -> str:
         """Name a parallel branch from the engine's public container ledger.
@@ -229,6 +235,9 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
 
     @override
     def _run(self) -> Generator[NodeEventPayload | NodeRunPauseRequestedEvent]:
+        if self._caller_persistence_error is not None:
+            raise self._caller_persistence_error
+
         inputs: dict[str, Any] = {}
         process_data: dict[str, Any] = {}
         metadata: dict[str, Any] = {
