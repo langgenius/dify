@@ -25,6 +25,7 @@ from models.account import (
 )
 from models.dataset import Dataset
 from models.model import App
+from models.skill import Skill
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
@@ -99,6 +100,14 @@ class WorkspaceRepository(
                     .order_by(Tenant.created_at.asc(), Tenant.id.asc())
                 )
             )
+
+    def get_skill_creator_id(self, workspace_id: str, skill_id: str) -> str | None:
+        """Read a valid Skill UUID's creator in this workspace, closing the session before return.
+
+        Missing resources and unset creators return None; no row is created or changed.
+        """
+        with self._session_factory() as session:
+            return session.scalar(select(Skill.created_by).where(Skill.tenant_id == workspace_id, Skill.id == skill_id))
 
     def get_account_role(self, *, account_id: str, tenant_id: str) -> str | None:
         """Read the current membership role without loading or mutating an Account."""
