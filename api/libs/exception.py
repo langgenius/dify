@@ -18,6 +18,14 @@ class BaseHTTPException(HTTPException):
         }
 
 
+class WorkspaceMemberDisabledError(BaseHTTPException):
+    """The account's seat in the target workspace is disabled by plan quota."""
+
+    error_code = "workspace_member_disabled"
+    description = "Your access to this workspace is disabled."
+    code = 403
+
+
 class RelayedHTTPError(BaseHTTPException):
     """An error whose ``code`` and status are relayed from a downstream service at runtime.
 

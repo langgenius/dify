@@ -29,6 +29,7 @@ from libs.login import (
     current_account_with_tenant,
     current_account_with_tenant_optional,
     login_required,
+    login_required_allowing_disabled_member,
 )
 from libs.oauth_bearer import bearer_feature_required
 from libs.token import extract_console_cookie_token, is_admin_api_key_request
@@ -113,15 +114,16 @@ def console_account_admission[T, **P, R](
     allowed_roles: frozenset[TenantAccountRole] | None = None,
     rbac_checks: Sequence[RBACCheck] | None = None,
     require_active_workspace: bool = True,
+    allow_disabled_workspace_member: bool = False,
 ) -> Callable[
     [Callable[Concatenate[T, RequestContext, P], R]],
     Callable[Concatenate[T, P], R | Response],
 ]:
     """Declare Console account admission and inject a stable RequestContext.
 
-    Checks run in a fixed order: setup, login/CSRF, optional account
-    initialization, edition, license, feature and billing/rate-limit checks, role/RBAC
-    checks, then context construction.
+    Checks run in a fixed order: setup, login/CSRF (and active workspace seat unless
+    ``allow_disabled_workspace_member=True``), optional account initialization, edition,
+    license, feature and billing/rate-limit checks, role/RBAC checks, then context construction.
 
     With ``require_active_workspace=False`` an account without a current workspace is admitted
     with an empty ``active_workspace_id``; role and RBAC checks cannot be combined with it.
@@ -183,7 +185,10 @@ def console_account_admission[T, **P, R](
             admitted = enforce_edition(admitted)
         if require_initialized and require_active_workspace:
             admitted = account_initialization_required(admitted)
-        admitted = login_required(admitted)
+        if allow_disabled_workspace_member:
+            admitted = login_required_allowing_disabled_member(admitted)
+        else:
+            admitted = login_required(admitted)
         admitted = setup_required(admitted)
         if not require_active_workspace:
             setattr(admitted, ACCOUNT_ONLY_ADMISSION_ATTR, True)

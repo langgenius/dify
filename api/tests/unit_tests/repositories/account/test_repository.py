@@ -1,9 +1,11 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.account import TenantAccountJoinStatus
 from enums.creator import CreatorUserRole
 from models.account import (
     Account,
@@ -117,7 +119,103 @@ def test_profile_ignores_dangling_memberships(sqlite_session_factory: sessionmak
     assert profile is not None
     assert profile.has_owned_tenant is False
     assert profile.has_tenant is False
+    assert profile.current_workspace_member_status is None
     assert repository.get_profile("missing") is None
+
+
+@pytest.mark.parametrize("seat_status", [TenantAccountJoinStatus.ACTIVE, TenantAccountJoinStatus.DISABLED])
+def test_profile_reports_current_workspace_member_status(
+    sqlite_session_factory: sessionmaker[Session], seat_status: TenantAccountJoinStatus
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        account = Account(name="User", email="user@example.com")
+        current_ws = Tenant(name="Current")
+        other_ws = Tenant(name="Other")
+        archived_ws = Tenant(name="Archived", status=TenantStatus.ARCHIVE)
+        session.add_all([account, current_ws, other_ws, archived_ws])
+        session.add_all(
+            [
+                TenantAccountJoin(
+                    account_id=account.id,
+                    tenant_id=current_ws.id,
+                    role=TenantAccountRole.NORMAL,
+                    current=True,
+                    status=seat_status,
+                ),
+                TenantAccountJoin(
+                    account_id=account.id,
+                    tenant_id=other_ws.id,
+                    role=TenantAccountRole.OWNER,
+                    status=TenantAccountJoinStatus.ACTIVE,
+                ),
+                TenantAccountJoin(
+                    account_id=account.id,
+                    tenant_id=archived_ws.id,
+                    role=TenantAccountRole.NORMAL,
+                    status=TenantAccountJoinStatus.DISABLED,
+                ),
+            ]
+        )
+        account_id, current_ws_id, archived_ws_id = account.id, current_ws.id, archived_ws.id
+
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+
+    scoped = repository.get_profile(account_id, workspace_id=current_ws_id)
+    assert scoped is not None
+    assert scoped.current_workspace_member_status is seat_status
+
+    unscoped = repository.get_profile(account_id)
+    assert unscoped is not None
+    assert unscoped.current_workspace_member_status is None
+
+    archived = repository.get_profile(account_id, workspace_id=archived_ws_id)
+    assert archived is not None
+    assert archived.current_workspace_member_status is None
+
+
+def test_load_identity_preserves_current_disabled_workspace_and_prefers_active_on_fallback(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    now = datetime(2026, 12, 11, 10, 0)
+    with sqlite_session_factory.begin() as session:
+        account = Account(name="User", email="user@example.com")
+        disabled_ws = Tenant(name="Disabled")
+        active_ws = Tenant(name="Active")
+        session.add_all([account, disabled_ws, active_ws])
+        session.add_all(
+            [
+                TenantAccountJoin(
+                    account_id=account.id,
+                    tenant_id=disabled_ws.id,
+                    role=TenantAccountRole.NORMAL,
+                    current=True,
+                    status=TenantAccountJoinStatus.DISABLED,
+                ),
+                TenantAccountJoin(
+                    account_id=account.id,
+                    tenant_id=active_ws.id,
+                    role=TenantAccountRole.OWNER,
+                    current=False,
+                    status=TenantAccountJoinStatus.ACTIVE,
+                ),
+            ]
+        )
+        account_id, disabled_id, active_id = account.id, disabled_ws.id, active_ws.id
+
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+    loaded = repository.load_identity(account_id, now=now)
+    assert loaded is not None
+    assert loaded.current_tenant_id == disabled_id
+    assert loaded.current_tenant_join_status is TenantAccountJoinStatus.DISABLED
+
+    with sqlite_session_factory.begin() as session:
+        for row in session.scalars(select(TenantAccountJoin).where(TenantAccountJoin.account_id == account_id)):
+            row.current = False
+
+    fallback = repository.load_identity(account_id, now=now)
+    assert fallback is not None
+    assert fallback.current_tenant_id == active_id
+    assert fallback.current_tenant_join_status is TenantAccountJoinStatus.ACTIVE
 
 
 @pytest.mark.parametrize("status", [AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED])

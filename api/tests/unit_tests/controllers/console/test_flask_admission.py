@@ -15,6 +15,7 @@ from werkzeug.test import TestResponse
 from controllers.console import bp
 from dify_app import DifyApp
 from enums import DeploymentEdition
+from enums.account import TenantAccountJoinStatus
 from extensions import ext_login
 from extensions.ext_application_services import build_application_services
 from extensions.ext_redis import RedisClientWrapper
@@ -408,3 +409,132 @@ def test_console_login_denial_does_not_provision_or_issue_session(
     assert response.get_json()["code"] == error_code
     assert not response.headers.getlist("Set-Cookie")
     assert account_domain.workspaces.list_ids_for_account(account.id) == ()
+
+
+def test_disabled_member_profile_exposes_status_and_blocks_workspace_routes_without_logout(
+    cloud_console: tuple[DifyApp, AccountDomain],
+    sqlite_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Profile exposes disabled seat state; workspace APIs return 403 without Billing calls or logout."""
+    app, account_domain = cloud_console
+    account = account_domain.accounts.create_account("member@example.com", "Member", "en-US")
+    with sqlite_session_factory.begin() as session:
+        restricted_ws = Tenant(name="Restricted Team")
+        other_disabled_ws = Tenant(name="Other Restricted Team")
+        active_ws = Tenant(name="Active Team")
+        session.add_all([restricted_ws, other_disabled_ws, active_ws])
+        session.flush()
+        session.add_all(
+            [
+                TenantAccountJoin(
+                    tenant_id=restricted_ws.id,
+                    account_id=account.id,
+                    role=TenantAccountRole.EDITOR,
+                    current=True,
+                    status=TenantAccountJoinStatus.ACTIVE,
+                ),
+                TenantAccountJoin(
+                    tenant_id=other_disabled_ws.id,
+                    account_id=account.id,
+                    role=TenantAccountRole.EDITOR,
+                    current=False,
+                    status=TenantAccountJoinStatus.DISABLED,
+                ),
+                TenantAccountJoin(
+                    tenant_id=active_ws.id,
+                    account_id=account.id,
+                    role=TenantAccountRole.OWNER,
+                    current=False,
+                    status=TenantAccountJoinStatus.ACTIVE,
+                ),
+            ]
+        )
+        restricted_id, other_disabled_id, active_id = restricted_ws.id, other_disabled_ws.id, active_ws.id
+
+    browser = _browser_session(app, account.id)
+    before_downgrade = browser.get(PROFILE_PATH)
+    assert before_downgrade.status_code == 200
+    assert before_downgrade.get_json()["current_workspace_member_status"] == "active"
+
+    # Simulate mid-session downgrade disabling this member's seat in the current workspace.
+    with sqlite_session_factory.begin() as session:
+        membership = session.scalar(
+            select(TenantAccountJoin).where(
+                TenantAccountJoin.tenant_id == restricted_id,
+                TenantAccountJoin.account_id == account.id,
+            )
+        )
+        assert membership is not None
+        membership.status = TenantAccountJoinStatus.DISABLED
+
+    billing_calls = MagicMock(side_effect=AssertionError("Billing must not be queried for disabled member checks"))
+    monkeypatch.setattr(billing, "subscription_get_subscription_info", billing_calls)
+    monkeypatch.setattr(billing, "quota_get_quota_info", billing_calls)
+
+    profile = browser.get(PROFILE_PATH)
+    assert profile.status_code == 200, profile.json
+    assert profile.get_json()["current_workspace_member_status"] == "disabled"
+    assert not profile.headers.getlist("Set-Cookie")
+    billing_calls.assert_not_called()
+
+    # Both @console_account_admission and legacy @login_required routes return dedicated 403 without logout.
+    for path in (
+        "/console/api/apps",
+        "/console/api/features",
+        "/console/api/workspaces/current/summary",
+        "/console/api/workspaces/current/members",
+        "/console/api/workspaces/current/models/model-types/llm",
+    ):
+        blocked = browser.get(path)
+        assert blocked.status_code == 403, (path, blocked.status_code, blocked.get_json())
+        assert blocked.get_json()["code"] == "workspace_member_disabled"
+        assert not blocked.headers.getlist("Set-Cookie")
+    billing_calls.assert_not_called()
+
+    # Refresh token keeps the session alive without logging the account out.
+    _, commands = redis_transport
+    commands.side_effect = lambda command, *args, **_: (
+        account.id.encode() if command == "GET" and args == ("refresh_token:known-token",) else None
+    )
+    browser.set_cookie("refresh_token", "known-token")
+    refreshed = browser.post("/console/api/refresh-token")
+    assert refreshed.status_code == 200, refreshed.json
+
+    # Switching to another disabled workspace returns 403 without mutating current or calling Billing.
+    switch_disabled = browser.post("/console/api/workspaces/switch", json={"tenant_id": other_disabled_id})
+    assert switch_disabled.status_code == 403, switch_disabled.json
+    assert switch_disabled.get_json()["code"] == "workspace_member_disabled"
+    billing_calls.assert_not_called()
+
+    # Listing workspaces and switching to an active workspace still succeeds.
+    quota = billing.QuotaFeatureInfo(usage=0, limit=0, reset_date=0)
+    monkeypatch.setattr(billing, "subscription_get_subscription_info", lambda **_: subscription_info())
+    monkeypatch.setattr(
+        billing,
+        "quota_get_quota_info",
+        lambda **_: billing.QuotaGetInfoReply(trigger_event=quota, api_rate_limit=quota),
+    )
+    listed = browser.get("/console/api/workspaces")
+    assert listed.status_code == 200, listed.json
+    switched = browser.post("/console/api/workspaces/switch", json={"tenant_id": active_id})
+    assert switched.status_code == 200, switched.json
+    assert switched.get_json()["new_tenant"]["id"] == active_id
+
+    after_switch = browser.get(PROFILE_PATH)
+    assert after_switch.status_code == 200
+    assert after_switch.get_json()["current_workspace_member_status"] == "active"
+    assert browser.get("/console/api/workspaces/current/members").status_code == 200
+
+    # Logout remains reachable even if switched back to a disabled workspace.
+    with sqlite_session_factory.begin() as session:
+        active_join = session.scalar(
+            select(TenantAccountJoin).where(
+                TenantAccountJoin.tenant_id == active_id,
+                TenantAccountJoin.account_id == account.id,
+            )
+        )
+        assert active_join is not None
+        active_join.status = TenantAccountJoinStatus.DISABLED
+    assert browser.post("/console/api/logout").status_code == 200

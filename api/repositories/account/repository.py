@@ -5,12 +5,12 @@ from datetime import datetime
 from typing import override
 from uuid import UUID
 
-from sqlalchemy import case, delete, func, or_, select, update
+from sqlalchemy import case, delete, func, literal, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import DatabaseFileAccessController
 from core.human_input_v2.shared import AccountId
-from enums.account import TenantAccountRole
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from libs.datetime_utils import ensure_naive_utc
 from models.account import (
     Account,
@@ -103,11 +103,14 @@ class SQLAlchemyAccountRepository(
             return account
 
     @override
-    def get_profile(self, account_id: str) -> AccountProfile | None:
-        """Scope profile and membership existence to the same Account in one read.
+    def get_profile(self, account_id: str, *, workspace_id: str | None = None) -> AccountProfile | None:
+        """Scope profile, membership existence, and optional workspace seat status to one read.
 
-        Archived tenants count as existing associations. Dangling memberships do
-        not count, and other accounts' memberships cannot affect either flag.
+        Preconditions: ``account_id`` identifies the target Account; ``workspace_id`` is either
+        ``None`` (account-only profile) or the resolved current workspace ID.
+        Postconditions: archived tenants count toward ``has_owned_tenant`` / ``has_tenant``, while
+        ``current_workspace_member_status`` reflects ``TenantAccountJoin.status`` for the specified
+        normal workspace (or ``None`` if omitted or unmatched). No Billing lookup or state mutation occurs.
         """
         memberships = (
             select(TenantAccountJoin.id)
@@ -115,19 +118,38 @@ class SQLAlchemyAccountRepository(
             .where(TenantAccountJoin.account_id == Account.id)
             .correlate(Account)
         )
+        current_workspace_status = (
+            select(TenantAccountJoin.status)
+            .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
+            .where(
+                TenantAccountJoin.account_id == Account.id,
+                TenantAccountJoin.tenant_id == workspace_id,
+                Tenant.status == TenantStatus.NORMAL,
+            )
+            .correlate(Account)
+            .scalar_subquery()
+            if workspace_id is not None
+            else literal(None)
+        )
         with self._session_factory() as session:
             row = session.execute(
                 select(
                     Account,
                     memberships.where(TenantAccountJoin.role == TenantAccountRole.OWNER).exists(),
                     memberships.exists(),
+                    current_workspace_status,
                 ).where(Account.id == account_id)
             ).one_or_none()
             if row is None:
                 return None
-            account, has_owned_tenant, has_tenant = row._tuple()
+            account, has_owned_tenant, has_tenant, member_status = row._tuple()
             return AccountProfile.from_account(
-                self._to_snapshot(account), has_owned_tenant=has_owned_tenant, has_tenant=has_tenant
+                self._to_snapshot(account),
+                has_owned_tenant=has_owned_tenant,
+                has_tenant=has_tenant,
+                current_workspace_member_status=(
+                    TenantAccountJoinStatus(member_status) if member_status is not None else None
+                ),
             )
 
     def find_identity(self, email: str, *, case_fallback: bool = False) -> Account | None:
@@ -148,7 +170,13 @@ class SQLAlchemyAccountRepository(
             return account
 
     def load_identity(self, account_id: str, *, now: datetime) -> Account | None:
-        """Resolve an active workspace and materialize the Flask identity before closing its Session."""
+        """Resolve the current workspace and materialize the Flask identity before closing its Session.
+
+        Preconditions: ``account_id`` is a verified session subject and ``now`` is a naive UTC timestamp.
+        Postconditions: an existing current normal membership is preserved even when its seat is disabled
+        so Console can expose the disabled status without logging out the account. When no current normal
+        membership exists, fallback prefers an active seat before falling back to a disabled seat.
+        """
         with self._session_factory(expire_on_commit=False) as session:
             account = session.get(Account, account_id)
             if account is None or account.status == AccountStatus.BANNED:
@@ -176,7 +204,10 @@ class SQLAlchemyAccountRepository(
                         TenantAccountJoin.account_id == account_id,
                         Tenant.status == TenantStatus.NORMAL,
                     )
-                    .order_by(TenantAccountJoin.id.asc())
+                    .order_by(
+                        case((TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE, 0), else_=1),
+                        TenantAccountJoin.id.asc(),
+                    )
                     .limit(1)
                 )
                 if membership is None:

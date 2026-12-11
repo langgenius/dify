@@ -38,6 +38,7 @@ from services.errors.base import NoPermissionError, PersistenceCommitOutcomeUnkn
 from services.errors.workspace import (
     MemberNotInTenantError,
     WorkspaceAlreadyHasOwnerError,
+    WorkspaceMemberDisabledError,
     WorkspaceNotFoundError,
     WorkspaceNotLinkedError,
     WorkspaceOwnerNotFoundError,
@@ -394,6 +395,14 @@ class WorkspaceRepository(
 
     @override
     def switch(self, *, account_id: str, workspace_id: str) -> WorkspaceSnapshot:
+        """Switch the account's current workspace to an active membership in ``workspace_id``.
+
+        Preconditions: ``account_id`` and ``workspace_id`` identify the caller and target workspace.
+        Postconditions: switches ``current`` only when the target workspace is normal and the
+        target ``TenantAccountJoin.status`` is ``active``; raises ``WorkspaceNotLinkedError`` if
+        unlinked or archived, and ``WorkspaceMemberDisabledError`` if the target seat is disabled,
+        leaving existing ``current`` flags unchanged on failure.
+        """
         with self._session_factory(expire_on_commit=False) as session:
             account = session.get(Account, account_id)
             if account is None:
@@ -410,6 +419,8 @@ class WorkspaceRepository(
             )
             if membership is None:
                 raise WorkspaceNotLinkedError()
+            if membership.status != TenantAccountJoinStatus.ACTIVE:
+                raise WorkspaceMemberDisabledError()
             session.execute(
                 update(TenantAccountJoin)
                 .where(TenantAccountJoin.account_id == account_id, TenantAccountJoin.tenant_id != workspace_id)
@@ -421,7 +432,11 @@ class WorkspaceRepository(
             tenant = session.get(Tenant, workspace_id)
             if tenant is None:
                 raise WorkspaceNotFoundError()
-            return replace(self._account_snapshot(session, tenant, account_id), current=True)
+            return replace(
+                self._account_snapshot(session, tenant, account_id),
+                current=True,
+                member_status=TenantAccountJoinStatus(membership.status),
+            )
 
     def get(self, workspace_id: str) -> WorkspaceSnapshot | None:
         with self._session_factory() as session:
@@ -458,7 +473,15 @@ class WorkspaceRepository(
                 .join(TenantAccountJoin, Tenant.id == TenantAccountJoin.tenant_id)
                 .where(Tenant.id == workspace_id, TenantAccountJoin.account_id == account_id)
             ).first()
-            return replace(self._snapshot(row[0], row[1].role), current=row[1].current) if row else None
+            return (
+                replace(
+                    self._snapshot(row[0], row[1].role),
+                    current=row[1].current,
+                    member_status=TenantAccountJoinStatus(row[1].status),
+                )
+                if row
+                else None
+            )
 
     def member_status(self, workspace_id: str, account_id: str) -> TenantAccountJoinStatus | None:
         """Read the seat status for this workspace/account pair, or None if it has no membership."""
@@ -468,6 +491,27 @@ class WorkspaceRepository(
                     TenantAccountJoin.tenant_id == workspace_id, TenantAccountJoin.account_id == account_id
                 )
             )
+
+    def member_access(
+        self, workspace_id: str, account_id: str | None
+    ) -> tuple[TenantAccountRole, TenantAccountJoinStatus] | None:
+        """Read role and seat status for one workspace membership without querying Billing.
+
+        Preconditions: ``workspace_id`` is a workspace identifier; ``account_id`` may be ``None``.
+        Postconditions: returns ``(role, status)`` if a membership row exists, or ``None`` otherwise.
+        """
+        if not account_id:
+            return None
+        with self._session_factory() as session:
+            row = session.execute(
+                select(TenantAccountJoin.role, TenantAccountJoin.status).where(
+                    TenantAccountJoin.tenant_id == workspace_id, TenantAccountJoin.account_id == account_id
+                )
+            ).one_or_none()
+            if row is None:
+                return None
+            role, status = row._tuple()
+            return TenantAccountRole(role), TenantAccountJoinStatus(status)
 
     def member_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None:
         if not account_id:

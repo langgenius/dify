@@ -70,6 +70,7 @@ class OpenApiErrorCode(StrEnum):
     FILE_EXTENSION_BLOCKED = "file_extension_blocked"
     MEMBER_LIMIT_EXCEEDED = "member_limit_exceeded"
     MEMBER_LICENSE_EXCEEDED = "member_license_exceeded"
+    WORKSPACE_MEMBER_DISABLED = "workspace_member_disabled"
     HUMAN_INPUT_FORM_NOT_FOUND = "form_not_found"
     RECIPIENT_SURFACE_MISMATCH = "recipient_surface_mismatch"
     KNOWLEDGE_FS_ACCESS_DENIED = "knowledge_fs_access_denied"
@@ -305,6 +306,12 @@ class MemberLicenseExceeded(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.MEMBER_LICENSE_EXCEEDED
     description = "Workspace member license capacity reached."
     hint = "Contact your workspace administrator to expand the license seat count."
+
+
+class WorkspaceMemberDisabled(OpenApiError):  # noqa: N818
+    code = 403
+    error_code = OpenApiErrorCode.WORKSPACE_MEMBER_DISABLED
+    description = "Your access to this workspace is disabled."
 
 
 class HumanInputFormNotFound(OpenApiError):  # noqa: N818

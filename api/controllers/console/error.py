@@ -1,6 +1,9 @@
 from controllers.common.errors import PaidPlanRequiredError  # noqa: F401 - Preserve the Console import path.
 from fields.base import ResponseModel
-from libs.exception import BaseHTTPException
+from libs.exception import (
+    BaseHTTPException,
+    WorkspaceMemberDisabledError,  # noqa: F401 - Re-exported as a Console error contract.
+)
 
 
 class AlreadySetupError(BaseHTTPException):

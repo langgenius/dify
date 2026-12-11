@@ -19,6 +19,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TokenType
+from enums.account import TenantAccountJoinStatus
 from libs.oauth_bearer import BearerAuthenticator, InvalidBearerError, OAuthAccessTokenResolver
 from models.account import Account, AccountStatus, TenantAccountJoin
 from models.knowledge_agent import (
@@ -82,6 +83,7 @@ class KnowledgeAgentBearerAuthentication:
                     KnowledgeAgentGrant,
                     Account.status,
                     TenantAccountJoin.id,
+                    TenantAccountJoin.status,
                     KnowledgeAgentWorkspaceSetting.enabled,
                     KnowledgeAgentClient.name,
                 )
@@ -104,7 +106,7 @@ class KnowledgeAgentBearerAuthentication:
             ).first()
             if found is None:
                 return invalid
-            row, grant, account_status, membership_id, workspace_enabled, registered_name = found
+            row, grant, account_status, membership_id, membership_status, workspace_enabled, registered_name = found
             if (
                 # The bearer cache is keyed by hash and outlives a rotation by up to its lifetime;
                 # the row holds the one bearer that is valid now (none once it is revoked).
@@ -118,6 +120,8 @@ class KnowledgeAgentBearerAuthentication:
                 return invalid
             if not self._policy.deployment_enabled():
                 return KnowledgeAgentAuthFailure(404, "agent_access_unavailable")
+            if membership_status != TenantAccountJoinStatus.ACTIVE:
+                return KnowledgeAgentAuthFailure(403, "workspace_member_disabled")
             # A workspace without a settings row allows agents.
             if workspace_enabled is not None and not workspace_enabled:
                 return KnowledgeAgentAuthFailure(403, "agent_access_disabled")

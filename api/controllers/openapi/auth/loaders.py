@@ -6,7 +6,9 @@ from enum import StrEnum
 from flask import request
 from werkzeug.exceptions import Forbidden, NotFound
 
+from controllers.openapi._errors import WorkspaceMemberDisabled
 from controllers.openapi.auth.context import Caller, Context, RouteContractError
+from enums.account import TenantAccountJoinStatus
 from extensions.ext_application_services import application_services
 from models.account import Account, AccountStatus, Tenant, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
@@ -127,11 +129,23 @@ def _workspace_from_request(ctx: Context) -> Tenant:
 
 
 def _fetch_workspace_role(ctx: Context) -> TenantAccountRole:
+    """Resolve the account's role in the target workspace and enforce its seat status.
+
+    Preconditions: the route resolves a target workspace and an ``Account`` caller.
+    Postconditions: returns the member's role when the target workspace membership is active;
+    raises 404 when unlinked or inactive account, and 403 ``workspace_member_disabled`` when
+    ``TenantAccountJoin.status`` is ``disabled``. Does not query Billing or recalculate seats.
+    """
     workspace = load_workspace(ctx)
     caller = load_caller(ctx)
     if not isinstance(caller, Account) or caller.status != AccountStatus.ACTIVE:
         raise NotFound("workspace not found")
-    role = application_services().workspaces.members.get_role(str(workspace.id), str(ctx.subject.account_id))
-    if role is None:
+    membership = application_services().workspaces.members.get_membership_access(
+        str(workspace.id), str(ctx.subject.account_id)
+    )
+    if membership is None:
         raise NotFound("workspace not found")
+    role, status = membership
+    if status != TenantAccountJoinStatus.ACTIVE:
+        raise WorkspaceMemberDisabled()
     return role

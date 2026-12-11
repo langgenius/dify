@@ -25,7 +25,7 @@ from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint
-from controllers.openapi._errors import MemberLicenseExceeded, MemberLimitExceeded
+from controllers.openapi._errors import MemberLicenseExceeded, MemberLimitExceeded, WorkspaceMemberDisabled
 from controllers.openapi._models import (
     MemberActionResponse,
     MemberInvitePayload,
@@ -49,7 +49,7 @@ from controllers.openapi.auth.requirements import (
     CheckWorkspaceRole,
 )
 from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject
-from enums.account import TenantAccountRole
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from extensions.ext_application_services import application_services
 from machinery.scope import scope_admits
 from services.account_errors import AccountNotFoundError, AccountRegisterError, SeatsLimitExceededError
@@ -61,6 +61,7 @@ from services.errors.workspace import (
     MemberNotInTenantError,
     RoleAlreadyAssignedError,
     WorkspaceInvitationQuotaError,
+    WorkspaceMemberDisabledError,
     WorkspaceMemberLicenseQuotaError,
     WorkspaceNotLinkedError,
 )
@@ -118,6 +119,8 @@ class WorkspaceByIdApi(Resource):
         row = application_services().workspaces.management.find_membership(str(ctx.subject.account_id), workspace_id)
         if row is None:
             raise NotFound("workspace not found")
+        if row.member_status == TenantAccountJoinStatus.DISABLED:
+            raise WorkspaceMemberDisabled()
 
         return _workspace_detail(row)
 
@@ -151,6 +154,8 @@ class WorkspaceSwitchApi(Resource):
             )
         except WorkspaceNotLinkedError:
             raise NotFound("workspace not found") from None
+        except WorkspaceMemberDisabledError:
+            raise WorkspaceMemberDisabled() from None
         return _workspace_detail(workspace)
 
 

@@ -122,9 +122,12 @@ class KnowledgeAgentMcpApi(Resource):
                 return _json(
                     {"error": auth.error, "error_description": "The access token is invalid or expired"}, 401, challenge
                 )
-            return _json(
-                {"error": auth.error, "error_description": "Agent access is turned off for this workspace"}, auth.status
+            description = (
+                "Your access to this workspace is disabled"
+                if auth.error == "workspace_member_disabled"
+                else "Agent access is turned off for this workspace"
             )
+            return _json({"error": auth.error, "error_description": description}, auth.status)
 
         try:
             message = json.loads(_body() or "null")

@@ -45,6 +45,10 @@ class WorkspaceNotLinkedError(WorkspaceApplicationError):
     pass
 
 
+class WorkspaceMemberDisabledError(WorkspaceApplicationError):
+    """The account's seat in the target workspace is disabled."""
+
+
 class WorkspaceOwnerNotFoundError(WorkspaceApplicationError):
     pass
 

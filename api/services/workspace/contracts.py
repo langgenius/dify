@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Literal, NamedTuple
 
 from enums import CloudPlan
+from enums.account import TenantAccountJoinStatus
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class WorkspaceSnapshot:
     custom_config: WorkspaceCustomConfig = field(default_factory=WorkspaceCustomConfig)
     has_privileged_member: bool = False
     current: bool = False
+    member_status: TenantAccountJoinStatus | None = None
 
 
 @dataclass(frozen=True, slots=True)

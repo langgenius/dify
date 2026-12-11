@@ -8,6 +8,7 @@ from flask import Flask
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, NotFound
 
+from controllers.openapi._errors import OpenApiErrorCode, WorkspaceMemberDisabled
 from controllers.openapi.auth import loaders
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.loaders import (
@@ -17,8 +18,9 @@ from controllers.openapi.auth.loaders import (
     load_workspace_role,
 )
 from controllers.openapi.auth.subjects import Subject
+from enums.account import TenantAccountJoinStatus
 from models import App
-from models.account import TenantAccountRole, TenantStatus
+from models.account import TenantAccountJoin, TenantAccountRole, TenantStatus
 from services.app_service import AppService
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
@@ -157,22 +159,39 @@ class TestLoadWorkspaceRole:
         persist(sqlite_session, make_app(), make_tenant(), make_account(), make_membership(TenantAccountRole.ADMIN))
         calls: list[int] = []
 
-        def _counted(*_args: object, **_kwargs: object) -> TenantAccountRole:
+        def _counted(*_args: object, **_kwargs: object) -> tuple[TenantAccountRole, TenantAccountJoinStatus]:
             calls.append(1)
-            return TenantAccountRole.ADMIN
+            return TenantAccountRole.ADMIN, TenantAccountJoinStatus.ACTIVE
 
-        monkeypatch.setattr(loaders.application_services().workspaces.members, "get_role", _counted)
+        monkeypatch.setattr(loaders.application_services().workspaces.members, "get_membership_access", _counted)
         ctx = Context(_subject(make_account()), sqlite_session, {"app_id": APP_ID})
 
         assert load_workspace_role(ctx) is TenantAccountRole.ADMIN
         assert load_workspace_role(ctx) is TenantAccountRole.ADMIN
         assert len(calls) == 1
 
+    def test_403s_when_target_workspace_member_is_disabled(self, sqlite_session: Session) -> None:
+        disabled = TenantAccountJoin(
+            tenant_id=TENANT_ID,
+            account_id=ACCOUNT_ID,
+            current=True,
+            role=TenantAccountRole.ADMIN,
+            status=TenantAccountJoinStatus.DISABLED,
+        )
+        persist(sqlite_session, make_app(), make_tenant(), make_account(), disabled)
+        ctx = Context(_subject(make_account()), sqlite_session, {"app_id": APP_ID})
+
+        with pytest.raises(WorkspaceMemberDisabled) as caught:
+            load_workspace_role(ctx)
+
+        assert caught.value.code == 403
+        assert caught.value.error_code == OpenApiErrorCode.WORKSPACE_MEMBER_DISABLED
+
     def test_404s_a_caller_that_is_not_an_account(
         self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         persist(sqlite_session, make_app(), make_tenant(), make_membership(TenantAccountRole.ADMIN))
-        monkeypatch.setattr(loaders.application_services().workspaces.members, "get_role", never_reached)
+        monkeypatch.setattr(loaders.application_services().workspaces.members, "get_membership_access", never_reached)
         ctx = Context(_subject(), sqlite_session, {"app_id": APP_ID})
 
         with pytest.raises(NotFound, match="workspace not found"):

@@ -22,6 +22,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from enums.account import TenantAccountJoinStatus
 from libs.oauth_bearer import invalidate_oauth_token_cache
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentGrant, KnowledgeAgentGrantSpace, KnowledgeAgentRefreshToken
@@ -47,16 +48,27 @@ from services.oauth_device_contracts import ACCOUNT_ISSUER_SENTINEL
 logger = logging.getLogger(__name__)
 
 
-def member_active(session: Session, grant: KnowledgeAgentGrant) -> bool:
-    """Whether the grant's account is active and still a member of the grant's workspace."""
-    status = session.scalar(sa.select(Account.status).where(Account.id == grant.account_id))
+def account_member_active(session: Session, *, account_id: str, tenant_id: str) -> bool:
+    """Whether ``account_id`` is active and holds an active seat in ``tenant_id``.
+
+    Preconditions: ``session`` can read ``Account`` and ``TenantAccountJoin`` rows.
+    Postconditions: returns ``True`` only when ``Account.status == ACTIVE`` and
+    ``TenantAccountJoin.status == ACTIVE`` for ``tenant_id``; performs no Billing calls.
+    """
+    status = session.scalar(sa.select(Account.status).where(Account.id == account_id))
     member = session.scalar(
         sa.select(TenantAccountJoin.id).where(
-            TenantAccountJoin.tenant_id == grant.tenant_id,
-            TenantAccountJoin.account_id == grant.account_id,
+            TenantAccountJoin.tenant_id == tenant_id,
+            TenantAccountJoin.account_id == account_id,
+            TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
         )
     )
     return status == AccountStatus.ACTIVE and member is not None
+
+
+def member_active(session: Session, grant: KnowledgeAgentGrant) -> bool:
+    """Whether the grant's account is active and still holds an active seat in the grant's workspace."""
+    return account_member_active(session, account_id=grant.account_id, tenant_id=grant.tenant_id)
 
 
 class KnowledgeAgentTokenStore:
