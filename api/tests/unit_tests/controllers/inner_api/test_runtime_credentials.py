@@ -41,7 +41,6 @@ def test_runtime_credentials_payload_accepts_items() -> None:
 
 @patch("controllers.inner_api.runtime_credentials.encrypter.decrypt_token")
 @patch("controllers.inner_api.runtime_credentials.create_plugin_provider_manager")
-@pytest.mark.parametrize("sqlite_session", [(ProviderCredential,)], indirect=True)
 def test_runtime_model_credentials_resolve_returns_decrypted_values(
     mock_provider_manager_factory: MagicMock,
     mock_decrypt_token: MagicMock,
@@ -84,7 +83,9 @@ def test_runtime_model_credentials_resolve_returns_decrypted_values(
         ],
     }
     with app.test_request_context(json=payload):
-        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
+        body, status_code = unwrapped(
+            handler, sqlite_session, InnerRuntimeCredentialsResolvePayload.model_validate(payload)
+        )
 
     assert status_code == 200
     assert body["credentials"][0]["kind"] == "model"
@@ -95,7 +96,9 @@ def test_runtime_model_credentials_resolve_returns_decrypted_values(
 
 @patch("controllers.inner_api.runtime_credentials.create_plugin_provider_manager")
 def test_runtime_model_credentials_resolve_rejects_unknown_provider(
-    mock_provider_manager_factory: MagicMock, app: Flask
+    mock_provider_manager_factory: MagicMock,
+    app: Flask,
+    unbound_session: Session,
 ) -> None:
     provider_configurations = MagicMock()
     provider_configurations.get.return_value = None
@@ -110,7 +113,9 @@ def test_runtime_model_credentials_resolve_rejects_unknown_provider(
         "credentials": [{"credential_id": "credential-1", "provider": "missing", "kind": "model"}],
     }
     with app.test_request_context(json=payload):
-        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
+        body, status_code = unwrapped(
+            handler, unbound_session, InnerRuntimeCredentialsResolvePayload.model_validate(payload)
+        )
 
     assert status_code == 404
     assert "provider" in body["message"]
@@ -118,7 +123,6 @@ def test_runtime_model_credentials_resolve_rejects_unknown_provider(
 
 @patch("controllers.inner_api.runtime_credentials.create_provider_encrypter")
 @patch("controllers.inner_api.runtime_credentials.ToolManager")
-@pytest.mark.parametrize("sqlite_session", [(BuiltinToolProvider,)], indirect=True)
 def test_runtime_tool_credentials_resolve_returns_decrypted_values(
     mock_tool_manager: MagicMock,
     mock_create_encrypter: MagicMock,
@@ -158,7 +162,9 @@ def test_runtime_tool_credentials_resolve_returns_decrypted_values(
         ],
     }
     with app.test_request_context(json=payload):
-        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
+        body, status_code = unwrapped(
+            handler, sqlite_session, InnerRuntimeCredentialsResolvePayload.model_validate(payload)
+        )
 
     assert status_code == 200
     assert body["credentials"][0]["kind"] == "tool"
@@ -168,7 +174,6 @@ def test_runtime_tool_credentials_resolve_returns_decrypted_values(
 
 
 @patch("controllers.inner_api.runtime_credentials.ToolManager")
-@pytest.mark.parametrize("sqlite_session", [(BuiltinToolProvider,)], indirect=True)
 def test_runtime_tool_credentials_resolve_rejects_unknown_credential(
     mock_tool_manager: MagicMock,
     app: Flask,
@@ -196,13 +201,15 @@ def test_runtime_tool_credentials_resolve_rejects_unknown_credential(
         "credentials": [{"credential_id": "missing", "provider": "langgenius/tavily/tavily", "kind": "tool"}],
     }
     with app.test_request_context(json=payload):
-        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
+        body, status_code = unwrapped(
+            handler, sqlite_session, InnerRuntimeCredentialsResolvePayload.model_validate(payload)
+        )
 
     assert status_code == 404
     assert "credential" in body["message"]
 
 
-def test_runtime_credentials_resolve_rejects_unknown_kind(app: Flask) -> None:
+def test_runtime_credentials_resolve_rejects_unknown_kind(app: Flask, unbound_session: Session) -> None:
     handler = EnterpriseRuntimeCredentialsResolve()
     unwrapped = inspect.unwrap(handler.post)
     payload = {
@@ -210,7 +217,9 @@ def test_runtime_credentials_resolve_rejects_unknown_kind(app: Flask) -> None:
         "credentials": [{"credential_id": "credential-1", "provider": "x", "kind": "secret"}],
     }
     with app.test_request_context(json=payload):
-        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
+        body, status_code = unwrapped(
+            handler, unbound_session, InnerRuntimeCredentialsResolvePayload.model_validate(payload)
+        )
 
     assert status_code == 400
     assert "kind" in body["message"]

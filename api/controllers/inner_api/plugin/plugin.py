@@ -9,7 +9,6 @@ from controllers.console.wraps import setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.plugin.wraps import get_user_tenant, plugin_data
 from controllers.inner_api.wraps import plugin_inner_api_only
-from core.db.session_factory import session_factory
 from core.plugin.backwards_invocation.base import BaseBackwardsInvocation, BaseBackwardsInvocationResponse
 from core.plugin.backwards_invocation.encrypt import PluginEncrypter
 from core.plugin.backwards_invocation.model import PluginModelBackwardsInvocation
@@ -601,7 +600,8 @@ class PluginDownloadFileRequestApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, payload: RequestRequestDownloadFile):
+    @with_session(write=False)
+    def post(self, session: Session, payload: RequestRequestDownloadFile):
         """Adapt a shared file request result to the Plugin backward contract.
 
         ``FileRequestService`` rebuilds the caller's ``FileAccessScope`` and
@@ -609,8 +609,7 @@ class PluginDownloadFileRequestApi(Resource):
         the Plugin-selected external or internal files base URL, then returns
         the existing backward-invocation envelope.
         """
-        with session_factory.create_session() as session:
-            tenant_model = session.get(Tenant, payload.tenant_id)
+        tenant_model = session.get(Tenant, payload.tenant_id)
         if tenant_model is None:
             raise ValueError("tenant not found")
 

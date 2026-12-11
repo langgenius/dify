@@ -508,7 +508,6 @@ class TestPluginDownloadFileRequestApi:
         assert hasattr(api_instance, "post")
         assert callable(api_instance.post)
 
-    @pytest.mark.parametrize("sqlite_session", [(Tenant,)], indirect=True)
     @pytest.mark.parametrize(
         ("for_external", "expected_url"),
         [
@@ -561,7 +560,7 @@ class TestPluginDownloadFileRequestApi:
         }
 
         raw_post = inspect.unwrap(PluginDownloadFileRequestApi.post)
-        result = raw_post(api_instance, payload=mock_payload)
+        result = raw_post(api_instance, sqlite_session, payload=mock_payload)
 
         mock_service.request_download.assert_called_once_with(
             tenant_id=tenant.id,
@@ -596,7 +595,7 @@ class TestPluginDownloadFileRequestApi:
 
         raw_post = inspect.unwrap(PluginDownloadFileRequestApi.post)
         with pytest.raises(ValueError, match="tenant not found"):
-            raw_post(api_instance, payload=payload)
+            raw_post(api_instance, sqlite_session, payload=payload)
 
 
 class TestPluginFetchAppInfoApi:
