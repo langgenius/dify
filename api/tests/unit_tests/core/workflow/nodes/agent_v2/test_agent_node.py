@@ -69,6 +69,8 @@ from core.workflow.nodes.agent_v2.session_store import (
     WorkflowAgentSessionScope,
     WorkflowAgentWorkspaceStore,
 )
+from core.workflow.workflow_entry import WorkflowEntry
+from graphon.engine_events import NodeRunStartedEvent, NodeRunStreamChunkEvent
 from graphon.enums import (
     BuiltinNodeTypes,
     ErrorHandleMode,
@@ -328,6 +330,45 @@ class AgentMessageDeltaBackendClient(FakeAgentBackendRunClient):
                 ),
             ),
         )
+
+
+class CloseTrackingBackendClient(AgentMessageDeltaBackendClient):
+    def __init__(self, *, fail_cancel: bool = False) -> None:
+        super().__init__()
+        self.calls: list[tuple[str, str]] = []
+        self.fail_cancel = fail_cancel
+
+    @override
+    def stream_events(
+        self,
+        run_id: str,
+        *,
+        after: str | None = None,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> Iterator[RunEvent]:
+        try:
+            yield from super().stream_events(run_id, after=after, should_stop=should_stop)
+        finally:
+            self.calls.append(("stream_closed", run_id))
+
+    @override
+    def cancel_run(self, run_id: str, request: CancelRunRequest | None = None) -> CancelRunResponse:
+        assert request is not None
+        assert request.reason == "event_stream_closed"
+        self.calls.append(("cancel", run_id))
+        if self.fail_cancel:
+            raise AgentBackendStreamError("cancel request failed")
+        return super().cancel_run(run_id, request=request)
+
+    @override
+    def cancel_run_and_wait(
+        self,
+        run_id: str,
+        request: CancelRunRequest | None = None,
+        *,
+        after: str | None = None,
+    ) -> RunCancelledEvent:
+        raise AssertionError("closing the consumer must not wait for a terminal event")
 
 
 class ToolActivityBackendClient(FakeAgentBackendRunClient):
@@ -1794,6 +1835,41 @@ def test_agent_node_output_routes_suppress_tool_activity_and_stream_chunks():
     (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
     assert json.loads(action["data"]["tool_input"]) == {"script": "ls -la", "timeout": 30}
     assert action["data"]["tool_output"] == "a.txt"
+
+
+@pytest.mark.parametrize("fail_cancel", [False, True])
+def test_closing_workflow_agent_consumer_releases_stream_then_requests_cancel(fail_cancel: bool) -> None:
+    client = CloseTrackingBackendClient(fail_cancel=fail_cancel)
+    node = _node(agent_backend_client=client)
+    events = WorkflowEntry._run_node_with_layers(node)
+    try:
+        assert isinstance(next(events), NodeRunStartedEvent)
+        first_chunk = next(events)
+        assert isinstance(first_chunk, NodeRunStreamChunkEvent)
+        assert first_chunk.chunk == "hello "
+        assert client.calls == []
+    finally:
+        events.close()
+
+    events.close()
+    assert client.calls == [("stream_closed", client.run_id), ("cancel", client.run_id)]
+
+
+def test_closing_workflow_agent_after_backend_terminal_does_not_cancel() -> None:
+    client = CloseTrackingBackendClient()
+    node = _node(agent_backend_client=client)
+    events = WorkflowEntry._run_node_with_layers(node)
+    try:
+        assert isinstance(next(events), NodeRunStartedEvent)
+        first_chunk = next(events)
+        final_chunk = next(events)
+        assert isinstance(first_chunk, NodeRunStreamChunkEvent)
+        assert not first_chunk.is_final
+        assert isinstance(final_chunk, NodeRunStreamChunkEvent)
+        assert final_chunk.is_final
+    finally:
+        events.close()
+    assert client.calls == [("stream_closed", client.run_id)]
 
 
 def test_agent_node_non_stream_run_consumes_tool_events_without_logs():

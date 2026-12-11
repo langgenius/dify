@@ -695,11 +695,10 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         """
         stream_event_count = 0
         last_event_id: str | None = None
+        public_events = None
         try:
-            for public_event in self._agent_backend_client.stream_events(
-                run_id,
-                should_stop=self._is_graph_aborted,
-            ):
+            public_events = self._agent_backend_client.stream_events(run_id, should_stop=self._is_graph_aborted)
+            for public_event in public_events:
                 stream_event_count += 1
                 if public_event.id is not None:
                     last_event_id = public_event.id
@@ -750,6 +749,23 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                         error=f"Unexpected internal event type {internal_event.type!r}",
                         error_type="agent_backend_stream_error",
                     )
+        except GeneratorExit:
+            # The node owns this run. An early close must release the event
+            # connection and request cancellation, but cannot yield or wait
+            # for another stream event from the closed consumer.
+            if isinstance(public_events, Generator):
+                try:
+                    public_events.close()
+                except Exception:
+                    logger.warning("Failed to close Workflow Agent event stream: run_id=%s", run_id, exc_info=True)
+            try:
+                self._agent_backend_client.cancel_run(
+                    run_id,
+                    CancelRunRequest(reason="event_stream_closed", message="Workflow Agent event consumption stopped"),
+                )
+            except Exception:
+                logger.warning("Failed to cancel closed Workflow Agent run: run_id=%s", run_id, exc_info=True)
+            raise
         except AgentBackendError as error:
             cancellation = self._cancel_backend_run(
                 run_id,
