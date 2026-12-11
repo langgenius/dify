@@ -9,11 +9,12 @@ import datetime
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
+from typing import Annotated, Protocol
+
+from pydantic import BeforeValidator, StrictBool, StrictInt, StrictStr
 
 from domain.website_crawl.job_ref import StoredWebsiteSource, WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
-from services.data_source.website_crawl.errors import WebsiteCrawlInputError
 
 __all__ = [
     "ClaimedJob",
@@ -60,51 +61,44 @@ class WebsiteSourceMode(StrEnum):
     SCRAPE = "scrape"
 
 
+def _blank_as_unset(value: object) -> object:
+    """Read an empty string as an unset value; return every other value unchanged for type validation."""
+    return None if value == "" else value
+
+
 @dataclass(frozen=True, slots=True)
 class CrawlOptions:
     """How far a crawl reaches. Providers ignore the options they do not support.
 
-    Callers send these options as loosely typed JSON and each value is forwarded to the provider as sent,
-    so it is typed as what it is: an unvalidated value. ``includes`` and ``excludes`` are comma-separated
-    path patterns; a provider that filters by path reads them through ``include_paths`` and
-    ``exclude_paths``.
+    Validated at the request boundary, so a value of the wrong type never reaches a provider. ``includes``
+    and ``excludes`` are comma-separated path patterns; a provider that filters by path reads them through
+    ``include_paths`` and ``exclude_paths``.
     """
 
-    limit: object = 1
-    crawl_sub_pages: object = False
-    only_main_content: object = False
-    includes: object = None
-    excludes: object = None
-    prompt: object = None
-    max_depth: object = None
-    use_sitemap: object = True
+    limit: StrictInt = 1
+    crawl_sub_pages: StrictBool = False
+    only_main_content: StrictBool = False
+    includes: StrictStr | None = None
+    excludes: StrictStr | None = None
+    prompt: StrictStr | None = None
+    # The console sends an empty string for a depth the user left blank.
+    max_depth: Annotated[StrictInt | None, BeforeValidator(_blank_as_unset)] = None
+    use_sitemap: StrictBool = True
 
     def include_paths(self) -> list[str]:
-        """Return the path patterns to crawl. Raises ``WebsiteCrawlInputError`` when ``includes`` is not text."""
-        return _path_patterns(self.includes, "includes")
+        return self.includes.split(",") if self.includes else []
 
     def exclude_paths(self) -> list[str]:
-        """Return the path patterns to skip. Raises ``WebsiteCrawlInputError`` when ``excludes`` is not text."""
-        return _path_patterns(self.excludes, "excludes")
-
-
-def _path_patterns(value: object, name: str) -> list[str]:
-    # Crawling without a filter the caller sent would crawl pages the caller excluded, so a filter that
-    # is not text is refused instead of being read as "no filter".
-    if value is None:
-        return []
-    if not isinstance(value, str):
-        raise WebsiteCrawlInputError(f"{name} must be a comma-separated string")
-    return value.split(",") if value else []
+        return self.excludes.split(",") if self.excludes else []
 
 
 @dataclass(frozen=True, slots=True)
 class StartCrawlCommand:
-    """A crawl request. ``options`` is the option mapping exactly as the caller sent it."""
+    """A crawl request validated at the request boundary: ``url`` is an absolute http or https address."""
 
     provider: WebsiteCrawlProvider
     url: str
-    options: Mapping[str, object]
+    options: CrawlOptions
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,9 +207,7 @@ class WebsiteCrawlGateway(Protocol):
     the request, and ``WebsiteCrawlProviderAnswerError`` when the provider's answer cannot be used.
     """
 
-    def start_crawl(self, credential: ProviderCredential, url: str, options: CrawlOptions) -> ProviderCrawlStart:
-        """Start a crawl. Raises ``WebsiteCrawlInputError`` for an option the provider reads but cannot use."""
-        ...
+    def start_crawl(self, credential: ProviderCredential, url: str, options: CrawlOptions) -> ProviderCrawlStart: ...
 
     def get_progress(self, credential: ProviderCredential, job_id: str) -> ProviderCrawlProgress: ...
 

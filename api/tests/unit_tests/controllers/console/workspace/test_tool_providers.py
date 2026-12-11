@@ -59,7 +59,6 @@ from controllers.console.workspace.tool_providers import (
     WorkflowToolCreatePayload,
     WorkflowToolDeletePayload,
     WorkflowToolUpdatePayload,
-    is_valid_url,
 )
 from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from core.tools.entities.api_entities import ToolProviderApiEntity as CoreToolProviderApiEntity
@@ -272,15 +271,6 @@ class TestToolProviderApisCases:
             return_value=SimpleNamespace(credential_queries=query),
         ):
             yield query
-
-    class TestUtils:
-        def test_is_valid_url(self) -> None:
-            assert is_valid_url("https://example.com")
-            assert is_valid_url("http://example.com")
-            assert not is_valid_url("")
-            assert not is_valid_url("ftp://example.com")
-            assert not is_valid_url("not-a-url")
-            assert not is_valid_url(None)  # type: ignore[arg-type]
 
     class TestToolProviderListApi:
         def test_get_success(self, app: Flask) -> None:

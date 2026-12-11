@@ -19,6 +19,18 @@ export const zErrorResponse = z.object({
 })
 
 /**
+ * CrawlCredentialInvalidError
+ *
+ * {message}
+ */
+export const zCrawlCredentialInvalidError = zErrorResponse.and(
+  z.object({
+    code: z.literal('crawl_credential_invalid'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * CrawlFailedError
  *
  * {message}
@@ -31,6 +43,20 @@ export const zCrawlFailedError = zErrorResponse.and(
 )
 
 /**
+ * CrawlOptions
+ */
+export const zCrawlOptions = z.object({
+  crawl_sub_pages: z.boolean().optional().default(false),
+  excludes: z.string().nullish(),
+  includes: z.string().nullish(),
+  limit: z.int().optional().default(1),
+  max_depth: z.int().nullish(),
+  only_main_content: z.boolean().optional().default(false),
+  prompt: z.string().nullish(),
+  use_sitemap: z.boolean().optional().default(true),
+})
+
+/**
  * WebsiteCrawlProvider
  *
  * A website crawl provider.
@@ -41,9 +67,9 @@ export const zWebsiteCrawlProvider = z.enum(['firecrawl', 'jinareader', 'watercr
  * WebsiteCrawlPayload
  */
 export const zWebsiteCrawlPayload = z.object({
-  options: z.record(z.string(), z.unknown()),
+  options: zCrawlOptions,
   provider: zWebsiteCrawlProvider,
-  url: z.string(),
+  url: z.url(),
 })
 
 /**

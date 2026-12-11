@@ -11,7 +11,6 @@ from services.data_source.website_crawl.contracts import CrawledPage, CrawlOptio
 from services.data_source.website_crawl.errors import (
     WebsiteCrawlCredentialError,
     WebsiteCrawlError,
-    WebsiteCrawlInputError,
     WebsiteCrawlJobError,
     WebsiteCrawlProviderAnswerError,
     WebsiteCrawlProviderError,
@@ -97,7 +96,7 @@ def test_a_single_page_crawl_keeps_the_one_page_defaults() -> None:
         return httpx.Response(200, json={"uuid": "job-1"})
 
     _gateway(handler).start_crawl(
-        _credential(), "https://example.com", CrawlOptions(limit=5, max_depth=3, includes=["blog/*"], excludes=7)
+        _credential(), "https://example.com", CrawlOptions(limit=5, max_depth=3, includes="blog/*", excludes="admin/*")
     )
 
     assert bodies[0]["options"]["spider_options"] == {
@@ -107,18 +106,6 @@ def test_a_single_page_crawl_keeps_the_one_page_defaults() -> None:
         "exclude_paths": [],
         "include_paths": [],
     }
-
-
-@pytest.mark.parametrize("field", ["includes", "excludes"])
-@pytest.mark.parametrize("value", [["blog/*"], [], 0, False])
-def test_a_sub_page_crawl_refuses_a_path_filter_that_is_not_text(field: str, value: object) -> None:
-    def handler(_request: httpx.Request) -> httpx.Response:
-        raise AssertionError("no request expected")
-
-    with pytest.raises(WebsiteCrawlInputError, match=f"{field} must be a comma-separated string"):
-        _gateway(handler).start_crawl(
-            _credential(), "https://example.com", CrawlOptions(crawl_sub_pages=True, **{field: value})
-        )
 
 
 def test_a_credential_without_an_api_key_is_refused_before_any_request() -> None:

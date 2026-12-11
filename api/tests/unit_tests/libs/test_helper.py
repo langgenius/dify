@@ -24,6 +24,7 @@ from libs.helper import (
     escape_like_pattern,
     extract_remote_ip,
     extract_tenant_id,
+    http_url,
 )
 from models.account import Account
 from models.model import EndUser
@@ -267,6 +268,19 @@ class TestEmailValidator:
     def test_invalid_email_rejected(self) -> None:
         with pytest.raises(ValueError, match="not a valid email"):
             email("not-an-email")
+
+
+class TestHttpUrlValidator:
+    @pytest.mark.parametrize("url", ["https://example.com", "http://example.com/docs?page=1", "HTTPS://Example.com"])
+    def test_absolute_http_address_is_kept_as_sent(self, url: str) -> None:
+        assert http_url(url) == url
+
+    @pytest.mark.parametrize(
+        "url", ["", "not-a-url", "example.com", "ftp://example.com", "https://", "javascript:alert(1)", "http://[::1"]
+    )
+    def test_anything_else_is_rejected(self, url: str) -> None:
+        with pytest.raises(ValueError, match="URL"):
+            http_url(url)
 
 
 class TestAlphanumericValidator:

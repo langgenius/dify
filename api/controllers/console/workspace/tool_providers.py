@@ -89,17 +89,6 @@ from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 logger = logging.getLogger(__name__)
 
 
-def is_valid_url(url: str) -> bool:
-    if not url:
-        return False
-
-    try:
-        parsed = urlparse(url)
-        return all([parsed.scheme, parsed.netloc]) and parsed.scheme in ["http", "https"]
-    except (ValueError, TypeError):
-        return False
-
-
 class ToolProviderListQuery(BaseModel):
     type: Literal["builtin", "model", "api", "workflow", "mcp"] | None = None
 

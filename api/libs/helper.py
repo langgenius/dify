@@ -12,11 +12,12 @@ from contextlib import contextmanager
 from datetime import datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Annotated, Any, Protocol, cast, overload, override
+from urllib.parse import urlparse
 from zoneinfo import available_timezones
 
 from flask import Request, Response, stream_with_context
 from flask_restx import fields
-from pydantic import BaseModel, ConfigDict, TypeAdapter, with_config
+from pydantic import BaseModel, ConfigDict, TypeAdapter, WithJsonSchema, with_config
 from pydantic.functional_validators import AfterValidator
 from typing_extensions import TypedDict
 
@@ -246,6 +247,21 @@ def email(email):
 
 
 EmailStr = Annotated[str, AfterValidator(email)]
+
+
+def http_url(url: str) -> str:
+    """Return ``url`` unchanged when it is an absolute http or https address with a host.
+
+    Raises ``ValueError`` for anything else, including an empty string, a bare host, another scheme, or a
+    URL that cannot be parsed. Nothing is normalized, so the caller keeps the address exactly as sent.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("URL must be an absolute http or https address.")
+    return url
+
+
+HttpUrlStr = Annotated[str, AfterValidator(http_url), WithJsonSchema({"format": "uri", "type": "string"})]
 
 
 def parse_uuid_str_or_none(value: str | None) -> str | None:

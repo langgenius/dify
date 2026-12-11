@@ -3,28 +3,36 @@ from contextlib import contextmanager
 from http import HTTPStatus
 
 from flask_restx import Resource
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator
 
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.datasets.error import WebsiteCrawlRequestError
+from controllers.console.datasets.error import WebsiteCrawlCredentialRequestError, WebsiteCrawlRequestError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
-from libs.helper import dump_response
+from libs.helper import HttpUrlStr, dump_response
 from machinery.context import RequestContext
 from services.credentials.refresh import CredentialRefreshUnavailableError
-from services.data_source.website_crawl.contracts import StartCrawlCommand
-from services.data_source.website_crawl.errors import WebsiteCrawlError
+from services.data_source.website_crawl.contracts import CrawlOptions, StartCrawlCommand
+from services.data_source.website_crawl.errors import WebsiteCrawlCredentialError, WebsiteCrawlError
 
 
 class WebsiteCrawlPayload(BaseModel):
     provider: WebsiteCrawlProvider
-    url: str
-    options: dict[str, object]
+    url: HttpUrlStr
+    options: CrawlOptions
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _require_options(cls, value: object) -> object:
+        """Reject an empty option object; any other value is left to the ``CrawlOptions`` validation."""
+        if value == {}:
+            raise ValueError("Options are required")
+        return value
 
 
 class WebsiteCrawlStatusQuery(BaseModel):
@@ -81,20 +89,22 @@ register_response_schema_models(console_ns, WebsiteCrawlResponse, WebsiteCrawlPr
 
 @contextmanager
 def _crawl_errors() -> Generator[None]:
-    """Report every crawl failure as the legacy 500 ``crawl_failed`` response, with the failure as its message.
+    """Report a credential the workspace must fix as 400, and any other crawl failure as the legacy 500.
 
-    These routes have always reported a temporarily unavailable credential refresh the same way, not as
-    the 503 other routes give it.
+    Both carry the failure as their message. These routes have always reported a temporarily unavailable
+    credential refresh as the 500, not as the 503 other routes give it.
     """
     try:
         yield
+    except WebsiteCrawlCredentialError as error:
+        raise WebsiteCrawlCredentialRequestError(str(error)) from error
     except (WebsiteCrawlError, CredentialRefreshUnavailableError) as error:
         raise WebsiteCrawlRequestError(str(error)) from error
 
 
 @console_ns.route("/website/crawl")
 class WebsiteCrawlApi(Resource):
-    @error_responses(WebsiteCrawlRequestError)
+    @error_responses(WebsiteCrawlRequestError, WebsiteCrawlCredentialRequestError)
     @console_ns.doc("crawl_website")
     @console_ns.doc(description="Crawl website content")
     @console_ns.expect(console_ns.models[WebsiteCrawlPayload.__name__])
@@ -111,7 +121,7 @@ class WebsiteCrawlApi(Resource):
 
 @console_ns.route("/website/crawl/status/<string:job_id>")
 class WebsiteCrawlStatusApi(Resource):
-    @error_responses(WebsiteCrawlRequestError)
+    @error_responses(WebsiteCrawlRequestError, WebsiteCrawlCredentialRequestError)
     @console_ns.doc("get_crawl_status")
     @console_ns.doc(description="Get website crawl status")
     @console_ns.doc(params={"job_id": "Crawl job ID", "provider": "Crawl provider (firecrawl/watercrawl/jinareader)"})
