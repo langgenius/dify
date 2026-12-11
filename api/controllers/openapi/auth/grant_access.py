@@ -16,8 +16,6 @@ from controllers.openapi.auth.loaders import load_app, load_workspace, route_has
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
-from libs.hashing import sha256_hex
-from libs.rate_limit import enforce_bearer_rate_limit
 from services.authorization_server.contracts import ChallengeError, VerifiedBearer, challenge
 from services.openapi_resource.profile import OPENAPI_RESOURCE
 
@@ -37,11 +35,10 @@ def openapi_challenge(*, error: ChallengeError | None = None, scope: str | None 
 
 
 def authenticate_oauth_token(token: str) -> AuthContext:
-    """Rate-limit then verify a bearer whose rows live in ``oauth_access_tokens``; raises ``InvalidToken``.
+    """Verify a bearer whose rows live in ``oauth_access_tokens``; raises ``InvalidToken``.
 
     Whether it is bound to a grant is read from its row, never from its prefix.
     """
-    enforce_bearer_rate_limit(sha256_hex(token))
     verified = application_services().authorization_server.verifier.verify(token, resource=OPENAPI_RESOURCE.path)
     return AuthContext(
         token_type=verified.token_type,

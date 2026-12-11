@@ -21,7 +21,6 @@ from libs.device_flow_security import (
 )
 from libs.hashing import sha256_hex
 from libs.helper import RateLimiter
-from libs.rate_limit import LIMIT_APPROVE_EXT_PER_EMAIL
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_application_service import (
     ExternalApprovalLimiter,
@@ -45,6 +44,9 @@ logger = logging.getLogger(__name__)
 
 _EMAIL_FIELD = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+$")
 _OAUTH_TOKEN_BODY_BYTES = 32
+# External-SSO approvals one subject email may make per window.
+EXTERNAL_APPROVALS_PER_EMAIL = 10
+EXTERNAL_APPROVAL_WINDOW = timedelta(hours=1)
 _RESERVE_APPROVAL_NONCE_LUA = """
 local current = redis.call('GET', KEYS[1])
 if current == ARGV[1] then return 1 end
@@ -297,8 +299,8 @@ class RedisExternalApprovalLimiter(ExternalApprovalLimiter):
     def __init__(self, *, redis: RedisClientWrapper) -> None:
         self._rate_limiter = RateLimiter(
             prefix="rl:subject_email",
-            max_attempts=LIMIT_APPROVE_EXT_PER_EMAIL.limit,
-            time_window=int(LIMIT_APPROVE_EXT_PER_EMAIL.window.total_seconds()),
+            max_attempts=EXTERNAL_APPROVALS_PER_EMAIL,
+            time_window=int(EXTERNAL_APPROVAL_WINDOW.total_seconds()),
             redis_client=redis,
         )
 

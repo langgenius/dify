@@ -109,10 +109,7 @@ def test_the_knowledge_section_names_only_blocked_bases_the_member_can_read(cons
     assert (world.tenant, world.member) in world.spaces.checks
 
 
-def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(
-    console: FlaskClient, world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("services.knowledge_agent.authentication.enforce_bearer_rate_limit", lambda _hash: None)
+def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(console: FlaskClient, world: World) -> None:
     verifier, challenge = pkce()
     query = authorization_query(world, resource=MCP_URL, code_challenge=challenge)
     sections = {"knowledge_bases": {"knowledge_base_ids": ["kb-finance"]}}

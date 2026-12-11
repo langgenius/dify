@@ -7,39 +7,45 @@ Each is served at `/openapi/v1/oauth/...` and at the knowledge server's original
 from __future__ import annotations
 
 import json
+from http import HTTPStatus
 from typing import Any
 from urllib.parse import parse_qsl
 
 from flask import Response, request
 from flask_restx import Resource
 
+from controllers.common.authorization_server import authorization_server_status
 from controllers.mcp import api, mcp_ns, shared_bp
 from controllers.mcp._http import BodyTooLargeError, json_response, read_body, too_large
 from extensions.ext_application_services import application_services
 from libs.helper import extract_remote_ip
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES
-from services.authorization_server.contracts import AccessError, OAuthError
+from services.authorization_server.errors import AuthorizationServerError, OAuthError, OAuthErrorCode
 
 
-def _oauth_error(exc: OAuthError) -> Response:
+def _oauth_error(error: AuthorizationServerError) -> Response:
     """The RFC 6749 error body; rate-limit refusals also say when to retry (``Retry-After``)."""
-    headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
-    return json_response({"error": exc.error, "error_description": exc.description}, exc.status, headers)
+    retry_after = error.retry_after if isinstance(error, OAuthError) else None
+    headers = {"Retry-After": str(retry_after)} if retry_after is not None else None
+    body = {"error": error.code, "error_description": error.message}
+    return json_response(body, authorization_server_status(error), headers)
+
+
+def _body_too_large() -> Response:
+    body = {"error": OAuthErrorCode.INVALID_REQUEST, "error_description": "The request body is too large"}
+    return json_response(body, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
 
 
 def _form() -> dict[str, Any]:
-    """Token and revocation bodies are form-encoded; JSON is tolerated."""
-    try:
-        raw = read_body()
-    except BodyTooLargeError as exc:
-        raise OAuthError("invalid_request", "The request body is too large", 413) from exc
+    """Token and revocation bodies are form-encoded; JSON is tolerated. Raises ``BodyTooLargeError``."""
+    raw = read_body()
     if (request.mimetype or "").endswith("json"):
         try:
             parsed = json.loads(raw or "{}")
         except ValueError as exc:
-            raise OAuthError("invalid_request", "Body must be a JSON object") from exc
+            raise OAuthError(OAuthErrorCode.INVALID_REQUEST, "Body must be a JSON object") from exc
         if not isinstance(parsed, dict):
-            raise OAuthError("invalid_request", "Body must be a JSON object")
+            raise OAuthError(OAuthErrorCode.INVALID_REQUEST, "Body must be a JSON object")
         return parsed
     return dict(parse_qsl(raw, keep_blank_values=True))
 
@@ -59,14 +65,10 @@ class McpOAuthRegisterApi(Resource):
             except ValueError:
                 body = None
             if not isinstance(body, dict):
-                raise OAuthError("invalid_client_metadata", "Body must be a JSON object")
+                raise OAuthError(OAuthErrorCode.INVALID_CLIENT_METADATA, "Body must be a JSON object")
             return json_response(server.register_client(body, ip_address=extract_remote_ip(request)), 201)
-        except OAuthError as exc:
+        except AuthorizationServerError as exc:
             return _oauth_error(exc)
-        except AccessError as exc:
-            return json_response(
-                {"error": exc.code, "error_description": exc.message}, 404 if exc.status == 404 else 400
-            )
 
 
 shared_bp.add_url_rule("/oauth/register", view_func=McpOAuthRegisterApi.as_view("oauth_register", api))
@@ -82,6 +84,8 @@ class McpOAuthTokenApi(Resource):
             tokens = authorization_server.server.exchange_token(
                 _form(), authorization_server.urls.for_request(request.host_url)
             )
+        except BodyTooLargeError:
+            return _body_too_large()
         except OAuthError as exc:
             return _oauth_error(exc)
         return json_response(tokens, 200, {"Pragma": "no-cache"})
@@ -97,6 +101,8 @@ class McpOAuthRevokeApi(Resource):
         # response-contract:ignore RFC 7009 revocation response
         try:
             application_services().authorization_server.server.revoke_token(_form())
+        except BodyTooLargeError:
+            return _body_too_large()
         except OAuthError as exc:
             return _oauth_error(exc)
         return Response("", status=200)

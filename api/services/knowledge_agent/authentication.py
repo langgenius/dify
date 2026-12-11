@@ -15,16 +15,16 @@ import secrets
 from datetime import timedelta
 
 from libs.hashing import sha256_hex
-from libs.rate_limit import enforce_bearer_rate_limit
 from services.authorization_server.contracts import BearerVerifier, Clock, InvalidToken
-from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal, KnowledgeConnections
+from services.knowledge_agent.contracts import KnowledgeAgentPrincipal, KnowledgeConnections
+from services.knowledge_agent.errors import AgentAccessDisabledError, InvalidBearerError
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 
 _TOUCH_INTERVAL = timedelta(minutes=5)
 
 
 class KnowledgeAgentBearerAuthentication:
-    """Turns a grant-bound bearer into the connection it stands for, or the reason it is refused."""
+    """Turns a grant-bound bearer into the connection it stands for, or refuses it."""
 
     def __init__(
         self,
@@ -37,30 +37,32 @@ class KnowledgeAgentBearerAuthentication:
         self._connections = connections
         self._now = clock
 
-    def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
-        """Verify the bearer and re-check its connection; also records the connection's last use."""
-        invalid = KnowledgeAgentAuthFailure(401, "invalid_token")
+    def authenticate(self, token: str) -> KnowledgeAgentPrincipal:
+        """Verify the bearer and re-check its connection; also records the connection's last use.
+
+        Raises ``InvalidBearerError`` for a bearer that stands for no live connection of an active
+        member, and ``AgentAccessDisabledError`` while the workspace has agent access turned off.
+        """
         token_hash = sha256_hex(token)
-        enforce_bearer_rate_limit(token_hash)
         try:
             bearer = self._verifier.verify(token, resource=KNOWLEDGE_RESOURCE.path)
-        except InvalidToken:
-            return invalid
+        except InvalidToken as error:
+            raise InvalidBearerError() from error
         now = self._now()
         found = self._connections.bearer(bearer.token_id, now=now)
         if found is None:
-            return invalid
+            raise InvalidBearerError()
         # Read again here: a rotation since the lookup leaves the row holding another bearer (none once it is revoked).
         if found.token_hash is None or not secrets.compare_digest(found.token_hash, token_hash):
-            return invalid
+            raise InvalidBearerError()
         if not found.grant_live:
-            return invalid
+            raise InvalidBearerError()
         if not found.account_active:
-            return invalid
+            raise InvalidBearerError()
         if not found.member or found.tenant_id is None:
-            return invalid
+            raise InvalidBearerError()
         if not found.workspace_enabled:
-            return KnowledgeAgentAuthFailure(403, "agent_access_disabled")
+            raise AgentAccessDisabledError()
         if found.last_used_at is None or now - found.last_used_at > _TOUCH_INTERVAL:
             self._connections.touch(
                 grant_id=found.grant_id, token_id=bearer.token_id, now=now, stale_before=now - _TOUCH_INTERVAL

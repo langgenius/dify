@@ -12,13 +12,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from extensions.application_services.authorization_server import authorization_server_settings
 from libs.datetime_utils import ensure_aware_utc
 from models.oauth import OAuthRefreshToken
-from services.authorization_server.contracts import AccessError, OAuthError
+from services.authorization_server.errors import AuthorizationServerError, OAuthError
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     URLS,
     authorize,
     client_registry,
     exchange,
+    http_status,
     knowledge_agent_world,
     register,
 )
@@ -36,10 +37,10 @@ def test_with_registration_off_no_client_registers_or_signs_in_by_registration(
     with knowledge_agent_world(sqlite_session_factory, settings=settings) as world:
         with pytest.raises(OAuthError) as refused:
             register(world)
-        assert (refused.value.status, refused.value.error) == (403, "access_denied")
-        with pytest.raises(AccessError) as unknown:
+        assert (http_status(refused.value), refused.value.code) == (403, "access_denied")
+        with pytest.raises(AuthorizationServerError) as unknown:
             authorize(world, client_id=earlier["client_id"], spaces=["kb-handbook"])
-        assert (unknown.value.status, unknown.value.code, unknown.value.message) == (
+        assert (http_status(unknown.value), unknown.value.code, unknown.value.message) == (
             422,
             "invalid_client",
             "Unknown client",
@@ -64,9 +65,9 @@ def test_a_metadata_url_of_an_unlisted_host_is_refused_before_it_is_fetched(
     )
     listed = "https://AGENT.example:8443/client.json"
     for url in ("https://evil.example/client.json", "https://sub.agent.example/client.json", listed):
-        with pytest.raises(AccessError) as refused:
+        with pytest.raises(AuthorizationServerError) as refused:
             registry.resolve(url)
-        assert (refused.value.status, refused.value.code) == (422, "invalid_client")
+        assert (http_status(refused.value), refused.value.code) == (422, "invalid_client")
     assert fetched == [listed]
 
 

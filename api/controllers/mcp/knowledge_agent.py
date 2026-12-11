@@ -12,11 +12,15 @@ host name, cannot present. The request's host is never added to it.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
+from http import HTTPStatus
 from urllib.parse import urlsplit
 
 from flask import Response, request
 from flask_restx import Resource
 
+from controllers.common.authorization_server import status_for
+from controllers.common.bearer_rate_limit import enforce_bearer_rate_limit
 from controllers.mcp import api, mcp_ns, shared_bp
 from controllers.mcp._http import BodyTooLargeError, json_response, read_body, too_large
 from core.mcp import types as mcp_types
@@ -24,14 +28,20 @@ from core.mcp.types import negotiate_protocol_version
 from extensions.ext_application_services import application_services
 from libs.token import extract_bearer_token
 from services.authorization_server.contracts import (
-    CONNECTIONS_UNAVAILABLE,
+    AuthorizationUrls,
     AuthorizationUrlSettings,
     ChallengeError,
     challenge,
     is_loopback_url,
 )
-from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure
+from services.authorization_server.errors import CONNECTIONS_UNAVAILABLE
+from services.knowledge_agent.errors import AgentAccessDisabledError, InvalidBearerError, KnowledgeAgentError
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
+
+_BEARER_REFUSALS: Mapping[type[KnowledgeAgentError], HTTPStatus] = {
+    InvalidBearerError: HTTPStatus.UNAUTHORIZED,
+    AgentAccessDisabledError: HTTPStatus.FORBIDDEN,
+}
 
 
 def _origin_allowed(origin: str | None, configured: AuthorizationUrlSettings) -> bool:
@@ -49,6 +59,16 @@ def _origin_allowed(origin: str | None, configured: AuthorizationUrlSettings) ->
     if origins:
         return origin.rstrip("/") in origins
     return is_loopback_url(origin)
+
+
+def _bearer_refusal(refused: KnowledgeAgentError, urls: AuthorizationUrls) -> Response:
+    """401 with a challenge to sign in again, or 403 while the workspace has agents turned off."""
+    status = status_for(refused, _BEARER_REFUSALS)
+    body = {"error": refused.code, "error_description": refused.message}
+    if status is not HTTPStatus.UNAUTHORIZED:
+        return json_response(body, status)
+    refusal = challenge(KNOWLEDGE_RESOURCE, urls, served_path=request.path, error=ChallengeError.INVALID_TOKEN)
+    return json_response(body, status, {"WWW-Authenticate": refusal})
 
 
 def _origin_of(url: str) -> str:
@@ -76,20 +96,11 @@ class KnowledgeAgentMcpApi(Resource):
                 401,
                 {"WWW-Authenticate": challenge(KNOWLEDGE_RESOURCE, urls, served_path=request.path)},
             )
-        auth = knowledge_agent.authentication.authenticate(token)
-        if isinstance(auth, KnowledgeAgentAuthFailure):
-            if auth.status == 401:
-                refusal = challenge(
-                    KNOWLEDGE_RESOURCE, urls, served_path=request.path, error=ChallengeError.INVALID_TOKEN
-                )
-                return json_response(
-                    {"error": auth.error, "error_description": "The access token is invalid or expired"},
-                    401,
-                    {"WWW-Authenticate": refusal},
-                )
-            return json_response(
-                {"error": auth.error, "error_description": "Agent access is turned off for this workspace"}, auth.status
-            )
+        enforce_bearer_rate_limit(token)
+        try:
+            auth = knowledge_agent.authentication.authenticate(token)
+        except (InvalidBearerError, AgentAccessDisabledError) as refused:
+            return _bearer_refusal(refused, urls)
 
         try:
             message = json.loads(read_body() or "null")

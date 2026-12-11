@@ -7,7 +7,8 @@ from sqlalchemy import select
 
 from models.account import Account, AccountStatus
 from models.oauth import OAuthAccessToken, OAuthGrant
-from services.authorization_server.contracts import AccessError, ConsentSection, OAuthError
+from services.authorization_server.contracts import ConsentSection
+from services.authorization_server.errors import AuthorizationServerError, OAuthError
 from services.openapi_resource.profile import OPENAPI_RESOURCE
 from tests.helpers.unit.knowledge_agent import (
     MCP_URL,
@@ -17,6 +18,7 @@ from tests.helpers.unit.knowledge_agent import (
     authorize,
     decide,
     exchange,
+    http_status,
     register,
 )
 from tests.unit_tests.services.authorization_server.conftest import NOTES_URL, NotesPolicy
@@ -49,13 +51,13 @@ def test_a_consent_answer_without_reach_or_scopes_means_this_workspace_and_read_
     ],
 )
 def test_an_unknown_reach_or_scope_is_refused_not_widened(world: World, answer: dict[str, object], code: str) -> None:
-    with pytest.raises(AccessError) as refused:
+    with pytest.raises(AuthorizationServerError) as refused:
         decide(world, client_id=register(world), resource=OPENAPI_URL, **answer)
-    assert (refused.value.status, refused.value.code) == (422, code)
+    assert (http_status(refused.value), refused.value.code) == (422, code)
 
 
 def test_knowledge_offers_one_workspace_only(world: World) -> None:
-    with pytest.raises(AccessError) as refused:
+    with pytest.raises(AuthorizationServerError) as refused:
         decide(
             world,
             client_id=register(world),

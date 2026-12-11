@@ -2760,6 +2760,7 @@ forbidden_modules =
     services.authorization_server
 ignore_imports =
     services.knowledge_agent.** -> services.authorization_server.contracts
+    services.knowledge_agent.** -> services.authorization_server.errors
     services.openapi_resource.** -> services.authorization_server.contracts
 allow_indirect_imports = True
 

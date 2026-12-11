@@ -11,7 +11,6 @@ from libs.datetime_utils import utc_now
 from libs.hashing import sha256_hex
 from libs.uuid_utils import uuidv7
 from services.authorization_server.contracts import (
-    AccessError,
     Clock,
     Connection,
     ConnectionDirectory,
@@ -20,6 +19,7 @@ from services.authorization_server.contracts import (
     IssuedToken,
     RevocationReason,
 )
+from services.authorization_server.errors import ConnectionNotFoundError
 from services.authorization_server.ports import GrantRepository, NewGrant, StoredSecret
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 
@@ -53,7 +53,7 @@ class Connections(ConnectionDirectory):
             reason=RevocationReason.DISCONNECTED,
         )
         if not revoked:
-            raise AccessError(404, "connection_not_found", "Connection not found")
+            raise ConnectionNotFoundError()
 
 
 class PersonalTokenIssuer(GrantIssuer):

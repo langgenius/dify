@@ -58,7 +58,7 @@ def app(world: World, monkeypatch: pytest.MonkeyPatch, config_overrides: Callabl
     """The deployment's blueprints with openapi off; the knowledge and OAuth routes run over the world's services."""
     config_overrides(OPENAPI_ENABLED=False)
     replace_blueprints(monkeypatch, (module for module in BLUEPRINT_MODULES if module != "controllers.mcp"))
-    monkeypatch.setattr("services.knowledge_agent.authentication.enforce_bearer_rate_limit", lambda _hash: None)
+    monkeypatch.setattr(knowledge_route, "enforce_bearer_rate_limit", lambda _token: None)
     facade = FakeKnowledgeFacade()
     monkeypatch.setattr(KNOWLEDGE_FS_RUNTIME, lambda _maker: FakeKnowledgeRuntime(facade=facade))
     services = world_application_services(world, facade)

@@ -24,6 +24,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
 from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, TokenType
+from controllers.common.authorization_server import authorization_server_status
+from controllers.console.knowledge_fs.agent_access import knowledge_agent_status
 from enums.account import TenantAccountRole
 from extensions.application_services.authorization_server import (
     AuthorizationServerServices,
@@ -61,11 +63,13 @@ from services.authorization_server.contracts import (
     Clock,
     ConsentSection,
 )
+from services.authorization_server.errors import AuthorizationServerError
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.verify import TokenVerifier
 from services.knowledge_agent.authentication import KnowledgeAgentBearerAuthentication
 from services.knowledge_agent.connections import KnowledgeAgentConnectionService
 from services.knowledge_agent.contracts import PersonalTokenRequest
+from services.knowledge_agent.errors import KnowledgeAgentError
 from services.knowledge_agent.oauth import PERSONAL_TOKEN_DEFAULT_DAYS
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.profile import KNOWLEDGE_ORIGINAL_PATH, KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
@@ -737,6 +741,22 @@ def knowledge_agent_world(
         documents=documents,
         deployment=deployment,
     )
+
+
+def http_status(error: AuthorizationServerError | KnowledgeAgentError) -> int:
+    """The status the Console and OAuth routes answer ``error`` with."""
+    if isinstance(error, KnowledgeAgentError):
+        return knowledge_agent_status(error)
+    return authorization_server_status(error)
+
+
+def bearer_refusal(world: World, token: str) -> type[KnowledgeAgentError] | None:
+    """The refusal the knowledge endpoint's authentication raises for ``token``; None when it is admitted."""
+    try:
+        world.authentication.authenticate(token)
+    except KnowledgeAgentError as refused:
+        return type(refused)
+    return None
 
 
 def console(world: World, account_id: str | None = None, *, tenant_id: str | None = None) -> RequestContext:

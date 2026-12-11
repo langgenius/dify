@@ -1,4 +1,4 @@
-"""Types, errors and ports shared by the authorization server modules, and what a resource registers with.
+"""Types and ports shared by the authorization server modules, and what a resource registers with.
 
 Nothing here touches the database or Redis, so a resource's own contracts can import it.
 """
@@ -9,15 +9,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Protocol
 from urllib.parse import urlsplit
 
 from constants.oauth_bearer import TokenType
 
 ClientMetadataFetcher = Callable[[str], tuple[int, bytes]]
 Clock = Callable[[], datetime]
-
-CONNECTIONS_UNAVAILABLE = "MCP connections are not enabled"
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
 
@@ -99,7 +97,10 @@ class ResourcePolicy(Protocol):
         ...
 
     def check_consent(self, *, account_id: str, tenant_id: str, section: ConsentSection, answer: object) -> object:
-        """The JSON-shaped limits the member approved in ``section``, or ``AccessError``.
+        """The JSON-shaped limits the member approved in ``section``.
+
+        Raises ``InvalidAuthorizationRequestError`` for an answer it cannot accept and
+        ``ConsentNotAllowedError`` when the member may not consent here.
 
         The limits of every section travel in the authorization code and come back to ``on_grant_created``.
         """
@@ -124,37 +125,6 @@ class RevocationReason(StrEnum):
     AUTHORIZATION_CODE_REPLAYED = "authorization_code_replayed"
     REFRESH_TOKEN_REUSED = "refresh_token_reused"
     CLIENT_REVOCATION = "client_revocation"
-
-
-class OAuthError(Exception):
-    """An RFC 6749 error response (`{error, error_description}`).
-
-    ``retry_after`` is the number of seconds a rate-limited caller should wait; the HTTP layer
-    sends it as the ``Retry-After`` header.
-    """
-
-    def __init__(self, error: str, description: str, status: int = 400, *, retry_after: int | None = None) -> None:
-        super().__init__(description)
-        self.error = error
-        self.description = description
-        self.status = status
-        self.retry_after = retry_after
-
-
-class AccessError(Exception):
-    """A client-visible failure of a Console call (consent page, connection management)."""
-
-    def __init__(self, status: int, code: str, message: str, details: dict[str, Any] | None = None) -> None:
-        super().__init__(message)
-        self.status = status
-        self.code = code
-        self.message = message
-        self.details = details or {}
-
-
-def access_unavailable() -> AccessError:
-    """The refusal of a Console or registration call while the deployment does not offer the resource."""
-    return AccessError(404, "agent_access_unavailable", CONNECTIONS_UNAVAILABLE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -384,7 +354,7 @@ class ConnectionDirectory(Protocol):
         ...
 
     def revoke_connection(self, *, account_id: str, grant_id: str) -> None:
-        """End a connection of ``account_id`` and every token under it, or raise ``AccessError`` 404.
+        """End a connection of ``account_id`` and every token under it, or raise ``ConnectionNotFoundError``.
 
         A connection already revoked, or another account's, is not found; an expired one can still be ended.
         """

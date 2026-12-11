@@ -20,9 +20,11 @@ from libs.exception import RelayedHTTPError
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
+from services.knowledge_agent.errors import AgentAccessDisabledError, InvalidBearerError
 from tests.helpers.unit.knowledge_agent import (
     FakeKnowledgeFacade,
     World,
+    bearer_refusal,
     console_account,
     knowledge_agent_world,
     knowledge_fs_features,
@@ -49,7 +51,6 @@ class SignedIn:
 
 @pytest.fixture
 def signed_in(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> Iterator[SignedIn]:
-    monkeypatch.setattr("services.knowledge_agent.authentication.enforce_bearer_rate_limit", lambda _hash: None)
     monkeypatch.setattr(request_checks, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
     with knowledge_agent_world(sqlite_session_factory) as world:
         session = SignedIn(world)
@@ -114,7 +115,7 @@ def test_a_member_creates_lists_narrows_and_disconnects_a_personal_token(app: Fl
     with _console_request(app, "DELETE"):
         _, status = _disconnect(module.KnowledgeAgentGrantApi(), _context(), grant_id)
     assert status == 204
-    assert not isinstance(service.authenticate(token), KnowledgeAgentPrincipal)
+    assert bearer_refusal(signed_in.world, token) is InvalidBearerError
 
 
 def test_other_members_are_refused_and_workspace_admins_may_only_disconnect(app: Flask, signed_in: SignedIn) -> None:
@@ -156,7 +157,7 @@ def test_other_members_are_refused_and_workspace_admins_may_only_disconnect(app:
     with _console_request(app, "DELETE"):
         _, status = _disconnect(grant_api, _context(), grant_id)
     assert status == 204
-    assert not isinstance(service.authenticate(created["token"]), KnowledgeAgentPrincipal)
+    assert bearer_refusal(signed_in.world, created["token"]) is InvalidBearerError
 
 
 def _relayed(error: RelayedHTTPError) -> dict[str, object]:
@@ -216,7 +217,7 @@ def test_a_workspace_admin_sees_every_connection_and_switches_agents_off_and_on(
     off = set_enabled(False)
     assert off["agent_access_enabled"] is False
     assert [grant["id"] for grant in off["grants"]] == [created["grant"]["id"]]
-    assert not isinstance(world.authentication.authenticate(created["token"]), KnowledgeAgentPrincipal)
+    assert bearer_refusal(world, created["token"]) is AgentAccessDisabledError
     with _console_request(app, "POST", {"name": "Phone", "knowledge_base_ids": ["kb-handbook"]}):
         disabled = _refused(lambda: _create_token(module.KnowledgeAgentTokensApi(), _context()))
     assert (disabled["status"], disabled["code"]) == (403, "agent_access_disabled")

@@ -6,6 +6,7 @@ Console account admission. The SSO branch lives in ``oauth_device_sso.py``.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from http import HTTPStatus
 
 from flask import request
@@ -13,6 +14,7 @@ from flask_restx import Resource
 from pydantic import BaseModel, ValidationError
 from werkzeug.exceptions import BadRequest
 
+from configs import dify_config
 from controllers.common.schema import query_params_from_model
 from controllers.console.flask_admission import console_account_admission
 from controllers.openapi import openapi_ns
@@ -29,12 +31,7 @@ from controllers.openapi._models import (
 )
 from extensions.ext_application_services import application_services
 from libs.helper import dump_response, extract_remote_ip
-from libs.rate_limit import (
-    LIMIT_DEVICE_CODE_PER_IP,
-    LIMIT_DEVICE_FLOW_APPROVE,
-    LIMIT_LOOKUP_PUBLIC,
-    rate_limit,
-)
+from libs.rate_limit import RateLimit, RateLimitScope, rate_limit
 from machinery.context import RequestContext
 from services.oauth_device_contracts import (
     AccessDeniedError,
@@ -48,6 +45,18 @@ from services.oauth_device_contracts import (
     OAuthDeviceError,
     PollTooFastError,
     UnsupportedClientError,
+)
+
+LIMIT_DEVICE_CODE_PER_IP = RateLimit(
+    limit=dify_config.DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR,
+    window=timedelta(hours=1),
+    scopes=(RateLimitScope.IP,),
+)
+LIMIT_LOOKUP_PUBLIC = RateLimit(60, timedelta(minutes=5), (RateLimitScope.IP,))
+LIMIT_DEVICE_FLOW_APPROVE = RateLimit(
+    limit=dify_config.DEVICE_FLOW_APPROVE_RATE_LIMIT_PER_HOUR,
+    window=timedelta(hours=1),
+    scopes=(RateLimitScope.SESSION,),
 )
 
 

@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from models.oauth import OAuthGrant
-from services.authorization_server.contracts import AccessError, OAuthError
+from services.authorization_server.errors import AuthorizationServerError, OAuthError
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     MCP_URL,
@@ -19,6 +19,7 @@ from tests.helpers.unit.knowledge_agent import (
     authorize,
     code_form,
     exchange,
+    http_status,
     pkce,
     register,
 )
@@ -66,9 +67,9 @@ def test_the_resource_parameter_picks_the_server_and_without_one_it_is_knowledge
     assert (described["resource"]["path"], described["scopes"]) == ("/mcp/notes", ["notes:read"])
     for absent in (None, ""):
         assert _describe(world, client_id, absent) == knowledge
-    with pytest.raises(AccessError) as refused:
+    with pytest.raises(AuthorizationServerError) as refused:
         _describe(world, client_id, URLS.resource_url("/mcp/other"))
-    assert (refused.value.status, refused.value.code) == (422, "invalid_target")
+    assert (http_status(refused.value), refused.value.code) == (422, "invalid_target")
 
 
 def test_a_code_or_refresh_token_never_yields_a_token_of_another_resource(world: World) -> None:
@@ -76,7 +77,7 @@ def test_a_code_or_refresh_token_never_yields_a_token_of_another_resource(world:
     stolen = {**code_form(authorize(world, client_id=client_id, spaces=["kb-handbook"])), "resource": NOTES_URL}
     with pytest.raises(OAuthError) as refused:
         world.authorization.exchange_token(stolen, URLS)
-    assert refused.value.error == "invalid_target"
+    assert refused.value.code == "invalid_target"
 
     knowledge = exchange(world, authorize(world, client_id=client_id, spaces=["kb-handbook"]))
     form = _notes_code(world, client_id)
@@ -92,7 +93,7 @@ def test_a_code_or_refresh_token_never_yields_a_token_of_another_resource(world:
     refresh = {"grant_type": "refresh_token", "refresh_token": knowledge["refresh_token"], "client_id": client_id}
     with pytest.raises(OAuthError) as crossed:
         world.authorization.exchange_token({**refresh, "resource": NOTES_URL}, URLS)
-    assert crossed.value.error == "invalid_target"
+    assert crossed.value.code == "invalid_target"
     assert world.authorization.exchange_token(refresh, URLS)["access_token"].startswith("dfoa_")
 
 

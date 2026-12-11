@@ -6,12 +6,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from services.authorization_server.contracts import (
-    AccessError,
     AuthorizationUrls,
     ResourcePolicy,
     ResourceSpec,
     RevocationReason,
 )
+from services.authorization_server.errors import InvalidAuthorizationRequestError, OAuthErrorCode
 from services.authorization_server.oauth import same_resource
 from services.authorization_server.ports import GrantRepository
 
@@ -59,7 +59,9 @@ class ResourceRegistry:
         asked = set(scope.split()) if isinstance(scope, str) else set()
         owners = [entry for entry in self._resources if asked.intersection(entry.spec.scopes)]
         if len(owners) > 1:
-            raise AccessError(422, "invalid_scope", "scope must belong to one MCP server; name it with resource")
+            raise InvalidAuthorizationRequestError(
+                OAuthErrorCode.INVALID_SCOPE, "scope must belong to one MCP server; name it with resource"
+            )
         return owners[0] if owners else self._default
 
     def by_path(self, path: str) -> ProtectedResource | None:
@@ -83,5 +85,7 @@ class ResourceRegistry:
     def _named(self, resource: object, urls: AuthorizationUrls) -> ProtectedResource:
         named = next((entry for entry in self._resources if entry.names(resource, urls)), None)
         if named is None:
-            raise AccessError(422, "invalid_target", "resource must be the URL of an MCP server of this deployment")
+            raise InvalidAuthorizationRequestError(
+                OAuthErrorCode.INVALID_TARGET, "resource must be the URL of an MCP server of this deployment"
+            )
         return named

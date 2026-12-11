@@ -19,8 +19,8 @@ from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
-import libs.rate_limit as rate_limit_module
 from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, SubjectType, TokenType
+from controllers.common import bearer_rate_limit
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext, GrantLimits
 from controllers.openapi.auth.router import subject_router
@@ -167,9 +167,8 @@ def never_reached(*_args: object, **_kwargs: object) -> NoReturn:
 
 def unlimited_bearers(monkeypatch: pytest.MonkeyPatch) -> None:
     """Turn the per-token rate limit off; the unit tests have no Redis to count in."""
-    limit = rate_limit_module.LIMIT_BEARER_PER_TOKEN
     monkeypatch.setattr(
-        rate_limit_module, "LIMIT_BEARER_PER_TOKEN", rate_limit_module.RateLimit(0, limit.window, limit.scopes)
+        bearer_rate_limit, "LIMIT_BEARER_PER_TOKEN", replace(bearer_rate_limit.LIMIT_BEARER_PER_TOKEN, limit=0)
     )
 
 

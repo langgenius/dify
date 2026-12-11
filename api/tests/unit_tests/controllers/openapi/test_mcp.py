@@ -12,6 +12,7 @@ from flask.testing import FlaskClient
 from werkzeug.test import EnvironBuilder, TestResponse, run_wsgi_app
 
 from constants.oauth_bearer import TokenType
+from controllers.common.bearer_rate_limit import _BearerRateLimited
 from controllers.openapi import account as account_module
 from controllers.openapi import mcp as mcp_module
 from controllers.openapi._mcp_call import OpCall, OpResult
@@ -21,7 +22,6 @@ from controllers.openapi.mcp import MCP_MAX_BODY_BYTES
 from core.mcp import types as mcp_types
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
-from libs.rate_limit import _BearerRateLimited
 from services.authorization_server.contracts import BearerVerifier, VerifiedBearer
 from services.entities.feature_entities import LicenseStatus
 from tests.helpers.unit.controllers.openapi.auth._world import GRANT_ACCESS_SERVICES, system_features, verifying_with
@@ -123,10 +123,10 @@ def test_initialize_runs_no_operation(admitted_bearer: AdmittedWorld, monkeypatc
 def test_a_rate_limited_token_answers_429_with_retry_after(
     admitted_bearer: AdmittedWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def limited(_token_hash: str) -> None:
+    def limited(_token: str) -> None:
         raise _BearerRateLimited(5)
 
-    monkeypatch.setattr("controllers.openapi.auth.grant_access.enforce_bearer_rate_limit", limited)
+    monkeypatch.setattr("controllers.openapi.auth.router.enforce_bearer_rate_limit", limited)
 
     response = _post(admitted_bearer.client, _initialize(), admitted_bearer.headers)
 

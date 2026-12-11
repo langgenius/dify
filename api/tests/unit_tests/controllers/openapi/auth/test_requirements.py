@@ -4,7 +4,7 @@ import contextvars
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum, auto
 from functools import singledispatch
@@ -20,9 +20,9 @@ from werkzeug.routing import Rule
 from werkzeug.test import TestResponse
 
 import controllers.openapi.auth.data as auth_data_module
-import libs.rate_limit as rate_limit_module
 from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import Scope, TokenType
+from controllers.common import bearer_rate_limit
 from controllers.common.rbac import (
     AgentBehindApp,
     DatasetId,
@@ -2908,13 +2908,7 @@ class TestAuthMatrixCases:
 
         monkeypatch.setitem(_matrix_app.extensions, "application_services", account_application_services)
         monkeypatch.setattr(
-            rate_limit_module,
-            "LIMIT_BEARER_PER_TOKEN",
-            rate_limit_module.RateLimit(
-                0,
-                rate_limit_module.LIMIT_BEARER_PER_TOKEN.window,
-                rate_limit_module.LIMIT_BEARER_PER_TOKEN.scopes,
-            ),
+            bearer_rate_limit, "LIMIT_BEARER_PER_TOKEN", replace(bearer_rate_limit.LIMIT_BEARER_PER_TOKEN, limit=0)
         )
 
         user_logged_in.connect(_admit_on_mount)

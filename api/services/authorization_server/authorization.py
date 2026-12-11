@@ -21,18 +21,21 @@ from libs.hashing import sha256_hex
 from libs.uuid_utils import uuidv7
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import (
-    CONNECTIONS_UNAVAILABLE,
-    AccessError,
     AuthorizationServerSettings,
     AuthorizationUrls,
     Clock,
     ConsentSection,
     GrantKind,
-    OAuthError,
     Reach,
     ResourceSpec,
     RevocationReason,
-    access_unavailable,
+)
+from services.authorization_server.errors import (
+    CONNECTIONS_UNAVAILABLE,
+    InvalidAuthorizationRequestError,
+    OAuthError,
+    OAuthErrorCode,
+    ResourceUnavailableError,
 )
 from services.authorization_server.oauth import (
     ACCESS_TOKEN_TTL_SECONDS,
@@ -128,9 +131,9 @@ class AuthorizationServer:
         return authorization_server_metadata([entry.spec for entry in enabled], urls, self._settings)
 
     def require_enabled(self) -> None:
-        """Raise the 404 access error when this deployment offers no resource at all."""
+        """Raise ``ResourceUnavailableError`` when this deployment offers no resource at all."""
         if not self._resources.enabled():
-            raise access_unavailable()
+            raise ResourceUnavailableError()
 
     def register_client(self, body: dict[str, Any], *, ip_address: str | None) -> dict[str, Any]:
         """Dynamic client registration (RFC 7591); a client may then ask for any resource."""
@@ -197,20 +200,26 @@ class AuthorizationServer:
     def _parse_request(self, params: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
         self.require_enabled()
         if params.get("response_type") != "code":
-            raise AccessError(422, "unsupported_response_type", "response_type must be code")
+            raise InvalidAuthorizationRequestError(
+                OAuthErrorCode.UNSUPPORTED_RESPONSE_TYPE, "response_type must be code"
+            )
         client = self._clients.resolve(params.get("client_id"))
         redirect_uri = params.get("redirect_uri")
         if not isinstance(redirect_uri, str) or not redirect_uri_matches(list(client.redirect_uris), redirect_uri):
-            raise AccessError(422, "invalid_redirect_uri", "redirect_uri is not registered for this client")
+            raise InvalidAuthorizationRequestError(
+                OAuthErrorCode.INVALID_REDIRECT_URI, "redirect_uri is not registered for this client"
+            )
         if params.get("code_challenge_method") != "S256" or not is_pkce_challenge(params.get("code_challenge")):
-            raise AccessError(422, "invalid_request", "PKCE with code_challenge_method=S256 is required")
+            raise InvalidAuthorizationRequestError(
+                OAuthErrorCode.INVALID_REQUEST, "PKCE with code_challenge_method=S256 is required"
+            )
         scope = params.get("scope")
         entry = self._resources.requested(resource=params.get("resource"), scope=scope, urls=urls)
         if not entry.policy.enabled():
-            raise access_unavailable()
+            raise ResourceUnavailableError()
         state = params.get("state") if isinstance(params.get("state"), str) and params.get("state") else None
         if state and len(state) > 1024:
-            raise AccessError(422, "invalid_request", "state is too long")
+            raise InvalidAuthorizationRequestError(OAuthErrorCode.INVALID_REQUEST, "state is too long")
         return {
             "entry": entry,
             "client": client,
@@ -233,13 +242,15 @@ class AuthorizationServer:
             return self._exchange_code(form, urls)
         if grant_type == "refresh_token":
             return self._refresh(form, urls)
-        raise OAuthError("unsupported_grant_type", "grant_type must be authorization_code or refresh_token")
+        raise OAuthError(
+            OAuthErrorCode.UNSUPPORTED_GRANT_TYPE, "grant_type must be authorization_code or refresh_token"
+        )
 
     def _exchange_code(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
         code = form.get("code") if isinstance(form.get("code"), str) else ""
         client_id = form.get("client_id")
         if not code or not isinstance(client_id, str):
-            raise OAuthError("invalid_request", "code and client_id are required")
+            raise OAuthError(OAuthErrorCode.INVALID_REQUEST, "code and client_id are required")
         code_ref = sha256_hex(code)
         payload = self._codes.load(code_ref)
         if payload is None:
@@ -296,7 +307,7 @@ class AuthorizationServer:
         """Answer for a code that is gone; if it was redeemed, also end what that redemption issued."""
         used = self._codes.redeemed_grant(code_ref)
         if used is None:
-            return OAuthError("invalid_grant", "The authorization code is invalid or expired")
+            return OAuthError(OAuthErrorCode.INVALID_GRANT, "The authorization code is invalid or expired")
         # Tell a redemption that has not committed yet (its grant cannot be revoked here) to undo itself.
         self._codes.mark_replayed(code_ref)
         return self._revoke_replayed(used)
@@ -307,7 +318,7 @@ class AuthorizationServer:
         self._grants.revoke(
             (grant_id,), resources=self._resources.specs(), reason=RevocationReason.AUTHORIZATION_CODE_REPLAYED
         )
-        return OAuthError("invalid_grant", "The authorization code was already used")
+        return OAuthError(OAuthErrorCode.INVALID_GRANT, "The authorization code was already used")
 
     def _refresh(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
         refresh_token = form.get("refresh_token") if isinstance(form.get("refresh_token"), str) else ""
@@ -315,7 +326,7 @@ class AuthorizationServer:
         # the client it was issued to: the client must name itself, as it does when redeeming a code.
         client_id = form.get("client_id")
         if not isinstance(client_id, str) or not client_id:
-            raise OAuthError("invalid_request", "refresh_token and client_id are required")
+            raise OAuthError(OAuthErrorCode.INVALID_REQUEST, "refresh_token and client_id are required")
         token_hash = sha256_hex(refresh_token)
         # A grant's resource never changes, so which server it is for is read before the row lock.
         path = self._grants.refresh_token_resource(token_hash)
@@ -345,7 +356,7 @@ class AuthorizationServer:
         """RFC 7009: revoking any token of a connection ends the connection; unknown tokens are fine."""
         token = form.get("token") if isinstance(form.get("token"), str) else ""
         if not token:
-            raise OAuthError("invalid_request", "token is required")
+            raise OAuthError(OAuthErrorCode.INVALID_REQUEST, "token is required")
         self._grants.revoke_by_token(
             sha256_hex(token), resources=self._resources.specs(), reason=RevocationReason.CLIENT_REVOCATION
         )
@@ -387,7 +398,7 @@ class _TokenPair:
 
 def _unavailable() -> OAuthError:
     """The token endpoint's refusal while the deployment does not offer the resource."""
-    return OAuthError("invalid_request", CONNECTIONS_UNAVAILABLE)
+    return OAuthError(OAuthErrorCode.INVALID_REQUEST, CONNECTIONS_UNAVAILABLE)
 
 
 def _names_resource(form: dict[str, Any], entry: ProtectedResource, urls: AuthorizationUrls) -> bool:
@@ -406,13 +417,13 @@ def _check_redemption(
 ) -> OAuthError | None:
     """Why this token request may not redeem the code it presented, if it may not."""
     if payload["client_id"] != client_id:
-        return OAuthError("invalid_grant", "The authorization code is invalid")
+        return OAuthError(OAuthErrorCode.INVALID_GRANT, "The authorization code is invalid")
     if form.get("redirect_uri") not in (None, payload["redirect_uri"]):
-        return OAuthError("invalid_grant", "redirect_uri does not match the authorization")
+        return OAuthError(OAuthErrorCode.INVALID_GRANT, "redirect_uri does not match the authorization")
     if not _names_resource(form, entry, urls):
-        return OAuthError("invalid_target", "resource does not match the authorization")
+        return OAuthError(OAuthErrorCode.INVALID_TARGET, "resource does not match the authorization")
     if not verify_pkce(form.get("code_verifier"), payload["code_challenge"]):
-        return OAuthError("invalid_grant", "PKCE verification failed")
+        return OAuthError(OAuthErrorCode.INVALID_GRANT, "PKCE verification failed")
     return None
 
 
@@ -420,7 +431,9 @@ def _offered[Option: StrEnum](raw: object, options: tuple[Option, ...], *, field
     """The option of the consent form that ``raw`` names; anything else is refused, never widened."""
     chosen = next((option for option in options if option == raw), None)
     if chosen is None:
-        raise AccessError(422, "invalid_request", f"{field} is not one this resource offers")
+        raise InvalidAuthorizationRequestError(
+            OAuthErrorCode.INVALID_REQUEST, f"{field} is not one this resource offers"
+        )
     return chosen
 
 
@@ -434,11 +447,11 @@ def _chosen_scopes(raw: object, spec: ResourceSpec) -> list[str]:
     if raw is None:
         return [spec.default_scope]
     if not isinstance(raw, list):
-        raise AccessError(422, "invalid_scope", "scopes must be a list")
+        raise InvalidAuthorizationRequestError(OAuthErrorCode.INVALID_SCOPE, "scopes must be a list")
     if not raw:
-        raise AccessError(422, "invalid_scope", "Choose at least one scope")
+        raise InvalidAuthorizationRequestError(OAuthErrorCode.INVALID_SCOPE, "Choose at least one scope")
     if any(scope not in spec.scopes for scope in raw):
-        raise AccessError(422, "invalid_scope", "scopes must be scopes of this resource")
+        raise InvalidAuthorizationRequestError(OAuthErrorCode.INVALID_SCOPE, "scopes must be scopes of this resource")
     return [scope for scope in spec.scopes if scope in raw]
 
 
@@ -449,11 +462,15 @@ def _consent_limits(
     if raw is None:
         raw = {}
     if not isinstance(raw, Mapping):
-        raise AccessError(422, "invalid_request", "sections must map each section to its answer")
+        raise InvalidAuthorizationRequestError(
+            OAuthErrorCode.INVALID_REQUEST, "sections must map each section to its answer"
+        )
     declared = entry.spec.consent.sections
     answers = {_offered(key, declared, field="section"): answer for key, answer in raw.items()}
     if set(answers) != set(declared):
-        raise AccessError(422, "invalid_request", "sections must answer every section of the consent form")
+        raise InvalidAuthorizationRequestError(
+            OAuthErrorCode.INVALID_REQUEST, "sections must answer every section of the consent form"
+        )
     return {
         section: entry.policy.check_consent(account_id=account_id, tenant_id=tenant_id, section=section, answer=answer)
         for section, answer in answers.items()

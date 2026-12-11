@@ -18,14 +18,17 @@ from models.account import TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
-from services.authorization_server.contracts import AccessError, ConsentSection, OAuthError
-from services.knowledge_agent.contracts import GrantAccount, KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
+from services.authorization_server.contracts import ConsentSection
+from services.authorization_server.errors import AuthorizationServerError, OAuthError
+from services.knowledge_agent.contracts import GrantAccount, KnowledgeAgentPrincipal
+from services.knowledge_agent.errors import AgentAccessDisabledError, InvalidBearerError, KnowledgeAgentError
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     MCP_URL,
     URLS,
     World,
+    bearer_refusal,
     console,
     knowledge_agent_world,
     token_request,
@@ -84,9 +87,7 @@ def test_knowledge_agent_bearers_and_account_bearers_never_cross(world: World) -
     """Openapi refusing knowledge bearers is pinned by the openapi admission tests (`test_grant_access`)."""
     tokens = _exchange(world, _authorize(world, client_id=_register(world), spaces=["kb-handbook"]))
     # The knowledge MCP endpoint does not accept device-flow account tokens.
-    assert world.authentication.authenticate("dfoa_" + secrets.token_urlsafe(32)) == KnowledgeAgentAuthFailure(
-        401, "invalid_token"
-    )
+    assert bearer_refusal(world, "dfoa_" + secrets.token_urlsafe(32)) is InvalidBearerError
     assert TokenType.for_token(tokens["access_token"]) is TokenType.OAUTH_ACCOUNT
     assert TokenType.for_token("dfoa_x") is TokenType.OAUTH_ACCOUNT
 
@@ -104,11 +105,11 @@ def test_pkce_resource_and_redirect_are_enforced(world: World) -> None:
         )
     # Loopback redirects may change port (RFC 8252); other hosts may not.
     _authorize(world, client_id=client_id, spaces=["kb-handbook"], redirect_uri="http://127.0.0.1:55555/callback")
-    with pytest.raises(AccessError) as foreign:
+    with pytest.raises(AuthorizationServerError) as foreign:
         _authorize(world, client_id=client_id, spaces=["kb-handbook"], redirect_uri="https://evil.example/cb")
     assert foreign.value.code == "invalid_redirect_uri"
     _, challenge = _pkce()
-    with pytest.raises(AccessError) as plain:
+    with pytest.raises(AuthorizationServerError) as plain:
         world.authorization.describe(
             account_id=world.member,
             tenant_id=world.tenant,
@@ -122,7 +123,7 @@ def test_pkce_resource_and_redirect_are_enforced(world: World) -> None:
             urls=URLS,
         )
     assert plain.value.code == "invalid_request"
-    with pytest.raises(AccessError) as target:
+    with pytest.raises(AuthorizationServerError) as target:
         world.authorization.describe(
             account_id=world.member,
             tenant_id=world.tenant,
@@ -144,7 +145,7 @@ def test_a_replayed_code_revokes_what_the_first_exchange_issued(world: World) ->
     tokens = _exchange(world, flow)
     with pytest.raises(OAuthError, match="already used"):
         _exchange(world, flow)
-    assert world.authentication.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
+    assert bearer_refusal(world, tokens["access_token"]) is InvalidBearerError
 
 
 def test_refresh_tokens_rotate_and_reuse_ends_the_connection(world: World) -> None:
@@ -155,19 +156,19 @@ def test_refresh_tokens_rotate_and_reuse_ends_the_connection(world: World) -> No
     )
     assert rotated["refresh_token"] != tokens["refresh_token"]
     # The bearer row rotates in place: the previous access token stops working.
-    assert world.authentication.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
+    assert bearer_refusal(world, tokens["access_token"]) is InvalidBearerError
     assert isinstance(world.authentication.authenticate(rotated["access_token"]), KnowledgeAgentPrincipal)
     with pytest.raises(OAuthError, match="already used"):
         world.authorization.exchange_token(
             {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}, URLS
         )
-    assert world.authentication.authenticate(rotated["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
+    assert bearer_refusal(world, rotated["access_token"]) is InvalidBearerError
 
 
 def test_revocation_endpoint_ends_the_connection(world: World) -> None:
     tokens = _exchange(world, _authorize(world, client_id=_register(world), spaces=["kb-handbook"]))
     world.authorization.revoke_token({"token": tokens["refresh_token"]})
-    assert world.authentication.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
+    assert bearer_refusal(world, tokens["access_token"]) is InvalidBearerError
     world.authorization.revoke_token({"token": "unknown"})  # unknown tokens are fine (RFC 7009)
 
 
@@ -208,25 +209,25 @@ def test_client_metadata_documents_are_fetched_and_validated(world: World) -> No
     assert described["sections"][ConsentSection.KNOWLEDGE_BASES]["blocked_knowledge_base_ids"] == ["kb-board"]
     liar = "https://agent.example/liar.json"
     world.documents[liar] = {"client_id": "https://agent.example/other.json", "redirect_uris": [CALLBACK]}
-    with pytest.raises(AccessError) as error:
+    with pytest.raises(AuthorizationServerError) as error:
         world.authorization.describe(
             account_id=world.member, tenant_id=world.tenant, params={**base, "client_id": liar}, urls=URLS
         )
     assert error.value.code == "invalid_client"
     with pytest.raises(OAuthError) as bad:
         world.authorization.register_client({"redirect_uris": ["http://evil.example/cb"]}, ip_address="10.0.0.9")
-    assert bad.value.error == "invalid_redirect_uri"
+    assert bad.value.code == "invalid_redirect_uri"
 
 
 def test_personal_tokens_follow_sharing_both_switches_and_membership(world: World) -> None:
     member = world.member_account
-    with pytest.raises(AccessError) as unshared:
+    with pytest.raises(KnowledgeAgentError) as unshared:
         world.agent_connections.create_personal_token(
             console(world, member.id), token_request("kb-handbook", "kb-secret", name="CI")
         )
     assert unshared.value.code == "invalid_knowledge_bases"
     assert unshared.value.details == {"knowledge_base_ids": ["kb-secret"]}
-    with pytest.raises(AccessError) as blocked:
+    with pytest.raises(KnowledgeAgentError) as blocked:
         world.agent_connections.create_personal_token(console(world, member.id), token_request("kb-board", name="CI"))
     assert blocked.value.code == "knowledge_base_agent_access_blocked"
 
@@ -248,14 +249,14 @@ def test_personal_tokens_follow_sharing_both_switches_and_membership(world: Worl
     world.spaces.readable_ids.add("kb-handbook")
 
     # Only admins switch the workspace; then every connection gets 403.
-    with pytest.raises(AccessError):
+    with pytest.raises(KnowledgeAgentError):
         world.agent_connections.update_workspace_settings(
             console(world, member.id), role=TenantAccountRole.NORMAL, enabled=False
         )
     world.agent_connections.update_workspace_settings(
         console(world, world.admin), role=TenantAccountRole.OWNER, enabled=False
     )
-    assert world.authentication.authenticate(token) == KnowledgeAgentAuthFailure(403, "agent_access_disabled")
+    assert bearer_refusal(world, token) is AgentAccessDisabledError
     with world.sessions.begin() as session:
         setting = session.get(KnowledgeAgentWorkspaceSetting, world.tenant)
         assert setting is not None
@@ -268,21 +269,21 @@ def test_personal_tokens_follow_sharing_both_switches_and_membership(world: Worl
         GrantAccount(id=world.member, name="Mia", email="mia@example.com")
     ]
     world.agent_connections.revoke_grant(console(world, world.admin), principal.grant_id, role=TenantAccountRole.OWNER)
-    assert world.authentication.authenticate(token) == KnowledgeAgentAuthFailure(401, "invalid_token")
+    assert bearer_refusal(world, token) is InvalidBearerError
 
 
 def test_leaving_the_workspace_ends_connections_on_the_next_request(world: World) -> None:
     created = world.agent_connections.create_personal_token(console(world), token_request("kb-handbook", name="Laptop"))
     with world.sessions.begin() as session:
         session.query(TenantAccountJoin).filter_by(account_id=world.member).delete()
-    assert world.authentication.authenticate(created.token) == KnowledgeAgentAuthFailure(401, "invalid_token")
+    assert bearer_refusal(world, created.token) is InvalidBearerError
 
 
 def test_connections_can_change_their_bases_and_reconnecting_replaces_the_old_one(world: World) -> None:
     client_id = _register(world)
     first = _exchange(world, _authorize(world, client_id=client_id, spaces=["kb-handbook"]))
     second = _exchange(world, _authorize(world, client_id=client_id, spaces=["kb-finance"]))
-    assert world.authentication.authenticate(first["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
+    assert bearer_refusal(world, first["access_token"]) is InvalidBearerError
     principal = world.authentication.authenticate(second["access_token"])
     assert isinstance(principal, KnowledgeAgentPrincipal)
     updated = world.agent_connections.update_grant(
@@ -322,7 +323,7 @@ def test_expired_personal_tokens_stop_working(world: World) -> None:
         grant = session.scalar(select(OAuthGrant).where(OAuthGrant.id == created.grant.id))
         assert grant is not None
         grant.expires_at = datetime.now(UTC) - timedelta(minutes=1)
-    assert world.authentication.authenticate(created.token) == KnowledgeAgentAuthFailure(401, "invalid_token")
+    assert bearer_refusal(world, created.token) is InvalidBearerError
 
 
 def test_personal_tokens_may_never_expire_or_take_a_custom_lifetime(world: World) -> None:
@@ -337,7 +338,7 @@ def test_personal_tokens_may_never_expire_or_take_a_custom_lifetime(world: World
     assert never_expires is None
     # The owner tells tokens apart by their last characters; the token itself is not kept.
     assert never_hint == never_token[-4:]
-    assert not isinstance(world.authentication.authenticate(never_token), KnowledgeAgentAuthFailure)
+    assert bearer_refusal(world, never_token) is None
 
     _, _, expires_at = create(45)
     assert expires_at is not None
@@ -345,6 +346,6 @@ def test_personal_tokens_may_never_expire_or_take_a_custom_lifetime(world: World
     assert timedelta(days=44, hours=23) < remaining <= timedelta(days=45)
 
     for invalid in (0, 366):
-        with pytest.raises(AccessError) as error:
+        with pytest.raises(KnowledgeAgentError) as error:
             create(invalid)
         assert error.value.code == "invalid_expiry"

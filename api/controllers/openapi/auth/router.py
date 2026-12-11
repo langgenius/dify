@@ -9,6 +9,7 @@ from werkzeug.exceptions import HTTPException, NotFound, Unauthorized
 
 from configs import dify_config
 from constants.oauth_bearer import TokenType
+from controllers.common.bearer_rate_limit import enforce_bearer_rate_limit
 from controllers.common.wraps import assert_bearer_feature_enabled
 from controllers.openapi import api
 from controllers.openapi._audit import emit_personal_request, personal_audit_targets
@@ -60,6 +61,8 @@ def admit_bearer() -> AuthContext:
     token_type = TokenType.for_token(token)
     if token_type is None:
         raise Unauthorized(INVALID_BEARER)
+    # Counted before verification, so a flood of bad tokens of a known kind is throttled too.
+    enforce_bearer_rate_limit(token)
     try:
         return _AUTHENTICATORS[token_type](token)
     except InvalidToken as caught_error:

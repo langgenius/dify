@@ -75,7 +75,7 @@ def resource_fixture(
                 workspaces=workspaces,
             ),
         ),
-        patch("controllers.openapi.auth.resource_access.enforce_bearer_rate_limit"),
+        patch("controllers.openapi.auth.router.enforce_bearer_rate_limit"),
         patch(
             "controllers.openapi.auth.subjects.application_services",
             return_value=MagicMock(),

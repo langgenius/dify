@@ -62,11 +62,6 @@ class NotesPolicy(ResourcePolicy):
         return None
 
 
-@pytest.fixture(autouse=True)
-def _no_bearer_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("services.knowledge_agent.authentication.enforce_bearer_rate_limit", lambda _hash: None)
-
-
 @pytest.fixture
 def notes() -> NotesPolicy:
     return NotesPolicy()

@@ -459,7 +459,7 @@ def test_a_known_bearer_is_counted_against_its_limit_before_it_is_verified(
 ) -> None:
     seen: list[str] = []
     monkeypatch.setattr(
-        "controllers.openapi.auth.grant_access.enforce_bearer_rate_limit", lambda _hash: seen.append("limit")
+        "controllers.openapi.auth.router.enforce_bearer_rate_limit", lambda _token: seen.append("limit")
     )
     with patch(GRANT_ACCESS_SERVICES, return_value=verifying_with(_RecordingVerifier(seen))):
         assert app.test_client().get(PROBE, headers=bearer(token)).status_code == 401

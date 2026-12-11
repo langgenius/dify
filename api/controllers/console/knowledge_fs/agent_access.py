@@ -1,5 +1,7 @@
 """Console side of knowledge-agent connections: connections, personal tokens and the workspace switch."""
 
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from datetime import datetime
 from http import HTTPStatus
 
@@ -7,7 +9,7 @@ from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field
 
-from controllers.common.authorization_server import relayed_access_errors
+from controllers.common.authorization_server import relayed_access_errors, status_for
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
@@ -22,6 +24,17 @@ from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from services.authorization_server.contracts import AuthorizationUrls
 from services.knowledge_agent.contracts import KnowledgeAgentGrantKind, PersonalTokenRequest
+from services.knowledge_agent.errors import (
+    AgentAccessDisabledError,
+    AgentAccessUnavailableError,
+    ConnectionPermissionDeniedError,
+    GrantNotFoundError,
+    InvalidKnowledgeBasesError,
+    InvalidTokenExpiryError,
+    InvalidTokenNameError,
+    KnowledgeAgentError,
+    KnowledgeBasesBlockedError,
+)
 
 
 class KnowledgeAgentGrantAccountResponse(ResponseModel):
@@ -99,6 +112,37 @@ register_response_schema_models(
 )
 
 
+_STATUS: Mapping[type[KnowledgeAgentError], HTTPStatus] = {
+    AgentAccessUnavailableError: HTTPStatus.NOT_FOUND,
+    GrantNotFoundError: HTTPStatus.NOT_FOUND,
+    AgentAccessDisabledError: HTTPStatus.FORBIDDEN,
+    ConnectionPermissionDeniedError: HTTPStatus.FORBIDDEN,
+    InvalidKnowledgeBasesError: HTTPStatus.UNPROCESSABLE_ENTITY,
+    KnowledgeBasesBlockedError: HTTPStatus.UNPROCESSABLE_ENTITY,
+    InvalidTokenNameError: HTTPStatus.UNPROCESSABLE_ENTITY,
+    InvalidTokenExpiryError: HTTPStatus.UNPROCESSABLE_ENTITY,
+}
+
+
+def knowledge_agent_status(error: KnowledgeAgentError) -> HTTPStatus:
+    return status_for(error, _STATUS)
+
+
+@contextmanager
+def _relayed_errors() -> Generator[None]:
+    """Answer a knowledge-agent or authorization-server refusal raised inside with its status, code and details."""
+    with relayed_access_errors():
+        try:
+            yield
+        except KnowledgeAgentError as error:
+            raise RelayedHTTPError(
+                status=knowledge_agent_status(error),
+                error_code=error.code,
+                message=error.message,
+                details=error.details,
+            ) from error
+
+
 def _role() -> TenantAccountRole | None:
     """The caller's role in the current workspace, which decides whether they may manage others' connections."""
     return current_account_with_tenant().account.current_role or None
@@ -118,7 +162,7 @@ class KnowledgeAgentMineApi(Resource):
     @knowledge_fs_enabled
     def get(self, request_context: RequestContext):
         """Your agent connections in the current workspace, the MCP URL and both switches."""
-        with relayed_access_errors():
+        with _relayed_errors():
             connections = application_services().knowledge_agent.connections.list_mine(request_context, urls=_urls())
         return dump_response(KnowledgeAgentMineResponse, connections)
 
@@ -136,7 +180,7 @@ class KnowledgeAgentTokensApi(Resource):
         """Create a personal token for chosen knowledge bases; the token is shown once."""
         # A bad body is a 400 invalid_param here, as the agent connection pages expect.
         payload = KnowledgeAgentTokenPayload.model_validate(console_ns.payload or {})
-        with relayed_access_errors():
+        with _relayed_errors():
             created = application_services().knowledge_agent.connections.create_personal_token(
                 request_context,
                 PersonalTokenRequest(
@@ -158,7 +202,7 @@ class KnowledgeAgentGrantApi(Resource):
     def patch(self, request_context: RequestContext, grant_id: str):
         """Change which knowledge bases your connection may read."""
         payload = KnowledgeAgentGrantUpdatePayload.model_validate(console_ns.payload or {})
-        with relayed_access_errors():
+        with _relayed_errors():
             grant = application_services().knowledge_agent.connections.update_grant(
                 request_context, grant_id, knowledge_base_ids=tuple(payload.knowledge_base_ids)
             )
@@ -170,7 +214,7 @@ class KnowledgeAgentGrantApi(Resource):
     @knowledge_fs_enabled
     def delete(self, request_context: RequestContext, grant_id: str):
         """Disconnect: yours, or any member's for workspace admins. Takes effect at once."""
-        with relayed_access_errors():
+        with _relayed_errors():
             application_services().knowledge_agent.connections.revoke_grant(request_context, grant_id, role=_role())
         return "", HTTPStatus.NO_CONTENT
 
@@ -185,7 +229,7 @@ class KnowledgeAgentWorkspaceApi(Resource):
     @knowledge_fs_enabled
     def get(self, request_context: RequestContext):
         """The workspace switch and every member's connections (workspace admins)."""
-        with relayed_access_errors():
+        with _relayed_errors():
             settings = application_services().knowledge_agent.connections.workspace_settings(
                 request_context, role=_role()
             )
@@ -201,7 +245,7 @@ class KnowledgeAgentWorkspaceApi(Resource):
     def patch(self, request_context: RequestContext):
         """Turn personal agents on or off for the whole workspace (workspace admins)."""
         payload = KnowledgeAgentWorkspacePayload.model_validate(console_ns.payload or {})
-        with relayed_access_errors():
+        with _relayed_errors():
             settings = application_services().knowledge_agent.connections.update_workspace_settings(
                 request_context, role=_role(), enabled=payload.enabled
             )

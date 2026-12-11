@@ -16,10 +16,10 @@ from services.authorization_server.contracts import (
     ClientKind,
     Connection,
     GrantKind,
-    OAuthError,
     ResourceSpec,
     RevocationReason,
 )
+from services.authorization_server.errors import OAuthError, OAuthErrorCode
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,18 +78,18 @@ class RefreshRotation:
 class RefreshRefusal(Enum):
     """Why a refresh token was not rotated, with the RFC 6749 error it is answered with."""
 
-    INVALID = ("invalid_grant", "The refresh token is invalid")
-    OTHER_CLIENT = ("invalid_grant", "The refresh token belongs to another client")
-    REUSED = ("invalid_grant", "The refresh token was already used")
-    NO_LONGER_VALID = ("invalid_grant", "The refresh token is no longer valid")
-    WRONG_RESOURCE = ("invalid_target", "resource does not match the authorization")
+    INVALID = (OAuthErrorCode.INVALID_GRANT, "The refresh token is invalid")
+    OTHER_CLIENT = (OAuthErrorCode.INVALID_GRANT, "The refresh token belongs to another client")
+    REUSED = (OAuthErrorCode.INVALID_GRANT, "The refresh token was already used")
+    NO_LONGER_VALID = (OAuthErrorCode.INVALID_GRANT, "The refresh token is no longer valid")
+    WRONG_RESOURCE = (OAuthErrorCode.INVALID_TARGET, "resource does not match the authorization")
 
-    def __init__(self, error: str, description: str) -> None:
-        self.error = error
-        self.description = description
+    def __init__(self, code: OAuthErrorCode, message: str) -> None:
+        self.code = code
+        self.message = message
 
     def oauth_error(self) -> OAuthError:
-        return OAuthError(self.error, self.description)
+        return OAuthError(self.code, self.message)
 
 
 @dataclass(frozen=True, slots=True)

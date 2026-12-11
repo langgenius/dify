@@ -31,14 +31,6 @@ class KnowledgeAgentPrincipal:
     control_space_ids: tuple[str, ...]
 
 
-@dataclass(frozen=True, slots=True)
-class KnowledgeAgentAuthFailure:
-    """Why a bearer was refused, as the HTTP status and error code the MCP endpoint answers with."""
-
-    status: int
-    error: str
-
-
 # No docstring: the console response models publish it, and pydantic would publish a docstring as the
 # schema description.
 class KnowledgeAgentGrantKind(StrEnum):

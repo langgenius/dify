@@ -8,7 +8,6 @@ from datetime import timedelta
 from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from services.authorization_server.contracts import (
-    AccessError,
     AuthorizationUrls,
     Clock,
     Connection,
@@ -29,6 +28,12 @@ from services.knowledge_agent.contracts import (
     WorkspaceConnections,
     WorkspaceSwitch,
     is_workspace_admin,
+)
+from services.knowledge_agent.errors import (
+    ConnectionPermissionDeniedError,
+    GrantNotFoundError,
+    InvalidTokenExpiryError,
+    InvalidTokenNameError,
 )
 from services.knowledge_agent.oauth import GRANT_NAME_MAX_LENGTH, PERSONAL_TOKEN_MAX_DAYS
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
@@ -78,14 +83,10 @@ class KnowledgeAgentConnectionService:
         self._policy.require_workspace_enabled(tenant_id)
         name = request.name.strip()
         if not name or len(name) > GRANT_NAME_MAX_LENGTH:
-            raise AccessError(
-                422, "invalid_name", f"Give the token a name of at most {GRANT_NAME_MAX_LENGTH} characters"
-            )
+            raise InvalidTokenNameError(f"Give the token a name of at most {GRANT_NAME_MAX_LENGTH} characters")
         days = request.expires_in_days
         if days is not None and not 1 <= days <= PERSONAL_TOKEN_MAX_DAYS:
-            raise AccessError(
-                422, "invalid_expiry", f"expires_in_days must be null or between 1 and {PERSONAL_TOKEN_MAX_DAYS}"
-            )
+            raise InvalidTokenExpiryError(f"expires_in_days must be null or between 1 and {PERSONAL_TOKEN_MAX_DAYS}")
         space_ids = self._policy.check_knowledge_bases(
             account_id=context.account_id, tenant_id=tenant_id, raw=list(request.knowledge_base_ids)
         )
@@ -131,15 +132,15 @@ class KnowledgeAgentConnectionService:
             tenant_id=context.active_workspace_id, grant_id=grant_id, now=self._now()
         )
         if ownership is None:
-            raise _grant_not_found()
+            raise GrantNotFoundError()
         if ownership.account_id != context.account_id and not is_workspace_admin(role):
-            raise AccessError(403, "permission_denied", "Only the owner or a workspace admin can disconnect this")
+            raise ConnectionPermissionDeniedError("Only the owner or a workspace admin can disconnect this")
         self._directory.revoke_connection(account_id=ownership.account_id, grant_id=grant_id)
 
     def workspace_settings(self, context: RequestContext, *, role: TenantAccountRole | None) -> WorkspaceConnections:
         """The workspace switch and every member's live connections (workspace admins only)."""
         if not is_workspace_admin(role):
-            raise AccessError(403, "permission_denied", "Only workspace admins can do this")
+            raise ConnectionPermissionDeniedError("Only workspace admins can do this")
         tenant_id = context.active_workspace_id
         connections = self._directory.list_workspace_connections(
             tenant_id=tenant_id, resource_path=KNOWLEDGE_RESOURCE.path
@@ -155,7 +156,7 @@ class KnowledgeAgentConnectionService:
     ) -> WorkspaceConnections:
         """Turn personal agents on or off for the workspace and return the admin view."""
         if not is_workspace_admin(role):
-            raise AccessError(403, "permission_denied", "Only workspace admins can do this")
+            raise ConnectionPermissionDeniedError("Only workspace admins can do this")
         self._switch.set(tenant_id=context.active_workspace_id, enabled=enabled, account_id=context.account_id)
         return self.workspace_settings(context, role=role)
 
@@ -172,7 +173,7 @@ class KnowledgeAgentConnectionService:
         """The view of one connection, or not-found if it was revoked or expired in the meantime."""
         found = tuple(connection for connection in self._mine(context) if connection.grant_id == grant_id)
         if not found:
-            raise _grant_not_found()
+            raise GrantNotFoundError()
         return self._grants(found)[0]
 
     def _grants(
@@ -209,12 +210,8 @@ def _account(account_id: str, accounts: Mapping[str, tuple[str, str]]) -> GrantA
 def _require_owned_live(ownership: GrantOwnership | None, account_id: str) -> None:
     """Refuse a change to a connection that is gone or someone else's; an expired one is gone."""
     if ownership is None:
-        raise _grant_not_found()
+        raise GrantNotFoundError()
     if ownership.account_id != account_id:
-        raise AccessError(403, "permission_denied", "Only the owner of a connection can change it")
+        raise ConnectionPermissionDeniedError("Only the owner of a connection can change it")
     if not ownership.live:
-        raise _grant_not_found()
-
-
-def _grant_not_found() -> AccessError:
-    return AccessError(404, "agent_grant_not_found", "Connection not found")
+        raise GrantNotFoundError()

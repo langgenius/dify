@@ -17,13 +17,8 @@ from repositories.oauth.client_repository import SQLAlchemyOAuthClientRepository
 from services.authorization_server.adapters import RedisAuthorizationCodeStore, RedisRegistrationRateLimit
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
-from services.authorization_server.contracts import (
-    CONNECTIONS_UNAVAILABLE,
-    Connection,
-    OAuthError,
-    ResourceSpec,
-    RevocationReason,
-)
+from services.authorization_server.contracts import Connection, ResourceSpec, RevocationReason
+from services.authorization_server.errors import CONNECTIONS_UNAVAILABLE, OAuthError
 from services.authorization_server.ports import (
     GrantRepository,
     NewGrant,
@@ -43,6 +38,7 @@ from tests.helpers.unit.knowledge_agent import (
     World,
     authorize,
     exchange,
+    http_status,
     openapi_server,
     register,
 )
@@ -136,7 +132,7 @@ def test_a_refresh_token_of_no_registered_server_is_invalid_without_locking(
     grants = RefreshOnlyGrants(path=None, outcome=RotatedGrant(scope="notes:read"))
     with pytest.raises(OAuthError) as refused:
         _refresh(_server(sqlite_session_factory, grants, notes), client_id=CLIENT_ID)
-    assert (refused.value.error, refused.value.description) == ("invalid_grant", "The refresh token is invalid")
+    assert (refused.value.code, refused.value.message) == ("invalid_grant", "The refresh token is invalid")
     assert grants.rotations == []
 
 
@@ -147,7 +143,7 @@ def test_a_refresh_for_a_server_that_is_off_is_unavailable_before_the_grant_is_r
     grants = RefreshOnlyGrants(path=NOTES.path, outcome=RefreshRefusal.INVALID)
     with pytest.raises(OAuthError) as refused:
         _refresh(_server(sqlite_session_factory, grants, notes), client_id=CLIENT_ID)
-    assert (refused.value.error, refused.value.description) == ("invalid_request", CONNECTIONS_UNAVAILABLE)
+    assert (refused.value.code, refused.value.message) == ("invalid_request", CONNECTIONS_UNAVAILABLE)
     assert grants.rotations == []
 
 
@@ -158,9 +154,9 @@ def test_each_refusal_of_the_store_is_answered_with_its_oauth_error(
     grants = RefreshOnlyGrants(path=NOTES.path, outcome=refusal)
     with pytest.raises(OAuthError) as refused:
         _refresh(_server(sqlite_session_factory, grants, notes), client_id=CLIENT_ID)
-    assert (refused.value.error, refused.value.description, refused.value.status) == (
-        refusal.error,
-        refusal.description,
+    assert (refused.value.code, refused.value.message, http_status(refused.value)) == (
+        refusal.code,
+        refusal.message,
         400,
     )
 
