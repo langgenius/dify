@@ -77,6 +77,12 @@ class WebsiteCrawlRequestError(BaseHTTPException):
     code = 500
 
 
+class WebsiteCrawlCredentialRequestError(BaseHTTPException):
+    error_code = "crawl_credential_invalid"
+    description = "{message}"
+    code = 400
+
+
 class IndexingEstimateError(BaseHTTPException):
     error_code = "indexing_estimate_error"
     description = "Knowledge indexing estimate failed: {message}"

@@ -9,7 +9,7 @@ from flask import Flask
 from werkzeug.exceptions import UnprocessableEntity
 
 from controllers.console.datasets import website as module
-from controllers.console.datasets.error import WebsiteCrawlRequestError
+from controllers.console.datasets.error import WebsiteCrawlCredentialRequestError, WebsiteCrawlRequestError
 from controllers.console.datasets.website import (
     WebsiteCrawlApi,
     WebsiteCrawlPayload,
@@ -21,6 +21,7 @@ from machinery.context import RequestContext
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.website_crawl.contracts import (
     CrawledPage,
+    CrawlOptions,
     CrawlProgress,
     CrawlStarted,
     PageCrawled,
@@ -119,7 +120,9 @@ def test_starts_a_crawl_for_the_admitted_workspace(
     assert crawl_service.crawl_calls == [
         (
             request_context,
-            StartCrawlCommand(provider=WebsiteCrawlProvider.FIRECRAWL, url="https://example.com", options={"limit": 3}),
+            StartCrawlCommand(
+                provider=WebsiteCrawlProvider.FIRECRAWL, url="https://example.com", options=CrawlOptions(limit=3)
+            ),
         )
     ]
 
@@ -146,8 +149,7 @@ def test_single_page_response_preserves_nullable_and_extra_fields(
 @pytest.mark.parametrize(
     "error",
     [
-        WebsiteCrawlInputError("URL is required"),
-        WebsiteCrawlCredentialError("Failed to refresh datasource credentials for provider firecrawl"),
+        WebsiteCrawlInputError("Invalid provider"),
         WebsiteCrawlJobError("Invalid crawl job ID"),
         WebsiteCrawlProviderError("Failed to crawl URL. Status code: 402"),
         WebsiteCrawlStorageError("Error saving crawl data: disk full"),
@@ -171,6 +173,30 @@ def test_reports_each_crawl_failure_with_its_message(
     assert raised.value.description == str(error)
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        WebsiteCrawlCredentialError("No API key provided"),
+        WebsiteCrawlCredentialError("Failed to refresh datasource credentials for provider firecrawl"),
+    ],
+)
+def test_reports_a_credential_the_workspace_must_fix_as_a_bad_request(
+    app: Flask,
+    request_context: RequestContext,
+    crawl_service: RecordingCrawlService,
+    error: WebsiteCrawlCredentialError,
+) -> None:
+    payload = WebsiteCrawlPayload(provider="firecrawl", url="https://example.com", options={"limit": 1})
+    crawl_service.error = error
+
+    with app.test_request_context("/"), pytest.raises(WebsiteCrawlCredentialRequestError) as raised:
+        unwrap(WebsiteCrawlApi.post)(WebsiteCrawlApi(), payload, request_context)
+
+    assert raised.value.code == 400
+    assert raised.value.error_code == "crawl_credential_invalid"
+    assert raised.value.description == str(error)
+
+
 def test_website_crawl_api_does_not_disguise_an_unexpected_failure_as_a_crawl_failure(
     app: Flask, request_context: RequestContext, crawl_service: RecordingCrawlService
 ) -> None:
@@ -181,17 +207,44 @@ def test_website_crawl_api_does_not_disguise_an_unexpected_failure_as_a_crawl_fa
         unwrap(WebsiteCrawlApi.post)(WebsiteCrawlApi(), payload, request_context)
 
 
-@pytest.mark.parametrize("options", [{}, {"includes": ["blog/*"], "limit": "many", "unknown": None}])
-def test_passes_the_options_to_the_use_case_exactly_as_sent(
-    app: Flask, request_context: RequestContext, crawl_service: RecordingCrawlService, options: dict[str, object]
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        # The options each console crawl page sends; Jina Reader keeps an unset depth as an empty string.
+        (
+            {
+                "crawl_sub_pages": True,
+                "only_main_content": True,
+                "includes": "",
+                "excludes": "",
+                "limit": 10,
+                "max_depth": "",
+                "use_sitemap": True,
+            },
+            CrawlOptions(crawl_sub_pages=True, only_main_content=True, includes="", excludes="", limit=10),
+        ),
+        (
+            {"limit": 5, "max_depth": 2, "prompt": "only docs", "unknown": None},
+            CrawlOptions(limit=5, max_depth=2, prompt="only docs"),
+        ),
+    ],
+)
+def test_passes_the_validated_options_to_the_use_case(
+    app: Flask,
+    request_context: RequestContext,
+    crawl_service: RecordingCrawlService,
+    options: dict[str, object],
+    expected: CrawlOptions,
 ) -> None:
-    payload = WebsiteCrawlPayload(provider="firecrawl", url="", options=options)
+    payload = {"provider": "firecrawl", "url": "https://example.com", "options": options}
 
-    with app.test_request_context("/"):
-        unwrap(WebsiteCrawlApi.post)(WebsiteCrawlApi(), payload, request_context)
+    with app.test_request_context("/", method="POST", json=payload):
+        _after_admission(WebsiteCrawlApi.post)(WebsiteCrawlApi(), request_context)
 
     [(_, command)] = crawl_service.crawl_calls
-    assert command == StartCrawlCommand(provider=WebsiteCrawlProvider.FIRECRAWL, url="", options=options)
+    assert command == StartCrawlCommand(
+        provider=WebsiteCrawlProvider.FIRECRAWL, url="https://example.com", options=expected
+    )
 
 
 @pytest.mark.parametrize(
@@ -200,6 +253,18 @@ def test_passes_the_options_to_the_use_case_exactly_as_sent(
         {"provider": "unknown", "url": "https://example.com", "options": {"limit": 1}},
         {"provider": "firecrawl", "options": {"limit": 1}},
         {"provider": "firecrawl", "url": "https://example.com"},
+        {"provider": "firecrawl", "url": "https://example.com", "options": {}},
+        {"provider": "firecrawl", "url": "", "options": {"limit": 1}},
+        {"provider": "firecrawl", "url": "not-a-url", "options": {"limit": 1}},
+        {"provider": "firecrawl", "url": "ftp://example.com", "options": {"limit": 1}},
+        {"provider": "firecrawl", "url": "https://example.com", "options": {"crawl_sub_pages": "true"}},
+        {"provider": "firecrawl", "url": "https://example.com", "options": {"only_main_content": 1}},
+        {"provider": "firecrawl", "url": "https://example.com", "options": {"use_sitemap": None}},
+        {"provider": "firecrawl", "url": "https://example.com", "options": {"includes": ["blog/*"]}},
+        {"provider": "firecrawl", "url": "https://example.com", "options": {"limit": "many"}},
+        {"provider": "firecrawl", "url": "https://example.com", "options": {"limit": True}},
+        {"provider": "firecrawl", "url": "https://example.com", "options": {"max_depth": "two"}},
+        {"provider": "firecrawl", "url": "https://example.com", "options": ["limit"]},
     ],
 )
 def test_rejects_an_invalid_payload_before_calling_the_use_case(
@@ -269,6 +334,19 @@ def test_reports_a_job_failure_with_its_message(
 
     assert raised.value.error_code == "crawl_failed"
     assert raised.value.description == "Crawl job not found"
+
+
+def test_reports_a_progress_read_with_a_credential_the_workspace_must_fix_as_a_bad_request(
+    app: Flask, request_context: RequestContext, crawl_service: RecordingCrawlService
+) -> None:
+    query = WebsiteCrawlStatusQuery(provider="firecrawl")
+    crawl_service.error = WebsiteCrawlCredentialError("No API key provided")
+
+    with app.test_request_context("/?provider=firecrawl"), pytest.raises(WebsiteCrawlCredentialRequestError) as raised:
+        unwrap(WebsiteCrawlStatusApi.get)(WebsiteCrawlStatusApi(), query, request_context, "job-123")
+
+    assert raised.value.code == 400
+    assert raised.value.description == "No API key provided"
 
 
 def test_website_crawl_status_api_does_not_disguise_an_unexpected_failure_as_a_crawl_failure(

@@ -3,7 +3,6 @@
 import pytest
 
 from services.data_source.website_crawl.contracts import CrawlOptions
-from services.data_source.website_crawl.errors import WebsiteCrawlInputError
 
 
 def test_path_filters_are_comma_separated_patterns() -> None:
@@ -14,18 +13,8 @@ def test_path_filters_are_comma_separated_patterns() -> None:
 
 
 @pytest.mark.parametrize("value", [None, ""])
-def test_an_absent_or_empty_path_filter_means_no_filter(value: object) -> None:
+def test_an_absent_or_empty_path_filter_means_no_filter(value: str | None) -> None:
     options = CrawlOptions(includes=value, excludes=value)
 
     assert options.include_paths() == []
     assert options.exclude_paths() == []
-
-
-@pytest.mark.parametrize("value", [["archive/*"], [], 7, 0, False])
-def test_a_path_filter_that_is_not_text_is_refused_when_read(value: object) -> None:
-    options = CrawlOptions(includes=value, excludes=value)
-
-    with pytest.raises(WebsiteCrawlInputError, match="includes must be a comma-separated string"):
-        options.include_paths()
-    with pytest.raises(WebsiteCrawlInputError, match="excludes must be a comma-separated string"):
-        options.exclude_paths()
