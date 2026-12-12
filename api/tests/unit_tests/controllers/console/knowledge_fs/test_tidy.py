@@ -399,6 +399,14 @@ def test_baseline_covers_exactly_the_cases() -> None:
     assert set(BASELINE) == set(CASES)
 
 
+# spec: knowledge-tidy/conflict-detection-requested-without-acknowledgment
+# spec: knowledge-tidy/decisions-and-the-status-they-give
+# spec: knowledge-tidy/enable-duplicate-detection-only
+# spec: knowledge-tidy/feature-off
+# spec: knowledge-tidy/finding-outside-the-addressed-knowledge-base
+# spec: knowledge-tidy/scan-progress-list
+# spec: knowledge-tidy/two-reviewers-act-on-the-same-finding
+# spec: knowledge-tidy/unknown-query-parameter
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_route_behaves_as_recorded(console: TidyConsole, name: str) -> None:
     case = CASES[name]
@@ -436,6 +444,8 @@ def test_every_tidy_endpoint_says_what_it_does() -> None:
     assert len(set(summaries)) == len(handlers)
 
 
+# spec: knowledge-tidy/conflict-detection-requested-without-acknowledgment
+# spec: knowledge-tidy/turn-a-switch-off
 def test_conflict_detection_requires_cost_acknowledgment_but_text_only_and_disabling_do_not() -> None:
     with pytest.raises(ValidationError, match="token usage"):
         tidy.KnowledgeFSTidySettingsPayload(enabled=True, expectedRevision=0)
@@ -462,6 +472,8 @@ def test_document_action_requires_an_explicit_side_and_revision() -> None:
     assert undo.to_action() == TidyAction(expected_revision=2, action=TidyActionName.UNDO)
 
 
+# spec: knowledge-tidy/action-and-replacement-bounds
+# spec: knowledge-tidy/blank-or-over-long-replacement
 def test_adopting_a_side_requires_the_kept_document_and_the_new_wording() -> None:
     for incomplete in (
         {"documentId": "doc"},
@@ -482,6 +494,7 @@ def test_adopting_a_side_requires_the_kept_document_and_the_new_wording() -> Non
     )
 
 
+# spec: knowledge-tidy/undo-combined-with-other-actions
 def test_further_actions_settle_other_findings_but_never_undo_or_adopt() -> None:
     further: dict[str, object] = {
         "findingId": "e" * 64,
@@ -521,6 +534,7 @@ def test_further_actions_settle_other_findings_but_never_undo_or_adopt() -> None
         tidy.KnowledgeFSTidyActionPayload.model_validate({"action": "review", "expectedRevision": 1, "also": []})
 
 
+# spec: knowledge-tidy/unknown-query-parameter
 def test_list_queries_refuse_unknown_keys_and_cursors_knowledge_fs_would_refuse() -> None:
     """The scan cursor is the UUID KnowledgeFS accepts (`format: uuid`); the finding cursor a 64-hex id."""
     scan_query = tidy.KnowledgeFSTidyScanQuery.model_validate({"cursor": SCAN_CURSOR, "state": "failed"})

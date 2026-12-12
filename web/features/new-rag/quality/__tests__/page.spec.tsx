@@ -186,6 +186,7 @@ describe('QualityPage', () => {
     })
   })
 
+  // spec: knowledge-quality/share-a-link-to-the-bad-cases-tab
   it('does not load golden questions or bad cases for the evaluation tab', async () => {
     navigationMock.tab = 'evaluations'
 
@@ -196,6 +197,7 @@ describe('QualityPage', () => {
     expect(serviceMock.getBadCases).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-quality/a-viewer-opens-the-quality-page
   it('keeps quality mutations hidden for viewers while preserving trace access', async () => {
     const user = userEvent.setup()
     knowledgeSpacePermissionState.keys = []
@@ -236,6 +238,8 @@ describe('QualityPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-quality/share-a-link-to-the-bad-cases-tab
+  // spec: knowledge-quality/switch-between-tabs
   it('keeps the selected tab in the URL without adding history entries', async () => {
     const user = userEvent.setup()
     const { onUrlUpdate } = renderPage()
@@ -254,6 +258,7 @@ describe('QualityPage', () => {
     expect(onUrlUpdate.mock.calls.at(-1)?.[0].options.history).toBe('replace')
   })
 
+  // spec: knowledge-quality/return-from-a-report-with-browser-back
   it('owns evaluation report navigation in the URL', async () => {
     const user = userEvent.setup()
     navigationMock.tab = 'evaluations'
@@ -267,6 +272,7 @@ describe('QualityPage', () => {
     expect(onUrlUpdate.mock.calls.at(-1)?.[0].options.history).toBe('push')
   })
 
+  // spec: knowledge-quality/return-from-a-report-with-browser-back
   it('renders a URL-selected evaluation report outside the tab chrome', async () => {
     const user = userEvent.setup()
     navigationMock.run = 'run-1'
@@ -304,6 +310,7 @@ describe('QualityPage', () => {
     expect(screen.queryByRole('button', { name: '' })).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-quality/create-a-question-with-only-the-required-field
   it('renders persisted quality data and creates a golden question through the API', async () => {
     const user = userEvent.setup()
     renderPage()
@@ -329,6 +336,7 @@ describe('QualityPage', () => {
     })
   })
 
+  // spec: knowledge-quality/enter-tags
   it('submits comma-separated tags', async () => {
     const user = userEvent.setup()
     renderPage()
@@ -366,6 +374,8 @@ describe('QualityPage', () => {
     )
   })
 
+  // spec: knowledge-quality/search-for-evidence
+  // spec: knowledge-quality/select-a-matched-passage
   it('uses a human-readable search only to select the persisted evidence node id', async () => {
     serviceMock.matchEvidence.mockResolvedValue({
       candidates: [
@@ -422,6 +432,8 @@ describe('QualityPage', () => {
     )
   })
 
+  // spec: knowledge-quality/select-a-matched-passage
+  // spec: knowledge-quality/select-more-than-one-passage
   it('keeps one evidence match policy selected and submits the chosen value', async () => {
     serviceMock.matchEvidence.mockResolvedValue({
       candidates: [
@@ -514,6 +526,8 @@ describe('QualityPage', () => {
     )
   })
 
+  // spec: knowledge-quality/choose-a-valid-file
+  // spec: knowledge-quality/import-a-mixed-file
   it('parses a CSV and sends all rows through one bulk-import mutation', async () => {
     serviceMock.bulkImport.mockResolvedValue({ active_count: 1, draft_count: 1, items: [] })
     const user = userEvent.setup()
@@ -561,6 +575,7 @@ describe('QualityPage', () => {
     )
   })
 
+  // spec: knowledge-quality/the-import-is-rejected
   it('shows a failed CSV import once, with the translated reason in the dialog', async () => {
     const message = 'This workspace cannot import more golden questions'
     serviceMock.bulkImport.mockRejectedValueOnce(
@@ -588,6 +603,9 @@ describe('QualityPage', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-quality/create-a-question-with-only-the-required-field
+  // spec: knowledge-quality/fill-in-the-golden-question-dialog
+  // spec: knowledge-quality/submit-without-a-question
   it('requires only the question and allows an empty annotation', async () => {
     const user = userEvent.setup()
     renderPage()
@@ -625,6 +643,7 @@ describe('QualityPage', () => {
     )
   })
 
+  // spec: knowledge-quality/nothing-matches
   it('explains when evidence matching is unavailable instead of showing an unknown error', async () => {
     serviceMock.matchEvidence.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 503 })),
@@ -648,6 +667,7 @@ describe('QualityPage', () => {
     expect(screen.queryByText('dataset.unknownError')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-quality/nothing-matches
   it('shows a failed evidence search once, with its own text for an uncataloged server message', async () => {
     const message = 'Evidence search timed out'
     serviceMock.matchEvidence.mockRejectedValueOnce(
@@ -672,6 +692,7 @@ describe('QualityPage', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-quality/the-save-is-rejected
   it.each(['create', 'edit'] as const)(
     'keeps the %s failure reason in the golden question dialog',
     async (mode) => {
@@ -710,6 +731,7 @@ describe('QualityPage', () => {
     },
   )
 
+  // spec: knowledge-quality/edit-a-golden-question
   it('reveals the full annotation and submits edits through the update contract', async () => {
     const user = userEvent.setup()
     serviceMock.updateGolden.mockResolvedValue({})
@@ -758,6 +780,8 @@ describe('QualityPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-quality/bound-passages-cannot-be-looked-up-while-editing
+  // spec: knowledge-quality/open-a-question-that-already-has-evidence
   it('resolves and displays saved evidence passages while keeping the search query ephemeral', async () => {
     serviceMock.getGolden.mockResolvedValue({
       data: [
@@ -849,6 +873,7 @@ describe('QualityPage', () => {
     )
   })
 
+  // spec: knowledge-quality/bound-passages-cannot-be-looked-up-while-editing
   it('reports a failed saved-evidence lookup and keeps the edit dialog open', async () => {
     serviceMock.getGolden.mockResolvedValue({
       data: [
@@ -882,6 +907,7 @@ describe('QualityPage', () => {
     expect(screen.getByRole('dialog')).toBeVisible()
   })
 
+  // spec: knowledge-quality/the-original-record-is-gone
   it('resolves the protected trace reference before navigating', async () => {
     const user = userEvent.setup()
     navigationMock.tab = 'bad-cases'
@@ -907,6 +933,7 @@ describe('QualityPage', () => {
     expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/retrieval?trace=trace-42')
   })
 
+  // spec: knowledge-quality/a-flagged-retrieval-appears-in-the-list
   it('presents legacy retrieval-test reasons that duplicated the question as retrieval misses', async () => {
     serviceMock.getBadCases.mockResolvedValue({
       data: [
@@ -977,6 +1004,8 @@ describe('QualityPage', () => {
     })
   })
 
+  // spec: knowledge-quality/a-flagged-retrieval-appears-in-the-list
+  // spec: knowledge-quality/nothing-to-review
   it('keeps loading bad cases when a page only contains dismissed rows', async () => {
     serviceMock.getBadCases.mockImplementation(
       async (input: { query?: { cursor?: string } } | undefined) =>
@@ -1028,6 +1057,7 @@ describe('QualityPage', () => {
     })
   })
 
+  // spec: knowledge-quality/cancel-the-confirmation
   it('requires confirmation and clears hidden selections when switching tabs', async () => {
     const user = userEvent.setup()
     renderPage()
@@ -1054,6 +1084,7 @@ describe('QualityPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-quality/replay-a-bad-case
   it('opens the source trace in retrieval test and requests one retest', async () => {
     navigationMock.tab = 'bad-cases'
     const user = userEvent.setup()
@@ -1080,6 +1111,7 @@ describe('QualityPage', () => {
     expect(serviceMock.updateBadCase).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-quality/ignore-a-bad-case
   it('ignores a bad case by dismissing it without creating a golden question', async () => {
     let ignored = false
     serviceMock.getBadCases.mockImplementation(async () => ({
@@ -1140,6 +1172,7 @@ describe('QualityPage', () => {
     expect(serviceMock.createGolden).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-quality/promote-a-bad-case
   it('creates a golden question and dismisses its source bad case', async () => {
     serviceMock.getBadCase.mockResolvedValue({
       created_at: '2026-07-28T00:00:00Z',
@@ -1205,6 +1238,8 @@ describe('QualityPage', () => {
     })
   })
 
+  // spec: knowledge-quality/promotion-is-interrupted-and-retried
+  // spec: knowledge-quality/the-bad-case-cannot-be-closed-after-promotion
   it('resumes a partially promoted bad case without creating a duplicate', async () => {
     navigationMock.tab = 'bad-cases'
     serviceMock.updateBadCase
@@ -1245,6 +1280,8 @@ describe('QualityPage', () => {
     expect(serviceMock.deleteGolden).toHaveBeenCalledTimes(1)
   })
 
+  // spec: knowledge-quality/confirm-a-bulk-deletion
+  // spec: knowledge-quality/one-deletion-fails
   it('keeps only failed items selected after a partial bulk delete', async () => {
     serviceMock.getGolden.mockResolvedValue({
       data: [
@@ -1314,6 +1351,7 @@ describe('QualityPage', () => {
     })
   })
 
+  // spec: knowledge-quality/read-a-bad-case-row
   it('exposes golden questions and bad cases as tables with column headers', async () => {
     const user = userEvent.setup()
     renderPage()
@@ -1414,6 +1452,8 @@ describe('QualityPage', () => {
     expect(importButton).toBeEnabled()
   })
 
+  // spec: knowledge-quality/an-import-is-running
+  // spec: knowledge-quality/the-import-is-rejected
   it('stays open while an import is pending, so its failure is still shown', async () => {
     const message = 'This workspace cannot import more golden questions'
     const importResult = deferred<{ active_count: number; draft_count: number; items: [] }>()
@@ -1451,6 +1491,8 @@ describe('QualityPage', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-quality/an-import-is-running
+  // spec: knowledge-quality/the-import-is-rejected
   it('locks the CSV selection during import and starts fresh after closing the result', async () => {
     const importResult = deferred<{ active_count: number; draft_count: number; items: [] }>()
     serviceMock.bulkImport.mockReturnValue(importResult.promise)
@@ -1511,6 +1553,8 @@ describe('QualityPage', () => {
     ).toBeDisabled()
   })
 
+  // spec: knowledge-quality/a-save-is-in-progress
+  // spec: knowledge-quality/the-save-is-rejected
   it('freezes the golden-question draft while a save is pending', async () => {
     const saved = deferred<unknown>()
     serviceMock.createGolden.mockReturnValue(saved.promise)
@@ -1544,6 +1588,7 @@ describe('QualityPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  // spec: knowledge-quality/promote-a-bad-case
   it('freezes the promotion draft while the golden question is being created', async () => {
     const created = deferred<unknown>()
     serviceMock.createGolden.mockReturnValue(created.promise)

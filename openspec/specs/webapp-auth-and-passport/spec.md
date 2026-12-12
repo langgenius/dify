@@ -27,28 +27,11 @@ Creating an app SHALL provision a site with a unique 16-character access code, t
 
 Toggling a published app's Web App service flag SHALL immediately make the published Web App accessible or unavailable to visitors without modifying orchestration configuration or losing published state.
 
-#### Executable Scenario
+#### Scenario: Disabling and restoring a published Web App toggles visitor availability
 
-```gherkin
-@apps @authenticated @core
-Feature: Manage Web App service
-
-  Scenario: Disable and restore a published workflow Web App
-    Given I am signed in as the default E2E admin
-    And a new runnable workflow app has been published
-    When I navigate to the app access point page
-    Then the Web App should be in service
-    When an anonymous visitor opens the Web App
-    Then the published workflow Web App should be accessible
-    When I disable the Web App
-    Then the Web App should be disabled
-    When the anonymous visitor reloads the Web App
-    Then the published workflow Web App should be unavailable
-    When I enable the Web App
-    Then the Web App should be in service
-    When the anonymous visitor reloads the Web App
-    Then the published workflow Web App should be accessible
-```
+- **GIVEN** a published workflow app whose Web App service is enabled
+- **WHEN** an authorized operator disables the Web App service and later re-enables it
+- **THEN** visitors find the published Web App unavailable while disabled and accessible again once re-enabled without modifying orchestration or published state
 
 ### Requirement: Resolve Web App access modes and enforce user permissions
 

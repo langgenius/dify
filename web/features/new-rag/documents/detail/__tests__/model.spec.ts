@@ -433,6 +433,7 @@ describe('document detail model', () => {
     expect(model.indexChunks.map((item) => item.id)).toEqual(['section-body'])
   })
 
+  // spec: knowledge-document-detail/outline-structure
   it('builds a deterministic parent-child tree and keeps orphans visible', () => {
     const { tree } = buildDocumentDetailModel([
       chunk({ id: 'child-b', ordinal: 3, parentChunkId: 'parent' }),
@@ -448,6 +449,7 @@ describe('document detail model', () => {
     ])
   })
 
+  // spec: knowledge-document-detail/empty-chunk
   it('uses chunk content for unsectioned labels and a one-based fallback for empty chunks', () => {
     const { tree } = buildDocumentDetailModel([
       chunk({ id: 'first', ordinal: 0, text: 'Product use and differentiation' }),

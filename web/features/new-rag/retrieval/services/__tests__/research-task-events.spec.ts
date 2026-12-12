@@ -130,6 +130,7 @@ describe('streamResearchTaskEvents', () => {
     ).toBe('New answer')
   })
 
+  // spec: knowledge-retrieval/the-live-connection-drops
   it('resumes from the latest cursor after a timeout', async () => {
     const encoder = new TextEncoder()
     const responseBody = new ReadableStream({

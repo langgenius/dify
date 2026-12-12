@@ -6,6 +6,7 @@ import { ReindexConfirmDialog } from '../reindex-confirm-dialog'
 beforeEach(() => vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false))
 afterEach(() => vi.unstubAllGlobals())
 
+// spec: knowledge-documents/confirm-pressed-twice
 it('starts one reindex when confirm is pressed again while the dialog closes', async () => {
   const onConfirm = vi.fn()
   function Harness() {

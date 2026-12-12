@@ -124,6 +124,7 @@ describe('KnowledgeUpgradeDialog', () => {
     await page.viewport(640, 600)
   })
 
+  // spec: knowledge-upgrade/what-the-confirmation-states
   it('offers upgrade details and documentation before requiring an explicit confirmation', async () => {
     await renderDialog()
 
@@ -167,6 +168,7 @@ describe('KnowledgeUpgradeDialog', () => {
     expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-upgrade/recommendations-are-usable
   it('prefills recommended models and sends them with the upgrade request', async () => {
     fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post.mockResolvedValue(job)
     await renderDialog()
@@ -191,6 +193,7 @@ describe('KnowledgeUpgradeDialog', () => {
     })
   })
 
+  // spec: knowledge-upgrade/the-classic-embedding-model-was-removed
   it('requires a choice when a recommended model is unavailable', async () => {
     fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get.mockResolvedValue({
       can_retry: false,
@@ -235,6 +238,7 @@ describe('KnowledgeUpgradeDialog', () => {
     await expectStarted()
   })
 
+  // spec: knowledge-upgrade/upgrade-availability-cannot-be-checked
   it('shows a failed upgrade check once, with the translated reason in the dialog', async () => {
     fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get.mockRejectedValue(
       apiError({
@@ -250,6 +254,7 @@ describe('KnowledgeUpgradeDialog', () => {
     expect(page.getByText(reason).elements()).toHaveLength(1)
   })
 
+  // spec: knowledge-upgrade/the-start-request-is-retried-after-a-network-error
   it('reuses the idempotency key for retries and rotates it when the model choice changes', async () => {
     fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post
       .mockRejectedValueOnce(
@@ -288,6 +293,8 @@ describe('KnowledgeUpgradeDialog', () => {
     })
   })
 
+  // spec: knowledge-upgrade/a-model-becomes-unavailable-between-opening-and-starting
+  // spec: knowledge-upgrade/a-rejected-selection-is-changed
   it('keeps the dialog open and marks rejected models when the backend reports them unavailable', async () => {
     fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post.mockRejectedValueOnce(
       apiError({

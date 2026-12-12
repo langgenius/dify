@@ -20,6 +20,8 @@ afterEach(() => {
 })
 
 describe('Sources: sync-lifecycle', () => {
+  // spec: knowledge-sources/source-is-syncing
+  // spec: knowledge-sources/sync-is-accepted
   it('polls syncing sources and stops once their work is complete', async () => {
     sourceResponses.data = { pages: [{ items: [] }] }
     const { queryClient } = await render(<SourcesPage knowledgeSpaceId="space-1" />)
@@ -32,6 +34,8 @@ describe('Sources: sync-lifecycle', () => {
     ).toBe(false)
   })
 
+  // spec: knowledge-sources/sync-already-running
+  // spec: knowledge-sources/sync-is-accepted
   it('syncs a source through the real KnowledgeFS action', async () => {
     sourceResponses.data = { pages: [{ items: [source({})] }] }
     let finishRefresh: (() => void) | undefined
@@ -86,6 +90,8 @@ describe('Sources: sync-lifecycle', () => {
     ).toBe(false)
   })
 
+  // spec: knowledge-sources/page-reloaded-during-a-sync
+  // spec: knowledge-sources/sync-already-running
   it('restores an active source sync from the server on page load', async () => {
     sourceResponses.data = {
       pages: [{ items: [source({ syncWorkflow: sourceWorkflow('syncing') })] }],
@@ -276,6 +282,7 @@ describe('Sources: sync-lifecycle', () => {
       .toMatchTextContent('knowledgeSpace.sourceStatus.active')
   })
 
+  // spec: knowledge-sources/failed-first-import
   it('retries an errored source and shows its queued state', async () => {
     sourceResponses.data = { pages: [{ items: [source({ status: 'error' })] }] }
     let finishRefresh: (() => void) | undefined

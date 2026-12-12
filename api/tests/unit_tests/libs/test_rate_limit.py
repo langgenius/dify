@@ -110,6 +110,7 @@ def test_enforce_bearer_rate_limit_raises_429_with_retry_after(
     assert dict(exc.value.headers).get("Retry-After") == "23"
 
 
+# spec: knowledge-agent-access/default-limit-and-switching-it-off
 @patch("libs.rate_limit._build_limiter")
 def test_enforce_bearer_rate_limit_disabled_when_limit_is_zero(
     mock_build: MagicMock, monkeypatch: pytest.MonkeyPatch

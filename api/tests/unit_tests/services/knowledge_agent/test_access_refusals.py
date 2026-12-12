@@ -153,6 +153,7 @@ def _live_grants(world: World) -> list[str]:
 # -- The authorization request -----------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/invalid-or-expired-request
 def test_an_authorization_request_must_ask_for_a_code_and_name_a_known_client(world: World) -> None:
     client_id = register(world)
     implicit = _refused_request(world, _request(client_id, response_type="token"))
@@ -258,6 +259,8 @@ def test_the_token_endpoint_is_closed_while_the_deployment_switch_is_off(world: 
         ({"code_verifier": "v" * 43}, "invalid_grant", "PKCE verification failed"),
     ],
 )
+# spec: knowledge-agent-access/authorization-code-limits
+# spec: knowledge-agent-access/wrong-pkce-verifier
 def test_a_code_presented_with_the_wrong_details_is_burnt_and_issues_nothing(
     world: World, change: dict[str, str], error: str, description: str
 ) -> None:
@@ -276,6 +279,7 @@ def test_a_code_presented_with_the_wrong_details_is_burnt_and_issues_nothing(
     assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
 
+# spec: knowledge-agent-access/authorization-code-limits
 def test_a_code_is_redeemed_with_the_redirect_uri_it_was_issued_for(world: World) -> None:
     flow = authorize(world, client_id=register(world), spaces=["kb-handbook"])
     tokens = world.service.exchange_token({**code_form(flow), "redirect_uri": CALLBACK, "resource": ""}, URLS)
@@ -308,6 +312,7 @@ def test_only_a_refresh_token_this_server_issued_and_still_holds_can_be_rotated(
     assert world.service.exchange_token(refresh(tokens["refresh_token"]), URLS)["access_token"].startswith("dfok_")
 
 
+# spec: knowledge-agent-access/refresh-after-leaving-the-workspace
 def test_a_member_who_left_the_workspace_cannot_refresh(world: World) -> None:
     client_id = register(world)
     tokens = exchange(world, authorize(world, client_id=client_id, spaces=["kb-handbook"]))
@@ -332,6 +337,7 @@ def test_a_grant_of_another_resource_cannot_be_refreshed_here(world: World) -> N
     assert len(_live_grants(world)) == 1
 
 
+# spec: knowledge-agent-access/agent-revokes-its-own-token
 def test_revocation_needs_a_token_and_an_access_token_ends_the_connection_too(world: World) -> None:
     tokens = exchange(world, authorize(world, client_id=register(world), spaces=["kb-handbook"]))
     forms: list[dict[str, object]] = [{}, {"token": ""}, {"token": ["dfok_x"]}, {"token_type_hint": "access_token"}]
@@ -458,6 +464,7 @@ def test_a_metadata_document_that_cannot_be_trusted_is_an_invalid_client_and_is_
 # -- URL rules ---------------------------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/plain-http-redirect-to-a-remote-host
 def test_redirect_uris_that_are_not_plain_https_or_loopback_urls_are_refused() -> None:
     for refused in (
         None,
@@ -475,6 +482,7 @@ def test_redirect_uris_that_are_not_plain_https_or_loopback_urls_are_refused() -
         assert validate_redirect_uri(accepted) == accepted
 
 
+# spec: knowledge-agent-access/loopback-port-differs
 def test_a_redirect_matches_exactly_or_on_a_loopback_host_with_any_port() -> None:
     registered = ["https://app.example/cb", "http://localhost/callback?x=1"]
     assert redirect_uri_matches(registered, "https://app.example/cb")
@@ -501,6 +509,7 @@ def test_only_https_urls_with_a_path_and_no_credentials_are_metadata_documents()
         assert not is_client_metadata_url(refused), refused
 
 
+# spec: knowledge-agent-access/allowed-origins
 def test_an_unparseable_origin_is_not_a_loopback_origin(monkeypatch: pytest.MonkeyPatch) -> None:
     from services import knowledge_agent
 
@@ -516,6 +525,7 @@ def test_an_unparseable_origin_is_not_a_loopback_origin(monkeypatch: pytest.Monk
 # -- Personal tokens and the switches ----------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/lifetime-out-of-range
 @pytest.mark.parametrize("name", ["", "   ", "n" * 101, None, 7])
 def test_a_personal_token_needs_a_name_of_at_most_100_characters(world: World, name: object) -> None:
     refused = _refused_token(world, name=name)
@@ -523,6 +533,8 @@ def test_a_personal_token_needs_a_name_of_at_most_100_characters(world: World, n
     assert _live_grants(world) == []
 
 
+# spec: knowledge-agent-access/lifetime-out-of-range
+# spec: knowledge-agent-access/name-and-expiration-choices
 def test_a_personal_token_name_is_trimmed_and_its_lifetime_is_bounded(world: World) -> None:
     created = _personal_token(world, name="  Laptop  ", expires_in_days=365)
     assert created["grant"]["name"] == "Laptop"
@@ -543,6 +555,7 @@ def test_a_personal_token_name_is_trimmed_and_its_lifetime_is_bounded(world: Wor
         (["kb-handbook", ""], "Knowledge base ids must be strings"),
     ],
 )
+# spec: knowledge-agent-access/more-than-100-knowledge-bases
 def test_the_chosen_knowledge_bases_must_be_one_to_a_hundred_ids(world: World, chosen: object, message: str) -> None:
     refused = _refused_token(world, knowledge_base_ids=chosen)
     assert (refused.status, refused.code, refused.message) == (422, "invalid_knowledge_bases", message)
@@ -551,6 +564,7 @@ def test_the_chosen_knowledge_bases_must_be_one_to_a_hundred_ids(world: World, c
     assert _live_grants(world) == []
 
 
+# spec: knowledge-agent-access/a-chosen-knowledge-base-became-unavailable
 def test_a_choice_names_the_bases_that_are_unavailable_and_repeats_are_chosen_once(world: World) -> None:
     refused = _refused_token(world, knowledge_base_ids=["kb-handbook", "kb-unshared", "kb-gone"])
     assert (refused.status, refused.code) == (422, "invalid_knowledge_bases")
@@ -590,6 +604,7 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a
     assert isinstance(world.service.authenticate(token), KnowledgeAgentPrincipal)
 
 
+# spec: knowledge-agent-access/non-admin
 def test_only_workspace_admins_see_and_set_the_workspace_switch(world: World) -> None:
     for role in ("normal", "editor", None):
         with pytest.raises(AccessError) as read:
@@ -612,6 +627,9 @@ def test_only_workspace_admins_see_and_set_the_workspace_switch(world: World) ->
     }
 
 
+# spec: knowledge-agent-access/new-connection-while-the-workspace-switch-is-off
+# spec: knowledge-agent-access/switch-the-workspace-off-and-on
+# spec: knowledge-agent-access/workspace-switched-off-during-consent
 def test_the_workspace_switch_stops_new_and_existing_connections_until_it_is_turned_back_on(world: World) -> None:
     client_id = register(world)
     token = _personal_token(world, name="Laptop")["token"]
@@ -683,6 +701,7 @@ def test_a_connection_ended_just_after_its_bases_were_changed_reads_as_not_found
 # -- Bearers -----------------------------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/revoked-personal-token
 def test_a_bearer_whose_row_is_gone_is_refused_even_while_it_is_still_cached(world: World) -> None:
     created = _personal_token(world)
     assert isinstance(world.service.authenticate(created["token"]), KnowledgeAgentPrincipal)
@@ -691,6 +710,7 @@ def test_a_bearer_whose_row_is_gone_is_refused_even_while_it_is_still_cached(wor
     assert world.service.authenticate(created["token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
 
 
+# spec: knowledge-agent-access/a-change-applies-to-the-next-request
 def test_the_bases_of_a_connection_are_narrowed_before_anything_is_looked_up(world: World) -> None:
     created = _personal_token(world, knowledge_base_ids=["kb-handbook", "kb-finance"])
     principal = world.service.authenticate(created["token"])

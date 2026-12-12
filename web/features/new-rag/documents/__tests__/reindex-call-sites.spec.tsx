@@ -158,6 +158,7 @@ describe('reindex from a document row', () => {
     }
   })
 
+  // spec: knowledge-documents/re-index-becomes-impossible-while-the-confirmation-is-open
   it('withdraws the question when the row can no longer be reindexed', async () => {
     const user = userEvent.setup()
     const store = createStore()
@@ -211,6 +212,7 @@ describe('reindex of the selected documents', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/re-index-becomes-impossible-while-the-confirmation-is-open
   it('withdraws the question when the selection can no longer be reindexed, for good', async () => {
     const user = userEvent.setup()
     const store = renderToolbar()

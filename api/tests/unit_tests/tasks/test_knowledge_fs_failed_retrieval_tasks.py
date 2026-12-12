@@ -121,6 +121,7 @@ def test_failed_retrieval_task_runs_on_dataset_queue_and_reauthorizes_app(
     assert call.payload.retrieval_trace_id == "retrieval-trace-1"
 
 
+# spec: knowledge-quality/an-empty-workflow-retrieval-is-reported-for-classification
 def test_enqueue_is_idempotency_aware_and_never_propagates_broker_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     delayed: list[dict[str, object]] = []
     monkeypatch.setattr(

@@ -47,6 +47,7 @@ it.each(['COMMUNITY', 'ENTERPRISE'] as const)(
   },
 )
 
+// spec: knowledge-documents/sandbox-workspace-selects-two-files
 it('allows only a single file until the paid subscription is available', async () => {
   let resolveFeatures!: (value: unknown) => void
   getFeatures.mockImplementation(

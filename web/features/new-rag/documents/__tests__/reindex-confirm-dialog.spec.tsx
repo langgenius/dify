@@ -4,6 +4,8 @@ import { ReindexConfirmDialog } from '../reindex-confirm-dialog'
 import { useReindexConfirmation } from '../use-reindex-confirmation'
 
 describe('ReindexConfirmDialog', () => {
+  // spec: knowledge-documents/member-cancels-the-confirmation
+  // spec: knowledge-documents/what-the-confirmation-says
   it('warns that the source file overwrites chunk edits and reindexes only once confirmed', async () => {
     const onConfirm = vi.fn()
     const onOpenChange = vi.fn()
@@ -28,6 +30,7 @@ describe('ReindexConfirmDialog', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/what-the-confirmation-says
   it('says what a reindex of several documents covers and words its button for them', () => {
     render(
       <ReindexConfirmDialog

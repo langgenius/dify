@@ -37,6 +37,7 @@ const duplicate = (id: string, left: string, right: string): TidyFinding => ({
 })
 
 describe('Tidy review helpers', () => {
+  // spec: knowledge-tidy/three-identical-files
   it('groups copies of the same document, largest group first', () => {
     const groups = groupDuplicates([
       duplicate('f1', 'a', 'b'),
@@ -55,6 +56,7 @@ describe('Tidy review helpers', () => {
     ])
   })
 
+  // spec: knowledge-tidy/keep-the-newest
   it('disables every other copy exactly once and marks the remaining findings reviewed', () => {
     // b–c is reached only through b: a finding order that defeats a greedy pass.
     const [group] = groupDuplicates([duplicate('f1', 'b', 'c'), duplicate('f2', 'a', 'b')])
@@ -77,6 +79,7 @@ describe('Tidy review helpers', () => {
     )
   })
 
+  // spec: knowledge-tidy/several-disagreements-in-one-pair
   it('groups the conflicts and overlap of one document pair, whichever way round it is quoted', () => {
     const of = (id: string, kind: TidyFinding['kind'], left: string, right: string) => ({
       ...duplicate(id, left, right),
@@ -111,6 +114,7 @@ describe('Tidy review helpers', () => {
     ])
   })
 
+  // spec: knowledge-tidy/document-tiles
   it('picks the newest copy and labels file types', () => {
     const card = (publishedAt: string) => ({
       title: 't',
@@ -140,6 +144,8 @@ describe('Tidy review helpers', () => {
 })
 
 describe('isRewriteText', () => {
+  // spec: knowledge-tidy/action-and-replacement-bounds
+  // spec: knowledge-tidy/blank-or-over-long-replacement
   it('accepts what the API accepts: some text, up to its length limit', () => {
     expect(REWRITE_MAX_LENGTH).toBe(20_000)
     expect(isRewriteText('x'.repeat(REWRITE_MAX_LENGTH))).toBe(true)
@@ -153,16 +159,20 @@ describe('planRequests', () => {
   const ids = (plan: Parameters<typeof planRequests>[0]) =>
     planRequests(plan).map((request) => request.map((step) => step.finding.id))
 
+  // spec: knowledge-tidy/one-copy-cannot-be-disabled
   it('sends a merge as one request so it applies to every finding or none', () => {
     expect(ids([review('1'), review('2'), review('3')])).toEqual([['1', '2', '3']])
     expect(ids([])).toEqual([])
   })
 
+  // spec: knowledge-tidy/action-and-replacement-bounds
+  // spec: knowledge-tidy/group-larger-than-one-request
   it('starts another request once one is full', () => {
     const plan = Array.from({ length: PLAN_REQUEST_SIZE + 1 }, (_, index) => review(`${index}`))
     expect(planRequests(plan).map((request) => request.length)).toEqual([PLAN_REQUEST_SIZE, 1])
   })
 
+  // spec: knowledge-tidy/undo-combined-with-other-actions
   it('never lets an undo share a request', () => {
     const undo = (id: string) => ({ finding: duplicate(id, 'a', 'b'), action: 'undo' as const })
     expect(ids([review('1'), undo('2'), undo('3'), review('4'), review('5')])).toEqual([

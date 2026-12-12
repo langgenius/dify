@@ -216,6 +216,7 @@ def test_initialize_keeps_a_supported_version_and_otherwise_offers_the_latest(
     assert harness.events == []
 
 
+# spec: knowledge-agent-access/unknown-tool-or-method
 def test_ping_answers_an_empty_result_and_unknown_methods_are_method_not_found(harness: Harness) -> None:
     assert harness.request({"id": 7, "method": "ping"}) == {"jsonrpc": "2.0", "id": 7, "result": {}}
     unknown = harness.request({"id": 8, "method": "resources/list"})
@@ -235,6 +236,7 @@ def test_a_message_without_a_method_name_is_an_invalid_request(harness: Harness,
     assert "result" not in reply
 
 
+# spec: knowledge-agent-access/messages-notifications-and-other-methods
 def test_notifications_are_not_answered_and_never_run_a_tool(harness: Harness) -> None:
     notifications: list[dict[str, object]] = [
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -262,6 +264,8 @@ def test_notifications_are_not_answered_and_never_run_a_tool(harness: Harness) -
         ({"name": "_authorise", "arguments": {}}, "Unknown tool: _authorise"),
     ],
 )
+# spec: knowledge-agent-access/attempt-to-write
+# spec: knowledge-agent-access/unknown-tool-or-method
 def test_a_tool_call_must_name_a_known_tool(harness: Harness, params: object, message: str) -> None:
     reply = harness.request({"id": 5, "method": "tools/call", "params": params})
     assert reply == {"jsonrpc": "2.0", "id": 5, "error": {"code": mcp_types.INVALID_PARAMS, "message": message}}
@@ -269,6 +273,7 @@ def test_a_tool_call_must_name_a_known_tool(harness: Harness, params: object, me
     assert harness.events == []
 
 
+# spec: knowledge-agent-access/list-tools
 def test_tools_list_describes_every_tool_as_read_only(harness: Harness) -> None:
     reply = harness.server.handle(PRINCIPAL, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     assert reply is not None
@@ -394,6 +399,7 @@ def test_list_knowledge_bases_asks_for_a_page_of_ids_at_a_time(harness: Harness)
     assert "note" not in result
 
 
+# spec: knowledge-agent-access/personal-agents-turned-off-for-one-knowledge-base
 def test_a_connection_without_usable_bases_lists_none_and_says_how_many_are_gone(harness: Harness) -> None:
     harness.spaces.usable = False
     result = harness.call("list_knowledge_bases", {}, _principal("kb-1", "kb-2"))
@@ -452,6 +458,8 @@ def _evidence(hits: list[dict[str, object]], mode: str = "fast") -> KnowledgeFSR
     )
 
 
+# spec: knowledge-agent-access/default-search
+# spec: knowledge-agent-access/search-arguments
 def test_search_sends_the_query_and_mode_and_cites_each_passage(harness: Harness) -> None:
     harness.facade.answers["retrieve_evidence"] = _evidence(
         [
@@ -499,6 +507,8 @@ def test_search_sends_the_query_and_mode_and_cites_each_passage(harness: Harness
     assert harness.events[-1]["knowledge_base_id"] == KB
 
 
+# spec: knowledge-agent-access/default-search
+# spec: knowledge-agent-access/more-matches-than-requested
 def test_search_returns_ten_passages_by_default_and_says_when_more_matched(harness: Harness) -> None:
     harness.facade.answers["retrieve_evidence"] = _evidence([_hit(f"node-{number}", "short") for number in range(12)])
     result = harness.read("search", {"query": "refunds"})
@@ -509,6 +519,8 @@ def test_search_returns_ten_passages_by_default_and_says_when_more_matched(harne
     assert "truncated" not in limited
 
 
+# spec: knowledge-agent-access/long-passages
+# spec: knowledge-agent-access/search-and-grep-bounds
 def test_search_cuts_long_passages_and_stops_at_the_shared_text_budget(harness: Harness) -> None:
     long_text = "x" * (MAX_ITEM_TEXT + 500)
     harness.facade.answers["retrieve_evidence"] = _evidence([_hit(f"node-{number}", long_text) for number in range(10)])
@@ -560,6 +572,7 @@ def test_grep_searches_the_documents_by_default_and_returns_openable_matches(har
     ]
 
 
+# spec: knowledge-agent-access/grep-browse-and-read-path-arguments
 def test_grep_forwards_path_limit_and_cursor_and_reports_the_next_page(harness: Harness) -> None:
     harness.facade.answers["grep_knowledge_fs"] = _grep(
         [_match("/sources/crm/a", "E-1001")], next_cursor="page-3", truncated=True
@@ -572,6 +585,8 @@ def test_grep_forwards_path_limit_and_cursor_and_reports_the_next_page(harness: 
     )
 
 
+# spec: knowledge-agent-access/long-passages
+# spec: knowledge-agent-access/search-and-grep-bounds
 def test_grep_cuts_a_long_snippet_and_marks_the_result_truncated(harness: Harness) -> None:
     harness.facade.answers["grep_knowledge_fs"] = _grep([_match("/knowledge/log.txt", "E" * 1_200, "node-1")])
     result = harness.read("grep", {"pattern": "E"})
@@ -583,6 +598,7 @@ def test_grep_cuts_a_long_snippet_and_marks_the_result_truncated(harness: Harnes
 # -- browse and read_path ----------------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/grep-browse-and-read-path-arguments
 def test_browse_lists_the_documents_folder_by_default(harness: Harness) -> None:
     harness.facade.answers["list_knowledge_fs"] = KnowledgeFSListResponse.model_validate(
         {
@@ -660,6 +676,8 @@ def test_read_path_returns_the_file_text_with_its_type(harness: Harness) -> None
         (10, True, True),
     ],
 )
+# spec: knowledge-agent-access/grep-browse-and-read-path-arguments
+# spec: knowledge-agent-access/reading-bounds
 def test_read_path_caps_the_text_and_passes_the_cursor_on(
     harness: Harness, length: int, upstream_truncated: bool, truncated: bool
 ) -> None:
@@ -705,6 +723,7 @@ def _logical(*, active: bool = True, **fields: JsonValue) -> LogicalDocument:
     return logical_document(_document("doc-1", active=active, **fields))
 
 
+# spec: knowledge-agent-access/document-tool-arguments
 def test_list_documents_summarises_each_document_and_pages(harness: Harness) -> None:
     harness.facade.answers["list_logical_documents"] = logical_document_page(
         {
@@ -812,6 +831,7 @@ def test_the_outline_is_read_from_the_active_revision_and_flattened_in_reading_o
     ]
 
 
+# spec: knowledge-agent-access/outline-and-tidy-bounds
 def test_a_long_outline_stops_at_400_sections_and_long_summaries_are_cut(harness: Harness) -> None:
     harness.facade.answers["get_logical_document"] = _logical()
     harness.facade.answers["get_document_outline"] = _outline(
@@ -833,6 +853,7 @@ def test_a_long_outline_stops_at_400_sections_and_long_summaries_are_cut(harness
     assert cut["truncated"] is True
 
 
+# spec: knowledge-agent-access/document-still-processing
 @pytest.mark.parametrize("tool", ["get_document_outline", "read_document"])
 def test_a_document_that_is_still_processing_has_nothing_to_read_yet(harness: Harness, tool: str) -> None:
     harness.facade.answers["get_logical_document"] = _logical(active=False)
@@ -865,6 +886,8 @@ def _chunks(chunks: list[JsonValue], next_cursor: str | None = None) -> Document
     return document_chunk_page({"data": chunks, "nextCursor": next_cursor})
 
 
+# spec: knowledge-agent-access/reading-a-long-document
+# spec: knowledge-agent-access/reading-bounds
 def test_read_document_reads_the_current_revision_top_level_enabled_passages_only(harness: Harness) -> None:
     harness.facade.answers["get_logical_document"] = _logical()
     harness.facade.answers["list_document_chunks"] = _chunks(
@@ -892,6 +915,8 @@ def test_read_document_reads_the_current_revision_top_level_enabled_passages_onl
     ]
 
 
+# spec: knowledge-agent-access/document-tool-arguments
+# spec: knowledge-agent-access/reading-a-long-document
 def test_read_document_reads_a_named_revision_without_looking_the_document_up(harness: Harness) -> None:
     harness.facade.answers["list_document_chunks"] = _chunks(
         [_chunk("chunk-1", "p" * 7_000), _chunk("chunk-2", "q" * 30_000)]
@@ -951,6 +976,8 @@ def test_read_chunk_answers_an_empty_passage_for_a_shape_it_does_not_know(
     }
 
 
+# spec: knowledge-agent-access/long-passages
+# spec: knowledge-agent-access/reading-bounds
 def test_read_chunk_caps_a_long_passage(harness: Harness) -> None:
     harness.facade.answers["open_knowledge_fs_node"] = {"node": {"kind": "chunk", "text": "z" * (MAX_READ_TEXT + 1)}}
     result = harness.read("read_chunk", {"nodeId": "node-1"})
@@ -1003,6 +1030,7 @@ def _tidy(harness: Harness, findings: list[TidyFinding], next_cursor: str | None
     harness.facade.answers["list_tidy_findings"] = TidyFindingPage(items=tuple(findings), next_cursor=next_cursor)
 
 
+# spec: knowledge-agent-access/links-back-to-the-web-app
 def test_tidy_findings_quote_both_sides_and_link_to_the_review_page(harness: Harness) -> None:
     _tidy(harness, [_finding("f" * 64, "similar", 0.93456), _finding("e" * 64, "conflict", None)], next_cursor="c" * 64)
     assert harness.read("list_tidy_findings", {}) == {
@@ -1059,6 +1087,8 @@ def test_tidy_findings_quote_both_sides_and_link_to_the_review_page(harness: Har
     ]
 
 
+# spec: knowledge-agent-access/outline-and-tidy-bounds
+# spec: knowledge-agent-access/tidy-findings-arguments
 def test_tidy_findings_filter_by_kind_and_status_and_cut_long_quotes(harness: Harness) -> None:
     _tidy(harness, [_finding("f" * 64, "duplicate", 1.0, left="l" * 2_000, right="short")])
     result = harness.read("list_tidy_findings", {"kind": "duplicate", "status": "dismissed", "cursor": "a" * 64})
@@ -1102,10 +1132,13 @@ FAILURES: list[tuple[Exception, str, bool]] = [
 ]
 
 
+# spec: knowledge-agent-access/error-texts
 def test_every_knowledge_base_tool_is_covered_by_the_failure_table() -> None:
     assert sorted(READS) == sorted(tool.name for tool in TOOLS if tool.name != "list_knowledge_bases")
 
 
+# spec: knowledge-agent-access/knowledge-service-outage
+# spec: knowledge-agent-access/unknown-document
 @pytest.mark.parametrize("tool", sorted(READS))
 @pytest.mark.parametrize(("failure", "message", "logged"), FAILURES, ids=lambda value: type(value).__name__)
 def test_a_failing_knowledge_service_reads_as_a_tool_error_that_gives_nothing_away(
@@ -1135,6 +1168,7 @@ def test_a_failing_knowledge_service_reads_as_a_tool_error_that_gives_nothing_aw
         ("list_tidy_findings", {}, "get_tidy_summary", "list_tidy_findings"),
     ],
 )
+# spec: knowledge-agent-access/knowledge-service-outage
 def test_a_failure_in_a_tools_second_step_is_reported_the_same_way(
     harness: Harness, tool: str, arguments: dict[str, object], prepared: str, failing: str
 ) -> None:
@@ -1149,6 +1183,7 @@ def test_a_failure_in_a_tools_second_step_is_reported_the_same_way(
 # -- Audit -------------------------------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/successful-and-failed-calls
 def test_every_tool_call_is_written_to_the_audit_log_even_without_a_listener(caplog: pytest.LogCaptureFixture) -> None:
     harness = Harness(audited=False)
     harness.facade.answers["get_logical_document"] = _logical(title="Rückerstattung")
@@ -1177,6 +1212,8 @@ def test_every_tool_call_is_written_to_the_audit_log_even_without_a_listener(cap
     assert harness.events == []
 
 
+# spec: knowledge-agent-access/call-refused-for-a-knowledge-base-outside-the-connection
+# spec: knowledge-agent-access/knowledge-base-argument-that-is-not-text
 @pytest.mark.parametrize("claimed", [7, ["kb-1"], None])
 def test_an_invalid_knowledge_base_argument_is_audited_without_a_made_up_id(harness: Harness, claimed: object) -> None:
     result = harness.call("list_documents", {"knowledgeBaseId": claimed})
