@@ -437,18 +437,19 @@ export const audioToText = {
 }
 
 /**
- * Drain the admitted account's Build turn to the first message-end event
+ * Finalize the admitted account's Build draft and return success without creating a chat message
  *
- * Run a build-draft Agent App turn that asks the agent to push config updates
+ * Finalize Build chat synchronously without recording a chat message
  */
 export const post4 = oc
   .route({
-    description: 'Run a build-draft Agent App turn that asks the agent to push config updates',
+    description: 'Finalize Build chat synchronously without recording a chat message',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAgentByAgentIdBuildChatFinalize',
     path: '/agent/{agent_id}/build-chat/finalize',
-    summary: "Drain the admitted account's Build turn to the first message-end event",
+    summary:
+      "Finalize the admitted account's Build draft and return success without creating a chat message",
     tags: ['console'],
   })
   .input(z.object({ params: zPostAgentByAgentIdBuildChatFinalizePath }))

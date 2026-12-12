@@ -1,8 +1,9 @@
-from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import datetime
-from inspect import getsource
+from http import HTTPStatus
+from inspect import getsource, unwrap
 from typing import Self
+from uuid import uuid4
 
 import pytest
 from flask import Flask
@@ -18,8 +19,12 @@ from controllers.console.agent.roster import (
 )
 from controllers.console.app import completion as completion_controller
 from controllers.console.app.error import CompletionRequestError
+from extensions.ext_application_services import ApplicationServices
+from machinery.context import RequestContext
 from models.account import Account, TenantAccountRole
 from models.model import App, AppMode, IconType
+from services.agent.agent_app_contracts import AgentAppNotFoundError
+from services.agent.errors import AgentNotFoundError
 from services.app_generate_service import AppGenerateService
 from tests.helpers.unit.model_factories import make_account
 from tests.helpers.unit.rbac_fakes import RBACDomain
@@ -243,33 +248,19 @@ def test_agent_chat_stream_preflight_preserves_first_normal_event() -> None:
     ]
 
 
-def test_drain_streaming_generate_response_returns_on_message_end() -> None:
-    closed: list[bool] = []
-
-    def generate_response() -> Generator[str]:
-        try:
-            yield "event: ping\n\n"
-            yield 'data: {"event":"message","answer":"working"}\n\n'
-            yield 'data: {"event":"message_end","message_id":"msg-1"}\n\n'
-        finally:
-            closed.append(True)
-
-    # Retain the generator so garbage collection cannot satisfy the cleanup assertion.
-    response = generate_response()
-    assert completion_controller._drain_streaming_generate_response(response) is None
-    assert closed == [True]
-
-
-def test_drain_streaming_generate_response_maps_error_event() -> None:
-    response = (chunk for chunk in ['data: {"event":"error","message":"backend failed"}\n\n'])
-    with pytest.raises(CompletionRequestError, match="backend failed"):
-        completion_controller._drain_streaming_generate_response(response)
-
-
-def test_drain_streaming_generate_response_raises_when_stream_ends_early() -> None:
-    response = (chunk for chunk in ['data: {"event":"message","answer":"working"}\n\n'])
-    with pytest.raises(CompletionRequestError, match="did not complete"):
-        completion_controller._drain_streaming_generate_response(response)
+def test_agent_build_chat_finalize_reports_missing_runtime_app(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
+) -> None:
+    """Map the runtime's failure to resolve an Agent App in the admitted workspace to a 404."""
+    context = RequestContext(
+        request_id="finalize", trace_id=None, account_id=str(uuid4()), active_workspace_id=str(uuid4())
+    )
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
+    resource = completion_controller.AgentBuildChatFinalizeApi()
+    with app.test_request_context(), pytest.raises(AgentNotFoundError) as caught:
+        unwrap(resource.post)(resource, context, uuid4())
+    assert caught.value.code == HTTPStatus.NOT_FOUND
+    assert isinstance(caught.value.__cause__, AgentAppNotFoundError)
 
 
 @pytest.mark.parametrize(
