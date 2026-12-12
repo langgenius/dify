@@ -1,9 +1,10 @@
+import type { TurnstileActions } from './turnstile'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { COUNT_DOWN_TIME_MS, useSetCountdownLeftTime } from '@/app/components/signin/storage'
@@ -29,7 +30,7 @@ export default function MailAndCodeAuth({ isInvite }: MailAndCodeAuthProps) {
     consoleQuery.emailCodeLogin.post.mutationOptions(),
   )
   const [turnstileToken, setTurnstileToken] = useState('')
-  const [turnstileGeneration, setTurnstileGeneration] = useState(0)
+  const turnstileActionsRef = useRef<TurnstileActions>(null)
   const locale = useLocale()
   const setCountdownLeftTime = useSetCountdownLeftTime()
   const turnstileSiteKey = TURNSTILE_SITE_KEY.trim()
@@ -62,7 +63,7 @@ export default function MailAndCodeAuth({ isInvite }: MailAndCodeAuthProps) {
     } finally {
       if (shouldResetTurnstile) {
         setTurnstileToken('')
-        setTurnstileGeneration((value) => value + 1)
+        turnstileActionsRef.current?.reset()
       }
     }
   }
@@ -102,7 +103,7 @@ export default function MailAndCodeAuth({ isInvite }: MailAndCodeAuthProps) {
       {shouldRenderTurnstile && (
         <div className="mb-4">
           <Turnstile
-            key={turnstileGeneration}
+            actionsRef={turnstileActionsRef}
             action="signin_code"
             siteKey={turnstileSiteKey}
             onVerify={setTurnstileToken}

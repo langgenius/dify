@@ -1,10 +1,11 @@
 'use client'
+import type { TurnstileActions } from '../_components/turnstile'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
@@ -49,7 +50,8 @@ export default function CheckCode() {
     consoleQuery.emailCodeLogin.post.mutationOptions(),
   )
   const [verifyTurnstileToken, setVerifyTurnstileToken] = useState('')
-  const [verifyTurnstileGeneration, setVerifyTurnstileGeneration] = useState(0)
+  const turnstileActionsRef = useRef<TurnstileActions>(null)
+  const isResendingRef = useRef(false)
   const [showResendTurnstile, setShowResendTurnstile] = useState(false)
   const [countdownGeneration, setCountdownGeneration] = useState(0)
   const locale = useLocale()
@@ -102,12 +104,14 @@ export default function CheckCode() {
       setLoading(false)
       if (shouldResetTurnstile) {
         setVerifyTurnstileToken('')
-        setVerifyTurnstileGeneration((value) => value + 1)
+        turnstileActionsRef.current?.reset()
       }
     }
   }
 
   const resendCode = async (turnstileToken?: string) => {
+    if (isResendingRef.current) return
+    isResendingRef.current = true
     try {
       const ret = await resendLoginCode({
         body: {
@@ -127,6 +131,7 @@ export default function CheckCode() {
     } catch (error) {
       console.error(error)
     } finally {
+      isResendingRef.current = false
       setShowResendTurnstile(false)
     }
   }
@@ -186,8 +191,8 @@ export default function CheckCode() {
         </Field>
         {shouldRenderTurnstile && (
           <Turnstile
+            actionsRef={turnstileActionsRef}
             action={showResendTurnstile ? 'signin_code' : 'signin_code_verify'}
-            resetKey={verifyTurnstileGeneration}
             siteKey={turnstileSiteKey}
             onVerify={(turnstileToken) => {
               if (showResendTurnstile) {
@@ -198,7 +203,7 @@ export default function CheckCode() {
             }}
             onInvalidate={() => {
               if (showResendTurnstile) {
-                setShowResendTurnstile(false)
+                if (!isResendingRef.current) setShowResendTurnstile(false)
                 return
               }
               setVerifyTurnstileToken('')
