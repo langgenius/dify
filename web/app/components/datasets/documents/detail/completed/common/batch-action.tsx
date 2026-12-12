@@ -1,3 +1,4 @@
+import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -7,12 +8,13 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
@@ -52,15 +54,21 @@ const BatchAction = ({
     select: ({ deployment_edition }) => deployment_edition,
   })
   const isNonCloudEdition = deploymentEdition === 'COMMUNITY' || deploymentEdition === 'ENTERPRISE'
-  const [isShowDeleteConfirm, setIsShowDeleteConfirm] = useState(false)
+  const deleteActionsRef = useRef<AlertDialogActions>(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
   const handleBatchDelete = async () => {
-    if (!onBatchDelete) return
+    if (!onBatchDelete || disabled || isDeleting) return
 
     setIsDeleting(true)
-    await onBatchDelete()
-    setIsShowDeleteConfirm(false)
+    try {
+      await onBatchDelete()
+      deleteActionsRef.current?.close()
+    } catch {
+      // The action owner reports the error; keep the selection available for retry.
+    } finally {
+      setIsDeleting(false)
+    }
   }
   return (
     <div className={cn('pointer-events-none flex w-full justify-center gap-x-2', className)}>
@@ -117,15 +125,43 @@ const BatchAction = ({
           </Button>
         )}
         {onBatchDelete && (
-          <Button
-            variant="ghost"
-            tone="destructive"
-            disabled={disabled}
-            onClick={() => setIsShowDeleteConfirm(true)}
+          <AlertDialog
+            actionsRef={deleteActionsRef}
+            onOpenChange={(open, details) => {
+              if (!open && isDeleting && details.reason !== 'imperative-action') details.cancel()
+            }}
           >
-            <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
-            <span>{t(($) => $[`${i18nPrefix}.delete`], { ns: 'dataset' })}</span>
-          </Button>
+            <AlertDialogTrigger
+              render={
+                <Button variant="ghost" tone="destructive" disabled={disabled}>
+                  <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
+                  <span>{t(($) => $[`${i18nPrefix}.delete`], { ns: 'dataset' })}</span>
+                </Button>
+              }
+            />
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {t(($) => $['list.delete.title'], { ns: 'datasetDocuments' })}
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t(($) => $['list.delete.content'], { ns: 'datasetDocuments' })}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancelButton disabled={isDeleting}>
+                  {t(($) => $['operation.cancel'], { ns: 'common' })}
+                </AlertDialogCancelButton>
+                <AlertDialogConfirmButton
+                  disabled={disabled}
+                  loading={isDeleting}
+                  onClick={handleBatchDelete}
+                >
+                  {t(($) => $['operation.sure'], { ns: 'common' })}
+                </AlertDialogConfirmButton>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         )}
 
         <Separator decorative orientation="vertical" className="mx-0.5 h-3.5" />
@@ -133,35 +169,6 @@ const BatchAction = ({
           <span>{t(($) => $[`${i18nPrefix}.cancel`], { ns: 'dataset' })}</span>
         </Button>
       </div>
-      {onBatchDelete && (
-        <AlertDialog
-          open={isShowDeleteConfirm}
-          onOpenChange={(open) => !open && setIsShowDeleteConfirm(false)}
-        >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                {t(($) => $['list.delete.title'], { ns: 'datasetDocuments' })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {t(($) => $['list.delete.content'], { ns: 'datasetDocuments' })}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancelButton>
-                {t(($) => $['operation.cancel'], { ns: 'common' })}
-              </AlertDialogCancelButton>
-              <AlertDialogConfirmButton
-                disabled={disabled}
-                loading={isDeleting}
-                onClick={handleBatchDelete}
-              >
-                {t(($) => $['operation.sure'], { ns: 'common' })}
-              </AlertDialogConfirmButton>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      )}
     </div>
   )
 }
