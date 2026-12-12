@@ -244,15 +244,15 @@ describe('AgentDetailSection', () => {
     ).toHaveAttribute('href', '/agents/agent-1/evaluation')
   })
 
-  it('disables evaluation until the Agent has a published snapshot', () => {
+  it('links unpublished Agents with test-and-run access to evaluation so they can preview the page', () => {
     mocks.queryData = createAgent({ access_ready: false })
     renderAgentDetailSection()
 
     expect(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.sections.evaluation' }),
-    ).toBeDisabled()
+      screen.getByRole('link', { name: 'agentV2.agentDetail.sections.evaluation' }),
+    ).toHaveAttribute('href', '/agents/agent-1/evaluation')
     expect(
-      screen.queryByRole('link', { name: 'agentV2.agentDetail.sections.evaluation' }),
+      screen.queryByRole('button', { name: 'agentV2.agentDetail.sections.evaluation' }),
     ).not.toBeInTheDocument()
   })
 
