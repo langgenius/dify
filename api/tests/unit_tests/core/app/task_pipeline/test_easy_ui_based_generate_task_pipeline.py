@@ -1915,10 +1915,6 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 lambda mode, prompt_messages: "serialized-prompt",
             )
             monkeypatch.setattr(
-                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.PromptTemplateParser.remove_template_variables",
-                lambda text: text.replace("{{name}}", "").strip(),
-            )
-            monkeypatch.setattr(
                 "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.naive_utc_now",
                 lambda: datetime(2024, 1, 1, tzinfo=UTC),
             )
@@ -1933,7 +1929,7 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             pipeline._save_message(session=session)
 
             assert message_obj.message == "serialized-prompt"
-            assert message_obj.answer == "hello"
+            assert message_obj.answer == "{{name}} hello"
             assert message_obj.provider_response_latency == 5.0
             assert len(sent_payloads) == 1
             # The caller reports the message only after it commits this session.
