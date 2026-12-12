@@ -26,6 +26,7 @@ export function AppDetailTop({ expand = true, onToggle }: AppDetailTopProps) {
       <div className="flex w-full items-center justify-center px-3 pt-2 pb-1">
         {onToggle && (
           <DetailSidebarToggleButton
+            key="sidebar-toggle"
             expand={expand}
             onToggle={onToggle}
             icon={
@@ -77,6 +78,7 @@ export function AppDetailTop({ expand = true, onToggle }: AppDetailTopProps) {
       </Tooltip>
       {onToggle && (
         <DetailSidebarToggleButton
+          key="sidebar-toggle"
           expand={expand}
           onToggle={onToggle}
           icon={
