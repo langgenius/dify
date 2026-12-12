@@ -128,6 +128,9 @@ class MarkdownExtractor(BaseExtractor):
         except Exception as e:
             raise RuntimeError(f"Error loading {filepath}") from e
 
+        # A UTF-8 BOM would otherwise hide a heading on the first line.
+        content = content.removeprefix("\ufeff")
+
         if self._remove_hyperlinks:
             content = self.remove_hyperlinks(content)
 

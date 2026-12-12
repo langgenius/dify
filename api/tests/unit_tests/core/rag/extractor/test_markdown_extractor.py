@@ -107,6 +107,12 @@ after
         assert "[link]" not in tups[1][1]
         assert "img.png" not in tups[1][1]
 
+    def test_extract_recognizes_first_heading_in_file_with_utf8_bom(self, tmp_path: Path) -> None:
+        markdown_file = tmp_path / "bom.md"
+        markdown_file.write_bytes("# Title\nIntro\n\n## Section\nBody\n".encode("utf-8-sig"))
+        documents = MarkdownExtractor(file_path=str(markdown_file)).extract()
+        assert [doc.page_content for doc in documents] == ["", "\n\nTitle\nIntro", "\n\nSection\nBody"]
+
     def test_parse_tups_autodetects_encoding_after_decode_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         extractor = MarkdownExtractor(file_path="dummy_path", autodetect_encoding=True)
 
