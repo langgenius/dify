@@ -229,6 +229,52 @@ def test_string_boolean_still_fails_strict_result_validation(
     _assert_schema_route(calls[0], native=ModelFeature.STRUCTURED_OUTPUT in features)
 
 
+@pytest.mark.parametrize("finish_reason", ["length", "max_tokens"])
+@pytest.mark.parametrize(
+    "features",
+    [pytest.param([ModelFeature.TOOL_CALL], id="prompt"), pytest.param([ModelFeature.STRUCTURED_OUTPUT], id="native")],
+)
+def test_output_cut_by_token_limit_fails_instead_of_dropping_data(
+    monkeypatch: pytest.MonkeyPatch, features: list[ModelFeature], finish_reason: str
+) -> None:
+    model_instance, _, _ = _provider_model(monkeypatch, features=features, response=_VALID_OUTPUT, streamed=True)
+    # The model stopped at its output token limit inside the array. Repairing this text gives
+    # {"profile": {"active": false}, "flags": [false]}, which passes the schema without the second flag.
+    text = '{"profile": {"active": false}, "flags": [false, '
+
+    def invoke_model(
+        *, prompt_messages: Sequence[PromptMessage], stream: bool, **_kwargs: object
+    ) -> Generator[LLMResultChunk]:
+        assert stream is True
+        usage = LLMUsage.empty_usage()
+        # As in the OpenAI and Anthropic plugins, the finish reason arrives on a last chunk with no text.
+        return (
+            LLMResultChunk(
+                model=_MODEL,
+                prompt_messages=prompt_messages,
+                delta=LLMResultChunkDelta(
+                    index=index,
+                    message=AssistantPromptMessage(content=part),
+                    usage=usage if index == 2 else None,
+                    finish_reason=finish_reason if index == 2 else None,
+                ),
+            )
+            for index, part in enumerate((text[:20], text[20:], ""))
+        )
+
+    monkeypatch.setattr(model_instance, "invoke_llm", invoke_model)
+    node = _structured_node(DifyPreparedLLM(model_instance))
+
+    completions = [event.node_run_result for event in node._run() if isinstance(event, StreamCompletedEvent)]
+
+    assert len(completions) == 1
+    result = completions[0]
+    assert result.status == WorkflowNodeExecutionStatus.FAILED
+    assert result.error is not None
+    assert "stopped at its output token limit" in result.error
+    assert not result.outputs
+
+
 @pytest.mark.parametrize("features", _FEATURE_CASES)
 def test_effective_capabilities_do_not_mutate_provider_schema_or_accumulate(
     monkeypatch: pytest.MonkeyPatch, features: list[ModelFeature] | None

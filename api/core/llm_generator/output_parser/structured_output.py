@@ -136,6 +136,11 @@ def invoke_llm_with_structured_output(
     :param stream: is stream response
     :param callbacks: callbacks
     :return: full response or stream response chunk generator result
+    :raises OutputParserError: when the answer cannot be parsed into a mapping. In stream mode
+        this also happens when the provider reported that generation stopped at the output token
+        limit and the streamed text is not complete JSON: the partial JSON is not repaired into
+        a mapping that misses the cut-off data. A blocking ``LLMResult`` carries no finish
+        reason, so its text is parsed and repaired as before.
     """
 
     # handle native json schema
@@ -185,10 +190,12 @@ def invoke_llm_with_structured_output(
             result_text: str = ""
             prompt_messages: Sequence[PromptMessage] = []
             system_fingerprint: str | None = None
+            finish_reason: str | None = None
             for event in llm_result:
                 if isinstance(event, LLMResultChunk):
                     prompt_messages = event.prompt_messages
                     system_fingerprint = event.system_fingerprint
+                    finish_reason = event.delta.finish_reason or finish_reason
 
                     match event.delta.message.content:
                         case str():
@@ -206,7 +213,7 @@ def invoke_llm_with_structured_output(
                 )
 
             yield LLMResultChunkWithStructuredOutput(
-                structured_output=_parse_structured_output(result_text),
+                structured_output=_parse_streamed_structured_output(result_text, finish_reason),
                 model=model_schema.model,
                 prompt_messages=prompt_messages,
                 system_fingerprint=system_fingerprint,
@@ -300,6 +307,45 @@ def _handle_prompt_based_schema(
     updated_prompt = [system_prompt] + filtered_prompts
 
     return updated_prompt
+
+
+# Finish reasons that mean the provider stopped because the output token limit was reached:
+# OpenAI and OpenAI-compatible providers report "length", Anthropic reports "max_tokens",
+# Gemini reports "MAX_TOKENS", and the Responses API reason is "max_output_tokens".
+_OUTPUT_LIMIT_FINISH_REASONS = frozenset({"length", "max_tokens", "max_output_tokens"})
+
+
+def _is_output_limit_finish_reason(finish_reason: str | None) -> bool:
+    """Return whether a provider finish reason means generation stopped at the output token limit.
+
+    Accepts any provider finish reason, compared case-insensitively, or ``None`` when the provider
+    reported none, which returns ``False``. Pure function with no side effects.
+    """
+    return finish_reason is not None and finish_reason.lower() in _OUTPUT_LIMIT_FINISH_REASONS
+
+
+def _parse_streamed_structured_output(result_text: str, finish_reason: str | None) -> Mapping[str, Any]:
+    """Parse a streamed answer into the structured output mapping, given how generation finished.
+
+    Preconditions: ``result_text`` is the complete streamed answer, and ``finish_reason`` is the
+    last finish reason the provider reported, or ``None`` when it reported none.
+
+    Postconditions: when generation did not stop at the output token limit, returns what
+    ``_parse_structured_output`` returns, including its repair of text that is not strict JSON.
+    When it did stop there, the text was cut off, and repairing it would close the JSON and return
+    a partial object (missing array items, cut-off strings) that can still pass schema validation.
+    The text must then be strict JSON, and ``OutputParserError`` is raised otherwise. Pure
+    function with no side effects.
+    """
+    if _is_output_limit_finish_reason(finish_reason):
+        try:
+            TypeAdapter(Mapping).validate_json(result_text)
+        except ValidationError as caught_error:
+            raise OutputParserError(
+                "Structured output is incomplete: the model stopped at its output token limit before the JSON "
+                "was finished. Increase max_tokens or request a shorter output."
+            ) from caught_error
+    return _parse_structured_output(result_text)
 
 
 def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
