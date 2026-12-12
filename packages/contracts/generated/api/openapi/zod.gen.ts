@@ -2231,7 +2231,10 @@ export const zCheckDependenciesResult = z.object({
  * PluginInstallPayload
  */
 export const zPluginInstallPayload = z.object({
-  identifiers: z.array(z.string()).min(1),
+  identifiers: z.array(z.string()).min(1).nullish(),
+  package: z
+    .custom<Blob | File>((value) => value instanceof Blob || value instanceof File)
+    .nullish(),
 })
 
 /**

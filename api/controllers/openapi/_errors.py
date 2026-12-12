@@ -534,6 +534,12 @@ class PluginInstallForbidden(OpenApiError):  # noqa: N818
     description = "Plugin install is not allowed here."
 
 
+class PluginPackageTooLarge(OpenApiError):  # noqa: N818
+    code = 413
+    error_code = OpenApiErrorCode.REQUEST_TOO_LARGE
+    description = "The plugin package is over this server's size limit."
+
+
 class PluginNotInstalled(OpenApiError):  # noqa: N818
     code = 404
     error_code = OpenApiErrorCode.PLUGIN_NOT_INSTALLED

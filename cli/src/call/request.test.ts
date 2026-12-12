@@ -66,6 +66,26 @@ it('switches to multipart when a file field is present', async () => {
   expect((form.get('attachments[]') as File).name).toBe('att.txt')
 })
 
+it('sends a plugin package as a file part and marketplace ids as JSON', async () => {
+  const install = doc.ops['install.plugin']!
+  const pkg = await buildRequest(
+    install,
+    { workspace_id: 'ws1', package: './acme-air_gapped_0.0.1.difypkg' },
+    deps,
+  )
+  expect(pkg.path).toBe('/openapi/v1/workspaces/ws1/plugins:install')
+  expect(pkg.json).toBeUndefined()
+  expect((pkg.form!.get('package') as File).name).toBe('acme-air_gapped_0.0.1.difypkg')
+
+  const ids = await buildRequest(
+    install,
+    { workspace_id: 'ws1', identifiers: ['langgenius/openai:0.2.1@abc'] },
+    deps,
+  )
+  expect(ids.json).toEqual({ identifiers: ['langgenius/openai:0.2.1@abc'] })
+  expect(ids.form).toBeUndefined()
+})
+
 it('refuses unknown bind values and non-path file values before sending', async () => {
   const weird: CatalogOp = { ...run, bind: { ...run.bind, inputs: 'header' } }
   await expect(buildRequest(weird, { app_id: 'a', inputs: {} }, deps)).rejects.toMatchObject({
