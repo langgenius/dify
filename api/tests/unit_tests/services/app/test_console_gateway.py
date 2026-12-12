@@ -661,7 +661,13 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
         else:
             exported = yaml.safe_load(export())
             assert exported["app"]["mode"] == mode
-            assert exported["dependencies"] == []
+            assert exported["dependencies"] == [
+                {
+                    "current_identifier": None,
+                    "type": "marketplace",
+                    "value": {"marketplace_plugin_unique_identifier": "langgenius/openai", "version": None},
+                }
+            ]
         assert len(calls) == 1
         assert not checked_out
     finally:

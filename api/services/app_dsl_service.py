@@ -24,7 +24,7 @@ from core.app.app_config.features.suggested_questions_after_answer.manager impor
 )
 from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
 from core.file import remote_fetcher
-from core.plugin.entities.plugin import PluginDependency
+from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from core.rbac import RBACPermission, RBACResourceScope
 from core.workflow.llm_environment_variable import (
     LLMEnvironmentVariable,
@@ -108,7 +108,11 @@ from services.icon_configuration import (
     is_valid_image_icon,
 )
 from services.knowledge_fs.knowledge_retrieval_v2.validation import missing_control_space_ids
-from services.plugin.dependencies_analysis import DependenciesAnalysisService
+from services.plugin.dependencies_analysis import (
+    DependenciesAnalysisService,
+    is_pinned_unique_identifier,
+    plugin_id_from_identifier,
+)
 from services.workflow.graph_diff import draft_token
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
 from services.workflow_service import WorkflowService
@@ -471,20 +475,9 @@ class AppDslService:
                 )
 
             # Extract dependencies
-            dependencies = data.get("dependencies", [])
-            check_dependencies_pending_data = None
-            if dependencies:
-                check_dependencies_pending_data = [PluginDependency.model_validate(d) for d in dependencies]
-            elif parse_version(imported_version) <= parse_version("0.1.5"):
-                if "workflow" in data:
-                    graph = data.get("workflow", {}).get("graph", {})
-                    dependencies_list = self._extract_dependencies_from_workflow_graph(graph)
-                else:
-                    dependencies_list = self._extract_dependencies_from_model_config(data.get("model_config", {}))
-
-                check_dependencies_pending_data = DependenciesAnalysisService.generate_latest_dependencies(
-                    dependencies_list
-                )
+            check_dependencies_pending_data = self._resolve_import_dependencies(
+                data, imported_version=str(imported_version)
+            )
 
             # Create or update app
             app_created = app is None
@@ -593,6 +586,9 @@ class AppDslService:
             if app is not None:
                 self._validate_workflow_overwrite(app, data)
 
+            imported_version = str(data.get("version", "0.1.0"))
+            check_dependencies_pending_data = self._resolve_import_dependencies(data, imported_version=imported_version)
+
             # Create or update app
             app_created = app is None
             app = self._create_or_update_app(
@@ -604,6 +600,7 @@ class AppDslService:
                 icon_type=pending_data.icon_type,
                 icon=pending_data.icon,
                 icon_background=pending_data.icon_background,
+                dependencies=check_dependencies_pending_data,
                 allow_premium_site_settings=allow_premium_site_settings,
                 draft_hash=pending_data.draft_hash,
                 preserve_agent_bindings=pending_data.preserve_agent_bindings,
@@ -661,6 +658,22 @@ class AppDslService:
             leaked_dependencies=leaked_dependencies,
         )
 
+    def _resolve_import_dependencies(
+        self, data: dict[str, Any], *, imported_version: str
+    ) -> list[PluginDependency] | None:
+        dependencies = data.get("dependencies", [])
+        if dependencies:
+            return [PluginDependency.model_validate(d) for d in dependencies]
+        if parse_version(imported_version) <= parse_version("0.1.5"):
+            if "workflow" in data:
+                graph = data.get("workflow", {}).get("graph", {})
+                dependencies_list = self._extract_dependencies_from_workflow_graph(graph)
+            else:
+                dependencies_list = self._extract_dependencies_from_model_config(data.get("model_config", {}))
+
+            return DependenciesAnalysisService.generate_latest_dependencies(dependencies_list)
+        return None
+
     @staticmethod
     def cache_import_dependencies(*, app_id: str, dependencies: list[PluginDependency]) -> None:
         redis_client.setex(
@@ -668,6 +681,23 @@ class AppDslService:
             IMPORT_INFO_REDIS_EXPIRY,
             CheckDependenciesPendingData(app_id=app_id, dependencies=dependencies).model_dump_json(),
         )
+
+    @staticmethod
+    def _load_cached_import_dependencies(app_id: str) -> tuple[PluginDependency, ...]:
+        if not app_id:
+            return ()
+        try:
+            raw = redis_client.get(f"{CHECK_DEPENDENCIES_REDIS_KEY_PREFIX}{app_id}")
+        except Exception:
+            logger.debug("Unable to read cached import dependencies for app %s", app_id, exc_info=True)
+            return ()
+        if not isinstance(raw, str | bytes):
+            return ()
+        try:
+            return tuple(CheckDependenciesPendingData.model_validate_json(raw).dependencies)
+        except Exception:
+            logger.debug("Ignoring malformed cached import dependencies for app %s", app_id, exc_info=True)
+            return ()
 
     def _load_app_for_overwrite(self, account: Account, app_id: str) -> App | None:
         if account.current_tenant_id is None:
@@ -1147,7 +1177,8 @@ class AppDslService:
                 workspace_skills=source.workspace_skills,
             )
             dependencies = extract_agent_soul_dependencies(app_dsl.package.soul)
-            return AppDslExportData(app_model.tenant_id, app_dsl.to_yaml_data(), dependencies)
+            remembered = cls._load_cached_import_dependencies(app_model.id) if dependencies else ()
+            return AppDslExportData(app_model.tenant_id, app_dsl.to_yaml_data(), dependencies, remembered)
 
         export_data = dict(make_app_dsl(app_model))
         if app_mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
@@ -1168,15 +1199,41 @@ class AppDslService:
         else:
             export_data.pop("site", None)
 
-        return AppDslExportData(app_model.tenant_id, export_data, dependencies)
+        remembered = cls._load_cached_import_dependencies(app_model.id) if dependencies else ()
+        return AppDslExportData(app_model.tenant_id, export_data, dependencies, remembered)
 
     @staticmethod
     def serialize_export_data(prepared: AppDslExportData) -> str:
         """Resolve plugin metadata and serialize materialized data; no Session is required."""
-        dependencies = DependenciesAnalysisService.generate_dependencies(
-            tenant_id=prepared.tenant_id, dependencies=prepared.dependency_identifiers
+        resolved = list(
+            DependenciesAnalysisService.generate_dependencies(
+                tenant_id=prepared.tenant_id, dependencies=prepared.dependency_identifiers
+            )
         )
-        return serialize_app_dsl(prepared.data, dependencies)
+        if prepared.remembered_dependencies:
+            remembered_by_id = {
+                plugin_id_from_identifier(item.value.plugin_unique_identifier): item
+                for item in prepared.remembered_dependencies
+            }
+            merged: list[PluginDependency] = []
+            seen_ids: set[str] = set()
+            for item in resolved:
+                plugin_id = plugin_id_from_identifier(item.value.plugin_unique_identifier)
+                seen_ids.add(plugin_id)
+                if (
+                    item.type == PluginDependencyType.Marketplace
+                    and not is_pinned_unique_identifier(item.value.plugin_unique_identifier)
+                    and plugin_id in remembered_by_id
+                ):
+                    merged.append(remembered_by_id[plugin_id])
+                else:
+                    merged.append(item)
+            for dep_id in dict.fromkeys(prepared.dependency_identifiers):
+                if dep_id not in seen_ids and dep_id in remembered_by_id:
+                    seen_ids.add(dep_id)
+                    merged.append(remembered_by_id[dep_id])
+            resolved = merged
+        return serialize_app_dsl(prepared.data, resolved)
 
     @staticmethod
     def _load_export_workflow(app_model: App, *, workflow_id: str | None, session: Session) -> Workflow:
