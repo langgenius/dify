@@ -29,7 +29,9 @@ from clients.agent_backend import (
     create_agent_backend_run_client,
 )
 from configs import dify_config
+from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
+from core.errors.error import AppInvokeQuotaWaitTimeoutError
 from core.evaluation.agent.agent_v2_trace_collector import AgentV2TraceCollector
 from core.evaluation.agent.customized_workflow_adapter import (
     AGENT_CUSTOM_EVALUATOR_NODE_ID,
@@ -51,8 +53,12 @@ from core.evaluation.entities.evaluation_entity import (
 from core.evaluation.entities.judgment_entity import JudgmentConfig, JudgmentResult
 from core.evaluation.evaluation_manager import EvaluationManager
 from core.evaluation.exceptions import (
+    WORKFLOW_TARGET_FAILURE_METADATA_KEY,
     EvaluationErrorCode,
     EvaluationWorkflowVersionNotFoundError,
+    WorkflowTargetError,
+    WorkflowTargetFailure,
+    load_workflow_target_failure,
     new_public_evaluation_error,
     safe_evaluation_error_text,
 )
@@ -61,6 +67,8 @@ from core.evaluation.runners.agent_evaluation_runner import AgentEvaluationRunne
 from core.evaluation.runners.base_evaluation_runner import BaseEvaluationRunner
 from core.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
+from core.model_context import use_credit_usage_metadata
+from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.node_events import NodeRunResult
@@ -75,8 +83,15 @@ from models.evaluation import (
     EvaluationTargetType,
 )
 from models.model import UploadFile
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
-from services.agent.workspace_service import AgentWorkspaceService
+from services.agent.workspace_binding_store import CreatedWorkspaceBinding
+from services.errors.app import QuotaExceededError
+from services.errors.evaluation import (
+    EvaluationRunCancelledError,
+    EvaluationRunControlError,
+    EvaluationRunOwnershipLostError,
+)
 from services.evaluation_service import EvaluationService
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
@@ -84,14 +99,6 @@ logger = logging.getLogger(__name__)
 
 _PERSIST_BATCH_SIZE = 10
 _HEARTBEAT_JOIN_TIMEOUT_SECONDS = 5
-
-
-class EvaluationRunCancelledError(Exception):
-    """Raised when cooperative cancellation stops an evaluation task."""
-
-
-class EvaluationRunOwnershipLostError(Exception):
-    """Raised when a task invocation no longer owns the evaluation run lease."""
 
 
 def _affected_rows(result: Result[Any]) -> int:
@@ -171,17 +178,24 @@ def _evaluate_with_customized_workflow(
                 node_run_result_mapping,
             )
 
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
-            response: Mapping[str, Any] = generator.generate(
-                execution_identity=build_workflow_execution_identity(service_account),
-                app_model=app,
-                workflow=published_workflow,
-                user=service_account,
-                args={"inputs": workflow_inputs},
-                invoke_from=InvokeFrom.SERVICE_API,
-                streaming=False,
-                call_depth=0,
-                task_id=task_id_factory(idx) if task_id_factory is not None else None,
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=application_services().knowledge.retrieval,
+            )
+            response = EvaluationService.run_app_for_evaluation(
+                app=app,
+                cancellation_check=cancellation_check,
+                action=lambda generator=generator, workflow_inputs=workflow_inputs, idx=idx: generator.generate(
+                    execution_identity=build_workflow_execution_identity(service_account),
+                    app_model=app,
+                    workflow=published_workflow,
+                    user=service_account,
+                    args={"inputs": workflow_inputs},
+                    invoke_from=InvokeFrom.SERVICE_API,
+                    streaming=False,
+                    call_depth=0,
+                    task_id=task_id_factory(idx) if task_id_factory is not None else None,
+                ),
             )
 
             metrics = evaluation_instance._extract_workflow_metrics(
@@ -192,6 +206,8 @@ def _evaluate_with_customized_workflow(
             if not metrics:
                 raise ValueError("Evaluation workflow returned none of the configured metric outputs")
             eval_results.append(EvaluationItemResult(index=idx, metrics=metrics))
+        except (AppInvokeQuotaWaitTimeoutError, EvaluationRunControlError, QuotaExceededError):
+            raise
         except Exception:
             failure = new_public_evaluation_error(EvaluationErrorCode.CUSTOM_EVALUATOR_FAILED)
             logger.exception(
@@ -243,6 +259,14 @@ def run_evaluation(task: Task, run_data_dict: dict[str, Any]) -> None:
                 failure.error_id,
             )
             _mark_run_failed(session, lease, failure.text)
+        except QuotaExceededError:
+            failure = new_public_evaluation_error(EvaluationErrorCode.RUN_QUOTA_EXCEEDED)
+            logger.info(
+                "Evaluation run %s stopped because workflow quota was exhausted (error_id=%s)",
+                run_data.evaluation_run_id,
+                failure.error_id,
+            )
+            _mark_run_failed(session, lease, failure.text)
         except ValueError:
             failure = new_public_evaluation_error(EvaluationErrorCode.INVALID_CONFIG)
             logger.exception(
@@ -253,7 +277,12 @@ def run_evaluation(task: Task, run_data_dict: dict[str, Any]) -> None:
             retry_number = task.request.retries + 1
             max_retries = dify_config.EVALUATION_RUN_MAX_RETRIES
             if task.request.retries >= max_retries:
-                failure = new_public_evaluation_error(EvaluationErrorCode.RUN_FAILED)
+                error_code = (
+                    EvaluationErrorCode.APP_CONCURRENCY_TIMEOUT
+                    if isinstance(exc, AppInvokeQuotaWaitTimeoutError)
+                    else EvaluationErrorCode.RUN_FAILED
+                )
+                failure = new_public_evaluation_error(error_code)
                 logger.exception(
                     "Evaluation run %s exhausted its retry budget after %d attempts (error_id=%s)",
                     run_data.evaluation_run_id,
@@ -734,7 +763,7 @@ def _execute_agent_target(
     run_item_id = run_item.id
     checkpoint_binding_id = run_item.agent_workspace_binding_id
     backend_run_id = run_item.agent_backend_run_id
-    binding: AgentWorkspaceBinding | None = None
+    binding: AgentWorkspaceBinding | CreatedWorkspaceBinding | None = None
     if checkpoint_binding_id:
         binding = session.scalar(
             select(AgentWorkspaceBinding).where(
@@ -940,8 +969,7 @@ def _persist_agent_target_checkpoint(
     run_item.target_result_json = agent_item.model_dump_json() if agent_item is not None else None
     run_item.error = safe_evaluation_error_text(target_error)
     retired_binding_id = (
-        AgentWorkspaceService.retire_binding(
-            session=session,
+        AgentWorkspaceRepository(session=session).retire_binding(
             tenant_id=tenant_id,
             binding_id=binding_id,
         )
@@ -963,8 +991,7 @@ def _enqueue_retired_agent_binding(tenant_id: str, binding_id: str) -> None:
 def _retire_agent_binding(tenant_id: str, binding_id: str) -> None:
     try:
         with session_factory.create_session() as cleanup_session:
-            retired_binding_id = AgentWorkspaceService.retire_binding(
-                session=cleanup_session,
+            retired_binding_id = AgentWorkspaceRepository(session=cleanup_session).retire_binding(
                 tenant_id=tenant_id,
                 binding_id=binding_id,
             )
@@ -1020,13 +1047,14 @@ def _evaluate_agent_row(
         }
     if target_error is None and agent_item is not None and run_data.default_metrics:
         try:
-            evaluated = evaluation_instance.evaluate_agent(
-                [agent_item],
-                [metric.metric for metric in run_data.default_metrics],
-                run_data.evaluation_model_provider,
-                run_data.evaluation_model,
-                run_data.tenant_id,
-            )
+            with use_credit_usage_metadata({"app_type": CreditUsageAppType.AGENT_V2}):
+                evaluated = evaluation_instance.evaluate_agent(
+                    [agent_item],
+                    [metric.metric for metric in run_data.default_metrics],
+                    run_data.evaluation_model_provider,
+                    run_data.evaluation_model,
+                    run_data.tenant_id,
+                )
             if not evaluated:
                 raise RuntimeError("Agent evaluator returned no result.")
             result = evaluated[0].model_copy(
@@ -1080,6 +1108,8 @@ def _evaluate_agent_row(
             _merge_customized_results(results_by_index, customized_results, [dataset_item])
         except EvaluationWorkflowVersionNotFoundError:
             raise
+        except (AppInvokeQuotaWaitTimeoutError, EvaluationRunControlError, QuotaExceededError):
+            raise
         except Exception:
             failure = new_public_evaluation_error(EvaluationErrorCode.CUSTOM_EVALUATOR_FAILED)
             logger.exception(
@@ -1115,7 +1145,7 @@ def _resume_workflow_rows(
     }
     session.rollback()
 
-    evaluation_inputs: dict[int, tuple[dict[str, NodeRunResult], str | None, str | None]] = {}
+    evaluation_inputs: dict[int, tuple[dict[str, NodeRunResult], str | None, WorkflowTargetError | None]] = {}
     pending_items: list[EvaluationDatasetInput] = []
     pending_positions: list[int] = []
     target_ready_count = 0
@@ -1128,14 +1158,16 @@ def _resume_workflow_rows(
         if checkpoint is not None and checkpoint.status == EvaluationRunItemStatus.TARGET_COMPLETED:
             target_ready_count += 1
             if checkpoint.workflow_run_id:
-                checkpoint_node_results = EvaluationService._query_node_run_results(
+                checkpoint_node_results, _ = EvaluationService._query_node_run_results(
                     session=session,
                     tenant_id=run_data.tenant_id,
                     app_id=run_data.target_id,
                     workflow_run_id=checkpoint.workflow_run_id,
                 )
                 session.rollback()
-                target_error = checkpoint.error
+                target_error: WorkflowTargetError | None = (
+                    load_workflow_target_failure(checkpoint.error, checkpoint.metadata_dict) or checkpoint.error
+                )
                 if not checkpoint_node_results and target_error is None:
                     target_error = "Checkpointed target workflow results are no longer available."
                 evaluation_inputs[position] = (
@@ -1161,7 +1193,7 @@ def _resume_workflow_rows(
             local_position: int,
             node_results: dict[str, NodeRunResult],
             workflow_run_id: str | None,
-            error: str | None,
+            error: WorkflowTargetError | None,
         ) -> None:
             if workflow_run_id:
                 _persist_target_checkpoint(
@@ -1227,13 +1259,13 @@ def _persist_target_checkpoint(
     lease: EvaluationRunLease,
     item_input: EvaluationDatasetInput,
     workflow_run_id: str,
-    target_error: str | None = None,
+    target_error: WorkflowTargetError | None = None,
 ) -> None:
     """Persist target state without exposing raw workflow errors.
 
     Precondition: the run is owned by ``lease`` and has a workflow run ID.
-    Postcondition: a completed target checkpoint can be resumed, and its error
-    is either absent or approved public text.
+    Postcondition: a completed target checkpoint can be resumed with any public
+    failure details. Its error is either absent or approved public text.
     """
     _assert_execution_lease(session, lease)
     run_item = session.scalar(
@@ -1255,7 +1287,14 @@ def _persist_target_checkpoint(
     run_item.workflow_run_id = workflow_run_id
     run_item.inputs = json.dumps(item_input.inputs, ensure_ascii=False)
     run_item.expected_output = item_input.serialize_expected_output()
-    run_item.error = safe_evaluation_error_text(target_error)
+    if isinstance(target_error, WorkflowTargetFailure):
+        run_item.error = target_error.error_text
+        run_item.metadata_json = json.dumps(
+            {WORKFLOW_TARGET_FAILURE_METADATA_KEY: target_error.model_dump(mode="json")}
+        )
+    else:
+        run_item.error = safe_evaluation_error_text(target_error)
+        run_item.metadata_json = None
     _touch_execution_lease(session, lease)
     session.commit()
 
@@ -1347,17 +1386,24 @@ def _execute_evaluation_runner(
     node_run_result_mapping_list: list[dict[str, NodeRunResult]],
     lease: EvaluationRunLease,
     workflow_run_id_map: dict[int, str] | None = None,
-    target_errors: Sequence[str | None] | None = None,
+    target_errors: Sequence[WorkflowTargetError | None] | None = None,
     task_positions: Sequence[int] | None = None,
     report_progress: bool = True,
 ) -> list[EvaluationItemResult]:
     """Evaluate configured node/metric pairs and persist one result per row.
 
     Precondition: input rows align with target node results and task positions.
-    Postcondition: row-level failures carry public diagnostics; their original
-    exceptions remain in server logs and do not enter persisted results.
+    Postcondition: row-level failures carry public diagnostics even alongside
+    scores. Raw exceptions do not enter persisted results.
     """
     results_by_index: dict[int, EvaluationItemResult] = {}
+    for item, target_error in zip(run_data.input_list, target_errors or (), strict=False):
+        if isinstance(target_error, WorkflowTargetFailure):
+            results_by_index[item.index] = EvaluationItemResult(
+                index=item.index,
+                error=target_error.error_text,
+                metadata={WORKFLOW_TARGET_FAILURE_METADATA_KEY: target_error.model_dump(mode="json")},
+            )
     resolved_task_positions = (
         list(task_positions) if task_positions is not None else list(range(len(run_data.input_list)))
     )
@@ -1382,10 +1428,12 @@ def _execute_evaluation_runner(
                 node_run_results.append(node_result)
                 dataset_items.append(run_data.input_list[position])
                 dataset_indices.append(run_data.input_list[position].index)
+                context_selector = run_data.llm_context_selector_mapping.get(node_info.node_id)
                 context_list.append(
-                    _collect_retrieval_contexts(
-                        mapping,
-                        run_data.llm_context_node_mapping.get(node_info.node_id, []),
+                    _collect_selected_contexts(mapping, context_selector)
+                    if context_selector is not None
+                    else _collect_retrieval_contexts(
+                        mapping, run_data.llm_context_node_mapping.get(node_info.node_id, [])
                     )
                 )
 
@@ -1394,16 +1442,18 @@ def _execute_evaluation_runner(
 
             try:
                 runner = _create_runner(EvaluationService.category_for_node_type(node_info.type), evaluation_instance)
-                evaluated = runner.evaluate_metrics(
-                    node_run_result_list=node_run_results,
-                    default_metric=default_metric,
-                    model_provider=run_data.evaluation_model_provider,
-                    model_name=run_data.evaluation_model,
-                    tenant_id=run_data.tenant_id,
-                    dataset_items=dataset_items,
-                    node_info=node_info,
-                    context_list=context_list,
-                )
+                # App targets currently admit only Workflow mode, and Snippets execute as Workflows.
+                with use_credit_usage_metadata({"app_type": CreditUsageAppType.WORKFLOW}):
+                    evaluated = runner.evaluate_metrics(
+                        node_run_result_list=node_run_results,
+                        default_metric=default_metric,
+                        model_provider=run_data.evaluation_model_provider,
+                        model_name=run_data.evaluation_model,
+                        tenant_id=run_data.tenant_id,
+                        dataset_items=dataset_items,
+                        node_info=node_info,
+                        context_list=context_list,
+                    )
                 _stamp_and_merge(evaluated, dataset_indices, node_info, results_by_index)
             except Exception:
                 failure = new_public_evaluation_error(EvaluationErrorCode.METRIC_FAILED)
@@ -1453,6 +1503,8 @@ def _execute_evaluation_runner(
                 )
                 _merge_customized_results(results_by_index, customized_results, customized_input_items)
         except EvaluationWorkflowVersionNotFoundError:
+            raise
+        except (AppInvokeQuotaWaitTimeoutError, EvaluationRunControlError, QuotaExceededError):
             raise
         except Exception:
             failure = new_public_evaluation_error(EvaluationErrorCode.CUSTOM_EVALUATOR_FAILED)
@@ -1564,15 +1616,16 @@ def _evaluate_retrieval_results(
     for metric_position, default_metric in enumerate(run_data.default_metrics, start=1):
         _cooperative_checkpoint(session, lease)
         try:
-            evaluated = runner.evaluate_metrics(
-                node_run_result_list=typed_successful_results,
-                default_metric=default_metric,
-                model_provider=run_data.evaluation_model_provider,
-                model_name=run_data.evaluation_model,
-                tenant_id=run_data.tenant_id,
-                dataset_items=successful_items,
-                node_info=node_info,
-            )
+            with use_credit_usage_metadata({"app_type": CreditUsageAppType.UNKNOWN}):
+                evaluated = runner.evaluate_metrics(
+                    node_run_result_list=typed_successful_results,
+                    default_metric=default_metric,
+                    model_provider=run_data.evaluation_model_provider,
+                    model_name=run_data.evaluation_model,
+                    tenant_id=run_data.tenant_id,
+                    dataset_items=successful_items,
+                    node_info=node_info,
+                )
             _stamp_and_merge(evaluated, dataset_indices, node_info, results_by_index)
         except Exception:
             failure = new_public_evaluation_error(EvaluationErrorCode.METRIC_FAILED)
@@ -1632,6 +1685,39 @@ def _stamp_and_merge(
         _merge_result(results_by_index, dataset_index, result)
 
 
+def _collect_selected_contexts(node_results: dict[str, NodeRunResult], selector: Sequence[str]) -> list[str]:
+    """Read the selected source output as evidence for an LLM metric.
+
+    Precondition: a valid selector starts with a source node and output name.
+    Postcondition: only non-empty text or retrieval chunk summary and content
+    is returned, in source order; missing or unsupported values yield no evidence.
+    """
+    if len(selector) < 2:
+        return []
+    node_result = node_results.get(selector[0])
+    if node_result is None:
+        return []
+    value: Any = node_result.outputs
+    for key in selector[1:]:
+        if not isinstance(value, Mapping):
+            return []
+        value = value.get(key)
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, list):
+        contexts: list[str] = []
+        for item in value:
+            if isinstance(item, str) and item.strip():
+                contexts.append(item)
+            elif isinstance(item, Mapping) and "content" in item:
+                # Graphon's LLM node renders each chunk's summary before its content.
+                parts = [str(part) for part in (item.get("summary"), item["content"]) if part and str(part).strip()]
+                if parts:
+                    contexts.append("\n".join(parts))
+        return contexts
+    return []
+
+
 def _collect_retrieval_contexts(
     node_results: dict[str, NodeRunResult],
     retrieval_node_ids: Sequence[str],
@@ -1686,7 +1772,7 @@ def _merge_customized_results(
 def _build_missing_result_errors(
     input_list: Sequence[EvaluationDatasetInput],
     node_run_result_mapping_list: Sequence[dict[str, NodeRunResult]],
-    target_errors: Sequence[str | None] | None = None,
+    target_errors: Sequence[WorkflowTargetError | None] | None = None,
 ) -> dict[int, str]:
     """Build safe fallback errors for input rows without metric results.
 
@@ -1696,9 +1782,10 @@ def _build_missing_result_errors(
     errors: dict[int, str] = {}
     for position, (item, node_results) in enumerate(zip(input_list, node_run_result_mapping_list, strict=False)):
         target_error = target_errors[position] if target_errors and position < len(target_errors) else None
+        error_text = target_error.error_text if isinstance(target_error, WorkflowTargetFailure) else target_error
         errors[item.index] = (
-            safe_evaluation_error_text(target_error)
-            if target_error
+            safe_evaluation_error_text(error_text)
+            if error_text
             else (
                 "No evaluation metrics were generated for this row."
                 if node_results
@@ -2048,7 +2135,9 @@ def _generate_result_xlsx(
     Precondition: structured metric values are JSON-serializable, as they are
     in saved checkpoints. Unsupported values raise during serialization.
     Postcondition: metric identities keep distinct columns; strings are literal
-    cells, numeric scores remain numeric, and legacy/raw errors are masked.
+    cells, numeric scores remain numeric, and only public errors and target
+    failure details are rendered.
+    Result rows wrap text at the existing column widths.
     """
     wb = Workbook()
     ws = wb.active
@@ -2059,6 +2148,7 @@ def _generate_result_xlsx(
     header_font = Font(bold=True, color="FFFFFF")
     header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
     header_alignment = Alignment(horizontal="center", vertical="center")
+    result_alignment = Alignment(wrap_text=True)
     thin_border = Border(
         left=Side(style="thin"),
         right=Side(style="thin"),
@@ -2067,7 +2157,7 @@ def _generate_result_xlsx(
     )
 
     def write_cell(row: int, column: int, value: Any) -> Cell:
-        """Write an openpyxl-supported value and return its bordered cell.
+        """Write an openpyxl-supported value and return its styled cell.
 
         Strings stay literal after serialization; other values retain their
         native cell type. Unsupported values raise from openpyxl.
@@ -2076,6 +2166,7 @@ def _generate_result_xlsx(
         if isinstance(value, str):
             cell.data_type = "s"
         cell.border = thin_border
+        cell.alignment = result_alignment
         return cell
 
     metric_columns = _metric_columns(results)
@@ -2153,7 +2244,12 @@ def _generate_result_xlsx(
             write_cell(row_idx, col, judgment_value)
             col += 1
 
-        write_cell(row_idx, col, safe_evaluation_error_text(row_result.error) if row_result else "")
+        error_text = safe_evaluation_error_text(row_result.error) if row_result else None
+        if row_result and error_text:
+            failure = load_workflow_target_failure(error_text, row_result.metadata)
+            if failure is not None:
+                error_text = error_text.replace(failure.error_text, failure.format_for_export(), 1)
+        write_cell(row_idx, col, error_text or "")
 
     output = io.BytesIO()
     wb.save(output)

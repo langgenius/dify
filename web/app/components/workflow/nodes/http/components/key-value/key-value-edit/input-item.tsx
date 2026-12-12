@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
+import type { MouseEvent } from 'react'
 import type { Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
 import { VarType } from '@/app/components/workflow/types'
 import useAvailableVarList from '../../../../_base/hooks/use-available-var-list'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   instanceId?: string
   nodeId: string
@@ -22,9 +21,9 @@ type Props = Readonly<{
   readOnly?: boolean
   isSupportFile?: boolean
   insertVarTipToLeft?: boolean
-}>
+}
 
-const InputItem: FC<Props> = ({
+const InputItem = ({
   className,
   instanceId,
   nodeId,
@@ -36,7 +35,7 @@ const InputItem: FC<Props> = ({
   readOnly,
   isSupportFile,
   insertVarTipToLeft,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflowIntegrations'])
 
   const hasValue = !!value
@@ -53,7 +52,7 @@ const InputItem: FC<Props> = ({
   })
 
   const handleRemove = useCallback(
-    (e: React.MouseEvent) => {
+    (e: MouseEvent) => {
       e.stopPropagation()
       onRemove?.()
     },
@@ -77,12 +76,12 @@ const InputItem: FC<Props> = ({
           onFocusChange={setIsFocus}
           placeholder={t(($) => $['nodes.http.insertVarPlaceholder'], {
             ns: 'workflowIntegrations',
-          })!}
+          })}
           placeholderClassName="truncate leading-[21px]!"
           insertVarTipToLeft={insertVarTipToLeft}
         />
       ) : (
-        <div className="h-full w-full pl-0.5 leading-4.5">
+        <div className="h-full w-full ps-0.5 leading-4.5">
           {!hasValue && (
             <div className="text-xs font-normal text-text-quaternary">{placeholder}</div>
           )}
@@ -103,7 +102,7 @@ const InputItem: FC<Props> = ({
               onFocusChange={setIsFocus}
               placeholder={t(($) => $['nodes.http.insertVarPlaceholder'], {
                 ns: 'workflowIntegrations',
-              })!}
+              })}
               placeholderClassName="truncate leading-[21px]!"
               promptMinHeightClassName="h-full"
               insertVarTipToLeft={insertVarTipToLeft}
@@ -113,11 +112,11 @@ const InputItem: FC<Props> = ({
       )}
       {hasRemove && !isFocus && (
         <RemoveButton
-          className="absolute top-0.5 right-1 hidden group-hover:block"
+          className="absolute inset-e-1 top-0.5 hidden group-hover:block"
           onClick={handleRemove}
         />
       )}
     </div>
   )
 }
-export default React.memo(InputItem)
+export default memo(InputItem)

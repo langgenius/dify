@@ -10,6 +10,30 @@ const zErrorResponse = /* @__PURE__ */ (() =>
     status: z.int(),
   }))()
 
+const zAccountNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('account_not_found'),
+      status: z.literal(400),
+    }),
+  ))()
+
+const zLimitExceededError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('limit_exceeded'),
+      status: z.literal(400),
+    }),
+  ))()
+
+const zNotAllowedCreateWorkspaceError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('not_allowed_create_workspace'),
+      status: z.literal(400),
+    }),
+  ))()
+
 const zInvalidRequestError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -26,18 +50,58 @@ const zPaidPlanRequiredError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zBuilderPolicyConflictError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('builder_policy_conflict'),
+      status: z.literal(409),
+    }),
+  ))()
+
+const zForbiddenError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('forbidden'),
+      status: z.literal(403),
+    }),
+  ))()
+
+const zAgentNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('agent_not_found_error'),
+      status: z.literal(404),
+    }),
+  ))()
+
+const zAppNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_not_found'),
+      status: z.literal(404),
+    }),
+  ))()
+
+const zLogExportResultNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('log_export_result_not_found'),
+      status: z.literal(404),
+    }),
+  ))()
+
+const zLogExportLimitReachedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('log_export_limit_reached'),
+      status: z.literal(429),
+    }),
+  ))()
+
 const zInvalidRoleError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
       code: z.literal('invalid_role'),
-      status: z.literal(400),
-    }),
-  ))()
-
-const zLimitExceededError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('limit_exceeded'),
       status: z.literal(400),
     }),
   ))()
@@ -103,14 +167,6 @@ const zCannotOperateSelfError = /* @__PURE__ */ (() =>
     z.object({
       code: z.literal('cannot_operate_self'),
       status: z.literal(400),
-    }),
-  ))()
-
-const zForbiddenError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('forbidden'),
-      status: z.literal(403),
     }),
   ))()
 
@@ -370,18 +426,54 @@ const zAccountNotLinkTenantError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zPendingInvitationNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('pending_invitation_not_found'),
+      status: z.literal(404),
+    }),
+  ))()
+
+export const postErrors = {
+  account_not_found: { status: 400, data: zAccountNotFoundError },
+  limit_exceeded: { status: 400, data: zLimitExceededError },
+  not_allowed_create_workspace: { status: 400, data: zNotAllowedCreateWorkspaceError },
+}
+
 export const putErrors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
 export const get4Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
 
-export const get13Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+export const put2Errors = {
+  builder_policy_conflict: { status: 409, data: zBuilderPolicyConflictError },
+}
 
-export const post24Errors = {
+export const get14Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
+export const delete8Errors = {
+  agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+}
+
+export const post25Errors = {
+  agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  log_export_limit_reached: { status: 429, data: zLogExportLimitReachedError },
+  log_export_result_not_found: { status: 404, data: zLogExportResultNotFoundError },
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+}
+
+export const get29Errors = { forbidden: { status: 403, data: zForbiddenError } }
+
+export const post26Errors = {
   invalid_role: { status: 400, data: zInvalidRoleError },
   limit_exceeded: { status: 400, data: zLimitExceededError },
 }
 
-export const post25Errors = {
+export const post27Errors = {
   email_code_error: { status: 400, data: zEmailCodeError },
   invalid_email: { status: 400, data: zInvalidEmailError },
   invalid_or_expired_token: { status: 400, data: zInvalidOrExpiredTokenError },
@@ -389,13 +481,13 @@ export const post25Errors = {
   owner_transfer_limit: { status: 429, data: zOwnerTransferLimitError },
 }
 
-export const post26Errors = {
+export const post28Errors = {
   email_send_ip_limit: { status: 429, data: zEmailSendIpLimitError },
   not_owner: { status: 400, data: zNotOwnerError },
   owner_transfer_rate_limit_exceeded: { status: 429, data: zOwnerTransferRateLimitExceededError },
 }
 
-export const post27Errors = {
+export const post29Errors = {
   cannot_transfer_owner_to_self: { status: 400, data: zCannotTransferOwnerToSelfError },
   invalid_email: { status: 400, data: zInvalidEmailError },
   invalid_or_expired_token: { status: 400, data: zInvalidOrExpiredTokenError },
@@ -403,7 +495,7 @@ export const post27Errors = {
   not_owner: { status: 400, data: zNotOwnerError },
 }
 
-export const put6Errors = {
+export const put7Errors = {
   cannot_operate_self: { status: 400, data: zCannotOperateSelfError },
   forbidden: { status: 403, data: zForbiddenError },
   invalid_role: { status: 400, data: zInvalidRoleError },
@@ -411,17 +503,17 @@ export const put6Errors = {
   role_already_assigned: { status: 400, data: zRoleAlreadyAssignedError },
 }
 
-export const delete8Errors = {
+export const delete9Errors = {
   cannot_operate_self: { status: 400, data: zCannotOperateSelfError },
   forbidden: { status: 403, data: zForbiddenError },
   member_not_found: { status: 404, data: zMemberNotFoundError },
 }
 
-export const get38Errors = {
+export const get40Errors = {
   network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError },
 }
 
-export const get39Errors = {
+export const get41Errors = {
   billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
   billing_unavailable: { status: 503, data: zBillingUnavailableError },
   network_access_forbidden: { status: 403, data: zNetworkAccessForbiddenError },
@@ -430,7 +522,7 @@ export const get39Errors = {
   network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError },
 }
 
-export const delete12Errors = {
+export const delete13Errors = {
   billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
   billing_unavailable: { status: 503, data: zBillingUnavailableError },
   network_access_forbidden: { status: 403, data: zNetworkAccessForbiddenError },
@@ -442,7 +534,7 @@ export const delete12Errors = {
   paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
 }
 
-export const get40Errors = {
+export const get42Errors = {
   billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
   billing_unavailable: { status: 503, data: zBillingUnavailableError },
   network_access_forbidden: { status: 403, data: zNetworkAccessForbiddenError },
@@ -451,7 +543,7 @@ export const get40Errors = {
   network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError },
 }
 
-export const put9Errors = {
+export const put10Errors = {
   billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
   billing_unavailable: { status: 503, data: zBillingUnavailableError },
   network_access_forbidden: { status: 403, data: zNetworkAccessForbiddenError },
@@ -464,7 +556,7 @@ export const put9Errors = {
   paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
 }
 
-export const get41Errors = {
+export const get43Errors = {
   billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
   billing_unavailable: { status: 503, data: zBillingUnavailableError },
   network_access_forbidden: { status: 403, data: zNetworkAccessForbiddenError },
@@ -472,7 +564,7 @@ export const get41Errors = {
   network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError },
 }
 
-export const post38Errors = {
+export const post40Errors = {
   billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
   billing_unavailable: { status: 503, data: zBillingUnavailableError },
   network_access_forbidden: { status: 403, data: zNetworkAccessForbiddenError },
@@ -483,131 +575,131 @@ export const post38Errors = {
   paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
 }
 
-export const get43Errors = { plugin_error: { status: 400, data: zPluginError } }
-
 export const get45Errors = { plugin_error: { status: 400, data: zPluginError } }
-
-export const get46Errors = { plugin_error: { status: 400, data: zPluginError } }
 
 export const get47Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const post41Errors = { plugin_error: { status: 400, data: zPluginError } }
+export const get48Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const post42Errors = { plugin_error: { status: 400, data: zPluginError } }
+export const get49Errors = { plugin_error: { status: 400, data: zPluginError } }
 
 export const post43Errors = { plugin_error: { status: 400, data: zPluginError } }
-
-export const get48Errors = { plugin_error: { status: 400, data: zPluginError } }
 
 export const post44Errors = { plugin_error: { status: 400, data: zPluginError } }
 
 export const post45Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const get49Errors = { plugin_error: { status: 400, data: zPluginError } }
-
 export const get50Errors = { plugin_error: { status: 400, data: zPluginError } }
-
-export const get51Errors = { plugin_error: { status: 400, data: zPluginError } }
 
 export const post46Errors = { plugin_error: { status: 400, data: zPluginError } }
 
+export const post47Errors = { plugin_error: { status: 400, data: zPluginError } }
+
+export const get51Errors = { plugin_error: { status: 400, data: zPluginError } }
+
+export const get52Errors = { plugin_error: { status: 400, data: zPluginError } }
+
+export const get53Errors = { plugin_error: { status: 400, data: zPluginError } }
+
 export const post48Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const post49Errors = { plugin_error: { status: 400, data: zPluginError } }
-
 export const post50Errors = { plugin_error: { status: 400, data: zPluginError } }
-
-export const get54Errors = { plugin_error: { status: 400, data: zPluginError } }
-
-export const get55Errors = { plugin_error: { status: 400, data: zPluginError } }
 
 export const post51Errors = { plugin_error: { status: 400, data: zPluginError } }
 
 export const post52Errors = { plugin_error: { status: 400, data: zPluginError } }
 
+export const get56Errors = { plugin_error: { status: 400, data: zPluginError } }
+
+export const get57Errors = { plugin_error: { status: 400, data: zPluginError } }
+
 export const post53Errors = { plugin_error: { status: 400, data: zPluginError } }
+
+export const post54Errors = { plugin_error: { status: 400, data: zPluginError } }
 
 export const post55Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const post56Errors = { plugin_error: { status: 400, data: zPluginError } }
+export const post57Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const get56Errors = { plugin_error: { status: 400, data: zPluginError } }
+export const post58Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const post61Errors = {
+export const get58Errors = { plugin_error: { status: 400, data: zPluginError } }
+
+export const post63Errors = {
   filename_missing: { status: 400, data: zFilenameMissingError },
   no_file_uploaded: { status: 400, data: zNoFileUploadedError },
 }
 
-export const post62Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
-
-export const post63Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+export const post64Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
 export const post65Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
-export const get97Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+export const post67Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
-export const get98Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+export const get99Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+
+export const get100Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
 export const patch6Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
-export const put24Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
-
-export const post66Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
-
-export const post67Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
-
-export const patch7Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
-
-export const delete20Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
-
-export const patch8Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+export const put25Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
 export const post68Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
-export const get104Errors = {
+export const post69Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+
+export const patch7Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+
+export const delete21Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+
+export const patch8Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+
+export const post70Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+
+export const get106Errors = {
   current_workspace_archived: { status: 409, data: zCurrentWorkspaceArchivedError },
 }
 
-export const get130Errors = {
+export const get132Errors = {
   trigger_oauth_client_config_invalid: { status: 500, data: zTriggerOauthClientConfigInvalidError },
 }
 
-export const post84Errors = {
+export const post86Errors = {
   trigger_oauth_client_changed: { status: 409, data: zTriggerOauthClientChangedError },
   trigger_oauth_client_config_invalid: { status: 500, data: zTriggerOauthClientConfigInvalidError },
 }
 
-export const post85Errors = {
+export const post87Errors = {
   trigger_subscription_limit_reached: { status: 400, data: zTriggerSubscriptionLimitReachedError },
   trigger_subscription_name_conflict: { status: 409, data: zTriggerSubscriptionNameConflictError },
   trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
 }
 
-export const get134Errors = {
+export const get136Errors = {
   trigger_oauth_client_config_invalid: { status: 500, data: zTriggerOauthClientConfigInvalidError },
   trigger_oauth_provider_error: { status: 502, data: zTriggerOauthProviderError },
 }
 
-export const post89Errors = {
+export const post91Errors = {
   trigger_subscription_invalid: { status: 400, data: zTriggerSubscriptionInvalidError },
   trigger_subscription_not_found: { status: 404, data: zTriggerSubscriptionNotFoundError },
   trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
 }
 
-export const post90Errors = {
+export const post92Errors = {
   trigger_subscription_changed: { status: 409, data: zTriggerSubscriptionChangedError },
   trigger_subscription_not_found: { status: 404, data: zTriggerSubscriptionNotFoundError },
   trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
 }
 
-export const post91Errors = {
+export const post93Errors = {
   trigger_subscription_changed: { status: 409, data: zTriggerSubscriptionChangedError },
   trigger_subscription_name_conflict: { status: 409, data: zTriggerSubscriptionNameConflictError },
   trigger_subscription_not_found: { status: 404, data: zTriggerSubscriptionNotFoundError },
   trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
 }
 
-export const post92Errors = {
+export const post94Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
   no_file_uploaded: { status: 400, data: zNoFileUploadedError },
@@ -615,6 +707,13 @@ export const post92Errors = {
   unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
 }
 
-export const post95Errors = {
+export const post97Errors = {
   account_not_link_tenant: { status: 403, data: zAccountNotLinkTenantError },
 }
+
+export const post98Errors = {
+  forbidden: { status: 403, data: zForbiddenError },
+  pending_invitation_not_found: { status: 404, data: zPendingInvitationNotFoundError },
+}
+
+export const get140Errors = { forbidden: { status: 403, data: zForbiddenError } }

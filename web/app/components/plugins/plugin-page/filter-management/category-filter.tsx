@@ -7,7 +7,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine, RiCloseCircleFill } from '@remixicon/react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCategories } from '../../hooks'
@@ -45,8 +44,8 @@ const CategoriesFilter = ({ value, onChange }: CategoriesFilterProps) => {
               variant="ghost"
               size="medium"
               className={cn(
-                'h-8 rounded-lg bg-components-input-bg-normal px-2 py-1 text-text-tertiary hover:bg-state-base-hover-alt focus-visible:ring-inset',
-                selectedTagsLength && 'pr-8 text-text-secondary',
+                'h-8 rounded-lg bg-components-input-bg-normal px-2 py-1 text-text-tertiary hover:bg-state-base-hover-alt focus-visible:-outline-offset-2',
+                selectedTagsLength && 'pe-8 text-text-secondary',
                 'data-popup-open:bg-state-base-hover',
               )}
             >
@@ -58,12 +57,14 @@ const CategoriesFilter = ({ value, onChange }: CategoriesFilterProps) => {
                     .slice(0, 2)
                     .join(',')}
                 {selectedTagsLength > 2 && (
-                  <span className="ml-1 system-xs-medium text-text-tertiary">
+                  <span className="ms-1 system-xs-medium text-text-tertiary">
                     +{selectedTagsLength - 2}
                   </span>
                 )}
               </span>
-              {!selectedTagsLength && <RiArrowDownSLine aria-hidden="true" className="size-4" />}
+              {!selectedTagsLength && (
+                <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
+              )}
             </Button>
           }
         />
@@ -75,13 +76,16 @@ const CategoriesFilter = ({ value, onChange }: CategoriesFilterProps) => {
               ns: 'plugin',
               label: t(($) => $.allCategories, { ns: 'plugin' }),
             })}
-            className="absolute right-1 focus-visible:ring-inset"
+            className="absolute inset-e-1 focus-visible:-outline-offset-2"
             onClick={() => {
               shouldRestoreFocusRef.current = true
               onChange([])
             }}
           >
-            <RiCloseCircleFill aria-hidden="true" className="size-4 text-text-quaternary" />
+            <span
+              aria-hidden="true"
+              className="i-ri-close-circle-fill size-4 text-text-quaternary"
+            />
           </IconButton>
         )}
       </div>
@@ -121,7 +125,7 @@ const CategoriesFilter = ({ value, onChange }: CategoriesFilterProps) => {
                 key={option.name}
                 className="flex h-7 cursor-pointer items-center rounded-lg px-2 py-1.5 hover:bg-state-base-hover"
               >
-                <Checkbox className="mr-1" value={option.name} />
+                <Checkbox className="me-1" value={option.name} />
                 <div className="px-1 system-sm-medium text-text-secondary">{option.label}</div>
               </label>
             ))}

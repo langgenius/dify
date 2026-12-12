@@ -6,11 +6,13 @@ from datetime import datetime
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from graphon.file import File, FileTransferMethod, FileType
-from models.enums import CreatorUserRole
 from models.model import UploadFile
 from models.tools import ToolFile
+from repositories.knowledge_fs import query_image_file_repository
+from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from services.knowledge_fs import query_images
 
 
@@ -50,9 +52,9 @@ def test_validate_query_images_checks_actor_bounds_and_marks_usage(
     upload = _upload()
     _persist_files(sqlite_session, [upload])
     used_at = datetime(2026, 7, 21, 12, 30)
-    monkeypatch.setattr(query_images, "naive_utc_now", lambda: used_at)
+    monkeypatch.setattr(query_image_file_repository, "naive_utc_now", lambda: used_at)
 
-    result = query_images.validate_query_image_references(
+    result = SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).check_references(
         tenant_id="tenant-1",
         account_id="account-1",
         upload_file_ids=[upload.id],
@@ -85,13 +87,14 @@ def test_validate_query_images_checks_actor_bounds_and_marks_usage(
 )
 def test_validate_query_images_rejects_hidden_or_invalid_files(
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
     upload: UploadFile,
     code: str,
 ) -> None:
     _persist_files(sqlite_session, [upload])
 
     with pytest.raises(query_images.KnowledgeFSQueryImageError) as error:
-        query_images.validate_query_image_references(
+        SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).check_references(
             tenant_id="tenant-1",
             account_id="account-1",
             upload_file_ids=[upload.id],
@@ -101,8 +104,8 @@ def test_validate_query_images_rejects_hidden_or_invalid_files(
     assert error.value.code == code
 
 
-def test_load_query_image_previews_signs_only_files_the_actor_owns(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+def test_load_previews_signs_only_files_the_actor_owns(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     owned = _upload(upload_file_id="00000000-0000-4000-8000-000000000001")
     owned.name = "diagram.png"
@@ -111,12 +114,12 @@ def test_load_query_image_previews_signs_only_files_the_actor_owns(
     other_tenant = _upload(upload_file_id="00000000-0000-4000-8000-000000000004", tenant_id="other-tenant")
     _persist_files(sqlite_session, [owned, foreign, other_tenant])
     monkeypatch.setattr(
-        query_images.file_helpers,
+        query_image_file_repository.file_helpers,
         "get_signed_file_url",
         lambda *, upload_file_id: f"https://files.example.test/{upload_file_id}/file-preview?sign=1",
     )
 
-    previews = query_images.load_query_image_previews(
+    previews = SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).load_previews(
         tenant_id="tenant-1",
         account_id="account-1",
         upload_file_ids=[
@@ -137,7 +140,10 @@ def test_load_query_image_previews_signs_only_files_the_actor_owns(
         preview_url=f"https://files.example.test/{owned.id}/file-preview?sign=1",
     )
     assert (
-        query_images.load_query_image_previews(tenant_id="tenant-1", account_id="account-1", upload_file_ids=[]) == {}
+        SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).load_previews(
+            tenant_id="tenant-1", account_id="account-1", upload_file_ids=[]
+        )
+        == {}
     )
 
 
@@ -145,7 +151,7 @@ def test_validate_query_images_rejects_missing_and_oversized_aggregate(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     with pytest.raises(query_images.KnowledgeFSQueryImageError) as missing:
-        query_images.validate_query_image_references(
+        SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).check_references(
             tenant_id="tenant-1",
             account_id="account-1",
             upload_file_ids=["missing"],
@@ -159,7 +165,7 @@ def test_validate_query_images_rejects_missing_and_oversized_aggregate(
     ]
     _persist_files(sqlite_session, uploads)
     with pytest.raises(query_images.KnowledgeFSQueryImageError) as oversized:
-        query_images.validate_query_image_references(
+        SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).check_references(
             tenant_id="tenant-1",
             account_id="account-1",
             upload_file_ids=[upload.id for upload in uploads],
@@ -384,9 +390,9 @@ def test_workflow_grant_rejects_cross_tenant_files_and_expiry(
 
 def test_reference_shape_rejects_duplicates_and_over_count() -> None:
     with pytest.raises(query_images.KnowledgeFSQueryImageError, match="duplicate"):
-        query_images._validate_reference_ids(["same", "same"])
+        query_images.normalized_reference_ids(["same", "same"])
     with pytest.raises(query_images.KnowledgeFSQueryImageError, match="max count"):
-        query_images._validate_reference_ids([str(index) for index in range(5)])
+        query_images.normalized_reference_ids([str(index) for index in range(5)])
 
 
 @pytest.mark.parametrize("file_kind", ["upload_file", "tool_file"])

@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { BuiltInMetadataItem, MetadataItemInBatchEdit, MetadataItemWithEdit } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -16,8 +15,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMutation } from '@tanstack/react-query'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -28,7 +26,8 @@ import AddedMetadataItem from './add-row'
 import EditMetadataBatchItem from './edit-row'
 
 const i18nPrefix = 'metadata.batchEditMetadata'
-type Props = Readonly<{
+type Props = {
+  open?: boolean
   datasetId: string
   documentNum: number
   list: MetadataItemInBatchEdit[]
@@ -39,16 +38,32 @@ type Props = Readonly<{
   ) => void
   onHide: () => void
   onShowManage: () => void
-}>
-const EditMetadataBatchModal: FC<Props> = ({
+}
+const EditMetadataBatchModal = ({ open = true, onHide, ...rest }: Props) => {
+  return (
+    <Dialog
+      open={open}
+      disablePointerDismissal
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onHide()
+      }}
+    >
+      <DialogContent className="w-160">
+        <EditMetadataBatchModalContent {...rest} onHide={onHide} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function EditMetadataBatchModalContent({
   datasetId,
   documentNum,
   list,
   onSave,
   onHide,
   onShowManage,
-}) => {
-  const applyToAllLabelId = React.useId()
+}: Omit<Props, 'open'>) {
+  const applyToAllLabelId = useId()
 
   const { t } = useTranslation(['common', 'dataset'])
   const [templeList, setTempleList] = useState<MetadataItemWithEdit[]>(list)
@@ -85,8 +100,8 @@ const EditMetadataBatchModal: FC<Props> = ({
         const index = draft.findIndex((i) => i.id === id)
         if (index !== -1) {
           draft[index] = { ...list[index]! }
-          draft[index]!.isUpdated = false
-          delete draft[index]!.updateType
+          draft[index].isUpdated = false
+          delete draft[index].updateType
         }
       })
       setTempleList(newTempleList)
@@ -134,96 +149,83 @@ const EditMetadataBatchModal: FC<Props> = ({
     )
   }, [templeList, addedList, isApplyToAllSelectDocument, onSave])
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onHide()
-      }}
-    >
-      <DialogContent className="w-160">
-        <DialogHeader>
-          <DialogTitle>{t(($) => $[`${i18nPrefix}.editMetadata`], { ns: 'dataset' })}</DialogTitle>
-          <div className="system-xs-medium text-text-accent">
-            {t(($) => $[`${i18nPrefix}.editDocumentsNum`], { ns: 'dataset', num: documentNum })}
+    <>
+      <DialogHeader>
+        <DialogTitle>{t(($) => $[`${i18nPrefix}.editMetadata`], { ns: 'dataset' })}</DialogTitle>
+        <div className="system-xs-medium text-text-accent">
+          {t(($) => $[`${i18nPrefix}.editDocumentsNum`], { ns: 'dataset', num: documentNum })}
+        </div>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <DialogBody>
+        <div className="space-y-2">
+          {templeList.map((item) => (
+            <EditMetadataBatchItem
+              key={item.id}
+              payload={item}
+              onChange={handleTemplesChange}
+              onRemove={handleTempleItemRemove}
+              onReset={handleItemReset}
+            />
+          ))}
+        </div>
+        <div className="mt-4 ps-4.5">
+          <div className="flex items-center">
+            <div className="me-2 shrink-0 system-xs-medium-uppercase text-text-tertiary">
+              {t(($) => $['metadata.createMetadata.title'], { ns: 'dataset' })}
+            </div>
+            <Separator decorative className="my-2 h-[0.5px]" variant="gradient" />
           </div>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-        <DialogBody>
-          <div className="space-y-2">
-            {templeList.map((item) => (
-              <EditMetadataBatchItem
-                key={item.id}
+          <div className="mt-2 space-y-2">
+            {addedList.map((item, i) => (
+              <AddedMetadataItem
+                key={i}
                 payload={item}
-                onChange={handleTemplesChange}
-                onRemove={handleTempleItemRemove}
-                onReset={handleItemReset}
+                onChange={handleAddedListChange}
+                onRemove={handleAddedItemRemove(i)}
               />
             ))}
           </div>
-          <div className="mt-4 ps-4.5">
-            <div className="flex items-center">
-              <div className="me-2 shrink-0 system-xs-medium-uppercase text-text-tertiary">
-                {t(($) => $['metadata.createMetadata.title'], { ns: 'dataset' })}
-              </div>
-              <Separator decorative className="my-2 h-[0.5px]" variant="gradient" />
-            </div>
-            <div className="mt-2 space-y-2">
-              {addedList.map((item, i) => (
-                <AddedMetadataItem
-                  key={i}
-                  payload={item}
-                  onChange={handleAddedListChange}
-                  onRemove={handleAddedItemRemove(i)}
-                />
-              ))}
-            </div>
-            <div className="mt-3">
-              <DatasetMetadataPicker
-                datasetId={datasetId}
-                side="top"
-                sideOffset={4}
-                alignOffset={0}
-                onCreateMetadata={handleAddMetaData}
-                onSelectMetadata={(data) =>
-                  setAddedList([...addedList, data as MetadataItemWithEdit])
-                }
-                onOpenMetadataManagement={onShowManage}
-              />
-            </div>
+          <div className="mt-3">
+            <DatasetMetadataPicker
+              datasetId={datasetId}
+              side="top"
+              sideOffset={4}
+              alignOffset={0}
+              onCreateMetadata={handleAddMetaData}
+              onSelectMetadata={(data) =>
+                setAddedList([...addedList, data as MetadataItemWithEdit])
+              }
+              onOpenMetadataManagement={onShowManage}
+            />
           </div>
-        </DialogBody>
+        </div>
+      </DialogBody>
 
-        <DialogFooter>
-          <div className="me-auto flex items-center select-none">
-            <label className="flex cursor-pointer items-center">
-              <Checkbox
-                checked={isApplyToAllSelectDocument}
-                onCheckedChange={setIsApplyToAllSelectDocument}
-              />
-              <span
-                id={applyToAllLabelId}
-                className="ms-2 me-1 system-xs-medium text-text-secondary"
-              >
-                {t(($) => $[`${i18nPrefix}.applyToAllSelectDocument`], { ns: 'dataset' })}
-              </span>
-            </label>
-            <Infotip>
-              <InfotipTrigger
-                aria-labelledby={applyToAllLabelId}
-                className="p-px text-text-tertiary"
-              />
-              <InfotipContent aria-labelledby={applyToAllLabelId} className="max-w-60">
-                {t(($) => $[`${i18nPrefix}.applyToAllSelectDocumentTip`], { ns: 'dataset' })}
-              </InfotipContent>
-            </Infotip>
-          </div>
-          <Button onClick={onHide}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
-          <Button onClick={handleSave} variant="primary">
-            {t(($) => $['operation.save'], { ns: 'common' })}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <DialogFooter>
+        <div className="me-auto flex items-center select-none">
+          <label className="flex cursor-pointer items-center">
+            <Checkbox
+              checked={isApplyToAllSelectDocument}
+              onCheckedChange={setIsApplyToAllSelectDocument}
+            />
+            <span id={applyToAllLabelId} className="ms-2 me-1 system-xs-medium text-text-secondary">
+              {t(($) => $[`${i18nPrefix}.applyToAllSelectDocument`], { ns: 'dataset' })}
+            </span>
+          </label>
+          <Infotip>
+            <InfotipTrigger aria-labelledby={applyToAllLabelId} className="text-text-tertiary" />
+            <InfotipContent aria-labelledby={applyToAllLabelId} className="max-w-60">
+              {t(($) => $[`${i18nPrefix}.applyToAllSelectDocumentTip`], { ns: 'dataset' })}
+            </InfotipContent>
+          </Infotip>
+        </div>
+        <Button onClick={onHide}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
+        <Button onClick={handleSave} variant="primary">
+          {t(($) => $['operation.save'], { ns: 'common' })}
+        </Button>
+      </DialogFooter>
+    </>
   )
 }
-export default React.memo(EditMetadataBatchModal)
+export default memo(EditMetadataBatchModal)

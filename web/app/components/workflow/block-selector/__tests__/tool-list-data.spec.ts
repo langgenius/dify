@@ -1,4 +1,4 @@
-import { CollectionType } from '../../../tools/types'
+import { CollectionType } from '@/app/components/tools/types'
 import { createToolListData } from '../tool-list-data'
 import { createToolProvider } from './factories'
 

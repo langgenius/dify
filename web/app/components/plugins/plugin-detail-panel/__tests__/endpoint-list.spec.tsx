@@ -182,54 +182,67 @@ describe('Endpoint management', () => {
     ])
   })
 
-  it.each(['edit', 'disable', 'delete'] as const)(
+  const setupPendingFailedMutation = async (
+    openAction: (user: ReturnType<typeof userEvent.setup>) => Promise<void>,
+    actionName: string,
+  ) => {
+    const user = userEvent.setup()
+    let settle: () => void = () => {}
+    mutationGate = new Promise<void>((resolve) => {
+      settle = resolve
+    })
+    rejectMutation = true
+    renderEndpoints()
+    await openAction(user)
+    const submit = screen.getByRole('button', { name: actionName })
+    await user.click(submit)
+    await waitFor(() => expect(submit).toHaveAttribute('aria-disabled', 'true'))
+    expect(submit).toHaveFocus()
+    expect(submit).not.toBeDisabled()
+    await user.click(submit)
+    expect(mutations).toHaveLength(1)
+    await act(async () => {
+      settle()
+    })
+    await waitFor(() => expect(showError).toHaveBeenCalledExactlyOnceWith('Endpoint access denied'))
+    expect(screen.getByRole('button', { name: actionName })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    return user
+  }
+
+  it('blocks duplicate edit while pending and retains the failed draft for retry', async () => {
+    const user = await setupPendingFailedMutation(async (activeUser) => {
+      await activeUser.click(
+        await screen.findByRole('button', { name: 'common.operation.edit Endpoint 1' }),
+      )
+      await activeUser.clear(screen.getByPlaceholderText('Endpoint Name'))
+      await activeUser.type(screen.getByPlaceholderText('Endpoint Name'), 'Saved endpoint')
+    }, 'common.operation.save')
+    expect(screen.getByPlaceholderText('Endpoint Name')).toHaveValue('Saved endpoint')
+
+    rejectMutation = false
+    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(mutations).toHaveLength(2)
+  })
+
+  it.each(['disable', 'delete'] as const)(
     'blocks duplicate %s while pending and retains the failed action for retry',
     async (action) => {
-      const user = userEvent.setup()
-      let settle: () => void = () => {}
-      mutationGate = new Promise<void>((resolve) => {
-        settle = resolve
-      })
-      rejectMutation = true
-      renderEndpoints()
-      if (action === 'disable') await user.click(await screen.findByRole('switch'))
-      else
-        await user.click(
-          await screen.findByRole('button', { name: `common.operation.${action} Endpoint 1` }),
-        )
-      if (action === 'edit') {
-        await user.clear(screen.getByPlaceholderText('Endpoint Name'))
-        await user.type(screen.getByPlaceholderText('Endpoint Name'), 'Saved endpoint')
-      }
-      const actionName = action === 'edit' ? 'common.operation.save' : 'common.operation.confirm'
-      const submit = screen.getByRole('button', { name: actionName })
-      await user.click(submit)
-      await waitFor(() => expect(submit).toHaveAttribute('aria-disabled', 'true'))
-      expect(submit).toHaveFocus()
-      expect(submit).not.toBeDisabled()
-      await user.click(submit)
-      expect(mutations).toHaveLength(1)
-      await act(async () => {
-        settle()
-      })
-      await waitFor(() =>
-        expect(showError).toHaveBeenCalledExactlyOnceWith('Endpoint access denied'),
-      )
-      expect(screen.getByRole('button', { name: actionName })).not.toHaveAttribute(
-        'aria-disabled',
-        'true',
-      )
-      if (action === 'edit')
-        expect(screen.getByPlaceholderText('Endpoint Name')).toHaveValue('Saved endpoint')
-      else expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+      const user = await setupPendingFailedMutation(async (activeUser) => {
+        if (action === 'disable') await activeUser.click(await screen.findByRole('switch'))
+        else
+          await activeUser.click(
+            await screen.findByRole('button', { name: `common.operation.${action} Endpoint 1` }),
+          )
+      }, 'common.operation.confirm')
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
 
       rejectMutation = false
-      await user.click(screen.getByRole('button', { name: actionName }))
-      await waitFor(() =>
-        expect(
-          screen.queryByRole(action === 'edit' ? 'dialog' : 'alertdialog'),
-        ).not.toBeInTheDocument(),
-      )
+      await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
       expect(mutations).toHaveLength(2)
     },
   )

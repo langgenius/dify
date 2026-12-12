@@ -10,7 +10,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
-import { RiDraftLine, RiInputField } from '@remixicon/react'
 import { useId } from 'react'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
@@ -133,9 +132,9 @@ export const ValueSection = ({
             onClick={() => onEditorChange(!editInJSON)}
           >
             {editInJSON ? (
-              <RiInputField className="size-3.5" />
+              <span aria-hidden="true" className="i-ri-input-field size-3.5" />
             ) : (
-              <RiDraftLine className="size-3.5" />
+              <span aria-hidden="true" className="i-ri-draft-line size-3.5" />
             )}
             {t(editorToggleLabelSelectors[toggleLabelKey], { ns: 'workflow' })}
           </Button>
@@ -191,7 +190,7 @@ export const ValueSection = ({
         )}
         {editInJSON && (
           <div
-            className="w-full rounded-[10px] bg-components-input-bg-normal py-2 pr-1 pl-3"
+            className="w-full rounded-[10px] bg-components-input-bg-normal py-2 ps-3 pe-1"
             style={{ height: editorMinHeight }}
           >
             <CodeEditor
@@ -236,7 +235,7 @@ export const DescriptionSection = ({
     </div>
     <div
       className={cn(
-        'mt-1 text-right system-xs-regular',
+        'mt-1 text-end system-xs-regular',
         description.length > maxLength ? 'text-text-destructive' : 'text-text-quaternary',
       )}
     >

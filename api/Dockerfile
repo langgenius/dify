@@ -56,7 +56,7 @@ WORKDIR /app/api
 
 # Create non-root user
 ARG dify_uid=1001
-ARG NODE_PACKAGE_VERSION=24.22.3-1nodesource1
+ARG NODE_PACKAGE_VERSION=24.24.0-1nodesource1
 ARG NODESOURCE_KEY_FPR=6F71F525282841EEDAF851B42F59B5F99B1BE0B4
 RUN groupadd -r -g ${dify_uid} dify && \
     useradd -r -u ${dify_uid} -g ${dify_uid} -s /bin/bash dify && \
@@ -106,7 +106,7 @@ ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 # Ragas imports GitPython while loading metrics, so git must also be present in
 # the production image shared by API and Celery workers.
 RUN git --version \
-    && python -c "from ragas.metrics import answer_correctness"
+    && python -c "from ragas.metrics.collections import AnswerCorrectness"
 
 RUN mkdir -p /usr/local/share/nltk_data \
     && NLTK_DATA=/usr/local/share/nltk_data python -m nltk.downloader punkt_tab averaged_perceptron_tagger_eng stopwords \
@@ -124,6 +124,7 @@ RUN python -c "from unstructured.nlp.tokenize import sent_tokenize; sent_tokeniz
 
 # Copy source code
 COPY --chown=dify:dify api /app/api/
+COPY --chown=dify:dify skills/difyctl /app/skills/difyctl
 
 # Prepare entrypoint script
 COPY --chown=dify:dify --chmod=755 api/docker/entrypoint.sh /entrypoint.sh

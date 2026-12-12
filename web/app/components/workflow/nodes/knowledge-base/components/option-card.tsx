@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Toggle } from '@langgenius/dify-ui/toggle'
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 
 const HEADER_EFFECT_MAP: Record<string, ReactNode> = {
   blue: (
@@ -41,6 +41,7 @@ type OptionCardProps<T> = {
   effectColor?: string
   onClick?: (id: T) => void
   readonly?: boolean
+  headerRender?: ReactElement
 }
 const OptionCard = memo(
   ({
@@ -59,6 +60,7 @@ const OptionCard = memo(
     effectColor,
     onClick,
     readonly,
+    headerRender,
   }) => {
     const { t } = useTranslation(['datasetCreation'])
     const isActive = useMemo(() => {
@@ -71,7 +73,7 @@ const OptionCard = memo(
           <span
             aria-hidden="true"
             className={cn(
-              'absolute -top-0.5 -left-0.5 hidden h-14 w-14 rounded-full',
+              'absolute -inset-s-0.5 -top-0.5 hidden h-14 w-14 rounded-full',
               'group-hover:block',
               isActive && 'block',
             )}
@@ -104,6 +106,7 @@ const OptionCard = memo(
         <Header
           {...(enableSelect
             ? {
+                render: headerRender,
                 pressed: isActive,
                 disabled: readonly,
                 onPressedChange: () => {
@@ -113,10 +116,10 @@ const OptionCard = memo(
               }
             : {})}
           className={cn(
-            'relative flex w-full rounded-t-xl p-2 text-left',
+            'relative flex w-full rounded-t-xl p-2 text-start',
             // React Flow otherwise consumes Space before the native button can activate.
             enableSelect &&
-              'nokey cursor-pointer focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset disabled:cursor-not-allowed',
+              'nokey cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed',
             className && (typeof className === 'function' ? className(isActive) : className),
           )}
         >
@@ -124,7 +127,7 @@ const OptionCard = memo(
           {!!icon && (
             <span
               aria-hidden="true"
-              className="mr-1 flex h-4.5 w-4.5 shrink-0 items-center justify-center"
+              className="me-1 flex h-4.5 w-4.5 shrink-0 items-center justify-center"
             >
               {typeof icon === 'function' ? icon(isActive) : icon}
             </span>
@@ -134,10 +137,7 @@ const OptionCard = memo(
               <span className="flex grow items-center system-sm-medium text-text-secondary">
                 {title}
                 {isRecommended && (
-                  <Badge
-                    as="span"
-                    className="ml-1 h-4 border-text-accent-secondary text-text-accent-secondary"
-                  >
+                  <Badge tone="accent" size="xs" className="ms-1">
                     {t(($) => $['stepTwo.recommend'], { ns: 'datasetCreation' })}
                   </Badge>
                 )}
@@ -145,7 +145,7 @@ const OptionCard = memo(
               {enableRadio && (
                 <span
                   className={cn(
-                    'ml-2 size-4 shrink-0 rounded-full border border-components-radio-border bg-components-radio-bg',
+                    'ms-2 size-4 shrink-0 rounded-full border border-components-radio-border bg-components-radio-bg',
                     isActive && 'border-[5px] border-components-radio-border-checked',
                   )}
                 ></span>
@@ -160,7 +160,7 @@ const OptionCard = memo(
           <div className="relative rounded-b-xl bg-components-panel-bg p-3">
             <span
               aria-hidden
-              className="absolute -top-2.75 left-3.5 i-custom-vender-knowledge-arrow-shape h-4 w-4 text-components-panel-bg"
+              className="absolute inset-s-3.5 -top-2.75 i-custom-vender-knowledge-arrow-shape h-4 w-4 text-components-panel-bg"
             />
             {children}
           </div>

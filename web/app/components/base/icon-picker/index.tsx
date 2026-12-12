@@ -7,11 +7,12 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useMutation } from '@tanstack/react-query'
-import { createContext, use, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { DISABLE_UPLOAD_IMAGE_AS_ICON } from '@/config'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { resolveEmoji } from '@/utils/emoji'
 import { EmojiIconEditor } from './emoji-icon-editor'
 import { defaultEmojiBackground, getRandomEmoji, getRandomEmojiBackground } from './emoji-styles'
@@ -63,8 +64,12 @@ function useIconPicker(part: string) {
 /** Owns the committed icon and the open state for `IconPickerTrigger`, `IconPickerIcon` and `IconPickerContent`. */
 export function IconPicker({ value, onValueChange, children }: IconPickerProps) {
   const [open, setOpen] = useState(false)
+  const contextValue = useMemo(
+    () => ({ value, onValueChange, open, setOpen }),
+    [value, onValueChange, open],
+  )
   return (
-    <IconPickerContext value={{ value, onValueChange, open, setOpen }}>
+    <IconPickerContext value={contextValue}>
       <Dialog open={open} onOpenChange={setOpen}>
         {children}
       </Dialog>
@@ -144,6 +149,7 @@ function IconPickerSession({
   initialFocusRef: RefCallback<HTMLElement>
 }) {
   const { t } = useTranslation(['app', 'common'])
+  const describeRequestError = useRequestErrorDescriber()
   const imageEnabled = enableImageUpload && !DISABLE_UPLOAD_IMAGE_AS_ICON
   const [activeTab, setActiveTab] = useState<IconPickerValue['type']>(
     defaultValue?.type === 'image' && imageEnabled ? 'image' : 'emoji',
@@ -188,13 +194,18 @@ function IconPickerSession({
   }, [open])
 
   const upload = useMutation(
-    consoleQuery.files.upload.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.files.upload.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const uploading = preparing || upload.isPending
   const uploadError =
     preparationError ||
     (upload.isError
-      ? t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' })
+      ? describeRequestError(
+          upload.error,
+          t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' }),
+        )
       : '')
   const handleImageChange = (value: ImageIconInputValue | null) => {
     if (uploading) return
@@ -387,7 +398,7 @@ function readImageDataURL(file: File): Promise<string> {
       if (typeof reader.result === 'string') resolve(reader.result)
       else reject(new Error('Invalid image preview'))
     }
-    reader.onerror = () => reject(reader.error)
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read image'))
     reader.onabort = () => reject(new DOMException('Image read aborted', 'AbortError'))
     reader.readAsDataURL(file)
   })

@@ -246,6 +246,7 @@ const MetricSelector = ({ resourceType, resourceId, triggerClassName }: MetricSe
               <div className="mt-1">
                 <SelectorFooter
                   title={t(($) => $['metrics.custom.footerTitle'])}
+                  addLabel={t(($) => $['metrics.addCustom'])}
                   infoLabel={t(($) => $['metrics.custom.title'])}
                   infoDescription={t(($) => $['metrics.custom.info'])}
                   createLabel={t(($) => $['metrics.custom.createWorkflow'])}

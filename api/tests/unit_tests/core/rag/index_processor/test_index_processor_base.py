@@ -1,17 +1,15 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import override
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, create_autospec, patch
 from uuid import uuid4
 
 import httpx
 import pytest
-from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from core.entities.knowledge_entities import PreviewDetail
-from core.rag.extractor.entity.extract_setting import ExtractSetting
+from core.model_manager import ModelInstance
 from core.rag.index_processor.constant.doc_type import DocType
 from core.rag.index_processor.index_processor_base import BaseIndexProcessor, SummaryIndexSettingDict
 from core.rag.models.document import AttachmentDocument, Document
@@ -22,6 +20,8 @@ from models.dataset import Document as DatasetDocument
 from models.enums import CreatorUserRole
 from models.model import UploadFile
 from models.tools import ToolFile
+from services.entities.upload_file import FileUploadActor
+from services.file_service import UploadFileCreator
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_document
 
@@ -61,16 +61,22 @@ def _account() -> Account:
     return account
 
 
+def _image_response(
+    url: str,
+    *,
+    headers: Mapping[str, str],
+    content: bytes = b"",
+    stream: httpx.SyncByteStream | None = None,
+) -> httpx.Response:
+    """Build a real httpx response so ``_download_image`` runs against actual httpx behavior."""
+    request = httpx.Request("GET", url)
+    if stream is not None:
+        return httpx.Response(200, headers=headers, stream=stream, request=request)
+    return httpx.Response(200, headers=headers, content=content, request=request)
+
+
 class _ForwardingBaseIndexProcessor(BaseIndexProcessor):
-    """Call the abstract base implementations so their NotImplementedError can be asserted.
-
-    The base methods are abstract, so they are called through the class explicitly;
-    pyrefly rejects `super()` calls to abstract methods without an implementation.
-    """
-
-    @override
-    def extract(self, extract_setting: ExtractSetting, *, session: Session, **kwargs: object) -> list[Document]:
-        return BaseIndexProcessor.extract(self, extract_setting, session=session, **kwargs)
+    """Forwards every abstract method to ``BaseIndexProcessor`` so the abstract bodies can be exercised."""
 
     @override
     def transform(
@@ -78,10 +84,26 @@ class _ForwardingBaseIndexProcessor(BaseIndexProcessor):
         documents: list[Document],
         current_user: Account | None = None,
         *,
+        process_rule: Mapping[str, object],
+        tenant_id: str,
+        on_upload_file_created: Callable[[str], None],
         session: Session,
-        **kwargs: object,
+        embedding_model_instance: ModelInstance | None = None,
+        doc_language: str = "English",
+        preview: bool = False,
     ) -> list[Document]:
-        return BaseIndexProcessor.transform(self, documents, current_user=current_user, session=session, **kwargs)
+        return BaseIndexProcessor.transform(
+            self,
+            documents,
+            current_user=current_user,
+            process_rule=process_rule,
+            tenant_id=tenant_id,
+            on_upload_file_created=on_upload_file_created,
+            session=session,
+            embedding_model_instance=embedding_model_instance,
+            doc_language=doc_language,
+            preview=preview,
+        )
 
     @override
     def generate_summary_preview(
@@ -94,12 +116,7 @@ class _ForwardingBaseIndexProcessor(BaseIndexProcessor):
         session: Session,
     ) -> list[PreviewDetail]:
         return BaseIndexProcessor.generate_summary_preview(
-            self,
-            tenant_id=tenant_id,
-            preview_texts=preview_texts,
-            summary_index_setting=summary_index_setting,
-            doc_language=doc_language,
-            session=session,
+            self, tenant_id, preview_texts, summary_index_setting, doc_language, session=session
         )
 
     @override
@@ -111,7 +128,6 @@ class _ForwardingBaseIndexProcessor(BaseIndexProcessor):
         with_keywords: bool = True,
         *,
         session: Session,
-        **kwargs: object,
     ) -> None:
         return BaseIndexProcessor.load(
             self,
@@ -120,7 +136,6 @@ class _ForwardingBaseIndexProcessor(BaseIndexProcessor):
             multimodal_documents=multimodal_documents,
             with_keywords=with_keywords,
             session=session,
-            **kwargs,
         )
 
     @override
@@ -131,15 +146,24 @@ class _ForwardingBaseIndexProcessor(BaseIndexProcessor):
         with_keywords: bool = True,
         *,
         session: Session,
-        **kwargs: object,
+        delete_summaries: bool = False,
+        delete_child_chunks: bool = False,
+        precomputed_child_node_ids: list[str] | None = None,
     ) -> None:
         return BaseIndexProcessor.clean(
-            self, dataset=dataset, node_ids=node_ids, with_keywords=with_keywords, session=session, **kwargs
+            self,
+            dataset=dataset,
+            node_ids=node_ids,
+            with_keywords=with_keywords,
+            session=session,
+            delete_summaries=delete_summaries,
+            delete_child_chunks=delete_child_chunks,
+            precomputed_child_node_ids=precomputed_child_node_ids,
         )
 
     @override
     def index(self, dataset: Dataset, document: DatasetDocument, chunks: object, session: Session) -> None:
-        return BaseIndexProcessor.index(self, dataset=dataset, document=document, chunks=chunks, session=session)
+        BaseIndexProcessor.index(self, dataset, document, chunks, session)
 
     @override
     def format_preview(self, chunks: object) -> Mapping[str, object]:
@@ -149,15 +173,19 @@ class _ForwardingBaseIndexProcessor(BaseIndexProcessor):
 class TestBaseIndexProcessor:
     @pytest.fixture
     def processor(self) -> _ForwardingBaseIndexProcessor:
-        return _ForwardingBaseIndexProcessor()
+        return _ForwardingBaseIndexProcessor(files=create_autospec(UploadFileCreator, instance=True))
 
     def test_abstract_methods_raise_not_implemented(
         self, processor: _ForwardingBaseIndexProcessor, unbound_session: Session
     ) -> None:
         with pytest.raises(NotImplementedError):
-            processor.extract(ExtractSetting(datasource_type="upload_file"), session=unbound_session)
-        with pytest.raises(NotImplementedError):
-            processor.transform([], session=unbound_session)
+            processor.transform(
+                [],
+                process_rule={},
+                tenant_id="tenant-1",
+                on_upload_file_created=lambda _file_id: None,
+                session=unbound_session,
+            )
         with pytest.raises(NotImplementedError):
             processor.generate_summary_preview(
                 "tenant", [PreviewDetail(content="c")], {"enable": False}, session=unbound_session
@@ -232,8 +260,8 @@ class TestBaseIndexProcessor:
 
         with (
             patch.object(processor, "_extract_markdown_images", return_value=images),
-            patch.object(processor, "_download_tool_file", return_value=tool_upload.id) as mock_tool_download,
-            patch.object(processor, "_download_image", return_value=remote_upload.id) as mock_image_download,
+            patch.object(processor, "_download_tool_file", return_value=tool_upload) as mock_tool_download,
+            patch.object(processor, "_download_image", return_value=remote_upload) as mock_image_download,
         ):
             files = processor._get_content_files(
                 document,
@@ -337,67 +365,83 @@ class TestBaseIndexProcessor:
     def test_download_image_success_with_filename_from_content_disposition(
         self,
         processor: _ForwardingBaseIndexProcessor,
-        sqlite_engine: Engine,
         content_disposition: str,
         expected_filename: str,
     ) -> None:
-        response = Mock()
-        response.headers = {
-            "Content-Length": "4",
-            "content-disposition": content_disposition,
-            "content-type": "image/png",
-        }
-        response.raise_for_status.return_value = None
-        response.iter_bytes.return_value = [b"data"]
+        response = _image_response(
+            "https://example.com/test.png",
+            headers={
+                "Content-Length": "4",
+                "content-disposition": content_disposition,
+                "content-type": "image/png",
+            },
+            content=b"data",
+        )
         upload_result = _upload(upload_id=str(uuid4()), name=expected_filename)
         current_user = _account()
 
         with (
             patch("core.rag.index_processor.index_processor_base.remote_fetcher.make_request", return_value=response),
-            patch(
-                "core.rag.index_processor.index_processor_base.db",
-                SimpleNamespace(engine=sqlite_engine),
-            ),
-            patch("services.file_service.FileService") as mock_file_service,
+            patch.object(processor.files, "upload_file", return_value=upload_result) as upload_file,
         ):
-            mock_file_service.return_value.upload_file.return_value = upload_result
-            upload_id = processor._download_image("https://example.com/test.png", current_user=current_user)
+            result = processor._download_image(
+                "https://example.com/test.png",
+                current_user=current_user,
+                tenant_id="tenant-1",
+            )
 
-        assert upload_id == upload_result.id
-        mock_file_service.return_value.upload_file.assert_called_once_with(
+        assert result == upload_result
+        upload_file.assert_called_once_with(
+            actor=FileUploadActor(id=current_user.id, creator_role=CreatorUserRole.ACCOUNT),
+            tenant_id="tenant-1",
             filename=expected_filename,
             content=b"data",
             mimetype="image/png",
-            user=current_user,
         )
 
     def test_download_image_validates_size_and_empty_content(self, processor: _ForwardingBaseIndexProcessor) -> None:
-        too_large = httpx.Response(
-            200,
+        too_large = _image_response(
+            "https://example.com/too-large.png",
             headers={"Content-Length": str(3 * 1024 * 1024), "content-type": "image/png"},
-            content=b"",
         )
 
         with patch("core.rag.index_processor.index_processor_base.remote_fetcher.make_request", return_value=too_large):
-            assert processor._download_image("https://example.com/too-large.png", current_user=_account()) is None
+            assert (
+                processor._download_image(
+                    "https://example.com/too-large.png", current_user=_account(), tenant_id="tenant-1"
+                )
+                is None
+            )
 
-        empty = httpx.Response(
-            200,
+        empty = _image_response(
+            "https://example.com/empty.png",
             headers={"Content-Length": "0", "content-type": "image/png"},
-            content=b"",
         )
 
         with patch("core.rag.index_processor.index_processor_base.remote_fetcher.make_request", return_value=empty):
-            assert processor._download_image("https://example.com/empty.png", current_user=_account()) is None
+            assert (
+                processor._download_image(
+                    "https://example.com/empty.png",
+                    current_user=_account(),
+                    tenant_id="tenant-1",
+                )
+                is None
+            )
 
     def test_download_image_limits_stream_size(self, processor: _ForwardingBaseIndexProcessor) -> None:
-        response = Mock()
-        response.headers = {"content-type": "image/png"}
-        response.raise_for_status.return_value = None
-        response.iter_bytes.return_value = [b"a" * (3 * 1024 * 1024)]
+        response = _image_response(
+            "https://example.com/big-stream.png",
+            headers={"content-type": "image/png"},
+            stream=httpx.ByteStream(b"a" * (3 * 1024 * 1024)),
+        )
 
         with patch("core.rag.index_processor.index_processor_base.remote_fetcher.make_request", return_value=response):
-            assert processor._download_image("https://example.com/big-stream.png", current_user=_account()) is None
+            assert (
+                processor._download_image(
+                    "https://example.com/big-stream.png", current_user=_account(), tenant_id="tenant-1"
+                )
+                is None
+            )
 
     def test_download_image_handles_timeout_request_and_unexpected_errors(
         self, processor: _ForwardingBaseIndexProcessor
@@ -408,19 +452,40 @@ class TestBaseIndexProcessor:
             "core.rag.index_processor.index_processor_base.remote_fetcher.make_request",
             side_effect=httpx.TimeoutException("timeout"),
         ):
-            assert processor._download_image("https://example.com/image.png", current_user=_account()) is None
+            assert (
+                processor._download_image(
+                    "https://example.com/image.png",
+                    current_user=_account(),
+                    tenant_id="tenant-1",
+                )
+                is None
+            )
 
         with patch(
             "core.rag.index_processor.index_processor_base.remote_fetcher.make_request",
             side_effect=httpx.RequestError("bad request", request=request),
         ):
-            assert processor._download_image("https://example.com/image.png", current_user=_account()) is None
+            assert (
+                processor._download_image(
+                    "https://example.com/image.png",
+                    current_user=_account(),
+                    tenant_id="tenant-1",
+                )
+                is None
+            )
 
         with patch(
             "core.rag.index_processor.index_processor_base.remote_fetcher.make_request",
             side_effect=RuntimeError("unexpected"),
         ):
-            assert processor._download_image("https://example.com/image.png", current_user=_account()) is None
+            assert (
+                processor._download_image(
+                    "https://example.com/image.png",
+                    current_user=_account(),
+                    tenant_id="tenant-1",
+                )
+                is None
+            )
 
     def test_download_tool_file_returns_none_when_not_found(
         self, processor: _ForwardingBaseIndexProcessor, sqlite_session: Session
@@ -436,7 +501,7 @@ class TestBaseIndexProcessor:
         )
 
     def test_download_tool_file_uploads_file_when_found(
-        self, processor: _ForwardingBaseIndexProcessor, sqlite_session: Session, sqlite_engine: Engine
+        self, processor: _ForwardingBaseIndexProcessor, sqlite_session: Session
     ) -> None:
         tool_file = ToolFile(
             user_id=str(uuid4()),
@@ -452,24 +517,26 @@ class TestBaseIndexProcessor:
         upload_result = _upload(upload_id=str(uuid4()), name="tool.png")
 
         with (
-            patch(
-                "core.rag.index_processor.index_processor_base.db",
-                SimpleNamespace(engine=sqlite_engine),
-            ),
             patch("core.rag.index_processor.index_processor_base.storage.load_once", return_value=b"blob") as mock_load,
-            patch("services.file_service.FileService") as mock_file_service,
+            patch.object(processor.files, "upload_file", return_value=upload_result) as upload_file,
         ):
-            mock_file_service.return_value.upload_file.return_value = upload_result
+            current_user = _account()
             result = processor._download_tool_file(
                 tool_file.id,
-                current_user=_account(),
+                current_user=current_user,
                 tenant_id=tool_file.tenant_id,
                 session=sqlite_session,
             )
 
-        assert result == upload_result.id
+        assert result == upload_result
         mock_load.assert_called_once_with("k1")
-        mock_file_service.return_value.upload_file.assert_called_once()
+        upload_file.assert_called_once_with(
+            actor=FileUploadActor(id=current_user.id, creator_role=CreatorUserRole.ACCOUNT),
+            tenant_id=tool_file.tenant_id,
+            filename="tool.png",
+            content=b"blob",
+            mimetype="image/png",
+        )
 
     def test_download_tool_file_rejects_file_from_another_tenant(
         self, processor: _ForwardingBaseIndexProcessor, sqlite_session: Session

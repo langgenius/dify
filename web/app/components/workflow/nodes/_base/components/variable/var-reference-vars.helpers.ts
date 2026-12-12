@@ -1,8 +1,10 @@
 import type { Field, StructuredOutput } from '@/app/components/workflow/nodes/llm/types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { VAR_SHOW_NAME_MAP } from '@/app/components/workflow/constants'
+import { Type } from '@/app/components/workflow/nodes/llm/types'
+import { VarType } from '@/app/components/workflow/types'
 import { checkKeys } from '@/utils/var'
-import { isSpecialVar } from './utils'
+import { isSpecialVar, structFieldToVarType } from './utils'
 
 export const getVariableDisplayName = (
   variable: string,
@@ -34,6 +36,14 @@ export const getVariableCategory = ({
   return 'system'
 }
 
+export const normalizeSpecialVariableSelector = (selector: ValueSelector): ValueSelector => {
+  const scopedVariable = selector[1]?.split('.')
+  if (scopedVariable && scopedVariable.length > 1 && isSpecialVar(scopedVariable[0]!))
+    return [...scopedVariable, ...selector.slice(2)]
+
+  return selector
+}
+
 export const getValueSelector = ({
   itemData,
   isFlat,
@@ -45,6 +55,7 @@ export const getValueSelector = ({
   isRagVariable,
   nodeId,
   objPath,
+  filterVar,
 }: {
   itemData: Var
   isFlat?: boolean
@@ -56,13 +67,16 @@ export const getValueSelector = ({
   isRagVariable?: boolean
   nodeId: string
   objPath: string[]
+  filterVar?: (payload: Var, selector: ValueSelector) => boolean
 }): ValueSelector | undefined => {
   if (!isSupportFileVar && isFile) return undefined
 
-  if (isFlat) return [itemData.variable]
-  if (isSys || isEnv || isChatVar || isRagVariable)
-    return [...objPath, ...itemData.variable.split('.')]
-  return [nodeId, ...objPath, itemData.variable]
+  const selector = isFlat
+    ? [itemData.variable]
+    : isSys || isEnv || isChatVar || isRagVariable
+      ? [...objPath, ...itemData.variable.split('.')]
+      : [nodeId, ...objPath, itemData.variable]
+  return !filterVar || filterVar(itemData, selector) ? selector : undefined
 }
 
 const getVisibleChildren = (vars: Var[]) => {
@@ -81,6 +95,88 @@ const includesSearchText = (value: string | undefined, searchTextLower: string) 
 
 const isStructuredOutputChildren = (children: Var['children']): children is StructuredOutput => {
   return !!children && !Array.isArray(children) && 'schema' in children
+}
+
+const findStructFieldByPath = (
+  structuredOutput: StructuredOutput,
+  path: string[],
+): Field | undefined => {
+  let currentProperties: Record<string, Field> | undefined = structuredOutput.schema.properties
+  let currentField: Field | undefined
+
+  for (const segment of path) {
+    currentField = currentProperties?.[segment]
+    if (!currentField) return undefined
+    currentProperties = currentField.properties
+  }
+
+  return currentField
+}
+
+const buildVarFromStructField = (variable: string, field: Field): Var => {
+  const type = structFieldToVarType(field)
+  const childVar: Var = {
+    variable,
+    type,
+  }
+  if (field.description !== undefined) childVar.des = field.description
+  if (field.schemaType !== undefined) childVar.schemaType = field.schemaType
+  if (type === VarType.object && field.properties) {
+    childVar.children = {
+      schema: {
+        type: Type.object,
+        properties: field.properties,
+        required: field.required,
+        additionalProperties: false,
+      },
+    }
+  }
+  return childVar
+}
+
+export const resolveSelectedChildVar = (
+  parentVar: Var,
+  valueSelector: ValueSelector,
+  field?: Field,
+): Var => {
+  const childPath = valueSelector.slice(2)
+  if (childPath.length === 0) return parentVar
+
+  if (Array.isArray(parentVar.children)) {
+    let currentChildren: Var['children'] = parentVar.children
+    let matchedVar: Var | undefined
+
+    for (const segment of childPath) {
+      if (Array.isArray(currentChildren)) {
+        matchedVar = currentChildren.find((child) => child.variable === segment)
+        if (!matchedVar) break
+        currentChildren = matchedVar.children
+      } else if (isStructuredOutputChildren(currentChildren)) {
+        const nestedField = currentChildren.schema.properties[segment]
+        if (!nestedField) {
+          matchedVar = undefined
+          break
+        }
+        matchedVar = buildVarFromStructField(segment, nestedField)
+        currentChildren = matchedVar.children
+      } else {
+        matchedVar = undefined
+        break
+      }
+    }
+
+    if (matchedVar) return matchedVar
+  }
+
+  const resolvedField =
+    field ??
+    (isStructuredOutputChildren(parentVar.children)
+      ? findStructFieldByPath(parentVar.children, childPath)
+      : undefined)
+
+  if (resolvedField) return buildVarFromStructField(childPath[childPath.length - 1]!, resolvedField)
+
+  return parentVar
 }
 
 const matchesStructuredField = (

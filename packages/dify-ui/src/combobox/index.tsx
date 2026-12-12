@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Combobox as BaseCombobox } from '@base-ui/react/combobox'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -30,6 +30,15 @@ type ComboboxOpenChangeEventDetails = BaseCombobox.Root.OpenChangeEventDetails
 type ComboboxHighlightEventReason = BaseCombobox.Root.HighlightEventReason
 type ComboboxHighlightEventDetails = BaseCombobox.Root.HighlightEventDetails
 
+/**
+ * Groups all parts of a filterable combobox for selecting one or multiple predefined options.
+ * Doesn't render its own HTML element.
+ *
+ * Supports inline input triggers, popup search inputs via `ComboboxTrigger`, and external surfaces
+ * via `inline`.
+ *
+ * Upstream: [Base UI Combobox](https://base-ui.com/react/components/combobox)
+ */
 function Combobox<Value, Multiple extends boolean | undefined = false, Item = Value>(
   props: ComboboxProps<Value, Multiple, Item>,
 ): React.JSX.Element {
@@ -49,6 +58,10 @@ type ComboboxValueProps<Value = unknown, Multiple extends boolean | undefined = 
   BaseCombobox.Value.Props,
   'children'
 > & {
+  /**
+   * The content to show, or a function that formats the selected value.
+   * In `multiple` mode the function receives the selected values as an array.
+   */
   children?:
     | React.ReactNode
     | ((selectedValue: ComboboxSelectedValue<Value, Multiple>) => React.ReactNode)
@@ -61,6 +74,10 @@ function ComboboxValue(props: BaseCombobox.Value.Props): React.JSX.Element {
 }
 
 type ComboboxGroupProps<Item = unknown> = Omit<BaseCombobox.Group.Props, 'items'> & {
+  /**
+   * The items rendered within this group.
+   * Child `ComboboxCollection` components use these items.
+   */
   items?: readonly Item[]
 }
 
@@ -69,6 +86,9 @@ function ComboboxGroup<Item = unknown>(props: ComboboxGroupProps<Item>) {
 }
 
 type ComboboxCollectionProps<Item = unknown> = Omit<BaseCombobox.Collection.Props, 'children'> & {
+  /**
+   * Renders each item of the surrounding group or list.
+   */
   children: (item: Item, index: number) => React.ReactNode
 }
 
@@ -101,12 +121,18 @@ const comboboxItemClassName = [
 
 type ComboboxTriggerProps = BaseCombobox.Trigger.Props
 
-// Owns the focus indicator only. The caller owns the appearance, directly or through `render`.
+/**
+ * Opens the combobox popup; carries only focus-ring styles so callers own its appearance directly
+ * or via `render`.
+ * Renders a `<button>` element.
+ */
 function ComboboxTrigger({ className, type = 'button', ...props }: ComboboxTriggerProps) {
   return (
     <BaseCombobox.Trigger
       type={type}
-      className={(state) => cn(focusRingClassName, resolveClassName(className, state))}
+      className={(state) =>
+        cn('group/combobox-trigger', focusRingClassName, resolveClassName(className, state))
+      }
       {...props}
     />
   )
@@ -126,6 +152,11 @@ const comboboxInputGroupVariants = cva(
   ],
   {
     variants: {
+      /**
+       * The height, padding, and corner radius of the group.
+       * Pass the same size to the input and controls inside it.
+       * @default 'medium'
+       */
       size: {
         small: 'min-h-6 rounded-md px-1',
         medium: 'min-h-8 rounded-lg px-2',
@@ -139,7 +170,7 @@ const comboboxInputGroupVariants = cva(
 )
 
 type ComboboxInputGroupProps = BaseCombobox.InputGroup.Props &
-  VariantProps<typeof comboboxInputGroupVariants>
+  NonNullableVariantProps<typeof comboboxInputGroupVariants>
 
 function ComboboxInputGroup({ className, size = 'medium', ...props }: ComboboxInputGroupProps) {
   return (
@@ -162,6 +193,11 @@ const comboboxInputVariants = cva(
   {
     variants: {
       // Vertical padding fills the group's min height exactly, so the group never grows past it.
+      /**
+       * The vertical padding and type scale of the input.
+       * Match the size of the surrounding input group.
+       * @default 'medium'
+       */
       size: {
         small: 'py-0.75 system-xs-regular',
         medium: 'py-1.75 system-sm-regular',
@@ -175,7 +211,7 @@ const comboboxInputVariants = cva(
 )
 
 type ComboboxInputProps = Omit<BaseCombobox.Input.Props, 'size'> &
-  VariantProps<typeof comboboxInputVariants>
+  NonNullableVariantProps<typeof comboboxInputVariants>
 
 function ComboboxInput({
   className,
@@ -203,6 +239,11 @@ const comboboxControlVariants = cva(
   ],
   {
     variants: {
+      /**
+       * The size of the button.
+       * Match the size of the surrounding input group.
+       * @default 'medium'
+       */
       size: {
         small: 'size-4',
         medium: 'size-5',
@@ -215,7 +256,8 @@ const comboboxControlVariants = cva(
   },
 )
 
-type ComboboxClearProps = BaseCombobox.Clear.Props & VariantProps<typeof comboboxControlVariants>
+type ComboboxClearProps = BaseCombobox.Clear.Props &
+  NonNullableVariantProps<typeof comboboxControlVariants>
 
 // Same look as `MenuClear`; change both together.
 function ComboboxClear({
@@ -238,13 +280,13 @@ function ComboboxClear({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-close-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-close-line size-4" aria-hidden="true" />}
     </BaseCombobox.Clear>
   )
 }
 
 type ComboboxInputTriggerProps = BaseCombobox.Trigger.Props &
-  VariantProps<typeof comboboxControlVariants>
+  NonNullableVariantProps<typeof comboboxControlVariants>
 
 function ComboboxInputTrigger({
   className,
@@ -264,22 +306,31 @@ function ComboboxInputTrigger({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseCombobox.Trigger>
   )
 }
 
 type ComboboxIconProps = BaseCombobox.Icon.Props
 
+/**
+ * An icon that indicates the trigger button opens a combobox popup.
+ * Renders a `<span>` element with a default chevron-down glyph; pass `children` to replace it.
+ */
 function ComboboxIcon({ className, children, ...props }: ComboboxIconProps) {
   return (
     <BaseCombobox.Icon
+      data-dify-combobox-icon=""
       className={(state) =>
-        cn('flex shrink-0 items-center text-text-tertiary', resolveClassName(className, state))
+        cn(
+          'flex shrink-0 items-center text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none group-data-disabled/combobox-trigger:forced-colors:text-[GrayText]',
+          'group-data-popup-open/combobox-trigger:text-text-secondary group-[:hover:not([data-disabled],[data-readonly])]/combobox-trigger:text-text-secondary',
+          resolveClassName(className, state),
+        )
       }
       {...props}
     >
-      {children ?? <span className="i-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseCombobox.Icon>
   )
 }
@@ -287,7 +338,19 @@ function ComboboxIcon({ className, children, ...props }: ComboboxIconProps) {
 const ComboboxPortal = BaseCombobox.Portal
 type ComboboxPortalProps = BaseCombobox.Portal.Props
 
-type ComboboxPositionerProps = BaseCombobox.Positioner.Props
+type ComboboxPositionerProps = Omit<BaseCombobox.Positioner.Props, 'align' | 'sideOffset'> & {
+  /**
+   * How to align the popup relative to the specified side.
+   * @default 'start'
+   */
+  align?: BaseCombobox.Positioner.Props['align']
+  /**
+   * Distance between the anchor and the popup in pixels.
+   * Also accepts a function that returns the distance.
+   * @default 4
+   */
+  sideOffset?: BaseCombobox.Positioner.Props['sideOffset']
+}
 
 function ComboboxPositioner({
   className,
@@ -324,6 +387,9 @@ function ComboboxPopup({ className, ...props }: ComboboxPopupProps) {
 }
 
 type ComboboxListProps<Item = unknown> = Omit<BaseCombobox.List.Props, 'children'> & {
+  /**
+   * The list content, or a function that renders each item.
+   */
   children?: React.ReactNode | ((item: Item, index: number) => React.ReactNode)
 }
 
@@ -337,6 +403,9 @@ function ComboboxList<Item = unknown>({ className, ...props }: ComboboxListProps
 }
 
 type ComboboxItemProps<Value = unknown> = Omit<BaseCombobox.Item.Props, 'value'> & {
+  /**
+   * A unique value that identifies this item.
+   */
   value?: Value
 }
 
@@ -351,6 +420,10 @@ function ComboboxItem<Value = unknown>({ className, ...props }: ComboboxItemProp
 
 type ComboboxItemTextProps = React.ComponentProps<'span'>
 
+/**
+ * The text label of an item, truncated to fit.
+ * Renders a `<span>` element.
+ */
 function ComboboxItemText({ className, ...props }: ComboboxItemTextProps) {
   return <span className={cn('min-w-0 grow truncate system-sm-medium', className)} {...props} />
 }
@@ -361,12 +434,15 @@ function ComboboxItemIndicator({ className, children, ...props }: ComboboxItemIn
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      {children ?? <span className="i-ri-check-line h-4 w-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-check-line h-4 w-4" aria-hidden="true" />}
     </BaseCombobox.ItemIndicator>
   )
 }
 
 type ComboboxItemIndicatorProps = Omit<BaseCombobox.ItemIndicator.Props, 'children'> & {
+  /**
+   * The indicator content. Renders a check icon when omitted.
+   */
   children?: React.ReactNode
 }
 
@@ -461,6 +537,7 @@ function ComboboxChip({ className, ...props }: ComboboxChipProps) {
       className={(state) =>
         cn(
           'inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-state-base-hover px-1.5 py-0.5 system-xs-medium text-text-secondary',
+          insetFocusRingClassName,
           resolveClassName(className, state),
         )
       }
@@ -490,7 +567,7 @@ function ComboboxChipRemove({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-close-line size-3" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-close-line size-3" aria-hidden="true" />}
     </BaseCombobox.ChipRemove>
   )
 }

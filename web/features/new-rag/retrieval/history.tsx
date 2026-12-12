@@ -6,6 +6,7 @@ import type {
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { RetrievalTestRecord } from './model'
 import type { ResearchTaskProgressEvent } from './services/research-task-events'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useEffect, useState } from 'react'
@@ -175,10 +176,11 @@ function researchPayloadLines(payload: Record<string, unknown>, labels: Research
         ['chunkcount', 'chunks', 'count'].includes(normalizedPayloadKey(candidate)) &&
         typeof nested === 'number',
     )
+    const chunkCount = countEntry && typeof countEntry[1] === 'number' ? countEntry[1] : undefined
     if (labelEntry) {
       const [, label] = labelEntry
       lines.push(
-        `${String(label).trim()}${countEntry ? ` · ${countEntry[1]} ${labels.chunks}` : ''}`,
+        `${String(label).trim()}${chunkCount !== undefined ? ` · ${chunkCount} ${labels.chunks}` : ''}`,
       )
     }
     entries.sort(compareResearchPayloadEntries).forEach(([nestedKey, nested]) => {
@@ -400,7 +402,7 @@ export function ResearchProcess({
         <button
           type="button"
           aria-expanded={expanded}
-          className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch px-3 py-2 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:ring-inset"
+          className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch px-3 py-2 text-start outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={onToggle}
         >
           {task.stage === 'completed' ? (
@@ -429,7 +431,7 @@ export function ResearchProcess({
           />
         </button>
         {active && onCancel && (
-          <Button size="small" variant="secondary" className="mr-3 shrink-0" onClick={onCancel}>
+          <Button size="small" variant="secondary" className="me-3 shrink-0" onClick={onCancel}>
             {t(($) => $['retrievalTest.cancel'], { ns: 'knowledgeRetrieval' })}
           </Button>
         )}
@@ -472,7 +474,7 @@ export function ResearchProcess({
                       <span
                         className={cn(
                           'block size-1.75 shrink-0 rounded-full',
-                          completed ? 'bg-gray-400' : 'bg-divider-deep',
+                          completed ? 'bg-divider-solid-alt' : 'bg-divider-deep',
                           current &&
                             'i-ri-loader-4-line size-2.5 animate-spin rounded-none text-text-accent motion-reduce:animate-none',
                         )}
@@ -556,7 +558,7 @@ export function RecordButton({
       type="button"
       aria-pressed={active}
       className={cn(
-        'flex h-16 w-full items-center px-3 text-left outline-hidden transition-colors hover:bg-state-base-hover focus-visible:rounded-[10px] focus-visible:ring-1 focus-visible:ring-state-accent-solid/30 focus-visible:ring-inset',
+        'flex h-16 w-full items-center px-3 text-start outline-hidden transition-colors hover:bg-state-base-hover focus-visible:rounded-[10px] focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-state-accent-solid/30 focus-visible:outline-solid',
         index > 1 && 'border-t border-divider-subtle',
         active &&
           'rounded-[10px] bg-state-accent-solid/5 ring-1 ring-state-accent-solid/30 ring-inset hover:bg-state-accent-solid/5',
@@ -579,12 +581,9 @@ export function RecordButton({
             </span>
           )}
           {record.kind === 'trace' && record.source !== 'retrieval_test' && (
-            <span
-              className="inline-flex shrink-0 items-center rounded-[5px] border border-divider-deep px-1 system-2xs-medium-uppercase text-text-tertiary"
-              data-testid="retrieval-record-source"
-            >
+            <Badge size="xs" data-testid="retrieval-record-source">
               {t(($) => $[`retrievalTest.source.${record.source}`], { ns: 'knowledgeRetrieval' })}
-            </span>
+            </Badge>
           )}
         </span>
         <span className="mt-1.5 flex items-center gap-1 system-xs-regular text-text-tertiary">
