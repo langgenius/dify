@@ -20,6 +20,7 @@ from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, Se
 from models.model import UploadFile
 from repositories.knowledge.retrieval_source_repository import expand_attachment_document_filter
 from services.knowledge.retrieval import finalization as retrieval_finalization
+from services.knowledge.retrieval.attachments import authorize_retrieval_records
 from services.knowledge.retrieval.finalization import KnowledgeRetrievalFinalizer
 from services.knowledge.retrieval.records import RetrievalSegments
 
@@ -751,3 +752,83 @@ def test_workflow_retrieval_releases_owned_connections_and_preserves_caller_tran
         event.remove(engine, "checkin", track_checkin)
         for session in sessions:
             session.close()
+
+
+def _extra_segment(dataset: Dataset, document: Document, *, position: int, enabled: bool = True) -> DocumentSegment:
+    segment = DocumentSegment(
+        tenant_id=dataset.tenant_id,
+        dataset_id=dataset.id,
+        document_id=document.id,
+        position=position,
+        content="",
+        word_count=1,
+        tokens=1,
+        created_by="admin",
+        index_node_id=str(uuid4()),
+        index_node_hash="hash",
+        status=SegmentStatus.COMPLETED,
+    )
+    segment.enabled = enabled
+    return segment
+
+
+def test_authorization_grants_only_the_valid_segments_of_a_mixed_retrieval(
+    graph: tuple[Dataset, Document, DocumentSegment, dict[str, str]],
+    sqlite_session: Session,
+) -> None:
+    """One retrieval can return valid and invalid segments; each is judged on its own."""
+    dataset, document, segment, file_ids = graph
+    plain = _extra_segment(dataset, document, position=2)
+    disabled = _extra_segment(dataset, document, position=3, enabled=False)
+    other_dataset = Dataset(id=str(uuid4()), tenant_id=dataset.tenant_id, name="Other", created_by="admin")
+    outside = _extra_segment(other_dataset, document, position=4)
+    sqlite_session.add_all([plain, disabled, other_dataset, outside])
+    sqlite_session.commit()
+
+    authorized = authorize_retrieval_records(
+        [RetrievalSegments(segment=item) for item in (segment, disabled, outside, plain)],
+        matched_attachment_ids={},
+        tenant_id=dataset.tenant_id,
+        dataset_ids=[dataset.id],
+        session=sqlite_session,
+    )
+
+    assert [(record.segment.id, [file.id for file in files]) for record, files in authorized] == [
+        (segment.id, [file_ids["valid"]]),
+        (plain.id, []),
+    ]
+
+
+def test_authorization_reads_do_not_grow_with_the_number_of_segments(
+    graph: tuple[Dataset, Document, DocumentSegment, dict[str, str]],
+    sqlite_session: Session,
+) -> None:
+    """Owner chains and attachments of a retrieval are read together, not once per segment."""
+    dataset, document, segment, _ = graph
+    more = [_extra_segment(dataset, document, position=position + 2) for position in range(5)]
+    sqlite_session.add_all(more)
+    sqlite_session.commit()
+    engine = sqlite_session.get_bind()
+    assert isinstance(engine, Engine)
+
+    def count_selects(segments: list[DocumentSegment]) -> int:
+        statements: list[str] = []
+
+        def record(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            authorized = authorize_retrieval_records(
+                [RetrievalSegments(segment=item) for item in segments],
+                matched_attachment_ids={},
+                tenant_id=dataset.tenant_id,
+                dataset_ids=[dataset.id],
+                session=sqlite_session,
+            )
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        assert len(authorized) == len(segments)
+        return len([statement for statement in statements if statement.lstrip().startswith("SELECT")])
+
+    assert count_selects([segment, *more]) == count_selects([segment])
