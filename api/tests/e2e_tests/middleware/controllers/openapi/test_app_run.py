@@ -215,18 +215,10 @@ def test_run_without_bearer_returns_401(flask_app: Flask, app_in_workspace):
 def test_run_with_insufficient_scope_returns_403(
     flask_app: Flask, auth_headers, app_in_workspace, monkeypatch: pytest.MonkeyPatch
 ):
-    """Stub the authenticator to return an AuthContext with empty scopes."""
-    from libs import oauth_bearer
+    """Admit the real token, then give its context no scopes."""
+    from controllers.openapi.auth.data import AuthContext
 
-    real_authenticate = oauth_bearer.BearerAuthenticator.authenticate
-
-    def _stub_authenticate(self, token: str):
-        ctx = real_authenticate(self, token)
-        from dataclasses import replace
-
-        return replace(ctx, scopes=frozenset())
-
-    monkeypatch.setattr(oauth_bearer.BearerAuthenticator, "authenticate", _stub_authenticate)
+    monkeypatch.setattr(AuthContext, "scopes", property(lambda _self: frozenset()))
 
     client = flask_app.test_client()
     res = client.post(

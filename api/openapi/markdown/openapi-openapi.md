@@ -1372,10 +1372,12 @@ for any other unparsable message; 413 with a JSON-RPC error when the body is abo
 before any login check); a body above the cap sent without a ``Content-Length`` (chunked) is
 cut at the cap and answers 400 with a JSON-RPC parse error; 403 with a JSON-RPC error, before the body is
 read, when an ``Origin`` header is present and is neither this server's own nor in
-``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). ``initialize`` and ``tools/list``
-answer as any request on this surface does, with its error body and headers: 401 for a missing
-or invalid bearer, 429 with Retry-After above the per-token limit, 403 for a broken licence, 503
-when bearer login is off. ``ping``, notifications, ``dify_find`` and ``dify_skill`` have no login check.
+``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). A missing or invalid bearer, on
+``initialize``, ``tools/list`` or the op a ``tools/call`` runs, answers 401 with a challenge
+that points to this server's sign-in. Otherwise ``initialize`` and ``tools/list`` answer as any
+request on this surface does, with its error body and headers: 429 with Retry-After above the
+per-token limit, 403 for a broken licence, 503 when bearer login is off. ``ping``, notifications,
+``dify_find`` and ``dify_skill`` have no login check.
 
 #### Responses
 

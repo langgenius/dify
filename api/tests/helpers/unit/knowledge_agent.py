@@ -1,38 +1,80 @@
 """Test doubles and flows for knowledge-agent connections, shared by service and controller tests.
 
-The service under test is always the real ``KnowledgeAgentAccessService`` over the SQLite schema;
-only Redis and the knowledge-base permission port are replaced.
+The services under test are always the real ones over real repositories and the SQLite schema;
+only Redis and the knowledge-base permission port are replaced. Routes read the same services through
+the composition root's groups (``world_application_services``).
 """
 
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import json
 import secrets
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any, NoReturn, Unpack, override
+from datetime import UTC, datetime, timedelta
+from typing import Any, Final, NoReturn, Unpack, override
 from urllib.parse import parse_qs, urlsplit
 
+import sqlalchemy as sa
 from pydantic import JsonValue
-from sqlalchemy.orm import Session, scoped_session, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
+from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, TokenType
 from enums.account import TenantAccountRole
+from extensions.application_services.authorization_server import (
+    AuthorizationServerServices,
+    build_authorization_server_services,
+)
+from extensions.application_services.knowledge_agent import (
+    KnowledgeAgentServices,
+    build_knowledge_agent_policy,
+    build_knowledge_agent_services,
+)
+from extensions.ext_redis import RedisClientWrapper, redis_client
+from libs.datetime_utils import utc_now
+from libs.hashing import sha256_hex
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
+from models.oauth import OAuthAccessToken, OAuthGrant
+from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.knowledge_agent.connection_repository import SQLAlchemyKnowledgeAgentConnectionRepository
+from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
+from repositories.oauth.client_repository import SQLAlchemyOAuthClientRepository
+from repositories.oauth.device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
+from repositories.oauth.grant_repository import SQLAlchemyGrantRepository
+from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.authorization_server.adapters import RedisAuthorizationCodeStore, RedisRegistrationRateLimit
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
-from services.authorization_server.contracts import AuthorizationUrls, utcnow
-from services.authorization_server.tokens import GrantStore
-from services.knowledge_agent.access_service import KnowledgeAgentAccessService
-from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
-from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
+from services.authorization_server.connections import Connections, PersonalTokenIssuer
+from services.authorization_server.contracts import (
+    AuthorizationRequest,
+    AuthorizationServerSettings,
+    AuthorizationUrls,
+    AuthorizationUrlSettings,
+    BearerVerifier,
+    ClientMetadataFetcher,
+    Clock,
+    ConsentAnswer,
+    ConsentSection,
+    OAuthTokens,
+    Reach,
+)
+from services.authorization_server.errors import OAuthError
+from services.authorization_server.registry import ProtectedResource, ResourceRegistry
+from services.authorization_server.verify import TokenVerifier
+from services.knowledge_agent.authentication import KnowledgeAgentBearerAuthentication
+from services.knowledge_agent.connections import KnowledgeAgentConnectionService
+from services.knowledge_agent.contracts import PersonalTokenRequest
+from services.knowledge_agent.errors import KnowledgeAgentError
+from services.knowledge_agent.oauth import PERSONAL_TOKEN_DEFAULT_DAYS
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
-from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
+from services.knowledge_agent.profile import KNOWLEDGE_ORIGINAL_PATH, KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.document_detail.adapters import RemoteDocumentDetailGateway
@@ -60,18 +102,32 @@ from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPa
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.tidy.application import TidyService
 from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySummary
+from services.oauth_device_contracts import OAuthDeviceTokenWrite
+from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
+from services.openapi_resource.server import OpenApiMcpDirectory
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
 from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
 URLS = AuthorizationUrls(
     issuer="https://dify.test",
-    resource="https://dify.test/mcp/knowledge",
-    authorize="https://cloud.dify.test/account/knowledge-agent/authorize",
-    token="https://dify.test/mcp/knowledge/oauth/token",
-    register="https://dify.test/mcp/knowledge/oauth/register",
-    revocation="https://dify.test/mcp/knowledge/oauth/revoke",
+    authorize="https://cloud.dify.test/account/mcp/authorize",
+    token="https://dify.test/openapi/v1/oauth/token",
+    register="https://dify.test/openapi/v1/oauth/register",
+    revocation="https://dify.test/openapi/v1/oauth/revoke",
 )
+# The deployment's configured public bases, from which ``URLS`` is built.
+CONFIGURED_URLS = AuthorizationUrlSettings(service_api_url=URLS.issuer, console_web_url="https://cloud.dify.test")
+MCP_URL = URLS.resource_url(KNOWLEDGE_RESOURCE.path)
+LEGACY_MCP_URL = URLS.resource_url(KNOWLEDGE_ORIGINAL_PATH)
+OPENAPI_URL = URLS.resource_url(OPENAPI_RESOURCE.path)
 CALLBACK = "http://127.0.0.1:33418/callback"
+SETTINGS = AuthorizationServerSettings(
+    refresh_token_ttl=timedelta(days=14),
+    client_registration_enabled=True,
+    client_metadata_hosts=frozenset(),
+    client_registrations_per_ip_per_hour=20,
+    client_registrations_per_hour=400,
+)
 
 
 class FakeRedis:
@@ -158,6 +214,19 @@ class FakeSpaces:
         ids = tuple(control_space_ids)
         self.calls.append(("blocked", tuple(sorted(ids))))
         return {space_id for space_id in ids if space_id in self.blocked_ids}
+
+
+class MovableClock:
+    """The services' clock: starts now and moves only when a test says so."""
+
+    def __init__(self) -> None:
+        self.now = datetime.now(UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, by: timedelta) -> None:
+        self.now += by
 
 
 class DeploymentSwitch:
@@ -439,30 +508,75 @@ class FakeKnowledgeRuntime:
     product: object = None
 
 
-@dataclass(frozen=True)
-class FakeKnowledgeFSServices:
-    """The KnowledgeFS use-case groups the Agent Knowledge Base transports reach."""
-
-    document_detail: FakeKnowledgeDocumentDetail
-    documents: FakeKnowledgeDocuments
-    tidy: FakeKnowledgeTidy
+# Where the knowledge MCP server resolves the KnowledgeFS runtime.
+KNOWLEDGE_FS_RUNTIME: Final = "extensions.application_services.knowledge_agent.get_knowledge_fs_runtime"
+# What the composition root reads Agent Knowledge Base availability from.
+KNOWLEDGE_FS_FEATURES: Final = "extensions.application_services.knowledge_agent.get_knowledge_fs_features"
 
 
 @dataclass(frozen=True)
-class FakeKnowledgeApplicationServices:
-    """The part of the application services the Agent Knowledge Base transports read."""
+class KnowledgeAgentApplicationServices:
+    """The application-service groups the MCP, sign-in, discovery and console connection routes read."""
 
-    knowledge_fs: FakeKnowledgeFSServices
+    authorization_server: AuthorizationServerServices
+    knowledge_agent: KnowledgeAgentServices
 
 
-def knowledge_application_services(facade: FakeKnowledgeFacade) -> FakeKnowledgeApplicationServices:
-    """Application services whose Document detail, Documents and Tidy use cases answer from the fake facade."""
-    return FakeKnowledgeApplicationServices(
-        knowledge_fs=FakeKnowledgeFSServices(
+@dataclass(frozen=True)
+class AuthorizationServerApplicationServices:
+    """The application-service group the discovery and account routes read."""
+
+    authorization_server: AuthorizationServerServices
+
+
+def deployment_application_services(sessions: sessionmaker[Session]) -> AuthorizationServerApplicationServices:
+    """The authorization server exactly as the composition root builds it from the current configuration."""
+    return AuthorizationServerApplicationServices(
+        authorization_server=build_authorization_server_services(
+            database_client=sessions,
+            redis=redis_client,
+            knowledge_policy=build_knowledge_agent_policy(database_client=sessions),
+            workspaces=WorkspaceRepository(session_factory=sessions),
+        )
+    )
+
+
+def world_application_services(
+    world: World, facade: FakeKnowledgeFacade, *, urls: AuthorizationUrlSettings = CONFIGURED_URLS
+) -> KnowledgeAgentApplicationServices:
+    """The composition root's groups over the world's services; the MCP tools answer from ``facade``.
+
+    The MCP server resolves its runtime through ``KNOWLEDGE_FS_RUNTIME``, which a test points at a
+    ``FakeKnowledgeRuntime``.
+    """
+    openapi = world.registry.by_path(OPENAPI_RESOURCE.path)
+    authorization_server = AuthorizationServerServices(
+        server=world.authorization,
+        verifier=world.verifier,
+        connections=world.connections,
+        knowledge_tokens=PersonalTokenIssuer(
+            resource=world.registry.served(KNOWLEDGE_RESOURCE.path), grants=world.grant_store
+        ),
+        urls=urls,
+        # A world that does not register the openapi server does not offer it.
+        openapi_mcp=OpenApiMcpDirectory(
+            policy=openapi.policy if openapi else OpenApiResourcePolicy(enabled=lambda: False),
+            urls=urls,
+            connections=world.connections,
+        ),
+    )
+    return KnowledgeAgentApplicationServices(
+        authorization_server=authorization_server,
+        knowledge_agent=build_knowledge_agent_services(
+            database_client=world.sessions,
+            policy=world.policy,
+            accounts=SQLAlchemyAccountRepository(session_factory=world.sessions),
+            roles=WorkspaceRepository(session_factory=world.sessions),
+            authorization_server=authorization_server,
             document_detail=FakeKnowledgeDocumentDetail(facade),
             documents=FakeKnowledgeDocuments(facade),
             tidy=FakeKnowledgeTidy(facade),
-        )
+        ),
     )
 
 
@@ -497,12 +611,16 @@ def json_rows(value: object) -> list[dict[str, Any]]:
     return value
 
 
-def console_account(account_id: str, role: TenantAccountRole | None) -> Account:
-    """A signed-in Console account with its role in the current workspace."""
-    account = Account(name="Member", email=f"{account_id}@example.com", status=AccountStatus.ACTIVE)
-    account.id = account_id
-    account.role = role
-    return account
+def set_role(world: World, account_id: str, role: TenantAccountRole | None) -> None:
+    """Make ``role`` the account's role in the world's workspace; None removes it from the workspace."""
+    with world.sessions.begin() as session:
+        session.execute(
+            sa.delete(TenantAccountJoin).where(
+                TenantAccountJoin.tenant_id == world.tenant, TenantAccountJoin.account_id == account_id
+            )
+        )
+        if role is not None:
+            session.add(TenantAccountJoin(tenant_id=world.tenant, account_id=account_id, role=role))
 
 
 @dataclass
@@ -514,9 +632,15 @@ class World:
     admin: str
     member_account: Account
     admin_account: Account
-    service: KnowledgeAgentAccessService
-    grants: KnowledgeAgentGrantConsole
+    authentication: KnowledgeAgentBearerAuthentication
+    policy: KnowledgeAgentAccessPolicy
+    agent_connections: KnowledgeAgentConnectionService
+    connections: Connections
+    grant_store: SQLAlchemyGrantRepository
+    knowledge_connections: SQLAlchemyKnowledgeAgentConnectionRepository
+    verifier: BearerVerifier
     authorization: AuthorizationServer
+    registry: ResourceRegistry
     sessions: sessionmaker[Session]
     redis: FakeRedis
     spaces: FakeSpaces
@@ -524,16 +648,42 @@ class World:
     deployment: DeploymentSwitch
 
 
+def openapi_server(*, switch: DeploymentSwitch) -> ProtectedResource:
+    """The openapi MCP server, on while ``switch`` is, for a world's ``other_resources``."""
+    return ProtectedResource(spec=OPENAPI_RESOURCE, policy=OpenApiResourcePolicy(enabled=lambda: switch.on))
+
+
+def client_registry(
+    session_factory: sessionmaker[Session],
+    *,
+    fetch_client_metadata: ClientMetadataFetcher | None,
+    redis: FakeRedis | None = None,
+    clock: Clock = utc_now,
+    settings: AuthorizationServerSettings = SETTINGS,
+) -> ClientRegistry:
+    """The client registry over the test database, with registration counted in ``redis``."""
+    return ClientRegistry(
+        settings=settings,
+        clients=SQLAlchemyOAuthClientRepository(session_factory=session_factory),
+        rate_limit=RedisRegistrationRateLimit(redis or FakeRedis()),
+        fetch_client_metadata=fetch_client_metadata,
+        clock=clock,
+    )
+
+
 @contextmanager
 def knowledge_agent_world(
     session_factory: sessionmaker[Session],
     redis: FakeRedis | None = None,
     *,
-    clock: Callable[[], datetime] = utcnow,
+    clock: Callable[[], datetime] = utc_now,
+    settings: AuthorizationServerSettings = SETTINGS,
+    other_resources: Iterable[ProtectedResource] = (),
 ) -> Generator[World]:
     """Seed the workspace and build the service.
 
-    ``redis`` lets a test supply an instrumented fake and ``clock`` a time it controls.
+    ``redis`` lets a test supply an instrumented fake, ``clock`` a time it controls, ``settings``
+    what the deployment configured and ``other_resources`` what is registered besides the knowledge endpoint.
     """
     with session_factory.begin() as session:
         tenant = Tenant(name="Acme")
@@ -553,59 +703,95 @@ def knowledge_agent_world(
     spaces = FakeSpaces(readable={"kb-handbook", "kb-finance", "kb-board"}, blocked={"kb-board"})
     documents: dict[str, dict[str, object]] = {}
     deployment = DeploymentSwitch()
-    # Stands in for Flask-SQLAlchemy's request-scoped session, which request teardown closes.
-    bearer_session = scoped_session(session_factory)
 
     def fetch_client_metadata(url: str) -> tuple[int, bytes]:
         return (200, json.dumps(documents[url]).encode()) if url in documents else (404, b"")
 
-    service = KnowledgeAgentAccessService(
-        session_maker=session_factory,
-        bearer_session=bearer_session,
-        redis_client=redis,
-        spaces=spaces,
-        fetch_client_metadata=fetch_client_metadata,
-        enabled=lambda: deployment.on,
-        clock=clock,
+    knowledge_connections = SQLAlchemyKnowledgeAgentConnectionRepository(session_factory=session_factory)
+    policy = KnowledgeAgentAccessPolicy(spaces=spaces, switch=knowledge_connections, enabled=lambda: deployment.on)
+    grant_store = SQLAlchemyGrantRepository(session_factory=session_factory, redis_client=redis, clock=clock)
+    clients = client_registry(
+        session_factory, fetch_client_metadata=fetch_client_metadata, redis=redis, clock=clock, settings=settings
     )
-    # The Console half, wired as the composition root does, over the same records, Redis and clock.
-    policy = KnowledgeAgentAccessPolicy(session_maker=session_factory, spaces=spaces, enabled=lambda: deployment.on)
-    tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, redis_client=redis, clock=clock)
-    clients = ClientRegistry(
-        session_maker=session_factory,
-        redis_client=redis,
-        fetch_client_metadata=fetch_client_metadata,
-        client_id_prefix=DCR_CLIENT_ID_PREFIX,
-        clock=clock,
-    )
-    grants = KnowledgeAgentGrantConsole(session_maker=session_factory, tokens=tokens, policy=policy, clock=clock)
-    authorization = AuthorizationServer(
+    knowledge = ProtectedResource(
         spec=KNOWLEDGE_RESOURCE,
-        policy=KnowledgeAgentResourcePolicy(policy),
-        session_maker=session_factory,
-        redis_client=redis,
-        clients=clients,
-        tokens=tokens,
+        policy=KnowledgeAgentResourcePolicy(policy=policy, connections=knowledge_connections),
+    )
+    registry = ResourceRegistry([knowledge, *other_resources], default=knowledge, root_path=KNOWLEDGE_ORIGINAL_PATH)
+    verifier = TokenVerifier(
+        lookup=SQLAlchemyOAuthAccessTokenRepository(session_factory=session_factory, redis_client=redis),
+        resources=registry,
+        ungranted_path=OPENAPI_RESOURCE.path,
+    )
+    connections = Connections(resources=registry, grants=grant_store, clock=clock)
+    agent_connections = KnowledgeAgentConnectionService(
+        issuer=PersonalTokenIssuer(resource=knowledge, grants=grant_store),
+        directory=connections,
+        connections=knowledge_connections,
+        switch=knowledge_connections,
+        accounts=SQLAlchemyAccountRepository(session_factory=session_factory),
+        roles=WorkspaceRepository(session_factory=session_factory),
+        policy=policy,
         clock=clock,
     )
+    authorization = AuthorizationServer(
+        settings=settings,
+        resources=registry,
+        grants=grant_store,
+        codes=RedisAuthorizationCodeStore(redis),
+        clients=clients,
+        workspaces=WorkspaceRepository(session_factory=session_factory),
+        clock=clock,
+    )
+    yield World(
+        tenant=tenant.id,
+        member=member.id,
+        admin=admin.id,
+        member_account=member,
+        admin_account=admin,
+        authentication=KnowledgeAgentBearerAuthentication(
+            verifier=verifier, connections=knowledge_connections, clock=clock
+        ),
+        policy=policy,
+        agent_connections=agent_connections,
+        connections=connections,
+        grant_store=grant_store,
+        knowledge_connections=knowledge_connections,
+        verifier=verifier,
+        authorization=authorization,
+        registry=registry,
+        sessions=session_factory,
+        redis=redis,
+        spaces=spaces,
+        documents=documents,
+        deployment=deployment,
+    )
+
+
+def bearer_refusal(world: World, token: str) -> type[KnowledgeAgentError] | None:
+    """The refusal the knowledge endpoint's authentication raises for ``token``; None when it is admitted."""
     try:
-        yield World(
-            tenant=tenant.id,
-            member=member.id,
-            admin=admin.id,
-            member_account=member,
-            admin_account=admin,
-            service=service,
-            grants=grants,
-            authorization=authorization,
-            sessions=session_factory,
-            redis=redis,
-            spaces=spaces,
-            documents=documents,
-            deployment=deployment,
-        )
-    finally:
-        bearer_session.remove()
+        world.authentication.authenticate(token)
+    except KnowledgeAgentError as refused:
+        return type(refused)
+    return None
+
+
+def console(world: World, account_id: str | None = None, *, tenant_id: str | None = None) -> RequestContext:
+    """A Console request of ``account_id`` (default: the member) in ``tenant_id`` (default: the world's workspace)."""
+    return RequestContext(
+        request_id="console-request",
+        trace_id=None,
+        account_id=account_id or world.member,
+        active_workspace_id=tenant_id or world.tenant,
+    )
+
+
+def token_request(
+    *knowledge_base_ids: str, name: str = "CI", expires_in_days: int | None = PERSONAL_TOKEN_DEFAULT_DAYS
+) -> PersonalTokenRequest:
+    """A personal token request as the Console sends it; the expiry defaults as the Console payload does."""
+    return PersonalTokenRequest(name=name, knowledge_base_ids=knowledge_base_ids, expires_in_days=expires_in_days)
 
 
 def pkce() -> tuple[str, str]:
@@ -615,50 +801,220 @@ def pkce() -> tuple[str, str]:
     return verifier, challenge
 
 
-def authorize(world: World, *, client_id: str, spaces: list[str], redirect_uri: str = CALLBACK) -> dict[str, str]:
-    """The member approves a client's authorization request; returns the code and its verifier."""
-    verifier, challenge = pkce()
-    params = {
-        "response_type": "code",
-        "client_id": client_id,
-        "redirect_uri": redirect_uri,
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
-        "state": "s-1",
-        "resource": URLS.resource,
-    }
-    decided = world.authorization.decide(
-        account_id=world.member,
-        tenant_id=world.tenant,
-        body={**params, "approve": True, "knowledge_base_ids": spaces},
-        urls=URLS,
+_NO_PARAMETERS = AuthorizationRequest(
+    response_type=None,
+    client_id=None,
+    redirect_uri=None,
+    code_challenge=None,
+    code_challenge_method=None,
+    state=None,
+    scope=None,
+    resource=None,
+)
+
+
+def authorization_request(**params: str | None) -> AuthorizationRequest:
+    """An authorization request carrying ``params``; every other parameter is absent."""
+    return dataclasses.replace(_NO_PARAMETERS, **params)
+
+
+def consent_answer(
+    *,
+    approve: bool = True,
+    reach: Reach | None = None,
+    scopes: Iterable[str] | None = None,
+    sections: Mapping[ConsentSection, object] | None = None,
+) -> ConsentAnswer:
+    """The member's answer as the consent page sends it; ``None`` leaves that answer out."""
+    return ConsentAnswer(
+        approve=approve,
+        reach=reach,
+        scopes=None if scopes is None else tuple(scopes),
+        sections=sections or {},
     )
-    query = parse_qs(urlsplit(decided["redirect_to"]).query)
+
+
+def decide(
+    world: World,
+    *,
+    client_id: str,
+    resource: str | None,
+    redirect_uri: str = CALLBACK,
+    scope: str | None = None,
+    answer: ConsentAnswer | None = None,
+) -> dict[str, str]:
+    """The member approves a client's authorization request with ``answer``, by default an empty approval.
+
+    Returns the code, its verifier and resource. ``resource`` or ``scope`` None leaves that
+    parameter out of the request.
+    """
+    verifier, challenge = pkce()
+    request = authorization_request(
+        response_type="code",
+        client_id=client_id,
+        redirect_uri=redirect_uri,
+        code_challenge=challenge,
+        code_challenge_method="S256",
+        state="s-1",
+        resource=resource,
+        scope=scope,
+    )
+    decided = world.authorization.decide(console(world), request, answer or consent_answer(), urls=URLS)
+    query = parse_qs(urlsplit(decided).query)
     assert query["state"] == ["s-1"]
     assert query["iss"] == [URLS.issuer]
-    return {"code": query["code"][0], "verifier": verifier, "client_id": client_id}
+    flow = {"code": query["code"][0], "verifier": verifier, "client_id": client_id}
+    if resource is not None:
+        flow["resource"] = resource
+    return flow
+
+
+def authorize(
+    world: World,
+    *,
+    client_id: str,
+    spaces: list[str] | None = None,
+    redirect_uri: str = CALLBACK,
+    resource: str | None = MCP_URL,
+    scope: str | None = None,
+    reach: Reach | None = None,
+    scopes: list[str] | None = None,
+) -> dict[str, str]:
+    """The member approves a client's authorization request; returns the code, its verifier and resource.
+
+    ``spaces`` are the knowledge bases chosen on the consent page; ``reach`` and ``scopes`` the
+    member's other answers. Each left None is left out of the answer.
+    """
+    sections = None if spaces is None else {ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": spaces}}
+    answer = consent_answer(reach=reach, scopes=scopes, sections=sections)
+    return decide(world, client_id=client_id, resource=resource, redirect_uri=redirect_uri, scope=scope, answer=answer)
+
+
+def sign_in_request(client_id: str | None, **overrides: str | None) -> AuthorizationRequest:
+    """A valid authorization request of ``client_id`` for the default server, with ``overrides`` replaced."""
+    _, challenge = pkce()
+    return authorization_request(
+        **{
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": CALLBACK,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            **overrides,
+        }
+    )
 
 
 def register(world: World, name: str = "Claude Code") -> str:
     """Dynamically register a loopback client and return its client id."""
-    registered = world.service.register_client(
+    return world.authorization.register_client(
         {"client_name": name, "redirect_uris": ["http://127.0.0.1/callback"]}, ip_address="10.0.0.1"
-    )
-    assert registered["token_endpoint_auth_method"] == "none"
-    return registered["client_id"]
+    ).client_id
 
 
 def code_form(flow: dict[str, str]) -> dict[str, str]:
-    """The token-endpoint form that redeems an authorization code."""
-    return {
+    """The token-endpoint form that redeems an authorization code, at the resource the flow signed in to."""
+    form = {
         "grant_type": "authorization_code",
         "code": flow["code"],
         "client_id": flow["client_id"],
         "code_verifier": flow["verifier"],
-        "resource": URLS.resource,
     }
+    if "resource" in flow:
+        form["resource"] = flow["resource"]
+    return form
 
 
-def exchange(world: World, flow: dict[str, str]) -> dict[str, str]:
+def exchange(world: World, flow: dict[str, str]) -> OAuthTokens:
     """Redeem an authorization code at the token endpoint."""
-    return world.service.exchange_token(code_form(flow), URLS)
+    return world.authorization.exchange_token(code_form(flow), URLS)
+
+
+def token_error(world: World, form: Mapping[str, object]) -> OAuthError:
+    """The token endpoint's refusal of ``form``; fails the test when it is accepted."""
+    try:
+        world.authorization.exchange_token(dict(form), URLS)
+    except OAuthError as refused:
+        return refused
+    raise AssertionError("the token endpoint accepted the form")
+
+
+def live_grants(world: World) -> list[str]:
+    """The ids of the grants not revoked."""
+    with world.sessions() as session:
+        return list(session.scalars(sa.select(OAuthGrant.id).where(OAuthGrant.revoked_at.is_(None))))
+
+
+def revoke_form(token: str) -> dict[str, str]:
+    """The RFC 7009 revocation form for ``token``."""
+    return {"token": token}
+
+
+def bearer(token: str) -> dict[str, str]:
+    """The ``Authorization`` header that presents ``token``."""
+    return {"Authorization": f"Bearer {token}"}
+
+
+INITIALIZE: dict[str, JsonValue] = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}},
+}
+
+
+def _device_token(world: World, token_type: TokenType, *, account_id: str | None, subject_issuer: str) -> str:
+    """A device-flow bearer: a token row with no grant, written by the device token repository."""
+    token = f"{token_type.prefix}{secrets.token_urlsafe(32)}"
+    redis = RedisClientWrapper()
+    redis.initialize(world.redis)  # type: ignore[arg-type]
+    SQLAlchemyOAuthDeviceTokenRepository(session_factory=world.sessions, redis=redis).rotate_token(
+        OAuthDeviceTokenWrite(
+            subject_email=f"{token_type.value}@example.com",
+            subject_issuer=subject_issuer,
+            account_id=account_id,
+            client_id="difyctl",
+            device_label="laptop",
+            prefix=token_type.prefix,
+            token_hash=sha256_hex(token),
+            expires_at=utc_now() + timedelta(days=1),
+        )
+    )
+    return token
+
+
+def _relabel(world: World, token: str, prefix: str) -> str:
+    """``token`` and its row re-labelled with ``prefix``, as a token issued under that prefix would be."""
+    relabelled = prefix + token.removeprefix(TokenType.OAUTH_ACCOUNT.prefix)
+    with world.sessions.begin() as session:
+        session.execute(
+            sa.update(OAuthAccessToken)
+            .where(OAuthAccessToken.token_hash == sha256_hex(token))
+            .values(prefix=prefix, token_hash=sha256_hex(relabelled))
+        )
+    return relabelled
+
+
+def issue_tokens(world: World) -> dict[str, str]:
+    """One bearer of each kind, by name, issued through the real flows; the world must register the openapi server.
+
+    Sign-in issues the grant-bound ``dfoa_`` rows and the refresh token; ``knowledge_dfok`` is a
+    second knowledge sign-in re-labelled with the legacy prefix. Device rows have no grant.
+    ``personal_dpat`` has no row.
+    """
+    knowledge = exchange(world, authorize(world, client_id=register(world), spaces=["kb-handbook"]))
+    legacy = exchange(world, authorize(world, client_id=register(world, "Codex"), spaces=["kb-handbook"]))
+    openapi = exchange(world, authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL))
+    return {
+        "knowledge_dfoa": knowledge.access_token,
+        "knowledge_dfok": _relabel(world, legacy.access_token, "dfok_"),
+        "openapi_dfoa": openapi.access_token,
+        "refresh_dfor": openapi.refresh_token,
+        "device_dfoa": _device_token(
+            world, TokenType.OAUTH_ACCOUNT, account_id=world.member, subject_issuer=ACCOUNT_ISSUER_SENTINEL
+        ),
+        "device_dfoe": _device_token(
+            world, TokenType.OAUTH_EXTERNAL_SSO, account_id=None, subject_issuer="https://idp.example.test"
+        ),
+        "personal_dpat": TokenType.PERSONAL_ACCESS.prefix + "a" * 43,
+    }

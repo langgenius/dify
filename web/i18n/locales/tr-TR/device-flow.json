@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl, SSO üzerinden erişim talep ediyor. Bunu terminalinizden başlatmadıysanız bu sekmeyi kapatın.",
   "authorize.title": "difyctl'i Yetkilendir",
   "authorize.viaSSO": "SSO ile",
-  "authorize.workspace": "Çalışma alanı:",
   "chooser.signInAccount": "Dify hesabıyla oturum aç",
   "chooser.signInSSO": "SSO ile oturum aç",
   "chooser.subtitle": "Kod <codeTag>{{code}}</codeTag> geçerli. Oturum açma yönteminizi seçin.",

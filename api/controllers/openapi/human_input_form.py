@@ -147,6 +147,7 @@ def _form_submit_response(*, app_id: str, workflow_run_id: str | None) -> FormSu
 class OpenApiWorkflowHumanInputFormApi(Resource):
     @endpoint(
         op="describe.run.form",
+        grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Read a human-input form",

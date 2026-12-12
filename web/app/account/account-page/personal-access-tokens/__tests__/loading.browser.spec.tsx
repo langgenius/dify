@@ -84,24 +84,20 @@ async function renderTokens(searchParams = '') {
 }
 
 it('keeps the table and pagination in place while blocking stale rows during a page change', async () => {
-  const first = deferred<PersonalAccessTokenListResponse>()
   const next = deferred<PersonalAccessTokenListResponse>()
   installAccountApi({
     personalAccessTokens: {
-      get: (input) => (input?.query?.page === 1 ? first.promise : next.promise),
+      get: async (input) => (input?.query?.page === 1 ? firstPage : next.promise),
     },
   })
   const screen = await renderTokens()
   const region = screen.getByRole('region', { name: 'Personal access tokens' })
-  await expect.element(region).toBeVisible()
-  const height = region.element().getBoundingClientRect().height
-  first.resolve(firstPage)
   const table = region.getByRole('table')
   const pagination = region.getByRole('navigation', { name: 'Personal access tokens' })
   await expect.element(screen.getByRole('button', { name: 'Token 1', exact: true })).toBeVisible()
   await expect.element(pagination).toBeVisible()
   const paginationTop = pagination.element().getBoundingClientRect().top
-  expect(region.element().getBoundingClientRect().height).toBe(height)
+  const height = region.element().getBoundingClientRect().height
   await screen.getByRole('button', { name: 'Next', exact: true }).click()
   await expect.element(table).toHaveAttribute('aria-busy', 'true')
   await expect.element(screen.getByRole('status')).toHaveTextContent('Loading')

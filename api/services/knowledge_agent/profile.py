@@ -2,79 +2,67 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import override
 
-from pydantic import JsonValue, TypeAdapter
-from sqlalchemy.orm import Session
+from pydantic import TypeAdapter
 
-from models.knowledge_agent import KnowledgeAgentGrantSpace
-from models.oauth import OAuthGrant
-from services.authorization_server.profile import ResourcePolicy, ResourceSpec
-from services.knowledge_agent.contracts import AUDIT_GRANT_CREATED, AUDIT_GRANT_REVOKED
-from services.knowledge_agent.oauth import (
-    ACCESS_TOKEN_PREFIX,
-    DEFAULT_KNOWLEDGE_AGENT_SCOPE,
-    KNOWLEDGE_AGENT_SCOPES,
-    REFRESH_TOKEN_PREFIX,
-    RESOURCE_PATH,
-    TOKEN_ROW_CLIENT_ID,
-)
+from constants.oauth_bearer import Scope
+from services.authorization_server.contracts import ConsentForm, ConsentSection, Reach, ResourcePolicy, ResourceSpec
+from services.knowledge_agent.contracts import KnowledgeConnections
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 
+# Where the knowledge server was first served. Saved clients still use it, and the root discovery document names it.
+KNOWLEDGE_ORIGINAL_PATH = "/mcp/knowledge"
+
 KNOWLEDGE_RESOURCE = ResourceSpec(
-    path=RESOURCE_PATH,
-    name="Dify Agent Knowledge Base",
-    scopes=KNOWLEDGE_AGENT_SCOPES,
-    default_scope=DEFAULT_KNOWLEDGE_AGENT_SCOPE,
-    access_token_prefix=ACCESS_TOKEN_PREFIX,
-    refresh_token_prefix=REFRESH_TOKEN_PREFIX,
-    token_row_client_id=TOKEN_ROW_CLIENT_ID,
-    audit_grant_created=AUDIT_GRANT_CREATED,
-    audit_grant_revoked=AUDIT_GRANT_REVOKED,
+    path="/openapi/v1/mcp/knowledge",
+    aliases=(KNOWLEDGE_ORIGINAL_PATH,),
+    name="Dify Knowledge",
+    scopes=(Scope.KNOWLEDGE_READ.value,),
+    default_scope=Scope.KNOWLEDGE_READ.value,
+    consent=ConsentForm(reaches=(Reach.WORKSPACE,), sections=(ConsentSection.KNOWLEDGE_BASES,)),
+    token_row_client_id="knowledge-agent",
+    audit_grant_created="knowledge_agent.grant_created",
+    audit_grant_revoked="knowledge_agent.grant_revoked",
 )
 
-_SPACE_IDS: TypeAdapter[list[str]] = TypeAdapter(list[str])
-
-
-def add_grant_spaces(session: Session, grant: OAuthGrant, space_ids: Iterable[str]) -> None:
-    """Add the knowledge bases chosen for a connection, in the caller's transaction."""
-    session.add_all(
-        KnowledgeAgentGrantSpace(grant_id=grant.id, control_space_id=space_id, tenant_id=grant.tenant_id)
-        for space_id in space_ids
-    )
+_LIMITS: TypeAdapter[dict[ConsentSection, list[str]]] = TypeAdapter(dict[ConsentSection, list[str]])
 
 
 class KnowledgeAgentResourcePolicy(ResourcePolicy):
     """Consent to the knowledge endpoint: the deployment and workspace switches and the chosen knowledge bases."""
 
-    def __init__(self, policy: KnowledgeAgentAccessPolicy) -> None:
+    def __init__(self, *, policy: KnowledgeAgentAccessPolicy, connections: KnowledgeConnections) -> None:
         self._policy = policy
+        self._connections = connections
 
     @override
     def enabled(self) -> bool:
         return self._policy.deployment_enabled()
 
     @override
-    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[str, object]:
+    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[ConsentSection, Mapping[str, object]]:
         """The workspace switch, and the blocked bases among those the member can read."""
         return {
-            "agent_access_enabled": self._policy.workspace_enabled(tenant_id),
-            "blocked_knowledge_base_ids": self._policy.blocked_knowledge_bases(
-                tenant_id=tenant_id, account_id=account_id
-            ),
+            ConsentSection.KNOWLEDGE_BASES: {
+                "agent_access_enabled": self._policy.workspace_enabled(tenant_id),
+                "blocked_knowledge_base_ids": self._policy.blocked_knowledge_bases(
+                    tenant_id=tenant_id, account_id=account_id
+                ),
+            }
         }
 
     @override
-    def check_consent(self, *, account_id: str, tenant_id: str, body: Mapping[str, object]) -> JsonValue:
-        """The ids of the chosen knowledge bases."""
+    def check_consent(self, *, account_id: str, tenant_id: str, section: ConsentSection, answer: object) -> object:
+        """The ids of the chosen knowledge bases, the form's only section."""
         self._policy.require_workspace_enabled(tenant_id)
-        return [
-            *self._policy.check_knowledge_bases(
-                account_id=account_id, tenant_id=tenant_id, raw=body.get("knowledge_base_ids")
-            )
-        ]
+        chosen = answer.get("knowledge_base_ids") if isinstance(answer, Mapping) else None
+        return self._policy.check_knowledge_bases(account_id=account_id, tenant_id=tenant_id, raw=chosen)
 
     @override
-    def on_grant_created(self, session: Session, grant: OAuthGrant, limits: JsonValue) -> None:
-        add_grant_spaces(session, grant, _SPACE_IDS.validate_python(limits))
+    def on_grant_created(self, *, grant_id: str, tenant_id: str | None, limits: object) -> None:
+        if tenant_id is None:
+            raise ValueError("A knowledge connection belongs to one workspace")
+        space_ids = _LIMITS.validate_python(limits)[ConsentSection.KNOWLEDGE_BASES]
+        self._connections.add_spaces(grant_id=grant_id, tenant_id=tenant_id, space_ids=space_ids)

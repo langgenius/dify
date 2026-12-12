@@ -64,6 +64,22 @@ def ensure_naive_utc(dt: datetime.datetime) -> datetime.datetime:
 
 
 @overload
+def ensure_aware_utc(dt: datetime.datetime) -> datetime.datetime: ...
+@overload
+def ensure_aware_utc(dt: None) -> None: ...
+@overload
+def ensure_aware_utc(dt: datetime.datetime | None) -> datetime.datetime | None: ...
+def ensure_aware_utc(dt: datetime.datetime | None) -> datetime.datetime | None:
+    """A naive value marked as UTC, as databases without zone-aware columns (MySQL, SQLite) return it.
+
+    An aware value is returned as it is; None stays None.
+    """
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=datetime.UTC)
+
+
+@overload
 def to_utc_iso(dt: datetime.datetime) -> str: ...
 @overload
 def to_utc_iso(dt: None) -> None: ...

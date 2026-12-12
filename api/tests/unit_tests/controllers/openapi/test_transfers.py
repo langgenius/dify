@@ -42,13 +42,13 @@ from controllers.openapi._multipart import body_from_request
 from controllers.openapi._transfer import let_go_of_transfer_inputs
 from controllers.openapi._upload import UploadParts, file_fields, folder_fields
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext, reset_auth_ctx, set_auth_ctx
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.skills import SkillImportApi
 from controllers.openapi.transfers import DOWNLOAD_EVENT, NEXT_STEPS, UPLOAD_EVENT
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import ApplicationServices
 from libs.datetime_utils import to_utc_iso
-from libs.oauth_bearer import AuthContext, reset_auth_ctx, set_auth_ctx
 from machinery.context import RequestContext
 from models.account import Account
 from models.model import AppMode
@@ -644,7 +644,7 @@ def test_the_read_transaction_is_ended_before_a_transfer_is_loaded(
 
     monkeypatch.setattr(world.service, "load", watched_load)
     sqlite_session.execute(text("SELECT 1"))
-    ctx = Context(AccountSubject(_OWNER_AUTH), sqlite_session, {})
+    ctx = Context(AccountSubject(_OWNER_AUTH), sqlite_session, {}, grant_scopes=frozenset())
 
     def parsed(*, ctx: Context, body: FileUploadPayload) -> FileUploadPayload:
         del ctx

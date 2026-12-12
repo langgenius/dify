@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import pytest
@@ -14,21 +15,40 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.test import EnvironBuilder
 
 import controllers.mcp.knowledge_agent as module
-from controllers import well_known
-from services.authorization_server.clients import DCR_GLOBAL_PER_HOUR, DCR_RATE_WINDOW_SECONDS
-from services.authorization_server.contracts import AccessError, AuthorizationUrls
-from services.authorization_server.oauth import OAuthError
-from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
+from controllers.mcp import oauth
+from controllers.mcp._http import MAX_BODY
+from extensions.application_services.authorization_server import authorization_url_settings
+from extensions.application_services.knowledge_agent import (
+    build_knowledge_agent_policy,
+)
+from services.authorization_server.adapters import DCR_RATE_WINDOW_SECONDS
+from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES
+from services.authorization_server.contracts import AuthorizationUrls, AuthorizationUrlSettings, OAuthTokens
+from services.authorization_server.errors import CONNECTIONS_UNAVAILABLE, OAuthError, OAuthErrorCode
+from services.authorization_server.oauth import ACCESS_TOKEN_TTL_SECONDS
+from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
+from services.knowledge_agent.errors import AgentAccessDisabledError, InvalidBearerError, KnowledgeAgentError
+from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
+from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from tests.helpers.unit.knowledge_agent import (
+    KNOWLEDGE_FS_FEATURES,
+    KNOWLEDGE_FS_RUNTIME,
+    SETTINGS,
+    FakeKnowledgeDocumentDetail,
+    FakeKnowledgeDocuments,
     FakeKnowledgeFacade,
     FakeKnowledgeRuntime,
+    FakeKnowledgeTidy,
+    SpaceListing,
     World,
     authorize,
     code_form,
+    console,
     knowledge_agent_world,
-    knowledge_application_services,
     knowledge_fs_features,
     register,
+    token_request,
+    world_application_services,
 )
 from tests.helpers.unit.knowledge_fs_documents import logical_document_page
 
@@ -47,14 +67,27 @@ PRINCIPAL = KnowledgeAgentPrincipal(
 
 
 class StubService:
+    """Stands in for the knowledge access service, the authorization server and the MCP server's factory."""
+
     def __init__(self) -> None:
-        self.auth: KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure = PRINCIPAL
+        self.auth: KnowledgeAgentPrincipal | KnowledgeAgentError = PRINCIPAL
         self.tokens: list[str] = []
+        # Each bearer the route counted against its rate limit, then each it authenticated, in order.
+        self.steps: list[str] = []
         self.exchanges: list[tuple[dict[str, object], AuthorizationUrls]] = []
         self.revoked: list[dict[str, object]] = []
+        self.servers_built: list[str] = []
+        self.name_lookups: list[dict[str, object]] = []
+        self.facade = FakeKnowledgeFacade()
 
-    def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
+    def count_against_limit(self, token: str) -> None:
+        self.steps.append(f"limit {token}")
+
+    def authenticate(self, token: str) -> KnowledgeAgentPrincipal:
         self.tokens.append(token)
+        self.steps.append(f"authenticate {token}")
+        if isinstance(self.auth, KnowledgeAgentError):
+            raise self.auth
         return self.auth
 
     def knowledge_bases_for(
@@ -66,25 +99,79 @@ class StubService:
     def require_enabled(self) -> None:
         return None
 
-    def exchange_token(self, form: dict[str, object], urls: AuthorizationUrls) -> dict[str, object]:
+    def exchange_token(self, form: dict[str, object], urls: AuthorizationUrls) -> OAuthTokens:
         self.exchanges.append((form, urls))
-        raise OAuthError("invalid_grant", "The authorization code is invalid")
+        raise OAuthError(OAuthErrorCode.INVALID_GRANT, "The authorization code is invalid")
 
     def revoke_token(self, form: dict[str, object]) -> None:
         self.revoked.append(form)
 
+    def list_spaces(self, **query: object) -> SpaceListing:
+        self.name_lookups.append(query)
+        return SpaceListing()
+
+    def create_mcp_server(self, console_url: str) -> KnowledgeAgentMcpServer:
+        self.servers_built.append(console_url)
+        return KnowledgeAgentMcpServer(
+            facade=self.facade,
+            document_detail=FakeKnowledgeDocumentDetail(self.facade),
+            documents=FakeKnowledgeDocuments(self.facade),
+            tidy=FakeKnowledgeTidy(self.facade),
+            spaces=self,
+            names=self,
+            console_url=console_url,
+        )
+
+
+@dataclass(frozen=True)
+class _StubAuthorizationServer:
+    server: StubService
+    urls: AuthorizationUrlSettings
+
+
+@dataclass(frozen=True)
+class _StubKnowledgeAgent:
+    policy: KnowledgeAgentAccessPolicy
+    authentication: StubService
+    create_mcp_server: Callable[[str], KnowledgeAgentMcpServer]
+
+
+@dataclass(frozen=True)
+class _StubServices:
+    authorization_server: _StubAuthorizationServer
+    knowledge_agent: _StubKnowledgeAgent
+
 
 @pytest.fixture
-def service(monkeypatch: pytest.MonkeyPatch) -> StubService:
+def service(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    sqlite_session_factory: sessionmaker[Session],
+) -> StubService:
+    """The routes over the stub, behind the deployment's own switches and public URLs as configured per request."""
     stub = StubService()
-    monkeypatch.setattr(module, "knowledge_agent_access_service", lambda: stub)
-    monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", True)
-    monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "https://dify.test")
-    monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
-    monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
-    facade = FakeKnowledgeFacade()
-    monkeypatch.setattr(module, "get_knowledge_fs_runtime", lambda _maker: FakeKnowledgeRuntime(facade=facade))
-    monkeypatch.setattr(module, "application_services", lambda: knowledge_application_services(facade))
+    config_overrides(
+        KNOWLEDGE_AGENT_ACCESS_ENABLED=True,
+        SERVICE_API_URL="https://dify.test",
+        CONSOLE_WEB_URL="https://cloud.dify.test",
+    )
+    monkeypatch.setattr(KNOWLEDGE_FS_FEATURES, lambda: knowledge_fs_features(enabled=True))
+    policy = build_knowledge_agent_policy(database_client=sqlite_session_factory)
+
+    def services() -> _StubServices:
+        urls = authorization_url_settings()
+        return _StubServices(
+            authorization_server=_StubAuthorizationServer(server=stub, urls=urls),
+            knowledge_agent=_StubKnowledgeAgent(
+                policy=policy,
+                authentication=stub,
+                create_mcp_server=lambda root: stub.create_mcp_server(urls.console_web_url or root),
+            ),
+        )
+
+    for route in (module, oauth):
+        monkeypatch.setattr(route, "application_services", services)
+    monkeypatch.setattr(module, "enforce_bearer_rate_limit", stub.count_against_limit)
     return stub
 
 
@@ -110,13 +197,31 @@ def test_unauthenticated_requests_get_a_discovery_challenge(app: Flask, service:
 
 
 def test_invalid_tokens_and_disabled_workspaces_are_refused(app: Flask, service: StubService) -> None:
-    service.auth = KnowledgeAgentAuthFailure(401, "invalid_token")
+    service.auth = InvalidBearerError()
     response = _post(app, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, {"Authorization": "Bearer dfok_x"})
     assert response.status_code == 401
     assert 'error="invalid_token"' in response.headers["WWW-Authenticate"]
-    service.auth = KnowledgeAgentAuthFailure(403, "agent_access_disabled")
+    assert json.loads(response.get_data()) == {
+        "error": "invalid_token",
+        "error_description": "The access token is invalid or expired",
+    }
+    service.auth = AgentAccessDisabledError()
     response = _post(app, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, {"Authorization": "Bearer dfok_x"})
     assert response.status_code == 403
+    assert "WWW-Authenticate" not in response.headers
+    assert json.loads(response.get_data()) == {
+        "error": "agent_access_disabled",
+        "error_description": "Agent access is turned off for this workspace",
+    }
+
+
+def test_a_bearer_is_counted_against_its_rate_limit_before_it_is_authenticated(
+    app: Flask, service: StubService
+) -> None:
+    service.auth = InvalidBearerError()
+    _post(app, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    _post(app, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, {"Authorization": "Bearer dfok_x"})
+    assert service.steps == ["limit dfok_x", "authenticate dfok_x"]
 
 
 def test_tools_list_over_stateless_http(app: Flask, service: StubService) -> None:
@@ -152,8 +257,10 @@ def test_foreign_origins_get_and_delete_are_refused(app: Flask) -> None:
 
 
 @pytest.mark.usefixtures("service")
-def test_the_endpoint_disappears_when_the_deployment_switch_is_off(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", False)
+def test_the_endpoint_disappears_when_the_deployment_switch_is_off(
+    app: Flask, config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(KNOWLEDGE_AGENT_ACCESS_ENABLED=False)
     response = _post(app, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, {"Authorization": "Bearer dfok_x"})
     assert response.status_code == 404
 
@@ -165,7 +272,7 @@ def test_token_errors_use_the_oauth_error_shape(app: Flask, service: StubService
         data="grant_type=authorization_code&code=x&client_id=y",
         content_type="application/x-www-form-urlencoded",
     ):
-        response = module.KnowledgeAgentTokenApi().post()
+        response = oauth.McpOAuthTokenApi().post()
     assert response.status_code == 400
     assert json.loads(response.get_data()) == {
         "error": "invalid_grant",
@@ -173,22 +280,7 @@ def test_token_errors_use_the_oauth_error_shape(app: Flask, service: StubService
     }
     form, urls = service.exchanges[0]
     assert form == {"grant_type": "authorization_code", "code": "x", "client_id": "y"}
-    assert urls.token == "https://dify.test/mcp/knowledge/oauth/token"
-
-
-def test_discovery_documents(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(well_known.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", True)
-    monkeypatch.setattr(well_known.dify_config, "SERVICE_API_URL", "https://dify.test")
-    monkeypatch.setattr(well_known.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
-    with app.test_request_context("/.well-known/oauth-protected-resource/mcp/knowledge"):
-        resource = json.loads(well_known.oauth_protected_resource().get_data())
-        server = json.loads(well_known.oauth_authorization_server().get_data())
-    assert resource["resource"] == "https://dify.test/mcp/knowledge"
-    assert server["authorization_endpoint"] == "https://cloud.dify.test/account/knowledge-agent/authorize"
-    assert server["token_endpoint"] == "https://dify.test/mcp/knowledge/oauth/token"
-    monkeypatch.setattr(well_known.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", False)
-    with app.test_request_context("/.well-known/oauth-authorization-server"):
-        assert well_known.oauth_authorization_server().status_code == 404
+    assert urls.token == "https://dify.test/openapi/v1/oauth/token"
 
 
 def test_revocation_always_answers_200(app: Flask, service: StubService) -> None:
@@ -198,7 +290,7 @@ def test_revocation_always_answers_200(app: Flask, service: StubService) -> None
         data="token=dfokr_unknown",
         content_type="application/x-www-form-urlencoded",
     ):
-        response = module.KnowledgeAgentRevokeApi().post()
+        response = oauth.McpOAuthRevokeApi().post()
     assert response.status_code == 200
     assert service.revoked == [{"token": "dfokr_unknown"}]
 
@@ -236,15 +328,12 @@ def world(
 ) -> Iterator[tuple[World, FakeKnowledgeFacade]]:
     """The routes wired to the real access service over the service tests' doubles."""
     facade = _document_facade()
-    monkeypatch.setattr("libs.oauth_bearer.enforce_bearer_rate_limit", lambda _hash: None)
-    monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", True)
-    monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "https://dify.test")
-    monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
-    monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
-    monkeypatch.setattr(module, "get_knowledge_fs_runtime", lambda _maker: FakeKnowledgeRuntime(facade=facade))
-    monkeypatch.setattr(module, "application_services", lambda: knowledge_application_services(facade))
+    monkeypatch.setattr(module, "enforce_bearer_rate_limit", lambda _token: None)
+    monkeypatch.setattr(KNOWLEDGE_FS_RUNTIME, lambda _maker: FakeKnowledgeRuntime(facade=facade))
     with knowledge_agent_world(sqlite_session_factory) as built:
-        monkeypatch.setattr(module, "knowledge_agent_access_service", lambda: built.service)
+        services = world_application_services(built, facade)
+        for route in (module, oauth):
+            monkeypatch.setattr(route, "application_services", lambda: services)
         yield built, facade
 
 
@@ -258,17 +347,15 @@ def _call_tool(app: Flask, token: str, name: str, arguments: dict[str, object]) 
 
 def _token_request(app: Flask, form: dict[str, str]) -> Response:
     with app.test_request_context("/mcp/knowledge/oauth/token", method="POST", data=form, base_url="https://dify.test"):
-        return module.KnowledgeAgentTokenApi().post()
+        return oauth.McpOAuthTokenApi().post()
 
 
 def test_a_personal_token_reads_its_bases_and_nothing_else_until_it_is_revoked(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
     built, facade = world
-    created = built.grants.create_personal_token(
-        account_id=built.member, tenant_id=built.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-handbook"]}
-    )
-    token = created["token"]
+    created = built.agent_connections.create_personal_token(console(built), token_request("kb-handbook", name="CI"))
+    token = created.token
 
     listed = _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"})
     assert listed.status_code == 200
@@ -294,9 +381,7 @@ def test_a_personal_token_reads_its_bases_and_nothing_else_until_it_is_revoked(
         assert refused["isError"] is True
     assert len(facade.calls) == 1
 
-    built.grants.revoke_grant(
-        account_id=built.member, tenant_id=built.tenant, role="normal", grant_id=created["grant"]["id"]
-    )
+    built.agent_connections.revoke_grant(console(built), created.grant.id)
     revoked = _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"})
     assert revoked.status_code == 401
     assert 'error="invalid_token"' in revoked.headers["WWW-Authenticate"]
@@ -315,7 +400,9 @@ def test_the_token_endpoint_redeems_a_code_once_and_a_replay_ends_the_connection
     assert issued.headers["Cache-Control"] == "no-store"
     assert issued.headers["Pragma"] == "no-cache"
     tokens = json.loads(issued.get_data())
+    assert list(tokens) == ["access_token", "token_type", "expires_in", "refresh_token", "scope"]
     assert tokens["token_type"] == "Bearer"
+    assert tokens["expires_in"] == ACCESS_TOKEN_TTL_SECONDS
     assert tokens["scope"] == "knowledge:read"
     assert (
         _call_tool(app, tokens["access_token"], "list_documents", {"knowledgeBaseId": "kb-handbook"}).status_code == 200
@@ -340,13 +427,21 @@ def test_registration_answers_201_and_reports_bad_metadata_and_the_rate_limit(ap
             json=body,
             environ_base={"REMOTE_ADDR": "10.1.1.1"},
         ):
-            return module.KnowledgeAgentRegisterApi().post()
+            return oauth.McpOAuthRegisterApi().post()
 
     created = post({"client_name": "Codex", "redirect_uris": ["http://localhost/callback"]})
     assert created.status_code == 201
     registered = json.loads(created.get_data())
     assert registered["client_id"].startswith("dfokc_")
-    assert registered["client_name"] == "Codex"
+    assert isinstance(registered["client_id_issued_at"], int)
+    assert {key: value for key, value in registered.items() if key not in {"client_id", "client_id_issued_at"}} == {
+        "client_name": "Codex",
+        "redirect_uris": ["http://localhost/callback"],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    }
+    assert list(registered)[:2] == ["client_id", "client_id_issued_at"]
 
     bad = post({"redirect_uris": ["http://evil.example/cb"]})
     assert bad.status_code == 400
@@ -369,14 +464,14 @@ def test_registration_reports_the_deployment_wide_ceiling_with_retry_after(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
     built, _ = world
-    built.redis.set("authorization_server:dcr-global", str(DCR_GLOBAL_PER_HOUR), ex=1500, nx=True)
+    built.redis.set("authorization_server:dcr-global", str(SETTINGS.client_registrations_per_hour), ex=1500, nx=True)
     with app.test_request_context(
         "/mcp/knowledge/oauth/register",
         method="POST",
         json={"redirect_uris": ["http://localhost/callback"]},
         environ_base={"REMOTE_ADDR": "10.1.1.1"},
     ):
-        refused = module.KnowledgeAgentRegisterApi().post()
+        refused = oauth.McpOAuthRegisterApi().post()
     assert refused.status_code == 429
     assert refused.headers["Retry-After"] == "1500"
     assert json.loads(refused.get_data()) == {
@@ -402,7 +497,7 @@ def test_registration_is_limited_by_the_address_the_shared_helper_reports(
 
     def register_app(environ: WSGIEnvironment, _start_response: StartResponse) -> Iterable[bytes]:
         with app.request_context(environ):
-            assert module.KnowledgeAgentRegisterApi().post().status_code == 201
+            assert oauth.McpOAuthRegisterApi().post().status_code == 201
         return []
 
     def _ignore_start(*_args: object) -> Callable[[bytes], object]:
@@ -438,7 +533,7 @@ def _post_from(app: Flask, *, host: str, origin: str | None) -> Response:
 
 
 @pytest.mark.usefixtures("service")
-def test_the_request_host_never_enters_the_origin_allow_list(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_request_host_never_enters_the_origin_allow_list(app: Flask, config_overrides: Callable[..., None]) -> None:
     """Regression: the Host header was allow-listed, so a rebinding page (Origin == Host) got through."""
     # Configured: only the configured origins, whatever host the request names.
     rebinding = _post_from(app, host="http://attacker.example:5001", origin="http://attacker.example:5001")
@@ -449,8 +544,7 @@ def test_the_request_host_never_enters_the_origin_allow_list(app: Flask, monkeyp
     assert _post_from(app, host="https://dify.test", origin="http://localhost:3000").status_code == 403
 
     # Nothing configured: still not the request host; loopback origins and CLI agents keep working.
-    monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "")
-    monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "")
+    config_overrides(SERVICE_API_URL="", CONSOLE_WEB_URL="")
     assert (
         _post_from(app, host="http://attacker.example:5001", origin="http://attacker.example:5001").status_code == 403
     )
@@ -458,33 +552,9 @@ def test_the_request_host_never_enters_the_origin_allow_list(app: Flask, monkeyp
     for local in ("http://localhost:3000", "http://127.0.0.1:6274", "http://[::1]:3000"):
         assert _post_from(app, host="http://localhost:5001", origin=local).status_code == 200
     assert _post_from(app, host="http://192.168.1.20:5001", origin=None).status_code == 200
-
-
-def test_discovery_built_from_the_host_header_is_not_cacheable(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Regression: a Host-derived document was served `Cache-Control: public` for an hour."""
-    monkeypatch.setattr(well_known.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", True)
-
-    def discover() -> tuple[Response, Response]:
-        with app.test_request_context("/.well-known/oauth-authorization-server", base_url="http://localhost:5001"):
-            return well_known.oauth_protected_resource(), well_known.oauth_authorization_server()
-
-    for api_url, web_url, cacheable in (
-        ("", "", False),
-        ("https://dify.test", "", False),
-        ("", "https://cloud.dify.test", False),
-        ("https://dify.test", "https://cloud.dify.test", True),
-    ):
-        monkeypatch.setattr(well_known.dify_config, "SERVICE_API_URL", api_url)
-        monkeypatch.setattr(well_known.dify_config, "CONSOLE_WEB_URL", web_url)
-        for response in discover():
-            assert response.status_code == 200
-            assert response.headers["Cache-Control"] == ("public, max-age=3600" if cacheable else "no-store")
-    # Unconfigured deployments still answer for the host that asked.
-    monkeypatch.setattr(well_known.dify_config, "SERVICE_API_URL", "")
-    monkeypatch.setattr(well_known.dify_config, "CONSOLE_WEB_URL", "")
-    resource, server = discover()
-    assert json.loads(resource.get_data())["resource"] == "http://localhost:5001/mcp/knowledge"
-    assert json.loads(server.get_data())["issuer"] == "http://localhost:5001"
+    # An origin that does not parse, or the opaque one, is not a loopback origin.
+    for opaque in ("http://[::1", "null"):
+        assert _post_from(app, host="http://localhost:5001", origin=opaque).status_code == 403
 
 
 # -- Request body cap --------------------------------------------------------------------------------
@@ -507,10 +577,24 @@ class _CountingBody:
         return self.read(size)
 
 
+@pytest.mark.usefixtures("world")
+def test_a_registration_body_over_the_client_metadata_cap_is_refused(app: Flask) -> None:
+    """A registration is capped like a metadata document, since it no longer has a redirect URI count."""
+    with app.test_request_context(
+        "/openapi/v1/oauth/register",
+        method="POST",
+        json={"redirect_uris": ["http://localhost/callback"], "client_name": "n" * CLIENT_METADATA_MAX_BYTES},
+        environ_base={"REMOTE_ADDR": "10.1.1.2"},
+    ):
+        refused = oauth.McpOAuthRegisterApi().post()
+    assert refused.status_code == 413
+    assert json.loads(refused.get_data())["error"] == "payload_too_large"
+
+
 def _oversized(
     app: Flask, path: str, view: Callable[[], Response], *, declared: bool, content_type: str = "application/json"
 ) -> tuple[Response, _CountingBody]:
-    body = _CountingBody(3 * module._MAX_BODY)
+    body = _CountingBody(3 * MAX_BODY)
     environ = EnvironBuilder(
         path,
         method="POST",
@@ -535,15 +619,15 @@ def test_oversized_bodies_are_refused_without_being_loaded(app: Flask, declared:
     """Regression: the whole body was read into memory and cut to the cap afterwards."""
     views: list[tuple[str, Callable[[], Response], str]] = [
         ("/mcp/knowledge", lambda: module.KnowledgeAgentMcpApi().post(), "application/json"),
-        ("/mcp/knowledge/oauth/register", lambda: module.KnowledgeAgentRegisterApi().post(), "application/json"),
+        ("/mcp/knowledge/oauth/register", lambda: oauth.McpOAuthRegisterApi().post(), "application/json"),
         (
             "/mcp/knowledge/oauth/token",
-            lambda: module.KnowledgeAgentTokenApi().post(),
+            lambda: oauth.McpOAuthTokenApi().post(),
             "application/x-www-form-urlencoded",
         ),
         (
             "/mcp/knowledge/oauth/revoke",
-            lambda: module.KnowledgeAgentRevokeApi().post(),
+            lambda: oauth.McpOAuthRevokeApi().post(),
             "application/x-www-form-urlencoded",
         ),
     ]
@@ -551,12 +635,12 @@ def test_oversized_bodies_are_refused_without_being_loaded(app: Flask, declared:
         response, body = _oversized(app, path, view, declared=declared, content_type=content_type)
         assert response.status_code == 413, path
         # A declared length is refused before anything is read; otherwise reading stops at the cap.
-        assert body.taken <= (0 if declared else module._MAX_BODY + 1), path
+        assert body.taken <= (0 if declared else MAX_BODY + 1), path
         assert json.loads(response.get_data())["error"] in {"payload_too_large", "invalid_request"}
 
 
 def test_a_body_of_exactly_the_cap_is_still_read(app: Flask, service: StubService) -> None:
-    padding = " " * (module._MAX_BODY - len('{"jsonrpc":"2.0","id":1,"method":"ping"}'))
+    padding = " " * (MAX_BODY - len('{"jsonrpc":"2.0","id":1,"method":"ping"}'))
     with app.test_request_context(
         "/mcp/knowledge",
         method="POST",
@@ -572,22 +656,20 @@ def test_a_body_of_exactly_the_cap_is_still_read(app: Flask, service: StubServic
 # -- Cost of a request -------------------------------------------------------------------------------
 
 
-def test_a_tool_call_costs_two_statements_and_two_permission_lookups(
+def test_a_tool_call_costs_three_statements_and_two_permission_lookups(
     app: Flask, world: tuple[World, FakeKnowledgeFacade], sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     """Pins the per-request cost so it cannot creep back up (it was seven statements and more).
 
-    Nothing is cached to get there: the connection, the member, the workspace switch and the
-    knowledge base's sharing are all still read on this very request.
+    Nothing is cached to get there: the bearer, the connection, the member, the workspace switch
+    and the knowledge base's sharing are all still read on this very request.
     """
     built, facade = world
-    created = built.grants.create_personal_token(
-        account_id=built.member,
-        tenant_id=built.tenant,
-        body={"name": "CI", "knowledge_base_ids": ["kb-handbook", "kb-finance"]},
+    created = built.agent_connections.create_personal_token(
+        console(built), token_request("kb-handbook", "kb-finance", name="CI")
     )
-    token = created["token"]
-    # The first request also resolves the bearer (one lookup, then cached by hash) and stamps last use.
+    token = created.token
+    # The first request also stamps last use.
     assert _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).status_code == 200
 
     statements: list[str] = []
@@ -614,20 +696,18 @@ def test_a_tool_call_costs_two_statements_and_two_permission_lookups(
 
     assert listed.status_code == 200
     assert len(facade.calls) == 2
-    assert len(typical) == 2, typical
+    assert len(typical) == 3, typical
     assert all(statement.lstrip().upper().startswith("SELECT") for statement in typical)
-    assert "JOIN oauth_grants" in typical[0]
+    assert "JOIN oauth_grants" in typical[1]
     assert typical_lookups == [("readable", ("kb-handbook",)), ("blocked", ("kb-handbook",))]
     assert cheap_lookups == []
-    assert len(statements) == 3 * 2, statements
+    assert len(statements) == 3 * 3, statements
 
     # Still nothing cached: revocation and unsharing apply to the very next request.
     built.spaces.readable_ids.discard("kb-handbook")
     refused = json.loads(_call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).get_data())
     assert refused["result"]["isError"] is True
-    built.grants.revoke_grant(
-        account_id=built.member, tenant_id=built.tenant, role="normal", grant_id=created["grant"]["id"]
-    )
+    built.agent_connections.revoke_grant(console(built), created.grant.id)
     assert _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).status_code == 401
 
 
@@ -663,16 +743,6 @@ def test_only_a_bearer_token_is_authenticated(app: Flask, service: StubService, 
     else:
         assert response.status_code == 200
         assert service.tokens == [token]
-
-
-def test_a_bearer_refused_because_the_feature_is_off_is_not_asked_to_sign_in_again(
-    app: Flask, service: StubService
-) -> None:
-    service.auth = KnowledgeAgentAuthFailure(404, "agent_access_unavailable")
-    response = _post_raw(app, '{"jsonrpc":"2.0","id":1,"method":"ping"}')
-    assert response.status_code == 404
-    assert json.loads(response.get_data())["error"] == "agent_access_unavailable"
-    assert "WWW-Authenticate" not in response.headers
 
 
 @pytest.mark.parametrize(
@@ -726,17 +796,12 @@ def test_an_unsupported_protocol_version_header_is_refused_except_on_initialize(
 def test_the_endpoint_answers_404_while_agent_knowledge_base_is_off(
     app: Flask, service: StubService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    built: list[object] = []
-    monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=False))
-    monkeypatch.setattr(module, "get_knowledge_fs_runtime", built.append)
+    monkeypatch.setattr(KNOWLEDGE_FS_FEATURES, lambda: knowledge_fs_features(enabled=False))
     response = _post_raw(app, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
     assert response.status_code == 404
-    assert json.loads(response.get_data()) == {
-        "error": "not_found",
-        "error_description": "Agent Knowledge Base is not enabled",
-    }
-    assert built == []
-    assert service.tokens == ["dfok_x"]
+    assert json.loads(response.get_data()) == {"error": "not_found", "error_description": CONNECTIONS_UNAVAILABLE}
+    assert service.servers_built == []
+    assert service.tokens == []
 
 
 def test_get_and_delete_say_which_method_to_use(app: Flask) -> None:
@@ -763,7 +828,7 @@ def _oauth_post(app: Flask, path: str, view: Callable[[], Response], data: str, 
 
 def test_the_token_endpoint_also_takes_a_json_object(app: Flask, service: StubService) -> None:
     form = {"grant_type": "authorization_code", "code": "x", "client_id": "y"}
-    view = module.KnowledgeAgentTokenApi().post
+    view = oauth.McpOAuthTokenApi().post
     for content_type in ("application/json", "application/vnd.api+json"):
         response = _oauth_post(app, "token", view, json.dumps(form), content_type)
         assert json.loads(response.get_data())["error"] == "invalid_grant"
@@ -787,10 +852,8 @@ def test_revocation_reports_a_missing_token_and_takes_json_too(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
     built, _ = world
-    token = built.grants.create_personal_token(
-        account_id=built.member, tenant_id=built.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-handbook"]}
-    )["token"]
-    view = module.KnowledgeAgentRevokeApi().post
+    token = built.agent_connections.create_personal_token(console(built), token_request("kb-handbook", name="CI")).token
+    view = oauth.McpOAuthRevokeApi().post
 
     missing = _oauth_post(app, "revoke", view, "token_type_hint=access_token", "application/x-www-form-urlencoded")
     assert missing.status_code == 400
@@ -815,7 +878,7 @@ def test_revocation_reports_a_missing_token_and_takes_json_too(
     ],
 )
 def test_registration_takes_a_json_object_and_nothing_else(app: Flask, data: str, content_type: str) -> None:
-    response = _oauth_post(app, "register", module.KnowledgeAgentRegisterApi().post, data, content_type)
+    response = _oauth_post(app, "register", oauth.McpOAuthRegisterApi().post, data, content_type)
     assert response.status_code == 400
     assert json.loads(response.get_data()) == {
         "error": "invalid_client_metadata",
@@ -829,35 +892,14 @@ def test_registration_is_a_404_while_the_deployment_switch_is_off(
     built, _ = world
     built.deployment.on = False
     body = json.dumps({"redirect_uris": ["http://localhost/callback"]})
-    view = module.KnowledgeAgentRegisterApi().post
+    view = oauth.McpOAuthRegisterApi().post
     response = _oauth_post(app, "register", view, body, "application/json")
     assert response.status_code == 404
     assert json.loads(response.get_data()) == {
         "error": "agent_access_unavailable",
-        "error_description": "Agent connections are not enabled",
+        "error_description": "MCP connections are not enabled",
     }
     # Refused before it was counted or stored.
     assert built.redis.values == {}
     built.deployment.on = True
     assert _oauth_post(app, "register", view, body, "application/json").status_code == 201
-
-
-def test_any_other_access_error_at_registration_is_a_400_with_its_code(
-    app: Flask, service: StubService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def refuse() -> None:
-        raise AccessError(403, "agent_access_disabled", "Agent access is turned off for this workspace")
-
-    monkeypatch.setattr(service, "require_enabled", refuse)
-    response = _oauth_post(
-        app,
-        "register",
-        module.KnowledgeAgentRegisterApi().post,
-        json.dumps({"redirect_uris": ["http://localhost/callback"]}),
-        "application/json",
-    )
-    assert response.status_code == 400
-    assert json.loads(response.get_data()) == {
-        "error": "agent_access_disabled",
-        "error_description": "Agent access is turned off for this workspace",
-    }

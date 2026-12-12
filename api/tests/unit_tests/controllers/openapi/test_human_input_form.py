@@ -56,6 +56,7 @@ def _context(caller: Account | EndUser, caller_role: CreatorUserRole) -> Context
         cast(Subject, SimpleNamespace(caller_role=caller_role)),
         Mock(),
         {"app_id": "app-1", "form_token": "tok-1"},
+        grant_scopes=frozenset(),
     )
     ctx._app = App(
         id="app-1",

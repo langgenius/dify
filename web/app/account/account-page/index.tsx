@@ -16,6 +16,7 @@ import AvatarWithEdit from './AvatarWithEdit'
 import { ChangePasswordDialog } from './change-password-dialog'
 import { EditAccountNameDialog } from './edit-account-name-dialog'
 import EmailChangeModal from './email-change-modal'
+import McpServerConnect from './mcp-server-connect'
 import PersonalAccessTokens from './personal-access-tokens'
 
 const titleClassName = `
@@ -139,6 +140,7 @@ export default function AccountPage() {
       <div className="mb-6 border border-divider-subtle" />
       <PersonalAccessTokens />
       <div className="mb-6 border border-divider-subtle" />
+      <McpServerConnect />
       <div className="mb-8">
         <div className={titleClassName}>
           {t(($) => $['account.langGeniusAccount'], { ns: 'accountSettings' })}

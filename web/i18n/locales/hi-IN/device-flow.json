@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl SSO के माध्यम से पहुँच का अनुरोध कर रहा है। यदि आपने इसे अपने टर्मिनल से शुरू नहीं किया है, तो इस टैब को बंद करें।",
   "authorize.title": "difyctl को अधिकृत करें",
   "authorize.viaSSO": "SSO के माध्यम से",
-  "authorize.workspace": "कार्यक्षेत्र:",
   "chooser.signInAccount": "Dify खाते से साइन इन करें",
   "chooser.signInSSO": "SSO से साइन इन करें",
   "chooser.subtitle": "कोड <codeTag>{{code}}</codeTag> मान्य है। साइन इन करने का तरीका चुनें।",

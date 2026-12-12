@@ -8,29 +8,14 @@ import re
 from collections.abc import Iterable
 from urllib.parse import urlsplit
 
+from services.authorization_server.contracts import is_loopback_url
+
 ACCESS_TOKEN_TTL_SECONDS = 60 * 60
-REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
 AUTHORIZATION_CODE_TTL_SECONDS = 60
 
 _PKCE_VERIFIER = re.compile(r"^[A-Za-z0-9\-._~]{43,128}$")
 _PKCE_CHALLENGE = re.compile(r"^[A-Za-z0-9\-_]{43,128}$")
-_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
-
-
-class OAuthError(Exception):
-    """An RFC 6749 error response (`{error, error_description}`).
-
-    ``retry_after`` is the number of seconds a rate-limited caller should wait; the HTTP layer
-    sends it as the ``Retry-After`` header.
-    """
-
-    def __init__(self, error: str, description: str, status: int = 400, *, retry_after: int | None = None) -> None:
-        super().__init__(description)
-        self.error = error
-        self.description = description
-        self.status = status
-        self.retry_after = retry_after
 
 
 def parse_requested_scopes(raw: str | None, scopes: Iterable[str], default: str) -> list[str]:
@@ -50,19 +35,6 @@ def verify_pkce(verifier: object, challenge: str) -> bool:
         return False
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii") == challenge
-
-
-def _host(url: str) -> tuple[str, str, str]:
-    parts = urlsplit(url)
-    return parts.scheme, (parts.hostname or ""), parts.netloc
-
-
-def is_loopback_url(url: str) -> bool:
-    try:
-        scheme, hostname, _ = _host(url)
-    except ValueError:
-        return False
-    return scheme == "http" and (hostname in _LOOPBACK_HOSTS or f"[{hostname}]" in _LOOPBACK_HOSTS)
 
 
 def validate_redirect_uri(raw: object) -> str | None:
@@ -114,7 +86,3 @@ def is_client_metadata_url(client_id: str) -> bool:
 def client_display_name(raw: object, fallback: str) -> str:
     name = _CONTROL_CHARACTERS.sub("", raw).strip() if isinstance(raw, str) else ""
     return (name or fallback)[:120]
-
-
-def sha256_hex(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()

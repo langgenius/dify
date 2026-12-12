@@ -23,6 +23,7 @@ from core.mcp import types as mcp_types
 from machinery.context import RequestContext
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from services.knowledge_agent.oauth import MAX_GRANT_KNOWLEDGE_BASES
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.document_detail.application import DocumentDetailService
 from services.knowledge_fs.document_detail.contracts import DocumentRevision, OutlineNode
@@ -46,7 +47,7 @@ MAX_ITEM_TEXT = 3_000
 MAX_RESULT_TEXT = 24_000
 MAX_READ_TEXT = 20_000
 _NAMES_PAGE = MAX_GRANT_KNOWLEDGE_BASES
-_SERVER_INFO = {"name": "dify-knowledge", "title": "Dify Agent Knowledge Base", "version": "1.0.0"}
+_SERVER_INFO = {"name": "dify-knowledge", "title": KNOWLEDGE_RESOURCE.name, "version": "1.0.0"}
 INSTRUCTIONS = (
     "Read-only access to the user's Dify Agent Knowledge Bases. Start with list_knowledge_bases; every "
     "other tool takes one of those knowledgeBaseId values. Use search for questions answered by meaning "

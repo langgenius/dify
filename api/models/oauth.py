@@ -92,7 +92,8 @@ class DatasourceOauthTenantParamConfig(TypeBase):
 
 
 class OAuthAccessToken(TypeBase):
-    """Device-flow bearer. account_id NOT NULL ⇒ dfoa_ (Dify account,
+    """A bearer row: a device-flow login, or the one row of an OAuth grant
+    (``grant_id`` set). account_id NOT NULL ⇒ dfoa_ (Dify account,
     subject_issuer = "dify:account" sentinel); account_id NULL +
     subject_issuer = verified IdP issuer ⇒ dfoe_ (external SSO, EE-only).
     subject_issuer is non-NULL for all rows the app writes — Postgres
@@ -160,7 +161,7 @@ class OAuthClient(TypeBase):
 
 
 class OAuthGrant(TypeBase):
-    """One connection to one protected resource: an OAuth authorization or a personal token, in one workspace."""
+    """One connection to one protected resource: an OAuth authorization or a personal token, in one workspace or all."""
 
     __tablename__ = "oauth_grants"
     __table_args__ = (
@@ -174,7 +175,8 @@ class OAuthGrant(TypeBase):
     id: Mapped[str] = mapped_column(
         StringUUID, insert_default=lambda: str(uuidv7()), default_factory=lambda: str(uuidv7()), init=False
     )
-    tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    # None means every workspace the account belongs to.
+    tenant_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
     account_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     # Path of the protected resource the grant is for, such as ``/mcp/knowledge``.
     resource: Mapped[str] = mapped_column(sa.String(255), nullable=False)

@@ -1,12 +1,12 @@
 'use client'
 
 import type { ApprovalContext } from '@/service/device-flow'
-import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import { useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { ConsentHeading } from '@/features/auth-consent/consent-heading'
+import { SignedInAccount } from '@/features/auth-consent/signed-in-account'
 import { approveExternal, fetchApprovalContext } from '@/service/device-flow'
-import { getAvatarInitial } from '@/utils/avatar'
 import { approveErrorCopy } from '../_utils/error-copy'
 
 type Props = {
@@ -66,11 +66,9 @@ const AuthorizeSSO = ({ onApproved, onError }: Props) => {
   // state to decorate. The page.tsx error_* states cover post-lookup failures.
   if (loadErr) {
     return (
-      <div>
-        <h2 className="text-2xl font-semibold text-text-primary">
-          {t(($) => $['authorize.sessionInvalidTitle'])}
-        </h2>
-        <p className="mt-2 text-sm text-text-secondary">
+      <div className="flex flex-col gap-2">
+        <ConsentHeading title={t(($) => $['authorize.sessionInvalidTitle'])} />
+        <p className="body-md-regular text-text-secondary">
           <Trans
             i18nKey={($) => $['authorize.sessionInvalidBody']}
             ns="deviceFlow"
@@ -84,31 +82,25 @@ const AuthorizeSSO = ({ onApproved, onError }: Props) => {
   }
   if (!ctx) {
     return (
-      <div className="text-sm text-text-secondary">{t(($) => $['authorize.loadingSession'])}</div>
+      <div className="body-md-regular text-text-secondary">
+        {t(($) => $['authorize.loadingSession'])}
+      </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <div>
-        <h2 className="text-2xl font-semibold text-text-primary">
-          {t(($) => $['authorize.title'])}
-        </h2>
-        <p className="mt-2 text-sm text-text-secondary">{t(($) => $['authorize.ssoSubtitle'])}</p>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        <ConsentHeading title={t(($) => $['authorize.title'])} />
+        <p className="body-md-regular text-text-secondary">
+          {t(($) => $['authorize.ssoSubtitle'])}
+        </p>
       </div>
-      <div className="flex items-center gap-2.5 rounded-lg bg-background-section-burn px-3 py-2.5">
-        <Avatar size="md" aria-hidden="true">
-          <AvatarFallback>{getAvatarInitial(ctx.subject_email)}</AvatarFallback>
-        </Avatar>
-        <div>
-          <p className="text-sm font-semibold text-text-primary">{ctx.subject_email}</p>
-          <p className="text-xs text-text-secondary">{t(($) => $['authorize.viaSSO'])}</p>
-        </div>
-      </div>
+      <SignedInAccount name={ctx.subject_email} email={t(($) => $['authorize.viaSSO'])} />
       {ctx.subject_issuer && (
-        <div className="rounded-lg bg-background-section-burn px-3 py-2 text-sm text-text-secondary">
+        <div className="rounded-xl bg-background-section-burn-inverted px-3 py-2 system-sm-regular text-text-secondary">
           {t(($) => $['authorize.identityProvider'])}{' '}
-          <span className="font-semibold text-text-primary">{ctx.subject_issuer}</span>
+          <span className="system-sm-semibold text-text-primary">{ctx.subject_issuer}</span>
         </div>
       )}
       <Button variant="primary" size="large" className="w-full" onClick={approve} loading={busy}>

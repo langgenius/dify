@@ -192,7 +192,6 @@ ignore_imports =
     libs.login -> models
     libs.login -> models.model
     libs.login -> extensions.ext_login
-    libs.oauth_bearer -> models
     libs.rsa -> extensions.ext_storage
     libs.workspace_permission -> services.enterprise.enterprise_service
     services.app_generate_service -> controllers.console.app.workflow
@@ -2782,16 +2781,163 @@ forbidden_modules =
     controllers
     extensions
     flask
+    models
+    repositories
     services.knowledge_agent
     services.knowledge_fs
+    services.openapi_resource
+    sqlalchemy
     werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-agent-persistence-boundary]
+name = Knowledge agent services reach storage only through their ports
+type = forbidden
+source_modules =
+    services.knowledge_agent
+forbidden_modules =
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:authorization-server-application-boundary]
+name = Authorization server use cases, ports and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.authorization_server.authorization
+    services.authorization_server.clients
+    services.authorization_server.connections
+    services.authorization_server.contracts
+    services.authorization_server.errors
+    services.authorization_server.oauth
+    services.authorization_server.ports
+    services.authorization_server.registry
+    services.authorization_server.verify
+forbidden_modules =
+    configs
+    controllers
+    core.db
+    extensions
+    flask
+    libs.helper
+    libs.rate_limit
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:knowledge-agent-application-boundary]
+name = Knowledge agent use cases, ports and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.knowledge_agent.authentication
+    services.knowledge_agent.connections
+    services.knowledge_agent.contracts
+    services.knowledge_agent.errors
+    services.knowledge_agent.oauth
+    services.knowledge_agent.policy
+    services.knowledge_agent.profile
+forbidden_modules =
+    configs
+    controllers
+    core.db
+    extensions
+    flask
+    libs.helper
+    libs.rate_limit
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:openapi-resource-application-boundary]
+name = OpenAPI resource rules and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.openapi_resource
+forbidden_modules =
+    configs
+    controllers
+    core.db
+    extensions
+    flask
+    libs.helper
+    libs.rate_limit
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:mcp-resource-boundary]
+name = MCP protected resources reach the authorization server only through its contracts
+type = forbidden
+source_modules =
+    services.knowledge_agent
+    services.openapi_resource
+forbidden_modules =
+    services.authorization_server
+ignore_imports =
+    services.knowledge_agent.** -> services.authorization_server.contracts
+    services.knowledge_agent.** -> services.authorization_server.errors
+    services.openapi_resource.** -> services.authorization_server.contracts
+    services.openapi_resource.** -> services.authorization_server.errors
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-agent-not-openapi-resource]
+name = The knowledge agent resource does not import the OpenAPI resource
+type = forbidden
+source_modules =
+    services.knowledge_agent
+forbidden_modules =
+    services.openapi_resource
+allow_indirect_imports = True
+
+[importlinter:contract:openapi-resource-not-knowledge-agent]
+name = The OpenAPI resource does not import the knowledge agent resource
+type = forbidden
+source_modules =
+    services.openapi_resource
+forbidden_modules =
+    services.knowledge_agent
+allow_indirect_imports = True
+
+[importlinter:contract:mcp-transport-boundary]
+name = MCP transports reach persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.console.auth.mcp_authorize
+    controllers.console.knowledge_fs.agent_access
+    controllers.mcp.knowledge_agent
+    controllers.mcp.oauth
+    controllers.well_known
+forbidden_modules =
+    core.db
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+# The composition root (extensions.ext_application_services) wires repositories,
+# so only direct imports are checked here.
+allow_indirect_imports = True
+
+[importlinter:contract:openapi-auth-transport-boundary]
+name = The openapi auth pipeline reaches repositories only through the composition root
+type = forbidden
+source_modules =
+    controllers.openapi.auth
+forbidden_modules =
+    repositories
 allow_indirect_imports = True
 
 [importlinter:contract:knowledge-fs-application-boundary]
 name = KnowledgeFS use cases, rules and contracts are framework, persistence and wire-format neutral
 type = forbidden
 source_modules =
-    services.knowledge_fs.agent_access.contracts
     services.knowledge_fs.app_bindings.contracts
     services.knowledge_fs.app_bindings.errors
     services.knowledge_fs.capability_keys.contracts
@@ -2848,7 +2994,6 @@ forbidden_modules =
     services.file_scan
     services.file_service
     services.knowledge_agent
-    services.knowledge_fs.agent_access.adapters
     services.knowledge_fs.app_binding_management
     services.knowledge_fs.app_bindings.adapters
     services.knowledge_fs.capability_keys.adapters
@@ -2915,13 +3060,16 @@ forbidden_modules =
     extensions.ext_storage
     models
     repositories
+    services.authorization_server.adapters
     services.authorization_server.authorization
     services.authorization_server.clients
-    services.authorization_server.tokens
+    services.authorization_server.connections
+    services.authorization_server.oauth
+    services.authorization_server.registry
+    services.authorization_server.verify
     services.file_scan
-    services.knowledge_agent.access_service
-    services.knowledge_agent.grants
-    services.knowledge_fs.agent_access.adapters
+    services.knowledge_agent.authentication
+    services.knowledge_agent.connections
     services.knowledge_fs.app_binding_management
     services.knowledge_fs.app_bindings.adapters
     services.knowledge_fs.capability_keys.adapters

@@ -1,95 +1,67 @@
-"""Knowledge MCP for personal agents: `/mcp/knowledge` plus its OAuth endpoints.
+"""Knowledge MCP for personal agents: `/openapi/v1/mcp/knowledge`, also served at its original `/mcp/knowledge`.
 
-Stateless Streamable HTTP (POST only, JSON responses). Bearers are `dfok_` knowledge-agent tokens;
-the general openapi authenticator never resolves them, and this endpoint resolves nothing else.
+Stateless Streamable HTTP (POST only, JSON responses). Bearers are `dfoa_` tokens bound to a
+knowledge connection (grant); the general openapi authenticator never resolves them, and this
+endpoint resolves nothing else.
 
-Request bodies are capped at ``_MAX_BODY`` while they are read: a declared ``Content-Length`` over
-the cap is refused outright and at most one byte more than the cap is ever taken from the stream.
+The Origin allow-list (the DNS-rebinding defence) holds configured origins only. With no public
+URL configured it admits only loopback origins, which a rebinding page, whose origin is its own
+host name, cannot present. The request's host is never added to it.
 """
 
 from __future__ import annotations
 
 import json
-from typing import Any
-from urllib.parse import parse_qsl
+from http import HTTPStatus
+from urllib.parse import urlsplit
 
 from flask import Response, request
 from flask_restx import Resource
 
-from configs import dify_config
-from controllers.mcp import mcp_ns
-from core.db.session_factory import session_factory
+from controllers.common.authorization_server import ChallengeError, access_error_status, challenge
+from controllers.common.bearer_rate_limit import enforce_bearer_rate_limit
+from controllers.mcp import api, mcp_ns, shared_bp
+from controllers.mcp._http import BodyTooLargeError, json_response, read_body, too_large
 from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
 from extensions.ext_application_services import application_services
-from libs.helper import extract_remote_ip
-from services.authorization_server.contracts import AccessError
-from services.authorization_server.oauth import OAuthError
-from services.knowledge_agent import (
-    KnowledgeAgentAuthFailure,
-    knowledge_agent_access_service,
-    knowledge_agent_origin_allowed,
-    knowledge_agent_urls,
-)
-from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
-from services.knowledge_fs.feature_service import get_knowledge_fs_features
-from services.knowledge_fs.runtime import get_knowledge_fs_runtime
-
-_MAX_BODY = 1024 * 1024
+from libs.token import extract_bearer_token
+from services.authorization_server.contracts import AuthorizationUrls, AuthorizationUrlSettings, is_loopback_url
+from services.authorization_server.errors import CONNECTIONS_UNAVAILABLE
+from services.knowledge_agent.errors import AgentAccessDisabledError, InvalidBearerError, KnowledgeAgentError
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 
 
-def _json(body: Any, status: int = 200, headers: dict[str, str] | None = None) -> Response:
-    response = Response(json.dumps(body, ensure_ascii=False), status=status, mimetype="application/json")
-    response.headers["Cache-Control"] = "no-store"
-    for name, value in (headers or {}).items():
-        response.headers[name] = value
-    return response
+def _origin_allowed(origin: str | None, configured: AuthorizationUrlSettings) -> bool:
+    """Whether a request carrying this ``Origin`` may reach the MCP endpoint (DNS-rebinding defence).
+
+    Browsers send Origin; CLI agents do not, and are admitted. A browser origin must be one of the
+    configured public origins. The request's own host is never consulted: a rebinding page makes
+    that host equal to its origin. A deployment with no public URL configured admits loopback
+    origins only, which keeps a local setup usable from a local browser tool.
+    """
+    if not origin:
+        return True
+    bases = (configured.console_web_url, configured.service_api_url)
+    origins = {_origin_of(value) for value in bases if value}
+    if origins:
+        return origin.rstrip("/") in origins
+    return is_loopback_url(origin)
 
 
-def _oauth_error(exc: OAuthError) -> Response:
-    """The RFC 6749 error body; rate-limit refusals also say when to retry (``Retry-After``)."""
-    headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
-    return _json({"error": exc.error, "error_description": exc.description}, exc.status, headers)
+def _bearer_refusal(refused: KnowledgeAgentError, urls: AuthorizationUrls) -> Response:
+    """401 with a challenge to sign in again, or 403 while the workspace has agents turned off."""
+    status = access_error_status(refused)
+    body = {"error": refused.code, "error_description": refused.message}
+    if status is not HTTPStatus.UNAUTHORIZED:
+        return json_response(body, status)
+    refusal = challenge(KNOWLEDGE_RESOURCE, urls, served_path=request.path, error=ChallengeError.INVALID_TOKEN)
+    return json_response(body, status, {"WWW-Authenticate": refusal})
 
 
-def _urls():
-    return knowledge_agent_urls(request.host_url)
-
-
-class _BodyTooLargeError(Exception):
-    """The request body is larger than ``_MAX_BODY``."""
-
-
-def _body() -> str:
-    """The request body as text, never holding more than the cap (plus one byte) in memory."""
-    declared = request.content_length
-    if declared is not None and declared > _MAX_BODY:
-        raise _BodyTooLargeError
-    raw = request.stream.read(_MAX_BODY + 1)
-    if len(raw) > _MAX_BODY:
-        raise _BodyTooLargeError
-    return raw.decode("utf-8", errors="replace")
-
-
-def _too_large() -> Response:
-    return _json({"error": "payload_too_large", "error_description": "The request body is too large"}, 413)
-
-
-def _form() -> dict[str, Any]:
-    """Token and revocation bodies are form-encoded; JSON is tolerated."""
-    try:
-        raw = _body()
-    except _BodyTooLargeError as exc:
-        raise OAuthError("invalid_request", "The request body is too large", 413) from exc
-    if (request.mimetype or "").endswith("json"):
-        try:
-            parsed = json.loads(raw or "{}")
-        except ValueError as exc:
-            raise OAuthError("invalid_request", "Body must be a JSON object") from exc
-        if not isinstance(parsed, dict):
-            raise OAuthError("invalid_request", "Body must be a JSON object")
-        return parsed
-    return dict(parse_qsl(raw, keep_blank_values=True))
+def _origin_of(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
 
 
 @mcp_ns.route("/knowledge")
@@ -98,45 +70,36 @@ class KnowledgeAgentMcpApi(Resource):
     @mcp_ns.doc(description="Model Context Protocol endpoint for personal agents reading Agent Knowledge Bases")
     def post(self):
         # response-contract:ignore MCP route returns a Flask Response carrying JSON-RPC
-        if not knowledge_agent_origin_allowed(request.headers.get("Origin")):
-            return _json({"error": "forbidden_origin", "error_description": "Origin not allowed"}, 403)
-        service = knowledge_agent_access_service()
-        urls = _urls()
-        if not dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED:
-            return _json({"error": "not_found", "error_description": "Agent connections are not enabled"}, 404)
-        challenge = {
-            "WWW-Authenticate": (
-                f'Bearer resource_metadata="{urls.issuer}/.well-known/oauth-protected-resource/mcp/knowledge", '
-                'scope="knowledge:read"'
+        authorization_server = application_services().authorization_server
+        knowledge_agent = application_services().knowledge_agent
+        if not _origin_allowed(request.headers.get("Origin"), authorization_server.urls):
+            return json_response({"error": "forbidden_origin", "error_description": "Origin not allowed"}, 403)
+        urls = authorization_server.urls.for_request(request.host_url)
+        if not knowledge_agent.policy.deployment_enabled():
+            return json_response({"error": "not_found", "error_description": CONNECTIONS_UNAVAILABLE}, 404)
+        token = extract_bearer_token(request)
+        if not token:
+            return json_response(
+                {"error": "unauthorized", "error_description": "Sign in to use the knowledge base"},
+                401,
+                {"WWW-Authenticate": challenge(KNOWLEDGE_RESOURCE, urls, served_path=request.path)},
             )
-        }
-        header = request.headers.get("Authorization", "")
-        scheme, _, token = header.partition(" ")
-        if scheme.lower() != "bearer" or not token.strip():
-            return _json(
-                {"error": "unauthorized", "error_description": "Sign in to use the knowledge base"}, 401, challenge
-            )
-        auth = service.authenticate(token.strip())
-        if isinstance(auth, KnowledgeAgentAuthFailure):
-            if auth.status == 401:
-                challenge["WWW-Authenticate"] += ', error="invalid_token"'
-                return _json(
-                    {"error": auth.error, "error_description": "The access token is invalid or expired"}, 401, challenge
-                )
-            return _json(
-                {"error": auth.error, "error_description": "Agent access is turned off for this workspace"}, auth.status
-            )
+        enforce_bearer_rate_limit(token)
+        try:
+            auth = knowledge_agent.authentication.authenticate(token)
+        except (InvalidBearerError, AgentAccessDisabledError) as refused:
+            return _bearer_refusal(refused, urls)
 
         try:
-            message = json.loads(_body() or "null")
-        except _BodyTooLargeError:
-            return _too_large()
+            message = json.loads(read_body() or "null")
+        except BodyTooLargeError:
+            return too_large()
         except ValueError:
-            return _json(
+            return json_response(
                 {"jsonrpc": "2.0", "id": None, "error": {"code": mcp_types.PARSE_ERROR, "message": "Parse error"}}, 400
             )
         if not isinstance(message, dict):
-            return _json(
+            return json_response(
                 {
                     "jsonrpc": "2.0",
                     "id": None,
@@ -147,7 +110,7 @@ class KnowledgeAgentMcpApi(Resource):
         is_initialize = message.get("method") == "initialize"
         header_version = request.headers.get("MCP-Protocol-Version")
         if negotiate_protocol_version(header_version, is_initialize) is None:
-            return _json(
+            return json_response(
                 {
                     "jsonrpc": "2.0",
                     "id": message.get("id"),
@@ -158,74 +121,18 @@ class KnowledgeAgentMcpApi(Resource):
                 },
                 400,
             )
-        if not get_knowledge_fs_features().enabled:
-            return _json({"error": "not_found", "error_description": "Agent Knowledge Base is not enabled"}, 404)
-        runtime = get_knowledge_fs_runtime(session_factory.get_session_maker())
-        server = KnowledgeAgentMcpServer(
-            facade=runtime.facade,
-            document_detail=application_services().knowledge_fs.document_detail,
-            documents=application_services().knowledge_fs.documents,
-            tidy=application_services().knowledge_fs.tidy,
-            spaces=service,
-            names=runtime.product,
-            console_url=dify_config.CONSOLE_WEB_URL or request.host_url,
-        )
-        reply = server.handle(auth, message)
+        reply = knowledge_agent.create_mcp_server(request.host_url).handle(auth, message)
         if reply is None:
             return Response("", status=202)
-        return _json(reply)
+        return json_response(reply)
 
     def get(self):
         # response-contract:ignore stateless MCP: no standalone SSE stream
-        return _json({"error": "method_not_allowed", "error_description": "Use POST"}, 405, {"Allow": "POST"})
+        return json_response({"error": "method_not_allowed", "error_description": "Use POST"}, 405, {"Allow": "POST"})
 
     def delete(self):
         # response-contract:ignore stateless MCP: no sessions to end
-        return _json({"error": "method_not_allowed", "error_description": "Use POST"}, 405, {"Allow": "POST"})
+        return json_response({"error": "method_not_allowed", "error_description": "Use POST"}, 405, {"Allow": "POST"})
 
 
-@mcp_ns.route("/knowledge/oauth/register")
-class KnowledgeAgentRegisterApi(Resource):
-    @mcp_ns.doc("knowledge_agent_register_client")
-    def post(self):
-        # response-contract:ignore RFC 7591 registration response
-        service = knowledge_agent_access_service()
-        try:
-            service.require_enabled()
-            try:
-                body = json.loads(_body() or "null") if request.is_json else None
-            except _BodyTooLargeError:
-                return _too_large()
-            except ValueError:
-                body = None
-            if not isinstance(body, dict):
-                raise OAuthError("invalid_client_metadata", "Body must be a JSON object")
-            return _json(service.register_client(body, ip_address=extract_remote_ip(request)), 201)
-        except OAuthError as exc:
-            return _oauth_error(exc)
-        except AccessError as exc:
-            return _json({"error": exc.code, "error_description": exc.message}, 404 if exc.status == 404 else 400)
-
-
-@mcp_ns.route("/knowledge/oauth/token")
-class KnowledgeAgentTokenApi(Resource):
-    @mcp_ns.doc("knowledge_agent_token")
-    def post(self):
-        # response-contract:ignore RFC 6749 token response
-        try:
-            tokens = knowledge_agent_access_service().exchange_token(_form(), _urls())
-        except OAuthError as exc:
-            return _oauth_error(exc)
-        return _json(tokens, 200, {"Pragma": "no-cache"})
-
-
-@mcp_ns.route("/knowledge/oauth/revoke")
-class KnowledgeAgentRevokeApi(Resource):
-    @mcp_ns.doc("knowledge_agent_revoke")
-    def post(self):
-        # response-contract:ignore RFC 7009 revocation response
-        try:
-            knowledge_agent_access_service().revoke_token(_form())
-        except OAuthError as exc:
-            return _oauth_error(exc)
-        return Response("", status=200)
+shared_bp.add_url_rule("/mcp/knowledge", view_func=KnowledgeAgentMcpApi.as_view("knowledge_mcp", api))

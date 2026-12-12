@@ -195,7 +195,6 @@ def initialize_extensions(app: DifyApp):
         ext_logstore,
         ext_mail,
         ext_migrate,
-        ext_oauth_bearer,
         ext_orjson,
         ext_otel,
         ext_proxy_fix,
@@ -242,7 +241,6 @@ def initialize_extensions(app: DifyApp):
         ext_session_factory,
         ext_knowledge_fs_observability,
         ext_application_services,
-        ext_oauth_bearer,
     ]
     for ext in extensions:
         short_name = ext.__name__.split(".")[-1]

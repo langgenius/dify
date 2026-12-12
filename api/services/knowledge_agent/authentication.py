@@ -1,135 +1,71 @@
 """Bearer authentication for the knowledge MCP endpoint.
 
-Only this endpoint resolves ``dfok_`` bearers. A resolved bearer is not enough: the connection,
-the member, the deployment switch and the workspace switch are all re-checked on every request,
-and so is the bearer itself (the resolver's cache may still hold a bearer that was rotated away).
+The shared verifier admits only a bearer whose grant is for this server, while the server is
+enabled. That is not enough: the connection, the member and the workspace switch are all
+re-checked on every request, and so is the bearer itself.
 
 The re-check costs two statements per request (one join, then the connection's knowledge bases)
-on top of the resolver's own lookup when its cache is cold. It is deliberately not cached:
-revocation, membership and switch changes take effect on the next request.
+on top of the verifier's own lookup. None of it is cached: revocation, membership and switch
+changes take effect on the next request.
 """
 
 from __future__ import annotations
 
 import secrets
-from collections.abc import Callable
-from datetime import timedelta
 
-import sqlalchemy as sa
-from sqlalchemy.orm import Session, sessionmaker
-
-from constants.oauth_bearer import TokenType
-from libs.oauth_bearer import BearerAuthenticator, InvalidBearerError, OAuthAccessTokenResolver
-from models.account import Account, AccountStatus, TenantAccountJoin
-from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
-from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
-from services.authorization_server.contracts import AuthorizationRedis, Clock, aware
-from services.authorization_server.oauth import sha256_hex
-from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
-from services.knowledge_agent.oauth import RESOURCE_PATH
-from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
-
-_TOUCH_INTERVAL = timedelta(minutes=5)
+from libs.hashing import sha256_hex
+from services.authorization_server.contracts import BearerVerifier, Clock, InvalidToken
+from services.knowledge_agent.contracts import KnowledgeAgentPrincipal, KnowledgeConnections
+from services.knowledge_agent.errors import AgentAccessDisabledError, InvalidBearerError
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 
 
 class KnowledgeAgentBearerAuthentication:
-    """Turns a ``dfok_`` bearer into the connection it stands for, or the reason it is refused."""
+    """Turns a grant-bound bearer into the connection it stands for, or refuses it."""
 
     def __init__(
         self,
         *,
-        session_maker: sessionmaker[Session],
-        bearer_session: Callable[[], Session],
-        redis_client: AuthorizationRedis,
-        policy: KnowledgeAgentAccessPolicy,
+        verifier: BearerVerifier,
+        connections: KnowledgeConnections,
         clock: Clock,
     ) -> None:
-        self._sessions = session_maker
-        self._policy = policy
+        self._verifier = verifier
+        self._connections = connections
         self._now = clock
-        # The shared bearer resolver neither closes nor scopes its session: like the OpenAPI
-        # authenticator, it gets the request-scoped session, which request teardown closes.
-        resolver = OAuthAccessTokenResolver(bearer_session, redis_client)
-        # Only the knowledge MCP endpoint resolves knowledge-agent bearers.
-        self._authenticator = BearerAuthenticator(
-            {TokenType.OAUTH_KNOWLEDGE_AGENT: resolver.for_token_type(TokenType.OAUTH_KNOWLEDGE_AGENT)}
-        )
 
-    def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
-        """Resolve the bearer and re-check its connection; also records the connection's last use."""
-        invalid = KnowledgeAgentAuthFailure(401, "invalid_token")
+    def authenticate(self, token: str) -> KnowledgeAgentPrincipal:
+        """Verify the bearer and re-check its connection; also records the connection's last use.
+
+        Raises ``InvalidBearerError`` for a bearer that stands for no live connection of an active
+        member, and ``AgentAccessDisabledError`` while the workspace has agent access turned off.
+        """
+        token_hash = sha256_hex(token)
         try:
-            context = self._authenticator.authenticate(token)
-        except InvalidBearerError:
-            return invalid
+            bearer = self._verifier.verify(token, resource=KNOWLEDGE_RESOURCE.path)
+        except InvalidToken as error:
+            raise InvalidBearerError() from error
         now = self._now()
-        with self._sessions.begin() as session:
-            # One statement for everything that decides the request: the bearer row, its
-            # connection, the member's account and membership, the workspace switch and the
-            # client's name. Nothing here is cached, so a change applies to the next request.
-            found = session.execute(
-                sa.select(
-                    OAuthAccessToken,
-                    OAuthGrant,
-                    Account.status,
-                    TenantAccountJoin.id,
-                    KnowledgeAgentWorkspaceSetting.enabled,
-                    OAuthClient.name,
-                )
-                .join(OAuthGrant, OAuthGrant.id == OAuthAccessToken.grant_id)
-                .outerjoin(Account, Account.id == OAuthGrant.account_id)
-                .outerjoin(
-                    TenantAccountJoin,
-                    sa.and_(
-                        TenantAccountJoin.tenant_id == OAuthGrant.tenant_id,
-                        TenantAccountJoin.account_id == OAuthGrant.account_id,
-                    ),
-                )
-                .outerjoin(
-                    KnowledgeAgentWorkspaceSetting,
-                    KnowledgeAgentWorkspaceSetting.tenant_id == OAuthGrant.tenant_id,
-                )
-                .outerjoin(OAuthClient, OAuthClient.id == OAuthGrant.client_ref)
-                .where(OAuthAccessToken.id == str(context.token_id), OAuthGrant.resource == RESOURCE_PATH)
-                .limit(1)
-            ).first()
-            if found is None:
-                return invalid
-            row, grant, account_status, membership_id, workspace_enabled, registered_name = found
-            if (
-                # The bearer cache is keyed by hash and outlives a rotation by up to its lifetime;
-                # the row holds the one bearer that is valid now (none once it is revoked).
-                row.token_hash is None
-                or not secrets.compare_digest(row.token_hash, sha256_hex(token))
-                or grant.revoked_at is not None
-                or (grant.expires_at is not None and aware(grant.expires_at) <= now)
-                or account_status != AccountStatus.ACTIVE
-                or membership_id is None
-            ):
-                return invalid
-            if not self._policy.deployment_enabled():
-                return KnowledgeAgentAuthFailure(404, "agent_access_unavailable")
-            # A workspace without a settings row allows agents.
-            if workspace_enabled is not None and not workspace_enabled:
-                return KnowledgeAgentAuthFailure(403, "agent_access_disabled")
-            last_used = aware(grant.last_used_at)
-            if last_used is None or now - last_used > _TOUCH_INTERVAL:
-                grant.last_used_at = now
-                row.last_used_at = now
-            client_name = registered_name or grant.name
-            space_ids = tuple(
-                session.scalars(
-                    sa.select(KnowledgeAgentGrantSpace.control_space_id).where(
-                        KnowledgeAgentGrantSpace.grant_id == grant.id
-                    )
-                ).all()
-            )
-            return KnowledgeAgentPrincipal(
-                account_id=grant.account_id,
-                tenant_id=grant.tenant_id,
-                grant_id=grant.id,
-                token_id=str(context.token_id),
-                kind=grant.kind,
-                client_name=client_name,
-                control_space_ids=space_ids,
-            )
+        found = self._connections.bearer(bearer.token_id, now=now)
+        if found is None:
+            raise InvalidBearerError()
+        # Read again here: a rotation since the lookup leaves the row holding another bearer (none once it is revoked).
+        if found.token_hash is None or not secrets.compare_digest(found.token_hash, token_hash):
+            raise InvalidBearerError()
+        if not found.grant_live:
+            raise InvalidBearerError()
+        if not found.account_active:
+            raise InvalidBearerError()
+        if not found.member or found.tenant_id is None:
+            raise InvalidBearerError()
+        if not found.workspace_enabled:
+            raise AgentAccessDisabledError()
+        return KnowledgeAgentPrincipal(
+            account_id=found.account_id,
+            tenant_id=found.tenant_id,
+            grant_id=found.grant_id,
+            token_id=bearer.token_id,
+            kind=found.kind,
+            client_name=found.client_name,
+            control_space_ids=found.control_space_ids,
+        )

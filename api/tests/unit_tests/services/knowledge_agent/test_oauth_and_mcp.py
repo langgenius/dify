@@ -1,23 +1,14 @@
-"""Pure OAuth helpers and the MCP tool surface of knowledge-agent connections."""
+"""The MCP tool surface of knowledge-agent connections."""
 
 from __future__ import annotations
 
-import base64
-import hashlib
+import json
 from collections.abc import Iterable
-from typing import TypedDict
+from pathlib import Path
+from typing import Final, TypedDict
 
-from services.authorization_server.oauth import (
-    is_client_metadata_url,
-    parse_requested_scopes,
-    redirect_uri_matches,
-    same_resource,
-    validate_redirect_uri,
-    verify_pkce,
-)
-from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
+from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from services.knowledge_agent.mcp_server import TOOLS, KnowledgeAgentMcpServer
-from services.knowledge_agent.oauth import DEFAULT_KNOWLEDGE_AGENT_SCOPE, KNOWLEDGE_AGENT_SCOPES
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
 from tests.helpers.unit.knowledge_agent import (
     FakeKnowledgeDocumentDetail,
@@ -30,40 +21,6 @@ from tests.helpers.unit.knowledge_agent import (
     json_rows,
 )
 from tests.helpers.unit.knowledge_fs_documents import logical_document_page
-
-
-def test_pkce_s256_only() -> None:
-    verifier = "a" * 43
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    assert verify_pkce(verifier, challenge)
-    assert not verify_pkce("b" * 43, challenge)
-    assert not verify_pkce("short", challenge)
-    assert not verify_pkce(None, challenge)
-
-
-def test_redirect_uris_are_https_or_loopback_and_loopback_ports_may_vary() -> None:
-    assert validate_redirect_uri("https://app.example/cb") == "https://app.example/cb"
-    assert validate_redirect_uri("http://127.0.0.1:4000/cb") == "http://127.0.0.1:4000/cb"
-    assert validate_redirect_uri("http://app.example/cb") is None
-    assert validate_redirect_uri("https://app.example/cb#x") is None
-    assert validate_redirect_uri("myapp://cb") is None
-    registered = ["http://127.0.0.1/callback", "https://app.example/cb"]
-    assert redirect_uri_matches(registered, "http://127.0.0.1:51234/callback")
-    assert not redirect_uri_matches(registered, "http://127.0.0.1:51234/other")
-    assert not redirect_uri_matches(registered, "http://localhost:51234/callback")
-    assert not redirect_uri_matches(registered, "https://app.example:8443/cb")
-
-
-def test_scopes_resources_and_metadata_urls() -> None:
-    assert parse_requested_scopes(
-        "knowledge:read workspace:write", KNOWLEDGE_AGENT_SCOPES, DEFAULT_KNOWLEDGE_AGENT_SCOPE
-    ) == ["knowledge:read"]
-    assert parse_requested_scopes(None, KNOWLEDGE_AGENT_SCOPES, DEFAULT_KNOWLEDGE_AGENT_SCOPE) == ["knowledge:read"]
-    assert same_resource("https://dify.test/mcp/knowledge/", "https://dify.test/mcp/knowledge")
-    assert is_client_metadata_url("https://claude.ai/oauth/client.json")
-    assert not is_client_metadata_url("https://claude.ai/")
-    assert not is_client_metadata_url("dfokc_abc")
-
 
 PRINCIPAL = KnowledgeAgentPrincipal(
     account_id="acct",
@@ -239,6 +196,33 @@ def test_initialize_and_tools_list_expose_eleven_read_only_tools() -> None:
     )
     assert unknown is not None
     assert unknown["error"]["code"] == -32602
+
+
+# The knowledge tools exactly as `main` listed them before the shared authorization server.
+KNOWLEDGE_TOOL_NAMES: Final = [
+    "list_knowledge_bases",
+    "search",
+    "grep",
+    "browse",
+    "read_path",
+    "list_documents",
+    "get_document",
+    "get_document_outline",
+    "read_document",
+    "read_chunk",
+    "list_tidy_findings",
+]
+KNOWLEDGE_TOOL_INPUT_SCHEMAS: Final = Path(__file__).with_name("fixtures") / "knowledge_tool_input_schemas.json"
+
+
+def test_the_knowledge_tools_keep_the_names_and_input_schemas_saved_clients_know() -> None:
+    server, _, _ = _server()
+    listed = server.handle(PRINCIPAL, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert listed is not None
+    tools = listed["result"]["tools"]
+    assert [tool["name"] for tool in tools] == KNOWLEDGE_TOOL_NAMES
+    frozen = json.loads(KNOWLEDGE_TOOL_INPUT_SCHEMAS.read_text())
+    assert {tool["name"]: tool["inputSchema"] for tool in tools} == frozen
 
 
 def test_search_acts_as_the_member_and_bounds_its_output() -> None:

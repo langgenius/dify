@@ -113,7 +113,7 @@ class CheckSubject(Requirement):
 
 
 def assert_license_valid() -> None:
-    """The router's deployment-wide gate, answered before `extract_bearer`."""
+    """The router's deployment-wide gate, answered before `extract_bearer_token`."""
     if SystemFeatureService.get_public_system_features().license.status in _DEAD_LICENSE_STATUSES:
         raise Forbidden("license_invalid")
 

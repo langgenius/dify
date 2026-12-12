@@ -102,7 +102,7 @@ def test_extract_remote_ip_preserves_trusted_rate_limit_buckets(
     limiter = create_autospec(RateLimiter, instance=True, spec_set=True)
     limiter.is_rate_limited.side_effect = lambda key: key in used_keys
     limiter.increment_rate_limit.side_effect = used_keys.add
-    monkeypatch.setattr(rate_limit_module, "_build_limiter", lambda _spec: limiter)
+    monkeypatch.setattr(rate_limit_module, "build_limiter", lambda _spec: limiter)
 
     @app.get("/")
     @rate_limit_module.rate_limit(

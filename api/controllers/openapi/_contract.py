@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from constants import BYTES_PER_MIB
+from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.schema import query_params_from_model, query_params_from_request
 from controllers.openapi import openapi_ns
@@ -227,6 +228,7 @@ def endpoint(
     examples: Sequence[Example] = (),
     pat_policy: PersonalAccessTokenPolicy | None = None,
     mcp: bool = True,
+    grant_scope: Scope | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """The one seam a route attaches to for auth, request validation and response
     serialisation — auth, then ``accepts``, then ``returns``. Exposes
@@ -255,6 +257,7 @@ def endpoint(
     for compatibility only; ``effect`` overrides the effect the HTTP method implies;
     ``examples`` are complete inputs the catalog shows
     next to the schema. ``mcp=False`` keeps the op out of the MCP tools; the catalog still lists it.
+    ``grant_scope`` adds a grant scope an MCP sign-in needs on top of what ``effect`` implies.
     """
     requirements = tuple(requirements)
     for requirement in requirements:
@@ -266,6 +269,7 @@ def endpoint(
         context=context,
         pat_policy=pat_policy,
         mcp=mcp,
+        grant_scope=grant_scope,
         catalog=CatalogMeta(
             op=op,
             kind=kind,
