@@ -10,7 +10,6 @@ min-severity = "warn"
 project-excludes = [
   "controllers/console/app/test_app.py",
   "controllers/console/app/test_generator.py",
-  "controllers/console/app/test_workflow.py",
   "controllers/console/datasets/test_datasets_document.py",
   "controllers/console/datasets/test_external.py",
   "controllers/console/datasets/test_hit_testing.py",

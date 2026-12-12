@@ -90,7 +90,7 @@ from libs.login import login_required
 from models import Account, App
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowKind
-from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS_PREFIX
+from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS_PREFIX, WorkflowOnlineUsersHash
 from services.app.access import resolve_app_access_filter
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
@@ -497,6 +497,7 @@ class DraftWorkflowApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @with_session
     @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
     @console_ns.doc("sync_draft_workflow")
     @console_ns.doc(description="Sync draft workflow configuration")
@@ -511,7 +512,14 @@ class DraftWorkflowApi(Resource):
     @with_current_user
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    def post(self, current_user: Account, app_model: App):
+    def post(
+        self,
+        current_user: Account,
+        session: Session,
+        app_model: App,
+        *,
+        workflow_service: WorkflowService | None = None,
+    ):
         """
         Sync draft workflow
         """
@@ -535,7 +543,7 @@ class DraftWorkflowApi(Resource):
         if args_model.graph.get("nodes") == [] and args_model.graph.get("edges") == [] and not args_model.force:
             raise InvalidArgumentError(description="Saving an empty workflow requires force=true.")
 
-        workflow_service = WorkflowService()
+        workflow_service = workflow_service if workflow_service is not None else WorkflowService()
 
         try:
             environment_variable_patch = args_model.environment_variable_patch
@@ -562,7 +570,7 @@ class DraftWorkflowApi(Resource):
                 account=current_user,
                 environment_variables=[],
                 conversation_variables=conversation_variables,
-                session=db.session(),
+                session=session,
                 environment_variable_upserts=environment_variable_upserts,
                 deleted_environment_variable_ids=deleted_environment_variable_ids,
                 preserve_environment_variables=True,
@@ -879,24 +887,37 @@ class AdvancedChatDraftHumanInputFormPreviewApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @with_session(write=False)
     @get_app_model(mode=[AppMode.ADVANCED_CHAT])
     @with_current_user
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
     @model_validate(HumanInputFormPreviewPayload)
-    def post(self, args: HumanInputFormPreviewPayload, current_user: Account, app_model: App, node_id: str):
+    def post(
+        self,
+        args: HumanInputFormPreviewPayload,
+        current_user: Account,
+        session: Session,
+        app_model: App,
+        node_id: str,
+        *,
+        workflow_service: WorkflowService | None = None,
+    ):
         """
-        Preview human input form content and placeholders
+        Preview human input form content and placeholders.
+
+        ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+        (including tests) can supply a service instance instead of constructing a fresh one.
         """
         inputs = args.inputs
 
-        workflow_service = WorkflowService()
+        workflow_service = workflow_service if workflow_service is not None else WorkflowService()
         preview = workflow_service.get_human_input_form_preview(
             app_model=app_model,
             account=current_user,
             node_id=node_id,
             inputs=inputs,
-            session=db.session(),
+            session=session,
         )
         return dump_response(HumanInputFormPreviewResponse, preview)
 
@@ -916,15 +937,28 @@ class AdvancedChatDraftHumanInputFormRunApi(Resource):
     @login_required
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
+    @with_session(write=False)
     @get_app_model(mode=[AppMode.ADVANCED_CHAT])
     @with_current_user
     @edit_permission_required
     @model_validate(HumanInputFormPreviewSubmitPayload)
-    def post(self, args: HumanInputFormPreviewSubmitPayload, current_user: Account, app_model: App, node_id: str):
+    def post(
+        self,
+        args: HumanInputFormPreviewSubmitPayload,
+        current_user: Account,
+        session: Session,
+        app_model: App,
+        node_id: str,
+        *,
+        workflow_service: WorkflowService | None = None,
+    ):
         """
-        Submit human input form preview
+        Submit human input form preview.
+
+        ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+        (including tests) can supply a service instance instead of constructing a fresh one.
         """
-        workflow_service = WorkflowService()
+        workflow_service = workflow_service if workflow_service is not None else WorkflowService()
         result = workflow_service.submit_human_input_form_preview(
             app_model=app_model,
             account=current_user,
@@ -932,7 +966,7 @@ class AdvancedChatDraftHumanInputFormRunApi(Resource):
             form_inputs=args.form_inputs,
             inputs=args.inputs,
             action=args.action,
-            session=db.session(),
+            session=session,
         )
         return jsonable_encoder(result)
 
@@ -947,24 +981,37 @@ class WorkflowDraftHumanInputFormPreviewApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @with_session(write=False)
     @get_app_model(mode=[AppMode.WORKFLOW])
     @with_current_user
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
     @model_validate(HumanInputFormPreviewPayload)
-    def post(self, args: HumanInputFormPreviewPayload, current_user: Account, app_model: App, node_id: str):
+    def post(
+        self,
+        args: HumanInputFormPreviewPayload,
+        current_user: Account,
+        session: Session,
+        app_model: App,
+        node_id: str,
+        *,
+        workflow_service: WorkflowService | None = None,
+    ):
         """
-        Preview human input form content and placeholders
+        Preview human input form content and placeholders.
+
+        ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+        (including tests) can supply a service instance instead of constructing a fresh one.
         """
         inputs = args.inputs
 
-        workflow_service = WorkflowService()
+        workflow_service = workflow_service if workflow_service is not None else WorkflowService()
         preview = workflow_service.get_human_input_form_preview(
             app_model=app_model,
             account=current_user,
             node_id=node_id,
             inputs=inputs,
-            session=db.session(),
+            session=session,
         )
         return dump_response(HumanInputFormPreviewResponse, preview)
 
@@ -984,15 +1031,28 @@ class WorkflowDraftHumanInputFormRunApi(Resource):
     @login_required
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
+    @with_session(write=False)
     @get_app_model(mode=[AppMode.WORKFLOW])
     @with_current_user
     @edit_permission_required
     @model_validate(HumanInputFormPreviewSubmitPayload)
-    def post(self, args: HumanInputFormPreviewSubmitPayload, current_user: Account, app_model: App, node_id: str):
+    def post(
+        self,
+        args: HumanInputFormPreviewSubmitPayload,
+        current_user: Account,
+        session: Session,
+        app_model: App,
+        node_id: str,
+        *,
+        workflow_service: WorkflowService | None = None,
+    ):
         """
-        Submit human input form preview
+        Submit human input form preview.
+
+        ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+        (including tests) can supply a service instance instead of constructing a fresh one.
         """
-        workflow_service = WorkflowService()
+        workflow_service = workflow_service if workflow_service is not None else WorkflowService()
         result = workflow_service.submit_human_input_form_preview(
             app_model=app_model,
             account=current_user,
@@ -1000,7 +1060,7 @@ class WorkflowDraftHumanInputFormRunApi(Resource):
             form_inputs=args.form_inputs,
             inputs=args.inputs,
             action=args.action,
-            session=db.session(),
+            session=session,
         )
         return jsonable_encoder(result)
 
@@ -1015,23 +1075,36 @@ class WorkflowDraftHumanInputDeliveryTestApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @with_session(write=False)
     @get_app_model(mode=[AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
     @with_current_user
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
     @model_validate(HumanInputDeliveryTestPayload)
-    def post(self, args: HumanInputDeliveryTestPayload, current_user: Account, app_model: App, node_id: str):
+    def post(
+        self,
+        args: HumanInputDeliveryTestPayload,
+        current_user: Account,
+        session: Session,
+        app_model: App,
+        node_id: str,
+        *,
+        workflow_service: WorkflowService | None = None,
+    ):
         """
-        Test human input delivery
+        Test human input delivery.
+
+        ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+        (including tests) can supply a service instance instead of constructing a fresh one.
         """
-        workflow_service = WorkflowService()
+        workflow_service = workflow_service if workflow_service is not None else WorkflowService()
         workflow_service.test_human_input_delivery(
             app_model=app_model,
             account=current_user,
             node_id=node_id,
             delivery_method_id=args.delivery_method_id,
             inputs=args.inputs,
-            session=db.session(),
+            session=session,
         )
         return jsonable_encoder({})
 
@@ -1969,7 +2042,7 @@ class WorkflowOnlineUsersApi(Resource):
             }
         ordered_accessible_app_ids = [app_id for app_id in app_ids if app_id in accessible_app_ids]
 
-        users_json_by_app_id: dict[str, Any] = {}
+        users_json_by_app_id: dict[str, WorkflowOnlineUsersHash] = {}
         for start_index in range(0, len(ordered_accessible_app_ids), WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE):
             app_id_batch = ordered_accessible_app_ids[
                 start_index : start_index + WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE

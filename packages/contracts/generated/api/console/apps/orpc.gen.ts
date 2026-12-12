@@ -858,10 +858,13 @@ export const conversations = {
  * Preview human input form content and placeholders
  *
  * Get human input form preview for advanced chat workflow
+ * ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+ * (including tests) can supply a service instance instead of constructing a fresh one.
  */
 export const post5 = oc
   .route({
-    description: 'Get human input form preview for advanced chat workflow',
+    description:
+      'Get human input form preview for advanced chat workflow\n``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers\n(including tests) can supply a service instance instead of constructing a fresh one.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormPreview',
@@ -886,10 +889,13 @@ export const preview = {
  * Submit human input form preview
  *
  * Submit human input form preview for advanced chat workflow
+ * ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+ * (including tests) can supply a service instance instead of constructing a fresh one.
  */
 export const post6 = oc
   .route({
-    description: 'Submit human input form preview for advanced chat workflow',
+    description:
+      'Submit human input form preview for advanced chat workflow\n``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers\n(including tests) can supply a service instance instead of constructing a fresh one.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormRun',
@@ -4827,10 +4833,13 @@ export const features = {
  * Test human input delivery
  *
  * Test human input delivery for workflow
+ * ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+ * (including tests) can supply a service instance instead of constructing a fresh one.
  */
 export const post56 = oc
   .route({
-    description: 'Test human input delivery for workflow',
+    description:
+      'Test human input delivery for workflow\n``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers\n(including tests) can supply a service instance instead of constructing a fresh one.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdDeliveryTest',
@@ -4855,10 +4864,13 @@ export const deliveryTest = {
  * Preview human input form content and placeholders
  *
  * Get human input form preview for workflow
+ * ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+ * (including tests) can supply a service instance instead of constructing a fresh one.
  */
 export const post57 = oc
   .route({
-    description: 'Get human input form preview for workflow',
+    description:
+      'Get human input form preview for workflow\n``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers\n(including tests) can supply a service instance instead of constructing a fresh one.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormPreview',
@@ -4883,10 +4895,13 @@ export const preview6 = {
  * Submit human input form preview
  *
  * Submit human input form preview for workflow
+ * ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+ * (including tests) can supply a service instance instead of constructing a fresh one.
  */
 export const post58 = oc
   .route({
-    description: 'Submit human input form preview for workflow',
+    description:
+      'Submit human input form preview for workflow\n``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers\n(including tests) can supply a service instance instead of constructing a fresh one.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormRun',
