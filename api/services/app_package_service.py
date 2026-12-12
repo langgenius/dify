@@ -20,15 +20,21 @@ from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.db.session_factory import session_factory
 from core.tools.entities.tool_entities import ToolProviderType, emoji_icon_adapter
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
+from extensions.ext_storage import storage
+from extensions.storage.storage_type import StorageType
 from models.agent import WorkflowAgentBindingType
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import App, AppMode
 from models.tools import ToolLabelBinding, WorkflowToolProvider
 from models.workflow import Workflow
+from repositories.agent.agent_package_resources import (
+    SQLAlchemyAgentPackageResourceRepository,
+    read_package_upload_files,
+)
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY, AgentPackage
 from services.agent.errors import InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError
-from services.agent.package_resource_exporter import AgentPackageResourceExporter
-from services.agent.package_resource_importer import AgentPackageResourceImporter
+from services.agent.package_resource import AgentPackageResourceExporter, AgentPackageResourceImporter
+from services.agent.package_store import package_icon_ids
 from services.agent.roster_package_entities import (
     AgentPackageResources,
     PackageIcon,
@@ -53,10 +59,20 @@ _COPY_CHUNK_SIZE = 1024 * 1024
 _AGENT_ID_KEY = "agent_id"
 
 
+def _package_resource_importer() -> AgentPackageResourceImporter:
+    """Keep legacy App DSL callers on the same resource store until their migration to injected ports."""
+    return AgentPackageResourceImporter(
+        store=SQLAlchemyAgentPackageResourceRepository(
+            session_factory.create_session, storage_type=StorageType(dify_config.STORAGE_TYPE)
+        ),
+        storage_backend=storage,
+    )
+
+
 class AppPackageManifest(BaseModel):
     """Index Agent resources by the same package references used in the workflow DSL.
 
-    Version 2 also bundles the workflows the App calls through Workflow Tools; other packages stay version 1.
+    Version 2 optionally bundles the workflows the App calls through Workflow Tools; version 1 remains readable.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -76,6 +92,7 @@ class AppPackageManifest(BaseModel):
 
     @model_validator(mode="after")
     def validate_resource_paths(self) -> Self:
+        """Return a manifest with unique resources, or reject duplicates and version 1 workflow tool bundles."""
         resources = [*self.iter_resources(), *self.workflow_tools]
         paths = [item.path.casefold() for item in [*self.apps, *resources]]
         ids = [item.id for item in resources]
@@ -83,8 +100,8 @@ class AppPackageManifest(BaseModel):
             raise ValueError("App package resources must have unique paths and ids")
         if len({tool.provider_id for tool in self.workflow_tools}) != len(self.workflow_tools):
             raise ValueError("App package workflow tools must have unique provider ids")
-        if (self.format_version == 2) != bool(self.workflow_tools):
-            raise ValueError("App package format version 2 is used exactly when workflow tools are bundled")
+        if self.format_version == 1 and self.workflow_tools:
+            raise ValueError("App package workflow tools require format version 2")
         return self
 
 
@@ -101,7 +118,7 @@ class PreparedAppPackage(PreparedPackageArchive):
         return bool(self.agent_resources or self.icons)
 
     def materialize_icons(self, *, data: dict[str, Any], tenant_id: str, account_id: str) -> None:
-        importer = AgentPackageResourceImporter()
+        importer = _package_resource_importer()
         for ref, resources in self.agent_resources.items():
             importer.validate(resources=resources, agent_package=self.agents[ref])
         mapping = importer.materialize_icons(archive=self, icons=self.icons, tenant_id=tenant_id, account_id=account_id)
@@ -116,7 +133,7 @@ class PreparedAppPackage(PreparedPackageArchive):
                 item.icon = mapping[item.icon]
 
     def materialize_agents(self, *, tenant_id: str, account_id: str) -> tuple[dict[str, Any], list[DslImportWarning]]:
-        importer = AgentPackageResourceImporter()
+        importer = _package_resource_importer()
         # Validate every Agent before uploading any resource.
         for ref, resources in self.agent_resources.items():
             importer.validate(resources=resources, agent_package=self.agents[ref])
@@ -397,7 +414,7 @@ class AppPackageService(RosterAgentPackageReader):
     def _prepare_export(
         *, app_model: App, include_secret: bool, workflow_id: str | None, preserve_agent_bindings: bool
     ) -> tuple[AppDslExportData, AgentPackageResourceExporter]:
-        resources = AgentPackageResourceExporter()
+        resources = AgentPackageResourceExporter(storage_backend=storage)
         with session_factory.create_session() as session:
             prepared = AppDslService.load_export_data(
                 app_model=app_model,
@@ -407,9 +424,13 @@ class AppPackageService(RosterAgentPackageReader):
                 resource_exporter=resources,
                 preserve_agent_bindings=preserve_agent_bindings,
             )
-            resources.collect_icon(session=session, tenant_id=app_model.tenant_id, metadata=prepared.data["app"])
+            metadata = [prepared.data["app"]]
             if isinstance(prepared.data.get("site"), dict):
-                resources.collect_icon(session=session, tenant_id=app_model.tenant_id, metadata=prepared.data["site"])
+                metadata.append(prepared.data["site"])
+            icon_ids = [file_id for file_id in package_icon_ids(metadata) if file_id not in resources.icon_sources]
+            icon_files = read_package_upload_files(session, tenant_id=app_model.tenant_id, file_ids=icon_ids)
+            for item in metadata:
+                resources.collect_icon(metadata=item, upload_files=icon_files)
         resources.collect_workspace_skills()
         if resources.packages:
             prepared.data["agent_packages"] = {
@@ -525,6 +546,10 @@ class AppPackageService(RosterAgentPackageReader):
         accept_roster_references: bool = False,
         workflow_tools: Sequence[_WorkflowToolExport],
     ) -> RosterAgentPackageExport:
+        """Return a validated version 2 archive for an App DSL and its resources.
+
+        Reject invalid content or exceeded import limits; close the output archive on failure.
+        """
         payload = dsl.encode("utf-8")
         if len(payload) > DSL_MAX_SIZE:
             raise RosterAgentPackageTooLargeError("App package DSL exceeds the size limit")
@@ -539,7 +564,7 @@ class AppPackageService(RosterAgentPackageReader):
                 ]
                 manifest = AppPackageManifest(
                     format="dify.app",
-                    format_version=2 if packaged_tools else 1,
+                    format_version=2,
                     apps=[
                         RosterAgentPackageApp(
                             path="app.yaml", size=len(payload), sha256=hashlib.sha256(payload).hexdigest()

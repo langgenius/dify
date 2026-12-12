@@ -84,6 +84,22 @@ describe('creator profile model', () => {
     })
   })
 
+  it('uses the known plugin category for a dependency and ignores same-name bundles', () => {
+    const creations = adaptCreations({
+      plugins: [{ ...plugin, type: 'plugin', category: 'model' }, plugin],
+      templates: [{ ...template, deps_plugins: ['dify/research', 'other/research'] }],
+      locale: 'en-US',
+      resolvePluginIcon: () => '/plugin.svg',
+      resolveTemplateIcon: () => '',
+      resolveDependencyIcon: (id) => `/icons/${id}`,
+    })
+
+    expect(creations.find((creation) => creation.kind === 'template')?.dependencyIcons).toEqual([
+      { id: 'dify/research', src: '/icons/dify/research', category: 'model' },
+      { id: 'other/research', src: '/icons/other/research', category: undefined },
+    ])
+  })
+
   it('builds standalone plugin, bundle, and template URLs outside the shared model', () => {
     const viewModel = adaptCreatorProfile({
       creator,

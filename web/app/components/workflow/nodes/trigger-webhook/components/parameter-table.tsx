@@ -1,8 +1,6 @@
 'use client'
-import type { FC } from 'react'
 import type { WebhookParameter } from '../types'
 import type { ColumnConfig, GenericTableRow } from './generic-table'
-import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
@@ -18,14 +16,14 @@ type ParameterTableProps = {
   contentType?: string
 }
 
-const ParameterTable: FC<ParameterTableProps> = ({
+const ParameterTable = ({
   title,
   parameters,
   onChange,
   readonly,
   placeholder,
   contentType,
-}) => {
+}: ParameterTableProps) => {
   const { t } = useTranslation(['workflowIntegrations'])
 
   // Memoize typeOptions to prevent unnecessary re-renders that cause Select state resets
@@ -59,7 +57,7 @@ const ParameterTable: FC<ParameterTableProps> = ({
   ]
 
   // Choose sensible default type for new rows according to content type
-  const defaultTypeValue: VarType = typeOptions[0]?.value! || 'string'
+  const defaultTypeValue: VarType = typeOptions[0]?.value ?? VarType.string
 
   // Empty row template for new rows
   const emptyRowData: GenericTableRow = {

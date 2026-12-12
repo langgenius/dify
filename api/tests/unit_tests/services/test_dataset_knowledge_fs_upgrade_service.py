@@ -2,19 +2,22 @@ from __future__ import annotations
 
 import json
 from collections import deque
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from datetime import timedelta
-from typing import cast
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from typing import override
 from unittest.mock import patch
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.entities.model_entities import ModelStatus
+from enums.knowledge_fs import KnowledgeFSStagedUploadStatus
 from extensions.storage.storage_type import StorageType
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
+from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.dataset import Dataset, DatasetMetadata, DatasetPermissionEnum, Document
 from models.enums import CreatorUserRole, DataSourceType, DocumentCreatedFrom, IndexingStatus
@@ -23,6 +26,7 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpacePermissionRole,
     KnowledgeFSControlSpaceState,
     KnowledgeFSControlSpaceVisibility,
+    KnowledgeFSLifecycleOperation,
     KnowledgeFSUpgradeDocument,
     KnowledgeFSUpgradeFileLease,
     KnowledgeFSUpgradeFileLeaseStatus,
@@ -41,39 +45,102 @@ from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeConflictError,
     KnowledgeFSUpgradeDocumentReconciler,
     KnowledgeFSUpgradeError,
+    KnowledgeFSUpgradeModelPreferences,
+    KnowledgeFSUpgradeModelResolver,
+    KnowledgeFSUpgradeModelsUnavailableError,
     KnowledgeFSUpgradeNotFoundError,
     KnowledgeFSUpgradeNotReadyError,
+    KnowledgeFSUpgradeResolvedModels,
     KnowledgeFSUpgradeRunner,
     KnowledgeFSUpgradeSnapshotService,
 )
 from services.knowledge.datasets.upgrades import enqueue_upgrade_job
+from services.knowledge_fs.control_space_commands import (
+    KnowledgeFSDeletionIntentResult,
+    KnowledgeFSProvisionIntent,
+    KnowledgeFSProvisionIntentResult,
+)
+from services.knowledge_fs.documents.application import DocumentsService
+from services.knowledge_fs.documents.contracts import (
+    BackgroundTask,
+    BackgroundTaskPage,
+    DeletionJob,
+    KnowledgeFSDeletionCheckpoint,
+    KnowledgeFSDeletionRunState,
+    KnowledgeFSDeletionTargetType,
+    KnowledgeFSDocumentDisplayStatus,
+    KnowledgeFSLogicalDocumentStatus,
+    KnowledgeFSMetadataFieldType,
+    LogicalDocument,
+    LogicalDocumentPage,
+    MetadataField,
+    MetadataFieldPage,
+    ResolvedDocumentReference,
+)
+from services.knowledge_fs.documents.contracts import Document as DocumentAsset
+from services.knowledge_fs.errors import KnowledgeFSAccessDeniedError, KnowledgeFSSpaceNotFoundError
 from services.knowledge_fs.initial_source_import import (
     KnowledgeFSInitialSourceNotReadyError,
     KnowledgeFSInitialSourceSubmission,
 )
+from services.knowledge_fs.operations import KnowledgeFSOperation
+from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.product_dto import (
-    KnowledgeFSBackgroundTaskListResponse,
-    KnowledgeFSBackgroundTaskResponse,
-    KnowledgeFSDocumentAvailabilityPayload,
-    KnowledgeFSDocumentMetadataPayload,
-    KnowledgeFSDocumentResponse,
-    KnowledgeFSDocumentStagedUploadAcceptedResponse,
-    KnowledgeFSDurableDeletionJobResponse,
     KnowledgeFSExternalAccessPayload,
-    KnowledgeFSLogicalDocumentListResponse,
-    KnowledgeFSLogicalDocumentResponse,
-    KnowledgeFSMetadataFieldCreatePayload,
-    KnowledgeFSMetadataFieldListResponse,
-    KnowledgeFSResolvedDocumentReferenceResponse,
-    KnowledgeFSSpaceCreatePayload,
-    KnowledgeFSSpaceCreateResponse,
-    KnowledgeFSStagedUploadResponse,
+    KnowledgeFSModelIntent,
+    KnowledgeFSUpgradeModelChoice,
+    KnowledgeFSUpgradeModelsPayload,
 )
 from services.knowledge_fs.product_remote import KnowledgeFSProductResourceNotFoundError
-from tests.helpers.unit.services.knowledge_fs_services_a_fakes import CallRecorder, RecordedCall, UnusedSessionFactory
+from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
+from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
+from services.knowledge_fs.spaces.adapters import (
+    CeleryInitialSourceImports,
+    ControlPlaneSpaceDirectory,
+    ControlPlaneSpaceRecords,
+    ControlPlaneSpaceTags,
+    RemoteSpaceMetadataGateway,
+)
+from services.knowledge_fs.spaces.application import SpacesService
+from services.knowledge_fs.uploads.application import UploadsService
+from services.knowledge_fs.uploads.contracts import ClaimedDocument, StagedUpload, UploadedDocumentFile
+from tests.helpers.unit.knowledge_fs_console import RecordingCapabilityIssuer, RecordingRemote
+from tests.helpers.unit.knowledge_fs_console_engines import (
+    EngineLog,
+    RecordingControlPlane,
+    RecordingProductCatalog,
+    RecordingSpaceTags,
+    RecordingWorkspacePermissions,
+    lifecycle_outbox,
+)
+from tests.helpers.unit.knowledge_fs_console_engines import (
+    control_space as control_space_row,
+)
+from tests.helpers.unit.knowledge_fs_documents import (
+    background_task_page,
+    deletion_job,
+    document_asset,
+    logical_document,
+    metadata_field_page,
+)
+from tests.helpers.unit.services.knowledge_fs_services_a_fakes import CallRecorder, RecordedCall
 
 _TENANT_ID = "00000000-0000-0000-0000-000000000001"
 _ACCOUNT_ID = "00000000-0000-0000-0000-000000000002"
+
+
+@dataclass(frozen=True, slots=True)
+class _ApplicationServicesStub:
+    knowledge_fs: _KnowledgeFSServicesStub
+
+
+@dataclass(frozen=True)
+class _KnowledgeFSServicesStub:
+    documents: DocumentsService
+    uploads: UploadsService
+    spaces: SpacesService
+
+
 _DATASET_ID = "00000000-0000-0000-0000-000000000003"
 _CONTROL_SPACE_ID = "00000000-0000-0000-0000-000000000004"
 _UPLOAD_FILE_ID = "00000000-0000-0000-0000-000000000005"
@@ -102,33 +169,194 @@ def _job(**overrides: object) -> KnowledgeFSUpgradeJob:
 class FakeRuntime:
     """The subset of the KnowledgeFS runtime that the upgrade runner reaches through ``get_knowledge_fs_runtime``."""
 
+    kfs_documents: object = None
+    # Staged uploads still take the facade until the Uploads slice moves them.
     facade: object = None
-    application: object = None
     control_plane: object = None
     app_bindings: object = None
-    space_tags: object = None
+
+
+_EMPTY_LOGICAL_PAGE = LogicalDocumentPage(data=(), next_cursor=None)
+_EMPTY_TASK_PAGE = BackgroundTaskPage(data=(), next_cursor=None)
 
 
 @dataclass
-class FakeUpgradeFacade:
+class UpgradeDocumentCalls:
+    """What each Documents operation the upgrade reaches answers, and the calls it received.
+
+    Each call is recorded with the caller's workspace and account in place of its context.
+    """
+
     list_metadata_fields: CallRecorder = field(default_factory=CallRecorder)
-    create_metadata_field: CallRecorder = field(default_factory=CallRecorder)
-    list_logical_documents: CallRecorder = field(default_factory=CallRecorder)
+    create_metadata_field: CallRecorder = field(default_factory=lambda: CallRecorder(result=_metadata_field()))
+    list_logical_documents: CallRecorder = field(default_factory=lambda: CallRecorder(result=_EMPTY_LOGICAL_PAGE))
     update_document_metadata: CallRecorder = field(default_factory=CallRecorder)
     update_logical_document_availability: CallRecorder = field(default_factory=CallRecorder)
     get_document: CallRecorder = field(default_factory=lambda: CallRecorder(result=_document_asset()))
     resolve_document_reference: CallRecorder = field(
         default_factory=lambda: CallRecorder(
-            result=KnowledgeFSResolvedDocumentReferenceResponse(document_id=_LOGICAL_DOCUMENT_ID, revision=1)
+            result=ResolvedDocumentReference(document_id=_LOGICAL_DOCUMENT_ID, revision=1)
         )
     )
     get_logical_document: CallRecorder = field(
         default_factory=lambda: CallRecorder(error=KnowledgeFSProductResourceNotFoundError("Document not found"))
     )
-    list_background_tasks: CallRecorder = field(
-        default_factory=lambda: CallRecorder(result=KnowledgeFSBackgroundTaskListResponse(data=[], next_cursor=None))
-    )
+    list_background_tasks: CallRecorder = field(default_factory=lambda: CallRecorder(result=_EMPTY_TASK_PAGE))
     get_deletion_job: CallRecorder = field(default_factory=CallRecorder)
+
+
+def _answer[T](recorder: CallRecorder, kind: type[T], context: RequestContext, **arguments: object) -> T:
+    """Record one call under the caller's workspace and account, then return its prepared answer."""
+    answer = recorder(tenant_id=context.active_workspace_id, account_id=context.account_id, **arguments)
+    if not isinstance(answer, kind):
+        raise AssertionError(f"expected a {kind.__name__} answer, got {answer!r}")
+    return answer
+
+
+class RecordedUpgradeDocuments(DocumentsService):
+    """The Documents use cases as the upgrade calls them, answered from ``UpgradeDocumentCalls``."""
+
+    def __init__(self, calls: UpgradeDocumentCalls) -> None:
+        self._calls = calls
+
+    @override
+    def list_logical_documents(
+        self,
+        *,
+        context: RequestContext,
+        control_space_id: str,
+        cursor: str | None,
+        limit: int,
+        query: str | None,
+        status: KnowledgeFSDocumentDisplayStatus | None,
+    ) -> LogicalDocumentPage:
+        return _answer(
+            self._calls.list_logical_documents,
+            LogicalDocumentPage,
+            context,
+            control_space_id=control_space_id,
+            cursor=cursor,
+            limit=limit,
+            query=query,
+            status=status,
+        )
+
+    @override
+    def get_logical_document(
+        self, *, context: RequestContext, control_space_id: str, document_id: str
+    ) -> LogicalDocument:
+        return _answer(
+            self._calls.get_logical_document,
+            LogicalDocument,
+            context,
+            control_space_id=control_space_id,
+            document_id=document_id,
+        )
+
+    @override
+    def update_logical_document_availability(
+        self,
+        *,
+        context: RequestContext,
+        control_space_id: str,
+        document_id: str,
+        enabled: bool,
+        expected_row_version: int,
+    ) -> LogicalDocument:
+        return _answer(
+            self._calls.update_logical_document_availability,
+            LogicalDocument,
+            context,
+            control_space_id=control_space_id,
+            document_id=document_id,
+            enabled=enabled,
+            expected_row_version=expected_row_version,
+        )
+
+    @override
+    def update_document_metadata(
+        self,
+        *,
+        context: RequestContext,
+        control_space_id: str,
+        document_id: str,
+        expected_row_version: int,
+        patch: dict[str, object],
+    ) -> LogicalDocument:
+        return _answer(
+            self._calls.update_document_metadata,
+            LogicalDocument,
+            context,
+            control_space_id=control_space_id,
+            document_id=document_id,
+            expected_row_version=expected_row_version,
+            patch=patch,
+        )
+
+    @override
+    def get_document(self, *, context: RequestContext, control_space_id: str, document_id: str) -> DocumentAsset:
+        return _answer(
+            self._calls.get_document, DocumentAsset, context, control_space_id=control_space_id, document_id=document_id
+        )
+
+    @override
+    def resolve_document_reference(
+        self, *, context: RequestContext, control_space_id: str, document_asset_id: str, document_asset_version: int
+    ) -> ResolvedDocumentReference:
+        return _answer(
+            self._calls.resolve_document_reference,
+            ResolvedDocumentReference,
+            context,
+            control_space_id=control_space_id,
+            document_asset_id=document_asset_id,
+            document_asset_version=document_asset_version,
+        )
+
+    @override
+    def list_background_tasks(
+        self, *, context: RequestContext, control_space_id: str, cursor: str | None, limit: int, task_ids: str | None
+    ) -> BackgroundTaskPage:
+        return _answer(
+            self._calls.list_background_tasks,
+            BackgroundTaskPage,
+            context,
+            control_space_id=control_space_id,
+            cursor=cursor,
+            limit=limit,
+            task_ids=task_ids,
+        )
+
+    @override
+    def get_deletion_job(self, *, context: RequestContext, control_space_id: str, job_id: str) -> DeletionJob:
+        return _answer(
+            self._calls.get_deletion_job, DeletionJob, context, control_space_id=control_space_id, job_id=job_id
+        )
+
+    @override
+    def list_metadata_fields(
+        self, *, context: RequestContext, control_space_id: str, cursor: str | None, limit: int
+    ) -> MetadataFieldPage:
+        return _answer(
+            self._calls.list_metadata_fields,
+            MetadataFieldPage,
+            context,
+            control_space_id=control_space_id,
+            cursor=cursor,
+            limit=limit,
+        )
+
+    @override
+    def create_metadata_field(
+        self, *, context: RequestContext, control_space_id: str, name: str, field_type: KnowledgeFSMetadataFieldType
+    ) -> MetadataField:
+        return _answer(
+            self._calls.create_metadata_field,
+            MetadataField,
+            context,
+            control_space_id=control_space_id,
+            name=name,
+            field_type=field_type,
+        )
 
 
 @dataclass
@@ -143,29 +371,65 @@ class FakeAppBindings:
     upsert: CallRecorder = field(default_factory=CallRecorder)
 
 
-@dataclass
-class FakeSpaceTags:
-    replace_tags: CallRecorder = field(default_factory=CallRecorder)
+class ProvisionCommands:
+    """Provisioning as the upgrade asks for it: records each intent and answers with ``result``."""
+
+    def __init__(self, result: KnowledgeFSProvisionIntentResult | None = None) -> None:
+        self.intents: list[KnowledgeFSProvisionIntent] = []
+        self._result = result
+
+    def create_provision_intent(self, intent: KnowledgeFSProvisionIntent) -> KnowledgeFSProvisionIntentResult:
+        self.intents.append(intent)
+        if self._result is None:
+            pytest.fail("the upgrade provisioned a space this test does not expect")
+        return self._result
+
+    def request_deletion(
+        self, *, tenant_id: str, control_space_id: str, operation_id: str, idempotency_key: str
+    ) -> KnowledgeFSDeletionIntentResult:
+        pytest.fail(
+            f"the upgrade never deletes a space, but deleted {control_space_id} in {tenant_id} "
+            f"as {operation_id} with {idempotency_key}"
+        )
 
 
-@dataclass
-class FakeApplication:
-    create_space: CallRecorder = field(default_factory=CallRecorder)
+def _spaces(log: EngineLog, commands: ProvisionCommands | None = None) -> SpacesService:
+    """The Spaces use cases over recording collaborators; ``log`` answers with its defaults unless scripted."""
+    catalog, permissions = RecordingProductCatalog(log), RecordingWorkspacePermissions(log)
+    provisioning = commands or ProvisionCommands()
+    control_plane, tags = RecordingControlPlane(log), RecordingSpaceTags(log)
+    return SpacesService(
+        directory=ControlPlaneSpaceDirectory(load_catalog=lambda: catalog, load_permissions=lambda: permissions),
+        records=ControlPlaneSpaceRecords(load_commands=lambda: provisioning, load_control_plane=lambda: control_plane),
+        space_access=CapabilitySpaceAccess(load_issuer=RecordingCapabilityIssuer),
+        metadata=RemoteSpaceMetadataGateway(remote=KnowledgeFSRemoteCalls(load_remote=RecordingRemote)),
+        tags=ControlPlaneSpaceTags(load_tags=lambda: tags),
+        initial_sources=CeleryInitialSourceImports(),
+    )
 
 
-@dataclass
-class FakeStagedUploads:
-    staged: deque[KnowledgeFSStagedUploadResponse] = field(default_factory=deque)
-    claimed: deque[KnowledgeFSDocumentStagedUploadAcceptedResponse] = field(default_factory=deque)
-    stage_calls: list[dict[str, object]] = field(default_factory=list)
-    claim_calls: list[dict[str, object]] = field(default_factory=list)
+class FakeStagedUploads(UploadsService):
+    """The Uploads use cases as the upgrade calls them: staged and claimed results in order."""
 
-    def stage(self, **kwargs: object) -> KnowledgeFSStagedUploadResponse:
-        self.stage_calls.append(kwargs)
+    def __init__(
+        self,
+        *,
+        staged: Iterable[StagedUpload] = (),
+        claimed: Iterable[ClaimedDocument] = (),
+    ) -> None:
+        self.staged = deque(staged)
+        self.claimed = deque(claimed)
+        self.stage_calls: list[tuple[RequestContext, UploadedDocumentFile]] = []
+        self.claim_calls: list[dict[str, object]] = []
+
+    @override
+    def stage(self, *, context: RequestContext, file: UploadedDocumentFile) -> StagedUpload:
+        self.stage_calls.append((context, file))
         return self.staged.popleft()
 
-    def claim(self, **kwargs: object) -> KnowledgeFSDocumentStagedUploadAcceptedResponse:
-        self.claim_calls.append(kwargs)
+    @override
+    def claim(self, *, context: RequestContext, control_space_id: str, upload_id: str) -> ClaimedDocument:
+        self.claim_calls.append({"context": context, "control_space_id": control_space_id, "upload_id": upload_id})
         return self.claimed.popleft()
 
 
@@ -178,6 +442,8 @@ class FakeModelProvider:
 class FakeActiveModel:
     provider: FakeModelProvider
     model: str
+    status: ModelStatus = ModelStatus.ACTIVE
+    deprecated: bool = False
 
 
 @dataclass
@@ -185,8 +451,8 @@ class FakeProviderConfigurations:
     models_by_type: Mapping[ModelType, list[FakeActiveModel]]
 
     def get_models(self, *, model_type: ModelType, only_active: bool) -> list[FakeActiveModel]:
-        assert only_active is True
-        return self.models_by_type[model_type]
+        models = self.models_by_type[model_type]
+        return [model for model in models if model.status is ModelStatus.ACTIVE] if only_active else models
 
 
 @dataclass
@@ -204,33 +470,75 @@ class FakeProviderManager:
         return self.defaults.get(model_type)
 
 
-def _staged_response(upload_id: str) -> KnowledgeFSStagedUploadResponse:
-    return KnowledgeFSStagedUploadResponse.model_validate(
-        {
-            "id": upload_id,
-            "fileName": "shared.txt",
-            "contentType": "text/plain",
-            "sizeBytes": 11,
-            "status": "uploaded",
-            "expiresAt": "2026-08-17T00:00:00Z",
-        }
+def _staged_response(upload_id: str) -> StagedUpload:
+    return StagedUpload(
+        id=upload_id,
+        file_name="shared.txt",
+        content_type="text/plain",
+        size_bytes=11,
+        status=KnowledgeFSStagedUploadStatus.UPLOADED,
+        expires_at=datetime(2026, 8, 17),
     )
 
 
-def _claimed_response(asset_id: str, compilation_job_id: str) -> KnowledgeFSDocumentStagedUploadAcceptedResponse:
-    return KnowledgeFSDocumentStagedUploadAcceptedResponse(
+def _claimed_response(asset_id: str, compilation_job_id: str) -> ClaimedDocument:
+    return ClaimedDocument(
         upload_id=f"upload-{asset_id}",
         document_asset_id=asset_id,
         compilation_job_id=compilation_job_id,
     )
 
 
+def _runner(
+    session_factory: sessionmaker[Session],
+    calls: UpgradeDocumentCalls | None = None,
+    *,
+    uploads: UploadsService | None = None,
+    spaces: SpacesService | None = None,
+) -> KnowledgeFSUpgradeRunner:
+    return KnowledgeFSUpgradeRunner(
+        session_factory,
+        uploads=uploads or FakeStagedUploads(),
+        documents=RecordedUpgradeDocuments(calls or UpgradeDocumentCalls()),
+        spaces=spaces or _spaces(EngineLog()),
+    )
+
+
+def _task_services(calls: UpgradeDocumentCalls) -> _ApplicationServicesStub:
+    """The application services the upgrade tasks read, with Documents answered from ``calls``."""
+    return _ApplicationServicesStub(
+        knowledge_fs=_KnowledgeFSServicesStub(
+            documents=RecordedUpgradeDocuments(calls), uploads=FakeStagedUploads(), spaces=_spaces(EngineLog())
+        ),
+    )
+
+
 def _unused_runner() -> KnowledgeFSUpgradeRunner:
-    return KnowledgeFSUpgradeRunner(cast("sessionmaker[Session]", UnusedSessionFactory()))
+    return _runner(sessionmaker())
 
 
-def _document_asset() -> KnowledgeFSDocumentResponse:
-    return KnowledgeFSDocumentResponse.model_validate(
+def _metadata_field(name: str = "department", field_type: str = "string") -> MetadataField:
+    page = metadata_field_page(
+        {
+            "data": [
+                {
+                    "id": f"field-{name}",
+                    "name": name,
+                    "type": field_type,
+                    "count": 0,
+                    "rowVersion": 0,
+                    "createdAt": "2026-08-17T00:00:00Z",
+                    "updatedAt": "2026-08-17T00:00:00Z",
+                }
+            ],
+            "nextCursor": None,
+        }
+    )
+    return page.data[0]
+
+
+def _document_asset() -> DocumentAsset:
+    return document_asset(
         {
             "id": _DOCUMENT_ASSET_ID,
             "knowledgeSpaceId": "00000000-0000-0000-0000-000000000008",
@@ -247,8 +555,8 @@ def _document_asset() -> KnowledgeFSDocumentResponse:
     )
 
 
-def _logical_document(*, enabled: bool, row_version: int = 1) -> KnowledgeFSLogicalDocumentResponse:
-    return KnowledgeFSLogicalDocumentResponse.model_validate(
+def _logical_document(*, enabled: bool, row_version: int = 1) -> LogicalDocument:
+    return logical_document(
         {
             "active": {
                 "contentHash": "a" * 64,
@@ -338,7 +646,7 @@ def test_failed_next_checkpoint_dispatch_leaves_a_recoverable_job(
     job = _job(status=KnowledgeFSUpgradeJobStatus.RUNNING, celery_task_id="task-1")
     with sqlite_session_factory.begin() as session:
         session.add(job)
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     snapshots = KnowledgeFSUpgradeSnapshotService(sqlite_session_factory)
 
     assert runner.release_for_dispatch(job_id=job.id, celery_task_id="stale-task") is None
@@ -653,19 +961,40 @@ def test_snapshot_is_immutable_after_the_legacy_dataset_changes(
         owner_id = owner.id
         dataset_id = dataset.id
 
+    models = KnowledgeFSUpgradeResolvedModels(
+        embedding=KnowledgeFSModelIntent(plugin_id="langgenius/openai", provider="openai", model="selected-embedding"),
+        rerank=KnowledgeFSModelIntent(plugin_id="langgenius/cohere", provider="cohere", model="selected-rerank"),
+        reasoning=KnowledgeFSModelIntent(plugin_id="langgenius/anthropic", provider="anthropic", model="selected-llm"),
+    )
     job = KnowledgeFSUpgradeSnapshotService(sqlite_session_factory).create(
         tenant_id=tenant_id,
         dataset_id=dataset_id,
         requested_by_account_id=owner_id,
         idempotency_key="immutable-snapshot",
+        models=models,
     )
     replayed = KnowledgeFSUpgradeSnapshotService(sqlite_session_factory).create(
         tenant_id=tenant_id,
         dataset_id=dataset_id,
         requested_by_account_id=owner_id,
         idempotency_key="immutable-snapshot",
+        models=models,
     )
     assert replayed.id == job.id
+    with pytest.raises(KnowledgeFSUpgradeConflictError, match="model selection"):
+        KnowledgeFSUpgradeSnapshotService(sqlite_session_factory).create(
+            tenant_id=tenant_id,
+            dataset_id=dataset_id,
+            requested_by_account_id=owner_id,
+            idempotency_key="immutable-snapshot",
+            models=KnowledgeFSUpgradeResolvedModels(
+                embedding=models.embedding,
+                rerank=models.rerank,
+                reasoning=KnowledgeFSModelIntent(
+                    plugin_id="langgenius/anthropic", provider="anthropic", model="different-llm"
+                ),
+            ),
+        )
     with sqlite_session_factory.begin() as session:
         persisted_dataset = session.get(Dataset, dataset_id)
         persisted_document = session.get(Document, document.id)
@@ -686,6 +1015,16 @@ def test_snapshot_is_immutable_after_the_legacy_dataset_changes(
         assert persisted_job.config_snapshot["embedding_model"] == "text-embedding-3-large"
         assert persisted_job.config_snapshot["embedding_model_provider"] == "openai"
         assert persisted_job.config_snapshot["retrieval_model"] == {"top_k": 8, "reranking_enable": True}
+        assert persisted_job.resolved_configuration is not None
+        embedding_config = persisted_job.resolved_configuration["embedding"]
+        retrieval_config = persisted_job.resolved_configuration["retrieval"]
+        assert isinstance(embedding_config, dict)
+        assert isinstance(retrieval_config, dict)
+        reasoning_model = retrieval_config["reasoningModel"]
+        assert isinstance(reasoning_model, dict)
+        assert embedding_config["model"] == "selected-embedding"
+        assert reasoning_model["model"] == "selected-llm"
+        assert retrieval_config["topK"] == 8
         assert persisted_job.config_snapshot["enable_api"] is True
         assert persisted_job.config_snapshot["metadata_fields"] == [{"name": "department", "type": "string"}]
         assert snapshot_document.desired_enabled is False
@@ -704,7 +1043,7 @@ def test_finalize_requires_every_document_and_source_handoff(sqlite_session_fact
         session.add(job)
 
     with pytest.raises(KnowledgeFSUpgradeError, match="Not all Dataset documents"):
-        KnowledgeFSUpgradeRunner(sqlite_session_factory)._finalize(job)
+        _runner(sqlite_session_factory)._finalize(job)
 
 
 def test_shared_source_file_lease_is_released_after_every_document_handoff(
@@ -760,34 +1099,25 @@ def test_shared_source_file_lease_is_released_after_every_document_handoff(
         session.add(lease)
 
     staged = FakeStagedUploads(
-        staged=deque([_staged_response("staged-1"), _staged_response("staged-2")]),
-        claimed=deque(
-            [
-                _claimed_response("asset-1", "compilation-1"),
-                _claimed_response("asset-2", "compilation-2"),
-            ]
-        ),
+        staged=[_staged_response("staged-1"), _staged_response("staged-2")],
+        claimed=[
+            _claimed_response("asset-1", "compilation-1"),
+            _claimed_response("asset-2", "compilation-2"),
+        ],
     )
-    monkeypatch.setattr(upgrade_module, "KnowledgeFSStagedUploadService", lambda *_args, **_kwargs: staged)
-    facade = FakeUpgradeFacade(
+    kfs_documents = UpgradeDocumentCalls(
         resolve_document_reference=CallRecorder(
             outcomes=deque(
                 [
-                    KnowledgeFSResolvedDocumentReferenceResponse(document_id="logical-1", revision=1),
-                    KnowledgeFSResolvedDocumentReferenceResponse(document_id="logical-2", revision=1),
+                    ResolvedDocumentReference(document_id="logical-1", revision=1),
+                    ResolvedDocumentReference(document_id="logical-2", revision=1),
                 ]
             )
         )
     )
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime(facade=facade))
     monkeypatch.setattr(upgrade_module.storage, "load", lambda _key: b"shared body")
-    monkeypatch.setattr(
-        upgrade_module.FeatureService,
-        "get_knowledge_file_size_limit",
-        lambda _tenant_id: 15,
-    )
 
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory, kfs_documents, uploads=staged)
     assert runner._submit_next_document(job) is True
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeFileLease, lease.id)
@@ -800,7 +1130,9 @@ def test_shared_source_file_lease_is_released_after_every_document_handoff(
         assert persisted is not None
         assert persisted.status is KnowledgeFSUpgradeFileLeaseStatus.RELEASED
         assert persisted.released_at is not None
-    assert [call["body"] for call in staged.stage_calls] == [b"shared body", b"shared body"]
+    assert [file for _, file in staged.stage_calls] == [
+        UploadedDocumentFile(filename="shared.txt", content_type="text/plain", body=b"shared body")
+    ] * 2
     assert len(staged.claim_calls) == 2
     with sqlite_session_factory() as session:
         identities = {
@@ -817,7 +1149,6 @@ def test_shared_source_file_lease_is_released_after_every_document_handoff(
 @pytest.mark.parametrize(("metadata_fails", "availability_fails"), [(False, False), (True, False), (False, True)])
 def test_reconciler_restores_availability_before_metadata_and_preserves_later_user_edits(
     sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
     metadata_fails: bool,
     availability_fails: bool,
 ) -> None:
@@ -848,12 +1179,10 @@ def test_reconciler_restores_availability_before_metadata_and_preserves_later_us
         session.add(document)
 
     initial = _logical_document(enabled=True, row_version=1)
-    after_availability = initial.model_copy(update={"enabled": False, "row_version": 2})
-    after_metadata = after_availability.model_copy(update={"row_version": 3})
-    facade = FakeUpgradeFacade(
-        list_logical_documents=CallRecorder(
-            result=KnowledgeFSLogicalDocumentListResponse(data=[initial], next_cursor=None)
-        ),
+    after_availability = replace(initial, enabled=False, row_version=2)
+    after_metadata = replace(after_availability, row_version=3)
+    kfs_documents = UpgradeDocumentCalls(
+        list_logical_documents=CallRecorder(result=LogicalDocumentPage(data=(initial,), next_cursor=None)),
         update_document_metadata=CallRecorder(
             result=after_metadata, error=RuntimeError("metadata rejected") if metadata_fails else None
         ),
@@ -861,31 +1190,26 @@ def test_reconciler_restores_availability_before_metadata_and_preserves_later_us
             result=after_availability, error=RuntimeError("availability rejected") if availability_fails else None
         ),
     )
-    monkeypatch.setattr(
-        upgrade_module,
-        "get_knowledge_fs_runtime",
-        lambda _: FakeRuntime(facade=facade),
-    )
 
     reconciler = KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory)
-    assert reconciler.reconcile(job_id=job.id) == int(metadata_fails or availability_fails)
+    assert reconciler.reconcile(job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)) == int(
+        metadata_fails or availability_fails
+    )
     if availability_fails:
-        assert facade.update_document_metadata.calls == []
+        assert kfs_documents.update_document_metadata.calls == []
         with sqlite_session_factory() as session:
             persisted = session.get(KnowledgeFSUpgradeDocument, document.id)
             assert persisted is not None
             assert persisted.availability_reconciled_at is None
-        facade.update_logical_document_availability.error = None
-        assert reconciler.reconcile(job_id=job.id) == 0
+        kfs_documents.update_logical_document_availability.error = None
+        assert reconciler.reconcile(job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)) == 0
 
-    metadata_payload = facade.update_document_metadata.last.kwargs["payload"]
-    assert isinstance(metadata_payload, KnowledgeFSDocumentMetadataPayload)
-    assert metadata_payload.expected_row_version == 2
-    assert metadata_payload.patch == {"department": "support"}
-    availability_payload = facade.update_logical_document_availability.last.kwargs["payload"]
-    assert isinstance(availability_payload, KnowledgeFSDocumentAvailabilityPayload)
-    assert availability_payload.expected_row_version == 1
-    assert availability_payload.enabled is False
+    metadata_call = kfs_documents.update_document_metadata.last.kwargs
+    assert metadata_call["expected_row_version"] == 2
+    assert metadata_call["patch"] == {"department": "support"}
+    availability_call = kfs_documents.update_logical_document_availability.last.kwargs
+    assert availability_call["expected_row_version"] == 1
+    assert availability_call["enabled"] is False
     with sqlite_session_factory() as session:
         persisted = session.scalar(
             select(KnowledgeFSUpgradeDocument).where(KnowledgeFSUpgradeDocument.id == document.id)
@@ -897,14 +1221,12 @@ def test_reconciler_restores_availability_before_metadata_and_preserves_later_us
 
     if metadata_fails:
         # A subsequent metadata retry must not undo an owner's intentional re-enable.
-        reenabled = after_metadata.model_copy(update={"enabled": True, "row_version": 4})
-        facade.list_logical_documents.result = KnowledgeFSLogicalDocumentListResponse(
-            data=[reenabled], next_cursor=None
-        )
-        facade.update_document_metadata.error = None
-        facade.update_document_metadata.result = reenabled.model_copy(update={"row_version": 5})
-        assert reconciler.reconcile(job_id=job.id) == 0
-        assert len(facade.update_logical_document_availability.calls) == 1
+        reenabled = replace(after_metadata, enabled=True, row_version=4)
+        kfs_documents.list_logical_documents.result = LogicalDocumentPage(data=(reenabled,), next_cursor=None)
+        kfs_documents.update_document_metadata.error = None
+        kfs_documents.update_document_metadata.result = replace(reenabled, row_version=5)
+        assert reconciler.reconcile(job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)) == 0
+        assert len(kfs_documents.update_logical_document_availability.calls) == 1
 
 
 def test_metadata_fields_are_created_idempotently() -> None:
@@ -917,35 +1239,209 @@ def test_metadata_fields_are_created_idempotently() -> None:
             ]
         },
     )
-    facade = FakeUpgradeFacade()
-    facade.list_metadata_fields.result = KnowledgeFSMetadataFieldListResponse(
-        data=[
-            {
-                "id": "field-1",
-                "name": "department",
-                "type": "string",
-                "count": 0,
-                "rowVersion": 0,
-                "createdAt": "2026-08-17T00:00:00Z",
-                "updatedAt": "2026-08-17T00:00:00Z",
-            }
-        ],
-        next_cursor=None,
+    kfs_documents = UpgradeDocumentCalls()
+    kfs_documents.list_metadata_fields.result = MetadataFieldPage(
+        data=(_metadata_field("department", "string"),), next_cursor=None
     )
 
-    upgrade_module._migrate_metadata_fields(job, facade)
+    upgrade_module._migrate_metadata_fields(job, RecordedUpgradeDocuments(kfs_documents))
 
-    assert len(facade.create_metadata_field.calls) == 1
-    created = facade.create_metadata_field.last.kwargs["payload"]
-    assert isinstance(created, KnowledgeFSMetadataFieldCreatePayload)
-    assert created.model_dump() == {
+    assert len(kfs_documents.create_metadata_field.calls) == 1
+    assert kfs_documents.create_metadata_field.last.kwargs == {
+        "tenant_id": _TENANT_ID,
+        "account_id": _ACCOUNT_ID,
+        "control_space_id": _CONTROL_SPACE_ID,
         "name": "priority",
-        "type": "number",
+        "field_type": KnowledgeFSMetadataFieldType.NUMBER,
     }
 
 
 def _active_model(provider: str, model: str) -> FakeActiveModel:
     return FakeActiveModel(provider=FakeModelProvider(provider=provider), model=model)
+
+
+def test_upgrade_model_recommendations_preserve_legacy_priority_and_show_unavailable_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    embedding = _active_model("langgenius/openai/openai", "legacy-embedding")
+    rerank = _active_model("langgenius/cohere/cohere", "default-rerank")
+    reasoning = FakeActiveModel(
+        provider=FakeModelProvider(provider="langgenius/anthropic/anthropic"),
+        model="default-llm",
+        status=ModelStatus.CREDENTIAL_REMOVED,
+    )
+    manager = FakeProviderManager(
+        configurations=FakeProviderConfigurations(
+            {
+                ModelType.TEXT_EMBEDDING: [embedding],
+                ModelType.RERANK: [rerank],
+                ModelType.LLM: [reasoning],
+            }
+        ),
+        defaults={},
+    )
+    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+    resolver = KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID)
+    preferences = KnowledgeFSUpgradeModelPreferences(
+        embedding=KnowledgeFSUpgradeModelChoice(provider="openai", model="legacy-embedding"),
+        rerank=KnowledgeFSUpgradeModelChoice(provider="cohere", model="old-rerank"),
+        defaults={
+            ModelType.TEXT_EMBEDDING: KnowledgeFSUpgradeModelChoice(provider="openai", model="default-embedding"),
+            ModelType.RERANK: KnowledgeFSUpgradeModelChoice(provider="cohere", model="default-rerank"),
+            ModelType.LLM: KnowledgeFSUpgradeModelChoice(provider="anthropic", model="default-llm"),
+        },
+    )
+
+    recommendations = resolver.recommend(preferences)
+
+    assert recommendations.embedding.value == preferences.embedding
+    assert recommendations.embedding.source == "legacy"
+    assert recommendations.rerank.value == preferences.defaults[ModelType.RERANK]
+    assert recommendations.rerank.source == "workspace_default"
+    assert recommendations.reasoning.available is False
+    assert recommendations.reasoning.unavailable_reason == "credential-removed"
+    with pytest.raises(KnowledgeFSUpgradeModelsUnavailableError) as error:
+        resolver.resolve_recommendations(preferences)
+    assert [(issue.field, issue.reason) for issue in error.value.issues] == [("reasoning", "credential-removed")]
+
+
+def test_upgrade_model_recommendations_resolve_active_workspace_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    models = {
+        ModelType.TEXT_EMBEDDING: _active_model("langgenius/openai/openai", "default-embedding"),
+        ModelType.RERANK: _active_model("langgenius/cohere/cohere", "default-rerank"),
+        ModelType.LLM: _active_model("langgenius/anthropic/anthropic", "default-reasoning"),
+    }
+    manager = FakeProviderManager(
+        configurations=FakeProviderConfigurations({model_type: [model] for model_type, model in models.items()}),
+        defaults=models,
+    )
+    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+    preferences = KnowledgeFSUpgradeModelPreferences(
+        embedding=None,
+        rerank=None,
+        defaults={
+            model_type: KnowledgeFSUpgradeModelChoice(provider=model.provider.provider, model=model.model)
+            for model_type, model in models.items()
+        },
+    )
+
+    resolved = KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID).resolve_recommendations(preferences)
+
+    assert resolved.embedding.model == "default-embedding"
+    assert resolved.rerank.model == "default-rerank"
+    assert resolved.reasoning.model == "default-reasoning"
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_reason"),
+    [
+        (ModelStatus.NO_CONFIGURE, "no-configure"),
+        (ModelStatus.NO_PERMISSION, "no-permission"),
+        (ModelStatus.DISABLED, "disabled"),
+    ],
+)
+def test_upgrade_model_validation_reports_unavailable_provider_status(
+    monkeypatch: pytest.MonkeyPatch, status: ModelStatus, expected_reason: str
+) -> None:
+    embedding = FakeActiveModel(
+        provider=FakeModelProvider(provider="langgenius/openai/openai"), model="embedding", status=status
+    )
+    manager = FakeProviderManager(
+        configurations=FakeProviderConfigurations(
+            {
+                ModelType.TEXT_EMBEDDING: [embedding],
+                ModelType.RERANK: [_active_model("langgenius/cohere/cohere", "rerank")],
+                ModelType.LLM: [_active_model("langgenius/anthropic/anthropic", "reasoning")],
+            }
+        ),
+        defaults={},
+    )
+    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+    choices = KnowledgeFSUpgradeModelsPayload(
+        embedding=KnowledgeFSUpgradeModelChoice(provider="openai", model="embedding"),
+        rerank=KnowledgeFSUpgradeModelChoice(provider="cohere", model="rerank"),
+        reasoning=KnowledgeFSUpgradeModelChoice(provider="anthropic", model="reasoning"),
+    )
+
+    with pytest.raises(KnowledgeFSUpgradeModelsUnavailableError) as error:
+        KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID).validate(choices)
+
+    assert [(issue.field, issue.reason) for issue in error.value.issues] == [("embedding", expected_reason)]
+
+
+def test_upgrade_model_validation_reports_each_unavailable_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    embedding = _active_model("langgenius/openai/openai", "embedding")
+    rerank = FakeActiveModel(
+        provider=FakeModelProvider(provider="langgenius/cohere/cohere"), model="rerank", deprecated=True
+    )
+    reasoning = FakeActiveModel(
+        provider=FakeModelProvider(provider="langgenius/anthropic/anthropic"),
+        model="reasoning",
+        status=ModelStatus.QUOTA_EXCEEDED,
+    )
+    manager = FakeProviderManager(
+        configurations=FakeProviderConfigurations(
+            {
+                ModelType.TEXT_EMBEDDING: [embedding],
+                ModelType.RERANK: [rerank],
+                ModelType.LLM: [reasoning],
+            }
+        ),
+        defaults={},
+    )
+    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+    resolver = KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID)
+
+    with pytest.raises(KnowledgeFSUpgradeModelsUnavailableError) as error:
+        resolver.validate(
+            KnowledgeFSUpgradeModelsPayload(
+                embedding=KnowledgeFSUpgradeModelChoice(provider="langgenius/cohere/cohere", model="rerank"),
+                rerank=KnowledgeFSUpgradeModelChoice(provider="cohere", model="rerank"),
+                reasoning=KnowledgeFSUpgradeModelChoice(provider="anthropic", model="reasoning"),
+            )
+        )
+
+    assert [(issue.field, issue.reason) for issue in error.value.issues] == [
+        ("embedding", "not_found"),
+        ("rerank", "deprecated"),
+        ("reasoning", "quota-exceeded"),
+    ]
+
+
+def test_upgrade_model_validation_keeps_the_explicit_active_choices(monkeypatch: pytest.MonkeyPatch) -> None:
+    manager = FakeProviderManager(
+        configurations=FakeProviderConfigurations(
+            {
+                ModelType.TEXT_EMBEDDING: [_active_model("langgenius/openai/openai", "chosen-embedding")],
+                ModelType.RERANK: [_active_model("langgenius/cohere/cohere", "chosen-rerank")],
+                ModelType.LLM: [_active_model("langgenius/anthropic/anthropic", "chosen-llm")],
+            }
+        ),
+        defaults={},
+    )
+    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+
+    resolved = KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID).validate(
+        KnowledgeFSUpgradeModelsPayload(
+            embedding=KnowledgeFSUpgradeModelChoice(provider="openai", model="chosen-embedding"),
+            rerank=KnowledgeFSUpgradeModelChoice(provider="cohere", model="chosen-rerank"),
+            reasoning=KnowledgeFSUpgradeModelChoice(provider="anthropic", model="chosen-llm"),
+        )
+    )
+
+    assert resolved.embedding == KnowledgeFSModelIntent(
+        plugin_id="langgenius/openai", provider="openai", model="chosen-embedding"
+    )
+    assert resolved.rerank == KnowledgeFSModelIntent(
+        plugin_id="langgenius/cohere", provider="cohere", model="chosen-rerank"
+    )
+    assert resolved.reasoning == KnowledgeFSModelIntent(
+        plugin_id="langgenius/anthropic", provider="anthropic", model="chosen-llm"
+    )
 
 
 def test_configuration_prefers_active_legacy_models_and_uses_default_reasoning(
@@ -1098,21 +1594,17 @@ def test_access_migration_maps_visibility_members_channels_api_and_tags_without_
     with sqlite_session_factory.begin() as session:
         session.add(job)
 
-    facade = FakeUpgradeFacade()
+    kfs_documents = UpgradeDocumentCalls()
     control_plane = FakeControlPlane()
     app_bindings = FakeAppBindings()
-    space_tags = FakeSpaceTags()
-    runtime = FakeRuntime(
-        facade=facade,
-        control_plane=control_plane,
-        app_bindings=app_bindings,
-        space_tags=space_tags,
-    )
+    log = EngineLog()
+    log.reset({"tags.replace_tags": lambda: []})
+    runtime = FakeRuntime(control_plane=control_plane, app_bindings=app_bindings)
     monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: runtime)
 
-    KnowledgeFSUpgradeRunner(sqlite_session_factory)._migrate_access(job)
+    _runner(sqlite_session_factory, kfs_documents, spaces=_spaces(log))._migrate_access(job)
 
-    assert facade.list_metadata_fields.calls == []
+    assert kfs_documents.list_metadata_fields.calls == []
     members = control_plane.replace_members.last.kwargs["members"]
     assert isinstance(members, list)
     assert len(members) == 1
@@ -1128,7 +1620,17 @@ def test_access_migration_maps_visibility_members_channels_api_and_tags_without_
     assert external_access.workflow_enabled is True
     assert external_access.mcp_enabled is False
     assert app_bindings.upsert.calls == []
-    assert space_tags.replace_tags.last.kwargs["tag_ids"] == job.tag_ids_snapshot
+    assert log.calls == [
+        [
+            "tags.replace_tags",
+            {
+                "tenant_id": job.tenant_id,
+                "account_id": job.owner_account_id,
+                "control_space_id": job.new_control_space_id,
+                "tag_ids": job.tag_ids_snapshot,
+            },
+        ]
+    ]
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeJob, job.id)
         assert persisted is not None
@@ -1198,7 +1700,7 @@ def test_runner_failure_loading_and_running_state_are_persisted(
         )
         session.add(lease)
 
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert KnowledgeFSUpgradeSnapshotService(sqlite_session_factory).claim_enqueue(
         tenant_id=_TENANT_ID, job_id=job.id, task_id="task-2"
     )
@@ -1224,6 +1726,39 @@ def test_runner_failure_loading_and_running_state_are_persisted(
     runner.fail(
         job_id="00000000-0000-0000-0000-000000000099", celery_task_id="missing-task", error=RuntimeError("ignored")
     )
+
+
+@pytest.mark.parametrize(
+    "broker_error",
+    [KnowledgeFSProductNotFoundError("Control space was not found"), PermissionError("Operation is not allowed")],
+)
+def test_runner_failure_records_the_broker_error_behind_a_space_access_refusal(
+    sqlite_session_factory: sessionmaker[Session], broker_error: Exception
+) -> None:
+    job = _job(status=KnowledgeFSUpgradeJobStatus.QUEUED)
+    with sqlite_session_factory.begin() as session:
+        session.add(job)
+    runner = _runner(sqlite_session_factory)
+    assert KnowledgeFSUpgradeSnapshotService(sqlite_session_factory).claim_enqueue(
+        tenant_id=_TENANT_ID, job_id=job.id, task_id="task-2"
+    )
+    runner._mark_running(job_id=job.id, celery_task_id="task-2")
+    access = CapabilitySpaceAccess(load_issuer=lambda: RecordingCapabilityIssuer(error=broker_error))
+    with pytest.raises((KnowledgeFSSpaceNotFoundError, KnowledgeFSAccessDeniedError)) as refused:
+        access.authorize(
+            workspace_id=_TENANT_ID,
+            account_id=_ACCOUNT_ID,
+            control_space_id="space-1",
+            operation=KnowledgeFSOperation.DELETE_LOGICAL_DOCUMENT,
+        )
+
+    runner.fail(job_id=job.id, celery_task_id="task-2", error=refused.value)
+
+    with sqlite_session_factory() as session:
+        persisted = session.get(KnowledgeFSUpgradeJob, job.id)
+        assert persisted is not None
+        assert persisted.last_error_code == type(broker_error).__name__
+        assert persisted.last_error_message == str(broker_error)
 
 
 def _resolved_configuration() -> dict[str, object]:
@@ -1254,33 +1789,28 @@ def test_runner_creates_space_and_advances_after_activation(
         stage=KnowledgeFSUpgradeStage.VALIDATING,
         total_sources=1,
         config_snapshot={"name": "Legacy", "description": "Description", "icon": "book"},
+        resolved_configuration=_resolved_configuration(),
     )
     with sqlite_session_factory.begin() as session:
         session.add(job)
 
-    application = FakeApplication(
-        create_space=CallRecorder(
-            result=KnowledgeFSSpaceCreateResponse(
-                control_space_id=_CONTROL_SPACE_ID,
-                state=KnowledgeFSControlSpaceState.PROVISIONING,
-                operation_id="operation-1",
-                model_setup_required=False,
-            )
+    commands = ProvisionCommands(
+        KnowledgeFSProvisionIntentResult(
+            control_space=control_space_row(id=_CONTROL_SPACE_ID, state=KnowledgeFSControlSpaceState.PROVISIONING),
+            outbox=lifecycle_outbox(KnowledgeFSLifecycleOperation.PROVISION),
+            model_setup_required=False,
         )
     )
-    monkeypatch.setattr(upgrade_module, "_resolve_configuration", lambda _job: _resolved_configuration())
-    monkeypatch.setattr(
-        upgrade_module,
-        "get_knowledge_fs_runtime",
-        lambda _: FakeRuntime(application=application),
-    )
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    log = EngineLog()
+    log.reset({})
+    monkeypatch.setattr(upgrade_module, "_resolve_configuration", lambda _job: pytest.fail("models were reselected"))
+    runner = _runner(sqlite_session_factory, spaces=_spaces(log, commands))
     runner._create_space(job)
 
-    payload = application.create_space.last.kwargs["payload"]
-    assert isinstance(payload, KnowledgeFSSpaceCreatePayload)
-    assert payload.name == "Legacy"
-    assert payload.idempotency_key == f"upgrade:{job.id}:space"
+    [intent] = commands.intents
+    assert intent.name == "Legacy"
+    assert intent.idempotency_key == f"upgrade:{job.id}:space"
+    assert intent.visibility is KnowledgeFSControlSpaceVisibility.ONLY_ME
     with sqlite_session_factory.begin() as session:
         persisted = session.get(KnowledgeFSUpgradeJob, job.id)
         assert persisted is not None
@@ -1311,7 +1841,7 @@ def test_runner_waiting_for_space_reports_each_invalid_state(
     job = _job(status=KnowledgeFSUpgradeJobStatus.RUNNING, stage=KnowledgeFSUpgradeStage.WAITING_FOR_SPACE)
     with sqlite_session_factory.begin() as session:
         session.add(job)
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
 
     with pytest.raises(KnowledgeFSUpgradeError, match="reference is missing"):
         runner._advance_when_space_is_active(job)
@@ -1403,7 +1933,7 @@ def test_runner_creates_source_and_marks_its_documents_handed_off(
         )
     )
     monkeypatch.setattr(upgrade_module, "submit_initial_source_for_upgrade", submit)
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert runner._create_next_source(job) is True
     assert len(submit.calls) == 1
 
@@ -1453,7 +1983,7 @@ def test_runner_source_failure_is_retryable_or_persisted(
 
     error: Exception = KnowledgeFSInitialSourceNotReadyError("busy") if not_ready else RuntimeError("source failed")
     monkeypatch.setattr(upgrade_module, "submit_initial_source_for_upgrade", CallRecorder(error=error))
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
 
     expected_error = KnowledgeFSUpgradeNotReadyError if not_ready else RuntimeError
     with pytest.raises(expected_error):
@@ -1495,7 +2025,7 @@ def test_runner_document_boundaries_and_successful_finalize(
         )
         session.add(document)
 
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     with pytest.raises(KnowledgeFSUpgradeError, match="no source file reference"):
         runner._submit_next_document(job)
     with sqlite_session_factory.begin() as session:
@@ -1637,7 +2167,7 @@ def test_notion_credential_resolution_prefers_direct_then_workspace_match(
         direct_id = direct.id
         fallback_id = fallback.id
 
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert (
         runner._resolve_notion_credential(
             tenant_id=_TENANT_ID,
@@ -1674,7 +2204,7 @@ def test_notion_credential_resolution_handles_single_fallback_and_missing(
         session.flush()
         only_id = only.id
 
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert (
         runner._resolve_notion_credential(
             tenant_id=single_tenant_id,
@@ -1723,9 +2253,7 @@ def test_document_submission_persists_missing_file_and_invalid_body_errors(
         session.add(missing)
 
     staged = FakeStagedUploads()
-    monkeypatch.setattr(upgrade_module, "KnowledgeFSStagedUploadService", lambda *_args, **_kwargs: staged)
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime(facade=FakeUpgradeFacade()))
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory, uploads=staged)
     with pytest.raises(KnowledgeFSUpgradeError, match="source file is unavailable"):
         runner._submit_next_document(job)
 
@@ -1775,7 +2303,7 @@ def test_document_submission_persists_missing_file_and_invalid_body_errors(
 
 
 def test_reconciler_records_missing_remote_document_and_remote_error(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     source_key = "website:firecrawl:job:1"
     job = _job(
@@ -1825,15 +2353,19 @@ def test_reconciler_records_missing_remote_document_and_remote_error(
         )
         session.add_all([source, missing, remote_error])
 
-    facade = FakeUpgradeFacade(
+    kfs_documents = UpgradeDocumentCalls(
         list_logical_documents=CallRecorder(
-            result=KnowledgeFSLogicalDocumentListResponse(data=[_logical_document(enabled=True)], next_cursor=None)
+            result=LogicalDocumentPage(data=(_logical_document(enabled=True),), next_cursor=None)
         ),
         update_document_metadata=CallRecorder(error=RuntimeError("remote metadata failed")),
     )
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime(facade=facade))
 
-    assert KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory).reconcile(job_id=job.id) == 2
+    assert (
+        KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory).reconcile(
+            job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)
+        )
+        == 2
+    )
     with sqlite_session_factory() as session:
         persisted_missing = session.get(KnowledgeFSUpgradeDocument, missing.id)
         persisted_error = session.get(KnowledgeFSUpgradeDocument, remote_error.id)
@@ -1863,7 +2395,7 @@ def test_retry_reclaims_abandoned_worker_and_publication_claims(
     with patch("tasks.knowledge_fs_upgrade_tasks.run_knowledge_fs_upgrade.apply_async") as publish:
         enqueue_upgrade_job(snapshots, _TENANT_ID, job.id)
     task_id = publish.call_args.kwargs["task_id"]
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert runner.run_next(job_id=job.id, celery_task_id="lost-task") is None
     assert runner.run_next(job_id=job.id, celery_task_id=task_id) is False
     # Redelivery after the final commit must still trigger document reconciliation.
@@ -1886,7 +2418,7 @@ def test_live_checkpoint_cannot_be_stolen_by_retry_or_duplicate_delivery(
     assert retried.status is KnowledgeFSUpgradeJobStatus.RUNNING
     assert not snapshots.claim_enqueue(tenant_id=_TENANT_ID, job_id=job.id, task_id="another-task")
     assert snapshots.recover_stalled_jobs() == []
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     with pytest.raises(KnowledgeFSUpgradeBusyError):
         runner.run_next(job_id=job.id, celery_task_id="live-task")
     runner.fail(job_id=job.id, celery_task_id="obsolete-task", error=ValueError("obsolete"))
@@ -1940,7 +2472,7 @@ def test_broker_redelivery_resumes_the_expired_checkpoint(sqlite_session_factory
     job.updated_at = naive_utc_now() - UPGRADE_DELIVERY_TIMEOUT - timedelta(seconds=1)
     with sqlite_session_factory.begin() as session:
         session.add(job)
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert runner.run_next(job_id=job.id, celery_task_id="redelivered-task") is False
 
 
@@ -1950,7 +2482,7 @@ def test_provisioning_retry_releases_execution_but_keeps_delivery_identity(
     job = _job(status=KnowledgeFSUpgradeJobStatus.RUNNING, celery_task_id="task-1")
     with sqlite_session_factory.begin() as session:
         session.add(job)
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     runner.release_for_retry(job_id=job.id, celery_task_id="obsolete-task")
     with pytest.raises(KnowledgeFSUpgradeBusyError):
         runner._mark_running(job_id=job.id, celery_task_id="task-1")
@@ -1994,7 +2526,6 @@ def _pending_reconciliation_job(
 @pytest.mark.parametrize("identity_saved", [False, True])
 def test_reconciliation_disables_documents_without_an_active_revision(
     sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
     status: str,
     identity_saved: bool,
 ) -> None:
@@ -2004,27 +2535,22 @@ def test_reconciliation_disables_documents_without_an_active_revision(
         job.status = KnowledgeFSUpgradeJobStatus.SUCCEEDED
         if identity_saved:
             document.new_logical_document_id = _LOGICAL_DOCUMENT_ID
-    initial = _logical_document(enabled=True).model_copy(update={"active": None, "status": status})
-    disabled = initial.model_copy(update={"enabled": False, "row_version": 2})
-    facade = FakeUpgradeFacade(
-        list_logical_documents=CallRecorder(
-            result=KnowledgeFSLogicalDocumentListResponse(data=[initial], next_cursor=None)
-        ),
+    initial = replace(_logical_document(enabled=True), active=None, status=KnowledgeFSLogicalDocumentStatus(status))
+    disabled = replace(initial, enabled=False, row_version=2)
+    kfs_documents = UpgradeDocumentCalls(
+        list_logical_documents=CallRecorder(result=LogicalDocumentPage(data=(initial,), next_cursor=None)),
         get_logical_document=CallRecorder(result=initial),
         update_logical_document_availability=CallRecorder(result=disabled),
     )
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime(facade=facade))
 
     reconciler = KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory)
-    assert reconciler.reconcile(job_id=job.id) == 0
-    assert reconciler.reconcile(job_id=job.id) == 0
-    assert len(facade.update_logical_document_availability.calls) == 1
-    assert facade.update_logical_document_availability.last.kwargs["document_id"] == _LOGICAL_DOCUMENT_ID
-    payload = facade.update_logical_document_availability.last.kwargs["payload"]
-    assert isinstance(payload, KnowledgeFSDocumentAvailabilityPayload)
-    assert payload.enabled is False
+    assert reconciler.reconcile(job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)) == 0
+    assert reconciler.reconcile(job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)) == 0
+    assert len(kfs_documents.update_logical_document_availability.calls) == 1
+    assert kfs_documents.update_logical_document_availability.last.kwargs["document_id"] == _LOGICAL_DOCUMENT_ID
+    assert kfs_documents.update_logical_document_availability.last.kwargs["enabled"] is False
     if not identity_saved:
-        assert facade.resolve_document_reference.last.kwargs == {
+        assert kfs_documents.resolve_document_reference.last.kwargs == {
             "tenant_id": _TENANT_ID,
             "account_id": _ACCOUNT_ID,
             "control_space_id": _CONTROL_SPACE_ID,
@@ -2039,29 +2565,34 @@ def test_reconciliation_disables_documents_without_an_active_revision(
         assert persisted.state_reconciled_at is not None
 
 
-def _deletion_task() -> KnowledgeFSBackgroundTaskResponse:
-    return KnowledgeFSBackgroundTaskResponse.model_validate(
+def _deletion_task() -> BackgroundTask:
+    return background_task_page(
         {
-            "id": "deletion-job",
-            "knowledgeSpaceId": "space-1",
-            "documentId": _LOGICAL_DOCUMENT_ID,
-            "operation": "document_delete",
-            "taskKind": "document_bulk",
-            "state": "completed",
-            "canCancel": False,
-            "canRetry": False,
-            "progressCompleted": 1,
-            "progressFailed": 0,
-            "progressPercent": 100,
-            "progressTotal": 1,
-            "createdAt": "2026-10-21T00:00:00Z",
-            "updatedAt": "2026-10-21T00:00:01Z",
+            "data": [
+                {
+                    "id": "deletion-job",
+                    "knowledgeSpaceId": "space-1",
+                    "documentId": _LOGICAL_DOCUMENT_ID,
+                    "operation": "document_delete",
+                    "taskKind": "document_bulk",
+                    "state": "completed",
+                    "canCancel": False,
+                    "canRetry": False,
+                    "progressCompleted": 1,
+                    "progressFailed": 0,
+                    "progressPercent": 100,
+                    "progressTotal": 1,
+                    "createdAt": "2026-10-21T00:00:00Z",
+                    "updatedAt": "2026-10-21T00:00:01Z",
+                }
+            ],
+            "nextCursor": None,
         }
-    )
+    ).data[0]
 
 
-def _deletion_receipt() -> KnowledgeFSDurableDeletionJobResponse:
-    return KnowledgeFSDurableDeletionJobResponse.model_validate(
+def _deletion_receipt() -> DeletionJob:
+    return deletion_job(
         {
             "id": "deletion-job",
             "knowledgeSpaceId": "space-1",
@@ -2077,7 +2608,7 @@ def _deletion_receipt() -> KnowledgeFSDurableDeletionJobResponse:
 
 @pytest.mark.parametrize("evidence", ["completed", "running", "wrong_document", "wrong_space", "wrong_type", "absent"])
 def test_deleted_upgrade_document_requires_matching_completed_deletion_evidence(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, evidence: str
+    sqlite_session_factory: sessionmaker[Session], evidence: str
 ) -> None:
     job, document = _pending_reconciliation_job(sqlite_session_factory)
     with sqlite_session_factory.begin() as session:
@@ -2086,34 +2617,33 @@ def test_deleted_upgrade_document_requires_matching_completed_deletion_evidence(
         document.new_logical_document_id = _LOGICAL_DOCUMENT_ID
     receipt = _deletion_receipt()
     if evidence == "running":
-        receipt = receipt.model_copy(update={"run_state": "running", "checkpoint": "quiescing"})
+        receipt = replace(
+            receipt, run_state=KnowledgeFSDeletionRunState.RUNNING, checkpoint=KnowledgeFSDeletionCheckpoint.QUIESCING
+        )
     elif evidence == "wrong_document":
-        receipt = receipt.model_copy(update={"target_id": "another-document"})
+        receipt = replace(receipt, target_id="another-document")
     elif evidence == "wrong_space":
-        receipt = receipt.model_copy(update={"knowledge_space_id": "another-space"})
+        receipt = replace(receipt, knowledge_space_id="another-space")
     elif evidence == "wrong_type":
-        receipt = receipt.model_copy(update={"target_type": "document"})
-    facade = FakeUpgradeFacade(
-        list_logical_documents=CallRecorder(result=KnowledgeFSLogicalDocumentListResponse(data=[], next_cursor=None)),
+        receipt = replace(receipt, target_type=KnowledgeFSDeletionTargetType.DOCUMENT)
+    kfs_documents = UpgradeDocumentCalls(
+        list_logical_documents=CallRecorder(result=_EMPTY_LOGICAL_PAGE),
         list_background_tasks=CallRecorder(
             outcomes=deque(
                 [
-                    KnowledgeFSBackgroundTaskListResponse(data=[], next_cursor="second-page"),
-                    KnowledgeFSBackgroundTaskListResponse(
-                        data=[] if evidence == "absent" else [_deletion_task()], next_cursor=None
-                    ),
+                    BackgroundTaskPage(data=(), next_cursor="second-page"),
+                    BackgroundTaskPage(data=() if evidence == "absent" else (_deletion_task(),), next_cursor=None),
                 ]
             )
         ),
         get_deletion_job=CallRecorder(result=receipt),
     )
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime(facade=facade))
 
-    assert KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory).reconcile(job_id=job.id) == int(
-        evidence != "completed"
-    )
-    assert facade.list_background_tasks.last.kwargs["cursor"] == "second-page"
-    assert facade.update_logical_document_availability.calls == []
+    assert KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory).reconcile(
+        job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)
+    ) == int(evidence != "completed")
+    assert kfs_documents.list_background_tasks.last.kwargs["cursor"] == "second-page"
+    assert kfs_documents.update_logical_document_availability.calls == []
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeDocument, document.id)
         assert persisted is not None
@@ -2122,23 +2652,20 @@ def test_deleted_upgrade_document_requires_matching_completed_deletion_evidence(
 
 
 def test_reconciliation_preserves_resolved_identity_when_availability_write_fails(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     job, document = _pending_reconciliation_job(sqlite_session_factory)
     with sqlite_session_factory.begin() as session:
         session.add(job)
         job.status = KnowledgeFSUpgradeJobStatus.SUCCEEDED
-    failed = _logical_document(enabled=True).model_copy(update={"active": None, "status": "failed"})
-    facade = FakeUpgradeFacade(
-        list_logical_documents=CallRecorder(
-            result=KnowledgeFSLogicalDocumentListResponse(data=[failed], next_cursor=None)
-        ),
+    failed = replace(_logical_document(enabled=True), active=None, status=KnowledgeFSLogicalDocumentStatus.FAILED)
+    kfs_documents = UpgradeDocumentCalls(
+        list_logical_documents=CallRecorder(result=LogicalDocumentPage(data=(failed,), next_cursor=None)),
         get_logical_document=CallRecorder(result=failed),
         update_logical_document_availability=CallRecorder(error=RuntimeError("upstream unavailable")),
     )
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime(facade=facade))
     reconciler = KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory)
-    assert reconciler.reconcile(job_id=job.id) == 1
+    assert reconciler.reconcile(job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)) == 1
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeDocument, document.id)
         assert persisted is not None
@@ -2146,35 +2673,37 @@ def test_reconciliation_preserves_resolved_identity_when_availability_write_fail
         assert persisted.availability_reconciled_at is None
     # The owner deletes the failed document before the next delivery. Recovery can
     # still use the saved identity, even after all asset/revision rows disappear.
-    facade.list_logical_documents.result = KnowledgeFSLogicalDocumentListResponse(data=[], next_cursor=None)
-    facade.get_logical_document.error = KnowledgeFSProductResourceNotFoundError("Document not found")
-    facade.list_background_tasks.result = KnowledgeFSBackgroundTaskListResponse(
-        data=[_deletion_task()], next_cursor=None
-    )
-    facade.get_deletion_job.result = _deletion_receipt()
-    assert reconciler.reconcile(job_id=job.id) == 0
-    assert len(facade.resolve_document_reference.calls) == 1
+    kfs_documents.list_logical_documents.result = _EMPTY_LOGICAL_PAGE
+    kfs_documents.get_logical_document.error = KnowledgeFSProductResourceNotFoundError("Document not found")
+    kfs_documents.list_background_tasks.result = BackgroundTaskPage(data=(_deletion_task(),), next_cursor=None)
+    kfs_documents.get_deletion_job.result = _deletion_receipt()
+    assert reconciler.reconcile(job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)) == 0
+    assert len(kfs_documents.resolve_document_reference.calls) == 1
 
 
 @pytest.mark.parametrize("failure_at", ["get_document", "resolve_document_reference", "get_logical_document"])
 def test_reconciliation_keeps_gate_closed_when_identity_resolution_is_unavailable(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, failure_at: str
+    sqlite_session_factory: sessionmaker[Session], failure_at: str
 ) -> None:
     job, document = _pending_reconciliation_job(sqlite_session_factory)
     with sqlite_session_factory.begin() as session:
         session.add(job)
         job.status = KnowledgeFSUpgradeJobStatus.SUCCEEDED
-    facade = FakeUpgradeFacade(
-        list_logical_documents=CallRecorder(result=KnowledgeFSLogicalDocumentListResponse(data=[], next_cursor=None)),
+    kfs_documents = UpgradeDocumentCalls(
+        list_logical_documents=CallRecorder(result=_EMPTY_LOGICAL_PAGE),
     )
     recorder = {
-        "get_document": facade.get_document,
-        "resolve_document_reference": facade.resolve_document_reference,
-        "get_logical_document": facade.get_logical_document,
+        "get_document": kfs_documents.get_document,
+        "resolve_document_reference": kfs_documents.resolve_document_reference,
+        "get_logical_document": kfs_documents.get_logical_document,
     }[failure_at]
     recorder.error = RuntimeError("upstream unavailable")
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime(facade=facade))
-    assert KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory).reconcile(job_id=job.id) == 1
+    assert (
+        KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory).reconcile(
+            job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)
+        )
+        == 1
+    )
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeDocument, document.id)
         assert persisted is not None
@@ -2184,7 +2713,7 @@ def test_reconciliation_keeps_gate_closed_when_identity_resolution_is_unavailabl
 
 
 def test_reconciliation_converts_snapshot_time_metadata_and_omits_classic_builtin_fields(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     job, document = _pending_reconciliation_job(sqlite_session_factory)
     snapshot = {
@@ -2215,25 +2744,26 @@ def test_reconciliation_converts_snapshot_time_metadata_and_omits_classic_builti
         # This also covers successful jobs stranded by the previous raw metadata patch.
         document.state_reconcile_error = "Metadata field due_date requires a time value"
     initial = _logical_document(enabled=True)
-    disabled = initial.model_copy(update={"enabled": False, "row_version": 2})
-    facade = FakeUpgradeFacade(
-        list_logical_documents=CallRecorder(
-            result=KnowledgeFSLogicalDocumentListResponse(data=[initial], next_cursor=None)
-        ),
+    disabled = replace(initial, enabled=False, row_version=2)
+    kfs_documents = UpgradeDocumentCalls(
+        list_logical_documents=CallRecorder(result=LogicalDocumentPage(data=(initial,), next_cursor=None)),
         update_logical_document_availability=CallRecorder(result=disabled),
-        update_document_metadata=CallRecorder(result=disabled.model_copy(update={"row_version": 3})),
+        update_document_metadata=CallRecorder(result=replace(disabled, row_version=3)),
     )
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime(facade=facade))
-    assert KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory).reconcile(job_id=job.id) == 0
-    payload = facade.update_document_metadata.last.kwargs["payload"]
-    assert isinstance(payload, KnowledgeFSDocumentMetadataPayload)
-    assert payload.patch == {
+    assert (
+        KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory).reconcile(
+            job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)
+        )
+        == 0
+    )
+    metadata_call = kfs_documents.update_document_metadata.last.kwargs
+    assert metadata_call["patch"] == {
         "department": "support",
         "due_date": "2021-01-01T00:00:00.125000Z",
         "optional_date": None,
         "weight": 2.5,
     }
-    assert payload.expected_row_version == 2
+    assert metadata_call["expected_row_version"] == 2
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeDocument, document.id)
         assert persisted is not None
@@ -2244,7 +2774,7 @@ def test_reconciliation_converts_snapshot_time_metadata_and_omits_classic_builti
 
 @pytest.mark.parametrize("value", [True, "invalid-time", 10**20])
 def test_invalid_legacy_metadata_does_not_block_restoring_document_availability(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, value: object
+    sqlite_session_factory: sessionmaker[Session], value: object
 ) -> None:
     job, document = _pending_reconciliation_job(sqlite_session_factory)
     with sqlite_session_factory.begin() as session:
@@ -2253,15 +2783,17 @@ def test_invalid_legacy_metadata_does_not_block_restoring_document_availability(
         job.config_snapshot = {"metadata_fields": [{"name": "due_date", "type": "time"}]}
         document.metadata_snapshot = {"due_date": value}
     initial = _logical_document(enabled=True)
-    facade = FakeUpgradeFacade(
-        list_logical_documents=CallRecorder(
-            result=KnowledgeFSLogicalDocumentListResponse(data=[initial], next_cursor=None)
-        ),
-        update_logical_document_availability=CallRecorder(result=initial.model_copy(update={"enabled": False})),
+    kfs_documents = UpgradeDocumentCalls(
+        list_logical_documents=CallRecorder(result=LogicalDocumentPage(data=(initial,), next_cursor=None)),
+        update_logical_document_availability=CallRecorder(result=replace(initial, enabled=False)),
     )
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime(facade=facade))
-    assert KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory).reconcile(job_id=job.id) == 1
-    assert facade.update_document_metadata.calls == []
+    assert (
+        KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory).reconcile(
+            job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)
+        )
+        == 1
+    )
+    assert kfs_documents.update_document_metadata.calls == []
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeDocument, document.id)
         assert persisted is not None
@@ -2280,9 +2812,7 @@ def test_recovery_sweep_finds_parent_success_without_a_reconciliation_claim(
 
     job, _ = _pending_reconciliation_job(sqlite_session_factory)
     # The parent commits success, then its process dies before claiming any follow-up.
-    assert (
-        KnowledgeFSUpgradeRunner(sqlite_session_factory).run_next(job_id=job.id, celery_task_id="parent-task") is False
-    )
+    assert _runner(sqlite_session_factory).run_next(job_id=job.id, celery_task_id="parent-task") is False
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeJob, job.id)
         assert persisted is not None
@@ -2313,7 +2843,13 @@ def test_final_reconciliation_publication_failure_is_recovered_after_parent_succ
     job, document = _pending_reconciliation_job(sqlite_session_factory)
     run_knowledge_fs_upgrade.request_stack.push(Context(id="parent-task", retries=0))
     try:
-        with patch.object(reconcile_knowledge_fs_upgrade_documents, "apply_async", side_effect=OSError("broker down")):
+        with (
+            patch(
+                "tasks.knowledge_fs_upgrade_tasks.application_services",
+                return_value=_task_services(UpgradeDocumentCalls()),
+            ),
+            patch.object(reconcile_knowledge_fs_upgrade_documents, "apply_async", side_effect=OSError("broker down")),
+        ):
             run_knowledge_fs_upgrade.run(job_id=job.id)
     finally:
         run_knowledge_fs_upgrade.pop_request()
@@ -2331,13 +2867,11 @@ def test_final_reconciliation_publication_failure_is_recovered_after_parent_succ
     task_id = dispatch.call_args.kwargs["task_id"]
 
     initial = _logical_document(enabled=True)
-    facade = FakeUpgradeFacade(
-        list_logical_documents=CallRecorder(
-            result=KnowledgeFSLogicalDocumentListResponse(data=[initial], next_cursor=None)
-        ),
-        update_logical_document_availability=CallRecorder(result=initial.model_copy(update={"enabled": False})),
+    kfs_documents = UpgradeDocumentCalls(
+        list_logical_documents=CallRecorder(result=LogicalDocumentPage(data=(initial,), next_cursor=None)),
+        update_logical_document_availability=CallRecorder(result=replace(initial, enabled=False)),
     )
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime(facade=facade))
+    monkeypatch.setattr("tasks.knowledge_fs_upgrade_tasks.application_services", lambda: _task_services(kfs_documents))
     reconcile_knowledge_fs_upgrade_documents.request_stack.push(Context(id=task_id))
     try:
         reconcile_knowledge_fs_upgrade_documents.run(job_id=job.id)
@@ -2350,7 +2884,7 @@ def test_final_reconciliation_publication_failure_is_recovered_after_parent_succ
         assert persisted_document is not None
         assert persisted_document.availability_reconciled_at is not None
         assert persisted_document.state_reconciled_at is not None
-    assert len(facade.update_logical_document_availability.calls) == 1
+    assert len(kfs_documents.update_logical_document_availability.calls) == 1
     monkeypatch.setattr(upgrade_module, "naive_utc_now", lambda: retry_at + UPGRADE_DELIVERY_TIMEOUT)
     assert recover_stalled_knowledge_fs_upgrades.run() == 0
 
@@ -2360,7 +2894,7 @@ def test_reconciliation_recovers_lost_deliveries_and_fences_stale_workers(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, started: bool
 ) -> None:
     job, _ = _pending_reconciliation_job(sqlite_session_factory)
-    KnowledgeFSUpgradeRunner(sqlite_session_factory).run_next(job_id=job.id, celery_task_id="parent-task")
+    _runner(sqlite_session_factory).run_next(job_id=job.id, celery_task_id="parent-task")
     reconciler = KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory)
     now = naive_utc_now()
     monkeypatch.setattr(upgrade_module, "naive_utc_now", lambda: now)
@@ -2393,18 +2927,18 @@ def test_reconciliation_sweep_retries_unfinished_documents_without_a_celery_retr
     from tasks.knowledge_fs_upgrade_tasks import reconcile_knowledge_fs_upgrade_documents
 
     job, _ = _pending_reconciliation_job(sqlite_session_factory)
-    KnowledgeFSUpgradeRunner(sqlite_session_factory).run_next(job_id=job.id, celery_task_id="parent-task")
+    _runner(sqlite_session_factory).run_next(job_id=job.id, celery_task_id="parent-task")
     reconciler = KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory)
     now = naive_utc_now()
     monkeypatch.setattr(upgrade_module, "naive_utc_now", lambda: now)
     [(_, _, task_id)] = reconciler.claim_deliveries()
-    facade = FakeUpgradeFacade(
+    kfs_documents = UpgradeDocumentCalls(
         list_logical_documents=CallRecorder(
-            result=KnowledgeFSLogicalDocumentListResponse(data=[], next_cursor=None),
+            result=_EMPTY_LOGICAL_PAGE,
             error=RuntimeError("KFS unavailable") if raises else None,
         ),
     )
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime(facade=facade))
+    monkeypatch.setattr("tasks.knowledge_fs_upgrade_tasks.application_services", lambda: _task_services(kfs_documents))
     reconcile_knowledge_fs_upgrade_documents.request_stack.push(Context(id=task_id, retries=20_000))
     try:
         reconcile_knowledge_fs_upgrade_documents.run(job_id=job.id)

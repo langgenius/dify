@@ -21,6 +21,7 @@ from fields.base import ResponseModel
 from models.knowledge_fs import (
     KnowledgeFSAppSpaceJoinType,
 )
+from services.knowledge_fs.errors import KnowledgeFSFailure
 
 
 class KnowledgeFSAppBindingPayload(BaseModel):
@@ -64,6 +65,8 @@ KnowledgeFSPublicErrorCode = Literal[
     "DOCUMENT_PARSER_UNAVAILABLE",
     "DOCUMENT_PARSER_UNSUPPORTED_TYPE",
     "DOCUMENT_PDF_RENDER_FAILED",
+    "DOCUMENT_SEMANTIC_GROUNDING_FAILED",
+    "DOCUMENT_SOURCE_NOT_FOUND",
     "EMBEDDING_DIMENSION_INVALID",
     "EMBEDDING_DIMENSION_UNSUPPORTED",
     "EXECUTION_ATTEMPTS_EXHAUSTED",
@@ -181,6 +184,15 @@ class KnowledgeFSPublicFailureResponse(ResponseModel):
             "The model configuration changed or is unavailable. "
             "Check the knowledge space models before retrying document processing."
         ),
+        "DOCUMENT_SEMANTIC_GROUNDING_FAILED": (
+            "Some entities or relationships returned by the model could not be matched to the document's source text. "
+            "Retry processing the document."
+        ),
+        "DOCUMENT_SOURCE_NOT_FOUND": "The original file is no longer available. Upload the document again.",
+        "MODEL_RUNTIME_RESPONSE_INVALID": (
+            "The model service returned a result that did not meet processing requirements. "
+            "Retry processing the document."
+        ),
         "DOCUMENT_COUNT_QUOTA_EXCEEDED": (
             "The workspace document limit has been reached. Delete documents or upgrade the plan before adding more."
         ),
@@ -276,6 +288,12 @@ class KnowledgeFSPublicFailureResponse(ResponseModel):
     def replace_untrusted_message_with_bff_fallback(self) -> KnowledgeFSPublicFailureResponse:
         self.message = self._SAFE_MESSAGE_BY_CODE.get(self.code, self._SAFE_MESSAGE_BY_CATEGORY[self.category])
         return self
+
+    def as_failure(self) -> KnowledgeFSFailure:
+        """This failure as errors and use cases carry it, free of the wire model."""
+        return KnowledgeFSFailure(
+            code=self.code, message=self.message, details=self.model_dump(by_alias=True, exclude_none=True)
+        )
 
 
 class KnowledgeFSQueryImageReference(BaseModel):

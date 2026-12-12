@@ -19,7 +19,6 @@ from models.dataset import Embedding
 
 @pytest.fixture
 def caches(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Session:
-    monkeypatch.setattr(cached_embedding, "db", SimpleNamespace(session=sqlite_session))
     entries: dict[str, object] = {}
     redis = Mock()
     redis.get.side_effect = entries.get
@@ -113,3 +112,16 @@ def test_legacy_query_cache_is_not_assigned_to_a_workspace(image: bool) -> None:
     )
 
     assert query(CacheEmbedding(model("workspace-b", [0.0, 1.0])), image) == [0.0, 1.0]
+
+
+@pytest.mark.usefixtures("caches")
+def test_image_id_matching_a_text_hash_does_not_reuse_the_text_query_vector() -> None:
+    instance = model("workspace-a", [1.0, 0.0])
+    instance.invoke_multimodal_embedding.return_value = SimpleNamespace(embeddings=[np.array([0.0, 1.0])])
+    cache = CacheEmbedding(instance)
+    assert cache.embed_query("example") == [1.0, 0.0]
+    image = {"file_id": helper.generate_text_hash("example")}
+    assert cache.embed_multimodal_query(image) == [0.0, 1.0]
+    assert cache.embed_query("example") == [1.0, 0.0]
+    instance.invoke_text_embedding.assert_called_once()
+    instance.invoke_multimodal_embedding.assert_called_once()

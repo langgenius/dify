@@ -1,18 +1,14 @@
-import json
 import logging
 import operator
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, cast, override
 
 import httpx
-from sqlalchemy import update
+from pydantic import BaseModel, ConfigDict
 
-from core.rag.extractor.entity.extract_setting import StoredDocumentExtractionInput
 from core.rag.extractor.extractor_base import BaseExtractor
 from core.rag.models.document import Document
-from extensions.ext_database import db
-from models.dataset import Document as DocumentModel
 
 logger = logging.getLogger(__name__)
 
@@ -35,36 +31,32 @@ HEADING_SPLITTER = {
 }
 
 
+class _NotionTablePage(BaseModel):
+    """A successful table page has rows and an explicit pagination cursor."""
+
+    model_config = ConfigDict(strict=True, hide_input_in_errors=True)
+
+    results: list[dict[str, Any]]
+    next_cursor: str | None
+    """The next page's cursor, or ``None`` for the final page."""
+
+
 class NotionExtractor(BaseExtractor):
     def __init__(
         self,
-        notion_workspace_id: str,
         notion_obj_id: str,
         notion_page_type: str,
-        tenant_id: str,
-        document_model: StoredDocumentExtractionInput | None = None,
-        notion_access_token: str | None = None,
-        credential_id: str | None = None,
-        *,
-        notion_token_loader: Callable[[], str],
-    ):
-        self._notion_access_token = None
-        self._document_model = document_model
-        self._notion_workspace_id = notion_workspace_id
+        notion_access_token: str,
+    ) -> None:
+        if not notion_access_token:
+            raise ValueError("Notion access token is required")
+        self._notion_access_token = notion_access_token
         self._notion_obj_id = notion_obj_id
         self._notion_page_type = notion_page_type
-        if notion_access_token:
-            self._notion_access_token = notion_access_token
-        else:
-            self._notion_access_token = notion_token_loader()
 
     @override
     def extract(self) -> list[Document]:
-        self.update_last_edited_time(self._document_model)
-
-        text_docs = self._load_data_as_documents(self._notion_obj_id, self._notion_page_type)
-
-        return text_docs
+        return self._load_data_as_documents(self._notion_obj_id, self._notion_page_type)
 
     def _load_data_as_documents(self, notion_obj_id: str, notion_page_type: str) -> list[Document]:
         docs = []
@@ -281,13 +273,18 @@ class NotionExtractor(BaseExtractor):
         return "".join(segment.get("plain_text") or segment.get("text", {}).get("content", "") for segment in cell)
 
     def _read_table_rows(self, block_id: str) -> str:
-        """Read table rows."""
+        """Fetch all rows for a table block using the configured access token.
+
+        Return Markdown only after every page succeeds, skipping empty pages
+        while following their cursors. HTTP, network, JSON, and response
+        validation errors propagate instead of returning empty or partial data.
+        """
         assert self._notion_access_token is not None, "Notion access token is required"
-        done = False
+        has_more = True
         result_lines_arr = []
         start_cursor = None
         block_url = BLOCK_CHILD_URL_TMPL.format(block_id=block_id)
-        while not done:
+        while has_more:
             query_dict: Mapping[str, Any] = MappingProxyType({}) if not start_cursor else {"start_cursor": start_cursor}
 
             res = httpx.request(
@@ -301,54 +298,33 @@ class NotionExtractor(BaseExtractor):
                 params=query_dict,
                 timeout=_REQUEST_TIMEOUT,
             )
-            data = res.json()
-            # get table headers text
-            table_header_cell_texts = []
-            table_header_cells = data["results"][0]["table_row"]["cells"]
-            for table_header_cell in table_header_cells:
-                table_header_cell_texts.append(self._get_cell_text(table_header_cell))
-            # Initialize Markdown table with headers
-            markdown_table = "| " + " | ".join(table_header_cell_texts) + " |\n"
-            markdown_table += "| " + " | ".join(["---"] * len(table_header_cell_texts)) + " |\n"
+            res.raise_for_status()
+            data = _NotionTablePage.model_validate(res.json())
+            results = data.results
+            if results:
+                # get table headers text
+                table_header_cell_texts = []
+                table_header_cells = results[0]["table_row"]["cells"]
+                for table_header_cell in table_header_cells:
+                    table_header_cell_texts.append(self._get_cell_text(table_header_cell))
+                # Initialize Markdown table with headers
+                markdown_table = "| " + " | ".join(table_header_cell_texts) + " |\n"
+                markdown_table += "| " + " | ".join(["---"] * len(table_header_cell_texts)) + " |\n"
 
-            # Process data to format each row in Markdown table format
-            results = data["results"]
-            for i in range(len(results) - 1):
-                column_texts = []
-                table_column_cells = data["results"][i + 1]["table_row"]["cells"]
-                for table_column_cell in table_column_cells:
-                    column_texts.append(self._get_cell_text(table_column_cell))
-                # Add row to Markdown table
-                markdown_table += "| " + " | ".join(column_texts) + " |\n"
-            result_lines_arr.append(markdown_table)
-            if data["next_cursor"] is None:
-                done = True
-                break
-            else:
-                start_cursor = data["next_cursor"]
+                # Process data to format each row in Markdown table format
+                for result in results[1:]:
+                    column_texts = []
+                    table_column_cells = result["table_row"]["cells"]
+                    for table_column_cell in table_column_cells:
+                        column_texts.append(self._get_cell_text(table_column_cell))
+                    # Add row to Markdown table
+                    markdown_table += "| " + " | ".join(column_texts) + " |\n"
+                result_lines_arr.append(markdown_table)
+            start_cursor = data.next_cursor
+            has_more = start_cursor is not None
 
         result_lines = "\n".join(result_lines_arr)
         return result_lines
-
-    def update_last_edited_time(self, document_model: StoredDocumentExtractionInput | None):
-        if not document_model:
-            return
-
-        last_edited_time = self.get_notion_last_edited_time()
-        data_source_info = document_model.data_source_info_dict
-        if data_source_info:
-            data_source_info["last_edited_time"] = last_edited_time
-
-        db.session.execute(
-            update(DocumentModel)
-            .where(
-                DocumentModel.id == document_model.id,
-                DocumentModel.tenant_id == document_model.tenant_id,
-                DocumentModel.dataset_id == document_model.dataset_id,
-            )
-            .values({DocumentModel.data_source_info: json.dumps(data_source_info)})
-        )
-        db.session.commit()
 
     def get_notion_last_edited_time(self) -> str:
         assert self._notion_access_token is not None, "Notion access token is required"

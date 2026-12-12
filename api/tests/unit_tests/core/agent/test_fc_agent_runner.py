@@ -1,12 +1,14 @@
 import json
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Generator, Iterator
+from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
+from dify_trace_sdk.emitter import TraceScope
+from dify_trace_sdk.events import TraceCorrelation, TraceEvent
+from pydantic import JsonValue
 from pytest_mock import MockerFixture
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -19,23 +21,30 @@ from core.app.app_config.entities import DatasetRetrieveConfigEntity
 from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfig
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, CreditUsageCreatedBy
+from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, CreditUsageCreatedBy, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import QueueMessageFileEvent
+from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.credit_usage import CreditUsageAppType
 from core.model_manager import ModelInstance
+from core.plugin.impl.model import PluginModelClient
+from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool as AgentDatasetRetrieverTool
+from enums.creator import CreatorUserRole
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     DocumentPromptMessageContent,
     ImagePromptMessageContent,
+    PromptMessage,
     PromptMessageContentType,
     SystemPromptMessage,
     TextPromptMessageContent,
+    ToolPromptMessage,
     UserPromptMessage,
 )
 from libs.datetime_utils import naive_utc_now
-from models.enums import ConversationFromSource, CreatorUserRole, MessageStatus
+from models.enums import ConversationFromSource, MessageStatus
 from models.model import AppMode, Conversation, Message, StorageType, UploadFile
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_run_agg import WorkflowRunAgg
 
 # ==============================
@@ -84,34 +93,62 @@ def _make_message(*, message_id: str = "m1", conversation_id: str = "conv1") -> 
     return message
 
 
-class DummyMessage:
-    def __init__(self, content: str | None = None, tool_calls: list[Any] | None = None):
-        self.content: str | None = content
-        self.tool_calls: list[Any] = tool_calls or []
+def _make_dataset_tool(*, tenant_id: str) -> AgentDatasetRetrieverTool:
+    from core.tools.__base.tool_runtime import ToolRuntime
+    from core.tools.entities.common_entities import I18nObject
+    from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity
+    from core.tools.utils.dataset_retriever.dataset_retriever_tool import DatasetRetrieverTool
+
+    return AgentDatasetRetrieverTool(
+        entity=ToolEntity(
+            identity=ToolIdentity(provider="dataset", author="Dify", name="dataset", label=I18nObject(en_US="Dataset")),
+            parameters=[],
+            description=ToolDescription(human=I18nObject(en_US="Retrieve dataset"), llm="Retrieve dataset"),
+        ),
+        runtime=ToolRuntime(tenant_id=tenant_id),
+        retrieval_tool=DatasetRetrieverTool(
+            tenant_id=tenant_id,
+            app_id="app",
+            user_id="user",
+            user_from=CreatorUserRole.ACCOUNT.value,
+            dataset_id="dataset-id",
+            return_resource=True,
+            retriever_from="dev",
+            knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+            retrieve_config=DatasetRetrieveConfigEntity(
+                retrieve_strategy=DatasetRetrieveConfigEntity.RetrieveStrategy.SINGLE
+            ),
+            metadata_inputs={},
+        ),
+    )
 
 
-@dataclass(eq=False, repr=False)
-class DummyDelta:
-    message: DummyMessage | None = None
-    usage: LLMUsage | None = None
+class _Recorder:
+    def __init__(self) -> None:
+        self.events: list[TraceEvent] = []
+
+    def emit(self, event: TraceEvent) -> None:
+        self.events.append(event)
 
 
-class DummyChunk:
-    def __init__(self, message: DummyMessage | None = None, usage: LLMUsage | None = None):
-        self.delta: DummyDelta = DummyDelta(message=message, usage=usage)
+def _trace_scope() -> TraceScope:
+    return TraceScope(
+        emitter=_Recorder(),
+        tenant_id="tenant",
+        app_id="app",
+        user_id="user",
+        correlation=TraceCorrelation(
+            external_trace_id=None, session_id=None, parent_workflow_run_id=None, parent_node_execution_id=None
+        ),
+    )
 
 
-class DummyResult:
-    def __init__(
-        self,
-        message: DummyMessage | None = None,
-        usage: LLMUsage | None = None,
-        prompt_messages: list[DummyMessage] | None = None,
-    ):
-        self.message: DummyMessage | None = message
-        self.usage: LLMUsage | None = usage
-        self.prompt_messages: list[DummyMessage] = prompt_messages or []
-        self.system_fingerprint: str = ""
+def _chunk(message: AssistantPromptMessage, usage: LLMUsage | None = None) -> LLMResultChunk:
+    return LLMResultChunk(model="m", delta=LLMResultChunkDelta(index=0, message=message, usage=usage))
+
+
+def _result(message: AssistantPromptMessage, usage: LLMUsage | None = None) -> LLMResult:
+    return LLMResult(model="m", message=message, prompt_messages=[], usage=usage or LLMUsage.empty_usage())
 
 
 # ==============================
@@ -134,6 +171,7 @@ def real_runner(
     app_config.agent.strategy = AgentEntity.Strategy.FUNCTION_CALLING
     return FunctionCallAgentRunner(
         execution_driver=WorkflowRunAgg.run,
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         session=sqlite_session,
         tenant_id=app_config.tenant_id,
         application_generate_entity=agent_generate_entity,
@@ -167,10 +205,6 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[FunctionCal
         return_value=None,
     )
 
-    # Patch streaming chunk models to avoid validation on dummy message objects
-    mocker.patch("core.agent.fc_agent_runner.LLMResultChunk", MagicMock)
-    mocker.patch("core.agent.fc_agent_runner.LLMResultChunkDelta", MagicMock)
-
     app_config = MagicMock()
     app_config.app_id = "app"
     app_config.agent = MagicMock(max_iteration=2)
@@ -178,7 +212,7 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[FunctionCal
 
     application_generate_entity = MagicMock()
     application_generate_entity.model_conf = MagicMock(parameters={}, stop=None)
-    application_generate_entity.trace_manager = MagicMock()
+    application_generate_entity.trace_scope = None
     application_generate_entity.invoke_from = "test"
     application_generate_entity.app_config = MagicMock(app_id="app")
     application_generate_entity.file_upload_config = None
@@ -193,6 +227,7 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[FunctionCal
 
     runner = FunctionCallAgentRunner(
         execution_driver=WorkflowRunAgg.run,
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         tenant_id="tenant",
         application_generate_entity=application_generate_entity,
         conversation=conversation,
@@ -238,61 +273,7 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[FunctionCal
         runner.session.close()
 
 
-# ==============================
-# Tool Call Checks
-# ==============================
-
-
-class TestToolCallChecks:
-    @pytest.mark.parametrize("has_tools", [False, True])
-    def test_check_tool_calls(self, real_runner: FunctionCallAgentRunner, has_tools: bool) -> None:
-        chunk = LLMResultChunk(
-            model="m",
-            delta=LLMResultChunkDelta(
-                index=0, message=AssistantPromptMessage(tool_calls=[_tool_call("1", "tool", "{}")] if has_tools else [])
-            ),
-        )
-        assert real_runner.check_tool_calls(chunk) is has_tools
-
-    @pytest.mark.parametrize("has_tools", [False, True])
-    def test_check_blocking_tool_calls(self, real_runner: FunctionCallAgentRunner, has_tools: bool) -> None:
-        result = LLMResult(
-            model="m",
-            prompt_messages=[],
-            usage=LLMUsage.empty_usage(),
-            message=AssistantPromptMessage(tool_calls=[_tool_call("1", "tool", "{}")] if has_tools else []),
-        )
-        assert real_runner.check_blocking_tool_calls(result) is has_tools
-
-
-# ==============================
-# Extract Tool Calls
-# ==============================
-
-
 class TestExtractToolCalls:
-    def test_extract_tool_calls_with_valid_json(self, real_runner: FunctionCallAgentRunner) -> None:
-        chunk = LLMResultChunk(
-            model="m",
-            delta=LLMResultChunkDelta(
-                index=0, message=AssistantPromptMessage(tool_calls=[_tool_call("1", "tool", json.dumps({"a": 1}))])
-            ),
-        )
-        calls = real_runner.extract_tool_calls(chunk)
-
-        assert calls == [("1", "tool", {"a": 1})]
-
-    def test_extract_tool_calls_empty_arguments(self, real_runner: FunctionCallAgentRunner) -> None:
-        chunk = LLMResultChunk(
-            model="m",
-            delta=LLMResultChunkDelta(
-                index=0, message=AssistantPromptMessage(tool_calls=[_tool_call("1", "tool", "")])
-            ),
-        )
-        calls = real_runner.extract_tool_calls(chunk)
-
-        assert calls == [("1", "tool", {})]
-
     def test_extract_blocking_tool_calls(self, real_runner: FunctionCallAgentRunner) -> None:
         result = LLMResult(
             model="m",
@@ -409,15 +390,12 @@ class TestBuildDatasetToolImageContents:
     def test_builds_image_contents_from_dataset_tool_preview_links(
         self, runner: FunctionCallAgentRunner, mocker: MockerFixture
     ):
-        from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool
-
         runner.vision_enabled = True
         image_content = ImagePromptMessageContent(format="url", mime_type="image/png")
         to_prompt_content = mocker.patch(
             "core.agent.fc_agent_runner.file_manager.to_prompt_message_content",
             return_value=image_content,
         )
-        grant_access = mocker.patch("core.agent.fc_agent_runner.grant_upload_file_access")
         sign_preview = mocker.patch(
             "core.agent.fc_agent_runner.sign_upload_file_preview_url",
             return_value="http://localhost:5001/files/file-id/file-preview?sign=1",
@@ -462,40 +440,121 @@ class TestBuildDatasetToolImageContents:
             "file ![file](http://localhost:5001/files/11111111-1111-1111-1111-111111111111/file-preview)"
         )
 
-        from core.tools.__base.tool_runtime import ToolRuntime
-        from core.tools.entities.common_entities import I18nObject
-        from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity
-        from core.tools.utils.dataset_retriever.dataset_retriever_tool import DatasetRetrieverTool as RetrievalTool
-
-        tool = DatasetRetrieverTool(
-            entity=ToolEntity(
-                identity=ToolIdentity(
-                    provider="dataset", author="Dify", name="dataset", label=I18nObject(en_US="Dataset")
-                ),
-                parameters=[],
-                description=ToolDescription(human=I18nObject(en_US="Retrieve dataset"), llm="Retrieve dataset"),
-            ),
-            runtime=ToolRuntime(tenant_id=upload_file.tenant_id),
-            retrieval_tool=RetrievalTool(
-                tenant_id=upload_file.tenant_id,
-                dataset_id="dataset-id",
-                return_resource=True,
-                retriever_from="dev",
-                retrieve_config=DatasetRetrieveConfigEntity(
-                    retrieve_strategy=DatasetRetrieveConfigEntity.RetrieveStrategy.SINGLE
-                ),
-                inputs={},
-            ),
+        tool = _make_dataset_tool(tenant_id=upload_file.tenant_id)
+        scope = FileAccessScope(
+            tenant_id=upload_file.tenant_id,
+            user_id="end-user-id",
+            user_from=UserFrom.END_USER,
+            invoke_from=InvokeFrom.WEB_APP,
+            granted_upload_file_ids=frozenset({upload_file.id}),
         )
-        contents = runner._build_dataset_tool_image_contents(session, response, tool)
+        with bind_file_access_scope(scope):
+            contents = runner._build_dataset_tool_image_contents(session, response, tool)
+            current_scope = get_current_file_access_scope()
 
         assert contents == [image_content]
         assert contents[0].type == PromptMessageContentType.IMAGE
-        grant_access.assert_called_once()
-        assert list(grant_access.call_args.args[0]) == ["890985e9-c2f1-484e-bc7b-62010a337e6d"]
+        assert current_scope == scope
         sign_preview.assert_called_once_with(upload_file.id, upload_file.extension)
         build_reference.assert_called_once_with(record_id=str(upload_file.id))
         to_prompt_content.assert_called_once()
+
+    @pytest.mark.parametrize(
+        ("file_tenant_id", "created_by_role", "created_by", "pregranted", "expected"),
+        [
+            pytest.param("tenant-id", CreatorUserRole.END_USER, "other-end-user", False, False, id="other-end-user"),
+            pytest.param("tenant-id", CreatorUserRole.END_USER, "request-user", False, False, id="owned-but-ungranted"),
+            pytest.param("tenant-id", CreatorUserRole.ACCOUNT, "account-id", False, False, id="same-tenant"),
+            pytest.param("foreign-tenant", CreatorUserRole.ACCOUNT, "account-id", True, False, id="foreign-tenant"),
+            pytest.param("tenant-id", CreatorUserRole.ACCOUNT, "account-id", True, True, id="retrieval-grant"),
+        ],
+    )
+    def test_preview_text_cannot_expand_end_user_file_access(
+        self,
+        runner: FunctionCallAgentRunner,
+        monkeypatch: pytest.MonkeyPatch,
+        file_tenant_id: str,
+        created_by_role: CreatorUserRole,
+        created_by: str,
+        pregranted: bool,
+        expected: bool,
+    ) -> None:
+        runner.vision_enabled = True
+        upload_file = UploadFile(
+            tenant_id=file_tenant_id,
+            storage_type=StorageType.LOCAL,
+            key="image_files/private.png",
+            name="private.png",
+            size=123,
+            extension="png",
+            mime_type="image/png",
+            created_by_role=created_by_role,
+            created_by=created_by,
+            created_at=datetime.now(UTC),
+            used=True,
+        )
+        upload_file.id = "890985e9-c2f1-484e-bc7b-62010a337e6d"
+        runner.session.add(upload_file)
+        runner.session.commit()
+        prompt_content = ImagePromptMessageContent(format="url", mime_type="image/png")
+        monkeypatch.setattr(
+            "core.agent.fc_agent_runner.file_manager.to_prompt_message_content",
+            lambda _file, *, image_detail_config: prompt_content if image_detail_config else prompt_content,
+        )
+        monkeypatch.setattr(
+            "core.agent.fc_agent_runner.sign_upload_file_preview_url",
+            lambda _file_id, _extension: "https://example.test/signed-preview",
+        )
+        scope = FileAccessScope(
+            tenant_id="tenant-id",
+            user_id="request-user",
+            user_from=UserFrom.END_USER,
+            invoke_from=InvokeFrom.WEB_APP,
+            granted_upload_file_ids=frozenset({upload_file.id}) if pregranted else frozenset(),
+        )
+        response = f"arbitrary unsigned output /files/{upload_file.id}/file-preview"
+
+        with bind_file_access_scope(scope):
+            contents = runner._build_dataset_tool_image_contents(
+                runner.session,
+                response,
+                _make_dataset_tool(tenant_id="tenant-id"),
+            )
+            current_scope = get_current_file_access_scope()
+
+        assert bool(contents) is expected
+        assert current_scope == scope
+
+    def test_dataset_tool_preview_requires_a_bound_file_access_scope(
+        self,
+        runner: FunctionCallAgentRunner,
+    ) -> None:
+        runner.vision_enabled = True
+        upload_file = UploadFile(
+            tenant_id="tenant-id",
+            storage_type=StorageType.LOCAL,
+            key="image_files/private.png",
+            name="private.png",
+            size=123,
+            extension="png",
+            mime_type="image/png",
+            created_by_role=CreatorUserRole.END_USER,
+            created_by="request-user",
+            created_at=datetime.now(UTC),
+            used=True,
+        )
+        upload_file.id = "890985e9-c2f1-484e-bc7b-62010a337e6d"
+        runner.session.add(upload_file)
+        runner.session.commit()
+
+        assert (
+            runner._build_dataset_tool_image_contents(
+                runner.session,
+                f"/files/{upload_file.id}/file-preview",
+                _make_dataset_tool(tenant_id="tenant-id"),
+            )
+            == []
+        )
 
 
 # ==============================
@@ -504,15 +563,64 @@ class TestBuildDatasetToolImageContents:
 
 
 class TestRunMethod:
-    def test_run_non_streaming_no_tool_calls(self, runner: FunctionCallAgentRunner):
+    @pytest.mark.usefixtures("agent_runtime_app")
+    @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize("state", [None, False, 0, "", [], {}, {"signature": "signed", "id": 9007199254740993}])
+    @pytest.mark.parametrize(
+        "content",
+        [[], [TextPromptMessageContent(data="", opaque_body={"signature": "block"})]],
+        ids=["empty-array", "signed-empty-text"],
+    )
+    def test_run_replays_tool_calls_without_visible_text(
+        self,
+        real_runner: FunctionCallAgentRunner,
+        sqlite_session: Session,
+        agent_records: tuple[Conversation, Message],
+        monkeypatch: pytest.MonkeyPatch,
+        stream: bool,
+        state: JsonValue,
+        content: list[TextPromptMessageContent],
+    ) -> None:
+        """Replay a tool round with provider-compatible content and intact model state."""
+        real_runner.stream_tool_call = stream
+        reply = AssistantPromptMessage(
+            content=content,
+            opaque_body=state,
+            tool_calls=[_tool_call("call-1", "lookup", '{"id":9007199254740993}')],
+        )
+        requests: list[list[PromptMessage]] = []
+
+        def invoke(
+            _client: PluginModelClient, *, prompt_messages: list[PromptMessage], **_kwargs: object
+        ) -> Generator[LLMResultChunk]:
+            requests.append(deepcopy(prompt_messages))
+            response = reply.model_copy(deep=True) if len(requests) == 1 else AssistantPromptMessage(content="done")
+            yield _chunk(response)
+
+        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke)
+        list(real_runner.run(sqlite_session, agent_records[1], "query"))
+
+        assert len(requests) == 2
+        assistant = next(item for item in requests[1] if isinstance(item, AssistantPromptMessage))
+        assert assistant.content == (content or "")
+        assert assistant.tool_calls == reply.tool_calls
+        assert assistant.opaque_body == state
+        assert type(assistant.opaque_body) is type(state)
+        assert [item.tool_call_id for item in requests[1] if isinstance(item, ToolPromptMessage)] == ["call-1"]
+
+    @pytest.mark.parametrize("content", ["hello", None])
+    def test_run_non_streaming_no_tool_calls(self, runner: FunctionCallAgentRunner, content: str | None) -> None:
         message = _make_message()
-        dummy_message = DummyMessage(content="hello")
-        result = DummyResult(message=dummy_message, usage=build_usage())
+        dummy_message = AssistantPromptMessage(content=content)
+        result = _result(message=dummy_message, usage=build_usage())
 
         runner.model_instance.invoke_llm.return_value = result
 
         outputs = list(runner.run(runner.session, message, "query"))
         assert len(outputs) == 1
+        assert outputs[0].delta.message.content == (content or "")
+        assert outputs[0].delta.usage == result.usage
+        assert result.message.content == content
         assert "session" not in runner.create_agent_thought.call_args.kwargs
         assert "session" not in runner.save_agent_thought.call_args.kwargs
         assert runner.model_instance.invoke_llm.call_args.kwargs["request_metadata"] == {
@@ -545,7 +653,7 @@ class TestRunMethod:
         event.listen(session, "persistent_to_detached", record_detach)
 
         content = [TextPromptMessageContent(data="hi")]
-        chunk = DummyChunk(message=DummyMessage(content=content), usage=build_usage())
+        chunk = _chunk(message=AssistantPromptMessage(content=content), usage=build_usage())
 
         def generator():
             events.append("first-chunk")
@@ -561,19 +669,16 @@ class TestRunMethod:
         message = _make_message()
         runner.stream_tool_call = True
 
-        tool_call = MagicMock()
-        tool_call.id = "1"
-        tool_call.function.name = "tool"
-        tool_call.function.arguments = json.dumps({"a": 1})
+        tool_call = _tool_call("1", "tool", json.dumps({"a": 1}))
 
         content = [TextPromptMessageContent(data="hi")]
-        chunk = DummyChunk(message=DummyMessage(content=content, tool_calls=[tool_call]), usage=build_usage())
+        chunk = _chunk(message=AssistantPromptMessage(content=content, tool_calls=[tool_call]), usage=build_usage())
 
         def generator():
             yield chunk
 
-        final_message = DummyMessage(content="done", tool_calls=[])
-        final_result = DummyResult(message=final_message, usage=build_usage())
+        final_message = AssistantPromptMessage(content="done", tool_calls=[])
+        final_result = _result(message=final_message, usage=build_usage())
 
         runner.model_instance.invoke_llm.side_effect = [generator(), final_result]
 
@@ -583,8 +688,8 @@ class TestRunMethod:
     def test_run_non_streaming_list_content(self, runner: FunctionCallAgentRunner):
         message = _make_message()
         content = [TextPromptMessageContent(data="hi")]
-        dummy_message = DummyMessage(content=content)
-        result = DummyResult(message=dummy_message, usage=build_usage())
+        dummy_message = AssistantPromptMessage(content=content)
+        result = _result(message=dummy_message, usage=build_usage())
 
         runner.model_instance.invoke_llm.return_value = result
 
@@ -596,12 +701,9 @@ class TestRunMethod:
         message = _make_message()
         runner.stream_tool_call = True
 
-        tool_call = MagicMock()
-        tool_call.id = "1"
-        tool_call.function.name = "tool"
-        tool_call.function.arguments = json.dumps({"a": 1})
+        tool_call = _tool_call("1", "tool", json.dumps({"a": 1}))
 
-        chunk = DummyChunk(message=DummyMessage(content="hi", tool_calls=[tool_call]), usage=build_usage())
+        chunk = _chunk(message=AssistantPromptMessage(content="hi", tool_calls=[tool_call]), usage=build_usage())
 
         def generator():
             yield chunk
@@ -623,15 +725,12 @@ class TestRunMethod:
     def test_run_with_missing_tool_instance(self, runner: FunctionCallAgentRunner):
         message = _make_message()
 
-        tool_call = MagicMock()
-        tool_call.id = "1"
-        tool_call.function.name = "missing"
-        tool_call.function.arguments = json.dumps({})
+        tool_call = _tool_call("1", "missing", json.dumps({}))
 
-        dummy_message = DummyMessage(content="", tool_calls=[tool_call])
-        result = DummyResult(message=dummy_message, usage=build_usage())
-        final_message = DummyMessage(content="done", tool_calls=[])
-        final_result = DummyResult(message=final_message, usage=build_usage())
+        dummy_message = AssistantPromptMessage(content="", tool_calls=[tool_call])
+        result = _result(message=dummy_message, usage=build_usage())
+        final_message = AssistantPromptMessage(content="done", tool_calls=[])
+        final_result = _result(message=final_message, usage=build_usage())
 
         runner.model_instance.invoke_llm.side_effect = [result, final_result]
 
@@ -640,15 +739,14 @@ class TestRunMethod:
 
     def test_run_with_tool_instance_and_files(self, runner: FunctionCallAgentRunner, mocker: MockerFixture):
         message = _make_message()
+        trace_scope = _trace_scope()
+        runner.application_generate_entity.trace_scope = trace_scope
 
-        tool_call = MagicMock()
-        tool_call.id = "1"
-        tool_call.function.name = "tool"
-        tool_call.function.arguments = json.dumps({"a": 1})
+        tool_call = _tool_call("1", "tool", json.dumps({"a": 1}))
 
-        dummy_message = DummyMessage(content="", tool_calls=[tool_call])
-        result = DummyResult(message=dummy_message, usage=build_usage())
-        final_result = DummyResult(message=DummyMessage(content="done", tool_calls=[]), usage=build_usage())
+        dummy_message = AssistantPromptMessage(content="", tool_calls=[tool_call])
+        result = _result(message=dummy_message, usage=build_usage())
+        final_result = _result(message=AssistantPromptMessage(content="done", tool_calls=[]), usage=build_usage())
 
         runner.model_instance.invoke_llm.side_effect = [result, final_result]
 
@@ -659,13 +757,14 @@ class TestRunMethod:
 
         tool_invoke_meta = MagicMock()
         tool_invoke_meta.to_dict.return_value = {"ok": True}
-        mocker.patch(
+        agent_invoke = mocker.patch(
             "core.agent.fc_agent_runner.ToolEngine.agent_invoke",
             return_value=("ok", ["file1"], tool_invoke_meta),
         )
 
         outputs = list(runner.run(runner.session, message, "query"))
         assert len(outputs) >= 1
+        assert agent_invoke.call_args.kwargs["trace_scope"] is trace_scope
         assert any(
             isinstance(call.args[0], QueueMessageFileEvent)
             and call.args[0].message_file_id == "file1"
@@ -678,13 +777,10 @@ class TestRunMethod:
 
         message = _make_message()
 
-        tool_call = MagicMock()
-        tool_call.id = "1"
-        tool_call.function.name = "tool"
-        tool_call.function.arguments = "{}"
+        tool_call = _tool_call("1", "tool", "{}")
 
-        dummy_message = DummyMessage(content="", tool_calls=[tool_call])
-        result = DummyResult(message=dummy_message, usage=build_usage())
+        dummy_message = AssistantPromptMessage(content="", tool_calls=[tool_call])
+        result = _result(message=dummy_message, usage=build_usage())
 
         runner.model_instance.invoke_llm.return_value = result
 

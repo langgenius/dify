@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { OnSend } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -9,7 +8,7 @@ type TryToAskProps = {
   suggestedQuestions: string[]
   onSend: OnSend
 }
-const TryToAsk: FC<TryToAskProps> = ({ suggestedQuestions, onSend }) => {
+const TryToAsk = ({ suggestedQuestions, onSend }: TryToAskProps) => {
   const { t } = useTranslation(['appDebug'])
 
   return (
@@ -27,8 +26,10 @@ const TryToAsk: FC<TryToAskProps> = ({ suggestedQuestions, onSend }) => {
             size="small"
             key={index}
             variant="secondary-accent"
-            className="pointer-events-auto mr-1 mb-1 last:mr-0"
-            onClick={() => onSend(suggestQuestion)}
+            className="pointer-events-auto me-1 mb-1 last:me-0"
+            onClick={() => {
+              void onSend(suggestQuestion)
+            }}
           >
             {suggestQuestion}
           </Button>

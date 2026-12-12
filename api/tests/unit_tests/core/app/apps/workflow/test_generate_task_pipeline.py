@@ -14,6 +14,7 @@ from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
+    QueueAdvancedChatMessageEndEvent,
     QueueAgentLogEvent,
     QueueErrorEvent,
     QueueHumanInputFormFilledEvent,
@@ -184,7 +185,7 @@ def _make_pipeline():
         user_id="user",
         stream=False,
         invoke_from=InvokeFrom.WEB_APP,
-        trace_manager=None,
+        trace_scope=None,
         workflow_execution_id="run-id",
         extras={},
         call_depth=0,
@@ -628,7 +629,7 @@ class TestGenerateTaskPipelineCoreCases:
                 user_id="end-user-id",
                 stream=False,
                 invoke_from=InvokeFrom.WEB_APP,
-                trace_manager=None,
+                trace_scope=None,
                 workflow_execution_id="run-id",
                 extras={},
                 call_depth=0,
@@ -929,7 +930,7 @@ class TestGenerateTaskPipelineCoreCases:
                 "workflow-failed"
             ]
 
-            assert list(pipeline._dispatch_event(SimpleNamespace())) == []
+            assert list(pipeline._dispatch_event(QueueAdvancedChatMessageEndEvent())) == []
 
         def test_process_stream_response_main_match_paths_and_cleanup(self):
             pipeline = _make_pipeline()

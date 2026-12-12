@@ -1,16 +1,16 @@
 'use client'
-import type { FC } from 'react'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { toast } from '@/app/notifications'
-import { checkJinaReaderTaskStatus, createJinaReaderTask } from '@/service/datasets'
+import { DataSourceProvider } from '@/models/common'
+import { consoleClient } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { sleep } from '@/utils'
 import CrawledResult from '../base/crawled-result'
 import Crawling from '../base/crawling'
@@ -22,29 +22,34 @@ import Options from './options'
 
 const ERROR_I18N_PREFIX = 'errorMsg'
 const I18N_PREFIX = 'stepOne.website'
-type Props = Readonly<{
+const JINA_READER_PROGRESS_STATUSES = new Set(['active', 'pending', 'processing', 'running'])
+
+type CrawlFailure = { error: unknown } | { message?: string }
+
+type Props = {
   onPreview: (payload: CrawlResultItem) => void
   checkedCrawlResult: CrawlResultItem[]
   onCheckedCrawlResultChange: (payload: CrawlResultItem[]) => void
   onJobIdChange: (jobId: string) => void
   crawlOptions: CrawlOptions
   onCrawlOptionsChange: (payload: CrawlOptions) => void
-}>
+}
 const Step = {
   init: 'init',
   running: 'running',
   finished: 'finished',
 } as const
 type Step = (typeof Step)[keyof typeof Step]
-const JinaReader: FC<Props> = ({
+const JinaReader = ({
   onPreview,
   checkedCrawlResult,
   onCheckedCrawlResultChange,
   onJobIdChange,
   crawlOptions,
   onCrawlOptionsChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
+  const describeRequestError = useRequestErrorDescriber()
   const [step, setStep] = useState<Step>(Step.init)
   const [controlFoldOptions, setControlFoldOptions] = useState<number>(0)
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
@@ -92,12 +97,21 @@ const JinaReader: FC<Props> = ({
       }
     | undefined
   >(undefined)
-  const [crawlErrorMessage, setCrawlErrorMessage] = useState('')
+  const [crawlFailure, setCrawlFailure] = useState<CrawlFailure>()
+  const unknownErrorMessage = t(($) => $[`${I18N_PREFIX}.unknownError`], { ns: 'datasetCreation' })
+  const crawlErrorMessage = !crawlFailure
+    ? ''
+    : 'error' in crawlFailure
+      ? describeRequestError(crawlFailure.error, unknownErrorMessage)
+      : crawlFailure.message || unknownErrorMessage
   const showError = isCrawlFinished && crawlErrorMessage
   const waitForCrawlFinished = useCallback(
     async (jobId: string) => {
       try {
-        const res = (await checkJinaReaderTaskStatus(jobId)) as any
+        const res = (await consoleClient.website.crawl.status.byJobId.get({
+          params: { job_id: jobId },
+          query: { provider: DataSourceProvider.jinaReader },
+        })) as any
         if (res.status === 'completed') {
           return {
             isError: false,
@@ -107,7 +121,11 @@ const JinaReader: FC<Props> = ({
             },
           }
         }
-        if (res.status === 'failed' || !res.status) {
+        if (
+          res.status === 'failed' ||
+          res.status === 'cancelled' ||
+          !JINA_READER_PROGRESS_STATUSES.has(res.status)
+        ) {
           return {
             isError: true,
             errorMessage: res.message,
@@ -140,7 +158,7 @@ const JinaReader: FC<Props> = ({
     async (url: string) => {
       const { isValid, errorMsg } = checkValid(url)
       if (!isValid) {
-        toast.error(errorMsg!)
+        toast.error(errorMsg)
         return
       }
       setStep(Step.running)
@@ -149,9 +167,8 @@ const JinaReader: FC<Props> = ({
       setControlFoldOptions(Date.now())
       try {
         const startTime = Date.now()
-        const res = (await createJinaReaderTask({
-          url,
-          options: crawlOptions,
+        const res = (await consoleClient.website.crawl.post({
+          body: { url, options: crawlOptions, provider: DataSourceProvider.jinaReader },
         })) as any
         if (res.data) {
           const { title, content, description, url } = res.data
@@ -170,30 +187,27 @@ const JinaReader: FC<Props> = ({
           }
           setCrawlResult(data)
           onCheckedCrawlResultChange(data.data || [])
-          setCrawlErrorMessage('')
+          setCrawlFailure(undefined)
         } else if (res.job_id) {
           const jobId = res.job_id
           onJobIdChange(jobId)
           const { isError, data, errorMessage } = await waitForCrawlFinished(jobId)
           if (isError) {
-            setCrawlErrorMessage(
-              errorMessage || t(($) => $[`${I18N_PREFIX}.unknownError`], { ns: 'datasetCreation' }),
-            )
+            setCrawlFailure({ message: errorMessage })
           } else {
             setCrawlResult(data)
             onCheckedCrawlResultChange(data.data || []) // default select the crawl result
-            setCrawlErrorMessage('')
+            setCrawlFailure(undefined)
           }
         }
       } catch (e) {
-        setCrawlErrorMessage(t(($) => $[`${I18N_PREFIX}.unknownError`], { ns: 'datasetCreation' })!)
-        console.log(e)
+        setCrawlFailure({ error: e })
       } finally {
         setStep(Step.finished)
         setControlFoldOptions(Date.now())
       }
     },
-    [checkValid, crawlOptions, onCheckedCrawlResultChange, onJobIdChange, t, waitForCrawlFinished],
+    [checkValid, crawlOptions, onCheckedCrawlResultChange, onJobIdChange, waitForCrawlFinished],
   )
   return (
     <div>
@@ -211,7 +225,7 @@ const JinaReader: FC<Props> = ({
         </OptionsWrap>
 
         {!isInit && (
-          <div className="relative -left-4 mt-3 w-[calc(100%+32px)] rounded-b-xl">
+          <div className="relative -inset-s-4 mt-3 w-[calc(100%+32px)] rounded-b-xl">
             {isRunning && (
               <Crawling
                 className="mt-2"
@@ -223,7 +237,7 @@ const JinaReader: FC<Props> = ({
             )}
             {showError && (
               <ErrorMessage
-                className="rounded-b-xl"
+                className="mx-4 mt-2 mb-4"
                 title={t(($) => $[`${I18N_PREFIX}.exceptionErrorTitle`], { ns: 'datasetCreation' })}
                 errorMsg={crawlErrorMessage}
               />
@@ -244,4 +258,4 @@ const JinaReader: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(JinaReader)
+export default memo(JinaReader)

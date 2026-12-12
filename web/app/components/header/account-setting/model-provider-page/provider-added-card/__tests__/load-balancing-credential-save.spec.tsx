@@ -8,7 +8,7 @@ import { zModelCredentialResponse } from '@dify/contracts/api/console/workspaces
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { ModalContextProvider } from '@/context/modal-context-provider'
+import { ModelCredentialDialog } from '@/app/components/header/account-setting/model-provider-page/model-modal/dialog'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import {
   ConfigurationMethodEnum,
@@ -30,15 +30,12 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.credentials.post': api.provider,
       'workspaces.current.modelProviders.byProvider.models.credentials.post': api.model,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.get': async () =>
         zModelCredentialResponse.parse({
           credentials: {},
@@ -98,7 +95,7 @@ function CredentialFlow({
   })
 
   return (
-    <ModalContextProvider>
+    <>
       <ModelLoadBalancingConfigs
         provider={provider}
         model={model}
@@ -117,7 +114,8 @@ function CredentialFlow({
             : [],
         }}
       />
-    </ModalContextProvider>
+      <ModelCredentialDialog />
+    </>
   )
 }
 

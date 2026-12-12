@@ -1,26 +1,15 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { ContactsManagementRepository } from '@/features/contacts/management/repository'
-import type {
-  ContactsFeatureContextValue,
-  RemoveMemberResult,
-} from '@/features/contacts/management/types'
 import type { Role } from '@/models/access-control'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { QueryObserver } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { onTestFinished } from 'vite-plus/test'
-import { createContactsMockRepository } from '@/features/contacts/management/__tests__/fixtures/repository'
-import {
-  ContactsMockScenario,
-  createContactsMockScenario,
-} from '@/features/contacts/management/__tests__/fixtures/scenarios'
-import { ContactsManagementProvider } from '@/features/contacts/management/composition'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createHttpError } from '@/service/http-error'
+import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import MembersPage from '../index'
+import { MembersPage } from '../index'
 
 const {
   membersRequest,
@@ -49,9 +38,10 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.get': async () =>
-        (await import('@dify/contracts/api/console/features/zod.gen')).zGetFeaturesResponse.parse({
+        (await import('@/test/console/features-fixture')).createFeaturesFixture({
           is_allow_transfer_workspace: true,
         }),
+      'workspaces.byWorkspaceId.members.pendingInvitations.get': async () => ({ invitations: [] }),
       'workspaces.current.members.get': membersRequest,
       'workspaces.current.rbac.roles.get': rolesRequest,
       'workspaces.current.rbac.members.byMemberId.rbacRoles.get': memberRolesRequest,
@@ -113,26 +103,20 @@ const choices = [
   createRole({ id: 'role-next', name: 'Next role' }),
   createRole({ id: 'role-extra', name: 'Extra role' }),
 ]
-async function renderMembersPage(
-  options: ConsoleQueryTestOptions = {},
-  contacts?: { context: ContactsFeatureContextValue; repository: ContactsManagementRepository },
-) {
+async function renderMembersPage(options: ConsoleQueryTestOptions = {}) {
   const page = (
     <NuqsTestingAdapter>
       <MembersPage />
     </NuqsTestingAdapter>
   )
-  const view = renderWithConsoleQuery(
-    contacts ? <ContactsManagementProvider {...contacts}>{page}</ContactsManagementProvider> : page,
-    {
-      accountProfile: { id: '1', email: 'owner@example.com' },
-      currentWorkspace: { name: 'Test Workspace', role: 'owner' },
-      workspacePermissionKeys: ['workspace.member.manage'],
-      features: { is_allow_transfer_workspace: true },
-      systemFeatures: { is_email_setup: true },
-      ...options,
-    },
-  )
+  const view = renderWithConsoleQuery(page, {
+    accountProfile: { id: '1', email: 'owner@example.com' },
+    currentWorkspace: { name: 'Test Workspace', role: 'owner' },
+    workspacePermissionKeys: ['workspace.member.manage'],
+    features: { is_allow_transfer_workspace: true },
+    systemFeatures: { is_email_setup: true },
+    ...options,
+  })
   await screen.findByRole('button', { name: 'Admin User' })
   return view
 }
@@ -155,7 +139,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   contactsEnabled.mockReturnValue(false)
   accounts = structuredClone(defaultAccounts)
-  membersRequest.mockImplementation(async () => ({ accounts }))
+  membersRequest.mockImplementation(async ({ query: { page, limit } }) => ({
+    accounts: accounts.slice((page - 1) * limit, page * limit),
+    total: accounts.length,
+    pending_total: accounts.filter((account) => account.status === 'pending').length,
+  }))
   removeMember.mockImplementation(async ({ params }: { params: { member_id: string } }) => {
     accounts = accounts.filter((account) => account.id !== params.member_id)
     return { result: 'success', tenant_id: 'tenant-1' }
@@ -184,22 +172,6 @@ beforeEach(() => {
   })
 })
 
-function contactRemoval() {
-  const scenario = createContactsMockScenario(ContactsMockScenario.EeMixed)
-  const context: ContactsFeatureContextValue = {
-    deployment: scenario.deployment,
-    imCentrallyManaged: true,
-    permissions: scenario.permissions,
-    workspaceId: scenario.workspaceId,
-  }
-  const repository = createContactsMockRepository({ scenario })
-  const remove = vi.spyOn(repository, 'removeMember').mockImplementation(async ({ memberId }) => {
-    accounts = accounts.filter((account) => account.id !== memberId)
-    return { kind: 'removed', contactId: null, contactOutcome: 'not_found' }
-  })
-  return { context, repository, remove }
-}
-
 async function openAdminRemoval(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: /members\.memberActions: Admin User/ }))
   await user.click(screen.getByRole('menuitem', { name: /members\.removeFromTeam$/ }))
@@ -210,132 +182,118 @@ const contactOptionsKey = consoleQuery.workspaces.current.humanInput.v2.contactO
   type: 'query',
 })
 
-describe('MembersPage contact removal', () => {
-  it('submits the contact retention choice and removes the member from the list', async () => {
-    contactsEnabled.mockReturnValue(true)
-    const contacts = contactRemoval()
+describe('MembersPage removal', () => {
+  async function setupActiveAdminRemoval(contactsGateEnabled: boolean) {
+    contactsEnabled.mockReturnValue(contactsGateEnabled)
+    accounts[1] = { ...accounts[1]!, status: 'active' }
     const user = userEvent.setup()
-    const { queryClient } = await renderMembersPage({}, contacts)
+    // Contacts refresh through the invalidation fallback, as in the app.
+    const { queryClient } = await renderMembersPage({
+      queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
+    })
     queryClient.setQueryData(contactOptionsKey, { cached: true })
-    const refresh = createDeferred<{ cached: boolean }>()
-    const contactOptions = new QueryObserver(queryClient, {
-      queryKey: contactOptionsKey,
-      queryFn: () => refresh.promise,
-      staleTime: Infinity,
-    })
-    const unsubscribe = contactOptions.subscribe(() => {})
-    onTestFinished(() => {
-      refresh.resolve({ cached: false })
-      unsubscribe()
-    })
     const dialog = await openAdminRemoval(user)
-    const retention = within(dialog).getByRole('checkbox', { name: /memberRemoval\.keepPlatform/ })
-    expect(retention).toBeChecked()
-    await user.click(retention)
-    await user.click(within(dialog).getByRole('button', { name: 'contacts.memberRemoval.remove' }))
+    expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
+    return { user, queryClient, dialog }
+  }
 
+  async function confirmAndVerifyRemoval(
+    user: ReturnType<typeof userEvent.setup>,
+    queryClient: ReturnType<typeof createConsoleQueryClient>,
+    dialog: HTMLElement,
+    buttonName: string,
+  ) {
+    await user.click(within(dialog).getByRole('button', { name: buttonName }))
     await waitFor(() =>
-      expect(contacts.remove).toHaveBeenCalledExactlyOnceWith({
-        memberId: '2',
-        keepAsPlatformContact: false,
-      }),
+      expect(removeMember).toHaveBeenCalledExactlyOnceWith({ params: { member_id: '2' } }),
     )
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(screen.queryByRole('row', { name: /admin@example.com/ })).not.toBeInTheDocument()
-    expect(removeMember).not.toHaveBeenCalled()
-    expect(queryClient.getQueryState(contactOptionsKey)?.isInvalidated).toBe(true)
+    await waitFor(() =>
+      expect(queryClient.getQueryState(contactOptionsKey)?.isInvalidated).toBe(true),
+    )
+  }
+
+  it('uses the supported member endpoint with contact impact guidance when gate is enabled', async () => {
+    const { user, queryClient, dialog } = await setupActiveAdminRemoval(true)
+    expect(dialog).toHaveTextContent('contacts.memberRemoval.accessImpact')
+    await confirmAndVerifyRemoval(user, queryClient, dialog, 'contacts.memberRemoval.remove')
   })
 
-  it('blocks dismissal during contact removal and starts a fresh choice after closing a failure', async () => {
-    contactsEnabled.mockReturnValue(true)
-    const contacts = contactRemoval()
-    const request = createDeferred<RemoveMemberResult>()
-    contacts.remove.mockReturnValueOnce(request.promise)
-    const user = userEvent.setup()
-    await renderMembersPage({}, contacts)
-    const dialog = await openAdminRemoval(user)
-    const retention = within(dialog).getByRole('checkbox', { name: /memberRemoval\.keepPlatform/ })
-    await user.click(retention)
-    await user.click(within(dialog).getByRole('button', { name: 'contacts.memberRemoval.remove' }))
-    await user.keyboard('{Escape}')
-    expect(dialog).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'contacts.action.cancel' })).toBeDisabled()
-    expect(contacts.remove).toHaveBeenCalledOnce()
-    await act(async () => request.resolve({ kind: 'failed' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'contacts.memberRemoval.failed',
-    )
-    expect(retention).not.toBeChecked()
-    await user.click(within(dialog).getByRole('button', { name: 'contacts.action.cancel' }))
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-
-    const reopened = await openAdminRemoval(user)
-    expect(
-      within(reopened).getByRole('checkbox', { name: /memberRemoval\.keepPlatform/ }),
-    ).toBeChecked()
-    expect(within(reopened).queryByRole('alert')).not.toBeInTheDocument()
-    await user.click(
-      within(reopened).getByRole('button', { name: 'contacts.memberRemoval.remove' }),
-    )
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(contacts.remove).toHaveBeenLastCalledWith({ memberId: '2', keepAsPlatformContact: true })
+  it('uses the supported member endpoint without contact impact guidance when gate is disabled', async () => {
+    const { user, queryClient, dialog } = await setupActiveAdminRemoval(false)
+    expect(dialog).not.toHaveTextContent('contacts.memberRemoval.accessImpact')
+    await confirmAndVerifyRemoval(user, queryClient, dialog, 'common.operation.confirm')
   })
-
-  it('retains the contact choice after failure and submits it on a successful retry', async () => {
-    contactsEnabled.mockReturnValue(true)
-    const contacts = contactRemoval()
-    contacts.remove.mockResolvedValueOnce({ kind: 'failed' })
-    const user = userEvent.setup()
-    await renderMembersPage({}, contacts)
-    const dialog = await openAdminRemoval(user)
-    const retention = within(dialog).getByRole('checkbox', { name: /memberRemoval\.keepPlatform/ })
-    await user.click(retention)
-    await user.click(within(dialog).getByRole('button', { name: 'contacts.memberRemoval.remove' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'contacts.memberRemoval.failed',
-    )
-    expect(retention).not.toBeChecked()
-    await user.click(within(dialog).getByRole('button', { name: 'contacts.memberRemoval.remove' }))
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(contacts.remove).toHaveBeenCalledTimes(2)
-    expect(contacts.remove).toHaveBeenLastCalledWith({
-      memberId: '2',
-      keepAsPlatformContact: false,
-    })
-  })
-
-  it.each([
-    { status: 'active', supportsMemberManagement: false, enabled: true, contactCopy: true },
-    { status: 'pending', supportsMemberManagement: true, enabled: true, contactCopy: false },
-    { status: 'active', supportsMemberManagement: true, enabled: false, contactCopy: false },
-  ])(
-    'uses standard removal for status=$status with contact support=$supportsMemberManagement',
-    async ({ status, supportsMemberManagement, enabled, contactCopy }) => {
-      contactsEnabled.mockReturnValue(enabled)
-      accounts[1] = { ...accounts[1]!, status }
-      const contacts = contactRemoval()
-      contacts.repository.supportsMemberManagement = supportsMemberManagement
-      const user = userEvent.setup()
-      const { queryClient } = await renderMembersPage({}, contacts)
-      queryClient.setQueryData(contactOptionsKey, { cached: true })
-      const dialog = await openAdminRemoval(user)
-      expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
-      if (contactCopy) expect(dialog).toHaveTextContent('contacts.memberRemoval.accessImpact')
-      await user.click(
-        within(dialog).getByRole('button', {
-          name: contactCopy ? 'contacts.memberRemoval.remove' : 'common.operation.confirm',
-        }),
-      )
-      await waitFor(() =>
-        expect(removeMember).toHaveBeenCalledExactlyOnceWith({ params: { member_id: '2' } }),
-      )
-      expect(contacts.remove).not.toHaveBeenCalled()
-      expect(queryClient.getQueryState(contactOptionsKey)?.isInvalidated).toBe(true)
-    },
-  )
 })
 
 describe('MembersPage', () => {
+  it('loads the next page while keeping the workspace total', async () => {
+    const user = userEvent.setup()
+    accounts.push(
+      ...Array.from({ length: 49 }, (_, i) => ({
+        ...defaultAccounts[1]!,
+        id: `extra-${i}`,
+        name: `Member ${i}`,
+        email: `extra${i}@example.com`,
+      })),
+    )
+    await renderMembersPage()
+    expect(screen.getByText('51')).toBeInTheDocument()
+    expect(screen.queryByText('Member 48')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+    expect(await screen.findByText('Member 48')).toBeInTheDocument()
+    expect(screen.queryByText('Admin User')).not.toBeInTheDocument()
+    expect(screen.getByText('51')).toBeInTheDocument()
+    expect(membersRequest).toHaveBeenCalledWith({
+      query: expect.objectContaining({ page: 2, limit: 50 }),
+    })
+  })
+
+  it('keeps page 1 members visible with aria-busy while page 2 request is pending', async () => {
+    const user = userEvent.setup()
+    accounts.push(
+      ...Array.from({ length: 49 }, (_, i) => ({
+        ...defaultAccounts[1]!,
+        id: `extra-${i}`,
+        name: `Member ${i}`,
+        email: `extra${i}@example.com`,
+      })),
+    )
+    const page2Deferred = createDeferred<{
+      accounts: AccountWithRoleResponse[]
+      total: number
+      pending_total: number
+    }>()
+    await renderMembersPage()
+    expect(screen.getByText('owner@example.com')).toBeInTheDocument()
+
+    membersRequest.mockReturnValueOnce(page2Deferred.promise)
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+
+    await waitFor(() =>
+      expect(membersRequest).toHaveBeenCalledWith({
+        query: expect.objectContaining({ page: 2, limit: 50 }),
+      }),
+    )
+
+    // Transition keeps page 1 rows rendered in DOM while page 2 is still pending.
+    expect(screen.getByText('owner@example.com')).toBeInTheDocument()
+    const tbody = screen.getByRole('table').querySelector('tbody')
+    expect(tbody).toHaveAttribute('aria-busy', 'true')
+    expect(tbody).toHaveClass('opacity-60')
+
+    await act(async () => {
+      page2Deferred.resolve({
+        accounts: accounts.slice(50),
+        total: accounts.length,
+        pending_total: 0,
+      })
+    })
+
+    expect(await screen.findByText('Member 48')).toBeInTheDocument()
+    expect(screen.queryByText('owner@example.com')).not.toBeInTheDocument()
+    expect(screen.getByRole('table').querySelector('tbody')).not.toHaveAttribute('aria-busy')
+  })
+
   it('shows account roles and the created time fallback in separate table cells', async () => {
     accounts[1] = { ...accounts[1]!, last_active_at: null, created_at: 1700000000 }
     await renderMembersPage()
@@ -347,9 +305,9 @@ describe('MembersPage', () => {
     )
   })
 
-  it('sends an invitation and displays the returned invitation link', async () => {
+  it('sends an invitation and displays the returned invitation link without email delivery', async () => {
     const user = userEvent.setup()
-    await renderMembersPage()
+    await renderMembersPage({ systemFeatures: { is_email_setup: false } })
     await user.click(screen.getByRole('button', { name: /members\.invite$/ }))
     await user.type(
       screen.getByRole('textbox', { name: /members\.emailRecipients/ }),
@@ -460,13 +418,44 @@ describe('MembersPage', () => {
     expect(dialog).toBeInTheDocument()
     expect(updateRoles).toHaveBeenCalledOnce()
     await act(async () => {
-      rejectSave(new Error('Save failed'))
+      rejectSave(
+        createHttpError(new Response(null, { status: 400 }), {
+          code: 'invalid_role',
+          message: 'Server says why',
+        }),
+      )
     })
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'requestErrors.code.invalid_role',
+    )
     expect(within(dialog).getByText('Next role')).toBeInTheDocument()
     await user.click(save)
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(updateRoles).toHaveBeenCalledTimes(2)
+  })
+
+  it('closes member details once a pending role save succeeds', async () => {
+    const user = userEvent.setup()
+    const save = updateRoles.getMockImplementation()!
+    let resolveSave!: () => void
+    updateRoles.mockImplementationOnce(async (input) => {
+      await new Promise<void>((resolve) => {
+        resolveSave = resolve
+      })
+      return save(input)
+    })
+    await renderMembersPage()
+    const dialog = await chooseRoles(user, false)
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.save' }))
+    await user.keyboard('{Escape}')
+    expect(dialog).toBeInTheDocument()
+    await act(async () => {
+      resolveSave()
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(
+      await within(screen.getByRole('row', { name: /admin@example.com/ })).findByText('Next role'),
+    ).toBeInTheDocument()
   })
 
   it('opens ownership transfer from the owner action without opening member details', async () => {
@@ -541,7 +530,7 @@ describe('MembersPage', () => {
 
   it.each([
     ['sandbox', 5, 'plansCommon.member'],
-    ['sandbox', 0, 'plansCommon.unlimited'],
+    ['sandbox', 0, 'plansCommon.memberAfter'],
     ['team', 50, 'plansCommon.memberAfter'],
   ] as const)('shows the %s member allowance with limit %s', async (plan, limit, label) => {
     await renderMembersPage({
@@ -553,7 +542,7 @@ describe('MembersPage', () => {
 
   it('hands invitation results to a persistent dialog and closes them normally', async () => {
     const user = userEvent.setup()
-    await renderMembersPage()
+    await renderMembersPage({ systemFeatures: { is_email_setup: false } })
     const invite = screen.getByRole('button', { name: /members\.invite$/ })
     await user.click(invite)
     await user.type(

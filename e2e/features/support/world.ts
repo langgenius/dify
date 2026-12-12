@@ -50,6 +50,10 @@ export type WorkflowPreviewFixture = {
 }
 
 export const createAgentBuilderWorldState = () => ({
+  lifecycle: {
+    sourceAgent: undefined as { id: string; name: string } | undefined,
+    deletedAgent: undefined as { id: string; name: string } | undefined,
+  },
   fixtures: {
     agentDecisionModel: undefined as AgentBuilderChatModel | undefined,
     defaultChatModel: undefined as DefaultModelResponse | undefined,
@@ -69,6 +73,7 @@ export const createAgentBuilderWorldState = () => ({
   },
   configure: {
     concurrentPage: undefined as Page | undefined,
+    publishedSnapshotIdBeforeRestore: undefined as string | undefined,
   },
   speechToText: {
     request: undefined as AgentBuilderSpeechToTextRequest | undefined,
@@ -108,6 +113,12 @@ export class DifyWorld extends World {
   shareURL: string | undefined
   sharedAppPage: Page | undefined
   workflowPreview: WorkflowPreviewFixture | undefined
+  appPackage: { sourceAppId: string; importedAppId?: string } | undefined
+  workspace: {
+    originalName?: string
+    renamedName?: string
+    invitedEmail?: string
+  } = {}
 
   constructor(options: IWorldOptions) {
     super(options)
@@ -115,6 +126,8 @@ export class DifyWorld extends World {
   }
 
   resetScenarioState() {
+    this.workspace = {}
+    this.appPackage = undefined
     this.workflowPreview = undefined
     this.consoleErrors = []
     this.pageErrors = []

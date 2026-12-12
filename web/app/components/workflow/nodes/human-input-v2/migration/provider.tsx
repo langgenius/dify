@@ -1,7 +1,9 @@
 import type { PropsWithChildren } from 'react'
 import type { HumanInputMigrationBlocker } from './types'
 import type { Edge, Node } from '@/app/components/workflow/types'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Collapsible, CollapsiblePanel } from '@langgenius/dify-ui/collapsible'
+import { useMutation } from '@tanstack/react-query'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes, useStoreApi } from 'reactflow'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
@@ -12,12 +14,13 @@ import {
   WorkflowHistoryEvent,
 } from '@/app/components/workflow/hooks/use-workflow-history'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { toast } from '@/app/notifications'
 import { ENABLE_HITL_IM } from '@/config'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { syncHumanInputDraft } from '../../human-input/shared/sync-draft'
 import { HumanInputMigrationContext } from './context'
 import { createHumanInputMigrationApi, executeHumanInputV2Migration } from './executor'
 import HumanInputMigrationBanner from './migration-banner'
-import HumanInputMigrationDialog from './migration-dialog'
+import { HumanInputMigrationConfirmation } from './migration-dialog'
 import { getHumanInputCreationPolicy, isLegacyHumanInputNodeData } from './policy'
 import { HumanInputMigrationBlockerCode } from './types'
 
@@ -53,39 +56,26 @@ const getBlockerTranslationKey = (
   }
 }
 
-const syncDraftOnce = async (
-  doSyncWorkflowDraft: ReturnType<typeof useNodesSyncDraft>['doSyncWorkflowDraft'],
-) => {
-  let saved = false
-  let failed = false
-  const result = await doSyncWorkflowDraft(true, {
-    onSuccess: () => {
-      saved = true
-    },
-    onError: () => {
-      failed = true
-    },
-  })
-  // Read-only, unloaded, and non-persisting collaboration paths can settle with
-  // no save. Completion alone must not turn an unsaved migration into success.
-  if (failed || (!saved && result == null)) throw new Error('human-input-migration-sync-failed')
-}
-
 const ActiveHumanInputMigrationProvider = ({
   children,
   canEdit,
 }: HumanInputMigrationProviderProps) => {
   const { t } = useTranslation(['workflow'])
+  const describeRequestError = useRequestErrorDescriber()
   const nodes = useNodes() as Node[]
   const store = useStoreApi()
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const { doSyncWorkflowDraft } = useNodesSyncDraft()
   const { saveStateToHistory } = useWorkflowHistory()
   const { nodesMap } = useNodesMetaData()
-  const [dialogOpen, setDialogOpen] = useState(false)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string>()
-  const pendingRef = useRef(false)
+  const canvasDialogId = useId()
+  const [dialogOwner, setDialogOwner] = useState<string | null>(null)
+  const releaseDialogOwner = useCallback(
+    (ownerId: string) => {
+      setDialogOwner((current) => (current === ownerId ? canvasDialogId : current))
+    },
+    [canvasDialogId],
+  )
   const canApplyRef = useRef(canEdit)
   useEffect(() => {
     canApplyRef.current = canEdit
@@ -100,17 +90,6 @@ const ActiveHumanInputMigrationProvider = ({
   )
   const helpLink = nodesMap?.[BlockEnum.HumanInputV2]?.metaData.helpLinkUri
 
-  const openMigrationDialog = useCallback(() => {
-    if (!canEdit || !policy.hasLegacyHumanInput) return
-    setError(undefined)
-    setDialogOpen(true)
-  }, [canEdit, policy.hasLegacyHumanInput])
-
-  const handleDialogOpenChange = useCallback((open: boolean) => {
-    setDialogOpen(open)
-    if (!open) setError(undefined)
-  }, [])
-
   const migrationApi = useMemo(() => createHumanInputMigrationApi(), [])
 
   const replaceGraph = useCallback(
@@ -120,102 +99,124 @@ const ActiveHumanInputMigrationProvider = ({
     [collaborativeWorkflow],
   )
 
-  const handleConfirm = useCallback(async () => {
-    if (pendingRef.current || !canEdit) return
-    pendingRef.current = true
-    setPending(true)
-    setError(undefined)
-
-    try {
-      const result = await executeHumanInputV2Migration({
+  const migration = useMutation({
+    // The dialog shows migration failures.
+    meta: { errorToast: false },
+    onMutate: () => legacyNodeCount,
+    mutationFn: () =>
+      executeHumanInputV2Migration({
         getGraph: () => {
           const state = store.getState()
-          return { nodes: state.getNodes() as Node[], edges: state.edges as Edge[] }
+          return { nodes: state.getNodes(), edges: state.edges }
         },
         canApply: () => canApplyRef.current,
         migrationApi,
         replaceGraph,
-        syncDraft: () => syncDraftOnce(doSyncWorkflowDraft),
+        syncDraft: () => syncHumanInputDraft(doSyncWorkflowDraft),
         saveHistory: (migratedNodeIds) =>
           saveStateToHistory(WorkflowHistoryEvent.HumanInputMigration, {
             nodeId: migratedNodeIds[0],
           }),
-      })
-
-      if (result.status === 'blocked') {
-        const firstBlocker = result.blockers[0]
-        if (!firstBlocker) throw new Error('human-input-migration-invalid-response')
-        const reason =
-          firstBlocker.code === HumanInputMigrationBlockerCode.UnsupportedInputType
-            ? t(($) => $['nodes.humanInputMigration.blocker.unsupportedInputType'], {
-                ns: 'workflow',
-                field: firstBlocker.value,
-              })
-            : t(($) => $[getBlockerTranslationKey(firstBlocker.code)], { ns: 'workflow' })
-        const message = t(($) => $['nodes.humanInputMigration.error.blocked'], {
-          ns: 'workflow',
-          nodeTitle: firstBlocker.nodeTitle,
-          reason,
-        })
-        setError(message)
-        toast.error(message)
-        return
-      }
-
-      if (result.status === 'graph-changed') {
-        const message = t(($) => $['nodes.humanInputMigration.error.graphChanged'], {
-          ns: 'workflow',
-        })
-        setError(message)
-        toast.error(message)
-        return
-      }
-
-      if (result.status === 'sync-error') {
-        const message = t(($) => $['nodes.humanInputMigration.error.sync'], { ns: 'workflow' })
-        setError(message)
-        toast.error(message)
-        return
-      }
-
-      setDialogOpen(false)
-      if (result.status === 'success')
-        toast.success(t(($) => $['nodes.humanInputMigration.success'], { ns: 'workflow' }))
-    } catch {
-      const message = t(($) => $['nodes.humanInputMigration.error.preflight'], { ns: 'workflow' })
-      setError(message)
-      toast.error(message)
-    } finally {
-      pendingRef.current = false
-      setPending(false)
-    }
-  }, [canEdit, doSyncWorkflowDraft, migrationApi, replaceGraph, saveStateToHistory, store, t])
+      }),
+    onSuccess: (result) => {
+      if (result.status === 'success' || result.status === 'noop') setDialogOwner(null)
+    },
+  })
+  const { reset, mutate, isPending: pending, context: submittedNodeCount } = migration
+  const openMigrationDialog = useCallback(
+    (ownerId: string) => {
+      if (!canEdit || !policy.hasLegacyHumanInput) return
+      reset()
+      setDialogOwner(ownerId)
+    },
+    [canEdit, policy.hasLegacyHumanInput, reset],
+  )
+  const result = migration.data
+  const error = migration.isError
+    ? describeRequestError(
+        migration.error,
+        t(($) => $['nodes.humanInputMigration.error.preflight'], { ns: 'workflow' }),
+      )
+    : result?.status === 'blocked'
+      ? (() => {
+          const blocker = result.blockers[0]
+          if (!blocker)
+            return t(($) => $['nodes.humanInputMigration.error.preflight'], { ns: 'workflow' })
+          const reason =
+            blocker.code === HumanInputMigrationBlockerCode.UnsupportedInputType
+              ? t(($) => $['nodes.humanInputMigration.blocker.unsupportedInputType'], {
+                  ns: 'workflow',
+                  field: blocker.value,
+                })
+              : t(($) => $[getBlockerTranslationKey(blocker.code)], { ns: 'workflow' })
+          return t(($) => $['nodes.humanInputMigration.error.blocked'], {
+            ns: 'workflow',
+            nodeTitle: blocker.nodeTitle,
+            reason,
+          })
+        })()
+      : result?.status === 'graph-changed'
+        ? t(($) => $['nodes.humanInputMigration.error.graphChanged'], { ns: 'workflow' })
+        : result?.status === 'sync-error'
+          ? t(($) => $['nodes.humanInputMigration.error.sync'], { ns: 'workflow' })
+          : undefined
 
   const contextValue = useMemo(
-    () => ({ policy, canEdit, pending, helpLink, openMigrationDialog }),
-    [canEdit, helpLink, openMigrationDialog, pending, policy],
+    () => ({
+      policy,
+      canEdit,
+      pending,
+      helpLink,
+      openMigrationDialog,
+      releaseDialogOwner,
+      dialog: {
+        ownerId: policy.hasLegacyHumanInput || pending ? dialogOwner : null,
+        nodeCount: pending ? (submittedNodeCount ?? legacyNodeCount) : legacyNodeCount,
+        error,
+        onOpenChange(open: boolean) {
+          if (pending || open) return
+          setDialogOwner(null)
+          reset()
+        },
+        onConfirm() {
+          if (canEdit && !pending) mutate()
+        },
+      },
+    }),
+    [
+      canEdit,
+      dialogOwner,
+      error,
+      helpLink,
+      legacyNodeCount,
+      mutate,
+      openMigrationDialog,
+      releaseDialogOwner,
+      pending,
+      submittedNodeCount,
+      policy,
+      reset,
+    ],
   )
 
   return (
     <HumanInputMigrationContext value={contextValue}>
-      {children}
-      {policy.hasLegacyHumanInput && (
-        <div className="pointer-events-none absolute inset-s-16 inset-e-1 top-1 z-20">
-          <HumanInputMigrationBanner
-            canEdit={canEdit}
-            helpLink={helpLink}
-            onMigrate={openMigrationDialog}
-          />
-        </div>
-      )}
-      <HumanInputMigrationDialog
-        open={dialogOpen && policy.hasLegacyHumanInput}
-        pending={pending}
-        nodeCount={legacyNodeCount}
-        error={error}
-        onOpenChange={handleDialogOpenChange}
-        onConfirm={handleConfirm}
-      />
+      <div className="flex size-full flex-col">
+        <Collapsible
+          open={policy.hasLegacyHumanInput}
+          className="shrink-0 bg-workflow-canvas-workflow-bg"
+        >
+          <CollapsiblePanel inert={!policy.hasLegacyHumanInput}>
+            <HumanInputMigrationBanner
+              canEdit={canEdit}
+              helpLink={helpLink}
+              onMigrate={() => openMigrationDialog(canvasDialogId)}
+            />
+          </CollapsiblePanel>
+        </Collapsible>
+        {children}
+      </div>
+      <HumanInputMigrationConfirmation ownerId={canvasDialogId} />
     </HumanInputMigrationContext>
   )
 }

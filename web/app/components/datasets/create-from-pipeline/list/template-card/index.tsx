@@ -1,20 +1,9 @@
 import type { PipelineTemplate } from '@/models/pipeline'
-import {
-  AlertDialog,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@langgenius/dify-ui/alert-dialog'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { selectPipelineTemplate } from '@/app/components/rag-pipeline/utils/query-select'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
@@ -29,32 +18,30 @@ import EditPipelineInfo from './edit-pipeline-info'
 
 type TemplateCardProps = {
   pipeline: PipelineTemplate
-  showMoreOperations?: boolean
+  onDelete?: (id: string) => void
   type: 'customized' | 'built-in'
 }
 
-const TemplateCard = ({ pipeline, showMoreOperations = true, type }: TemplateCardProps) => {
+const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
   const { t } = useTranslation(['common', 'datasetPipeline'])
   const { push } = useRouter()
   const [showEditModal, setShowEditModal] = useState(false)
-  const [showDeleteConfirm, setShowConfirmDelete] = useState(false)
 
-  const queryClient = useQueryClient()
   const { refetch: getPipelineTemplateInfo } = useQuery(
     consoleQuery.rag.pipeline.templates.byTemplateId.get.queryOptions({
-      context: { silent: true },
       input: { params: { template_id: pipeline.id }, query: { type } },
       enabled: false,
       select: selectPipelineTemplate,
+      // handleUseTemplate fetches on demand and reports a failure itself.
+      meta: { errorToast: false },
     }),
   )
   const { mutate: createDataset } = useMutation(
-    consoleQuery.rag.pipeline.dataset.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.rag.pipeline.dataset.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { handleCheckPluginDependencies } = usePluginDependencies()
-  const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
-  }, [queryClient])
 
   const handleUseTemplate = useCallback(async () => {
     const { data: pipelineTemplateInfo, error } = await getPipelineTemplateInfo()
@@ -66,13 +53,13 @@ const TemplateCard = ({ pipeline, showMoreOperations = true, type }: TemplateCar
     }
     const request = {
       yaml_content: pipelineTemplateInfo.export_data,
+      icon_info: pipelineTemplateInfo.icon_info,
     }
     createDataset(
       { body: request },
       {
         onSuccess: async (newDataset) => {
           toast.success(t(($) => $['creation.successTip'], { ns: 'datasetPipeline' }))
-          invalidDatasetList()
           if (newDataset.pipeline_id)
             await handleCheckPluginDependencies(newDataset.pipeline_id, true)
           trackEvent('create_datasets_with_pipeline', {
@@ -95,7 +82,6 @@ const TemplateCard = ({ pipeline, showMoreOperations = true, type }: TemplateCar
     t,
     handleCheckPluginDependencies,
     push,
-    invalidDatasetList,
     pipeline.name,
     pipeline.id,
     type,
@@ -111,7 +97,7 @@ const TemplateCard = ({ pipeline, showMoreOperations = true, type }: TemplateCar
 
   const { mutate: exportPipelineDSL, isPending: isExporting } = useMutation(
     consoleQuery.rag.pipeline.customized.templates.byTemplateId.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
 
@@ -134,34 +120,6 @@ const TemplateCard = ({ pipeline, showMoreOperations = true, type }: TemplateCar
     )
   }, [t, isExporting, pipeline.id, pipeline.name, exportPipelineDSL])
 
-  const handleDelete = useCallback(() => {
-    setShowConfirmDelete(true)
-  }, [])
-
-  const onCancelDelete = useCallback(() => {
-    setShowConfirmDelete(false)
-  }, [])
-
-  const { mutate: deletePipeline } = useMutation(
-    consoleQuery.rag.pipeline.customized.templates.byTemplateId.delete.mutationOptions(),
-  )
-
-  const onConfirmDelete = useCallback(() => {
-    deletePipeline(
-      { params: { template_id: pipeline.id } },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({
-            queryKey: consoleQuery.rag.pipeline.templates.get.queryKey({
-              input: { query: { type: 'customized' } },
-            }),
-          })
-          setShowConfirmDelete(false)
-        },
-      },
-    )
-  }, [pipeline.id, deletePipeline, queryClient])
-
   return (
     <div className="group relative flex h-33 cursor-pointer flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg pb-3 shadow-xs shadow-shadow-shadow-3">
       <Content
@@ -173,14 +131,13 @@ const TemplateCard = ({ pipeline, showMoreOperations = true, type }: TemplateCar
       <Dialog>
         <Actions
           onApplyTemplate={handleUseTemplate}
-          showMoreOperations={showMoreOperations}
           openEditModal={openEditModal}
           handleExportDSL={handleExportDSL}
-          handleDelete={handleDelete}
+          onDelete={onDelete ? () => onDelete(pipeline.id) : undefined}
         />
         <DialogContent
           // oxlint-disable-next-line shadcn/no-restyle -- Full-page template preview keeps its larger radius.
-          className="h-[calc(100dvh-64px)] max-h-[calc(100dvh-64px)] w-[1680px] overflow-hidden rounded-3xl"
+          className="h-dvh max-h-[calc(100dvh-4rem)] w-420 overflow-hidden rounded-3xl"
         >
           <Details
             id={pipeline.id}
@@ -193,6 +150,7 @@ const TemplateCard = ({ pipeline, showMoreOperations = true, type }: TemplateCar
       {showEditModal && (
         <Dialog
           open={showEditModal}
+          disablePointerDismissal
           onOpenChange={(open) => {
             if (!open) closeEditModal()
           }}
@@ -202,28 +160,8 @@ const TemplateCard = ({ pipeline, showMoreOperations = true, type }: TemplateCar
           </DialogContent>
         </Dialog>
       )}
-      <AlertDialog open={showDeleteConfirm} onOpenChange={(open) => !open && onCancelDelete()}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(($) => $['deletePipeline.title'], { ns: 'datasetPipeline' })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $['deletePipeline.content'], { ns: 'datasetPipeline' })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton onClick={onConfirmDelete}>
-              {t(($) => $['operation.confirm'], { ns: 'common' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }
 
-export default React.memo(TemplateCard)
+export default memo(TemplateCard)

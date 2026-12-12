@@ -14,26 +14,24 @@ import {
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { useMarketplace } from '@/features/marketplace/client'
-import useTheme from '@/hooks/use-theme'
+import { useResolvedTheme } from '@/features/theme/hooks'
 import { PluginSource } from '../types'
 
-type OperationMenuProps = Readonly<
-  Pick<MenuContentProps, 'side' | 'align'> & {
-    source: PluginSource
-    marketplacePlugin?: MarketplacePluginRef
-    repo?: string
-    onInfo: () => void
-    onCheckVersion: () => void
-    onRemove: () => void
-    onViewReadme?: () => void
-    popupClassName?: string
-    triggerSize?: 'm' | 'xs'
-    triggerAriaLabel?: string
-    destructiveRemove?: boolean
-    showCheckVersion?: boolean
-    showRemove?: boolean
-  }
->
+type OperationMenuProps = Pick<MenuContentProps, 'side' | 'align'> & {
+  source: PluginSource
+  marketplacePlugin?: MarketplacePluginRef
+  repo?: string
+  onInfo: () => void
+  onCheckVersion: () => void
+  onRemove: () => void
+  onViewReadme?: () => void
+  popupClassName?: string
+  triggerSize?: 'm' | 'xs'
+  triggerAriaLabel?: string
+  destructiveRemove?: boolean
+  showCheckVersion?: boolean
+  showRemove?: boolean
+}
 
 export function OperationMenu({
   source,
@@ -55,7 +53,7 @@ export function OperationMenu({
   const { t } = useTranslation(['plugin'])
   const marketplace = useMarketplace()
   const locale = useLocale()
-  const { theme } = useTheme()
+  const theme = useResolvedTheme()
   const showInfo = source === PluginSource.github
   const showCheckVersionAction = showCheckVersion && source === PluginSource.github
   const detailUrl = !marketplace

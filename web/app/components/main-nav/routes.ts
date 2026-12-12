@@ -6,6 +6,7 @@ const DATASET_COLLECTION_ROUTES = new Set(['create', 'create-from-pipeline', 'co
 
 export type MainNavRouteConfig = {
   key: string
+  ns?: 'navigation' | 'contacts'
   href: string
   active: (pathname: string) => boolean
   icon: string
@@ -43,7 +44,7 @@ export const MAIN_NAV_ROUTES = [
     key: 'home',
     href: '/',
     labelKey: 'mainNav.home',
-    active: (path: string) => path === '/' || path === '/explore/apps',
+    active: (path: string) => path === '/',
     icon: 'i-custom-vender-main-nav-home-v2',
     activeIcon: 'i-custom-vender-main-nav-home-v2-active',
     visibility: VISIBLE_TO_ALL,
@@ -64,7 +65,8 @@ export const MAIN_NAV_ROUTES = [
     key: 'roster',
     href: '/agents',
     label: 'Agents',
-    active: (path: string) => isPathUnderRoute(path, '/agents'),
+    active: (path: string) =>
+      isPathUnderRoute(path, '/agents') || isPathUnderRoute(path, '/external-agent'),
     icon: 'i-custom-vender-main-nav-agent',
     activeIcon: 'i-custom-vender-main-nav-agent-active',
     visibility: VISIBLE_TO_ALL,
@@ -83,6 +85,7 @@ export const MAIN_NAV_ROUTES = [
     key: 'contacts',
     href: '/contacts',
     labelKey: 'directory.title',
+    ns: 'contacts',
     active: (path: string) => isPathUnderRoute(path, '/contacts'),
     icon: 'i-ri-contacts-book-2-line',
     activeIcon: 'i-ri-contacts-book-2-fill',
@@ -162,18 +165,16 @@ export function shouldHideMainNavigation(pathname: string) {
   const [section, namespace, knowledgeSpaceId] = pathname.split('/').filter(Boolean)
 
   return (
-    (section === 'datasets' &&
-      namespace === 'new' &&
-      !!knowledgeSpaceId &&
-      knowledgeSpaceId !== 'create') ||
-    isSkillDetailPathname(pathname)
+    (section === 'datasets' && namespace === 'new' && !!knowledgeSpaceId) ||
+    isSkillDetailPathname(pathname) ||
+    pathname === '/collaboration-demo'
   )
 }
 
 function isAgentDetailPathname(pathname: string) {
   const [section, agentId] = pathname.split('/').filter(Boolean)
 
-  return section === 'agents' && !!agentId
+  return (section === 'agents' || section === 'external-agent') && !!agentId
 }
 
 function isSnippetDetailPathname(pathname: string) {

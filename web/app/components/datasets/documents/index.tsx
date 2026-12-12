@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -12,13 +11,8 @@ import {
   AlertDialogTitle,
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-} from '@tanstack/react-query'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -30,6 +24,9 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { DataSourceType } from '@/models/datasets'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import useEditDocumentMetadata from '../metadata/hooks/use-edit-dataset-metadata'
@@ -47,8 +44,9 @@ const POLLING_INTERVAL = 2500
 const TERMINAL_INDEXING_STATUSES = new Set(['completed', 'paused', 'error'])
 const FORCED_POLLING_STATUSES = new Set(['queuing', 'indexing', 'paused'])
 
-const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
+const Documents = ({ datasetId }: IDocumentsProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
+  const describeRequestError = useRequestErrorDescriber()
   const listRef = useRef<HTMLDivElement>(null)
   const [deleteDialog] = useState(() =>
     createAlertDialogHandle<{
@@ -59,7 +57,7 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
   )
   const deletion = useMutation(
     consoleQuery.datasets.byDatasetId.documents.delete.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const router = useRouter()
@@ -97,7 +95,11 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
   } = useDocumentsPageState()
 
   // Fetch document list
-  const { data: documentsRes, isLoading: isListLoading } = useQuery(
+  const {
+    data: documentsRes,
+    isLoading: isListLoading,
+    isPlaceholderData,
+  } = useQuery(
     consoleQuery.datasets.byDatasetId.documents.get.queryOptions({
       input: {
         params: { dataset_id: datasetId },
@@ -109,7 +111,12 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
           sort: sortValue,
         }),
       },
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.datasets.byDatasetId.documents.get.key({
+          input: { params: { dataset_id: datasetId } },
+          type: 'query',
+        }),
+      ),
       refetchInterval: (query) => {
         const shouldForcePolling =
           normalizedStatusFilterValue !== 'all' &&
@@ -126,36 +133,42 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
 
   // Invalidation hooks
   const queryClient = useQueryClient()
+  const refreshSegmentsTimeout = useTimeout()
   const invalidDocumentList = useCallback(
     () =>
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.datasets.byDatasetId.documents.get.key({
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.datasets.byDatasetId.documents.get.key({
           input: { params: { dataset_id: datasetId } },
         }),
-      }),
+      ]),
     [queryClient, datasetId],
   )
 
-  const handleUpdate = useCallback(() => {
-    invalidDocumentList()
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
-    })
-    setTimeout(() => {
-      const params = { dataset_id: datasetId }
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
-          input: { params },
-        }),
-      })
-      queryClient.invalidateQueries({
-        queryKey:
+  const handleUpdate = useCallback(
+    (operationName?: string) => {
+      // Syncs run through read endpoints, which the invalidation fallback skips.
+      if (operationName === 'sync') {
+        void invalidateQueryKeys(queryClient, [
+          consoleQuery.datasets.byDatasetId.documents.get.key({
+            input: { params: { dataset_id: datasetId } },
+          }),
+          consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
+        ])
+      }
+      refreshSegmentsTimeout.start(5000, () => {
+        const params = { dataset_id: datasetId }
+        void invalidateQueryKeys(queryClient, [
+          consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
+            input: { params },
+          }),
           consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
             { input: { params } },
           ),
+        ])
       })
-    }, 5000)
-  }, [queryClient, datasetId, invalidDocumentList])
+    },
+    [queryClient, datasetId, refreshSegmentsTimeout],
+  )
 
   // Metadata editing hook
   const {
@@ -190,7 +203,9 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
 
   // Render content based on loading and data state
   const renderContent = () => {
-    if (isListLoading && !documentsRes) return <LoadingPlaceholder className="h-full" />
+    // An empty result kept from the previous filter says nothing about the next one.
+    if ((isListLoading && !documentsRes) || (isPlaceholderData && total === 0))
+      return <LoadingPlaceholder className="h-full" />
 
     if (total > 0) {
       return (
@@ -198,6 +213,7 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
           embeddingAvailable={embeddingAvailable}
           documents={documentsList || []}
           datasetId={datasetId}
+          isPlaceholderData={isPlaceholderData}
           onUpdate={handleUpdate}
           onDelete={(id, row) => {
             const adjacentFocusTargets = getAdjacentFocusTargets(row, (sibling) =>
@@ -302,7 +318,10 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
               </AlertDialogDescription>
               {deletion.isError && (
                 <p role="alert" className="text-text-destructive">
-                  {t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' })}
+                  {describeRequestError(
+                    deletion.error,
+                    t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+                  )}
                 </p>
               )}
             </AlertDialogHeader>

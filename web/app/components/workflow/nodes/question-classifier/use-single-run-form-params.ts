@@ -88,10 +88,10 @@ const useSingleRunFormParams = ({
     const forms: FormProps[] = []
 
     forms.push({
-      label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflowModels' })!,
+      label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflowModels' }),
       inputs: [
         {
-          label: t(($) => $[`${i18nPrefix}.inputVars`], { ns: 'workflow' })!,
+          label: t(($) => $[`${i18nPrefix}.inputVars`], { ns: 'workflow' }),
           variable: 'query',
           type: InputVarType.paragraph,
           required: true,
@@ -109,7 +109,7 @@ const useSingleRunFormParams = ({
       )
 
       forms.push({
-        label: t(($) => $['nodes.llm.vision'], { ns: 'workflowModels' })!,
+        label: t(($) => $['nodes.llm.vision'], { ns: 'workflowModels' }),
         inputs: [
           {
             label: currentVariable?.variable as any,

@@ -1,12 +1,14 @@
 'use client'
 import type { TraceAppConfigResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { ReactNode } from 'react'
 import type { ConfigurableTracingProvider } from './providers'
-import type { TracingResource } from './resource'
+import type { NativeTracingResource } from './resource'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { RadioItem } from '@langgenius/dify-ui/radio-group'
-import { useQuery } from '@tanstack/react-query'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { ProviderCapabilities } from './provider-capabilities'
@@ -21,12 +23,12 @@ export type ProviderConfigError = {
 }
 
 type ProviderPanelProps = {
-  resource: TracingResource
+  resource: NativeTracingResource
   type: ConfigurableTracingProvider
   readOnly: boolean
   pending: boolean
   isChosen: boolean
-  config: TraceAppConfigResponse['tracing_config']
+  config: TraceAppConfigResponse | null | undefined
   configError?: ProviderConfigError
 }
 
@@ -40,43 +42,20 @@ export function ProviderPanel({
   configError,
 }: ProviderPanelProps) {
   const { t } = useTranslation(['app', 'common'])
-  const { data: agentTracingEnabled } = useQuery({
+  const { data: agentTracingEnabled } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: (features) => features.agent_tracing_api_collection_enabled,
   })
-  const iconClassName = tracingProviders[type].panelIcon
   const hasConfigured = !!config
+  const projectUrl = config?.tracing_config?.project_url
 
   return (
-    <div
-      className={cn(
-        'relative rounded-xl border-[1.5px] bg-background-section-burn px-4 py-3',
-        isChosen
-          ? 'border-components-option-card-option-selected-border bg-background-section'
-          : 'border-transparent',
-      )}
-      role="group"
-      aria-label={t(($) => $[`${I18N_PREFIX}.${type}.title`], { ns: 'app' })}
-    >
-      {hasConfigured && !configError && !readOnly && (
-        <RadioItem<ConfigurableTracingProvider>
-          nativeButton
-          value={type}
-          aria-label={t(($) => $[`${I18N_PREFIX}.${type}.title`], { ns: 'app' })}
-          render={<Button variant="ghost" />}
-          className="absolute inset-0 h-auto w-full cursor-pointer rounded-xl p-0 hover:bg-transparent"
-        />
-      )}
-      <div className="flex items-center justify-between space-x-1">
-        <div className="flex items-center">
-          <span aria-hidden className={cn(iconClassName, 'h-6')} />
-          {isChosen && (
-            <div className="ml-1 flex min-w-4.5 items-center justify-center rounded-[5px] bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase text-text-accent inset-ring-1 inset-ring-text-accent">
-              {t(($) => $[`${I18N_PREFIX}.inUse`], { ns: 'app' })}
-            </div>
-          )}
-        </div>
-        {configError ? (
+    <TracingProviderCard
+      provider={type}
+      selected={isChosen}
+      selectable={hasConfigured && !configError && !readOnly}
+      actions={
+        configError ? (
           <Button size="small" disabled={configError.isRetrying} onClick={configError.onRetry}>
             {t(($) => $['errorBoundary.tryAgain'], { ns: 'common' })}
           </Button>
@@ -86,11 +65,11 @@ export function ProviderPanel({
               {hasConfigured && (
                 <a
                   className={buttonVariants({ size: 'small' })}
-                  href={config.project_url || undefined}
+                  href={projectUrl || undefined}
                   target="_blank"
                   rel="noopener noreferrer"
-                  role={config.project_url ? undefined : 'link'}
-                  aria-disabled={!config.project_url}
+                  role={projectUrl ? undefined : 'link'}
+                  aria-disabled={!projectUrl}
                 >
                   <span aria-hidden className="i-custom-vender-solid-general-eye size-3" />
                   {t(($) => $[`${I18N_PREFIX}.view`], { ns: 'app' })}
@@ -102,17 +81,69 @@ export function ProviderPanel({
               </DialogTrigger>
             </div>
           )
-        )}
-      </div>
-      <div className="mt-2 system-xs-regular text-text-tertiary">
-        {t(($) => $[`${I18N_PREFIX}.${type}.description`], { ns: 'app' })}
-      </div>
+        )
+      }
+    >
       {isChosen && usesAgentTracePipeline(resource) && agentTracingEnabled && (
         // Sits above the card-wide selection button, like the card actions.
         <div className="relative">
           <ProviderCapabilities resource={resource} provider={type} />
         </div>
       )}
+    </TracingProviderCard>
+  )
+}
+
+export function TracingProviderCard({
+  provider,
+  selected,
+  selectable,
+  actions,
+  children,
+}: {
+  provider: ConfigurableTracingProvider
+  selected: boolean
+  selectable: boolean
+  actions: ReactNode
+  children?: ReactNode
+}) {
+  const { t } = useTranslation(['app'])
+  const title = t(($) => $[`tracing.${provider}.title`])
+  return (
+    <div
+      className={cn(
+        'relative rounded-xl border-[1.5px] bg-background-section-burn px-4 py-3',
+        selected
+          ? 'border-components-option-card-option-selected-border bg-background-section'
+          : 'border-transparent',
+      )}
+      role="group"
+      aria-label={title}
+    >
+      {selectable && (
+        <RadioItem<ConfigurableTracingProvider>
+          nativeButton
+          value={provider}
+          aria-label={title}
+          render={<Button variant="ghost" />}
+          className="absolute inset-0 h-auto w-full rounded-xl p-0 hover:bg-transparent"
+        />
+      )}
+      <div className="flex items-center justify-between space-x-1">
+        <div className="flex items-center">
+          <span aria-hidden className={cn(tracingProviders[provider].panelIcon, 'h-6')} />
+          {selected && (
+            <Badge tone="accent" className="ms-1">
+              {t(($) => $['tracing.inUse'])}
+            </Badge>
+          )}
+        </div>
+        {actions}
+      </div>
+      <div className="mt-2 system-xs-regular text-text-tertiary">
+        {t(($) => $[`tracing.${provider}.description`])}
+      </div>
+      {children}
     </div>
   )
 }

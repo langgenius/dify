@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next'
 import type { EnvironmentVariable, NodeDefault, PromptItem } from '../../types'
 import type { LLMNodeType } from './types'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 // import { RETRIEVAL_OUTPUT_STRUCT } from '../../constants'
 import { BlockEnum, EditionType, PromptRole } from '../../types'
 import {

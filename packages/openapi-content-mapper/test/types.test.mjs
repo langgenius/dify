@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test -- Integration tests exercise the built package in native Node, including its module hooks. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -6,7 +5,6 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { parse, parseDocument } from 'yaml'
 import { mediaSpec } from './media.mjs'
-/* oxlint-enable vitest/no-import-node-test */
 
 const root = resolve(import.meta.dirname, '..')
 const compiler = join(root, 'node_modules/typescript/bin/tsc')
@@ -289,7 +287,7 @@ test('compatibility modules retain existing contracts imports, names and request
     },
     components: {
       schemas: {
-        TagType: { type: 'string', enum: ['app', 'knowledge', 'skill', 'snippet'] },
+        TagType: { type: 'string', enum: ['agent', 'app', 'knowledge', 'skill', 'snippet'] },
         console_TagResponse: {
           type: 'object',
           required: ['id', 'name'],
@@ -330,6 +328,8 @@ const tag: TagResponse = null! as Previous.TagResponse;
 const oldTag: Previous.TagResponse = null! as TagResponse;
 const input: GetTagsData = null! as Previous.GetTagsData;
 const oldInput: Previous.GetTagsData = null! as GetTagsData;
+const agentInput: GetTagsData = {query: {type: 'agent'}, url: '/tags'};
+const oldAgentInput: Previous.GetTagsData = agentInput;
 const output: GetTagsResponse = null! as Previous.GetTagsResponse;
 const oldOutput: Previous.GetTagsResponse = null! as GetTagsResponse;
 const deletion: DeleteTagsByTagIdData = null! as Previous.DeleteTagsByTagIdData;

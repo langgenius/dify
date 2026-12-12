@@ -1,9 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Never
+from typing import Literal, Never
 from unittest.mock import patch
-
-from sqlalchemy import inspect
 
 from core.db.session_factory import session_factory
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
@@ -23,7 +21,7 @@ class _PreviewJobService:
     """Records preview job transitions; ``transition_results`` are consumed in order."""
 
     transition_results: list[bool]
-    job_status: str = "running"
+    job_status: Literal["pending", "running", "completed", "failed", "canceled"] = "running"
     transitions: list[dict[str, object]] = field(default_factory=list)
     stored: list[dict[str, object]] = field(default_factory=list)
     released: list[dict[str, str]] = field(default_factory=list)
@@ -40,8 +38,9 @@ class _PreviewJobService:
         self.released.append({"tenant_id": tenant_id, "account_id": account_id, "job_id": job_id})
 
     def get(self, *, tenant_id: str, account_id: str, job_id: str) -> KnowledgeFSInitialSourcePreviewJobResponse:
+        """Given lookup identifiers, return the complete job DTO and record the lookup."""
         self.lookups.append({"tenant_id": tenant_id, "account_id": account_id, "job_id": job_id})
-        return KnowledgeFSInitialSourcePreviewJobResponse.model_construct(status=self.job_status)
+        return KnowledgeFSInitialSourcePreviewJobResponse(job_id=job_id, status=self.job_status)
 
 
 @dataclass
@@ -134,12 +133,8 @@ def test_preview_task_persists_running_and_completed_states() -> None:
     ]
     assert job_service.released == [_JOB_KEY]
     assert len(preview_service.calls) == 1
-    account = preview_service.calls[0]["account"]
-    assert isinstance(account, Account)
-    assert account.id == "account-1"
-    # The tenant was selected through the task's session before the account was detached from it.
-    assert account.current_tenant_id == "tenant-1"
-    assert inspect(account).detached
+    # The task checks the account and its membership, then hands only the account id to the preview.
+    assert preview_service.calls[0]["account_id"] == "account-1"
 
 
 def test_preview_task_does_not_start_a_canceled_job() -> None:

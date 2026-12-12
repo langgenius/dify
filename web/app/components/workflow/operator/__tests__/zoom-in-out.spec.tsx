@@ -13,23 +13,27 @@ let collaborationEnabled = true
 const renderZoomInOut = ({
   ui = <ZoomInOut />,
   initialZoom = 1,
+  viewportInteractiveWhileReadOnly = false,
 }: {
   ui?: React.ReactElement
   initialZoom?: number
+  viewportInteractiveWhileReadOnly?: boolean
 } = {}) => {
-  const { queryClient } = createConsoleQueryWrapper({
-    systemFeatures: { enable_collaboration_mode: collaborationEnabled },
-  })
+  const { queryClient } = createConsoleQueryWrapper()
   const doSyncWorkflowDraft = vi
     .fn<HooksStoreShape['doSyncWorkflowDraft']>()
     .mockResolvedValue(undefined)
   const view = renderWorkflowFlowComponent(ui, {
     queryClient,
+    resource: { kind: 'app', appId: 'app-1', mode: 'workflow', collaborationEnabled },
     nodes: [
       createNode({ id: 'left', position: { x: 0, y: 0 }, width: 240, height: 80 }),
       createNode({ id: 'right', position: { x: 1600, y: 400 }, width: 240, height: 80 }),
     ],
-    initialStoreState: { canvasReadOnly: workflowReadOnly },
+    initialStoreState: {
+      canvasReadOnly: workflowReadOnly,
+      viewportInteractiveWhileReadOnly,
+    },
     hooksStoreProps: { doSyncWorkflowDraft },
     reactFlowProps: {
       fitView: false,
@@ -94,13 +98,17 @@ describe('workflow zoom controls', () => {
 
   it('zooms out and in through the inline controls and reports the real viewport', async () => {
     const user = userEvent.setup()
-    renderZoomInOut()
+    const { store, doSyncWorkflowDraft } = renderZoomInOut()
 
     await user.click(getZoomControls().zoomOutTrigger)
     await waitFor(() => expect(getZoomControls().label).toHaveAccessibleName('83%'))
+    act(() => store.getState().flushPendingSync())
+    expect(doSyncWorkflowDraft).toHaveBeenCalledTimes(1)
 
     await user.click(getZoomControls().zoomInTrigger)
     await waitFor(() => expect(getZoomControls().label).toHaveAccessibleName('100%'))
+    act(() => store.getState().flushPendingSync())
+    expect(doSyncWorkflowDraft).toHaveBeenCalledTimes(2)
   })
 
   it.each([
@@ -202,6 +210,34 @@ describe('workflow zoom controls', () => {
     expect(getZoomControls().label).toBeDisabled()
     await user.click(getZoomControls().label)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('keeps viewport navigation available when locked with interactive viewport', async () => {
+    const user = userEvent.setup()
+    workflowReadOnly = true
+    renderZoomInOut({ viewportInteractiveWhileReadOnly: true })
+
+    expect(getZoomControls().label).toBeEnabled()
+    await user.click(getZoomControls().label)
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+  })
+
+  it('allows zooming and fitting while canvas editing is locked with interactive viewport', async () => {
+    const user = userEvent.setup()
+    const { store, doSyncWorkflowDraft } = renderZoomInOut({
+      viewportInteractiveWhileReadOnly: true,
+    })
+    act(() => store.setState({ canvasReadOnly: true, viewportInteractiveWhileReadOnly: true }))
+
+    await user.click(getZoomControls().zoomInTrigger)
+    await waitFor(() => expect(getZoomControls().label).toHaveAccessibleName('120%'))
+    await user.click(getZoomControls().zoomOutTrigger)
+    await waitFor(() => expect(getZoomControls().label).toHaveAccessibleName('100%'))
+    const menu = await openZoomMenu(user)
+    await user.click(menu.getByRole('menuitem', { name: /^workflow\.operator\.zoomToFit/ }))
+    await waitFor(() => expect(getZoomControls().label).toHaveAccessibleName('25%'))
+    act(() => store.getState().flushPendingSync())
+    expect(doSyncWorkflowDraft).not.toHaveBeenCalled()
   })
 
   it('disables inline zoom controls at the supported viewport bounds', async () => {

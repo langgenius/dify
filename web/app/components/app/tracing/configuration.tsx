@@ -2,13 +2,17 @@
 import type { AppTracePayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { ProviderConfigError } from './provider-panel'
 import type { ConfigurableTracingProvider } from './providers'
-import type { TracingResource } from './resource'
+import type { NativeTracingResource, TracingResource } from './resource'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { Separator } from '@langgenius/dify-ui/separator'
-import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { noop, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Popover, PopoverContent } from '@langgenius/dify-ui/popover'
+import {
+  noop,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
@@ -16,12 +20,11 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { traceCapabilitiesQueryOptions } from './capabilities'
 import { ConfigPopup } from './config-popup'
-import { configurableProviders, tracingProviders } from './providers'
-import { tracingQueryParamName, tracingQueryParser } from './query-params'
+import { TracingConfigTrigger } from './config-trigger'
+import { ExternalAgentTracingConfiguration } from './external-agent-configuration'
+import { configurableProviders } from './providers'
+import { tracingSearchParams } from './query-params'
 import { usesAgentTracePipeline } from './resource'
-import { TracingIcon } from './tracing-icon'
-
-const I18N_PREFIX = 'tracing'
 
 type TracingConfigurationProps = {
   resource: TracingResource
@@ -29,8 +32,20 @@ type TracingConfigurationProps = {
 }
 
 export function TracingConfiguration({ resource, readOnly }: TracingConfigurationProps) {
+  if (resource.kind === 'external-agent')
+    return <ExternalAgentTracingConfiguration agentId={resource.agentId} readOnly={readOnly} />
+  return <NativeTracingConfiguration resource={resource} readOnly={readOnly} />
+}
+
+function NativeTracingConfiguration({
+  resource,
+  readOnly,
+}: {
+  resource: NativeTracingResource
+  readOnly: boolean
+}) {
   const { t } = useTranslation(['app', 'common'])
-  const [destination, setDestination] = useQueryState(tracingQueryParamName, tracingQueryParser)
+  const [destination, setDestination] = useQueryState('tracing', tracingSearchParams.tracing)
   const statusQuery = useQuery(
     resource.kind === 'agent'
       ? consoleQuery.agent.byAgentId.trace.get.queryOptions({
@@ -65,17 +80,23 @@ export function TracingConfiguration({ resource, readOnly }: TracingConfiguratio
       const response = configQueries[index]?.data
       return [
         provider,
-        response?.has_not_configured ? null : (response?.tracing_config ?? null),
+        response && !response.has_not_configured && response.tracing_config ? response : null,
       ] as const
     }),
   )
   const resourceId = resource.kind === 'agent' ? resource.agentId : resource.appId
   const scope = { id: `tracing:${resource.kind}:${resourceId}` }
   const updateAppTrace = useMutation(
-    consoleQuery.apps.byAppId.trace.post.mutationOptions({ context: { silent: true }, scope }),
+    consoleQuery.apps.byAppId.trace.post.mutationOptions({
+      meta: { errorToast: false },
+      scope,
+    }),
   )
   const updateAgentTrace = useMutation(
-    consoleQuery.agent.byAgentId.trace.post.mutationOptions({ context: { silent: true }, scope }),
+    consoleQuery.agent.byAgentId.trace.post.mutationOptions({
+      meta: { errorToast: false },
+      scope,
+    }),
   )
   const updateTracingStatus = resource.kind === 'agent' ? updateAgentTrace : updateAppTrace
   const isCurrentMutation =
@@ -89,7 +110,7 @@ export function TracingConfiguration({ resource, readOnly }: TracingConfiguratio
     providers.find((provider) => provider === tracingStatus?.tracing_provider) ?? null
   const queryClient = useQueryClient()
   // The popup's selected provider card shows these; start the request once the user aims at the trigger.
-  const { data: agentTracingEnabled } = useQuery({
+  const { data: agentTracingEnabled } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: (features) => features.agent_tracing_api_collection_enabled,
   })
@@ -112,10 +133,6 @@ export function TracingConfiguration({ resource, readOnly }: TracingConfiguratio
       await updateAgentTrace.mutateAsync({ params: { agent_id: resource.agentId }, body })
     else await updateAppTrace.mutateAsync({ params: { app_id: resource.appId }, body })
   }
-  const inUseProviderIconClassName = inUseTracingProvider
-    ? tracingProviders[inUseTracingProvider].icon
-    : undefined
-
   const hasConfiguredTracing =
     !!inUseTracingProvider || [...configs.values()].some((config) => config !== null)
   const configErrors: Partial<Record<ConfigurableTracingProvider, ProviderConfigError>> = {}
@@ -158,7 +175,13 @@ export function TracingConfiguration({ resource, readOnly }: TracingConfiguratio
     )
   }
 
-  if (resource.kind === 'app' && readOnly && !hasConfiguredTracing) return null
+  if (
+    resource.kind === 'app' &&
+    readOnly &&
+    !hasConfiguredTracing &&
+    !usesAgentTracePipeline(resource)
+  )
+    return null
 
   return (
     <Popover
@@ -168,63 +191,12 @@ export function TracingConfiguration({ resource, readOnly }: TracingConfiguratio
         void setDestination(open ? 'configure' : null)
       }}
     >
-      <PopoverTrigger
-        onPointerEnter={prefetchCapabilities}
-        onFocus={prefetchCapabilities}
-        render={
-          <Button className="h-auto gap-0 rounded-xl bg-background-default-lighter p-2 inset-ring-components-panel-border hover:bg-background-default-dodge" />
-        }
-      >
-        {hasConfiguredTracing ? (
-          <span className="flex items-center gap-2">
-            <span className="sr-only">
-              {t(($) => $['tracing.config'], { ns: 'app' })}
-              {' · '}
-              {t(($) => $['tracing.title'], { ns: 'app' })}
-              {' · '}
-              {inUseTracingProvider &&
-                t(($) => $[`tracing.${inUseTracingProvider}.title`], { ns: 'app' })}
-              {' · '}
-            </span>
-            {inUseProviderIconClassName && (
-              <span aria-hidden className="flex items-center pr-2 pl-1">
-                <span className={cn(inUseProviderIconClassName, 'h-5')} />
-              </span>
-            )}
-            <span className="flex items-center gap-1">
-              <span className="flex size-3 items-center justify-center">
-                <StatusDot status={enabled ? 'success' : 'disabled'} />
-              </span>
-              <span
-                className={cn(
-                  'system-xs-semibold-uppercase',
-                  enabled ? 'text-util-colors-green-green-600' : 'text-text-tertiary',
-                )}
-              >
-                {t(($) => $[`${I18N_PREFIX}.${enabled ? 'enabled' : 'disabled'}`], { ns: 'app' })}
-              </span>
-            </span>
-            <Separator decorative orientation="vertical" className="ml-1 h-3.5" />
-            <span aria-hidden className="flex size-6 items-center justify-center rounded-md">
-              <span className="i-ri-equalizer-2-line size-4 text-text-tertiary" />
-            </span>
-          </span>
-        ) : (
-          <>
-            <TracingIcon size="md" />
-            <span className="mx-2 system-sm-semibold text-text-secondary">
-              {t(($) => $[`${I18N_PREFIX}.title`], { ns: 'app' })}
-            </span>
-            <span className="rounded-md p-1">
-              <span className="i-ri-equalizer-2-line size-4 text-text-tertiary" />
-            </span>
-            <Separator decorative orientation="vertical" className="mx-2 h-3.5" />
-            <span className="rounded-md p-1">
-              <span className="i-ri-arrow-down-double-line size-4 text-text-tertiary" />
-            </span>
-          </>
-        )}
-      </PopoverTrigger>
+      <TracingConfigTrigger
+        configured={hasConfiguredTracing}
+        enabled={enabled}
+        provider={inUseTracingProvider}
+        onAim={prefetchCapabilities}
+      />
       <PopoverContent
         align="end"
         sideOffset={12}

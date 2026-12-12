@@ -4,7 +4,7 @@
     "title": "",
     "version": "0.0.1"
   },
-  "x-dify-saas-commit": "2d358b5a0555440b30d8601f5e786a15e28a2345",
+  "x-dify-saas-commit": "403d9ad8a37d9b627f9a885ae70757803bca89a7",
   "paths": {
     "/v1/account": {
       "delete": {

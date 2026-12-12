@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
 import { AppSourceType } from '@/service/share'
 import {
   createHumanInputFormFixture,
@@ -13,7 +14,6 @@ import GenerationItem from '../index'
 
 const mocks = vi.hoisted(() => ({
   submitShare: vi.fn(),
-  submitWebApp: vi.fn(),
   submitWorkflow: vi.fn(),
 }))
 
@@ -31,9 +31,6 @@ vi.mock('@/service/share', async (importOriginal) => ({
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
   submitHumanInputForm: mocks.submitWorkflow,
-}))
-vi.mock('@/service/webapp-human-input', () => ({
-  submitWebAppHumanInputForm: mocks.submitWebApp,
 }))
 const renderItem = (ui: ReactElement) =>
   render(<ChatContextProvider chatList={[]}>{ui}</ChatContextProvider>)
@@ -84,61 +81,65 @@ describe('GenerationItem HITL routing', () => {
       await user.click(screen.getByRole('button', { name: 'Submit' }))
       await user.click(screen.getByText('runLog.detail'))
 
-      const expectedSubmit =
-        appSourceType === AppSourceType.webApp ? mocks.submitWebApp : mocks.submitShare
-      expect(expectedSubmit).toHaveBeenCalledWith(
+      expect(mocks.submitShare).toHaveBeenCalledWith(
         'token-1',
         { action: 'submit', inputs: { name: 'Dify' } },
-        ...(appSourceType === AppSourceType.webApp ? [formVersion] : []),
+        formVersion,
       )
       expect(mocks.submitWorkflow).not.toHaveBeenCalled()
       expect(screen.getByText('JSON OUTPUT')).toBeInTheDocument()
     },
   )
 
-  it.each([true, false])(
-    'waits for preparation before submitting when ready is %s',
-    async (ready) => {
-      const user = userEvent.setup()
-      let resolvePreparation: ((ready: boolean) => void) | undefined
-      const prepareHumanInputSubmission = vi.fn(
-        () =>
-          new Promise<boolean>((resolve) => {
-            resolvePreparation = resolve
-          }),
-      )
-      renderItem(
-        <GenerationItem
-          appSourceType={AppSourceType.webApp}
-          content=""
-          isError={false}
-          isWorkflow
-          onRetry={vi.fn()}
-          prepareHumanInputSubmission={prepareHumanInputSubmission}
-          siteInfo={null}
-          workflowProcessData={createWorkflowProcessFixture({
-            status: WorkflowRunningStatus.Paused,
-            humanInputFormDataList: [reachableForm()],
-          })}
-        />,
-      )
+  async function startDeferredPreparation() {
+    const user = userEvent.setup()
+    const toastError = vi.spyOn(toast, 'error')
+    let resolvePreparation: ((ready: boolean) => void) | undefined
+    const prepareHumanInputSubmission = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvePreparation = resolve
+        }),
+    )
+    renderItem(
+      <GenerationItem
+        appSourceType={AppSourceType.webApp}
+        content=""
+        isError={false}
+        isWorkflow
+        onRetry={vi.fn()}
+        prepareHumanInputSubmission={prepareHumanInputSubmission}
+        siteInfo={null}
+        workflowProcessData={createWorkflowProcessFixture({
+          status: WorkflowRunningStatus.Paused,
+          humanInputFormDataList: [reachableForm()],
+        })}
+      />,
+    )
 
-      await user.type(screen.getByRole('textbox', { name: 'name' }), 'Dify')
-      await user.click(screen.getByRole('button', { name: 'Submit' }))
-      expect(prepareHumanInputSubmission).toHaveBeenCalledOnce()
-      expect(mocks.submitWebApp).not.toHaveBeenCalled()
+    await user.type(screen.getByRole('textbox', { name: 'name' }), 'Dify')
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(prepareHumanInputSubmission).toHaveBeenCalledOnce()
+    expect(mocks.submitShare).not.toHaveBeenCalled()
+    return { resolvePreparation, toastError }
+  }
 
-      await act(async () => resolvePreparation?.(ready))
+  it('submits after deferred preparation succeeds', async () => {
+    const { resolvePreparation } = await startDeferredPreparation()
+    await act(async () => resolvePreparation?.(true))
+    expect(mocks.submitShare).toHaveBeenCalledExactlyOnceWith(
+      'token-1',
+      { inputs: { name: 'Dify' }, action: 'submit' },
+      undefined,
+    )
+  })
 
-      if (ready) {
-        expect(mocks.submitWebApp).toHaveBeenCalledExactlyOnceWith(
-          'token-1',
-          { inputs: { name: 'Dify' }, action: 'submit' },
-          undefined,
-        )
-      } else {
-        expect(mocks.submitWebApp).not.toHaveBeenCalled()
-      }
-    },
-  )
+  it('shows inline preparation failure without submitting or toasting when preparation fails', async () => {
+    const { resolvePreparation, toastError } = await startDeferredPreparation()
+    await act(async () => resolvePreparation?.(false))
+    expect(mocks.submitShare).not.toHaveBeenCalled()
+    // The form shows the preparation failure inline, so nothing reports it again.
+    expect(await screen.findByText('common.api.actionFailed')).toBeInTheDocument()
+    expect(toastError).not.toHaveBeenCalled()
+  })
 })

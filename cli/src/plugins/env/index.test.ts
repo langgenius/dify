@@ -17,6 +17,19 @@ it('reads and validates DIFY_* variables into a frozen object', async () => {
   expect(Object.isFrozen(e)).toBe(true)
 })
 
+it('accepts valid http+unix DIFY_SERVER URLs', async () => {
+  process.env.DIFY_SERVER = 'http+unix://%2Fvar%2Frun%2Fproxy.sock/difyctl'
+  process.env.DIFY_TOKEN = 'tunnel_token'
+  const e = await new Context().get(env)
+  expect(e.server).toBe('http+unix://%2Fvar%2Frun%2Fproxy.sock/difyctl')
+  expect(e.token).toBe('tunnel_token')
+})
+
+it('rejects malformed http+unix DIFY_SERVER URLs', async () => {
+  process.env.DIFY_SERVER = 'http+unix://relative.sock/difyctl'
+  await expect(new Context().get(env)).rejects.toMatchObject({ code: 'usage_invalid_flag' })
+})
+
 it('rejects a token without a server with exit 2', async () => {
   delete process.env.DIFY_SERVER
   process.env.DIFY_TOKEN = 'dfoa_x'

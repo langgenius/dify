@@ -1,14 +1,8 @@
 import type { TriggerLogEntity } from '@/app/components/workflow/block-selector/types'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { assert, describe, expect, it } from 'vite-plus/test'
 import LogViewer from '../log-viewer'
-
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
-  default: ({ value }: { value: unknown }) => (
-    <div data-testid="code-editor">{JSON.stringify(value)}</div>
-  ),
-}))
 
 const createLog = (overrides: Partial<TriggerLogEntity> = {}): TriggerLogEntity => ({
   id: 'log-1',
@@ -46,6 +40,17 @@ const createLog = (overrides: Partial<TriggerLogEntity> = {}): TriggerLogEntity 
   ...overrides,
 })
 
+async function expandLog(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
+  )
+  return waitFor(() => {
+    const [request, response, ...others] = screen.getAllByRole<HTMLTextAreaElement>('textbox')
+    assert(request && response && others.length === 0, 'Expected both request and response editors')
+    return [request, response] as const
+  })
+}
+
 describe('LogViewer', () => {
   it('should render nothing when logs are empty', () => {
     const { container } = render(<LogViewer logs={[]} />)
@@ -57,18 +62,17 @@ describe('LogViewer', () => {
     const user = userEvent.setup()
     render(<LogViewer logs={[createLog()]} />)
 
+    const editors = await expandLog(user)
+    expect(JSON.parse(editors[0].value)).toEqual({
+      headers: createLog().request.headers,
+      data: { foo: 'bar' },
+    })
+    expect(JSON.parse(editors[1].value)).toEqual(createLog().response)
+    for (const editor of editors) expect(editor).toHaveAttribute('readonly')
     await user.click(
       screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
     )
-
-    const editors = screen.getAllByTestId('code-editor')
-    expect(editors.length).toBe(2)
-    expect(editors[0]).toHaveTextContent('"foo":"bar"')
-    expect(editors[1]).toHaveTextContent('"status_code":200')
-    await user.click(
-      screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
-    )
-    expect(screen.queryByTestId('code-editor')).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
   it('should parse request data when it is raw JSON', async () => {
@@ -77,11 +81,9 @@ describe('LogViewer', () => {
 
     render(<LogViewer logs={[log]} />)
 
-    await user.click(
-      screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
-    )
+    const [requestEditor] = await expandLog(user)
 
-    expect(screen.getAllByTestId('code-editor')[0]).toHaveTextContent('"hello":1')
+    expect(JSON.parse(requestEditor.value).data).toEqual({ hello: 1 })
   })
 
   it('should fallback to raw payload when decoding fails', async () => {
@@ -90,11 +92,9 @@ describe('LogViewer', () => {
 
     render(<LogViewer logs={[log]} />)
 
-    await user.click(
-      screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
-    )
+    const [requestEditor] = await expandLog(user)
 
-    expect(screen.getAllByTestId('code-editor')[0]).toHaveTextContent('payload=%E0%A4%A')
+    expect(JSON.parse(requestEditor.value).data).toBe('payload=%E0%A4%A')
   })
 
   it('should keep request data string when JSON parsing fails', async () => {
@@ -103,11 +103,9 @@ describe('LogViewer', () => {
 
     render(<LogViewer logs={[log]} />)
 
-    await user.click(
-      screen.getByRole('button', { name: /pluginTrigger\.modal\.manual\.logs\.request/ }),
-    )
+    const [requestEditor] = await expandLog(user)
 
-    expect(screen.getAllByTestId('code-editor')[0]).toHaveTextContent('{invalid}')
+    expect(JSON.parse(requestEditor.value).data).toBe('{invalid}')
   })
 
   it('should render multiple log entries with distinct indices', () => {

@@ -1,12 +1,12 @@
 # Repository Tooling
 
-Vite+ provides the primary static check through `vp check`, which combines Oxfmt formatting and Oxlint code-quality rules. TypeScript diagnostics run separately through each package's `type-check` script using tsrs. The root command also runs ESLint for non-code file types that Oxlint cannot parse.
+Vite+ provides the primary static check through `vp check`, which combines Oxfmt formatting, Oxlint code-quality rules, and TypeScript diagnostics for the files Oxlint checks. Each package's `type-check` script still runs its full tsconfig scope separately. The root command also runs ESLint for non-code file types that Oxlint cannot parse.
 
 `@dify/tooling` is the private workspace package that owns JS/TS linting, formatting,
 custom rules, and dead-code tooling. Edit the implementations here:
 
 - `repository.config.ts`: repository Vite+ lint, format, staged checks, and cached check task.
-- `lint.config.ts`, `eslint.ts`, and `tsslint.config.ts`: rule configurations.
+- `ignores.ts`, `lint.config.ts`, `lint/`, `eslint.ts`, and `tsslint.config.ts`: shared ignore patterns (`ignores.ts`), domain-split Oxlint modules (`lint/{a11y,base,governance,react,restrictions,styling-contracts,typescript}.ts` assembled in `lint.config.ts`), ESLint config, and TSSLint config.
 - `plugins/`: custom rules, their fixtures, and tests.
 - `knip.config.ts`, `a11y.config.ts`, `oxlint.unused.config.json`, and `scripts/`: targeted checks.
 - `package.json`: plugin dependencies and the tooling package's test and type-check scripts.
@@ -42,7 +42,8 @@ vp run -w check:fix
 CI and local development use the same root `vite.config.ts` configuration.
 
 The root `check` script delegates to the `check:cached` Vite Task. Formatting and linting
-reuse successful results when their tracked inputs are unchanged.
+reuse successful results when their tracked inputs are unchanged. The task runs
+`vp check --continue-on-error`, so one run reports formatting, lint, and type errors together.
 `CI`, `NODE_ENV`, and `TAILWIND_CANONICAL_CLASSES` are included in the cache key;
 check results never restore files into the working tree. Fix commands remain uncached.
 To force a fresh check, run `vp run -w --no-cache check`.
@@ -61,22 +62,29 @@ vp check web/app/components packages/dify-ui/src/button
 vp check --fix web/app/components packages/dify-ui/src/button
 ```
 
+`--fix` applies only safe fixes. Oxlint reports fixes that can change behavior as
+suggestions; apply them with `--fix-dangerously` on a narrow path and review the diff
+before committing:
+
+```sh
+vp check --fix-dangerously packages/dify-ui/src/button
+```
+
 Run only the Web JSX accessibility rules for selected files or directories with
 `lint:a11y`. Quote paths that contain shell metacharacters such as parentheses:
 
 ```sh
-vp run dify-web#lint:a11y 'app/(commonLayout)/app/(appDetailLayout)/layout.tsx'
+vp run dify-web#lint:a11y 'app/(console)/app/[appId]/layout.tsx'
 ```
 
 Use dependency mode to resolve an entry file's transitive local imports, including path aliases,
 re-exports, and dynamic imports, and then lint the resulting JSX and TSX files:
 
 ```sh
-vp run dify-web#lint:a11y --deps 'app/(commonLayout)/app/(appDetailLayout)/layout.tsx'
+vp run dify-web#lint:a11y --deps 'app/(console)/app/[appId]/layout.tsx'
 ```
 
-This is a local page-scoped diagnostic. The repository-wide accessibility rule baseline remains
-owned by `packages/tooling/lint.config.ts` and is also enforced by the normal `vp check` path.
+This is a local page-scoped diagnostic. The repository-wide accessibility rule baseline remains owned by `packages/tooling/lint/a11y.ts` (re-exported via `packages/tooling/lint.config.ts`) and enforced by `vp check`.
 
 Run the ESLint fallback separately when targeting JSON, JSONC, JSON5, YAML, or Markdown:
 
@@ -85,9 +93,9 @@ vp run -w lint:eslint package.json pnpm-workspace.yaml web/docs
 vp run -w lint:eslint:fix package.json pnpm-workspace.yaml web/docs
 ```
 
-Oxlint's scope is defined by `packages/tooling/lint.config.ts` `ignorePatterns`, and ESLint's scope is defined by `packages/tooling/eslint.ts` global ignores. Each package's `tsconfig.json` defines its type-check scope.
+Oxlint's scope uses `codeLintIgnores` from `packages/tooling/ignores.ts`, and ESLint's scope uses global ignores in `packages/tooling/eslint.ts`. Each package's `tsconfig.json` defines its type-check scope.
 
-The primary rule baseline lives in `packages/tooling/lint.config.ts` and is connected through the root `vite.config.ts` `lint` block. Oxlint-native rules are preferred, and compatible ESLint rules can run through Oxlint's `jsPlugins` support. The rules are explicit snapshots of the ESLint configurations that were active at migration time. Do not import an upstream preset wholesale: enable a new rule intentionally and review its existing violations first.
+The primary rule baseline is assembled in `packages/tooling/lint.config.ts` from modular domains under `packages/tooling/lint/` and wired into root `vite.config.ts`. Top-level `categories.correctness` enables Oxlint's native correctness rules (including native `node/no-top-level-await` and native `react/*` React/Compiler rules), while `jsPlugins` (`@shadcn/lint`, `@tanstack/eslint-plugin-query`, `eslint-plugin-better-tailwindcss`, `dify`, `eslint-react` for rules without native equivalents, `eslint-plugin-no-barrel-files`, `node-js`, `eslint-plugin-perfectionist`, and `eslint-plugin-regexp`) cover remaining rules. Enable new rules intentionally after reviewing existing violations rather than importing upstream presets wholesale.
 
 The Tailwind plugin always loads. `better-tailwindcss/enforce-logical-properties` enforces
 logical inline-direction classes in Web and Dify UI; block-axis, sizing, explicit direction,
@@ -106,7 +114,9 @@ The non-code baseline and its repository-wide file scope live in `packages/tooli
 
 ### Type-aware Linting
 
-The root configuration enables `typeAware` and disables `typeCheck`, so `vp check` and `vp lint` run type-aware rules without reporting TypeScript compiler diagnostics. Run a package's `type-check` script separately for tsrs diagnostics, for example `vp run dify-web#type-check`.
+The root configuration enables `typeAware` and `typeCheck`, so `vp check` and `vp lint` run type-aware rules and report TypeScript compiler diagnostics, including for path-scoped runs. All TypeScript files across the monorepo enforce `typescript/no-deprecated` and the core type-aware correctness suite (`no-floating-promises`, `no-misused-promises`, `no-unnecessary-type-assertion`, `switch-exhaustiveness-check`, etc.), while `packages/dify-ui` and `sdks/nodejs-client` also enforce the strict `no-unsafe-*`, `require-await`, and `unbound-method` rules; legacy `web/` counts remain baselined in `oxlint-suppressions.json`. These diagnostics cover only files inside Oxlint's scope (`packages/contracts/**`, declaration files, and other `ignorePatterns` entries are skipped); run a package's `type-check` script for its full tsconfig scope, for example `vp run dify-web#type-check`.
+
+Vite+ runs type-aware rules through the `tsrs-lint` executable from its bundled tsrs. The catalog pins the same tsrs version for the `type-check` scripts, so both paths use one checker build.
 
 Run tsrs for the root tooling configuration and all workspace packages with:
 
@@ -114,14 +124,16 @@ Run tsrs for the root tooling configuration and all workspace packages with:
 vp run -r type-check
 ```
 
-The TS Common CI job runs this command separately from formatting and linting.
+The TS Common CI job runs this command after the static check to cover the files outside Oxlint's scope.
+
+tsrs 7.1.0-beta.tsrs2 targets TypeScript 7.1 beta with upstream defaults; keep default mode rather than `--fast`, whose optimizations can change diagnostics. The OpenAPI content mapper package and editor setup continue to use the official TypeScript 7.1 beta compiler and language server.
 
 The shared `packages/tsconfig/base.json` enforces erasable TypeScript syntax through
 `erasableSyntaxOnly`. Root tooling and TypeScript packages inherit this contract; enum
 declarations, runtime namespaces, parameter properties, and import assignments are checked
 by the compiler without a separate lint plugin.
 
-The web package still runs its existing TSSLint rule separately:
+The web package runs TSSLint solely for `react-x/no-leaked-conditional-rendering` (which requires TypeScript type information inside a JS ESLint rule); native Oxlint enforces `typescript/no-unnecessary-type-assertion`:
 
 ```sh
 vp run dify-web#lint:tss
@@ -175,40 +187,67 @@ Explain the concrete reason after `--`: which external contract, lifecycle, or r
 
 `reportUnusedDisableDirectives` runs at `error` repository-wide. Remove an exception when the finding no longer exists. Keep both checks active: a described disable may still be unused, and a used disable may still lack a reason.
 
+Additional suppression guardrails enforced in `packages/tooling/lint/governance.ts` (wired via `packages/tooling/lint.config.ts`) and CI:
+
+- **Inline disable allowlist (`dify/no-restricted-disable`)**: Only the explicitly allowlisted rules in `packages/tooling/lint/governance.ts` (25 base rules plus 2 test-only rules in test overrides) may be suppressed inline, with rule-specific remediation hints for commonly mis-disabled rules. The meta-governance rules (`dify/no-restricted-disable`, `dify/no-file-wide-disable`, `dify/require-disable-directive-description`, and `unicorn/no-abusive-eslint-disable`) are hardcoded as permanently un-disableable regardless of allowlist configuration.
+- **Production `@ts-expect-error` ban (`typescript/ban-ts-comment`)**: `@ts-expect-error`, `@ts-ignore`, and `@ts-nocheck` are forbidden in production code. `@ts-expect-error` is permitted only with a description of at least 10 characters in test and type-contract files (`**/*.{spec,test,test-d}.*`, `**/__tests__/**`, `web/test/**`, `packages/**/test/**`, `cli/test/**`, and `sdks/nodejs-client/tests/**`).
+- **PR-diff inline suppression audit**: `packages/tooling/scripts/audit-inline-suppressions.ts` runs in the `TS Common` workflow job on pull requests to surface any newly added `oxlint-disable*`, `eslint-disable*`, `@ts-expect-error`, `@ts-ignore`, or `@ts-nocheck` directives as GitHub Actions notices and a step summary table.
+
+### Web Module Boundaries
+
+Four `dify/*` rules keep Web modules vertical and barrel-free:
+
+- `dify/no-cross-domain-parent-imports` (all Web TypeScript files) rewrites `../` imports
+  that leave the current feature, service, or component domain to the `@/` alias.
+- `dify/prefer-relative-child-imports` (all Web TypeScript files) rewrites `@/` imports of
+  the current directory or its children to `./` paths.
+- `dify/no-test-imports-in-prod` (Web production files) rejects imports of test utilities,
+  mocks, and specs from production code.
+- `dify/feature-boundary` (Web production files) checks static imports, re-exports, and
+  literal `import()` calls:
+  - Only root-level files of another feature are public: `@/features/<name>/<file>`, where
+    `<file>` is a module or a folder with an `index` entrypoint. Deeper paths such as
+    `@/features/agent-v2/roster/components/agent-form` are internal. Files inside the same
+    feature and App Router files under `web/app/` outside `web/app/components/` are exempt;
+    `features/logs/filters/` is an explicitly shared subpath.
+  - Shared platform features (`system-features`, `account-profile`, `theme`,
+    `app-access-error`, `knowledge-fs-availability`, `marketplace`, `dsl-import`,
+    `file-scan`, `logs`, `log-export`, `tag-management`) must not import product features.
+    Every other `web/features/*` folder is a product feature.
+  - `web/app/components/base/**` may import shared platform features and other base
+    components, but not product features or other `web/app/components/*` domains.
+
+Existing `dify/feature-boundary` violations are baselined in `oxlint-suppressions.json`.
+The rule cannot be disabled inline; update the platform feature list in
+`packages/tooling/plugins/eslint/rules/feature-boundary.ts` when a feature changes tier.
+
 ### Handwritten HTTP Calls
 
 Web uses native Oxlint rules to discourage deprecated APIs and new handwritten requests:
 
-- `typescript/no-deprecated` rejects references to deprecated APIs. Legacy base/fetch
-  transport entry points carry `@deprecated`; generated `consoleClient`, `consoleQuery`,
-  and marketplace clients remain allowed, including direct calls from UI components.
+- `typescript/no-deprecated` rejects references to deprecated APIs across Web (including
+  tests, mocks, and scripts); generated `consoleClient`, `consoleQuery`,
+  `webAppClient`, `webAppQuery`, and marketplace clients remain allowed.
 - `no-restricted-globals` and `no-restricted-properties` reject direct global
   `fetch` / `XMLHttpRequest` references, including `window`, `globalThis`, `global`,
   and `self` property access.
 - `no-restricted-imports` rejects new value imports from common HTTP packages
   (including Ky, Axios, Undici and Node http/https). Type-only imports remain allowed.
   Existing legacy-service and localStorage import/access restrictions remain active.
+  Retired wrapper modules (`@/service/datasets`, `@/service/tools`, `@/service/plugins`)
+  are also restricted so they are not reintroduced; use `consoleQuery`, `consoleClient`,
+  or `marketplaceQuery`.
+- `no-restricted-properties` also rejects any `randomUUID` property access, such as
+  `crypto.randomUUID()` or `globalThis.crypto?.randomUUID?.()`. Browsers expose it only
+  in secure contexts, so it is undefined on self-hosted consoles opened over plain HTTP.
+  Use `v4` from `uuid`, which calls the native API when available and falls back to
+  `crypto.getRandomValues`. Server-only code may disable the rule inline with a reason.
 
-`typescript/no-deprecated` applies throughout Web, including tests, mocks, stories,
-test infrastructure, and maintenance scripts. The raw transport and HTTP-client import
-restrictions apply only to production code. Repository-wide generated/vendor and
-declaration-file ignores still apply. There is no custom API rule or data-flow tracker.
-
-Existing findings are recorded in `oxlint-suppressions.json`. These are counts of
-references/imports, not endpoints awaiting migration: they include transport internals,
-assets, special transports, and unrelated deprecated APIs reported by `no-deprecated`.
-Prune counts when removing existing findings; do not raise them for new work.
-For a necessary new special transport, use a scoped `oxlint-disable-next-line`
-for the applicable native rule with a concrete contract reason.
-
-The simpler native checks intentionally accept gaps: for a deprecated arrow-function
-helper, current Oxlint reports `const saved = get` at assignment but does not propagate
-deprecation to later `saved()` calls. Adding calls through an existing alias,
-HTTP-client import, or XHR instance may therefore pass its existing baseline.
-Dynamic property access and indirect loading also require review. A per-file count
-cannot detect replacing one old use with another at the same count. Do not treat
-passing lint as proof that all requests use generated contracts. This rule set
-does not enforce Query ownership.
+Raw transport and HTTP-client import restrictions apply only to production code. Remaining
+transport-internal counts in `oxlint-suppressions.json` should only be pruned, never raised;
+for a justified new special transport, use a scoped `oxlint-disable-next-line` with a concrete
+contract reason. Dynamic property access, indirect loading, and Query ownership still require
+review.
 
 ### Translation Function Types
 
@@ -232,6 +271,51 @@ transitive dependencies or detect unused namespaces. Keep the first namespace
 compatible with the caller because it defines the default translation namespace.
 The rule has no automatic fix because choosing the dependencies requires reading
 the translation calls.
+
+### TanStack Query Governance Rules
+
+- `dify/no-query-data-type-parameters` forbids explicit generic type arguments on
+  `useQuery`, `useSuspenseQuery`, `useInfiniteQuery`, `useSuspenseInfiniteQuery`,
+  `useMutation`, `getQueryData`, and `setQueryData`. Pass tagged keys from
+  `consoleQuery`, `webAppQuery`, or `queryOptions()` so cache and hook data types are
+  inferred from `DataTag` or `queryFn` / `mutationFn`. Batch prefix operations such as
+  `setQueriesData` and `getQueriesData` are excluded because partial prefix keys do not
+  carry a single `DataTag`.
+- `dify/no-mutation-policy-bypass` forbids spreading `*.mutationOptions()` (or a
+  `*MutationOptions()` helper that wraps it) into an object literal and overwriting
+  `onMutate`, `onSuccess`, `onError`, or `onSettled`, as well as calling a policy callback
+  manually. Pass caller callbacks directly to `mutationOptions({ onSuccess })` so
+  `createPolicyQueryUtils` runs both the shared cache policy and caller side effects. It
+  also reports a `mutationFn` that calls a `consoleClient` write (`.post`, `.put`,
+  `.patch`, `.delete`) directly: such a mutation has no oRPC `mutationKey`, skips
+  `web/service/console/policies/`, and is invisible to
+  `web/service/console/mutation-invalidation.ts`. Use `consoleQuery.*.mutationOptions()`.
+  A custom `mutationFn` is allowed where the generated key and policy still surround it:
+  inside `consoleQuery.<path>.mutationOptions({ mutationFn })`, or beside a spread such as
+  `{ ...consoleQuery.<path>.mutationOptions(), mutationFn }` that no later property or
+  spread strips of its `mutationKey` or callbacks. Every write in that `mutationFn` must be
+  the same procedure, `consoleClient.<path>`; a write to another procedure is reported.
+  A mutation that genuinely orchestrates several writes may opt out with a documented
+  inline disable directive; existing occurrences are baselined in `oxlint-suppressions.json`.
+- `dify/no-manual-query-key-concat` forbids `queryKey` arrays that spread a generated
+  `consoleQuery`, `webAppQuery`, or `marketplaceQuery` key (`.key()`, `.queryKey()`,
+  `.infiniteKey()`) and append segments by hand. Pass `input` (and `context` for WebApp
+  scopes) to `queryOptions()` / `infiniteOptions()` so the generated key, its `DataTag`,
+  and prefix invalidation stay intact. It cannot be disabled inline.
+- `dify/prefer-keep-previous-data-for-key` forbids bare `placeholderData: keepPreviousData`
+  when the same options (or a spread `queryOptions()` / `infiniteOptions()` call) pass
+  `input.params` with an entity ID (`id` or `*_id`). Use `keepPreviousDataForKey` from
+  `@/service/query-placeholder` so rows from the previous entity are not shown after a
+  switch. Workspace-wide lists without an entity path param are unaffected.
+- `dify/prefer-invalidate-query-keys` applies across `web/` (excluding tests, mocks,
+  `web/service/query-invalidation.ts`, and
+  `web/service/console/mutation-invalidation.ts`). It forbids direct
+  `.invalidateQueries(...)` calls and directs callers to `invalidateQueryKeys`, which
+  cancels in-flight first loads and unmounted/unobserved queries before invalidating
+  (unless `refetchType: 'none'` or `cancelRefetch: false` is passed). Supported filter
+  and invalidation options (`exact`, `predicate`, `refetchType`, `cancelRefetch`,
+  `throwOnError`) are passed through `invalidateQueryKeys`; rare unsupported filter
+  options require a documented `oxlint-disable-next-line` directive.
 
 ### Introducing New Plugins or Rules
 

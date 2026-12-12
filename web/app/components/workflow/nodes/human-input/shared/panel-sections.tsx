@@ -1,22 +1,18 @@
 import type { FormInputItem, HumanInputSharedNodeType, UserAction } from './types'
-import type { Var } from '@/app/components/workflow/types'
-import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
+import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
-import { useCallback, useId } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
-import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { isHumanInputV2NodeData } from '../../human-input-v2/types'
 import FormContent from '../components/form-content'
-import FormContentPreview from '../components/form-content-preview'
+import { FormContentPreviewTrigger } from '../components/form-content-preview'
 import TimeoutInput from '../components/timeout'
 import UserActionItem from '../components/user-action'
 import { UserActionButtonType } from './types'
@@ -27,6 +23,102 @@ const getOutputVarType = (input: FormInputItem): VarType => {
   if (input.type === 'file') return VarType.file
   if (input.type === 'file-list') return VarType.arrayFile
   return VarType.string
+}
+
+type ActionRowKeyEntry = {
+  action: UserAction
+  key: string
+}
+
+type ActionRowKeysState = {
+  nodeId: string
+  actions: UserAction[]
+  entries: ActionRowKeyEntry[]
+  nextKeyId: number
+}
+
+const createInitialActionRowKeysState = (
+  nodeId: string,
+  actions: UserAction[],
+): ActionRowKeysState => {
+  let nextKeyId = 0
+  const entries = actions.map((action) => {
+    nextKeyId += 1
+    return { action, key: `${nodeId}-action-${nextKeyId}` }
+  })
+  return { nodeId, actions, entries, nextKeyId }
+}
+
+const reconcileActionRowKeysState = (
+  prev: ActionRowKeysState,
+  nodeId: string,
+  actions: UserAction[],
+): ActionRowKeysState => {
+  if (prev.nodeId !== nodeId) return createInitialActionRowKeysState(nodeId, actions)
+
+  const prevEntries = prev.entries
+  const usedPrevIndices = new Set<number>()
+  const matchedKeys: Array<string | undefined> = Array.from({ length: actions.length })
+
+  // Pass 1: preserve exact object references first.
+  actions.forEach((action, index) => {
+    const prevIndex = prevEntries.findIndex(
+      (entry, entryIndex) => !usedPrevIndices.has(entryIndex) && entry.action === action,
+    )
+    if (prevIndex !== -1) {
+      usedPrevIndices.add(prevIndex)
+      matchedKeys[index] = prevEntries[prevIndex]!.key
+    }
+  })
+
+  // Pass 2: match freshly cloned objects (such as collaboration updates) by non-empty action ID,
+  // preferring the same position when duplicate IDs temporarily exist.
+  actions.forEach((action, index) => {
+    if (matchedKeys[index] !== undefined || !action.id) return
+    if (
+      index < prevEntries.length &&
+      !usedPrevIndices.has(index) &&
+      prevEntries[index]!.action.id === action.id
+    ) {
+      usedPrevIndices.add(index)
+      matchedKeys[index] = prevEntries[index]!.key
+      return
+    }
+    const prevIndex = prevEntries.findIndex(
+      (entry, entryIndex) => !usedPrevIndices.has(entryIndex) && entry.action.id === action.id,
+    )
+    if (prevIndex !== -1) {
+      usedPrevIndices.add(prevIndex)
+      matchedKeys[index] = prevEntries[prevIndex]!.key
+    }
+  })
+
+  // Pass 3: match in-place edits (renaming or clearing an ID) when row count is unchanged,
+  // or match cloned empty-ID rows at the same index when another row was added/removed.
+  actions.forEach((action, index) => {
+    if (
+      matchedKeys[index] !== undefined ||
+      index >= prevEntries.length ||
+      usedPrevIndices.has(index)
+    )
+      return
+    const prevAction = prevEntries[index]!.action
+    if (actions.length === prevEntries.length || (!action.id && !prevAction.id)) {
+      usedPrevIndices.add(index)
+      matchedKeys[index] = prevEntries[index]!.key
+    }
+  })
+
+  // Pass 4: assign fresh keys to newly added rows.
+  let nextKeyId = prev.nextKeyId
+  const entries = actions.map((action, index) => {
+    const existingKey = matchedKeys[index]
+    if (existingKey !== undefined) return { action, key: existingKey }
+    nextKeyId += 1
+    return { action, key: `${nodeId}-action-${nextKeyId}` }
+  })
+
+  return { nodeId, actions, entries, nextKeyId }
 }
 
 export type HumanInputSharedPanelConfig<T extends HumanInputSharedNodeType> = {
@@ -48,11 +140,15 @@ export type HumanInputSharedPanelConfig<T extends HumanInputSharedNodeType> = {
 type HumanInputSharedPanelSectionsProps<T extends HumanInputSharedNodeType> = {
   id: string
   config: HumanInputSharedPanelConfig<T>
+  availableVars: NodeOutPutVar[]
+  availableNodes: Node[]
 }
 
 const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
   id,
   config,
+  availableVars,
+  availableNodes,
 }: HumanInputSharedPanelSectionsProps<T>) => {
   const { t } = useTranslation(['workflow', 'workflowHumanInput', 'common', 'share'])
   const actionsLabelId = useId()
@@ -72,23 +168,31 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
     structuredOutputCollapsed,
     setStructuredOutputCollapsed,
   } = config
-  const { availableVars, availableNodesWithParent } = useAvailableVarList(id, {
-    onlyLeafNodeVar: false,
-    filterVar: (varPayload: Var) => {
-      const supportedVariableTypes: readonly VarType[] = [
-        VarType.string,
-        VarType.number,
-        VarType.secret,
-        VarType.arrayString,
-      ]
-      return supportedVariableTypes.includes(varPayload.type)
-    },
-  })
-  const [isExpandFormContent, { toggle: toggleExpandFormContent }] = useBoolean(false)
-  const [isPreview, { toggle: togglePreview, setFalse: hidePreview }] = useBoolean(false)
+  const [isExpandFormContent, setIsExpandFormContent] = useState(false)
   const nodePanelWidth = useStore((state) => state.nodePanelWidth)
 
-  const onAddUserAction = useCallback(() => {
+  const addActionRef = useRef<HTMLButtonElement>(null)
+  const actionsRef = useRef<HTMLDivElement>(null)
+  const actionFocusRef = useRef<number | undefined>(undefined)
+  const [actionRowKeysState, setActionRowKeysState] = useState(() =>
+    createInitialActionRowKeysState(id, inputs.user_actions),
+  )
+  const currentActionRowKeysState =
+    actionRowKeysState.nodeId === id && actionRowKeysState.actions === inputs.user_actions
+      ? actionRowKeysState
+      : reconcileActionRowKeysState(actionRowKeysState, id, inputs.user_actions)
+  if (currentActionRowKeysState !== actionRowKeysState)
+    setActionRowKeysState(currentActionRowKeysState)
+
+  useLayoutEffect(() => {
+    const index = actionFocusRef.current
+    if (index === undefined) return
+    actionFocusRef.current = undefined
+    const input = actionsRef.current?.children[index]?.querySelector<HTMLInputElement>('input')
+    if (input) input.focus()
+    else addActionRef.current?.focus()
+  }, [inputs.user_actions])
+  const onAddUserAction = () => {
     const existingIds = new Set(inputs.user_actions.map((action) => action.id))
     let index = inputs.user_actions.length + 1
     while (existingIds.has(`action_${index}`)) index += 1
@@ -100,16 +204,13 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
       }),
       button_style: UserActionButtonType.Default,
     })
-  }, [handleUserActionAdd, inputs.user_actions, t])
+  }
 
   return (
     <>
       <div
-        className={cn(
-          'px-4 py-2',
-          isExpandFormContent &&
-            'fixed inset-e-1 top-61 bottom-2 z-10 flex flex-col rounded-b-2xl bg-components-panel-bg',
-        )}
+        data-expanded={isExpandFormContent || undefined}
+        className="px-4 py-2 data-expanded:fixed data-expanded:inset-e-1 data-expanded:top-61 data-expanded:bottom-2 data-expanded:z-10 data-expanded:flex data-expanded:flex-col data-expanded:rounded-b-2xl data-expanded:bg-components-panel-bg"
         style={{ width: isExpandFormContent ? nodePanelWidth : '100%' }}
       >
         <div className="mb-1 flex shrink-0 items-center justify-between">
@@ -129,50 +230,41 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
           </div>
           {!readOnly && (
             <div className="flex items-center">
-              <Button
-                variant="ghost"
-                size="small"
-                className={cn(
-                  'flex items-center px-2',
-                  isPreview && 'bg-state-accent-active text-text-accent',
-                )}
-                onClick={togglePreview}
-              >
-                <span className="i-ri-eye-line size-3.5" aria-hidden />
-                <span className="system-xs-medium">
-                  {t(($) => $[`${i18nPrefix}.formContent.preview`], { ns: 'workflowHumanInput' })}
-                </span>
-              </Button>
+              <FormContentPreviewTrigger
+                content={inputs.form_content}
+                formInputs={inputs.inputs}
+                userActions={inputs.user_actions}
+                nodeId={isHumanInputV2NodeData(inputs) ? id : undefined}
+                availableVars={availableVars}
+                availableNodes={availableNodes}
+              />
               <div className="mx-2 h-3 w-px bg-divider-regular" />
               <div className="flex items-center space-x-1">
-                <button
+                <IconButton
                   type="button"
                   aria-label={t(($) => $['operation.copy'], { ns: 'common' })}
-                  className="flex size-6 cursor-pointer items-center justify-center rounded-md border-none bg-transparent p-0 hover:bg-components-button-ghost-bg-hover focus-visible:ring-1 focus-visible:ring-components-button-secondary-accent-border"
                   onClick={() => {
                     copy(inputs.form_content)
                     toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
                   }}
                 >
                   <span className="i-ri-clipboard-line size-4 text-text-secondary" aria-hidden />
-                </button>
-                <button
+                </IconButton>
+                <IconButton
                   type="button"
                   aria-label={t(($) => $[isExpandFormContent ? 'chat.collapse' : 'chat.expand'], {
                     ns: 'share',
                   })}
-                  className={cn(
-                    'flex size-6 cursor-pointer items-center justify-center rounded-md border-none bg-transparent p-0 text-text-secondary hover:bg-components-button-ghost-bg-hover focus-visible:ring-1 focus-visible:ring-components-button-secondary-accent-border',
-                    isExpandFormContent && 'bg-state-accent-active text-text-accent',
-                  )}
-                  onClick={toggleExpandFormContent}
+                  data-expanded={isExpandFormContent || undefined}
+                  className="text-text-secondary data-expanded:bg-state-accent-active data-expanded:text-text-accent"
+                  onClick={() => setIsExpandFormContent((prev) => !prev)}
                 >
                   {isExpandFormContent ? (
                     <span className="i-ri-collapse-diagonal-line size-4" aria-hidden />
                   ) : (
                     <span className="i-ri-expand-diagonal-line size-4" aria-hidden />
                   )}
-                </button>
+                </IconButton>
               </div>
             </div>
           )}
@@ -188,7 +280,7 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
           onFormInputItemRemove={handleFormInputItemRemove}
           isExpand={isExpandFormContent}
           availableVars={availableVars}
-          availableNodes={availableNodesWithParent}
+          availableNodes={availableNodes}
           readonly={readOnly}
         />
       </div>
@@ -209,6 +301,7 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
           {!readOnly && (
             <div className="flex items-center px-1">
               <IconButton
+                ref={addActionRef}
                 aria-label={t(($) => $['operation.add'], { ns: 'common' })}
                 onClick={onAddUserAction}
               >
@@ -222,16 +315,20 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
             {t(($) => $[`${i18nPrefix}.userActions.emptyTip`], { ns: 'workflowHumanInput' })}
           </div>
         )}
-        {!!inputs.user_actions.length && (
-          <div className="space-y-2">
-            {inputs.user_actions.map((action, index) => (
+        {!!currentActionRowKeysState.entries.length && (
+          <div ref={actionsRef} className="space-y-2">
+            {currentActionRowKeysState.entries.map(({ action, key }, index) => (
               <UserActionItem
-                // Action IDs are editable; keep each input mounted while its ID changes.
-                // oxlint-disable-next-line react/no-array-index-key -- Editable action IDs cannot provide stable keys while typing.
-                key={`${id}-${index}`}
+                key={key}
                 data={action}
                 onChange={(data) => handleUserActionChange(index, data)}
-                onDelete={handleUserActionDelete}
+                onDelete={(actionId) => {
+                  actionFocusRef.current = Math.max(
+                    0,
+                    Math.min(index, inputs.user_actions.length - 2),
+                  )
+                  handleUserActionDelete(actionId)
+                }}
                 readonly={readOnly}
               />
             ))}
@@ -277,17 +374,6 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
           description={t(($) => $[`${i18nPrefix}.output.renderedContent`], { ns: 'workflow' })}
         />
       </OutputVars>
-
-      {isPreview && (
-        <FormContentPreview
-          content={inputs.form_content}
-          formInputs={inputs.inputs}
-          userActions={inputs.user_actions}
-          onClose={hidePreview}
-          nodeId={isHumanInputV2NodeData(inputs) ? id : undefined}
-          readOnly={readOnly}
-        />
-      )}
     </>
   )
 }

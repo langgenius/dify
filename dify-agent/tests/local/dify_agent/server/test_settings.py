@@ -18,9 +18,9 @@ from dify_agent.runtime.runner import DEFAULT_AGENT_RUN_TIMEOUT_SECONDS
 from dify_agent.runtime_backend.e2b import E2B_MAX_ACTIVE_TIMEOUT_SECONDS, E2BExecutionBindingBackend
 from dify_agent.runtime_backend.enterprise import EnterpriseExecutionBindingBackend, EnterpriseHomeSnapshotBackend
 from dify_agent.runtime_backend.local import LocalExecutionBindingBackend, LocalHomeSnapshotBackend
+from dify_agent.runtime_backend.noop import NoopHomeSnapshotBackend
 from dify_agent.runtime_backend.openshell import (
     OpenShellExecutionBindingBackend,
-    OpenShellHomeSnapshotBackend,
     OpenShellSDKControlPlane,
 )
 
@@ -455,7 +455,6 @@ def test_build_runtime_backend_profile_returns_openshell_drivers_when_selected()
         runtime_backend="openshell",
         openshell_gateway_endpoint="gateway.example:17670",
         openshell_driver_config=_OPENSHELL_DRIVER_CONFIG,
-        openshell_shared_mount_path="/mnt/shared",
         openshell_shellctl_auth_token="token-1",
         openshell_shellctl_port=6006,
         openshell_exec_timeout_seconds=90,
@@ -466,25 +465,39 @@ def test_build_runtime_backend_profile_returns_openshell_drivers_when_selected()
 
     assert profile is not None
     assert isinstance(profile.execution_bindings, OpenShellExecutionBindingBackend)
-    assert isinstance(profile.home_snapshots, OpenShellHomeSnapshotBackend)
+    assert isinstance(profile.home_snapshots, NoopHomeSnapshotBackend)
     control_plane = profile.execution_bindings.control_plane
     assert isinstance(control_plane, OpenShellSDKControlPlane)
     assert control_plane.endpoint == "gateway.example:17670"
-    assert control_plane.shared_mount_path == "/mnt/shared"
     assert control_plane.exec_timeout_seconds == 90
     assert control_plane.egress_allow == (("agent.example.com", 5050),)
     assert profile.execution_bindings.shellctl_auth_token == "token-1"
     assert profile.execution_bindings.shellctl_port == 6006
 
 
-def test_build_runtime_backend_profile_rejects_empty_openshell_driver_config() -> None:
-    with pytest.raises(ValidationError, match="must mount the shared Home Snapshot volume"):
-        _ = ServerSettings(
+def test_build_runtime_backend_profile_allows_optional_openshell_driver_config() -> None:
+    for driver_config in (None, "", "  ", "{}"):
+        settings = ServerSettings(
             runtime_backend="openshell",
             openshell_gateway_endpoint="gateway.example:17670",
-            openshell_driver_config="{}",
+            openshell_driver_config=driver_config,
             openshell_shellctl_auth_token="token-1",
-        ).build_runtime_backend_profile()
+        )
+        profile = settings.build_runtime_backend_profile()
+        assert profile is not None
+        control_plane = profile.execution_bindings.control_plane  # type: ignore[union-attr]
+        assert control_plane.driver_config == {}
+
+
+def test_build_runtime_backend_profile_rejects_malformed_openshell_driver_config() -> None:
+    for driver_config in ("{oops", "[1,2]", '"x"', "5"):
+        with pytest.raises(ValidationError):
+            _ = ServerSettings(
+                runtime_backend="openshell",
+                openshell_gateway_endpoint="gateway.example:17670",
+                openshell_driver_config=driver_config,
+                openshell_shellctl_auth_token="token-1",
+            ).build_runtime_backend_profile()
 
 
 def test_build_runtime_backend_profile_rejects_missing_enterprise_endpoint(
@@ -813,6 +826,7 @@ def test_metering_configuration_is_checked_only_by_collection_endpoint(overrides
         "e2b_api_key": "provider-key",
         "e2b_project_id": "project",
         "inner_api_key": "inner-key",
+        "sandbox_files_base_url": "http://files.example",
         "_env_file": None,
     }
     config.update(overrides)
@@ -829,6 +843,7 @@ def test_metering_defaults_off_and_reads_env_when_explicitly_enabled(monkeypatch
     monkeypatch.setenv("DIFY_AGENT_E2B_API_KEY", "provider-key")
     monkeypatch.setenv("DIFY_AGENT_E2B_PROJECT_ID", "project")
     monkeypatch.setenv("DIFY_AGENT_INNER_API_KEY", "inner-key")
+    monkeypatch.setenv("DIFY_AGENT_SANDBOX_FILES_BASE_URL", "http://files.example")
     settings = ServerSettings(_env_file=None)
     assert settings.sandbox_metering_enabled
     assert settings.sandbox_metering_max_pages == 1000
@@ -844,3 +859,67 @@ def test_invalid_optional_metering_number_does_not_block_settings_startup(
     monkeypatch.setenv("DIFY_AGENT_SANDBOX_METERING_MAX_PAGES", value)
     settings = ServerSettings(_env_file=None)
     assert settings.sandbox_metering_max_pages == value
+
+
+def test_server_settings_agent_stub_channel_mode_and_validation_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in tuple(os.environ):
+        if name.startswith("DIFY_AGENT_"):
+            monkeypatch.delenv(name)
+
+    # Default mode is "auto" and allows omitting both agent_stub_api_base_url and server_secret_key.
+    default_settings = ServerSettings(_env_file=None)
+    assert default_settings.agent_stub_channel_mode == "auto"
+
+    # Reads DIFY_AGENT_STUB_CHANNEL_MODE from env.
+    monkeypatch.setenv("DIFY_AGENT_STUB_CHANNEL_MODE", "tunnel")
+    env_settings = ServerSettings(_env_file=None)
+    assert env_settings.agent_stub_channel_mode == "tunnel"
+    monkeypatch.delenv("DIFY_AGENT_STUB_CHANNEL_MODE")
+
+    # tunnel mode does NOT require server_secret_key even if agent_stub_api_base_url is set.
+    tunnel_with_url = ServerSettings(
+        _env_file=None,
+        agent_stub_channel_mode="tunnel",
+        agent_stub_api_base_url="https://stub.example/agent-stub",
+        server_secret_key=None,
+    )
+    assert tunnel_with_url.agent_stub_channel_mode == "tunnel"
+
+    # auto / direct require server_secret_key when agent_stub_api_base_url is set.
+    for mode in ("auto", "direct"):
+        with pytest.raises(ValidationError, match="DIFY_AGENT_SERVER_SECRET_KEY"):
+            ServerSettings(
+                _env_file=None,
+                agent_stub_channel_mode=mode,  # type: ignore[arg-type]
+                agent_stub_api_base_url="https://stub.example/agent-stub",
+                server_secret_key=None,
+            )
+
+    # sandbox_files_base_url: NOT required when local without endpoint and no agent_stub_api_base_url.
+    local_no_ep = ServerSettings(_env_file=None, inner_api_key="inner-secret")
+    assert local_no_ep.sandbox_files_base_url is None
+
+    # sandbox_files_base_url: NOT required in direct mode when agent_stub_api_base_url is None even with backend.
+    direct_no_url = ServerSettings(
+        _env_file=None,
+        agent_stub_channel_mode="direct",
+        runtime_backend="e2b",
+        inner_api_key="inner-secret",
+    )
+    assert direct_no_url.sandbox_files_base_url is None
+
+    # sandbox_files_base_url: REQUIRED in auto/tunnel when inner_api_key + configured backend.
+    for kwargs in (
+        {"runtime_backend": "local", "local_sandbox_endpoint": "http://127.0.0.1:5004"},
+        {"runtime_backend": "e2b"},
+        {"runtime_backend": "enterprise"},
+        {"runtime_backend": "openshell"},
+    ):
+        for mode in ("auto", "tunnel"):
+            with pytest.raises(ValidationError, match="DIFY_AGENT_SANDBOX_FILES_BASE_URL"):
+                ServerSettings(
+                    _env_file=None,
+                    agent_stub_channel_mode=mode,  # type: ignore[arg-type]
+                    inner_api_key="inner-secret",
+                    **kwargs,
+                )

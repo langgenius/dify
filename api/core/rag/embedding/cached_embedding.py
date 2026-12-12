@@ -9,10 +9,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from configs import dify_config
+from core.db.session_factory import session_factory
 from core.entities.embedding_type import EmbeddingInputType
 from core.model_manager import ModelInstance
 from core.rag.embedding.embedding_base import Embeddings
-from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
@@ -36,8 +36,10 @@ class CacheEmbedding(Embeddings):
         return helper.generate_text_hash(json.dumps(identity, separators=(",", ":")))
 
     @staticmethod
-    def _query_cache_key(provider: str, model_name: str, query_hash: str, *, tenant_id: str) -> str:
-        identity = json.dumps([provider, model_name, query_hash], separators=(",", ":"))
+    def _query_cache_key(
+        provider: str, model_name: str, query_hash: str, *, tenant_id: str, image: bool = False
+    ) -> str:
+        identity = json.dumps([provider, model_name, "image" if image else "text", query_hash], separators=(",", ":"))
         return f"embedding-query:v2:{tenant_id}:{helper.generate_text_hash(identity)}"
 
     @classmethod
@@ -61,27 +63,25 @@ class CacheEmbedding(Embeddings):
         # use doc embedding cache or store if not exists
         text_embeddings: list[Any] = [None for _ in range(len(texts))]
         embedding_queue_indices = []
-        for i, text in enumerate(texts):
-            hash = self._document_cache_hash(self._tenant_id, text)
-            embedding = db.session.scalar(
-                select(Embedding)
-                .where(
-                    Embedding.model_name == self._model_instance.model_name,
-                    Embedding.hash == hash,
-                    Embedding.provider_name == self._model_instance.provider,
+        with session_factory.create_session() as session:
+            for i, text in enumerate(texts):
+                hash = self._document_cache_hash(self._tenant_id, text)
+                embedding = session.scalar(
+                    select(Embedding)
+                    .where(
+                        Embedding.model_name == self._model_instance.model_name,
+                        Embedding.hash == hash,
+                        Embedding.provider_name == self._model_instance.provider,
+                    )
+                    .limit(1)
                 )
-                .limit(1)
-            )
-            if embedding:
-                text_embeddings[i] = embedding.get_embedding()
-            else:
-                embedding_queue_indices.append(i)
-
-        # NOTE: avoid closing the shared scoped session here; downstream code may still have pending work
+                if embedding:
+                    text_embeddings[i] = embedding.get_embedding()
+                else:
+                    embedding_queue_indices.append(i)
 
         if embedding_queue_indices:
             embedding_queue_texts = [texts[i] for i in embedding_queue_indices]
-            embedding_queue_embeddings = []
             try:
                 model_type_instance = cast(TextEmbeddingModel, self._model_instance.model_type_instance)
                 model_schema = model_type_instance.get_model_schema(
@@ -99,7 +99,12 @@ class CacheEmbedding(Embeddings):
                         texts=batch_texts, input_type=EmbeddingInputType.DOCUMENT
                     )
 
-                    for vector in embedding_result.embeddings:
+                    # Each vector belongs to a specific text. A vector that cannot be used
+                    # is dropped where it was produced, so collecting the usable vectors in a
+                    # separate list and zipping that list with the indices afterwards would
+                    # pair every later text with its neighbour's vector.
+                    batch_indices = embedding_queue_indices[i : i + len(batch_texts)]
+                    for queue_index, vector in zip(batch_indices, embedding_result.embeddings, strict=False):
                         try:
                             # FIXME: type ignore for numpy here
                             normalized_embedding = (vector / np.linalg.norm(vector)).tolist()  # type: ignore
@@ -108,30 +113,30 @@ class CacheEmbedding(Embeddings):
                                 # for issue #11827  float values are not json compliant
                                 logger.warning("Normalized embedding is nan: %s", normalized_embedding)
                                 continue
-                            embedding_queue_embeddings.append(normalized_embedding)
-                        except IntegrityError:
-                            db.session.rollback()
+                            text_embeddings[queue_index] = normalized_embedding
                         except Exception:
                             logger.exception("Failed transform embedding")
                 cache_embeddings = []
-                try:
-                    for i, n_embedding in zip(embedding_queue_indices, embedding_queue_embeddings, strict=False):
-                        text_embeddings[i] = n_embedding
-                        hash = self._document_cache_hash(self._tenant_id, texts[i])
-                        if hash not in cache_embeddings:
-                            embedding_cache = Embedding(
-                                model_name=self._model_instance.model_name,
-                                hash=hash,
-                                provider_name=self._model_instance.provider,
-                                embedding=pickle.dumps(n_embedding, protocol=pickle.HIGHEST_PROTOCOL),
-                            )
-                            db.session.add(embedding_cache)
-                            cache_embeddings.append(hash)
-                    db.session.commit()
-                except IntegrityError:
-                    db.session.rollback()
+                with session_factory.create_session() as session:
+                    try:
+                        for queue_index in embedding_queue_indices:
+                            n_embedding = text_embeddings[queue_index]
+                            if n_embedding is None:
+                                continue
+                            hash = self._document_cache_hash(self._tenant_id, texts[queue_index])
+                            if hash not in cache_embeddings:
+                                embedding_cache = Embedding(
+                                    model_name=self._model_instance.model_name,
+                                    hash=hash,
+                                    provider_name=self._model_instance.provider,
+                                    embedding=pickle.dumps(n_embedding, protocol=pickle.HIGHEST_PROTOCOL),
+                                )
+                                session.add(embedding_cache)
+                                cache_embeddings.append(hash)
+                        session.commit()
+                    except IntegrityError:
+                        session.rollback()
             except Exception as ex:
-                db.session.rollback()
                 logger.exception("Failed to embed documents")
                 raise ex
 
@@ -143,28 +148,25 @@ class CacheEmbedding(Embeddings):
         # use doc embedding cache or store if not exists
         multimodel_embeddings: list[Any] = [None for _ in range(len(multimodel_documents))]
         embedding_queue_indices = []
-        for i, multimodel_document in enumerate(multimodel_documents):
-            file_id = multimodel_document["file_id"]
-            cache_hash = self._document_cache_hash(self._tenant_id, file_id, image=True)
-            embedding = db.session.scalar(
-                select(Embedding)
-                .where(
-                    Embedding.model_name == self._model_instance.model_name,
-                    Embedding.hash == cache_hash,
-                    Embedding.provider_name == self._model_instance.provider,
+        with session_factory.create_session() as session:
+            for i, multimodel_document in enumerate(multimodel_documents):
+                cache_hash = self._document_cache_hash(self._tenant_id, multimodel_document["file_id"], image=True)
+                embedding = session.scalar(
+                    select(Embedding)
+                    .where(
+                        Embedding.model_name == self._model_instance.model_name,
+                        Embedding.hash == cache_hash,
+                        Embedding.provider_name == self._model_instance.provider,
+                    )
+                    .limit(1)
                 )
-                .limit(1)
-            )
-            if embedding:
-                multimodel_embeddings[i] = embedding.get_embedding()
-            else:
-                embedding_queue_indices.append(i)
-
-        # NOTE: avoid closing the shared scoped session here; downstream code may still have pending work
+                if embedding:
+                    multimodel_embeddings[i] = embedding.get_embedding()
+                else:
+                    embedding_queue_indices.append(i)
 
         if embedding_queue_indices:
             embedding_queue_multimodel_documents = [multimodel_documents[i] for i in embedding_queue_indices]
-            embedding_queue_embeddings = []
             try:
                 model_type_instance = cast(TextEmbeddingModel, self._model_instance.model_type_instance)
                 model_schema = model_type_instance.get_model_schema(
@@ -183,7 +185,11 @@ class CacheEmbedding(Embeddings):
                         input_type=EmbeddingInputType.DOCUMENT,
                     )
 
-                    for vector in embedding_result.embeddings:
+                    # Each vector belongs to a specific file. A vector that cannot be used is
+                    # dropped where it was produced; collecting the usable vectors separately
+                    # and zipping them with the indices afterwards would shift every later file.
+                    batch_indices = embedding_queue_indices[i : i + len(batch_multimodel_documents)]
+                    for queue_index, vector in zip(batch_indices, embedding_result.embeddings, strict=False):
                         try:
                             # FIXME: type ignore for numpy here
                             normalized_embedding = (vector / np.linalg.norm(vector)).tolist()  # type: ignore
@@ -192,31 +198,33 @@ class CacheEmbedding(Embeddings):
                                 # for issue #11827  float values are not json compliant
                                 logger.warning("Normalized embedding is nan: %s", normalized_embedding)
                                 continue
-                            embedding_queue_embeddings.append(normalized_embedding)
-                        except IntegrityError:
-                            db.session.rollback()
+                            multimodel_embeddings[queue_index] = normalized_embedding
                         except Exception:
                             logger.exception("Failed transform embedding")
                 cache_embeddings = []
-                try:
-                    for i, n_embedding in zip(embedding_queue_indices, embedding_queue_embeddings, strict=False):
-                        multimodel_embeddings[i] = n_embedding
-                        file_id = multimodel_documents[i]["file_id"]
-                        if file_id not in cache_embeddings:
-                            embedding_cache = Embedding(
-                                model_name=self._model_instance.model_name,
-                                hash=self._document_cache_hash(self._tenant_id, file_id, image=True),
-                                provider_name=self._model_instance.provider,
-                                embedding=pickle.dumps(n_embedding, protocol=pickle.HIGHEST_PROTOCOL),
+                with session_factory.create_session() as session:
+                    try:
+                        for queue_index in embedding_queue_indices:
+                            n_embedding = multimodel_embeddings[queue_index]
+                            if n_embedding is None:
+                                continue
+                            cache_hash = self._document_cache_hash(
+                                self._tenant_id, multimodel_documents[queue_index]["file_id"], image=True
                             )
-                            embedding_cache.set_embedding(n_embedding)
-                            db.session.add(embedding_cache)
-                            cache_embeddings.append(file_id)
-                    db.session.commit()
-                except IntegrityError:
-                    db.session.rollback()
+                            if cache_hash not in cache_embeddings:
+                                embedding_cache = Embedding(
+                                    model_name=self._model_instance.model_name,
+                                    hash=cache_hash,
+                                    provider_name=self._model_instance.provider,
+                                    embedding=pickle.dumps(n_embedding, protocol=pickle.HIGHEST_PROTOCOL),
+                                )
+                                embedding_cache.set_embedding(n_embedding)
+                                session.add(embedding_cache)
+                                cache_embeddings.append(cache_hash)
+                        session.commit()
+                    except IntegrityError:
+                        session.rollback()
             except Exception as ex:
-                db.session.rollback()
                 logger.exception("Failed to embed documents")
                 raise ex
 
@@ -274,11 +282,15 @@ class CacheEmbedding(Embeddings):
         # use doc embedding cache or store if not exists
         file_id = multimodel_document["file_id"]
         embedding_cache_key = self._query_cache_key(
-            self._model_instance.provider, self._model_instance.model_name, file_id, tenant_id=self._tenant_id
+            self._model_instance.provider,
+            self._model_instance.model_name,
+            file_id,
+            tenant_id=self._tenant_id,
+            image=True,
         )
         embedding = redis_client.get(embedding_cache_key)
         if embedding:
-            redis_client.expire(embedding_cache_key, 600)
+            redis_client.expire(embedding_cache_key, self.QUERY_CACHE_TTL)
             decoded_embedding = np.frombuffer(base64.b64decode(embedding), dtype="float")
             return [float(x) for x in decoded_embedding]
         try:
@@ -304,7 +316,7 @@ class CacheEmbedding(Embeddings):
             encoded_vector = base64.b64encode(vector_bytes)
             # Transform to string
             encoded_str = encoded_vector.decode("utf-8")
-            redis_client.setex(embedding_cache_key, 600, encoded_str)
+            redis_client.setex(embedding_cache_key, self.QUERY_CACHE_TTL, encoded_str)
         except Exception as ex:
             if dify_config.DEBUG:
                 logger.exception(

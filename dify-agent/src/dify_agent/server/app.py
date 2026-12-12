@@ -7,13 +7,18 @@ rather than request handlers, so client disconnects do not cancel the agent
 runtime. Redis persists run records and per-run event streams with configured
 retention. Optional provider accounting is exposed as a separate one-shot HTTP
 endpoint driven by Celery Beat; it starts no tasks during lifespan startup and
-adds no reporting to business operations. Redis is not used as a run job queue. Modules borrow lifespan-owned services through run dependencies; their JSON
-configuration and state never retain live infrastructure. The standard server mounts the
-HTTP Agent Stub router. Process-level platform Logfire instrumentation is
-configured at app construction time. Logfire-platform export is token-gated;
-standard OTLP export follows the SDK environment configuration, including
-server dotenv files. Agent trajectory export is a separate opt-in Logfire
-instance owned by the app lifespan and injected into each run's runner.
+adds no reporting to business operations. Redis is not used as a run job queue.
+Modules borrow lifespan-owned services through run dependencies; their JSON
+configuration and state never retain live infrastructure. The external HTTP
+Agent Stub router is mounted only when direct access is enabled (``channel_mode
+!= "tunnel"`` and ``agent_stub_api_base_url`` is configured); whenever tunnel
+dispatch is enabled (``channel_mode != "direct"``), an embedded in-process
+FastAPI sub-app without a JWE codec is injected into run services and binding
+file operations. Process-level platform Logfire instrumentation is configured
+at app construction time. Logfire-platform export is token-gated; standard OTLP
+export follows the SDK environment configuration, including server dotenv
+files. Agent trajectory export is a separate opt-in Logfire instance owned by
+the app lifespan and injected into each run's runner.
 """
 
 from collections.abc import AsyncGenerator
@@ -27,6 +32,8 @@ from redis.asyncio import Redis
 from dify_agent.agent_stub.server.knowledge import AgentStubKnowledgeHandler
 from dify_agent.agent_stub.shell_env import ShellAgentStubTokenFactory
 from dify_agent.agent_stub.server.router import create_agent_stub_router
+from dify_agent.agent_stub.server.routes.difyctl import create_difyctl_router
+from dify_agent.agent_stub.tunnel.types import ASGIApp
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.runtime.context import Services
 from dify_agent.runtime.run_scheduler import RunScheduler
@@ -57,13 +64,13 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     def get_knowledge_store() -> RedisKnowledgeSessionStore:
         return cast(RedisKnowledgeSessionStore, state["knowledge_store"])
 
-    def get_knowledge_http_client() -> httpx.AsyncClient:
-        return cast(httpx.AsyncClient, state["knowledge_http"])
+    def get_dify_api_inner_http_client() -> httpx.AsyncClient:
+        return cast(httpx.AsyncClient, state["dify_api_inner_http"])
 
     knowledge_request_handler = (
         AgentStubKnowledgeHandler(
             get_store=get_knowledge_store,
-            get_http_client=get_knowledge_http_client,
+            get_http_client=get_dify_api_inner_http_client,
             inner_api_url=resolved_settings.inner_api_url,
             inner_api_key=resolved_settings.inner_api_key or "",
         )
@@ -88,6 +95,24 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
         agent_stub_token_factory = issue_agent_stub_token
     agent_stub_file_request_handler = resolved_settings.create_agent_stub_file_request_handler()
     agent_stub_config_request_handler = resolved_settings.create_agent_stub_config_request_handler()
+    embedded_agent_stub_app: ASGIApp | None = None
+    if resolved_settings.agent_stub_channel_mode != "direct":
+        embedded_app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+        embedded_app.include_router(
+            create_agent_stub_router(
+                token_codec=None,
+                file_request_handler=agent_stub_file_request_handler,
+                config_request_handler=agent_stub_config_request_handler,
+                knowledge_request_handler=knowledge_request_handler,
+            )
+        )
+        embedded_app.include_router(
+            create_difyctl_router(
+                inner_api_url=resolved_settings.inner_api_url,
+                get_http_client=get_dify_api_inner_http_client,
+            )
+        )
+        embedded_agent_stub_app = embedded_app
     runtime_backend_profile = resolved_settings.build_runtime_backend_profile()
     binding_file_service = (
         BindingFileService(
@@ -95,6 +120,8 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
             agent_stub_api_base_url=resolved_settings.agent_stub_api_base_url,
             agent_stub_token_factory=agent_stub_token_factory,
             download_command_timeout_seconds=resolved_settings.binding_file_download_command_timeout_seconds,
+            agent_stub_channel_mode=resolved_settings.agent_stub_channel_mode,
+            embedded_agent_stub_app=embedded_agent_stub_app,
         )
         if runtime_backend_profile is not None
         else None
@@ -124,7 +151,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
         dify_api_inner_http_client = create_dify_api_inner_http_client(resolved_settings)
         knowledge_store = RedisKnowledgeSessionStore(redis, prefix=resolved_settings.redis_prefix)
         state["knowledge_store"] = knowledge_store
-        state["knowledge_http"] = dify_api_inner_http_client
+        state["dify_api_inner_http"] = dify_api_inner_http_client
         store = RedisRunStore(
             redis,
             prefix=resolved_settings.redis_prefix,
@@ -140,8 +167,11 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
                 plugin_daemon_api_key=resolved_settings.plugin_daemon_api_key,
                 inner_api_url=resolved_settings.inner_api_url,
                 inner_api_key=resolved_settings.inner_api_key or "",
+                agent_file_upload_max_bytes=resolved_settings.stub_upload_file_size_limit * 1024 * 1024,
                 runtime_backend_profile=runtime_backend_profile,
                 shell_redact_patterns=resolved_settings.get_shell_redact_patterns(),
+                agent_stub_channel_mode=resolved_settings.agent_stub_channel_mode,
+                embedded_agent_stub_app=embedded_agent_stub_app,
                 agent_stub_api_base_url=resolved_settings.agent_stub_api_base_url,
                 agent_stub_token_factory=agent_stub_token_factory,
                 knowledge_session_store=knowledge_store,
@@ -187,14 +217,15 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     control_plane_router.include_router(create_binding_files_router(lambda: binding_file_service))
     app.include_router(control_plane_router)
     app.include_router(create_e2b_usage_router(resolved_settings))
-    app.include_router(
-        create_agent_stub_router(
-            token_codec=agent_stub_token_codec,
-            file_request_handler=agent_stub_file_request_handler,
-            config_request_handler=agent_stub_config_request_handler,
-            knowledge_request_handler=knowledge_request_handler,
+    if resolved_settings.agent_stub_channel_mode != "tunnel" and resolved_settings.agent_stub_api_base_url is not None:
+        app.include_router(
+            create_agent_stub_router(
+                token_codec=agent_stub_token_codec,
+                file_request_handler=agent_stub_file_request_handler,
+                config_request_handler=agent_stub_config_request_handler,
+                knowledge_request_handler=knowledge_request_handler,
+            )
         )
-    )
     return app
 
 

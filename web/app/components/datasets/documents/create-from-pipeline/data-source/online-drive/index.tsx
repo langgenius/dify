@@ -4,7 +4,7 @@ import type { DataSourceNodeCompletedResponse, DataSourceNodeErrorResponse } fro
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useQueryState } from 'nuqs'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   settingsQueryParamName,
@@ -14,9 +14,9 @@ import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { useDocLink } from '@/context/i18n'
 import { DatasourceType, OnlineDriveFileType } from '@/models/pipeline'
-import { ssePost } from '@/service/base'
 import { consoleQuery } from '@/service/console'
 import Header from '../base/header'
+import { runDatasourceNode } from '../run-datasource-node'
 import { useDataSourceStore, useDataSourceStoreWithSelector } from '../store'
 import FileList from './file-list'
 import { convertOnlineDriveData } from './utils'
@@ -37,7 +37,12 @@ const OnlineDrive = ({
   onCredentialChange,
 }: OnlineDriveProps) => {
   const docLink = useDocLink()
-  const [isInitialMount, setIsInitialMount] = useState(true)
+  const lastHandledRequestRef = useRef<{
+    nextPageParameters: Record<string, unknown>
+    prefix: string[]
+    bucket: string
+    currentCredentialId: string
+  } | null>(null)
   const pipelineId = useDatasetDetailContextWithSelector((s) => s.dataset?.pipeline_id)
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const {
@@ -71,29 +76,23 @@ const OnlineDrive = ({
     }),
   )
 
-  const datasourceNodeRunURL = !isInPipeline
-    ? `/rag/pipelines/${pipelineId}/workflows/published/datasource/nodes/${nodeId}/run`
-    : `/rag/pipelines/${pipelineId}/workflows/draft/datasource/nodes/${nodeId}/run`
-
   const getOnlineDriveFiles = useCallback(async () => {
     if (isLoadingRef.current) return
     const { nextPageParameters, prefix, bucket, onlineDriveFileList, currentCredentialId } =
       dataSourceStore.getState()
     setIsLoading(true)
     isLoadingRef.current = true
-    ssePost(
-      datasourceNodeRunURL,
+    runDatasourceNode(
+      { pipelineId, nodeId, isInPipeline },
       {
-        body: {
-          inputs: {
-            prefix: prefix[prefix.length - 1],
-            bucket,
-            next_page_parameters: nextPageParameters,
-            max_keys: 30,
-          },
-          datasource_type: DatasourceType.onlineDrive,
-          credential_id: currentCredentialId,
+        inputs: {
+          prefix: prefix[prefix.length - 1],
+          bucket,
+          next_page_parameters: nextPageParameters,
+          max_keys: 30,
         },
+        datasource_type: DatasourceType.onlineDrive,
+        credential_id: currentCredentialId,
       },
       {
         onDataSourceNodeCompleted: (documentsData: DataSourceNodeCompletedResponse) => {
@@ -123,17 +122,34 @@ const OnlineDrive = ({
         },
       },
     )
-  }, [dataSourceStore, datasourceNodeRunURL, breadcrumbs])
+  }, [dataSourceStore, pipelineId, nodeId, isInPipeline, breadcrumbs])
+
+  const loadOnlineDriveFiles = useEffectEvent(() => {
+    const prev = lastHandledRequestRef.current
+    if (
+      prev &&
+      prev.nextPageParameters === nextPageParameters &&
+      prev.prefix === prefix &&
+      prev.bucket === bucket &&
+      prev.currentCredentialId === currentCredentialId
+    )
+      return
+
+    const isInitialLoad = prev === null
+    lastHandledRequestRef.current = {
+      nextPageParameters,
+      prefix,
+      bucket,
+      currentCredentialId,
+    }
+    // Only fetch files on initial mount if fileList is empty
+    if (isInitialLoad && onlineDriveFileList.length > 0) return
+    void getOnlineDriveFiles()
+  })
 
   useEffect(() => {
     if (!currentCredentialId) return
-    if (isInitialMount) {
-      // Only fetch files on initial mount if fileList is empty
-      if (onlineDriveFileList.length === 0) getOnlineDriveFiles()
-      setIsInitialMount(false)
-    } else {
-      getOnlineDriveFiles()
-    }
+    loadOnlineDriveFiles()
   }, [nextPageParameters, prefix, bucket, currentCredentialId])
 
   const filteredOnlineDriveFileList = useMemo(() => {
@@ -162,12 +178,15 @@ const OnlineDrive = ({
     (file: OnlineDriveFile) => {
       const { selectedFileIds, setSelectedFileIds } = dataSourceStore.getState()
       if (file.type === OnlineDriveFileType.bucket) return
+      if (!supportBatchUpload) {
+        setSelectedFileIds([file.id])
+        return
+      }
       const newSelectedFileList = produce(selectedFileIds, (draft) => {
         if (draft.includes(file.id)) {
           const index = draft.indexOf(file.id)
           draft.splice(index, 1)
         } else {
-          if (!supportBatchUpload && draft.length >= 1) return
           draft.push(file.id)
         }
       })

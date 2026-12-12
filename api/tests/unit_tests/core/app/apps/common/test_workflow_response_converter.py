@@ -20,7 +20,9 @@ from core.app.entities.queue_entities import (
     QueueEvent,
     QueueHumanInputFormFilledEvent,
     QueueHumanInputFormTimeoutEvent,
+    QueueIterationCompletedEvent,
     QueueIterationStartEvent,
+    QueueLoopCompletedEvent,
     QueueLoopStartEvent,
     QueueNodeExceptionEvent,
     QueueNodeFailedEvent,
@@ -43,9 +45,10 @@ from core.workflow.system_variables import build_system_variables
 from graphon.engine_events import GraphRunPausedEvent
 from graphon.entities import WorkflowStartReason
 from graphon.entities.pause_reason import HitlRequired
-from graphon.enums import BuiltinNodeTypes
+from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
 from graphon.runtime import RuntimeState, VariablePool
+from graphon.variables import SecretSegment, SecretVariable, SegmentGroup
 from graphon.variables.segments import ArrayFileSegment, FileSegment, StringSegment
 from libs.datetime_utils import naive_utc_now
 from models import Account as _workflow_response_converter_truncation_Account
@@ -55,6 +58,7 @@ from models.account import Account as _workflow_response_converter_resumption_Ac
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowType
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 class TestWorkflowResponseConverterCases:
@@ -1539,6 +1543,7 @@ def _build_runner():
     return _RecordingWorkflowAppRunner(
         application_generate_entity=app_entity,
         queue_manager=queue_manager,
+        knowledge_retrieval=make_knowledge_retriever(),
         variable_loader=MagicMock(),
         workflow=workflow,
         system_user_id="sys-user",
@@ -1582,9 +1587,11 @@ def _workflow_pause_events_build_converter(
 def _build_paused_human_input_response(
     session: Session,
     recipients: list[tuple[RecipientType, str]],
-):
-    """Drive the live OPENAPI pause path with persisted forms and recipients."""
-    converter = _workflow_pause_events_build_converter(invoke_from=InvokeFrom.OPENAPI)
+    *,
+    invoke_from: InvokeFrom,
+) -> tuple[HumanInputRequiredResponse, WorkflowPauseStreamResponse]:
+    """Build live pause responses for an invocation using persisted recipients."""
+    converter = _workflow_pause_events_build_converter(invoke_from=invoke_from)
     converter.workflow_start_to_stream_response(
         task_id="task",
         workflow_run_id="run-id",
@@ -1614,8 +1621,66 @@ def _build_paused_human_input_response(
         task_id="task",
         graph_runtime_state=runtime_state,
     )
-    assert isinstance(responses[0], HumanInputRequiredResponse)
-    return responses
+    human_input_response, pause_response = responses
+    assert isinstance(human_input_response, HumanInputRequiredResponse)
+    assert isinstance(pause_response, WorkflowPauseStreamResponse)
+    return human_input_response, pause_response
+
+
+@pytest.mark.parametrize(
+    ("invoke_from", "expected_token"),
+    [
+        (InvokeFrom.WEB_APP, "web-app-token"),
+        (InvokeFrom.SERVICE_API, "web-app-token"),
+        (InvokeFrom.OPENAPI, "web-app-token"),
+        (InvokeFrom.DEBUGGER, "backstage-token"),
+        (InvokeFrom.EXPLORE, "backstage-token"),
+        (InvokeFrom.TRIGGER, None),
+        (InvokeFrom.VALIDATION, None),
+        (InvokeFrom.PUBLISHED_PIPELINE, None),
+    ],
+)
+def test_pause_response_selects_token_for_invocation_surface(
+    sqlite_pause_session: Session, invoke_from: InvokeFrom, expected_token: str | None
+) -> None:
+    responses = _build_paused_human_input_response(
+        sqlite_pause_session,
+        recipients=[
+            (RecipientType.STANDALONE_WEB_APP, "web-app-token"),
+            (RecipientType.CONSOLE, "console-token"),
+            (RecipientType.BACKSTAGE, "backstage-token"),
+            (RecipientType.EMAIL_MEMBER, "email-token"),
+        ],
+        invoke_from=invoke_from,
+    )
+
+    human_input_response, pause_response = responses
+    assert human_input_response.data.form_token == expected_token
+    assert pause_response.data.reasons[0]["form_token"] == expected_token
+
+
+@pytest.mark.parametrize(
+    ("invoke_from", "recipient_type"),
+    [
+        (InvokeFrom.WEB_APP, RecipientType.BACKSTAGE),
+        (InvokeFrom.SERVICE_API, RecipientType.BACKSTAGE),
+        (InvokeFrom.OPENAPI, RecipientType.BACKSTAGE),
+        (InvokeFrom.DEBUGGER, RecipientType.STANDALONE_WEB_APP),
+        (InvokeFrom.EXPLORE, RecipientType.STANDALONE_WEB_APP),
+    ],
+)
+def test_pause_response_without_surface_recipient_has_no_token(
+    sqlite_pause_session: Session, invoke_from: InvokeFrom, recipient_type: RecipientType
+) -> None:
+    responses = _build_paused_human_input_response(
+        sqlite_pause_session,
+        recipients=[(recipient_type, "other-surface-token"), (RecipientType.EMAIL_MEMBER, "email-token")],
+        invoke_from=invoke_from,
+    )
+
+    human_input_response, pause_response = responses
+    assert human_input_response.data.form_token is None
+    assert pause_response.data.reasons[0]["form_token"] is None
 
 
 class TestWorkflowPauseEventsCases:
@@ -1727,6 +1792,7 @@ class TestWorkflowPauseEventsCases:
     def test_openapi_pause_without_web_app_recipient_emits_approval_channels(sqlite_pause_session: Session):
         responses = _build_paused_human_input_response(
             sqlite_pause_session,
+            invoke_from=InvokeFrom.OPENAPI,
             recipients=[
                 (RecipientType.EMAIL_MEMBER, "email-token"),
                 (RecipientType.BACKSTAGE, "backstage-token"),
@@ -1749,6 +1815,7 @@ class TestWorkflowPauseEventsCases:
     def test_openapi_pause_with_web_app_recipient_sets_token_and_channels(sqlite_pause_session: Session):
         responses = _build_paused_human_input_response(
             sqlite_pause_session,
+            invoke_from=InvokeFrom.OPENAPI,
             recipients=[
                 (RecipientType.STANDALONE_WEB_APP, "web-app-token"),
                 (RecipientType.BACKSTAGE, "backstage-token"),
@@ -1850,7 +1917,7 @@ def test_mixed_human_input_versions_preserve_order_and_wire_payloads(sqlite_paus
             title="Frozen V2",
             legacy_form_content="Choose",
             actions=(),
-            parts=(SelectInput(output_variable_name="choice", options=("Frozen",), default_value=None),),
+            parts=(SelectInput(output_variable_name="choice", options=("Frozen",), resolved_default_value=None),),
         ),
     )
     v1_reason = HumanInputRequired(
@@ -1910,3 +1977,156 @@ def sqlite_pause_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatc
     """Bind pause-response queries to the shared SQLite session's database."""
     monkeypatch.setattr(workflow_response_converter, "db", SimpleNamespace(engine=sqlite_session.get_bind()))
     return sqlite_session
+
+
+def test_stream_responses_mask_sensitive_segments() -> None:
+    raw_secret = "sk-live-secret-123456"
+    secret_var = SecretVariable(name="api_key", value=raw_secret)
+    secret_seg = SecretSegment(value=raw_secret)
+    secret_group = SegmentGroup(value=[StringSegment(value="Bearer "), secret_seg])
+    now = naive_utc_now()
+
+    converter = _workflow_pause_events_build_converter()
+    converter.workflow_start_to_stream_response(
+        task_id="task-1",
+        workflow_run_id="run-1",
+        workflow_id="workflow-1",
+        reason=WorkflowStartReason.INITIAL,
+    )
+    converter.workflow_node_start_to_stream_response(
+        event=QueueNodeStartedEvent(
+            node_execution_id="exec-1",
+            node_id="node-1",
+            node_title="Node 1",
+            node_type=BuiltinNodeTypes.HTTP_REQUEST,
+            node_run_index=1,
+            start_at=now,
+            provider_type="",
+            provider_id="",
+        ),
+        task_id="task-1",
+    )
+
+    retry_response = converter.workflow_node_retry_to_stream_response(
+        event=QueueNodeRetryEvent(
+            node_execution_id="exec-1",
+            node_id="node-1",
+            node_title="Node 1",
+            node_type=BuiltinNodeTypes.HTTP_REQUEST,
+            start_at=now,
+            provider_type="",
+            provider_id="",
+            inputs={"token": secret_var},
+            process_data={"header": secret_group},
+            outputs={"secret": secret_seg},
+            error="transient",
+            retry_index=1,
+        ),
+        task_id="task-1",
+    )
+    assert retry_response is not None
+    assert retry_response.data.inputs == {"token": secret_var.log}
+    assert retry_response.data.process_data == {"header": f"Bearer {secret_seg.log}"}
+    assert retry_response.data.outputs == {"secret": secret_seg.log}
+    assert raw_secret not in retry_response.model_dump_json()
+
+    finish_response = converter.workflow_node_finish_to_stream_response(
+        event=QueueNodeSucceededEvent(
+            node_execution_id="exec-1",
+            node_id="node-1",
+            node_type=BuiltinNodeTypes.HTTP_REQUEST,
+            start_at=now,
+            finished_at=now,
+            inputs={"token": secret_var},
+            process_data={"header": secret_group},
+            outputs={"secret": secret_seg},
+        ),
+        task_id="task-1",
+    )
+    assert finish_response is not None
+    assert finish_response.data.inputs == {"token": secret_var.log}
+    assert finish_response.data.process_data == {"header": f"Bearer {secret_seg.log}"}
+    assert finish_response.data.outputs == {"secret": secret_seg.log}
+    assert raw_secret not in finish_response.model_dump_json()
+
+    iter_start = converter.workflow_iteration_start_to_stream_response(
+        task_id="task-1",
+        workflow_execution_id="run-1",
+        event=QueueIterationStartEvent(
+            node_execution_id="iter-exec-1",
+            node_id="iter-1",
+            node_type=BuiltinNodeTypes.ITERATION,
+            node_title="Iter",
+            start_at=now,
+            inputs={"items": [secret_seg]},
+        ),
+    )
+    assert iter_start.data.inputs == {"items": [secret_seg.log]}
+    assert raw_secret not in iter_start.model_dump_json()
+
+    iter_done = converter.workflow_iteration_completed_to_stream_response(
+        task_id="task-1",
+        workflow_execution_id="run-1",
+        event=QueueIterationCompletedEvent(
+            node_execution_id="iter-exec-1",
+            node_id="iter-1",
+            node_type=BuiltinNodeTypes.ITERATION,
+            node_title="Iter",
+            start_at=now,
+            inputs={"items": [secret_seg]},
+            outputs={"result": secret_var},
+        ),
+    )
+    assert iter_done.data.inputs == {"items": [secret_seg.log]}
+    assert iter_done.data.outputs == {"result": secret_var.log}
+    assert raw_secret not in iter_done.model_dump_json()
+
+    loop_start = converter.workflow_loop_start_to_stream_response(
+        task_id="task-1",
+        workflow_execution_id="run-1",
+        event=QueueLoopStartEvent(
+            node_execution_id="loop-exec-1",
+            node_id="loop-1",
+            node_type=BuiltinNodeTypes.LOOP,
+            node_title="Loop",
+            start_at=now,
+            inputs={"auth": secret_group},
+        ),
+    )
+    assert loop_start.data.inputs == {"auth": f"Bearer {secret_seg.log}"}
+    assert raw_secret not in loop_start.model_dump_json()
+
+    loop_done = converter.workflow_loop_completed_to_stream_response(
+        task_id="task-1",
+        workflow_execution_id="run-1",
+        event=QueueLoopCompletedEvent(
+            node_execution_id="loop-exec-1",
+            node_id="loop-1",
+            node_type=BuiltinNodeTypes.LOOP,
+            node_title="Loop",
+            start_at=now,
+            inputs={"auth": secret_group},
+            outputs={"result": secret_seg},
+        ),
+    )
+    assert loop_done.data.inputs == {"auth": f"Bearer {secret_seg.log}"}
+    assert loop_done.data.outputs == {"result": secret_seg.log}
+    assert raw_secret not in loop_done.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    "invoke_from", [InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI, InvokeFrom.WEB_APP, InvokeFrom.DEBUGGER]
+)
+def test_agent_action_history_is_only_streamed_to_debugger(invoke_from: InvokeFrom) -> None:
+    """Given V2 metadata, only debug streams include history and persistence keeps the original."""
+    converter = _workflow_pause_events_build_converter(invoke_from=invoke_from)
+    key = WorkflowNodeExecutionMetadataKey.AGENT_LOG
+    history = [{"message_id": "run:call", "data": {"tool_input": "private"}}]
+    original = {key: {"attempt": 1, "action_logs": history, "action_logs_truncated": True}}
+
+    streamed = converter._merge_metadata(original, None)
+
+    assert streamed == (original if invoke_from == InvokeFrom.DEBUGGER else {key: {"attempt": 1}})
+    assert original[key]["action_logs"] == history
+    assert original[key]["action_logs_truncated"] is True
+    assert converter._merge_metadata({key: history}, None) == {key: history}

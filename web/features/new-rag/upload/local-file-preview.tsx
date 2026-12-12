@@ -60,7 +60,7 @@ function LocalTextFilePreviewBody({ file }: { file: File }) {
         {content !== undefined && (
           <pre
             aria-label={file.name}
-            className="size-full overflow-auto rounded-lg border border-components-panel-border bg-components-panel-bg p-4 font-mono text-[13px] leading-5.5 wrap-break-word whitespace-pre-wrap text-text-primary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="size-full overflow-auto rounded-lg border border-components-panel-border bg-components-panel-bg p-4 font-mono text-[13px] leading-5.5 wrap-break-word whitespace-pre-wrap text-text-primary outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             {content}
           </pre>
@@ -98,7 +98,7 @@ export function LocalFilePreview({
             }}
           />
         ) : (
-          <DialogContent className="h-[80dvh] max-h-180 w-240 overflow-hidden">
+          <DialogContent className="h-180 max-h-[80dvh] w-240 overflow-hidden">
             <LocalTextFilePreviewBody file={file} />
           </DialogContent>
         ))}

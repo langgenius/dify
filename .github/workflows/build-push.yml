@@ -78,15 +78,15 @@ jobs:
           - service_name: 'build-agent-local-sandbox-amd64'
             image_name_env: 'DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME'
             artifact_context: 'local-sandbox'
-            build_context: '{{defaultContext}}:dify-agent-runtime'
-            file: 'docker/Dockerfile'
+            build_context: '{{defaultContext}}'
+            file: 'dify-agent-runtime/docker/Dockerfile'
             platform: linux/amd64
             runs_on: depot-ubuntu-24.04-4
           - service_name: 'build-agent-local-sandbox-arm64'
             image_name_env: 'DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME'
             artifact_context: 'local-sandbox'
-            build_context: '{{defaultContext}}:dify-agent-runtime'
-            file: 'docker/Dockerfile'
+            build_context: '{{defaultContext}}'
+            file: 'dify-agent-runtime/docker/Dockerfile'
             platform: linux/arm64
             runs_on: depot-ubuntu-24.04-4
 
@@ -97,7 +97,7 @@ jobs:
           echo "PLATFORM_PAIR=${platform//\//-}" >> $GITHUB_ENV
 
       - name: Login to Docker Hub
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ env.DOCKERHUB_USER }}
           password: ${{ env.DOCKERHUB_TOKEN }}
@@ -113,14 +113,13 @@ jobs:
 
       - name: Build Docker image
         id: build
-        uses: depot/build-push-action@98e78adca7817480b8185f474a400b451d74e287 # v1.18.0
+        uses: depot/build-push-action@0f27be7c41d76663a98518dfe68f1c46582242c4 # v1.19.0
         with:
           project: ${{ vars.DEPOT_PROJECT_ID }}
           context: ${{ matrix.build_context }}
           file: ${{ matrix.file }}
           platforms: ${{ matrix.platform }}
           build-args: COMMIT_SHA=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.revision'] }}
-          build-contexts: ${{ matrix.build_contexts }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env[matrix.image_name_env] }},push-by-digest=true,name-canonical=true,push=true
 
@@ -156,8 +155,8 @@ jobs:
             build_context: '{{defaultContext}}'
             file: 'dify-agent/Dockerfile'
           - service_name: 'validate-agent-local-sandbox-amd64'
-            build_context: '{{defaultContext}}:dify-agent-runtime'
-            file: 'docker/Dockerfile'
+            build_context: '{{defaultContext}}'
+            file: 'dify-agent-runtime/docker/Dockerfile'
     steps:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -168,7 +167,6 @@ jobs:
           push: false
           context: ${{ matrix.build_context }}
           file: ${{ matrix.file }}
-          build-contexts: ${{ matrix.build_contexts }}
           platforms: linux/amd64
 
   create-manifest:
@@ -199,7 +197,7 @@ jobs:
           merge-multiple: true
 
       - name: Login to Docker Hub
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ env.DOCKERHUB_USER }}
           password: ${{ env.DOCKERHUB_TOKEN }}
@@ -235,6 +233,7 @@ jobs:
     runs-on: ubuntu-24.04
     if: github.repository == 'langgenius/dify' && startsWith(github.ref, 'refs/tags/')
     strategy:
+      fail-fast: false
       matrix:
         include:
           - project: dev
@@ -255,7 +254,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Login to Docker Hub
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ env.DOCKERHUB_USER }}
           password: ${{ env.DOCKERHUB_TOKEN }}
@@ -264,3 +263,50 @@ jobs:
         env:
           E2B_API_KEY: ${{ secrets[matrix.api_key_secret] }}
         run: ./dify-agent-runtime/docker/sync-e2b-template.sh
+
+  publish-public-e2b-template:
+    needs: create-manifest
+    if: github.repository == 'langgenius/dify' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    environment: e2b-public
+    env:
+      E2B_TEMPLATE_NAME: dify-agent-sandbox
+    permissions:
+      contents: read
+    concurrency:
+      group: publish-public-e2b-template
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Use Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          cache: ''
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ env.DOCKERHUB_USER }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+
+      - name: Sync public E2B Template
+        env:
+          E2B_API_KEY: ${{ secrets.E2B_API_KEY_PUBLIC }}
+          E2B_BASE_IMAGE_REPOSITORY: ${{ env.DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME }}
+        run: ./dify-agent-runtime/docker/sync-e2b-template.sh
+
+      - name: Publish public E2B Template
+        env:
+          E2B_API_KEY: ${{ secrets.E2B_API_KEY_PUBLIC }}
+        run: npx --yes @e2b/cli@2.13.3 template publish "$E2B_TEMPLATE_NAME" --yes
+
+      - name: Tag the public template with the release and commit
+        env:
+          E2B_API_KEY: ${{ secrets.E2B_API_KEY_PUBLIC }}
+        run: bash dify-agent-runtime/docker/tag-e2b-template.sh "$E2B_TEMPLATE_NAME" "$GITHUB_REF_NAME"

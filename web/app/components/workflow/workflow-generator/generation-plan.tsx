@@ -6,14 +6,14 @@ import { useTranslation } from 'react-i18next'
 import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
 import BlockIcon from '@/app/components/workflow/block-icon'
 
-type Props = Readonly<{
+type Props = {
   /**
    * The planner result once it has streamed in, or ``null`` while the planner
    * is still running. Drives the two honest phases of the generation:
    * "Planning…" (skeleton outline) → plan outline + "Building…".
    */
   plan: WorkflowGeneratePlanEventResponse | null
-}>
+}
 
 // Stable keys for the planning skeleton's placeholder rows — avoids array-index
 // keys while still rendering a fixed-length outline.
@@ -109,7 +109,7 @@ const GenerationPlan = ({ plan }: Props) => {
               <div className="min-w-0">
                 <div className="system-sm-medium text-text-secondary">
                   {node.label}
-                  <span className="ml-1 system-xs-regular text-text-quaternary">
+                  <span className="ms-1 system-xs-regular text-text-quaternary">
                     ·{node.node_type}
                   </span>
                 </div>

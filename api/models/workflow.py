@@ -1,11 +1,11 @@
 import copy
 import json
 import logging
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import field
 from datetime import datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Optional, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Literal, Optional, TypedDict, cast, overload
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from warnings import deprecated
 
@@ -22,9 +22,9 @@ from sqlalchemy import (
     orm,
     select,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from core.trigger.constants import TRIGGER_PLUGIN_NODE_TYPE, is_trigger_node_type
+from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE, is_trigger_node_type
 from core.workflow.environment_variables import load_environment_variables
 from core.workflow.human_input_adapter import adapt_node_config_for_graph
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, dump_environment_variable
@@ -41,10 +41,11 @@ from core.workflow.variable_prefixes import (
     SYSTEM_VARIABLE_NODE_ID,
 )
 from enums import WorkflowKind
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import Storage
 from factories.variable_factory import TypeMismatchError, build_segment_with_type
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
-from graphon.entities.pause_reason import HitlRequired, PauseReasonType, SchedulingPause
+from graphon.entities.pause_reason import HitlRequired, PauseReasonType, SchedulingPause  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.entities.pause_reason import PauseReason as GraphonPauseReason
 from graphon.enums import (
     BuiltinNodeTypes,
@@ -74,8 +75,7 @@ from libs import helper
 
 from .account import Account
 from .base import DefaultFieldsDCMixin, TypeBase
-from .engine import db
-from .enums import CreatorUserRole, DraftVariableType, ExecutionOffLoadType, WorkflowRunTriggeredFrom
+from .enums import DraftVariableType, ExecutionOffLoadType, WorkflowRunTriggeredFrom
 
 # UploadFile and workflow execution models use TypeBase; importing the class object keeps
 # their relationship joins explicit.
@@ -92,10 +92,10 @@ SerializedWorkflowValue = dict[str, Any]
 SerializedWorkflowVariables = dict[str, SerializedWorkflowValue]
 
 
-def _resolve_workflow_app_tenant_id(app_id: str) -> str:
+def _resolve_workflow_app_tenant_id(session: Session, app_id: str) -> str:
     from .model import App
 
-    tenant_id = db.session.scalar(select(App.tenant_id).where(App.id == app_id))
+    tenant_id = session.scalar(select(App.tenant_id).where(App.id == app_id))
     if not tenant_id:
         raise ValueError(f"Unable to resolve tenant_id for app {app_id}")
     return tenant_id
@@ -534,13 +534,20 @@ class Workflow(TypeBase):
             yield from ((node["id"], node["data"]) for node in graph_dict["nodes"])
 
     def has_trigger_node(self) -> bool:
-        """Whether the graph has a trigger entry, which rules out Web App, Service API, OpenAPI, and MCP runs."""
+        """Whether the graph has a trigger entry, excluding manual invocations and evaluation."""
         return any(
             isinstance(node_type := node_data.get("type"), str) and is_trigger_node_type(node_type)
             for _, node_data in self.walk_nodes()
         )
 
+    @overload
+    def user_input_form(self, to_old_structure: Literal[True]) -> list[dict[str, Any]]: ...
+
+    @overload
+    def user_input_form(self, to_old_structure: bool = False) -> list[Any]: ...
+
     def user_input_form(self, to_old_structure: bool = False) -> list[Any]:
+        """Read Start variables; legacy callers receive one single-key dictionary per variable."""
         # get start node from graph
         if not self.graph:
             return []
@@ -581,7 +588,16 @@ class Workflow(TypeBase):
 
         :return: hash
         """
-        entity = {"graph": self.graph_dict}
+        entity: dict[str, Any] = {"graph": self.graph_dict}
+        if self.type == WorkflowType.RAG_PIPELINE:
+            # An editor saves graph and variables together. Reject stale variable-only edits as well.
+            for name, raw in (
+                ("environment", self._environment_variables),
+                ("conversation", self._conversation_variables),
+                ("rag", self._rag_pipeline_variables),
+            ):
+                if values := json.loads(raw or "{}"):
+                    entity[name] = list(values.items()) if isinstance(values, dict) else values
 
         return helper.generate_text_hash(json.dumps(entity, sort_keys=True))
 
@@ -619,6 +635,17 @@ class Workflow(TypeBase):
 
     @environment_variables.setter
     def environment_variables(self, value: Sequence[VariableBase]):
+        self.set_environment_variables(value)
+
+    def set_environment_variables(
+        self, value: Sequence[VariableBase], *, encrypt_secret: Callable[[str], str] | None = None
+    ) -> None:
+        """Store the environment variables, encrypting secret values.
+
+        ``encrypt_secret`` replaces the default encryption, which looks the tenant's key up through
+        the request session; a caller that writes in a session of its own passes one prepared
+        before its transaction.
+        """
         if not value:
             self._environment_variables = "{}"
             return
@@ -637,6 +664,9 @@ class Workflow(TypeBase):
         # Compare inputs and origin variables,
         # if the value is HIDDEN_VALUE, use the origin variable value.
         origin_variables_dictionary = {var.id: var for var in self.environment_variables}
+        ciphertexts = {
+            item.get("id"): item.get("value") for item in json.loads(self._environment_variables or "{}").values()
+        }
         for i, variable in enumerate(value):
             if variable.id in origin_variables_dictionary and variable.value == HIDDEN_VALUE:
                 value[i] = origin_variables_dictionary[variable.id].model_copy(
@@ -646,7 +676,15 @@ class Workflow(TypeBase):
         # encrypt secret variables value
         def encrypt_func(var: VariableBase) -> VariableBase:
             if isinstance(var, SecretVariable):
-                return var.model_copy(update={"value": encrypter.encrypt_token(tenant_id=tenant_id, token=var.value)})
+                origin = origin_variables_dictionary.get(var.id)
+                if isinstance(origin, SecretVariable) and var.value == origin.value:
+                    return var.model_copy(update={"value": ciphertexts[var.id]})
+                encrypted = (
+                    encrypt_secret(var.value)
+                    if encrypt_secret is not None
+                    else encrypter.encrypt_token(tenant_id=tenant_id, token=var.value)
+                )
+                return var.model_copy(update={"value": encrypted})
             else:
                 return var
 
@@ -824,6 +862,15 @@ class WorkflowRun(TypeBase):
         sa.PrimaryKeyConstraint("id", name="workflow_run_pkey"),
         sa.Index("workflow_run_triggerd_from_idx", "tenant_id", "app_id", "triggered_from"),
         sa.Index("workflow_run_created_at_id_idx", "created_at", "id"),
+        sa.Index(
+            "workflow_run_end_user_recent_idx",
+            "tenant_id",
+            "app_id",
+            "created_by_role",
+            "created_by",
+            "triggered_from",
+            "created_at",
+        ),
         sa.Index("workflow_run_task_id_idx", "task_id", postgresql_where=sa.text("task_id IS NOT NULL")),
     )
 
@@ -838,6 +885,7 @@ class WorkflowRun(TypeBase):
     # Historical runs can lack a task ID until pause replay.
     task_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     stop_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    connection_context: Mapped[str | None] = mapped_column(LongText, nullable=True, default=None)
     status: Mapped[WorkflowExecutionStatus] = mapped_column(
         EnumText(WorkflowExecutionStatus, length=255),
         nullable=False,
@@ -854,14 +902,14 @@ class WorkflowRun(TypeBase):
     inputs: Mapped[str | None] = mapped_column(LongText, default=None)
     outputs: Mapped[str | None] = mapped_column(LongText, default="{}")
     error: Mapped[str | None] = mapped_column(LongText, default=None)
-    elapsed_time: Mapped[float] = mapped_column(sa.Float, nullable=False, server_default=sa.text("0"), default=0)
-    total_tokens: Mapped[int] = mapped_column(sa.BigInteger, server_default=sa.text("0"), default=0)
-    total_steps: Mapped[int] = mapped_column(sa.Integer, server_default=sa.text("0"), nullable=True, default=0)
+    elapsed_time: Mapped[float] = mapped_column(sa.Float, nullable=False, default=0)
+    total_tokens: Mapped[int] = mapped_column(sa.BigInteger, default=0)
+    total_steps: Mapped[int] = mapped_column(sa.Integer, nullable=True, default=0)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp(), init=False
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-    exceptions_count: Mapped[int] = mapped_column(sa.Integer, server_default=sa.text("0"), nullable=True, default=0)
+    exceptions_count: Mapped[int] = mapped_column(sa.Integer, nullable=True, default=0)
 
     pause: Mapped[Optional["WorkflowPause"]] = orm.relationship(
         lambda: WorkflowPause,
@@ -1085,7 +1133,7 @@ class WorkflowNodeExecutionModel(TypeBase):  # This model is expected to have `o
     process_data: Mapped[str | None] = mapped_column(LongText, default=None)
     outputs: Mapped[str | None] = mapped_column(LongText, default=None)
     error: Mapped[str | None] = mapped_column(LongText, default=None)
-    elapsed_time: Mapped[float] = mapped_column(sa.Float, server_default=sa.text("0"), default=0)
+    elapsed_time: Mapped[float] = mapped_column(sa.Float, default=0)
     execution_metadata: Mapped[str | None] = mapped_column(LongText, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp(), init=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
@@ -1159,9 +1207,11 @@ class WorkflowNodeExecutionModel(TypeBase):  # This model is expected to have `o
 
     @property
     def extras(self) -> dict[str, Any]:
+        from core.plugin.impl.trigger import PluginTriggerClient
         from core.tools.entities.tool_entities import ToolProviderType
         from core.tools.tool_manager import ToolManager
-        from core.trigger.trigger_manager import TriggerManager
+        from models.provider_ids import TriggerProviderID
+        from models.utils.trigger_endpoint import generate_trigger_plugin_icon_url
 
         extras: dict[str, Any] = {}
         execution_metadata = self.execution_metadata_dict
@@ -1186,9 +1236,11 @@ class WorkflowNodeExecutionModel(TypeBase):  # This model is expected to have `o
                 trigger_info = execution_metadata[WorkflowNodeExecutionMetadataKey.TRIGGER_INFO] or {}
                 provider_id = trigger_info.get("provider_id")
                 if provider_id:
-                    extras["icon"] = TriggerManager.get_trigger_plugin_icon(
-                        tenant_id=self.tenant_id,
-                        provider_id=provider_id,
+                    provider = PluginTriggerClient().fetch_trigger_provider(
+                        self.tenant_id, TriggerProviderID(provider_id)
+                    )
+                    extras["icon"] = generate_trigger_plugin_icon_url(
+                        self.tenant_id, provider.declaration.identity.icon
                     )
         return extras
 
@@ -1401,19 +1453,6 @@ class WorkflowAppLog(TypeBase):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp(), init=False
     )
-
-    @property
-    def workflow_run(self):
-        if self.workflow_run_id:
-            from sqlalchemy.orm import sessionmaker
-
-            from repositories.factory import DifyAPIRepositoryFactory
-
-            session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
-            repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
-            return repo.get_workflow_run_by_id_without_tenant(run_id=self.workflow_run_id)
-
-        return None
 
     def created_by_account(self, session: orm.Session) -> Account | None:
         created_by_role = CreatorUserRole(self.created_by_role)
@@ -1784,11 +1823,11 @@ class WorkflowDraftVariable(TypeBase):
     def _set_selector(self, value: list[str]):
         self.selector = json.dumps(value)
 
-    def _loads_value(self) -> Segment:
+    def _loads_value(self, *, session: Session) -> Segment:
         value = json.loads(self.value)
-        return self.build_segment_from_serialized_value(self.value_type, value)
+        return self.build_segment_from_serialized_value(self.value_type, value, session=session)
 
-    def _rebuild_file_types(self, value: Any):
+    def _rebuild_file_types(self, value: Any, *, session: Session):
         # NOTE(QuantumGhost): Temporary workaround for structured data handling.
         # By this point, `output` has been converted to dict by
         # `WorkflowEntry.handle_special_values`, so we need to
@@ -1803,7 +1842,7 @@ class WorkflowDraftVariable(TypeBase):
             case dict():
                 if not maybe_file_object(value):
                     return cast(Any, value)
-                tenant_id = _resolve_workflow_app_tenant_id(self.app_id)
+                tenant_id = _resolve_workflow_app_tenant_id(session, self.app_id)
                 return build_file_from_stored_mapping(
                     file_mapping=cast(dict[str, Any], value),
                     tenant_id=tenant_id,
@@ -1813,7 +1852,7 @@ class WorkflowDraftVariable(TypeBase):
                 first: Any = value_list[0]
                 if not maybe_file_object(first):
                     return cast(Any, value)
-                tenant_id = _resolve_workflow_app_tenant_id(self.app_id)
+                tenant_id = _resolve_workflow_app_tenant_id(session, self.app_id)
                 file_list: list[File] = []
                 for item in value_list:
                     file_list.append(
@@ -1826,7 +1865,9 @@ class WorkflowDraftVariable(TypeBase):
             case _:
                 return cast(Any, value)
 
-    def build_segment_from_serialized_value(self, segment_type: SegmentType, value: Any) -> Segment:
+    def build_segment_from_serialized_value(
+        self, segment_type: SegmentType, value: Any, *, session: Session
+    ) -> Segment:
         # Persisted draft variable rows may contain historical file payloads.
         # Rebuild them through the file factory so tenant ownership, signed URLs,
         # and storage-backed metadata come from canonical records instead of the
@@ -1837,14 +1878,14 @@ class WorkflowDraftVariable(TypeBase):
                     case File():
                         return build_segment_with_type(segment_type, value)
                     case dict():
-                        file = self._rebuild_file_types(value)
+                        file = self._rebuild_file_types(value, session=session)
                         return build_segment_with_type(segment_type, file)
                     case _:
                         raise TypeMismatchError(f"expected dict or File for FileSegment, got {type(value)}")
             case SegmentType.ARRAY_FILE:
                 if not isinstance(value, list):
                     raise TypeMismatchError(f"expected list for ArrayFileSegment, got {type(value)}")
-                file_list = self._rebuild_file_types(value)
+                file_list = self._rebuild_file_types(value, session=session)
                 return build_segment_with_type(segment_type=segment_type, value=file_list)
             case _:
                 return build_segment_with_type(segment_type=segment_type, value=value)
@@ -1899,7 +1940,7 @@ class WorkflowDraftVariable(TypeBase):
             case _:
                 return build_segment_with_type(segment_type=segment_type, value=value)
 
-    def get_value(self) -> Segment:
+    def get_value(self, *, session: Session) -> Segment:
         """Decode the serialized value into its corresponding `Segment` object.
 
         This method caches the result, so repeated calls will return the same
@@ -1917,7 +1958,7 @@ class WorkflowDraftVariable(TypeBase):
 
         if self.__value is not None:
             return self.__value
-        value = self._loads_value()
+        value = self._loads_value(session=session)
         self.__value = value
         return value
 
@@ -2279,6 +2320,7 @@ class WorkflowPauseReason(DefaultFieldsDCMixin, TypeBase):
         pause_reason: GraphonPauseReason | DifyPauseReason,
     ) -> "WorkflowPauseReason":
         match pause_reason:
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             case HitlRequired():
                 node_version, form_id = default_session_binding.resolve_form_id_from_session_id(
                     session_id=pause_reason.session_id
@@ -2314,6 +2356,7 @@ class WorkflowPauseReason(DefaultFieldsDCMixin, TypeBase):
                 node_title="",
             )
         elif self.type_ == PauseReasonType.HITL_REQUIRED:
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             return HitlRequired(
                 session_id=default_session_binding.issue_session_id_for_form(node_version="1", form_id=self.form_id),
                 node_id=self.node_id,

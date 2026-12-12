@@ -60,6 +60,8 @@ export type AppDetailWithSite = {
   updated_by: string | null
   use_icon_as_answer_icon: boolean
   workflow: WorkflowPartial | null
+  workflow_kind?: string | null
+  workflow_type?: string | null
 }
 
 export type AppImportPayload = {
@@ -68,6 +70,16 @@ export type AppImportPayload = {
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
+  list_mode?:
+    | 'advanced-chat'
+    | 'agent'
+    | 'agent-chat'
+    | 'all'
+    | 'channel'
+    | 'chat'
+    | 'completion'
+    | 'workflow'
+    | null
   mode: string
   name?: string | null
   package_url?: string | null
@@ -87,6 +99,12 @@ export type Import = {
   permission_keys?: Array<string>
   status: ImportStatus
   warnings?: Array<DslImportWarning>
+}
+
+export type AppImportListModeMismatchError = ErrorResponse & {
+  code: 'app_import_list_mode_mismatch'
+  details?: AppImportListModeMismatchDetails
+  status: 400
 }
 
 export type InvalidRosterAgentPackageError = ErrorResponse & {
@@ -218,6 +236,12 @@ export type IterationNodeRunPayload = {
 }
 
 export type GeneratedAppResponse = ShallowJsonValue
+
+export type TestCredentialsNotReadyError = ErrorResponse & {
+  code: 'test_credentials_not_ready'
+  details?: TestCredentialReadiness
+  status: 400
+}
 
 export type LoopNodeRunPayload = {
   inputs?: {
@@ -469,6 +493,8 @@ export type AppDetail = {
   updated_by: string | null
   use_icon_as_answer_icon: boolean
   workflow: WorkflowPartial | null
+  workflow_kind?: string | null
+  workflow_type?: string | null
 }
 
 export type AudioTranscriptResponse = {
@@ -536,6 +562,10 @@ export type ConversationWithSummaryPagination = {
   limit: number
   page: number
   total: number
+}
+
+export type ConversationLogIdentitySearchResponse = {
+  data: Array<ConversationLogIdentityResponse>
 }
 
 export type ConversationNotFoundError = ErrorResponse & {
@@ -610,6 +640,90 @@ export type CompletionMessagePayload = {
   retriever_from?: string
 }
 
+export type ConversationLogExportCreatePayload = {
+  account_ids?: Array<string>
+  annotation_status?: 'all' | 'annotated' | 'not_annotated'
+  end?: string | null
+  end_user_ids?: Array<string>
+  estimated_rows?: number | null
+  identity_labels?: Array<LogExportIdentityLabel>
+  keyword?: string | null
+  sort_by?: '-created_at' | '-updated_at' | 'created_at' | 'updated_at'
+  start?: string | null
+}
+
+export type ConversationLogExportTaskResponse = {
+  estimated_rows?: number | null
+  status: 'pending'
+  task_id: string
+}
+
+export type ForbiddenError = ErrorResponse & {
+  code: 'forbidden'
+  status: 403
+}
+
+export type PaidPlanRequiredError = ErrorResponse & {
+  code: 'paid_plan_required'
+  status: 403
+}
+
+export type UnprocessableEntityError = ErrorResponse & {
+  code: 'unprocessable_entity'
+  status: 422
+}
+
+export type LogExportLimitReachedError = ErrorResponse & {
+  code: 'log_export_limit_reached'
+  status: 429
+}
+
+export type ConversationLogExportLatestResponse = {
+  task: ConversationLogExportLatestTaskResponse | null
+}
+
+export type ConversationLogExportPreviewResponse = {
+  counts: ConversationLogExportCountsResponse | null
+}
+
+export type ConversationLogExportStatusResponse = {
+  email_notification?: LogExportEmailState | null
+  estimated_rows?: number | null
+  progress?: LogExportProgressResponse | null
+  status: LogExportStatus
+  task_id: string
+}
+
+export type ConversationLogExportTaskNotFoundError = ErrorResponse & {
+  code: 'conversation_log_export_task_not_found'
+  status: 404
+}
+
+export type LogExportEmailNotificationPayload = {
+  enabled: boolean
+}
+
+export type LogExportEmailNotificationResponse = {
+  email_notification: LogExportEmailState
+}
+
+export type LogExportTaskNotCancelableError = ErrorResponse & {
+  code: 'log_export_task_not_cancelable'
+  status: 409
+}
+
+export type BinaryFileResponse = Blob | File
+
+export type ConversationLogExportFileNotFoundError = ErrorResponse & {
+  code: 'conversation_log_export_file_not_found'
+  status: 404
+}
+
+export type ConversationLogExportTaskNotReadyError = ErrorResponse & {
+  code: 'conversation_log_export_task_not_ready'
+  status: 409
+}
+
 export type PaginatedConversationVariableResponse = {
   data: Array<ConversationVariableResponse>
   has_more: boolean
@@ -649,6 +763,21 @@ export type AppImportResponse = {
   warnings?: Array<DslImportWarning>
 }
 
+export type DifyBuilderAvailabilityResponse = {
+  available: boolean
+  default_model_id: string | null
+  enabled: boolean
+  fallback_model_ids: Array<string>
+  models: Array<CognitionModelResponse>
+  reason_code: 'builder_disabled' | 'model_availability_unknown' | 'model_unavailable' | null
+  revision: number
+  source: 'explicit' | 'workspace_default'
+}
+
+export type DifyBuilderFeatureUnavailableResponse = {
+  code: 'feature_unavailable'
+}
+
 export type AppExportResponse = {
   data: string
 }
@@ -656,6 +785,12 @@ export type AppExportResponse = {
 export type RosterAgentPackageExportFailedError = ErrorResponse & {
   code: 'roster_agent_package_export_failed'
   status: 500
+}
+
+export type ExternalTraceCaptureResponse = {
+  invocation_id: string
+  targets: Array<ExternalTraceTargetCaptureResponse>
+  targets_frozen: boolean
 }
 
 export type AppMessageFeedbackPayload = {
@@ -791,11 +926,6 @@ export type NetworkAccessInvalidInputError = ErrorResponse & {
 export type NetworkAccessUnsupportedAccessPointsError = ErrorResponse & {
   code: 'network_access_unsupported_access_points'
   status: 400
-}
-
-export type PaidPlanRequiredError = ErrorResponse & {
-  code: 'paid_plan_required'
-  status: 403
 }
 
 export type NetworkAccessGroupNotFoundError = ErrorResponse & {
@@ -999,6 +1129,7 @@ export type TraceProviderCapabilitiesResponse = {
 
 export type TraceAppConfigResponse = {
   app_id?: string | null
+  configured_secrets?: Array<string> | null
   created_at?: string | null
   error?: string | null
   has_not_configured?: boolean | null
@@ -1126,6 +1257,58 @@ export type WorkflowAppLogPaginationResponse = {
   total: number
 }
 
+export type WorkflowLogExportIdentitySearchResponse = {
+  data: Array<WorkflowLogExportIdentityResponse>
+}
+
+export type WorkflowLogExportCreatePayload = {
+  account_ids?: Array<string>
+  created_at__after?: string | null
+  created_at__before?: string | null
+  end_user_ids?: Array<string>
+  estimated_rows?: number | null
+  identity_labels?: Array<LogExportIdentityLabel>
+  keyword?: string | null
+  status?: WorkflowExecutionStatus | null
+}
+
+export type WorkflowLogExportTaskResponse = {
+  estimated_rows?: number | null
+  status: 'pending'
+  task_id: string
+}
+
+export type WorkflowLogExportLatestResponse = {
+  task: WorkflowLogExportLatestTaskResponse | null
+}
+
+export type WorkflowLogExportPreviewResponse = {
+  row_count: number | null
+}
+
+export type WorkflowLogExportStatusResponse = {
+  email_notification?: LogExportEmailState | null
+  estimated_rows?: number | null
+  progress?: LogExportProgressResponse | null
+  status: LogExportStatus
+  task_id: string
+}
+
+export type WorkflowLogExportTaskNotFoundError = ErrorResponse & {
+  code: 'workflow_log_export_task_not_found'
+  status: 404
+}
+
+export type WorkflowLogExportFileNotFoundError = ErrorResponse & {
+  code: 'workflow_log_export_file_not_found'
+  status: 404
+}
+
+export type WorkflowLogExportTaskNotReadyError = ErrorResponse & {
+  code: 'workflow_log_export_task_not_ready'
+  status: 409
+}
+
 export type WorkflowRunPaginationResponse = {
   data: Array<WorkflowRunForListResponse>
   has_more: boolean
@@ -1204,11 +1387,6 @@ export type SandboxReadResponse = {
 
 export type WorkflowCommentBasicList = {
   data: Array<WorkflowCommentBasic>
-}
-
-export type ForbiddenError = ErrorResponse & {
-  code: 'forbidden'
-  status: 403
 }
 
 export type WorkflowCommentCreatePayload = {
@@ -1301,6 +1479,14 @@ export type WorkflowPaginationResponse = {
   page: number
 }
 
+export type WorkflowKindConvertResponse = {
+  kind: string
+  result: string
+  type: string
+  updated_at: number
+  workflow_id: string
+}
+
 export type DefaultBlockConfigsResponse = Array<DefaultBlockConfigItemResponse>
 
 export type DefaultBlockConfigResponse = {
@@ -1380,6 +1566,21 @@ export type EnvironmentVariableUpdatePayload = {
   patch?: boolean
 }
 
+export type ExternalWorkflowRebindPayload = {
+  expected_hash: string
+  include_matching?: boolean
+  target_agent_id: string
+}
+
+export type ExternalWorkflowRebindResponse = {
+  binding_epochs: {
+    [key: string]: string | null
+  }
+  hash: string
+  node_ids: Array<string>
+  workflow_id: string
+}
+
 export type WorkflowFeaturesPayload = {
   features: WorkflowFeaturesConfigPayload
 }
@@ -1451,6 +1652,11 @@ export type PlaintextSecretNotAllowedError = ErrorResponse & {
   status: 400
 }
 
+export type AgentVersionConflictError = ErrorResponse & {
+  code: 'agent_version_conflict_error'
+  status: 409
+}
+
 export type AgentComposerCandidatesResponse = {
   allowed_node_job_candidates?: AgentComposerNodeJobCandidatesResponse
   allowed_soul_candidates?: AgentComposerSoulCandidatesResponse
@@ -1463,11 +1669,6 @@ export type WorkflowComposerCopyFromRosterPayload = {
   idempotency_key?: string | null
   source_agent_id: string
   source_snapshot_id?: string | null
-}
-
-export type AgentVersionConflictError = ErrorResponse & {
-  code: 'agent_version_conflict_error'
-  status: 409
 }
 
 export type AgentComposerImpactResponse = {
@@ -1574,6 +1775,11 @@ export type NodeOutputNotDeclaredError = ErrorResponse & {
   status: 404
 }
 
+export type TestCredentialPreflightResponse = {
+  credentials: Array<TestCredentialState>
+  readonly ready: boolean
+}
+
 export type DraftWorkflowTriggerRunPayload = {
   node_id: string
 }
@@ -1606,6 +1812,16 @@ export type WorkflowDraftVariableUpdatePayload = {
   value?: unknown | null
 }
 
+export type ConflictError = ErrorResponse & {
+  code: 'conflict'
+  status: 409
+}
+
+export type SecretVariableResetUnsupportedError = ErrorResponse & {
+  code: 'secret_variable_reset_unsupported'
+  status: 409
+}
+
 export type PublishWorkflowPayload = {
   marked_comment?: string | null
   marked_name?: string | null
@@ -1615,6 +1831,12 @@ export type WorkflowPublishResponse = {
   created_at: number
   result: string
   warning?: string | null
+}
+
+export type TriggerNodeLimitExceededError = ErrorResponse & {
+  code: 'trigger_node_limit_exceeded'
+  details?: TriggerNodeLimitDetails
+  status: 403
 }
 
 export type WebhookTriggerResponse = {
@@ -1693,6 +1915,8 @@ export type AppPartial = {
   updated_by?: string | null
   use_icon_as_answer_icon?: boolean | null
   workflow?: WorkflowPartial | null
+  workflow_kind?: string | null
+  workflow_type?: string | null
 }
 
 export type IconType = 'emoji' | 'image' | 'link'
@@ -1792,6 +2016,8 @@ export type WorkflowPartial = {
   created_at?: number | null
   created_by?: string | null
   id: string
+  kind?: string | null
+  type: string
   updated_at?: number | null
   updated_by?: string | null
 }
@@ -1805,6 +2031,19 @@ export type DslImportWarning = {
   }
   message: string
   path: string
+}
+
+export type AppImportListModeMismatchDetails = {
+  app_mode: AppMode
+  list_mode:
+    | 'advanced-chat'
+    | 'agent'
+    | 'agent-chat'
+    | 'all'
+    | 'channel'
+    | 'chat'
+    | 'completion'
+    | 'workflow'
 }
 
 export type PluginDependency = {
@@ -1889,6 +2128,11 @@ export type ShallowJsonValue =
     }
   | Array<unknown>
   | null
+
+export type TestCredentialReadiness = {
+  credentials: Array<TestCredentialState>
+  readonly ready: boolean
+}
 
 export type AgentConfigVersionResponse = {
   id: string
@@ -1998,6 +2242,12 @@ export type ConversationWithSummary = {
   user_feedback_stats?: FeedbackStat | null
 }
 
+export type ConversationLogIdentityResponse = {
+  id: string
+  label: string
+  source: ConsoleLogIdentitySource
+}
+
 export type FeedbackStat = {
   dislike: number
   like: number
@@ -2059,6 +2309,36 @@ export type MessageDetail = {
   workflow_run_id?: string | null
 }
 
+export type LogExportIdentityLabel = {
+  id: string
+  label: string
+  source: ConsoleLogIdentitySource
+}
+
+export type ConversationLogExportLatestTaskResponse = {
+  estimated_rows?: number | null
+  expires_at?: string | null
+  filters: ConversationLogExportFiltersResponse
+  identity_labels?: Array<LogExportIdentityLabel>
+  progress?: LogExportProgressResponse | null
+  status: LogExportStatus
+  task_id: string
+}
+
+export type ConversationLogExportCountsResponse = {
+  conversation_count: number
+  message_count: number
+}
+
+export type LogExportEmailState = 'off' | 'queued' | 'waiting'
+
+export type LogExportProgressResponse = {
+  rows_written: number
+  stage: LogExportStage
+}
+
+export type LogExportStatus = 'canceled' | 'failed' | 'pending' | 'processing' | 'ready'
+
 export type ConversationVariableResponse = {
   created_at?: number | null
   description?: string | null
@@ -2067,6 +2347,30 @@ export type ConversationVariableResponse = {
   updated_at?: number | null
   value?: string | null
   value_type: string
+}
+
+export type CognitionModelResponse = {
+  completion_params: {
+    [key: string]: unknown
+  }
+  health: 'configured' | 'unavailable' | 'unknown'
+  id: string
+  mode: string
+  name: string
+  provider: string
+}
+
+export type ExternalTraceTargetCaptureResponse = {
+  capture_content: boolean
+  capture_policy: ExternalTraceCapturePolicy | null
+  config_revision: string
+  delivery_state: string | null
+  payload_revision: number | null
+  provider: string
+  reasons: Array<ExternalTraceCaptureReason>
+  status: ExternalTraceCaptureStatus
+  target_id: string
+  target_kind: ExternalTraceTargetKind
 }
 
 export type AgentThought = {
@@ -2080,6 +2384,7 @@ export type AgentThought = {
   position: number
   thought?: string | null
   tool?: string | null
+  tool_activity?: AgentToolActivity | null
   tool_input?: string | null
   tool_labels: AnyJsonValue
 }
@@ -2134,16 +2439,14 @@ export type RetrievalSourceMetadata = {
   dataset_id?: string | null
   dataset_name?: string | null
   doc_metadata?: {
-    [key: string]: unknown
+    [key: string]: JsonValue
   } | null
   document_asset_id?: string | null
   document_id?: string | null
   document_name?: string | null
   document_revision?: number | null
   document_version?: number | null
-  files?: Array<{
-    [key: string]: unknown
-  }> | null
+  files?: Array<AttachmentInfoDict> | null
   hit_count?: number | null
   index_node_hash?: string | null
   knowledge_fs_citation?: KnowledgeFsCitation | null
@@ -2434,8 +2737,34 @@ export type WorkflowAppLogPartialResponse = {
   created_by_role?: string | null
   created_from?: string | null
   details?: unknown
+  evaluation?: Array<WorkflowAppLogEvaluationItemResponse>
   id: string
   workflow_run?: WorkflowRunForLogResponse | null
+}
+
+export type WorkflowLogExportIdentityResponse = {
+  id: string
+  label: string
+  source: ConsoleLogIdentitySource
+}
+
+export type WorkflowExecutionStatus =
+  | 'failed'
+  | 'partial-succeeded'
+  | 'paused'
+  | 'running'
+  | 'scheduled'
+  | 'stopped'
+  | 'succeeded'
+
+export type WorkflowLogExportLatestTaskResponse = {
+  estimated_rows?: number | null
+  expires_at?: string | null
+  filters: WorkflowLogExportFiltersResponse
+  identity_labels?: Array<LogExportIdentityLabel>
+  progress?: LogExportProgressResponse | null
+  status: LogExportStatus
+  task_id: string
 }
 
 export type WorkflowRunForListResponse = {
@@ -2751,6 +3080,7 @@ export type DeclaredOutputConfig = {
 }
 
 export type WorkflowNodeJobConfig = {
+  continue_agent_session?: boolean
   declared_outputs?: Array<DeclaredOutputConfig>
   human_contacts?: Array<AgentHumanContactConfig>
   metadata?: WorkflowNodeJobMetadata
@@ -2758,6 +3088,7 @@ export type WorkflowNodeJobConfig = {
   output_routes?: WorkflowOutputRoutes
   previous_node_output_refs?: Array<WorkflowPreviousNodeOutputRef>
   schema_version?: number
+  readonly session_generation?: string
   workflow_prompt?: string
 }
 
@@ -2830,15 +3161,6 @@ export type ComposerValidationWarningResponse = {
   surface?: string | null
 }
 
-export type WorkflowExecutionStatus =
-  | 'failed'
-  | 'partial-succeeded'
-  | 'paused'
-  | 'running'
-  | 'scheduled'
-  | 'stopped'
-  | 'succeeded'
-
 export type NodeStatus = 'failed' | 'idle' | 'ready' | 'running'
 
 export type NodeOutputView = {
@@ -2861,6 +3183,14 @@ export type NodeOutputStatus =
   | 'type_check_failed'
 
 export type DeclaredOutputType = 'array' | 'boolean' | 'file' | 'number' | 'object' | 'string'
+
+export type TestCredentialState = {
+  check: TestCredentialCheck | null
+  credential_id: string | null
+  node_id: string
+  node_ids: Array<string>
+  status: TestCredentialStatus
+}
 
 export type WorkflowDraftVariableWithoutValueResponse = {
   description: string
@@ -2891,6 +3221,11 @@ export type RecursiveJsonValue =
     }
   | Array<RecursiveJsonValue>
   | null
+
+export type TriggerNodeLimitDetails = {
+  count: number
+  limit: number
+}
 
 export type ModelConfigPartial = {
   created_at?: number | null
@@ -2995,8 +3330,8 @@ export type AppModelSelectionResponse = {
     [key: string]: JsonValue
   }
   mode?: LlmMode | ''
-  name?: string
-  provider?: string
+  name?: string | null
+  provider?: string | null
   [key: string]: unknown
 }
 
@@ -3162,6 +3497,8 @@ export type StatusCount = {
   success: number
 }
 
+export type ConsoleLogIdentitySource = 'account' | 'end-user'
+
 export type SimpleMessageDetail = {
   answer: string
   inputs: {
@@ -3169,6 +3506,50 @@ export type SimpleMessageDetail = {
   }
   message: string
   query: string
+}
+
+export type ConversationLogExportFiltersResponse = {
+  account_ids: Array<string>
+  annotation_status: ConversationAnnotationStatus
+  end: string | null
+  end_user_ids: Array<string>
+  keyword: string | null
+  sort_by: ConversationSort
+  start: string | null
+}
+
+export type LogExportStage = 'preparing' | 'uploading' | 'writing'
+
+export type ExternalTraceCapturePolicy = {
+  source_app_capture_content: boolean | null
+  target_capture_content: boolean
+  version: 1
+}
+
+export type ExternalTraceCaptureReason =
+  | 'content_not_available'
+  | 'legacy_snapshot_unavailable'
+  | 'payload_budget_exceeded'
+  | 'redaction_unavailable'
+  | 'source_app_disabled'
+  | 'target_content_disabled'
+
+export type ExternalTraceCaptureStatus =
+  | 'content_included'
+  | 'metadata_only'
+  | 'pending'
+  | 'unknown'
+
+export type ExternalTraceTargetKind = 'app' | 'asset'
+
+export type AgentToolActivity = {
+  call_limit?: ToolCallLimitMetadata | null
+  error?: string | null
+  id: string
+  run_id: string
+  status: 'cancelled' | 'failed' | 'not_executed' | 'running' | 'started' | 'succeeded'
+  tool_call_id: string
+  tool_name: string
 }
 
 export type SimpleAccount = {
@@ -3205,6 +3586,15 @@ export type HumanInputFormSubmissionData = {
 }
 
 export type ExecutionContentType = 'human_input'
+
+export type AttachmentInfoDict = {
+  extension: string
+  id: string
+  mime_type: string | null
+  name: string
+  size: number
+  source_url: string
+}
 
 export type KnowledgeFsCitation = {
   artifact_hash: string
@@ -3445,6 +3835,15 @@ export type AppExternalDataInputPayload = {
   external_data_tool: AppInputFieldPayload
 }
 
+export type WorkflowAppLogEvaluationItemResponse = {
+  details?: {
+    [key: string]: unknown
+  }
+  name: string
+  node_info?: WorkflowAppLogEvaluationNodeInfoResponse | null
+  value?: unknown
+}
+
 export type WorkflowRunForLogResponse = {
   created_at?: number | null
   elapsed_time?: number | null
@@ -3457,6 +3856,15 @@ export type WorkflowRunForLogResponse = {
   total_tokens?: number | null
   triggered_from?: string | null
   version?: string | null
+}
+
+export type WorkflowLogExportFiltersResponse = {
+  account_ids: Array<string>
+  created_at__after: string | null
+  created_at__before: string | null
+  end_user_ids: Array<string>
+  keyword: string | null
+  status: WorkflowExecutionStatus | null
 }
 
 export type MemberRoleSummaryResponse = {
@@ -3524,6 +3932,7 @@ export type AgentSoulAppFeaturesConfig = {
   opening_statement?: string | null
   retriever_resource?: AgentFeatureToggleConfig | null
   sensitive_word_avoidance?: AgentSensitiveWordAvoidanceFeatureConfig | null
+  show_thoughts?: AgentFeatureToggleConfig | null
   speech_to_text?: AgentFeatureToggleConfig | null
   suggested_questions?: Array<string> | null
   suggested_questions_after_answer?: AgentSuggestedQuestionsAfterAnswerFeatureConfig | null
@@ -3743,6 +4152,20 @@ export type CheckResultView = {
   reason?: string | null
 }
 
+export type TestCredentialCheck = {
+  reason_code: string | null
+  retryable: boolean
+  status: CredentialCheckStatus
+}
+
+export type TestCredentialStatus =
+  | 'connected'
+  | 'disconnected'
+  | 'incompatible'
+  | 'invalid'
+  | 'reconnect_required'
+  | 'temporarily_unavailable'
+
 export type AppAgentPromptResponse = {
   first_prompt?: string
   next_iteration?: string
@@ -3895,6 +4318,18 @@ export type StringListSource = {
   selector?: Array<string>
   type: ValueSourceType
   value?: Array<string>
+}
+
+export type ConversationAnnotationStatus = 'all' | 'annotated' | 'not_annotated'
+
+export type ConversationSort = '-created_at' | '-updated_at' | 'created_at' | 'updated_at'
+
+export type ToolCallLimitMetadata = {
+  execution_status: 'executed' | 'not_executed' | 'unconfirmed'
+  limit: number
+  reason?: 'call_limit_reached' | 'duplicate_tool_call' | null
+  tool_identity: string
+  used: number
 }
 
 export type AppProviderAgentToolPayload = {
@@ -4127,6 +4562,12 @@ export type AppSelectFieldPayload = {
     | undefined
 }
 
+export type WorkflowAppLogEvaluationNodeInfoResponse = {
+  node_id: string
+  title: string
+  type: string
+}
+
 export type WorkflowFileUploadTransferPayload = {
   enabled?: boolean | null
   number_limits?: number | null
@@ -4294,6 +4735,8 @@ export type AgentSoulDifyToolConfig = {
   credential_type?: 'api-key' | 'oauth2' | 'unauthorized'
   description?: string | null
   enabled?: boolean
+  last_max_calls_per_run?: number | null
+  max_calls_per_run?: number | null
   name?: string | null
   plugin_id?: string | null
   provider?: string | null
@@ -4371,6 +4814,8 @@ export type AgentComposerKnowledgeDatasetCandidateResponse = {
   missing?: boolean
   name?: string | null
 }
+
+export type CredentialCheckStatus = 'invalid' | 'temporarily_unavailable' | 'unsupported' | 'valid'
 
 export type ToolProviderType =
   | 'api'
@@ -4621,6 +5066,8 @@ export type AppDetailWithSiteWritable = {
   updated_by: string | null
   use_icon_as_answer_icon: boolean
   workflow: WorkflowPartial | null
+  workflow_kind?: string | null
+  workflow_type?: string | null
 }
 
 export type RecentAppListResponseWritable = {
@@ -4632,6 +5079,12 @@ export type MessageTemplateTestResponseWritable = {
 }
 
 export type GeneratedAppResponseWritable = ShallowJsonValue
+
+export type TestCredentialsNotReadyErrorWritable = ErrorResponse & {
+  code: 'test_credentials_not_ready'
+  details?: TestCredentialReadinessWritable
+  status: 400
+}
 
 export type WorkflowCommentBasicListWritable = {
   data: Array<WorkflowCommentBasicWritable>
@@ -4656,6 +5109,51 @@ export type WorkflowCommentDetailWritable = {
   resolved_by?: string | null
   resolved_by_account?: WorkflowCommentAccountWritable | null
   updated_at?: number | null
+}
+
+export type WorkflowAgentComposerResponseWritable = {
+  active_config_snapshot?: AgentConfigSnapshotSummaryResponse | null
+  agent?: AgentComposerAgentResponse | null
+  agent_soul: AgentSoulConfig
+  app_id?: string | null
+  backing_app_id?: string | null
+  binding?: AgentComposerBindingResponse | null
+  chat_endpoint?: string | null
+  debug_conversation_has_messages?: boolean
+  debug_conversation_id?: string | null
+  debug_conversation_message_count?: number
+  effective_declared_outputs?: Array<DeclaredOutputConfig>
+  hidden_app_backed?: boolean
+  impact_summary?: AgentComposerImpactResponse | null
+  node_id?: string | null
+  node_job: WorkflowNodeJobConfigWritable
+  save_options: Array<ComposerSaveStrategy>
+  soul_lock: AgentComposerSoulLockResponse
+  validation?: ComposerValidationFindingsResponse | null
+  variant: 'workflow'
+  workflow_id?: string | null
+}
+
+export type ComposerSavePayloadWritable = {
+  agent_soul?: AgentSoulConfig | null
+  binding?: ComposerBindingPayload | null
+  client_revision_id?: string | null
+  description?: string | null
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: AgentIconType | null
+  idempotency_key?: string | null
+  new_agent_name?: string | null
+  node_job?: WorkflowNodeJobConfigWritable | null
+  role?: string | null
+  save_strategy: ComposerSaveStrategy
+  soul_lock?: ComposerSoulLockPayload
+  variant: ComposerVariant
+  version_note?: string | null
+}
+
+export type TestCredentialPreflightResponseWritable = {
+  credentials: Array<TestCredentialState>
 }
 
 export type AppPartialWritable = {
@@ -4684,6 +5182,8 @@ export type AppPartialWritable = {
   updated_by?: string | null
   use_icon_as_answer_icon?: boolean | null
   workflow?: WorkflowPartial | null
+  workflow_kind?: string | null
+  workflow_type?: string | null
 }
 
 export type AppDetailSiteResponseWritable = {
@@ -4724,6 +5224,10 @@ export type RecentAppResponseWritable = {
   name: string
   permission_keys?: Array<string>
   updated_at: number
+}
+
+export type TestCredentialReadinessWritable = {
+  credentials: Array<TestCredentialState>
 }
 
 export type WorkflowCommentBasicWritable = {
@@ -4777,6 +5281,18 @@ export type WorkflowCommentReplyWritable = {
   id: string
 }
 
+export type WorkflowNodeJobConfigWritable = {
+  continue_agent_session?: boolean
+  declared_outputs?: Array<DeclaredOutputConfig>
+  human_contacts?: Array<AgentHumanContactConfig>
+  metadata?: WorkflowNodeJobMetadata
+  mode?: WorkflowNodeJobMode
+  output_routes?: WorkflowOutputRoutes
+  previous_node_output_refs?: Array<WorkflowPreviousNodeOutputRef>
+  schema_version?: number
+  workflow_prompt?: string
+}
+
 export type RecursiveJsonValueWritable =
   | string
   | number
@@ -4822,6 +5338,7 @@ export type GetAppsData = {
     name?: string
     openapi_visible?: boolean
     page?: number
+    published?: boolean
     sort_by?: 'earliest_created' | 'last_modified' | 'recently_created'
     tag_ids?: Array<string>
   }
@@ -4871,6 +5388,15 @@ export type PostAppsImportsData = {
         icon?: string
         icon_background?: string
         icon_type?: string
+        list_mode?:
+          | 'advanced-chat'
+          | 'agent'
+          | 'agent-chat'
+          | 'all'
+          | 'channel'
+          | 'chat'
+          | 'completion'
+          | 'workflow'
         name?: string
       }
   path?: never
@@ -4879,7 +5405,7 @@ export type PostAppsImportsData = {
 }
 
 export type PostAppsImportsErrors = {
-  400: Import | InvalidRosterAgentPackageError | ErrorResponse
+  400: Import | AppImportListModeMismatchError | InvalidRosterAgentPackageError | ErrorResponse
   403: ErrorResponse
   404: RecommendedAppNotFoundError | ErrorResponse
   409: AgentNameConflictError | ErrorResponse
@@ -4987,6 +5513,7 @@ export type GetAppsStarredData = {
     name?: string
     openapi_visible?: boolean
     page?: number
+    published?: boolean
     sort_by?: 'earliest_created' | 'last_modified' | 'recently_created'
     tag_ids?: Array<string>
   }
@@ -5149,6 +5676,32 @@ export type GetAppsByAppIdAdvancedChatWorkflowRunsCountResponses = {
 export type GetAppsByAppIdAdvancedChatWorkflowRunsCountResponse =
   GetAppsByAppIdAdvancedChatWorkflowRunsCountResponses[keyof GetAppsByAppIdAdvancedChatWorkflowRunsCountResponses]
 
+export type PostAppsByAppIdAdvancedChatWorkflowsDraftConversationsWorkspacesRetireData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/advanced-chat/workflows/draft/conversations/workspaces/retire'
+}
+
+export type PostAppsByAppIdAdvancedChatWorkflowsDraftConversationsWorkspacesRetireErrors = {
+  401: ErrorResponse
+  403: ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdAdvancedChatWorkflowsDraftConversationsWorkspacesRetireError =
+  PostAppsByAppIdAdvancedChatWorkflowsDraftConversationsWorkspacesRetireErrors[keyof PostAppsByAppIdAdvancedChatWorkflowsDraftConversationsWorkspacesRetireErrors]
+
+export type PostAppsByAppIdAdvancedChatWorkflowsDraftConversationsWorkspacesRetireResponses = {
+  204: void
+}
+
+export type PostAppsByAppIdAdvancedChatWorkflowsDraftConversationsWorkspacesRetireResponse =
+  PostAppsByAppIdAdvancedChatWorkflowsDraftConversationsWorkspacesRetireResponses[keyof PostAppsByAppIdAdvancedChatWorkflowsDraftConversationsWorkspacesRetireResponses]
+
 export type PostAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormPreviewData = {
   body: HumanInputFormPreviewPayload
   path: {
@@ -5238,6 +5791,7 @@ export type PostAppsByAppIdAdvancedChatWorkflowsDraftIterationNodesByNodeIdRunDa
 }
 
 export type PostAppsByAppIdAdvancedChatWorkflowsDraftIterationNodesByNodeIdRunErrors = {
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
@@ -5264,6 +5818,7 @@ export type PostAppsByAppIdAdvancedChatWorkflowsDraftLoopNodesByNodeIdRunData = 
 }
 
 export type PostAppsByAppIdAdvancedChatWorkflowsDraftLoopNodesByNodeIdRunErrors = {
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
@@ -5289,7 +5844,7 @@ export type PostAppsByAppIdAdvancedChatWorkflowsDraftRunData = {
 }
 
 export type PostAppsByAppIdAdvancedChatWorkflowsDraftRunErrors = {
-  400: ErrorResponse
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   429: RateLimitError | ErrorResponse
@@ -5964,7 +6519,9 @@ export type PostAppsByAppIdAnnotationsResponse =
   PostAppsByAppIdAnnotationsResponses[keyof PostAppsByAppIdAnnotationsResponses]
 
 export type PostAppsByAppIdAnnotationsBatchImportData = {
-  body?: never
+  body: {
+    file: Blob | File
+  }
   path: {
     app_id: string
   }
@@ -6213,8 +6770,10 @@ export type GetAppsByAppIdChatConversationsData = {
     app_id: string
   }
   query?: {
+    account_ids?: Array<string>
     annotation_status?: 'all' | 'annotated' | 'not_annotated'
     end?: string
+    end_user_ids?: Array<string>
     keyword?: string
     limit?: number
     page?: number
@@ -6242,6 +6801,32 @@ export type GetAppsByAppIdChatConversationsResponses = {
 
 export type GetAppsByAppIdChatConversationsResponse =
   GetAppsByAppIdChatConversationsResponses[keyof GetAppsByAppIdChatConversationsResponses]
+
+export type GetAppsByAppIdChatConversationsIdentityOptionsData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query: {
+    keyword: string
+  }
+  url: '/apps/{app_id}/chat-conversations/identity-options'
+}
+
+export type GetAppsByAppIdChatConversationsIdentityOptionsErrors = {
+  404: AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdChatConversationsIdentityOptionsError =
+  GetAppsByAppIdChatConversationsIdentityOptionsErrors[keyof GetAppsByAppIdChatConversationsIdentityOptionsErrors]
+
+export type GetAppsByAppIdChatConversationsIdentityOptionsResponses = {
+  200: ConversationLogIdentitySearchResponse
+}
+
+export type GetAppsByAppIdChatConversationsIdentityOptionsResponse =
+  GetAppsByAppIdChatConversationsIdentityOptionsResponses[keyof GetAppsByAppIdChatConversationsIdentityOptionsResponses]
 
 export type DeleteAppsByAppIdChatConversationsByConversationIdData = {
   body?: never
@@ -6392,8 +6977,10 @@ export type GetAppsByAppIdCompletionConversationsData = {
     app_id: string
   }
   query?: {
+    account_ids?: Array<string>
     annotation_status?: 'all' | 'annotated' | 'not_annotated'
     end?: string
+    end_user_ids?: Array<string>
     keyword?: string
     limit?: number
     page?: number
@@ -6533,6 +7120,204 @@ export type PostAppsByAppIdCompletionMessagesByTaskIdStopResponses = {
 export type PostAppsByAppIdCompletionMessagesByTaskIdStopResponse =
   PostAppsByAppIdCompletionMessagesByTaskIdStopResponses[keyof PostAppsByAppIdCompletionMessagesByTaskIdStopResponses]
 
+export type PostAppsByAppIdConversationLogExportsData = {
+  body: ConversationLogExportCreatePayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/conversation-log-exports'
+}
+
+export type PostAppsByAppIdConversationLogExportsErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  422: UnprocessableEntityError | ErrorResponse
+  429: LogExportLimitReachedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdConversationLogExportsError =
+  PostAppsByAppIdConversationLogExportsErrors[keyof PostAppsByAppIdConversationLogExportsErrors]
+
+export type PostAppsByAppIdConversationLogExportsResponses = {
+  202: ConversationLogExportTaskResponse
+}
+
+export type PostAppsByAppIdConversationLogExportsResponse =
+  PostAppsByAppIdConversationLogExportsResponses[keyof PostAppsByAppIdConversationLogExportsResponses]
+
+export type GetAppsByAppIdConversationLogExportsLatestData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/conversation-log-exports/latest'
+}
+
+export type GetAppsByAppIdConversationLogExportsLatestErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdConversationLogExportsLatestError =
+  GetAppsByAppIdConversationLogExportsLatestErrors[keyof GetAppsByAppIdConversationLogExportsLatestErrors]
+
+export type GetAppsByAppIdConversationLogExportsLatestResponses = {
+  200: ConversationLogExportLatestResponse
+}
+
+export type GetAppsByAppIdConversationLogExportsLatestResponse =
+  GetAppsByAppIdConversationLogExportsLatestResponses[keyof GetAppsByAppIdConversationLogExportsLatestResponses]
+
+export type GetAppsByAppIdConversationLogExportsPreviewData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: {
+    account_ids?: Array<string>
+    annotation_status?: 'all' | 'annotated' | 'not_annotated'
+    end?: string
+    end_user_ids?: Array<string>
+    keyword?: string
+    sort_by?: '-created_at' | '-updated_at' | 'created_at' | 'updated_at'
+    start?: string
+  }
+  url: '/apps/{app_id}/conversation-log-exports/preview'
+}
+
+export type GetAppsByAppIdConversationLogExportsPreviewErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  422: UnprocessableEntityError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdConversationLogExportsPreviewError =
+  GetAppsByAppIdConversationLogExportsPreviewErrors[keyof GetAppsByAppIdConversationLogExportsPreviewErrors]
+
+export type GetAppsByAppIdConversationLogExportsPreviewResponses = {
+  200: ConversationLogExportPreviewResponse
+}
+
+export type GetAppsByAppIdConversationLogExportsPreviewResponse =
+  GetAppsByAppIdConversationLogExportsPreviewResponses[keyof GetAppsByAppIdConversationLogExportsPreviewResponses]
+
+export type GetAppsByAppIdConversationLogExportsByTaskIdData = {
+  body?: never
+  path: {
+    app_id: string
+    task_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/conversation-log-exports/{task_id}'
+}
+
+export type GetAppsByAppIdConversationLogExportsByTaskIdErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ConversationLogExportTaskNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdConversationLogExportsByTaskIdError =
+  GetAppsByAppIdConversationLogExportsByTaskIdErrors[keyof GetAppsByAppIdConversationLogExportsByTaskIdErrors]
+
+export type GetAppsByAppIdConversationLogExportsByTaskIdResponses = {
+  200: ConversationLogExportStatusResponse
+}
+
+export type GetAppsByAppIdConversationLogExportsByTaskIdResponse =
+  GetAppsByAppIdConversationLogExportsByTaskIdResponses[keyof GetAppsByAppIdConversationLogExportsByTaskIdResponses]
+
+export type PutAppsByAppIdConversationLogExportsByTaskIdData = {
+  body: LogExportEmailNotificationPayload
+  path: {
+    app_id: string
+    task_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/conversation-log-exports/{task_id}'
+}
+
+export type PutAppsByAppIdConversationLogExportsByTaskIdErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ConversationLogExportTaskNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PutAppsByAppIdConversationLogExportsByTaskIdError =
+  PutAppsByAppIdConversationLogExportsByTaskIdErrors[keyof PutAppsByAppIdConversationLogExportsByTaskIdErrors]
+
+export type PutAppsByAppIdConversationLogExportsByTaskIdResponses = {
+  200: LogExportEmailNotificationResponse
+}
+
+export type PutAppsByAppIdConversationLogExportsByTaskIdResponse =
+  PutAppsByAppIdConversationLogExportsByTaskIdResponses[keyof PutAppsByAppIdConversationLogExportsByTaskIdResponses]
+
+export type PostAppsByAppIdConversationLogExportsByTaskIdCancelData = {
+  body?: never
+  path: {
+    app_id: string
+    task_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/conversation-log-exports/{task_id}/cancel'
+}
+
+export type PostAppsByAppIdConversationLogExportsByTaskIdCancelErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ConversationLogExportTaskNotFoundError | ErrorResponse
+  409: LogExportTaskNotCancelableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdConversationLogExportsByTaskIdCancelError =
+  PostAppsByAppIdConversationLogExportsByTaskIdCancelErrors[keyof PostAppsByAppIdConversationLogExportsByTaskIdCancelErrors]
+
+export type PostAppsByAppIdConversationLogExportsByTaskIdCancelResponses = {
+  200: ConversationLogExportStatusResponse
+}
+
+export type PostAppsByAppIdConversationLogExportsByTaskIdCancelResponse =
+  PostAppsByAppIdConversationLogExportsByTaskIdCancelResponses[keyof PostAppsByAppIdConversationLogExportsByTaskIdCancelResponses]
+
+export type GetAppsByAppIdConversationLogExportsByTaskIdFileData = {
+  body?: never
+  path: {
+    app_id: string
+    task_id: string
+  }
+  query?: {
+    workspace_id?: string
+  }
+  url: '/apps/{app_id}/conversation-log-exports/{task_id}/file'
+}
+
+export type GetAppsByAppIdConversationLogExportsByTaskIdFileErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404:
+    | AppNotFoundError
+    | ConversationLogExportFileNotFoundError
+    | ConversationLogExportTaskNotFoundError
+    | ErrorResponse
+  409: ConversationLogExportTaskNotReadyError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdConversationLogExportsByTaskIdFileError =
+  GetAppsByAppIdConversationLogExportsByTaskIdFileErrors[keyof GetAppsByAppIdConversationLogExportsByTaskIdFileErrors]
+
+export type GetAppsByAppIdConversationLogExportsByTaskIdFileResponses = {
+  200: BinaryFileResponse
+}
+
+export type GetAppsByAppIdConversationLogExportsByTaskIdFileResponse =
+  GetAppsByAppIdConversationLogExportsByTaskIdFileResponses[keyof GetAppsByAppIdConversationLogExportsByTaskIdFileResponses]
+
 export type GetAppsByAppIdConversationVariablesData = {
   body?: never
   path: {
@@ -6610,6 +7395,30 @@ export type PostAppsByAppIdCopyResponses = {
 export type PostAppsByAppIdCopyResponse =
   PostAppsByAppIdCopyResponses[keyof PostAppsByAppIdCopyResponses]
 
+export type GetAppsByAppIdDifyBuilderAvailabilityData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/dify-builder/availability'
+}
+
+export type GetAppsByAppIdDifyBuilderAvailabilityErrors = {
+  403: DifyBuilderFeatureUnavailableResponse | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdDifyBuilderAvailabilityError =
+  GetAppsByAppIdDifyBuilderAvailabilityErrors[keyof GetAppsByAppIdDifyBuilderAvailabilityErrors]
+
+export type GetAppsByAppIdDifyBuilderAvailabilityResponses = {
+  200: DifyBuilderAvailabilityResponse
+}
+
+export type GetAppsByAppIdDifyBuilderAvailabilityResponse =
+  GetAppsByAppIdDifyBuilderAvailabilityResponses[keyof GetAppsByAppIdDifyBuilderAvailabilityResponses]
+
 export type GetAppsByAppIdExportData = {
   body?: never
   path: {
@@ -6638,6 +7447,30 @@ export type GetAppsByAppIdExportResponses = {
 
 export type GetAppsByAppIdExportResponse =
   GetAppsByAppIdExportResponses[keyof GetAppsByAppIdExportResponses]
+
+export type GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureData = {
+  body?: never
+  path: {
+    app_id: string
+    invocation_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/external-agent-invocations/{invocation_id}/trace-capture'
+}
+
+export type GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureErrors = {
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureError =
+  GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureErrors[keyof GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureErrors]
+
+export type GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureResponses = {
+  200: ExternalTraceCaptureResponse
+}
+
+export type GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureResponse =
+  GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureResponses[keyof GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureResponses]
 
 export type PostAppsByAppIdFeedbacksData = {
   body: AppMessageFeedbackPayload
@@ -7451,7 +8284,7 @@ export type GetAppsByAppIdTraceCapabilitiesData = {
 }
 
 export type GetAppsByAppIdTraceCapabilitiesErrors = {
-  400: UnsupportedTracingProviderError | ErrorResponse
+  400: TracingProviderUnavailableError | UnsupportedTracingProviderError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7707,11 +8540,13 @@ export type GetAppsByAppIdWorkflowAppLogsData = {
     app_id: string
   }
   query?: {
+    account_ids?: Array<string>
     created_at__after?: string
     created_at__before?: string
     created_by_account?: string
     created_by_end_user_session_id?: string
     detail?: boolean
+    end_user_ids?: Array<string>
     keyword?: string
     limit?: number
     page?: number
@@ -7729,6 +8564,7 @@ export type GetAppsByAppIdWorkflowAppLogsData = {
 
 export type GetAppsByAppIdWorkflowAppLogsErrors = {
   404: AppNotFoundError | ErrorResponse
+  422: UnprocessableEntityError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7741,6 +8577,237 @@ export type GetAppsByAppIdWorkflowAppLogsResponses = {
 
 export type GetAppsByAppIdWorkflowAppLogsResponse =
   GetAppsByAppIdWorkflowAppLogsResponses[keyof GetAppsByAppIdWorkflowAppLogsResponses]
+
+export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query: {
+    keyword: string
+  }
+  url: '/apps/{app_id}/workflow-app-logs/identity-options'
+}
+
+export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsErrors = {
+  404: AppNotFoundError | ErrorResponse
+  422: UnprocessableEntityError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsError =
+  GetAppsByAppIdWorkflowAppLogsIdentityOptionsErrors[keyof GetAppsByAppIdWorkflowAppLogsIdentityOptionsErrors]
+
+export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses = {
+  200: WorkflowLogExportIdentitySearchResponse
+}
+
+export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponse =
+  GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses[keyof GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses]
+
+export type PostAppsByAppIdWorkflowLogExportsData = {
+  body: WorkflowLogExportCreatePayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-log-exports'
+}
+
+export type PostAppsByAppIdWorkflowLogExportsErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  422: UnprocessableEntityError | ErrorResponse
+  429: LogExportLimitReachedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdWorkflowLogExportsError =
+  PostAppsByAppIdWorkflowLogExportsErrors[keyof PostAppsByAppIdWorkflowLogExportsErrors]
+
+export type PostAppsByAppIdWorkflowLogExportsResponses = {
+  202: WorkflowLogExportTaskResponse
+}
+
+export type PostAppsByAppIdWorkflowLogExportsResponse =
+  PostAppsByAppIdWorkflowLogExportsResponses[keyof PostAppsByAppIdWorkflowLogExportsResponses]
+
+export type GetAppsByAppIdWorkflowLogExportsLatestData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-log-exports/latest'
+}
+
+export type GetAppsByAppIdWorkflowLogExportsLatestErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowLogExportsLatestError =
+  GetAppsByAppIdWorkflowLogExportsLatestErrors[keyof GetAppsByAppIdWorkflowLogExportsLatestErrors]
+
+export type GetAppsByAppIdWorkflowLogExportsLatestResponses = {
+  200: WorkflowLogExportLatestResponse
+}
+
+export type GetAppsByAppIdWorkflowLogExportsLatestResponse =
+  GetAppsByAppIdWorkflowLogExportsLatestResponses[keyof GetAppsByAppIdWorkflowLogExportsLatestResponses]
+
+export type GetAppsByAppIdWorkflowLogExportsPreviewData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: {
+    account_ids?: Array<string>
+    created_at__after?: string
+    created_at__before?: string
+    end_user_ids?: Array<string>
+    keyword?: string
+    status?:
+      | 'failed'
+      | 'partial-succeeded'
+      | 'paused'
+      | 'running'
+      | 'scheduled'
+      | 'stopped'
+      | 'succeeded'
+  }
+  url: '/apps/{app_id}/workflow-log-exports/preview'
+}
+
+export type GetAppsByAppIdWorkflowLogExportsPreviewErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  422: UnprocessableEntityError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowLogExportsPreviewError =
+  GetAppsByAppIdWorkflowLogExportsPreviewErrors[keyof GetAppsByAppIdWorkflowLogExportsPreviewErrors]
+
+export type GetAppsByAppIdWorkflowLogExportsPreviewResponses = {
+  200: WorkflowLogExportPreviewResponse
+}
+
+export type GetAppsByAppIdWorkflowLogExportsPreviewResponse =
+  GetAppsByAppIdWorkflowLogExportsPreviewResponses[keyof GetAppsByAppIdWorkflowLogExportsPreviewResponses]
+
+export type GetAppsByAppIdWorkflowLogExportsByTaskIdData = {
+  body?: never
+  path: {
+    app_id: string
+    task_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-log-exports/{task_id}'
+}
+
+export type GetAppsByAppIdWorkflowLogExportsByTaskIdErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | WorkflowLogExportTaskNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowLogExportsByTaskIdError =
+  GetAppsByAppIdWorkflowLogExportsByTaskIdErrors[keyof GetAppsByAppIdWorkflowLogExportsByTaskIdErrors]
+
+export type GetAppsByAppIdWorkflowLogExportsByTaskIdResponses = {
+  200: WorkflowLogExportStatusResponse
+}
+
+export type GetAppsByAppIdWorkflowLogExportsByTaskIdResponse =
+  GetAppsByAppIdWorkflowLogExportsByTaskIdResponses[keyof GetAppsByAppIdWorkflowLogExportsByTaskIdResponses]
+
+export type PutAppsByAppIdWorkflowLogExportsByTaskIdData = {
+  body: LogExportEmailNotificationPayload
+  path: {
+    app_id: string
+    task_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-log-exports/{task_id}'
+}
+
+export type PutAppsByAppIdWorkflowLogExportsByTaskIdErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | WorkflowLogExportTaskNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PutAppsByAppIdWorkflowLogExportsByTaskIdError =
+  PutAppsByAppIdWorkflowLogExportsByTaskIdErrors[keyof PutAppsByAppIdWorkflowLogExportsByTaskIdErrors]
+
+export type PutAppsByAppIdWorkflowLogExportsByTaskIdResponses = {
+  200: LogExportEmailNotificationResponse
+}
+
+export type PutAppsByAppIdWorkflowLogExportsByTaskIdResponse =
+  PutAppsByAppIdWorkflowLogExportsByTaskIdResponses[keyof PutAppsByAppIdWorkflowLogExportsByTaskIdResponses]
+
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdCancelData = {
+  body?: never
+  path: {
+    app_id: string
+    task_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-log-exports/{task_id}/cancel'
+}
+
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdCancelErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | WorkflowLogExportTaskNotFoundError | ErrorResponse
+  409: LogExportTaskNotCancelableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdCancelError =
+  PostAppsByAppIdWorkflowLogExportsByTaskIdCancelErrors[keyof PostAppsByAppIdWorkflowLogExportsByTaskIdCancelErrors]
+
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponses = {
+  200: WorkflowLogExportStatusResponse
+}
+
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponse =
+  PostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponses[keyof PostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponses]
+
+export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileData = {
+  body?: never
+  path: {
+    app_id: string
+    task_id: string
+  }
+  query?: {
+    workspace_id?: string
+  }
+  url: '/apps/{app_id}/workflow-log-exports/{task_id}/file'
+}
+
+export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404:
+    | AppNotFoundError
+    | WorkflowLogExportFileNotFoundError
+    | WorkflowLogExportTaskNotFoundError
+    | ErrorResponse
+  409: WorkflowLogExportTaskNotReadyError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileError =
+  GetAppsByAppIdWorkflowLogExportsByTaskIdFileErrors[keyof GetAppsByAppIdWorkflowLogExportsByTaskIdFileErrors]
+
+export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileResponses = {
+  200: BinaryFileResponse
+}
+
+export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileResponse =
+  GetAppsByAppIdWorkflowLogExportsByTaskIdFileResponses[keyof GetAppsByAppIdWorkflowLogExportsByTaskIdFileResponses]
 
 export type GetAppsByAppIdWorkflowRunsData = {
   body?: never
@@ -8389,6 +9456,33 @@ export type GetAppsByAppIdWorkflowsResponses = {
 export type GetAppsByAppIdWorkflowsResponse =
   GetAppsByAppIdWorkflowsResponses[keyof GetAppsByAppIdWorkflowsResponses]
 
+export type PostAppsByAppIdWorkflowsConvertTypeData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query: {
+    target_type: 'evaluation' | 'workflow'
+  }
+  url: '/apps/{app_id}/workflows/convert-type'
+}
+
+export type PostAppsByAppIdWorkflowsConvertTypeErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdWorkflowsConvertTypeError =
+  PostAppsByAppIdWorkflowsConvertTypeErrors[keyof PostAppsByAppIdWorkflowsConvertTypeErrors]
+
+export type PostAppsByAppIdWorkflowsConvertTypeResponses = {
+  200: WorkflowKindConvertResponse
+}
+
+export type PostAppsByAppIdWorkflowsConvertTypeResponse =
+  PostAppsByAppIdWorkflowsConvertTypeResponses[keyof PostAppsByAppIdWorkflowsConvertTypeResponses]
+
 export type GetAppsByAppIdWorkflowsDefaultWorkflowBlockConfigsData = {
   body?: never
   path: {
@@ -8587,6 +9681,30 @@ export type PostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponses = {
 export type PostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponse =
   PostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponses[keyof PostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponses]
 
+export type PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindData = {
+  body: ExternalWorkflowRebindPayload
+  path: {
+    app_id: string
+    node_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflows/draft/external-agent-bindings/{node_id}/rebind'
+}
+
+export type PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindErrors = {
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindError =
+  PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindErrors[keyof PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindErrors]
+
+export type PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindResponses = {
+  200: ExternalWorkflowRebindResponse
+}
+
+export type PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindResponse =
+  PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindResponses[keyof PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindResponses]
+
 export type PostAppsByAppIdWorkflowsDraftFeaturesData = {
   body: WorkflowFeaturesPayload
   path: {
@@ -8722,6 +9840,7 @@ export type PostAppsByAppIdWorkflowsDraftIterationNodesByNodeIdRunData = {
 }
 
 export type PostAppsByAppIdWorkflowsDraftIterationNodesByNodeIdRunErrors = {
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
@@ -8748,6 +9867,7 @@ export type PostAppsByAppIdWorkflowsDraftLoopNodesByNodeIdRunData = {
 }
 
 export type PostAppsByAppIdWorkflowsDraftLoopNodesByNodeIdRunErrors = {
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
@@ -8791,7 +9911,7 @@ export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponse =
   GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses]
 
 export type PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerData = {
-  body: ComposerSavePayload
+  body: ComposerSavePayloadWritable
   path: {
     app_id: string
     node_id: string
@@ -8807,7 +9927,7 @@ export type PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerErrors = {
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | AppNotFoundError | ErrorResponse
-  409: AgentNameConflictError | ErrorResponse
+  409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8874,7 +9994,7 @@ export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCopyFromRoste
   PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCopyFromRosterResponses[keyof PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCopyFromRosterResponses]
 
 export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerImpactData = {
-  body: ComposerSavePayload
+  body: ComposerSavePayloadWritable
   path: {
     app_id: string
     node_id: string
@@ -8899,7 +10019,7 @@ export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerImpactRespons
   PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerImpactResponses[keyof PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerImpactResponses]
 
 export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterData = {
-  body: ComposerSavePayload
+  body: ComposerSavePayloadWritable
   path: {
     app_id: string
     node_id: string
@@ -8915,7 +10035,7 @@ export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterE
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | AppNotFoundError | ErrorResponse
-  409: AgentNameConflictError | ErrorResponse
+  409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8930,7 +10050,7 @@ export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterR
   PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterResponses[keyof PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterResponses]
 
 export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerValidateData = {
-  body: ComposerSavePayload
+  body: ComposerSavePayloadWritable
   path: {
     app_id: string
     node_id: string
@@ -8996,6 +10116,7 @@ export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdRunData = {
 }
 
 export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdRunErrors = {
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
@@ -9099,6 +10220,7 @@ export type PostAppsByAppIdWorkflowsDraftRunData = {
 }
 
 export type PostAppsByAppIdWorkflowsDraftRunErrors = {
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   429: RateLimitError | ErrorResponse
@@ -9247,6 +10369,29 @@ export type GetAppsByAppIdWorkflowsDraftSystemVariablesResponses = {
 
 export type GetAppsByAppIdWorkflowsDraftSystemVariablesResponse =
   GetAppsByAppIdWorkflowsDraftSystemVariablesResponses[keyof GetAppsByAppIdWorkflowsDraftSystemVariablesResponses]
+
+export type PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflows/draft/test-credentials/preflight'
+}
+
+export type PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightErrors = {
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightError =
+  PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightErrors[keyof PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightErrors]
+
+export type PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightResponses = {
+  200: TestCredentialPreflightResponse
+}
+
+export type PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightResponse =
+  PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightResponses[keyof PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightResponses]
 
 export type PostAppsByAppIdWorkflowsDraftTriggerRunData = {
   body: DraftWorkflowTriggerRunPayload
@@ -9417,6 +10562,7 @@ export type PatchAppsByAppIdWorkflowsDraftVariablesByVariableIdData = {
 
 export type PatchAppsByAppIdWorkflowsDraftVariablesByVariableIdErrors = {
   404: AppNotFoundError | ErrorResponse
+  409: ConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -9442,6 +10588,7 @@ export type PutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetData = {
 
 export type PutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetErrors = {
   404: AppNotFoundError | ErrorResponse
+  409: SecretVariableResetUnsupportedError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -9490,6 +10637,7 @@ export type PostAppsByAppIdWorkflowsPublishData = {
 }
 
 export type PostAppsByAppIdWorkflowsPublishErrors = {
+  403: PaidPlanRequiredError | TriggerNodeLimitExceededError | ErrorResponse
   404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
 }
@@ -9503,6 +10651,31 @@ export type PostAppsByAppIdWorkflowsPublishResponses = {
 
 export type PostAppsByAppIdWorkflowsPublishResponse =
   PostAppsByAppIdWorkflowsPublishResponses[keyof PostAppsByAppIdWorkflowsPublishResponses]
+
+export type PostAppsByAppIdWorkflowsPublishEvaluationData = {
+  body: PublishWorkflowPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflows/publish/evaluation'
+}
+
+export type PostAppsByAppIdWorkflowsPublishEvaluationErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdWorkflowsPublishEvaluationError =
+  PostAppsByAppIdWorkflowsPublishEvaluationErrors[keyof PostAppsByAppIdWorkflowsPublishEvaluationErrors]
+
+export type PostAppsByAppIdWorkflowsPublishEvaluationResponses = {
+  200: WorkflowPublishResponse
+}
+
+export type PostAppsByAppIdWorkflowsPublishEvaluationResponse =
+  PostAppsByAppIdWorkflowsPublishEvaluationResponses[keyof PostAppsByAppIdWorkflowsPublishEvaluationResponses]
 
 export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsData = {
   body?: never

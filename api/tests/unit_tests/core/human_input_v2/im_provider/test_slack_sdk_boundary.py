@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
-from collections import defaultdict, deque
-from collections.abc import Callable, Generator, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import override
-from urllib.parse import parse_qs, urlencode
+from typing import ClassVar
+from urllib.parse import urlencode
 
 import pytest
 from slack_sdk.errors import SlackClientError
@@ -38,138 +36,33 @@ from core.human_input_v2.im_integration.adapters import (
     ProviderUserId,
     ReplacementError,
     ReplacementErrorKind,
-    SlackCredentials,
     StaticCardIntent,
     WebhookRequest,
 )
 from core.human_input_v2.im_integration.adapters import slack as slack_adapter_module
 from core.human_input_v2.im_integration.adapters.entities import IMProviderError
-from core.human_input_v2.im_integration.adapters.slack import SlackIMProviderAdapter
 from core.human_input_v2.resolved_form import (
     FileInput,
-    FormPart,
     MarkdownFragment,
     ParagraphInput,
     ResolvedForm,
     SelectInput,
     UserAction,
 )
+from tests.helpers.unit.core.human_input_v2.slack import (
+    SIGNING_SECRET as _SIGNING_SECRET,
+)
+from tests.helpers.unit.core.human_input_v2.slack import (
+    SlackApiServer as _SlackApiServer,
+)
+from tests.helpers.unit.core.human_input_v2.slack import (
+    make_slack_adapter as _adapter,
+)
+from tests.helpers.unit.core.human_input_v2.slack import (
+    make_slack_form as _custom_intent,
+)
 
-_SIGNING_SECRET = "sanitized-signing-material"
 _RECEIVED_AT = datetime(2026, 8, 6, 8)
-
-
-@dataclass(frozen=True, slots=True)
-class _QueuedResponse:
-    body: Mapping[str, object]
-    status: int = 200
-    headers: tuple[tuple[str, str], ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class _RecordedRequest:
-    api_method: str
-    headers: Mapping[str, str]
-    body: bytes
-
-    def parameters(self) -> dict[str, object]:
-        content_type = self.headers.get("Content-Type", "")
-        if content_type.startswith("application/json"):
-            decoded = json.loads(self.body)
-            assert isinstance(decoded, dict)
-            return decoded
-        return {
-            name: values[0] if len(values) == 1 else values
-            for name, values in parse_qs(self.body.decode(), keep_blank_values=True).items()
-        }
-
-
-class _SlackApiState:
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._responses: defaultdict[str, deque[_QueuedResponse]] = defaultdict(deque)
-        self.requests: list[_RecordedRequest] = []
-
-    def enqueue(
-        self,
-        api_method: str,
-        body: Mapping[str, object],
-        *,
-        status: int = 200,
-        headers: tuple[tuple[str, str], ...] = (),
-    ) -> None:
-        with self._lock:
-            self._responses[api_method].append(_QueuedResponse(body, status, headers))
-
-    def respond(self, request: _RecordedRequest) -> _QueuedResponse:
-        with self._lock:
-            self.requests.append(request)
-            responses = self._responses[request.api_method]
-            if not responses:
-                return _QueuedResponse({"ok": False, "error": "unconfigured_test_response"}, status=500)
-            return responses.popleft()
-
-    def requests_for(self, api_method: str) -> list[_RecordedRequest]:
-        with self._lock:
-            return [request for request in self.requests if request.api_method == api_method]
-
-
-class _SlackApiHTTPServer(ThreadingHTTPServer):
-    state: _SlackApiState
-
-
-class _SlackApiHandler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-
-    def do_POST(self) -> None:
-        assert isinstance(self.server, _SlackApiHTTPServer)
-        content_length = int(self.headers.get("Content-Length", "0"))
-        request_body = self.rfile.read(content_length)
-        api_method = self.path.removeprefix("/api/")
-        recorded = _RecordedRequest(api_method, dict(self.headers.items()), request_body)
-        response = self.server.state.respond(recorded)
-        response_body = json.dumps(response.body, separators=(",", ":")).encode()
-        self.send_response(response.status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(response_body)))
-        self.send_header("Connection", "close")
-        for name, value in response.headers:
-            self.send_header(name, value)
-        self.end_headers()
-        self.wfile.write(response_body)
-
-    @override
-    def log_message(self, format: str, *args: object) -> None:
-        del format, args
-
-
-@dataclass(frozen=True, slots=True)
-class _SlackApiServer:
-    server: _SlackApiHTTPServer
-    state: _SlackApiState
-
-    @property
-    def base_url(self) -> str:
-        address = self.server.server_address
-        host = str(address[0])
-        port = address[1]
-        return f"http://{host}:{port}/api/"
-
-
-@pytest.fixture
-def slack_api_server() -> Generator[_SlackApiServer]:
-    state = _SlackApiState()
-    server = _SlackApiHTTPServer(("127.0.0.1", 0), _SlackApiHandler)
-    server.state = state
-    thread = threading.Thread(target=server.serve_forever)
-    thread.start()
-    try:
-        yield _SlackApiServer(server, state)
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(2)
-        assert not thread.is_alive()
 
 
 class _RecordingConsumer:
@@ -183,24 +76,13 @@ class _RecordingConsumer:
         return self.acceptance
 
 
-def _credentials() -> SlackCredentials:
-    return SlackCredentials(
-        provider=IMProvider.SLACK,
-        client_id="sanitized-client-id",
-        client_secret="sanitized-client-secret",
-        signing_secret=_SIGNING_SECRET,
-        bot_token="xoxb-sanitized-placeholder",
-        app_token="xapp-sanitized-placeholder",
-    )
-
-
 def _intent(*, input_type: str = "select") -> ResolvedForm:
     if input_type == "select":
         input_block = SelectInput(
-            output_variable_name="decision", options=("Approve", "Reject"), default_value="Approve"
+            output_variable_name="decision", options=("Approve", "Reject"), resolved_default_value="Approve"
         )
     else:
-        input_block = ParagraphInput(output_variable_name="decision", default_value="Sanitized initial value")
+        input_block = ParagraphInput(output_variable_name="decision", resolved_default_value="Sanitized initial value")
     return ResolvedForm(
         title="Sanitized title",
         parts=(
@@ -214,38 +96,6 @@ def _intent(*, input_type: str = "select") -> ResolvedForm:
         ),
         legacy_form_content="This value must not be rendered",
     )
-
-
-def _custom_intent(
-    *,
-    blocks: tuple[FormPart, ...] = (MarkdownFragment(text="Sanitized rendered content"),),
-    actions: tuple[UserAction, ...] | None = None,
-    title: str = "Sanitized title",
-) -> ResolvedForm:
-    if actions is None:
-        actions = (UserAction(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY),)
-    return ResolvedForm(
-        title=title,
-        parts=blocks,
-        actions=actions,
-        legacy_form_content="This value must not be rendered",
-    )
-
-
-def _adapter(monkeypatch: pytest.MonkeyPatch, server: _SlackApiServer) -> tuple[SlackIMProviderAdapter, WebClient]:
-    client = WebClient(
-        token="xoxb-sanitized-placeholder",
-        base_url=server.base_url,
-        timeout=2,
-        retry_handlers=[],
-    )
-
-    def _client_factory(**kwargs: object) -> WebClient:
-        del kwargs
-        return client
-
-    monkeypatch.setattr(slack_adapter_module, "WebClient", _client_factory)
-    return SlackIMProviderAdapter(_credentials()), client
 
 
 def _signed_request(
@@ -388,6 +238,80 @@ def test_real_web_client_sends_plain_subject_separately_from_markdown_body(
         {"type": "markdown", "text": body},
     ]
     assert parameters["text"] == f"{subject}\n\n{body}"
+
+
+@pytest.mark.parametrize("operation", ["send_text", "send_card"])
+@pytest.mark.parametrize(
+    ("response_code", "http_status", "logged_code"),
+    [
+        ("channel_not_found", 200, "channel_not_found"),
+        (None, 429, None),
+        ("new-provider/code: rejected", 403, "new-provider/code: rejected"),
+    ],
+)
+def test_real_web_client_logs_send_rejection_without_replay(
+    monkeypatch: pytest.MonkeyPatch,
+    slack_api_server: _SlackApiServer,
+    caplog: pytest.LogCaptureFixture,
+    operation: str,
+    response_code: str | None,
+    http_status: int,
+    logged_code: str | None,
+) -> None:
+    state = slack_api_server.state
+    caplog.set_level(logging.DEBUG, logger="slack_sdk")
+    response: dict[str, object] = {"ok": False, "detail": "private provider response"}
+    if response_code is not None:
+        response["error"] = response_code
+    state.enqueue("chat.postMessage", response, status=http_status)
+    adapter, _ = _adapter(monkeypatch, slack_api_server)
+    user = ProviderUserId("private-recipient")
+    if operation == "send_text":
+        result = adapter.messaging.send_text(user, "private request body")
+        kind = "message"
+    else:
+        result = adapter.dynamic_card_messaging.send_card(
+            user,
+            _custom_intent(blocks=(MarkdownFragment(text="private request body"),)),
+            CorrelationToken("private-correlation"),
+        )
+        kind = "card"
+
+    assert result == MessageSendingError(f"Slack {kind} acceptance could not be confirmed.")
+    assert len(state.requests_for("chat.postMessage")) == 1
+    assert any(record.name.startswith("slack_sdk.") and record.levelno == logging.DEBUG for record in caplog.records)
+    record = next(record for record in caplog.records if record.name == slack_adapter_module.__name__)
+    log_text = logging.Formatter().format(record)
+    assert "im_provider=slack" in log_text
+    assert f"operation={operation}" in log_text
+    assert f"provider_error_code={logged_code!r}" in log_text
+    assert f"http_status={http_status}" in log_text
+    assert "Slack API rejected the request." in log_text
+    assert "Traceback (most recent call last)" in log_text
+    assert "SlackApiError" in log_text
+    assert "private provider response" in log_text
+    assert "private request body" not in log_text
+    assert "xoxb-sanitized-placeholder" not in log_text
+
+
+def test_real_web_client_preserves_sdk_error_for_non_json_send_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+    slack_api_server: _SlackApiServer,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    slack_api_server.state.enqueue("chat.postMessage", b"<html>Bad gateway</html>", status=502)
+    adapter, _ = _adapter(monkeypatch, slack_api_server)
+
+    result = adapter.messaging.send_text(ProviderUserId("private-recipient"), "private request body")
+
+    assert result == MessageSendingError("Slack message acceptance could not be confirmed.")
+    assert len(slack_api_server.state.requests_for("chat.postMessage")) == 1
+    record = next(record for record in caplog.records if record.name == slack_adapter_module.__name__)
+    assert (
+        "provider_error_code='Received a response in a non-JSON format: <html>Bad gateway</html>' http_status=502"
+        in record.getMessage()
+    )
+    assert "Traceback (most recent call last)" in logging.Formatter().format(record)
 
 
 @pytest.mark.parametrize(
@@ -601,6 +525,7 @@ def test_real_web_client_socket_credential_failures_are_typed(
 def test_real_web_client_provider_failures_do_not_return_partial_success(
     monkeypatch: pytest.MonkeyPatch,
     slack_api_server: _SlackApiServer,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     state = slack_api_server.state
     state.enqueue(
@@ -634,6 +559,7 @@ def test_real_web_client_provider_failures_do_not_return_partial_success(
     assert "sanitized-user" not in directory_result.reason
     assert isinstance(message_result, MessageSendingError)
     assert isinstance(card_result, MessageSendingError)
+    assert "operation=read_directory provider_error_code='ratelimited' http_status=200" in caplog.text
     assert len(state.requests_for("users.list")) == 2
     assert len(state.requests_for("chat.postMessage")) == 2
 
@@ -743,7 +669,8 @@ def test_real_web_client_later_pagination_failure_discards_accumulated_entries(
         _custom_intent(title="x" * 151),
         _custom_intent(
             blocks=tuple(
-                ParagraphInput(output_variable_name=f"input_{index}", default_value=None) for index in range(49)
+                ParagraphInput(output_variable_name=f"input_{index}", resolved_default_value=None)
+                for index in range(49)
             )
         ),
         _custom_intent(
@@ -754,8 +681,8 @@ def test_real_web_client_later_pagination_failure_discards_accumulated_entries(
         ),
         _custom_intent(
             blocks=(
-                ParagraphInput(output_variable_name="duplicate", default_value=None),
-                ParagraphInput(output_variable_name="duplicate", default_value=None),
+                ParagraphInput(output_variable_name="duplicate", resolved_default_value=None),
+                ParagraphInput(output_variable_name="duplicate", resolved_default_value=None),
             )
         ),
         _custom_intent(actions=(UserAction(id="x" * 256, title="Action", button_style=ButtonStyle.DEFAULT),)),
@@ -770,10 +697,10 @@ def test_real_web_client_later_pagination_failure_discards_accumulated_entries(
                 ),
             )
         ),
-        _custom_intent(blocks=(ParagraphInput(output_variable_name="x" * 256, default_value=None),)),
-        _custom_intent(blocks=(ParagraphInput(output_variable_name="input", default_value="x" * 3_001),)),
-        _custom_intent(blocks=(SelectInput(output_variable_name="input", options=(), default_value=None),)),
-        _custom_intent(blocks=(SelectInput(output_variable_name="input", options=("",), default_value=None),)),
+        _custom_intent(blocks=(ParagraphInput(output_variable_name="x" * 256, resolved_default_value=None),)),
+        _custom_intent(blocks=(ParagraphInput(output_variable_name="input", resolved_default_value="x" * 3_001),)),
+        _custom_intent(blocks=(SelectInput(output_variable_name="input", options=(), resolved_default_value=None),)),
+        _custom_intent(blocks=(SelectInput(output_variable_name="input", options=("",), resolved_default_value=None),)),
     ],
     ids=(
         "empty-card",
@@ -823,7 +750,7 @@ def test_real_paragraph_resolved_default_survives_sdk_serialization(
     )
     state.enqueue("chat.postMessage", {"ok": True, "channel": "sanitized-channel", "ts": "1000.000001"})
     intent = _custom_intent(
-        blocks=(ParagraphInput(output_variable_name="comment", default_value="Sanitized preserved default"),),
+        blocks=(ParagraphInput(output_variable_name="comment", resolved_default_value="Sanitized preserved default"),),
         actions=(),
         title="",
     )
@@ -860,7 +787,7 @@ def test_real_web_client_renders_optional_card_sections(
     state.enqueue("chat.postMessage", {"ok": True, "channel": "sanitized-channel", "ts": "1000.000002"})
     adapter, _ = _adapter(monkeypatch, slack_api_server)
     paragraph_intent = _custom_intent(
-        blocks=(ParagraphInput(output_variable_name="comment", default_value=None),),
+        blocks=(ParagraphInput(output_variable_name="comment", resolved_default_value=None),),
         actions=(),
         title="",
     )
@@ -1078,6 +1005,7 @@ def test_real_socket_request_serialization_is_acked_only_after_acceptance(
     monkeypatch: pytest.MonkeyPatch,
     slack_api_server: _SlackApiServer,
 ) -> None:
+    """Given an SDK socket request, acknowledge it only after the consumer accepts the event."""
     control_request = SocketModeRequest(type="hello", envelope_id="sanitized-control", payload={})
     invalid_request = SocketModeRequest(type="events_api", envelope_id="sanitized-invalid", payload={})
     accepted_request = SocketModeRequest(
@@ -1092,7 +1020,7 @@ def test_real_socket_request_serialization_is_acked_only_after_acceptance(
     )
 
     class _SocketTransport:
-        instance: _SocketTransport | None = None
+        instance: ClassVar[_SocketTransport | None] = None
 
         def __init__(self, **kwargs: object) -> None:
             self.kwargs = kwargs
@@ -1175,6 +1103,7 @@ def test_socket_sdk_disconnect_listeners_are_observable_and_safe(
     disconnect_kind: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Given an SDK disconnect notification, expose it safely to registered listeners."""
     sensitive_marker = f"sanitized-sensitive-remote-{disconnect_kind}"
     request = SocketModeRequest(
         type="events_api",
@@ -1184,7 +1113,7 @@ def test_socket_sdk_disconnect_listeners_are_observable_and_safe(
     consumer = _RecordingConsumer()
 
     class _ListenerSocketTransport:
-        instance: _ListenerSocketTransport | None = None
+        instance: ClassVar[_ListenerSocketTransport | None] = None
 
         def __init__(
             self,
@@ -1238,6 +1167,7 @@ def test_socket_start_waits_for_transport_construction(
     monkeypatch: pytest.MonkeyPatch,
     slack_api_server: _SlackApiServer,
 ) -> None:
+    """Given transport construction in progress, keep start pending until construction completes."""
     construction_started = threading.Event()
     release_construction = threading.Event()
     start_returned = threading.Event()
@@ -1245,7 +1175,7 @@ def test_socket_start_waits_for_transport_construction(
     lifecycle_errors: list[BaseException] = []
 
     class _ConstructionBlockedSocketTransport:
-        instance: _ConstructionBlockedSocketTransport | None = None
+        instance: ClassVar[_ConstructionBlockedSocketTransport | None] = None
 
         def __init__(self, **kwargs: object) -> None:
             del kwargs
@@ -1300,6 +1230,7 @@ def test_socket_start_waits_for_connection_readiness_and_accepts_sdk_callback(
     monkeypatch: pytest.MonkeyPatch,
     slack_api_server: _SlackApiServer,
 ) -> None:
+    """Given a pending connection, wait for readiness and then accept the SDK callback."""
     connect_started = threading.Event()
     release_connect = threading.Event()
     start_returned = threading.Event()
@@ -1313,7 +1244,7 @@ def test_socket_start_waits_for_connection_readiness_and_accepts_sdk_callback(
     )
 
     class _SuccessfulSocketTransport:
-        instance: _SuccessfulSocketTransport | None = None
+        instance: ClassVar[_SuccessfulSocketTransport | None] = None
 
         def __init__(self, **kwargs: object) -> None:
             del kwargs

@@ -4,10 +4,8 @@ import type { DatasetConfigs } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { RiEqualizer2Line } from '@remixicon/react'
-import { memo, useEffect, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import { toast } from '@/app/components/app/configuration/toast'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
@@ -15,7 +13,7 @@ import {
   useModelListAndDefaultModelAndCurrentProviderAndModel,
 } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { getMultipleRetrievalConfig } from '@/app/components/workflow/nodes/knowledge-retrieval/utils'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { RerankingModeEnum } from '@/models/datasets'
 import { RETRIEVE_TYPE } from '@/types/app'
 import ConfigContent from './config-content'
@@ -27,12 +25,13 @@ type ParamsConfigProps = {
 const ParamsConfig = ({ disabled, selectedDatasets }: ParamsConfigProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'dataset'])
   const { datasetConfigs, setDatasetConfigs, rerankSettingModalOpen, setRerankSettingModalOpen } =
-    useContext(ConfigContext)
+    useDebugConfigurationContext()
   const [tempDataSetConfigs, setTempDataSetConfigs] = useState(datasetConfigs)
-
-  useEffect(() => {
+  const [prevDatasetConfigs, setPrevDatasetConfigs] = useState(datasetConfigs)
+  if (prevDatasetConfigs !== datasetConfigs) {
+    setPrevDatasetConfigs(datasetConfigs)
     setTempDataSetConfigs(datasetConfigs)
-  }, [datasetConfigs])
+  }
 
   const {
     modelList: rerankModelList,
@@ -113,39 +112,48 @@ const ParamsConfig = ({ disabled, selectedDatasets }: ParamsConfigProps) => {
         }}
         disabled={disabled}
       >
-        <RiEqualizer2Line className="size-3.5" />
+        <span aria-hidden="true" className="i-ri-equalizer-2-line size-3.5" />
         {t(($) => $.retrievalSettings, { ns: 'dataset' })}
       </Button>
       {rerankSettingModalOpen && (
         <Dialog
           open={rerankSettingModalOpen}
+          disablePointerDismissal
           onOpenChange={(open) => {
             if (!open) {
               setRerankSettingModalOpen(false)
             }
           }}
         >
-          <DialogContent className="w-120 p-6 sm:min-w-132">
-            <ConfigContent
-              datasetConfigs={tempDataSetConfigs}
-              onChange={handleSetTempDataSetConfigs}
-              selectedDatasets={selectedDatasets}
-            />
+          <DialogContent className="w-120 sm:w-132">
+            <form
+              className="flex flex-col p-6"
+              onSubmit={(event) => {
+                event.preventDefault()
+                handleSave()
+              }}
+            >
+              <ConfigContent
+                datasetConfigs={tempDataSetConfigs}
+                onChange={handleSetTempDataSetConfigs}
+                selectedDatasets={selectedDatasets}
+              />
 
-            <div className="mt-6 flex justify-end">
-              <Button
-                className="mr-2 shrink-0"
-                onClick={() => {
-                  setTempDataSetConfigs(datasetConfigs)
-                  setRerankSettingModalOpen(false)
-                }}
-              >
-                {t(($) => $['operation.cancel'], { ns: 'common' })}
-              </Button>
-              <Button variant="primary" className="shrink-0" onClick={handleSave}>
-                {t(($) => $['operation.save'], { ns: 'common' })}
-              </Button>
-            </div>
+              <div className="mt-6 flex justify-end">
+                <Button
+                  className="me-2 shrink-0"
+                  onClick={() => {
+                    setTempDataSetConfigs(datasetConfigs)
+                    setRerankSettingModalOpen(false)
+                  }}
+                >
+                  {t(($) => $['operation.cancel'], { ns: 'common' })}
+                </Button>
+                <Button type="submit" variant="primary" className="shrink-0">
+                  {t(($) => $['operation.save'], { ns: 'common' })}
+                </Button>
+              </div>
+            </form>
           </DialogContent>
         </Dialog>
       )}

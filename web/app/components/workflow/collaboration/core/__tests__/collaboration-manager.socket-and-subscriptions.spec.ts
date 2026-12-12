@@ -1,5 +1,8 @@
 import type { GraphReloadRequest, WorkflowSyncRequest } from '../../types/collaboration'
 import type { Node } from '@/app/components/workflow/types'
+import type { ExternalAgentWorkflowPreviewNodeData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import * as websocketManager from '../websocket-manager'
 import {
   createCollaborationTestEnvironment,
@@ -13,6 +16,248 @@ const { createSession, connect, transports, setup, cleanup } = createCollaborati
 beforeEach(setup)
 afterEach(cleanup)
 
+it.each([
+  [401, 'unauthorized', 'denied'],
+  [403, 'not_entitled', 'denied'],
+  [503, 'collaboration_unavailable', 'unavailable'],
+] as const)(
+  'reports a %s join response after the socket connects',
+  async (status, msg, expectedFailure) => {
+    const { manager, receive, acknowledge, emit } = await createSession({
+      connected: false,
+      role: 'pending',
+    })
+    const failures = vi.fn()
+    manager.onJoinFailure(failures)
+    receive('connect')
+    expect(emit.mock.calls.filter(([event]) => event === 'user_connect')).toHaveLength(1)
+    acknowledge('user_connect', { msg }, status)
+    expect(failures).toHaveBeenLastCalledWith(expectedFailure)
+    expect(manager.canPersistLocalGraph()).toBe(false)
+  },
+)
+
+it.each([
+  [401, undefined],
+  [{ msg: 'unauthorized' }, undefined],
+  [{ msg: 'access denied' }, 401],
+] as const)('treats an unauthorized join acknowledgement as denied', async (body, status) => {
+  const { manager, receive, acknowledge } = await createSession({
+    connected: false,
+    role: 'pending',
+  })
+  const failures = vi.fn()
+  manager.onJoinFailure(failures)
+  receive('connect')
+  acknowledge('user_connect', body, status)
+  expect(failures).toHaveBeenLastCalledWith('denied')
+  expect(manager.canPersistLocalGraph()).toBe(false)
+})
+
+it('starts joining before notifying connection listeners', async () => {
+  const { manager, receive, emit } = await createSession({ connected: false, role: 'pending' })
+  const userConnectCountsWhenConnected: number[] = []
+  const onStateChange = vi.fn((state: { isConnected?: boolean }) => {
+    if (state.isConnected)
+      userConnectCountsWhenConnected.push(
+        emit.mock.calls.filter(([event]) => event === 'user_connect').length,
+      )
+  })
+  manager.onStateChange(onStateChange)
+  receive('connect')
+  expect(onStateChange).toHaveBeenCalledWith({ isConnected: true })
+  expect(userConnectCountsWhenConnected).toEqual([1])
+})
+
+it('resolves avatar URLs over the active room socket without sending file or account IDs', async () => {
+  const { manager, emit } = await createSession({ appId: 'editor' })
+  const pending = manager.getOnlineUserAvatars('editor')
+  const ack = emit.mock.calls.find(([event]) => event === 'get_online_user_avatars')?.[1]
+  expect(emit).toHaveBeenCalledWith('get_online_user_avatars', expect.any(Function))
+  if (typeof ack !== 'function') throw new TypeError('Missing avatar acknowledgement')
+
+  const avatars = { 'other-sid': 'https://example.com/signed-avatar.png' }
+  ack(null, avatars)
+  await expect(pending).resolves.toEqual(avatars)
+  await expect(manager.getOnlineUserAvatars('another-editor')).resolves.toEqual({})
+  expect(emit).toHaveBeenCalledTimes(1)
+})
+
+it('resolves a successful empty avatar acknowledgement without treating it as a failure', async () => {
+  const { manager, emit } = await createSession({ appId: 'editor' })
+  const pending = manager.getOnlineUserAvatars('editor')
+  const ack = emit.mock.calls.find(([event]) => event === 'get_online_user_avatars')?.[1]
+  if (typeof ack !== 'function') throw new TypeError('Missing avatar acknowledgement')
+
+  ack(null, {})
+  await expect(pending).resolves.toEqual({})
+})
+
+it('rejects an avatar request when the active socket acknowledgement fails', async () => {
+  const { manager, emit } = await createSession({ appId: 'editor' })
+  const pending = manager.getOnlineUserAvatars('editor')
+  const ack = emit.mock.calls.find(([event]) => event === 'get_online_user_avatars')?.[1]
+  if (typeof ack !== 'function') throw new TypeError('Missing avatar acknowledgement')
+
+  ack(new Error('avatar acknowledgement timed out'))
+  await expect(pending).rejects.toThrow('avatar acknowledgement timed out')
+})
+
+it('drops an avatar acknowledgement that completes after the active room switches', async () => {
+  const { manager, store, emit } = await createSession({ appId: 'editor' })
+  const pending = manager.getOnlineUserAvatars('editor')
+  const ack = emit.mock.calls.find(([event]) => event === 'get_online_user_avatars')?.[1]
+  if (typeof ack !== 'function') throw new TypeError('Missing avatar acknowledgement')
+
+  const next = createSocket('socket-other-editor')
+  transports.set('other-editor', next)
+  await connect(manager, 'other-editor', store)
+  ack(null, { 'old-room-sid': 'https://example.com/old-room-avatar.png' })
+
+  await expect(pending).resolves.toEqual({})
+})
+
+it('handles a status and join acknowledgement delivered synchronously', async () => {
+  const { manager, receive, emit, socket } = await createSession({
+    connected: false,
+    role: 'pending',
+  })
+  emit.mockImplementation((event, ...args) => {
+    if (event === 'user_connect') {
+      receive('status', { isLeader: true })
+      const ack = args[1]
+      if (typeof ack === 'function') ack({ msg: 'connected' })
+    }
+    return socket
+  })
+  receive('connect')
+  expect(emit.mock.calls.filter(([event]) => event === 'user_connect')).toHaveLength(1)
+  expect(manager.canPersistLocalGraph()).toBe(true)
+})
+
+it('resumes the same page on reconnect and ignores the old join acknowledgement', async () => {
+  const { manager, receive, acknowledge, emit, socket } = await createSession({
+    connected: false,
+    role: 'pending',
+  })
+  const failures = vi.fn()
+  manager.onJoinFailure(failures)
+  receive('connect')
+  const initialJoin = emit.mock.calls.find(([event]) => event === 'user_connect')
+  const oldAck = initialJoin?.[2]
+  if (typeof oldAck !== 'function') throw new TypeError('Missing initial join acknowledgement')
+
+  receive('disconnect', 'transport close')
+  socket.id = 'new-session'
+  receive('connect')
+  const joins = emit.mock.calls.filter(([event]) => event === 'user_connect')
+  expect(joins).toHaveLength(2)
+  const initialResume = initialJoin?.[1].resume
+  const resumed = joins[1]?.[1].resume
+  expect(initialResume.page_id).toEqual(expect.any(String))
+  expect(resumed.page_id).toBe(initialResume.page_id)
+  expect(resumed.sequence).toBeGreaterThan(initialResume.sequence)
+  receive('status', { isLeader: true })
+  acknowledge('user_connect', { msg: 'connected' })
+  oldAck({ msg: 'not_entitled' }, 403)
+  expect(failures).toHaveBeenLastCalledWith(null)
+  // A fresh CRDT must still recover the authoritative graph after reconnect.
+  expect(manager.canPersistLocalGraph()).toBe(false)
+})
+
+it('joins with a different page credential when the workflow is opened in a new page', async () => {
+  const appId = 'same-workflow'
+  const first = await createSession({ appId, preserveEmits: true })
+  const firstJoin = first.emit.mock.calls.find(([event]) => event === 'user_connect')?.[1]
+  first.manager.disconnect(first.connectionId)
+
+  const second = await createSession({ appId, preserveEmits: true })
+  const secondJoin = second.emit.mock.calls.find(([event]) => event === 'user_connect')?.[1]
+  expect(secondJoin.resume.page_id).toEqual(expect.any(String))
+  expect(secondJoin.resume.page_id).not.toBe(firstJoin.resume.page_id)
+})
+
+it('keeps the existing canvas blocked when an established session cannot rejoin', async () => {
+  const { manager, acknowledge } = await createSession({ nodes: [createNode('local')] })
+  const failures = vi.fn()
+  manager.onJoinFailure(failures)
+  manager.emitCursorMove({ x: 1, y: 2, userId: 'user-1', timestamp: 1 })
+  acknowledge('mouse_move', { msg: 'unauthorized' }, 401)
+  acknowledge('user_connect', { msg: 'not_entitled' }, 403)
+  expect(failures).toHaveBeenLastCalledWith('session_unavailable')
+  expect(manager.getNodes()).toEqual([expect.objectContaining({ id: 'local' })])
+  expect(manager.canPersistLocalGraph()).toBe(false)
+})
+
+it('does not start concurrent rejoins and accepts status before the successful acknowledgement', async () => {
+  const { manager, acknowledge, receive, emit } = await createSession()
+  manager.emitCursorMove({ x: 1, y: 2, userId: 'user-1', timestamp: 1 })
+  acknowledge('mouse_move', { msg: 'unauthorized' }, 401)
+  manager.emitCursorMove({ x: 2, y: 3, userId: 'user-1', timestamp: 2 })
+  acknowledge('mouse_move', { msg: 'unauthorized' }, 401)
+  expect(emit.mock.calls.filter(([event]) => event === 'user_connect')).toHaveLength(1)
+  receive('status', { isLeader: true })
+  acknowledge('user_connect', { msg: 'connected' })
+  expect(manager.canPersistLocalGraph()).toBe(true)
+})
+
+it.each(['before', 'after'] as const)(
+  'rejoins after status without an initial acknowledgement and ignores its stale acknowledgement %s the rejoin',
+  async (oldAckOrder) => {
+    const { manager, acknowledge, emit, receive } = await createSession({
+      role: 'pending',
+      preserveEmits: true,
+    })
+    const failures = vi.fn()
+    manager.onJoinFailure(failures)
+    const initialAck = emit.mock.calls.find(([event]) => event === 'user_connect')?.[2]
+    if (typeof initialAck !== 'function')
+      throw new TypeError('Missing initial join acknowledgement')
+
+    receive('status', { isLeader: true })
+    manager.emitCursorMove({ x: 1, y: 2, userId: 'user-1', timestamp: 1 })
+    acknowledge('mouse_move', { msg: 'unauthorized' }, 401)
+    expect(emit.mock.calls.filter(([event]) => event === 'user_connect')).toHaveLength(2)
+
+    if (oldAckOrder === 'before') initialAck({ msg: 'not_entitled' }, 403)
+    receive('status', { isLeader: true })
+    acknowledge('user_connect', { msg: 'connected' })
+    if (oldAckOrder === 'after') initialAck({ msg: 'not_entitled' }, 403)
+    expect(failures).toHaveBeenLastCalledWith(null)
+    expect(manager.canPersistLocalGraph()).toBe(true)
+  },
+)
+
+it('ignores a rejoin acknowledgement after the editor disconnects', async () => {
+  const { manager, acknowledge, emit, connectionId } = await createSession()
+  manager.emitCursorMove({ x: 1, y: 2, userId: 'user-1', timestamp: 1 })
+  acknowledge('mouse_move', { msg: 'unauthorized' }, 401)
+  const rejoinAck = emit.mock.calls.find(([event]) => event === 'user_connect')?.[2]
+  if (typeof rejoinAck !== 'function') throw new TypeError('Missing rejoin acknowledgement')
+
+  manager.disconnect(connectionId)
+  rejoinAck({ msg: 'not_entitled' }, 403)
+  const failures = vi.fn()
+  manager.onJoinFailure(failures)
+  expect(failures).toHaveBeenLastCalledWith(null)
+})
+
+it('waits for the new connection status before rejoining after an automatic reconnect', async () => {
+  const { manager, acknowledge, emit, receive, socket } = await createSession()
+  receive('disconnect', 'transport close')
+  socket.id = 'new-session'
+  receive('connect')
+  expect(emit.mock.calls.filter(([event]) => event === 'user_connect')).toHaveLength(1)
+  manager.emitCursorMove({ x: 1, y: 2, userId: 'user-1', timestamp: 1 })
+  acknowledge('mouse_move', { msg: 'unauthorized' }, 401)
+  expect(emit.mock.calls.filter(([event]) => event === 'user_connect')).toHaveLength(1)
+
+  receive('status', { isLeader: true })
+  manager.emitCursorMove({ x: 2, y: 3, userId: 'user-1', timestamp: 2 })
+  acknowledge('mouse_move', { msg: 'unauthorized' }, 401)
+  expect(emit.mock.calls.filter(([event]) => event === 'user_connect')).toHaveLength(2)
+})
+
 it('allows local draft fallback only before the first connection', async () => {
   const { manager, receive } = await createSession({ connected: false, role: 'pending' })
   expect(manager.canUseLocalDraftFallback()).toBe(true)
@@ -22,33 +267,36 @@ it('allows local draft fallback only before the first connection', async () => {
   expect(manager.canUseLocalDraftFallback()).toBe(false)
 })
 
-it.each([true, false])(
-  'allows local editing after an initial failure only for a default socket URL: %s',
-  async (defaultUrl) => {
-    vi.mocked(websocketManager.isDefaultSocketUrl).mockReturnValue(defaultUrl)
-    const { manager, receive, store, connectionId } = await createSession({
-      connected: false,
-      role: 'pending',
-    })
-    const ready = vi.fn()
-    manager.onGraphReadyChange(ready)
-    expect(manager.canPersistLocalGraph()).toBe(false)
-    receive('connect_error', new Error('connect failed'))
-    expect(manager.canApplyLocalGraphMutation()).toBe(defaultUrl)
-    expect(manager.canPersistLocalGraph()).toBe(defaultUrl)
-    expect(ready).toHaveBeenLastCalledWith(defaultUrl)
-    if (defaultUrl) {
-      expect(webSocketClient.disconnect).toHaveBeenCalledWith('app-1')
-      const secondConnection = await connect(manager, 'app-1', store)
-      expect(webSocketClient.connect).toHaveBeenCalledTimes(1)
-      manager.disconnect(connectionId)
-      manager.disconnect(secondConnection)
-      expect(manager.canPersistLocalGraph()).toBe(false)
-    } else {
-      expect(webSocketClient.disconnect).not.toHaveBeenCalled()
-    }
-  },
-)
+async function triggerInitialConnectFailure(defaultUrl: boolean) {
+  vi.mocked(websocketManager.isDefaultSocketUrl).mockReturnValue(defaultUrl)
+  const { manager, receive, store, connectionId } = await createSession({
+    connected: false,
+    role: 'pending',
+  })
+  const ready = vi.fn()
+  manager.onGraphReadyChange(ready)
+  expect(manager.canPersistLocalGraph()).toBe(false)
+  receive('connect_error', new Error('connect failed'))
+  expect(manager.canApplyLocalGraphMutation()).toBe(defaultUrl)
+  expect(manager.canPersistLocalGraph()).toBe(defaultUrl)
+  expect(ready).toHaveBeenLastCalledWith(defaultUrl)
+  return { manager, store, connectionId }
+}
+
+it('allows local editing after an initial failure for a default socket URL', async () => {
+  const { manager, store, connectionId } = await triggerInitialConnectFailure(true)
+  expect(webSocketClient.disconnect).toHaveBeenCalledWith('app-1')
+  const secondConnection = await connect(manager, 'app-1', store)
+  expect(webSocketClient.connect).toHaveBeenCalledTimes(1)
+  manager.disconnect(connectionId)
+  manager.disconnect(secondConnection)
+  expect(manager.canPersistLocalGraph()).toBe(false)
+})
+
+it('blocks local editing after an initial failure for a non-default socket URL', async () => {
+  await triggerInitialConnectFailure(false)
+  expect(webSocketClient.disconnect).not.toHaveBeenCalled()
+})
 
 it('blocks edits after losing an established session instead of using the local draft', async () => {
   const { manager, receive } = await createSession()
@@ -160,7 +408,7 @@ it('allows a hidden page-close flush only for the sole trusted leader session', 
   expect(manager.canFlushGraphOnPageClose()).toBe(true)
 })
 
-it('deduplicates rejoin attempts and disconnects after an unauthorized rejoin', async () => {
+it('deduplicates rejoin attempts and blocks saving after an unauthorized rejoin', async () => {
   const { manager, acknowledge, emit } = await createSession()
   const cursor = { x: 1, y: 2, userId: 'user-1', timestamp: 1000 }
   manager.emitCursorMove(cursor)
@@ -169,8 +417,8 @@ it('deduplicates rejoin attempts and disconnects after an unauthorized rejoin', 
   acknowledge('mouse_move', { msg: 'unauthorized' })
   expect(emit.mock.calls.filter(([event]) => event === 'user_connect')).toHaveLength(1)
   acknowledge('user_connect', { msg: 'unauthorized' })
-  expect(webSocketClient.disconnect).toHaveBeenCalledWith('app-1')
-  expect(manager.isConnected()).toBe(false)
+  expect(webSocketClient.disconnect).not.toHaveBeenCalled()
+  expect(manager.isConnected()).toBe(true)
   expect(manager.canPersistLocalGraph()).toBe(false)
 })
 
@@ -321,6 +569,73 @@ it('imports remote edits while retaining local selection and editor metadata', a
   expect(imported).toHaveBeenLastCalledWith({ nodes: local.state.getNodes(), edges: [edge] })
 })
 
+it.each([
+  { change: 'a different agent', agentId: 'agent-2' },
+  { change: 'a new binding to the same agent', agentId: 'agent-1' },
+])(
+  'keeps a pending external run across task edits and clears it after switching to $change',
+  async ({ agentId }) => {
+    vi.useFakeTimers()
+    const start = createNode('start')
+    const node: Node<ExternalAgentWorkflowPreviewNodeData> = {
+      ...createNode('external-agent'),
+      data: {
+        type: BlockEnum.Agent,
+        title: 'External Agent',
+        desc: '',
+        version: '2',
+        agent_node_kind: 'external_a2a',
+        agent_task: 'Initial task',
+        agent_binding: {
+          binding_type: 'roster_agent',
+          agent_id: 'agent-1',
+          binding_epoch: 'epoch-1',
+        },
+      },
+    }
+    const pendingRun = {
+      _singleRunningStatus: NodeRunningStatus.Paused,
+      _isSingleRun: false,
+      _externalSingleRunExecutionId: 'execution-1',
+      _externalSingleRunCreatedAt: 1,
+    }
+    const remote = await createSession({ nodes: [start, node] })
+    const local = await createSession({
+      role: 'follower',
+      nodes: [start, { ...node, data: { ...node.data, ...pendingRun, selected: true } }],
+    })
+    const readExternalNode = () => {
+      const data = local.state.getNodes().find(({ id }) => id === node.id)?.data
+      if (!data || !isExternalAgentWorkflowPreviewData(data))
+        throw new Error('Expected the external agent node to remain in the workflow')
+      return data
+    }
+    local.receive('graph_update', remote.snapshot())
+
+    const edited = { ...node, data: { ...node.data, agent_task: 'Revised task' } }
+    remote.manager.setNodes(remote.manager.getNodes(), [start, edited])
+    local.receive('graph_update', remote.snapshot())
+    await vi.runAllTimersAsync()
+    expect(readExternalNode()).toMatchObject({ ...pendingRun, agent_task: 'Revised task' })
+
+    const binding = {
+      binding_type: 'roster_agent' as const,
+      agent_id: agentId,
+      binding_epoch: 'epoch-2',
+    }
+    const reboundNode = { ...edited, data: { ...edited.data, agent_binding: binding } }
+    remote.manager.setNodes(remote.manager.getNodes(), [start, reboundNode])
+    local.receive('graph_update', remote.snapshot())
+    await vi.runAllTimersAsync()
+    const rebound = readExternalNode()
+    expect(rebound).toMatchObject({ agent_binding: binding, selected: true })
+    expect(rebound._singleRunningStatus).toBeUndefined()
+    expect(rebound._isSingleRun).toBeUndefined()
+    expect(rebound._externalSingleRunExecutionId).toBeUndefined()
+    expect(rebound._externalSingleRunCreatedAt).toBeUndefined()
+  },
+)
+
 it('shares workflow connections and ignores old releases after switching workflows', async () => {
   const { manager, store, connectionId } = await createSession()
   const second = await connect(manager, 'app-1')
@@ -343,15 +658,12 @@ it('shares workflow connections and ignores old releases after switching workflo
   expect(manager.isConnected()).toBe(false)
 })
 
-it('reloads a re-elected leader from the authoritative graph before broadcasting', async () => {
-  const { manager, receive, update, emit, state } = await createSession({
-    nodes: [createNode('stale')],
-  })
-  receive('disconnect', 'transport close')
-  expect(manager.canPersistLocalGraph()).toBe(false)
-  receive('connect')
-  expect(manager.getNodes()).toEqual([])
-  receive('status', { isLeader: true })
+function expectLeaderGraphReload(
+  session: Awaited<ReturnType<typeof createSession>>,
+  requiresGraphReload: boolean,
+) {
+  const { manager, receive, update, emit, state } = session
+  receive('status', { isLeader: true, requiresGraphReload })
   const reload = vi.fn<(request: GraphReloadRequest) => void>()
   manager.onGraphReloadRequired(reload)
   expect(reload).toHaveBeenCalledOnce()
@@ -366,6 +678,26 @@ it('reloads a re-elected leader from the authoritative graph before broadcasting
   expect(manager.getNodes()).toEqual([expect.objectContaining(latest)])
   expect(manager.canPersistLocalGraph()).toBe(true)
   expect(emit).toHaveBeenCalledWith('graph_event', expect.any(Uint8Array), expect.any(Function))
+}
+
+it('reloads the new leader from the authoritative graph after transport reconnect', async () => {
+  const session = await createSession({
+    nodes: [createNode('stale')],
+    role: 'leader',
+  })
+  session.receive('disconnect', 'transport close')
+  expect(session.manager.canPersistLocalGraph()).toBe(false)
+  session.receive('connect')
+  expect(session.manager.getNodes()).toEqual([])
+  expectLeaderGraphReload(session, false)
+})
+
+it('reloads the new leader from the authoritative graph after editor reentry', async () => {
+  const session = await createSession({
+    nodes: [createNode('stale')],
+    role: 'pending',
+  })
+  expectLeaderGraphReload(session, true)
 })
 
 it('keeps a promoted follower blocked until an authoritative snapshot or reload arrives', async () => {
