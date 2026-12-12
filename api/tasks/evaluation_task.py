@@ -28,6 +28,7 @@ from clients.agent_backend import (
     AgentBackendRunSucceededInternalEvent,
     create_agent_backend_run_client,
 )
+from clients.agent_backend.factory import allocate_execution_binding
 from configs import dify_config
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
@@ -73,7 +74,6 @@ from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.node_events import NodeRunResult
 from libs.datetime_utils import naive_utc_now
-from models.agent import AgentWorkspaceBinding
 from models.enums import CreatorUserRole
 from models.evaluation import (
     EvaluationRun,
@@ -83,6 +83,7 @@ from models.evaluation import (
     EvaluationTargetType,
 )
 from models.model import UploadFile
+from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
 from services.agent.workspace_binding_store import CreatedWorkspaceBinding
@@ -723,8 +724,9 @@ def _execute_agent_target(
     if not snapshot_id:
         raise ValueError("Agent evaluation target snapshot is missing.")
     _cooperative_checkpoint(session, lease)
+    target_store = AgentEvaluationTargetRepository(session=session)
     target = AgentEvaluationTargetService.resolve_active_snapshot(
-        session=session,
+        store=target_store,
         tenant_id=run_data.tenant_id,
         agent_id=run_data.target_id,
         snapshot_id=snapshot_id,
@@ -763,17 +765,16 @@ def _execute_agent_target(
     run_item_id = run_item.id
     checkpoint_binding_id = run_item.agent_workspace_binding_id
     backend_run_id = run_item.agent_backend_run_id
-    binding: AgentWorkspaceBinding | CreatedWorkspaceBinding | None = None
+    binding: CreatedWorkspaceBinding | None = None
     if checkpoint_binding_id:
-        binding = session.scalar(
-            select(AgentWorkspaceBinding).where(
-                AgentWorkspaceBinding.id == checkpoint_binding_id,
-                AgentWorkspaceBinding.tenant_id == run_data.tenant_id,
-            )
+        binding = target_store.get_checkpoint_binding(
+            tenant_id=run_data.tenant_id,
+            binding_id=checkpoint_binding_id,
         )
     if backend_run_id is None:
         binding = AgentEvaluationTargetService.ensure_row_binding(
-            session=session,
+            store=target_store,
+            allocate=allocate_execution_binding,
             target=target,
             tenant_id=run_data.tenant_id,
             run_item_id=run_item_id,
