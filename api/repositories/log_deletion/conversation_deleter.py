@@ -710,7 +710,7 @@ def delete_conversations_batch_in_session(
 
 
 class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
-    """Chunked GDPR-compliant hard-deletion executor and bounded previewer for conversation app logs."""
+    """Preview eligible historical conversations within a time limit and delete them in batches."""
 
     def __init__(
         self,
