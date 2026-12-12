@@ -3,11 +3,13 @@ import type { DeepPartial } from '@/test/console/system-features'
 import type { TestNavigation } from '@/test/next-navigation'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { setPostLoginRedirect } from '@/app/(auth)/signin/_utils/post-login-redirect'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
+import { hold, installFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import NormalForm from '../normal-form'
 
@@ -205,6 +207,44 @@ it('associates native email validation with the focused credential field', async
   await expect.element(email).toHaveAccessibleDescription('login.error.emailInValid')
   await expect.element(email).toHaveFocus()
   expect((email.element() as HTMLInputElement).validity.typeMismatch).toBe(true)
+})
+
+it('returns to device authorization after password sign-in', async () => {
+  const devicePath = '/device?user_code=ABCD-3456'
+  const profile = {
+    id: 'account-id',
+    name: 'Ada Lovelace',
+    email: 'ada@example.com',
+    avatar: '',
+    avatar_url: null,
+    is_password_set: true,
+    timezone: 'UTC',
+  }
+  const fake = installFakeApi({
+    console: {
+      login: { post: () => ({ result: 'success' }) },
+      account: { profile: { get: () => profile } },
+    },
+  })
+  onTestFinished(async () => {
+    setPostLoginRedirect(null)
+    await fake()
+  })
+  setPostLoginRedirect(devicePath)
+  const profileRefresh = hold(fake.console.account.profile.get)
+  const screen = await renderForm()
+
+  await screen.getByLabelText('login.email').fill('ada@example.com')
+  await screen.getByLabelText('login.password').fill('Password123!')
+  await screen.getByRole('button', { name: 'login.signBtn' }).click()
+  await profileRefresh.arrived
+  profileRefresh.release()
+
+  await vi.waitFor(() => {
+    const hrefs = navigation.router.replace.mock.calls.map((call) => call[0])
+    expect(hrefs.length).toBeGreaterThanOrEqual(2)
+    expect(hrefs.every((href) => href === devicePath)).toBe(true)
+  })
 })
 
 it('does not expose SSO when enforcement has no configured protocol', async () => {

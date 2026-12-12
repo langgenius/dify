@@ -47,11 +47,32 @@ function validateDeviceRedirect(target: string): string | null {
   }
 }
 
+// Password sign-in reads this value twice: the submit handler navigates
+// immediately, then the profile reload makes /signin look already signed in
+// and its effect navigates again. The first read removes the stored target,
+// so remember that allowlisted destination until the screen unmounts.
+let claimedPostLoginRedirect: { kind: 'internal'; href: string } | null = null
+
+export function clearPostLoginRedirectClaim() {
+  claimedPostLoginRedirect = null
+}
+
+function remembersPostLoginTarget(target: { kind: string; href: string }) {
+  if (target.kind !== 'internal' || typeof window === 'undefined') return false
+  try {
+    const url = new URL(target.href, window.location.origin)
+    return url.origin === window.location.origin && url.pathname in ALLOWED
+  } catch {
+    return false
+  }
+}
+
 // Persists target across full-page redirects within the same tab (social
 // OAuth, SSO IdP bounce). sessionStorage is tab-scoped so concurrent
 // /device tabs don't clobber each other. 15-min TTL drops stale values.
 // Same-origin + exact-path whitelist prevents open-redirect.
 export function setPostLoginRedirect(value: string | null) {
+  clearPostLoginRedirectClaim()
   if (typeof window === 'undefined') return
   if (value === null) {
     try {
@@ -108,4 +129,15 @@ export function resolvePostLoginRedirect(searchParams?: ReadonlyURLSearchParams)
   const device = getDeviceRedirect()
   if (device) return { kind: 'internal' as const, href: device }
   return fallback
+}
+
+// Repeats the first allowlisted destination when sign-in resolves twice.
+// A later call still falls through to the one-shot read, including the
+// default home after the stored value has been taken.
+export function claimPostLoginRedirect(searchParams?: ReadonlyURLSearchParams) {
+  if (claimedPostLoginRedirect) return claimedPostLoginRedirect
+  const target = resolvePostLoginRedirect(searchParams)
+  if (target.kind === 'internal' && remembersPostLoginTarget(target))
+    claimedPostLoginRedirect = target
+  return target
 }

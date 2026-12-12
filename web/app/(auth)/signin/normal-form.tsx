@@ -32,7 +32,7 @@ import {
   getEndUserLoginContext,
   isEndUserSignIn,
 } from './_utils/end-user-login'
-import { resolvePostLoginRedirect } from './_utils/post-login-redirect'
+import { claimPostLoginRedirect, clearPostLoginRedirectClaim } from './_utils/post-login-redirect'
 import Split from './split'
 
 type AuthType = 'code' | 'password'
@@ -176,7 +176,7 @@ function NormalForm() {
     }
     if (!isLoggedIn) return
 
-    replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+    replaceLoginRedirect(claimPostLoginRedirect(searchParams), router.replace, basePath)
   }, [
     accountSession.data,
     accountCallback,
@@ -193,6 +193,8 @@ function NormalForm() {
   useEffect(() => {
     if (message) toast.error(message)
   }, [message])
+
+  useEffect(() => () => clearPostLoginRedirectClaim(), [])
 
   if (
     isEndUser &&

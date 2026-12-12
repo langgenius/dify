@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { ReadonlyURLSearchParams } from '@/next/navigation'
-import { resolvePostLoginRedirect, setPostLoginRedirect } from '../post-login-redirect'
+import {
+  claimPostLoginRedirect,
+  clearPostLoginRedirectClaim,
+  resolvePostLoginRedirect,
+  setPostLoginRedirect,
+} from '../post-login-redirect'
 
 describe('post-login redirect utilities', () => {
   const storageKey = 'dify_post_login_redirect'
   let previousRedirect: string | null
 
   beforeEach(() => {
+    clearPostLoginRedirectClaim()
     previousRedirect = sessionStorage.getItem(storageKey)
     sessionStorage.removeItem(storageKey)
   })
@@ -108,6 +114,22 @@ describe('post-login redirect utilities', () => {
       kind: 'internal',
       href: '/device?user_code=ABCD',
     })
+  })
+
+  it('repeats the device destination when sign-in resolves it twice', () => {
+    setPostLoginRedirect('/device?user_code=ABCD&sso_verified=true')
+
+    expect(claimPostLoginRedirect()).toEqual({
+      kind: 'internal',
+      href: '/device?user_code=ABCD&sso_verified=true',
+    })
+    expect(claimPostLoginRedirect()).toEqual({
+      kind: 'internal',
+      href: '/device?user_code=ABCD&sso_verified=true',
+    })
+
+    clearPostLoginRedirectClaim()
+    expect(resolvePostLoginRedirect()).toEqual({ kind: 'internal', href: '/' })
   })
 
   it('should recover a valid device redirect from sessionStorage once', () => {
