@@ -31,6 +31,7 @@ export function DatasetDetailTop({ expand = true, onToggle }: DatasetDetailTopPr
       <div className="flex w-full items-center justify-center px-3 pt-2 pb-1">
         {onToggle && (
           <DetailSidebarToggleButton
+            key="sidebar-toggle"
             expand={expand}
             onToggle={onToggle}
             icon={
@@ -104,6 +105,7 @@ export function DatasetDetailTop({ expand = true, onToggle }: DatasetDetailTopPr
       )}
       {onToggle && (
         <DetailSidebarToggleButton
+          key="sidebar-toggle"
           expand={expand}
           onToggle={onToggle}
           icon={
