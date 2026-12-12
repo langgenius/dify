@@ -175,7 +175,7 @@ def test_list_workspace_datasets_skips_account_visibility(service: DatasetApplic
             {
                 "id": "a",
                 "provider": "vendor",
-                "retrieval_model_dict": {},
+                "retrieval_model_dict": {"reranking_enable": False},
                 "indexing_technique": "high_quality",
                 "embedding_model": "model",
                 "embedding_model_provider": "provider",
@@ -193,7 +193,7 @@ def test_list_workspace_datasets_skips_account_visibility(service: DatasetApplic
         {
             "id": "a",
             "provider": "vendor",
-            "retrieval_model_dict": {},
+            "retrieval_model_dict": {"reranking_enable": False},
             "indexing_technique": "high_quality",
             "embedding_model": "model",
             "embedding_model_provider": "provider",
