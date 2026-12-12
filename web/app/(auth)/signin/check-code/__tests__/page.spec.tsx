@@ -1,5 +1,8 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import type { ComponentProps } from 'react'
+import type { TurnstileApi, TurnstileRenderOptions } from '../../_components/turnstile'
+import type Script from '@/next/script'
 import { noop, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -20,26 +23,18 @@ const serviceBaseMocks = vi.hoisted(() => ({
   request: vi.fn(),
 }))
 
-type ScriptProps = {
-  id: string
-  src: string
-  onReady?: () => void
-  onError?: () => void
-}
-
-type TurnstileOptions = {
-  action: string
-  callback: (token: string) => void
-}
+type ScriptProps = ComponentProps<typeof Script>
 
 const turnstileMocks = vi.hoisted(() => ({
   deploymentEdition: 'COMMUNITY' as DeploymentEdition,
-  remove: vi.fn(),
-  render: vi.fn(),
+  remove: vi.fn<TurnstileApi['remove']>(),
+  render: vi.fn<TurnstileApi['render']>(),
+  reset: vi.fn<TurnstileApi['reset']>(),
   scriptProps: undefined as ScriptProps | undefined,
   siteKey: '',
 }))
 const turnstileWidgets = new Map<string, HTMLElement>()
+let turnstileTokenVersion = 0
 
 vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
@@ -116,6 +111,7 @@ function installTurnstileApi() {
     value: {
       remove: turnstileMocks.remove,
       render: turnstileMocks.render,
+      reset: turnstileMocks.reset,
     },
   })
 }
@@ -145,6 +141,7 @@ describe('CheckCode', () => {
       .mockResolvedValue({ result: 'success' })
     vi.mocked(consoleClient.emailCodeLogin.post).mockReset()
     turnstileWidgets.clear()
+    turnstileTokenVersion = 0
     navigationMocks.searchParams = new URLSearchParams({
       email: 'user@example.com',
       redirect_url: '/apps',
@@ -154,20 +151,24 @@ describe('CheckCode', () => {
     turnstileMocks.scriptProps = undefined
     turnstileMocks.siteKey = ''
     turnstileMocks.render.mockImplementation(
-      (container: HTMLElement, options: TurnstileOptions) => {
+      (container: HTMLElement, options: TurnstileRenderOptions) => {
         const widgetId = `widget-${turnstileMocks.render.mock.calls.length}`
+        turnstileTokenVersion += 1
         const verifyButton = document.createElement('button')
         verifyButton.type = 'button'
         verifyButton.dataset.widgetId = widgetId
         verifyButton.textContent = `verify-turnstile-${options.action}`
         verifyButton.addEventListener('click', () =>
-          options.callback(`${options.action}-token-${turnstileMocks.render.mock.calls.length}`),
+          options.callback(`${options.action}-token-${turnstileTokenVersion}`),
         )
         container.appendChild(verifyButton)
         turnstileWidgets.set(widgetId, verifyButton)
         return widgetId
       },
     )
+    turnstileMocks.reset.mockImplementation(() => {
+      turnstileTokenVersion += 1
+    })
     turnstileMocks.remove.mockImplementation((widgetId: string) => {
       turnstileWidgets.get(widgetId)?.remove()
       turnstileWidgets.delete(widgetId)
@@ -354,8 +355,9 @@ describe('CheckCode', () => {
     expect(codeInput).toHaveValue('123456')
     await waitFor(() => {
       expect(verifyButton).toBeDisabled()
-      expect(turnstileMocks.remove).toHaveBeenCalledWith('widget-1')
-      expect(turnstileMocks.render).toHaveBeenCalledTimes(2)
+      expect(turnstileMocks.reset).toHaveBeenCalledWith('widget-1')
+      expect(turnstileMocks.remove).not.toHaveBeenCalled()
+      expect(turnstileMocks.render).toHaveBeenCalledTimes(1)
     })
     expect(turnstileMocks.render).toHaveBeenLastCalledWith(
       expect.any(HTMLElement),
@@ -461,7 +463,7 @@ describe('CheckCode', () => {
     const initialScriptSrc = turnstileMocks.scriptProps?.src
 
     act(() => {
-      turnstileMocks.scriptProps?.onError?.()
+      turnstileMocks.scriptProps?.onError?.(new Event('error'))
     })
 
     expect(screen.getByRole('alert')).toHaveTextContent('login.turnstile.loadError')
@@ -486,6 +488,40 @@ describe('CheckCode', () => {
           turnstile_token: 'signin_code-token-1',
         },
       })
+    })
+  })
+
+  it('ignores duplicate resend Turnstile verifications while a Cloud resend request is in flight', async () => {
+    const user = userEvent.setup()
+    turnstileMocks.deploymentEdition = 'CLOUD'
+    turnstileMocks.siteKey = 'cloud-site-key'
+    const queryClient = createQueryClient()
+    const resendRequest =
+      createDeferred<Awaited<ReturnType<typeof consoleClient.emailCodeLogin.post>>>()
+    vi.mocked(consoleClient.emailCodeLogin.post).mockReturnValue(resendRequest.promise)
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CheckCode />
+      </QueryClientProvider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'login.checkCode.resend' }))
+    const resendTurnstileButton = await screen.findByRole('button', {
+      name: 'verify-turnstile-signin_code',
+    })
+    await user.click(resendTurnstileButton)
+    await user.click(resendTurnstileButton)
+
+    expect(consoleClient.emailCodeLogin.post).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      resendRequest.resolve({ result: 'success', data: 'new-login-token' })
+    })
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: 'verify-turnstile-signin_code' }),
+      ).not.toBeInTheDocument()
     })
   })
 
