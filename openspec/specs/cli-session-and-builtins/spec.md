@@ -128,7 +128,7 @@ The CLI SHALL cache the catalog as raw bytes per server and send its fingerprint
 
 ### Requirement: Run built-in configuration and maintenance commands
 
-The CLI SHALL provide exactly the local commands for version, config, cache and skill installation described here, with one config key `http.timeout` defaulting to 30000 milliseconds.
+The CLI SHALL provide the local commands for version, config, cache, skill installation and self-upgrade described here and in [CLI Self-Upgrade](../cli-self-upgrade/spec.md), with two config keys: `http.timeout` defaulting to 30000 milliseconds, and `upgrade.notice` defaulting to `true`.
 
 #### Scenario: Version
 
@@ -140,7 +140,7 @@ The CLI SHALL provide exactly the local commands for version, config, cache and 
 
 - **GIVEN** no config file
 - **WHEN** the user runs `difyctl set config http.timeout 5000`, then `get config http.timeout`, then `unset config http.timeout`
-- **THEN** the set parses the value as JSON when possible and validates before saving, the get prints `5000` — bare `get config` prints the whole config plus the `config.yml` file path, while `set` and `unset` print nothing on stdout — and after unset the effective value is the default `30000` milliseconds, a positive integer; unknown keys fail with `config_invalid_key` naming the known keys, and invalid values fail with `config_invalid_value` without being saved
+- **THEN** the set parses the value as JSON when possible and validates before saving, the get prints `5000` — bare `get config` prints the whole config plus the `config.yml` file path, while `set` and `unset` print nothing on stdout — and after unset the effective value is the default `30000` milliseconds, a positive integer; `set config upgrade.notice false` turns the update notice off the same way and accepts only a boolean; unknown keys fail with `config_invalid_key` naming the known keys, and invalid values fail with `config_invalid_value` without being saved
 
 #### Scenario: Timeout bounds headers only
 
@@ -151,7 +151,7 @@ The CLI SHALL provide exactly the local commands for version, config, cache and 
 #### Scenario: Proxy and TLS settings
 
 - **GIVEN** a process with HTTP or HTTPS proxy environment variables
-- **WHEN** the CLI makes a server or device-flow request
+- **WHEN** the CLI makes a server, device-flow or release-host request
 - **THEN** it uses the configured proxy, honoring `HTTP_PROXY`, `HTTPS_PROXY`, their lowercase variants and `NO_PROXY` bypass rules; without proxy settings it connects directly. Browser login normalizes a bare server name to HTTPS and validates the verification URI before presenting it; HTTP and skipped certificate validation require explicit `--insecure` for browser login.
 
 #### Scenario: Cache and skills maintenance
