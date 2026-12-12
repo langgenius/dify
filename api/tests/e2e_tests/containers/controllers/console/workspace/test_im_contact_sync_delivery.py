@@ -128,6 +128,8 @@ def test_http_sync_is_consumed_by_default_worker_and_persists_results(
 ) -> None:
     account, tenant = create_console_account_and_tenant(db_session_with_containers)
     tenant.encrypt_public_key = generate_key_pair(tenant.id)
+    # Credential sealing reads the key through its own database session.
+    db_session_with_containers.commit()
     credentials = SlackCredentials(
         provider=IMProvider.SLACK,
         client_id="queue-test-client",
