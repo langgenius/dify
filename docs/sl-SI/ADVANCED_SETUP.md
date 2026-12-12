@@ -54,3 +54,7 @@ Z enim klikom namestite Dify v AKS z uporabo [Azure Devops Pipeline Helm Chart b
 ### Namestitev s Sealos
 
 Z enim klikom namestite Dify prek [Sealos App Store](https://sealos.io/products/app-store/dify/)
+
+### Namestitev z uporabo Control Plane
+
+Namestite Dify po [navodilih za nastavitev Control Plane](https://docs.controlplane.com/template-catalog/templates/dify) ([izvorna koda za Helm chart](https://github.com/controlplane-com/templates/tree/main/dify)).

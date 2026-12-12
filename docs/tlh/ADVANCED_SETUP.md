@@ -49,3 +49,7 @@ wa'logh nIqHom neH ghun deployment toy'wI' [CDK](https://aws.amazon.com/cdk/) lo
 ### Sealos lo'laH Deploy
 
 [Sealos App Store](https://sealos.io/products/app-store/dify/) lo'laH Dify wa'DIch click 'e' Deploy
+
+### Control Plane lo'laH Deploy
+
+Dify yIDeploymeH [Control Plane setup mIw](https://docs.controlplane.com/template-catalog/templates/dify) tIpab ([chart source](https://github.com/controlplane-com/templates/tree/main/dify)).
