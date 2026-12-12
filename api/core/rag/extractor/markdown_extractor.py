@@ -8,6 +8,59 @@ from core.rag.extractor.extractor_base import BaseExtractor
 from core.rag.extractor.helpers import detect_file_encodings
 from core.rag.models.document import Document
 
+# A list marker ("- ", "* ", "+ ", "1. ", "1) ") that starts a line, possibly nested.
+_LIST_MARKER = r" {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|(?=\r?$))"
+# A fenced code block may open on the same line as one or more list markers ("- ```sh").
+_FENCE_OPEN_RE = re.compile(r"^(?P<prefix>(?:" + _LIST_MARKER + r")*) {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
+_FENCE_LINE_RE = re.compile(r"^(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})[ \t\r]*$")
+# ATX headings allow up to three leading spaces and one to six "#" (CommonMark).
+_ATX_HEADING_RE = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+[^\n]*?)?[ \t]*\r?$")
+
+
+def _columns(text: str) -> int:
+    return len(text.expandtabs(4))
+
+
+class _OpenFence:
+    """A fenced code block that the scanner is inside."""
+
+    def __init__(self, marker: str, length: int, content_column: int, list_content_column: int | None):
+        self.marker = marker
+        self.length = length
+        self.content_column = content_column
+        self.list_content_column = list_content_column
+
+    @classmethod
+    def opened_by(cls, line: str) -> "_OpenFence | None":
+        match = _FENCE_OPEN_RE.match(line)
+        if not match:
+            return None
+        fence = match.group("fence")
+        info = match.group("info")
+        if fence[0] == "`" and "`" in info:
+            return None
+        prefix = match.group("prefix")
+        content_column = _columns(prefix)
+        return cls(
+            marker=fence[0],
+            length=len(fence),
+            content_column=content_column,
+            list_content_column=content_column if prefix else None,
+        )
+
+    def is_closed_by(self, line: str) -> bool:
+        match = _FENCE_LINE_RE.match(line)
+        if not match or match.group("fence")[0] != self.marker or len(match.group("fence")) < self.length:
+            return False
+        indent = _columns(match.group("indent"))
+        return self.content_column <= indent <= self.content_column + 3
+
+    def list_item_ended_before(self, line: str) -> bool:
+        if self.list_content_column is None or line.strip() == "":
+            return False
+        indent = len(line) - len(line.lstrip(" \t"))
+        return _columns(line[:indent]) < self.list_content_column
+
 
 class MarkdownExtractor(BaseExtractor):
     """Load Markdown files.
@@ -57,37 +110,31 @@ class MarkdownExtractor(BaseExtractor):
 
         current_header = None
         current_text = ""
-        fence_marker = None
-        fence_length = 0
+        fence: _OpenFence | None = None
 
-        for line in lines:
-            fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
-            if fence_marker is not None:
-                if (
-                    fence_match
-                    and fence_match.group(1)[0] == fence_marker
-                    and len(fence_match.group(1)) >= fence_length
-                    and re.fullmatch(r"[ \t]*", fence_match.group(2))
-                ):
-                    fence_marker = None
-                    fence_length = 0
-                current_text += line + "\n"
-                continue
-            if fence_match:
-                marker = fence_match.group(1)
-                info = fence_match.group(2)
-                if marker[0] == "~" or "`" not in info:
-                    fence_marker = marker[0]
-                    fence_length = len(marker)
-                    current_text += line + "\n"
+        index = 0
+        while index < len(lines):
+            line = lines[index]
+            if fence is not None:
+                if fence.is_closed_by(line):
+                    fence = None
+                elif fence.list_item_ended_before(line):
+                    # The enclosing list item ended, which also ends its unclosed fence.
+                    fence = None
                     continue
-            header_match = re.match(r"^#+\s", line)
-            if header_match:
+                current_text += line + "\n"
+                index += 1
+                continue
+            fence = _OpenFence.opened_by(line)
+            if fence is not None:
+                current_text += line + "\n"
+            elif _ATX_HEADING_RE.match(line):
                 markdown_tups.append((current_header, current_text))
                 current_header = line
                 current_text = ""
             else:
                 current_text += line + "\n"
+            index += 1
         markdown_tups.append((current_header, current_text))
 
         markdown_tups = [
