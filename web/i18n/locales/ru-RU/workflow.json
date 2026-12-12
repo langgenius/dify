@@ -546,6 +546,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Модель повторной ранжировки недействительна",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Требуется модель перераспределения рангов",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Настройка извлечения обязательна",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Удалённая база знаний",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "Этот узел использует удалённую базу знаний. Уберите её, чтобы продолжить.",
   "nodes.knowledgeRetrieval.knowledge": "База знаний",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Эта база знаний Agent не привязана к рабочему процессу. Повторно опубликуйте рабочий процесс или попросите владельца рабочего пространства восстановить привязку.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Разрешения для этой базы знаний Agent не готовы. Попросите владельца рабочего пространства завершить настройку разрешений.",

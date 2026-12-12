@@ -546,6 +546,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Model ponownego rankingowania jest nieprawidłowy",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Wymagany jest model ponownego rankingu",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Wymagane jest ustawienie pobierania",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Usunięta baza wiedzy",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "Ten węzeł używa usuniętej bazy wiedzy. Usuń ją, aby kontynuować.",
   "nodes.knowledgeRetrieval.knowledge": "Baza wiedzy",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Ta baza wiedzy Agent nie jest powiązana z przepływem pracy. Opublikuj przepływ pracy ponownie lub poproś właściciela obszaru roboczego o przywrócenie powiązania.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Uprawnienia tej bazy wiedzy Agent nie są gotowe. Poproś właściciela obszaru roboczego o dokończenie konfiguracji uprawnień.",

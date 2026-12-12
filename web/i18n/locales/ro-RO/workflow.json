@@ -546,6 +546,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Modelul de reordonare este invalid",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Este necesar un model de reordonare",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Setarea de recuperare este necesară",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Bază de cunoștințe ștearsă",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "Acest nod folosește o bază de cunoștințe ștearsă. Eliminați-o pentru a continua.",
   "nodes.knowledgeRetrieval.knowledge": "Bază de cunoștințe",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Această bază de cunoștințe Agent nu este legată de fluxul de lucru. Publicați din nou fluxul sau cereți proprietarului spațiului de lucru să restabilească legătura.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Permisiunile pentru această bază de cunoștințe Agent nu sunt pregătite. Cereți proprietarului spațiului de lucru să finalizeze configurarea permisiunilor.",

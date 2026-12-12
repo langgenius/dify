@@ -546,6 +546,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "重排序模型無效",
   "nodes.knowledgeBase.rerankingModelIsRequired": "需要重新排序模型",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "需要檢索設定",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "已刪除的知識庫",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "此節點使用了已刪除的知識庫，請移除後繼續。",
   "nodes.knowledgeRetrieval.knowledge": "知識庫",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "此 Agent 知識庫未綁定至該工作流程。請重新發布工作流程，或請工作區擁有者恢復綁定。",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "此 Agent 知識庫的權限尚未就緒。請工作區擁有者完成權限設定。",

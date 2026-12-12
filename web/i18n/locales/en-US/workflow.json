@@ -546,6 +546,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Reranking model is invalid",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Reranking model is required",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Retrieval setting is required",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Deleted knowledge base",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "This node uses a deleted knowledge base. Remove it to continue.",
   "nodes.knowledgeRetrieval.knowledge": "Knowledge Base",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "This Agent Knowledge Base is not bound to the workflow. Republish the workflow or ask a workspace owner to restore the binding.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Permissions for this Agent Knowledge Base are not ready. Ask a workspace owner to finish the permission setup.",

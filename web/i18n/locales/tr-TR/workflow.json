@@ -546,6 +546,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Yeniden sıralama modeli geçersiz",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Yeniden sıralama modeli gereklidir",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Alma ayarı gereklidir",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Silinmiş bilgi tabanı",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "Bu düğüm silinmiş bir bilgi tabanı kullanıyor. Devam etmek için kaldırın.",
   "nodes.knowledgeRetrieval.knowledge": "Bilgi tabanı",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Bu Agent bilgi tabanı iş akışına bağlı değil. İş akışını yeniden yayınlayın veya bir çalışma alanı sahibinden bağlantıyı geri yüklemesini isteyin.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Bu Agent bilgi tabanının izinleri hazır değil. Bir çalışma alanı sahibinden izin kurulumunu tamamlamasını isteyin.",

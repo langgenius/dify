@@ -546,6 +546,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "リランキングモデルは無効です",
   "nodes.knowledgeBase.rerankingModelIsRequired": "再ランキングモデルが必要です",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "リトリーバル設定が必要です",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "削除済みのナレッジベース",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "このノードは削除済みのナレッジベースを使用しています。ノードから外してから続行してください。",
   "nodes.knowledgeRetrieval.knowledge": "ナレッジベース",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "この Agent ナレッジベースはワークフローに紐付けられていません。ワークフローを再公開するか、ワークスペースのオーナーに紐付けの復元を依頼してください。",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "この Agent ナレッジベースの権限は準備できていません。ワークスペースのオーナーに権限設定の完了を依頼してください。",

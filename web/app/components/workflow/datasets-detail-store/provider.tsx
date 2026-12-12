@@ -2,8 +2,8 @@ import type { KnowledgeRetrievalNodeType } from '../nodes/knowledge-retrieval/ty
 import type { CommonNodeType, Node } from '../types'
 import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { reportRequestError } from '@/app/query-error-toast'
-import { consoleClient } from '@/service/console'
 import { BlockEnum } from '../types'
+import { lookupDatasets } from './lookup'
 import { createDatasetsDetailStore, DatasetsDetailContext } from './store'
 
 type DatasetsDetailProviderProps = {
@@ -16,11 +16,9 @@ const DatasetsDetailProvider = ({ nodes, children }: DatasetsDetailProviderProps
 
   const updateDatasetsDetail = useCallback(
     async (datasetIds: string[]) => {
-      const { data: datasetsDetail } = await consoleClient.datasets.get({
-        query: { page: 1, ids: datasetIds },
-      })
-      if (datasetsDetail && datasetsDetail.length > 0)
-        store.getState().updateDatasetsDetail(datasetsDetail)
+      const { datasets, deletedDatasetIds } = await lookupDatasets(datasetIds)
+      if (datasets.length > 0) store.getState().updateDatasetsDetail(datasets)
+      store.getState().markDatasetsDeleted(deletedDatasetIds)
     },
     [store],
   )

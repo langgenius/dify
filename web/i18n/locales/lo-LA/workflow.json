@@ -546,6 +546,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "ຕົວແບບ Reranking ບໍ່ຖືກຕ້ອງ",
   "nodes.knowledgeBase.rerankingModelIsRequired": "ຈຳເປັນຕ້ອງມີຕົວແບບ Reranking",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "ຈຳເປັນຕ້ອງມີການຕັ້ງຄ່າການດຶງຂໍ້ມູນ",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "ຖານຄວາມຮູ້ທີ່ຖືກລຶບແລ້ວ",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "ໂນດນີ້ໃຊ້ຖານຄວາມຮູ້ທີ່ຖືກລຶບແລ້ວ. ກະລຸນາເອົາອອກເພື່ອດຳເນີນການຕໍ່.",
   "nodes.knowledgeRetrieval.knowledge": "ຖານຄວາມຮູ້",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "ຖານຄວາມຮູ້ Agent ນີ້ບໍ່ໄດ້ຜູກກັບ Workflow. ເຜີຍແຜ່ Workflow ຄືນໃໝ່ ຫຼື ຂໍໃຫ້ເຈົ້າຂອງ Workspace ຟື້ນຟູການຜູກ.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "ສິດອະນຸຍາດສຳລັບຖານຄວາມຮູ້ Agent ນີ້ຍັງບໍ່ພ້ອມ. ຂໍໃຫ້ເຈົ້າຂອງ Workspace ຕັ້ງຄ່າສິດອະນຸຍາດໃຫ້ສຳເລັດ.",
