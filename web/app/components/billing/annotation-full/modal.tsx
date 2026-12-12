@@ -2,7 +2,6 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import GridMask from '@/app/components/base/grid-mask'
 import UpgradeBtn from '../upgrade-btn'

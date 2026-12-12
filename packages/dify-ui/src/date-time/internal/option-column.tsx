@@ -1,9 +1,9 @@
 'use client'
 
 import { useStableCallback } from '@base-ui/utils/useStableCallback'
-import { useTimeout } from '@base-ui/utils/useTimeout'
 import * as React from 'react'
 import { cn } from '../../cn'
+import { useTimeout } from '../../use-timeout'
 
 type OptionColumnProps = {
   label: string
@@ -256,7 +256,7 @@ function OptionColumn({
           }}
           className={cn(
             'aria-selected:bg-components-button-ghost-bg-hover',
-            'flex min-h-6 shrink-0 snap-start items-center justify-center rounded-md px-1 system-xs-medium text-text-secondary tabular-nums hover:not-aria-selected:bg-state-base-hover-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid forced-colors:aria-selected:outline forced-colors:aria-selected:outline-[Highlight]',
+            'flex min-h-6 shrink-0 snap-start items-center justify-center rounded-md px-1 system-xs-medium text-text-secondary tabular-nums -outline-offset-2 outline-state-accent-solid hover:not-aria-selected:bg-state-base-hover-subtle focus-visible:outline-2 focus-visible:outline-solid forced-colors:aria-selected:outline forced-colors:aria-selected:outline-[Highlight]',
           )}
         >
           {option.label}

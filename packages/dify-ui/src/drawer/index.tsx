@@ -5,6 +5,12 @@ import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a swipeable drawer or bottom sheet.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Drawer](https://base-ui.com/react/components/drawer)
+ */
 const Drawer = BaseDrawer.Root
 const DrawerProvider = BaseDrawer.Provider
 const DrawerIndent = BaseDrawer.Indent
@@ -13,6 +19,11 @@ const DrawerSwipeArea = BaseDrawer.SwipeArea
 const DrawerPortal = BaseDrawer.Portal
 const DrawerTitle = BaseDrawer.Title
 const DrawerDescription = BaseDrawer.Description
+/**
+ * Closes the drawer when activated; unstyled so it can be composed via `render` with `Button` or
+ * `IconButton`.
+ * Renders a `<button>` element.
+ */
 const DrawerClose = BaseDrawer.Close
 const DrawerVirtualKeyboardProvider = BaseDrawer.VirtualKeyboardProvider
 const createDrawerHandle = BaseDrawer.createHandle

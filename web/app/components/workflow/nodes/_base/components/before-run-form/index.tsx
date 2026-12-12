@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Props as FormProps } from './form'
 import type { Emoji } from '@/app/components/tools/types'
 import type { SpecialResultPanelProps } from '@/app/components/workflow/run/special-result-panel'
@@ -7,8 +6,7 @@ import type { NodeRunningStatus } from '@/app/components/workflow/types'
 import type { HumanInputFormData } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
 import SingleRunForm from '@/app/components/workflow/nodes/human-input/components/single-run-form'
@@ -47,7 +45,7 @@ export type BeforeRunFormProps = {
   handleAfterHumanInputStepRun?: () => void | Promise<void>
 } & Partial<SpecialResultPanelProps>
 
-const BeforeRunForm: FC<BeforeRunFormProps> = ({
+const BeforeRunForm = ({
   nodeName,
   nodeType,
   onHide,
@@ -62,7 +60,7 @@ const BeforeRunForm: FC<BeforeRunFormProps> = ({
   formData,
   handleSubmitHumanInputForm,
   handleAfterHumanInputStepRun,
-}) => {
+}: BeforeRunFormProps) => {
   const { t } = useTranslation(['appDebug', 'workflow', 'workflowHumanInput'])
   const isHumanInput = nodeType === BlockEnum.HumanInput
   const showBackButton = filteredExistVarForms.length > 0
@@ -158,4 +156,4 @@ const BeforeRunForm: FC<BeforeRunFormProps> = ({
     </PanelWrap>
   )
 }
-export default React.memo(BeforeRunForm)
+export default memo(BeforeRunForm)

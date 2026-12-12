@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -19,7 +20,9 @@ from constants.trigger import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
+from enums.creator import CreatorUserRole
 from extensions.ext_redis import redis_client
+from extensions.storage.storage_type import StorageType
 from graphon.enums import BuiltinNodeTypes
 from models import Account, App, AppMode
 from models.account import Tenant
@@ -35,7 +38,8 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig
-from models.model import AppModelConfig, IconType
+from models.model import AppModelConfig, IconType, UploadFile
+from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
 from services import app_dsl_service
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY, make_portable_agent_package
@@ -742,9 +746,13 @@ class TestAppDslService:
             icon_type=IconType.EMOJI,
             icon="old-icon",
             icon_background="#111111",
+            enable_site=False,
+            enable_api=False,
             updated_by=None,
             updated_at=None,
         )
+        db_session_with_containers.add(app)
+        db_session_with_containers.flush()
         service = AppDslService(db_session_with_containers)
         updated = service._create_or_update_app(
             app=app,
@@ -1148,13 +1156,37 @@ class TestAppDslService:
             )
         )
         assert source_snapshot is not None
+        source_skill_file = ToolFile(
+            user_id=account.id,
+            tenant_id=account.current_tenant_id,
+            conversation_id=None,
+            file_key=f"agent-skills/{uuid4()}.zip",
+            mimetype="application/zip",
+            name="research.zip",
+            size=123,
+        )
+        source_config_file = UploadFile(
+            tenant_id=account.current_tenant_id,
+            storage_type=StorageType.LOCAL,
+            key=f"agent-config/{uuid4()}.md",
+            name="guide.md",
+            size=456,
+            extension="md",
+            mime_type="text/markdown",
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by=account.id,
+            created_at=datetime.now(UTC),
+            used=True,
+        )
+        db_session_with_containers.add_all([source_skill_file, source_config_file])
+        db_session_with_containers.flush()
         source_snapshot.config_snapshot = AgentSoulConfig.model_validate(
             {
                 "config_skills": [
                     {
                         "name": "research",
                         "description": "Research source material.",
-                        "file_id": "source-skill-file-id",
+                        "file_id": source_skill_file.id,
                         "size": 123,
                     }
                 ],
@@ -1162,7 +1194,7 @@ class TestAppDslService:
                     {
                         "name": "guide.md",
                         "file_kind": "upload_file",
-                        "file_id": "source-config-file-id",
+                        "file_id": source_config_file.id,
                         "size": 456,
                         "mime_type": "text/markdown",
                     }
@@ -1203,11 +1235,13 @@ class TestAppDslService:
                 "mime_type": "text/markdown",
             }
         ]
-        assert "source-skill-file-id" not in yaml_content
-        assert "source-config-file-id" not in yaml_content
+        assert source_skill_file.id not in yaml_content
+        assert source_config_file.id not in yaml_content
 
         mock_external_service_dependencies["app_was_created"].send.side_effect = (
-            lambda app, *, account, session, **_kwargs: create_site_record(app=app, account=account, session=session)
+            lambda app, *, account, session, **_kwargs: create_site_record(
+                app=app, interface_language=account.interface_language, session=session
+            )
         )
         result = AppDslService(db_session_with_containers).import_app(
             account=account,
@@ -1355,43 +1389,50 @@ class TestAppDslService:
             "graph": {
                 "nodes": [
                     {
+                        "id": "kr-node",
                         "data": {
                             "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
                             "dataset_ids": ["d1", "d2"],
-                        }
+                        },
                     },
                     {
+                        "id": "tool-node",
                         "data": {
                             "type": BuiltinNodeTypes.TOOL,
                             "credential_id": "secret",
-                        }
+                        },
                     },
                     {
+                        "id": "agent-node",
                         "data": {
                             "type": BuiltinNodeTypes.AGENT,
                             "agent_parameters": {"tools": {"value": [{"credential_id": "secret"}]}},
-                        }
+                        },
                     },
                     {
+                        "id": "schedule-node",
                         "data": {
                             "type": TRIGGER_SCHEDULE_NODE_TYPE,
                             "config": {"x": 1},
-                        }
+                        },
                     },
                     {
+                        "id": "webhook-node",
                         "data": {
                             "type": TRIGGER_WEBHOOK_NODE_TYPE,
                             "webhook_url": "x",
                             "webhook_debug_url": "y",
-                        }
+                        },
                     },
                     {
+                        "id": "plugin-node",
                         "data": {
                             "type": TRIGGER_PLUGIN_NODE_TYPE,
                             "subscription_id": "s",
-                        }
+                        },
                     },
-                ]
+                ],
+                "edges": [],
             }
         }
 
@@ -1496,39 +1537,6 @@ class TestAppDslService:
             lambda provider: f"model:{provider}",
         )
 
-        monkeypatch.setattr(
-            app_dsl_service.LLMNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m1")),
-        )
-        monkeypatch.setattr(
-            app_dsl_service.QuestionClassifierNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m2")),
-        )
-        monkeypatch.setattr(
-            app_dsl_service.ParameterExtractorNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m3")),
-        )
-
-        def kr_validate(_d):
-            return SimpleNamespace(
-                retrieval_mode="multiple",
-                multiple_retrieval_config=SimpleNamespace(
-                    reranking_mode="weighted_score",
-                    weights=SimpleNamespace(vector_setting=SimpleNamespace(embedding_provider_name="m4")),
-                    reranking_model=None,
-                ),
-                single_retrieval_config=None,
-            )
-
-        monkeypatch.setattr(
-            app_dsl_service.KnowledgeRetrievalNodeData,
-            "model_validate",
-            kr_validate,
-        )
-
         graph = {
             "nodes": [
                 {
@@ -1544,10 +1552,56 @@ class TestAppDslService:
                         "tool_parameters": {},
                     }
                 },
-                {"data": {"type": BuiltinNodeTypes.LLM}},
-                {"data": {"type": BuiltinNodeTypes.QUESTION_CLASSIFIER}},
-                {"data": {"type": BuiltinNodeTypes.PARAMETER_EXTRACTOR}},
-                {"data": {"type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL}},
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.LLM,
+                        "title": "LLM",
+                        "model": {"provider": "m1", "name": "model", "mode": "chat"},
+                        "prompt_template": [{"role": "system", "text": "x"}],
+                        "context": {"enabled": False, "variable_selector": list[str]()},
+                        "vision": {"enabled": False},
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.QUESTION_CLASSIFIER,
+                        "title": "Classifier",
+                        "query_variable_selector": ["start", "query"],
+                        "model": {"provider": "m2", "name": "model", "mode": "chat"},
+                        "classes": [{"id": "1", "name": "a"}],
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.PARAMETER_EXTRACTOR,
+                        "title": "Extractor",
+                        "query": ["start", "query"],
+                        "model": {"provider": "m3", "name": "model", "mode": "chat"},
+                        "reasoning_mode": "prompt",
+                        "parameters": list[object](),
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
+                        "title": "Retrieval",
+                        "query_variable_selector": ["start", "query"],
+                        "dataset_ids": ["dataset-1"],
+                        "retrieval_mode": "multiple",
+                        "multiple_retrieval_config": {
+                            "top_k": 3,
+                            "reranking_mode": "weighted_score",
+                            "weights": {
+                                "vector_setting": {
+                                    "vector_weight": 0.7,
+                                    "embedding_provider_name": "m4",
+                                    "embedding_model_name": "embed",
+                                },
+                                "keyword_setting": {"keyword_weight": 0.3},
+                            },
+                        },
+                    }
+                },
                 {"data": {"type": "unknown"}},
             ]
         }

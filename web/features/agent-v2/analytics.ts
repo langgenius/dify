@@ -1,5 +1,5 @@
 import { useAtomValue } from 'jotai'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 
 export type AgentScope = (typeof AgentScope)[keyof typeof AgentScope]

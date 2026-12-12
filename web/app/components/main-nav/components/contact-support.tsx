@@ -1,5 +1,6 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { MenuItem, MenuLinkItem } from '@langgenius/dify-ui/menu'
+import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
@@ -30,7 +31,7 @@ const sidebarItemClassName =
 export default function ContactSupport({
   placement,
   compact = false,
-  showDivider = true,
+  showDivider = false,
 }: ContactSupportProps) {
   const { t } = useTranslation(['billing', 'common'])
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
@@ -56,10 +57,16 @@ export default function ContactSupport({
     if (!isPaidCloudPlan || !hasZendeskWidget || systemFeatures.branding.enabled) return null
 
     return (
-      <div className={cn('flex flex-col gap-px p-2', compact && 'items-center')}>
+      <div
+        className={cn(
+          'flex flex-col px-2 pb-2',
+          showDivider ? 'gap-px pt-2' : 'pt-px',
+          compact && 'items-center',
+        )}
+      >
         {showDivider && (
-          <div className="w-full px-1 py-1.5" aria-hidden="true">
-            <div className="h-px bg-divider-subtle" />
+          <div className="w-full px-1 py-1.5">
+            <Separator decorative className="bg-divider-subtle" />
           </div>
         )}
         <button

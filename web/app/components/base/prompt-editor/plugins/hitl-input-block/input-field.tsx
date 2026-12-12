@@ -10,10 +10,9 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import TypeSelector from '@/app/components/app/configuration/config-var/config-modal/type-select'
 import ConfigSelect from '@/app/components/app/configuration/config-var/config-select'
@@ -35,6 +34,10 @@ const SAVE_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
 const i18nPrefix = 'nodes.humanInput.insertInputField'
 
+function focusOutputVariableNameInput(input: HTMLInputElement | null) {
+  input?.focus()
+}
+
 type InputFieldProps = {
   nodeId: string
   isEdit: boolean
@@ -43,17 +46,18 @@ type InputFieldProps = {
   onChange: (newPayload: FormInputItem) => void
   onCancel: () => void
 }
-const InputField: React.FC<InputFieldProps> = ({
+const InputField = ({
   nodeId,
   isEdit,
   payload,
   unavailableVariableNames = [],
   onChange,
   onCancel,
-}) => {
+}: InputFieldProps) => {
+  const formatForDisplay = useFormatForDisplay()
   const rootRef = useRef<HTMLFormElement>(null)
-  const outputVariableNameInputId = React.useId()
-  const optionsErrorId = React.useId()
+  const outputVariableNameInputId = useId()
+  const optionsErrorId = useId()
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'workflowHumanInput'])
   const [tempPayload, setTempPayload] = useState<FormInputItem>(
     () => payload || createDefaultParagraphFormInput(),
@@ -295,6 +299,7 @@ const InputField: React.FC<InputFieldProps> = ({
             <span className="relative system-xs-regular text-text-destructive-secondary">*</span>
           </label>
           <Input
+            ref={focusOutputVariableNameInput}
             id={outputVariableNameInputId}
             className="mt-1.5"
             placeholder={t(($) => $[`${i18nPrefix}.saveResponseAsPlaceholder`], {
@@ -304,8 +309,6 @@ const InputField: React.FC<InputFieldProps> = ({
             onChange={(e) => {
               setTempPayload((prev) => ({ ...prev, output_variable_name: e.target.value }))
             }}
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- The field appears in a dialog opened by an explicit edit action and is the primary editing target.
-            autoFocus
           />
           {tempPayload.output_variable_name && variableNameError && (
             <div className="mt-1 px-1 system-xs-regular text-text-destructive-secondary">

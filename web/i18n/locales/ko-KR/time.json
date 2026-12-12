@@ -8,6 +8,7 @@
   "operation.pickDate": "날짜 선택",
   "picker.chooseMonthAndYear": "월 및 연도 선택",
   "picker.endDate": "종료 날짜",
+  "picker.from": "시작",
   "picker.hour": "시",
   "picker.minute": "분",
   "picker.month": "월",
@@ -17,6 +18,7 @@
   "picker.required": "값을 선택하세요.",
   "picker.requiredLabel": "필수",
   "picker.startDate": "시작 날짜",
+  "picker.to": "종료",
   "picker.unavailable": "이 날짜 또는 시간은 사용할 수 없습니다.",
   "picker.year": "연도",
   "title.pickTime": "시간 선택"

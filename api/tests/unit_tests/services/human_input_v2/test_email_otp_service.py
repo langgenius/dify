@@ -4,12 +4,14 @@ import json
 from dataclasses import dataclass, field
 from datetime import timedelta
 from hashlib import sha256
+from pathlib import Path
 from sqlite3 import Connection as SQLiteConnection
 from unittest.mock import Mock, create_autospec
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+from flask import Flask
 from redis import Redis
 from sqlalchemy import event
 from sqlalchemy.engine import Connection
@@ -416,8 +418,16 @@ def test_field_validation_failure_does_not_write_success_audit(context: Context)
     context.service.verify(context.token, challenge_token="proof", otp_code="123456", ip_address=None)
 
 
+@pytest.mark.parametrize(
+    ("language_code", "subject"),
+    [("en-US", "Verify your approval form submission"), ("ja-JP", "承認フォームのメール確認コード")],
+)
 def test_deployment_mail_content_and_provider_failure_redaction(
-    context: Context, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    context: Context,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    language_code: str,
+    subject: str,
 ) -> None:
     monkeypatch.setattr("services.human_input_v2.email_otp_service.secrets.randbelow", lambda _bound: 1234)
     from extensions.ext_mail import Mail
@@ -430,10 +440,13 @@ def test_deployment_mail_content_and_provider_failure_redaction(
     monkeypatch.setattr(composition.session_factory, "create_session", context.sessions)
     monkeypatch.setattr(composition, "redis_client", context.redis)
     monkeypatch.setattr(composition, "RateLimiter", lambda **_kwargs: context.limiter)
-    with pytest.raises(EmailOtpError) as error:
-        composition.build_email_otp_service().request_access(context.token)
+    app = Flask(__name__, template_folder=str(Path(__file__).resolve().parents[4] / "templates"))
+    with app.app_context(), pytest.raises(EmailOtpError) as error:
+        composition.build_email_otp_service(language_code=language_code).request_access(context.token)
     assert error.value.reason == OtpFailure.DELIVERY
     sent = mail.send.call_args.kwargs
+    assert sent["subject"] == subject
+    assert f'<html lang="{language_code}" dir="ltr">' in sent["html"]
     assert "001234" in sent["html"]
     assert "otp-secret" not in caplog.text
     assert "001234" not in caplog.text

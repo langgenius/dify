@@ -3,7 +3,7 @@ import type { Condition } from '../types'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isSystemVar } from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import { VariableLabelInNode } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableLabelInNode from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-node'
 import { FILE_TYPE_OPTIONS, TRANSFER_METHOD } from '../../constants'
 import { ComparisonOperator } from '../types'
 import {

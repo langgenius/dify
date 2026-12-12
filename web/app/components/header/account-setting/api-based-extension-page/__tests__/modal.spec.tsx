@@ -123,7 +123,7 @@ describe('ApiBasedExtensionModal', () => {
       ).toHaveAttribute('required')
       expect(
         screen.getByRole('textbox', { name: 'common.apiBasedExtension.modal.apiEndpoint.title' }),
-      ).toHaveAccessibleDescription('common.apiBasedExtension.link')
+      ).toHaveAccessibleDescription('common.apiBasedExtension.link common.operation.opensInNewTab')
       expect(
         screen.getByRole('textbox', { name: 'common.apiBasedExtension.modal.apiKey.title' }),
       ).toHaveAttribute('required')
@@ -171,9 +171,22 @@ describe('ApiBasedExtensionModal', () => {
       })
     })
 
-    it.each(['success', 'failure'] as const)(
-      'prevents duplicate saves until a %s response settles',
-      async (outcome) => {
+    it.each([
+      {
+        outcome: 'success',
+        settle: (pending: ReturnType<typeof createDeferred<ApiBasedExtensionResponse>>) =>
+          pending.resolve(mockExtension()),
+        expectedSavedCalls: 1,
+      },
+      {
+        outcome: 'failure',
+        settle: (pending: ReturnType<typeof createDeferred<ApiBasedExtensionResponse>>) =>
+          pending.reject(new Error('Unable to save')),
+        expectedSavedCalls: 0,
+      },
+    ] as const)(
+      'prevents duplicate saves until a $outcome response settles',
+      async ({ settle, expectedSavedCalls }) => {
         const user = userEvent.setup()
         const pending = createDeferred<ApiBasedExtensionResponse>()
         mockUpdateApiBasedExtension.mockReturnValueOnce(pending.promise)
@@ -186,13 +199,9 @@ describe('ApiBasedExtensionModal', () => {
         expect(mockUpdateApiBasedExtension).toHaveBeenCalledOnce()
         expect(mockOnSaved).not.toHaveBeenCalled()
 
-        await act(async () => {
-          if (outcome === 'success') pending.resolve(mockExtension())
-          else pending.reject(new Error('Unable to save'))
-        })
+        await act(async () => settle(pending))
         await waitFor(() => expect(save).toBeEnabled())
-        if (outcome === 'success') expect(mockOnSaved).toHaveBeenCalledOnce()
-        else expect(mockOnSaved).not.toHaveBeenCalled()
+        expect(mockOnSaved).toHaveBeenCalledTimes(expectedSavedCalls)
       },
     )
 

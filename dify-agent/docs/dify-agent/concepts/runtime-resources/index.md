@@ -69,7 +69,7 @@ resource registry. Its private control-plane endpoints create or destroy
 backend resources from requests made by Dify API. Redis run records and event
 streams are observability state, not the Home/Workspace/Binding ledger.
 
-When `DIFY_AGENT_API_TOKEN` is configured, every private control-plane request must carry the matching Dify API `AGENT_BACKEND_API_TOKEN` as a Bearer token.
+Every private control-plane request requires `DIFY_AGENT_API_TOKEN` to be configured and must carry the matching Dify API `AGENT_BACKEND_API_TOKEN` as a Bearer token; unconfigured servers fail closed with HTTP 503.
 
 ## Creation and execution flow
 
@@ -197,6 +197,10 @@ run bounded inspection scripts through `RuntimeLease.commands`. Download runs
 directly from the runtime to Dify's existing ToolFile endpoint. Dify Agent
 returns only the canonical ToolFile reference and releases the lease before
 Dify API signs a browser URL.
+
+File previews accept regular files only. The inspection script opens paths in
+nonblocking mode before checking their type, so a FIFO without a writer returns
+`400 invalid_binding_path` instead of waiting for the browse timeout.
 
 The default Binding-download deadline chain leaves each caller time to receive
 and normalize the lower layer's result: the sandbox CLI upload is 180 seconds,

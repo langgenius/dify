@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { FullScreenLoading } from '@/app/components/full-screen-loading'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { isClient } from '@/utils/client'
 import { systemFeaturesQueryOptions } from './client'
 
@@ -16,7 +16,8 @@ export function SystemFeaturesBootstrapBoundary({ children }: { children: ReactN
   })
 
   if (data) return children
-  if (!error || isFetching) return <FullScreenLoading />
+  if (!error || isFetching)
+    return <LoadingPlaceholder className="min-h-dvh flex-1 bg-background-body" />
 
   return (
     <div className="flex min-h-dvh w-full flex-1 flex-col items-center justify-center gap-4 bg-background-body">

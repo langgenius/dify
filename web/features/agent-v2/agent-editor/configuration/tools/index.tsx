@@ -1,5 +1,6 @@
 'use client'
 
+import type { Ref } from 'react'
 import type { AgentOrchestrateAddActionOptions } from '../add-actions-context'
 import type { ToolSettingTarget } from './types'
 import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow/block-selector/types'
@@ -10,6 +11,7 @@ import type {
   AgentTool,
 } from '@/features/agent-v2/agent-composer/form-state'
 import type { AgentProviderToolDefaultValue } from '@/features/agent-v2/agent-composer/store-modules/tools'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -30,7 +32,7 @@ import {
 } from '@/features/agent-v2/agent-composer/store-modules/tools'
 import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-editor/feature-flags'
 import { consoleQuery } from '@/service/console'
-import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import {
   createAgentToolProviderCatalog,
   getAgentProviderPluginId,
@@ -243,7 +245,7 @@ function AddToolMenuItem({
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-start gap-2 rounded-lg py-2 ps-2 pe-3 text-start hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="flex w-full items-start gap-2 rounded-lg py-2 ps-2 pe-3 text-start hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
     >
       <span
         aria-hidden
@@ -254,11 +256,7 @@ function AddToolMenuItem({
           <span className="truncate system-sm-semibold text-text-secondary" title={label}>
             {label}
           </span>
-          {badge && (
-            <span className="shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
-              {badge}
-            </span>
-          )}
+          {badge && <Badge>{badge}</Badge>}
         </span>
         <span className="system-xs-regular text-text-tertiary">{description}</span>
       </span>
@@ -273,10 +271,12 @@ type AddToolMenuView = 'menu' | 'tool-picker'
 const addToolDefaultView = 'tool-picker' satisfies AddToolMenuView
 
 function AddToolMenu({
+  triggerRef,
   onAddCliTool,
   onAddTools,
   selectedTools,
 }: {
+  triggerRef?: Ref<HTMLButtonElement>
   onAddCliTool: () => void
   onAddTools: (tools: AgentProviderToolDefaultValue[]) => void
   selectedTools: ToolValue[]
@@ -343,6 +343,7 @@ function AddToolMenu({
       <PopoverTrigger
         render={
           <ConfigureSectionAddButton
+            ref={triggerRef}
             ariaLabel={t(($) => $['agentDetail.configure.tools.add'])}
             className="data-popup-open:bg-state-base-hover"
           />
@@ -392,11 +393,11 @@ function AddToolMenu({
 }
 
 export function AgentTools() {
+  const addToolButtonRef = useRef<HTMLButtonElement>(null)
   const { t } = useTranslation(['agentV2'])
   const readOnly = useAgentOrchestrateReadOnly()
   const setProviderToolCredential = useSetAtom(setProviderToolCredentialAtom)
   const queryClient = useQueryClient()
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
   const { providerById, resolvedProviderTypes } = useAgentToolProviderCatalog()
   const tools = useAtomValue(agentComposerToolsAtom)
   const selectedTools = useSelectedProviderTools()
@@ -417,6 +418,13 @@ export function AgentTools() {
     handleCliDialogSave,
     handleCliDialogOpenChange,
   } = useCliToolDialogSurface()
+  const handleDeleteProviderTool = useCallback(
+    (toolId: string) => {
+      deleteProviderTool(toolId)
+      addToolButtonRef.current?.focus()
+    },
+    [deleteProviderTool],
+  )
   const handleProviderCredentialChange = useCallback(
     (
       toolId: string,
@@ -428,13 +436,8 @@ export function AgentTools() {
     [setProviderToolCredential],
   )
   const handlePluginInstalled = useCallback(() => {
-    void Promise.allSettled([
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
-      }),
-      invalidateInstalledPluginList(PluginCategoryEnum.tool),
-    ])
-  }, [invalidateInstalledPluginList, queryClient])
+    void invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
+  }, [queryClient])
   const visibleTools = useMemo(
     () => (ENABLE_AGENT_CLI_TOOLS ? tools : tools.filter((tool) => tool.kind !== 'cli')),
     [tools],
@@ -545,6 +548,7 @@ export function AgentTools() {
         actions={
           !readOnly ? (
             <AddToolMenu
+              triggerRef={addToolButtonRef}
               onAddCliTool={openCliToolDialog}
               onAddTools={addTools}
               selectedTools={selectedTools}
@@ -564,7 +568,7 @@ export function AgentTools() {
               tool={tool}
               onConfigureAction={setSettingTarget}
               onDeleteCliTool={deleteCliTool}
-              onDeleteProviderTool={deleteProviderTool}
+              onDeleteProviderTool={handleDeleteProviderTool}
               onDeleteProviderToolAction={deleteProviderToolAction}
               onEditCliTool={editCliTool}
               onCredentialChange={handleProviderCredentialChange}

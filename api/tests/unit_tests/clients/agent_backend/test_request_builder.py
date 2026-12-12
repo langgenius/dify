@@ -11,7 +11,7 @@ from dify_agent.layers.execution_context import ApplicationTracingContext, DifyE
 from dify_agent.layers.knowledge import DifyKnowledgeBaseLayerConfig
 from dify_agent.layers.knowledge_fs import DifyKnowledgeFsLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
-from dify_agent.layers.shell import DifyShellEnvVarConfig, DifyShellLayerConfig
+from dify_agent.layers.shell import DifyShellCliToolConfig, DifyShellEnvVarConfig, DifyShellLayerConfig
 from dify_agent.layers.user_prompt import DifyUserPromptDownloadConfig, DifyUserPromptImageConfig
 from dify_agent.protocol import (
     DIFY_AGENT_HISTORY_LAYER_ID,
@@ -19,6 +19,7 @@ from dify_agent.protocol import (
     DIFY_AGENT_OUTPUT_LAYER_ID,
     CreateRunRequest,
 )
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
 from dify_agent.runtime.context import Services
 from dify_agent.runtime.modules import create_modules, load_modules, snapshot_modules
 from pydantic import JsonValue, ValidationError
@@ -94,6 +95,20 @@ def test_request_builder_outputs_dify_agent_create_run_request() -> None:
     assert request.idempotency_key == "workflow-run-1:node-execution-1"
     assert request.metadata == {"workflow_id": "workflow-1", "node_id": "node-1"}
     assert "purpose" not in dumped
+    assert "initial_tool_call_limits" not in dumped
+
+
+def test_workflow_request_builder_serializes_inherited_tool_reservations() -> None:
+    run_input = _run_input()
+    digest = tool_call_digest("operation")
+    summary = ToolCallLimitSnapshot(tool_identity="operation", limit=3, used=2, call_ids={"first": 1, "second": 2})
+    run_input.initial_tool_call_limits = {digest: summary}
+    request = AgentBackendRunRequestBuilder().build_for_workflow_node(run_input)
+    assert request.initial_tool_call_limits == run_input.initial_tool_call_limits
+    assert CreateRunRequest.model_validate_json(request.model_dump_json()) == request
+    redacted = redact_for_agent_backend_log(request)
+    assert isinstance(redacted, dict)
+    assert redacted["initial_tool_call_limits"] == {digest: summary.model_dump(mode="json")}
 
 
 def test_workflow_multimodal_prompt_loads_and_round_trips_between_turns() -> None:
@@ -457,6 +472,62 @@ def _agent_app_input(*, include_shell: bool = False) -> AgentBackendAgentAppRunI
     )
 
 
+@pytest.mark.parametrize("mode", ["agent_app", "workflow_node"])
+@pytest.mark.parametrize("limit", [None, 3])
+def test_per_tool_call_limits_survive_both_run_request_contracts(mode: str, limit: int | None) -> None:
+    run_input = _agent_app_input() if mode == "agent_app" else _run_input()
+    run_input.tools = DifyPluginToolsLayerConfig(
+        tools=[
+            DifyPluginToolConfig(
+                plugin_id="langgenius/search",
+                provider="search",
+                tool_name="web_search",
+                credential_type="unauthorized",
+                parameters_json_schema={"type": "object", "properties": {}},
+                max_calls_per_run=limit,
+            )
+        ]
+    )
+    run_input.core_tools = DifyCoreToolsLayerConfig(
+        tools=[
+            DifyCoreToolConfig(
+                provider_type="api",
+                provider_id="api-provider-1",
+                tool_name="company_lookup",
+                parameters_json_schema={"type": "object", "properties": {}},
+                max_calls_per_run=1 if limit is not None else None,
+            )
+        ]
+    )
+    builder = AgentBackendRunRequestBuilder()
+    request = (
+        builder.build_for_agent_app(run_input)
+        if isinstance(run_input, AgentBackendAgentAppRunInput)
+        else builder.build_for_workflow_node(run_input)
+    )
+
+    restored = CreateRunRequest.model_validate_json(request.model_dump_json())
+    layers = {layer.name: layer for layer in restored.composition.layers}
+
+    plugin_layer = layers[DIFY_PLUGIN_TOOLS_LAYER_ID].config
+    core_layer = layers[DIFY_CORE_TOOLS_LAYER_ID].config
+    assert DifyPluginToolsLayerConfig.model_validate(plugin_layer).tools[0].max_calls_per_run == limit
+    assert DifyCoreToolsLayerConfig.model_validate(core_layer).tools[0].max_calls_per_run == (
+        1 if limit is not None else None
+    )
+    if limit is None:
+        plugin_tools = plugin_layer["tools"]
+        core_tools = core_layer["tools"]
+        assert isinstance(plugin_tools, list)
+        assert isinstance(core_tools, list)
+        plugin_tool = plugin_tools[0]
+        core_tool = core_tools[0]
+        assert isinstance(plugin_tool, dict)
+        assert isinstance(core_tool, dict)
+        assert "max_calls_per_run" not in plugin_tool
+        assert "max_calls_per_run" not in core_tool
+
+
 def test_workflow_request_builder_omits_shell_layer_by_default() -> None:
     request = AgentBackendRunRequestBuilder().build_for_workflow_node(_run_input())
     assert DIFY_SHELL_LAYER_ID not in {layer.name for layer in request.composition.layers}
@@ -540,6 +611,170 @@ def test_agent_backend_log_redacts_multimodal_file_transport() -> None:
     assert layer["config"]["files"][0]["url"] == "[REDACTED]"
     assert layer["config"]["files"][1]["base64_data"] == "[REDACTED]"
     assert redacted["metadata"]["source_url"] == "https://example.com/docs"
+
+
+def test_agent_backend_log_redacts_shell_env_values_without_over_redacting_metadata() -> None:
+    run_input = _run_input()
+    run_input.include_shell = True
+    run_input.shell_config = DifyShellLayerConfig(
+        env=[
+            DifyShellEnvVarConfig(name="DATABASE_URL", value="postgres://user:pass@db/app"),
+            DifyShellEnvVarConfig(name="EMPTY_FLAG", value=""),
+        ],
+        cli_tools=[
+            DifyShellCliToolConfig(
+                name="gh",
+                install_commands=["apt-get install -y gh"],
+                env=[
+                    DifyShellEnvVarConfig(name="GH_PAT", value="ghp_tool_secret"),
+                    DifyShellEnvVarConfig(name="EMPTY_TOOL_VAR", value=""),
+                ],
+            )
+        ],
+    )
+    run_input.metadata = {
+        "env": [{"name": "STAGE", "value": "prod", "api_key": "meta-api-key"}],
+        "value": "keep",
+    }
+
+    request = AgentBackendRunRequestBuilder().build_for_workflow_node(run_input)
+    dumped_input = request.model_dump(mode="json")
+
+    redacted_from_model = redact_for_agent_backend_log(request)
+    redacted_from_dict = redact_for_agent_backend_log(dumped_input)
+    assert isinstance(redacted_from_model, dict)
+    assert redacted_from_dict == redacted_from_model
+
+    composition = redacted_from_model["composition"]
+    assert isinstance(composition, dict)
+    redacted_layers = composition["layers"]
+    assert isinstance(redacted_layers, list)
+    redacted_shell = next(
+        layer["config"] for layer in redacted_layers if isinstance(layer, dict) and layer["name"] == DIFY_SHELL_LAYER_ID
+    )
+    assert isinstance(redacted_shell, dict)
+    assert redacted_shell["env"] == [
+        {"name": "DATABASE_URL", "value": "[REDACTED]"},
+        {"name": "EMPTY_FLAG", "value": "[REDACTED]"},
+    ]
+    redacted_cli_tools = redacted_shell["cli_tools"]
+    assert isinstance(redacted_cli_tools, list)
+    assert isinstance(redacted_cli_tools[0], dict)
+    assert redacted_cli_tools[0]["env"] == [
+        {"name": "GH_PAT", "value": "[REDACTED]"},
+        {"name": "EMPTY_TOOL_VAR", "value": "[REDACTED]"},
+    ]
+    assert redacted_from_model["metadata"] == {
+        "env": [{"name": "STAGE", "value": "prod", "api_key": "[REDACTED]"}],
+        "value": "keep",
+    }
+    serialized = json.dumps(redacted_from_model)
+    for secret in ("postgres://user:pass@db/app", "ghp_tool_secret", "meta-api-key"):
+        assert secret not in serialized
+
+    # Original CreateRunRequest and dumped dict inputs must remain unmutated.
+    original_shell = next(layer.config for layer in request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID)
+    assert original_shell["env"] == [
+        {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+        {"name": "EMPTY_FLAG", "value": ""},
+    ]
+    original_cli_tools = original_shell["cli_tools"]
+    assert isinstance(original_cli_tools, list)
+    assert isinstance(original_cli_tools[0], dict)
+    assert original_cli_tools[0]["env"] == [
+        {"name": "GH_PAT", "value": "ghp_tool_secret"},
+        {"name": "EMPTY_TOOL_VAR", "value": ""},
+    ]
+    assert request.metadata == {
+        "env": [{"name": "STAGE", "value": "prod", "api_key": "meta-api-key"}],
+        "value": "keep",
+    }
+    dumped_shell = next(
+        layer["config"] for layer in dumped_input["composition"]["layers"] if layer["name"] == DIFY_SHELL_LAYER_ID
+    )
+    assert dumped_shell["env"] == [
+        {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+        {"name": "EMPTY_FLAG", "value": ""},
+    ]
+    assert dumped_shell["cli_tools"][0]["env"] == [
+        {"name": "GH_PAT", "value": "ghp_tool_secret"},
+        {"name": "EMPTY_TOOL_VAR", "value": ""},
+    ]
+    assert dumped_input["metadata"] == {
+        "env": [{"name": "STAGE", "value": "prod", "api_key": "meta-api-key"}],
+        "value": "keep",
+    }
+
+    # Plain dict envelopes with BaseModel configs/entries and nested sensitive keys are normalized recursively.
+    redacted_model_config = redact_for_agent_backend_log(
+        {"name": DIFY_SHELL_LAYER_ID, "config": run_input.shell_config}
+    )
+    assert isinstance(redacted_model_config, dict)
+    model_shell_config = redacted_model_config["config"]
+    assert isinstance(model_shell_config, dict)
+    assert model_shell_config["env"] == [
+        {"name": "DATABASE_URL", "value": "[REDACTED]"},
+        {"name": "EMPTY_FLAG", "value": "[REDACTED]"},
+    ]
+    model_cli_tools = model_shell_config["cli_tools"]
+    assert isinstance(model_cli_tools, list)
+    assert isinstance(model_cli_tools[0], dict)
+    assert model_cli_tools[0]["env"] == [
+        {"name": "GH_PAT", "value": "[REDACTED]"},
+        {"name": "EMPTY_TOOL_VAR", "value": "[REDACTED]"},
+    ]
+    redacted_mixed_entries = redact_for_agent_backend_log(
+        {
+            "name": DIFY_SHELL_LAYER_ID,
+            "config": {
+                "env": [
+                    DifyShellEnvVarConfig(name="DB_DSN", value="dsn-secret"),
+                    {"name": "EXTRA", "value": "raw-val", "token": "nested-token"},
+                ]
+            },
+        }
+    )
+    assert isinstance(redacted_mixed_entries, dict)
+    mixed_shell_config = redacted_mixed_entries["config"]
+    assert isinstance(mixed_shell_config, dict)
+    assert mixed_shell_config["env"] == [
+        {"name": "DB_DSN", "value": "[REDACTED]"},
+        {"name": "EXTRA", "value": "[REDACTED]", "token": "[REDACTED]"},
+    ]
+
+
+def test_agent_backend_log_handles_partial_and_unstructured_shell_config_dicts() -> None:
+    payload: dict[str, object] = {
+        "name": DIFY_SHELL_LAYER_ID,
+        "config": {
+            "env": [{"name": "NAME_ONLY"}, "raw-entry", {"name": "API_HOST", "value": "secret-host"}],
+            "cli_tools": [
+                {"name": "minimal-tool"},
+                "unstructured-tool-entry",
+                {"name": "gh", "env": [{"name": "GH_PAT", "value": "ghp-secret"}]},
+            ],
+        },
+    }
+    original_serialized = json.dumps(payload)
+
+    redacted = redact_for_agent_backend_log(payload)
+
+    assert redacted == {
+        "name": DIFY_SHELL_LAYER_ID,
+        "config": {
+            "env": [{"name": "NAME_ONLY"}, "raw-entry", {"name": "API_HOST", "value": "[REDACTED]"}],
+            "cli_tools": [
+                {"name": "minimal-tool"},
+                "unstructured-tool-entry",
+                {"name": "gh", "env": [{"name": "GH_PAT", "value": "[REDACTED]"}]},
+            ],
+        },
+    }
+    assert json.dumps(payload) == original_serialized
+    assert redact_for_agent_backend_log({"name": DIFY_SHELL_LAYER_ID, "config": {"runtime": "runtime"}}) == {
+        "name": DIFY_SHELL_LAYER_ID,
+        "config": {"runtime": "runtime"},
+    }
 
 
 def test_agent_app_request_builder_keeps_build_draft_prompt_when_agent_soul_prompt_is_blank() -> None:

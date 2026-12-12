@@ -5,7 +5,7 @@ import {
   resetFixtureCounters,
 } from '../../__tests__/fixtures'
 import { BlockEnum } from '../../types'
-import { getWorkflowEntryNode, isTriggerWorkflow, isWorkflowEntryNode } from '../workflow-entry'
+import { getWorkflowEntryNode, isTriggerWorkflow } from '../workflow-entry'
 
 beforeEach(() => {
   resetFixtureCounters()
@@ -40,25 +40,6 @@ describe('getWorkflowEntryNode', () => {
     const nodes = [createNode({ id: 'code', data: { type: BlockEnum.Code, title: '', desc: '' } })]
 
     expect(getWorkflowEntryNode(nodes)).toBeUndefined()
-  })
-})
-
-describe('isWorkflowEntryNode', () => {
-  it('should return true for Start', () => {
-    expect(isWorkflowEntryNode(BlockEnum.Start)).toBe(true)
-  })
-
-  it.each([BlockEnum.TriggerSchedule, BlockEnum.TriggerWebhook, BlockEnum.TriggerPlugin])(
-    'should return true for %s',
-    (type) => {
-      expect(isWorkflowEntryNode(type)).toBe(true)
-    },
-  )
-
-  it('should return false for non-entry types', () => {
-    expect(isWorkflowEntryNode(BlockEnum.Code)).toBe(false)
-    expect(isWorkflowEntryNode(BlockEnum.LLM)).toBe(false)
-    expect(isWorkflowEntryNode(BlockEnum.End)).toBe(false)
   })
 })
 

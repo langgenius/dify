@@ -12,8 +12,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type PipelineExportConfirmModalProps = {
@@ -32,7 +31,7 @@ const PipelineExportConfirmContent = ({
   const { t } = useTranslation(['common', 'workflow'])
 
   const [exportSecrets, setExportSecrets] = useState<boolean>(false)
-  const exportButtonLabelId = React.useId()
+  const exportButtonLabelId = useId()
 
   const submit = useCallback(async () => {
     if (isExporting) return
@@ -50,10 +49,10 @@ const PipelineExportConfirmContent = ({
           <table className="w-full border-separate border-spacing-0 rounded-lg border border-divider-regular shadow-xs">
             <thead className="system-xs-medium-uppercase text-text-tertiary">
               <tr>
-                <th className="h-7 w-55 border-e border-b border-divider-regular ps-3 text-start font-[weight:inherit]">
+                <th className="h-7 w-55 border-e border-b border-divider-regular ps-3">
                   {t(($) => $['env.export.name'], { ns: 'workflow' })}
                 </th>
-                <th className="h-7 border-b border-divider-regular ps-3 text-start font-[weight:inherit]">
+                <th className="h-7 border-b border-divider-regular ps-3">
                   {t(($) => $['env.export.value'], { ns: 'workflow' })}
                 </th>
               </tr>
@@ -89,9 +88,11 @@ const PipelineExportConfirmContent = ({
                     )}
                   >
                     <div className="truncate system-xs-regular text-text-secondary">
-                      {typeof env.value === 'object'
-                        ? JSON.stringify(env.value)
-                        : String(env.value)}
+                      {typeof env.value === 'string' ||
+                      typeof env.value === 'number' ||
+                      typeof env.value === 'boolean'
+                        ? String(env.value)
+                        : JSON.stringify(env.value)}
                     </div>
                   </td>
                 </tr>

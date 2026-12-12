@@ -1,29 +1,74 @@
 'use client'
 
-import type { ReactNode } from 'react'
-import type { MainNavItem } from '../types'
+import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useQueryClient } from '@tanstack/react-query'
+import { useLocale } from '#i18n'
 import { useStudioListHref } from '@/app/components/apps/list-navigation-state'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import Link from '@/next/link'
+import { canPrefetchStaticRoute, prefetchStaticRouteQueries } from '../route-prefetch'
+
+export type MainNavItem = {
+  href: string
+  label: string
+  active: (pathname: string) => boolean
+  icon: string
+  activeIcon: string
+}
 
 const NavIcon = ({ icon, className }: { icon: string; className?: string }) => (
   <span aria-hidden className={cn(icon, 'h-5 w-5 shrink-0', className)} />
 )
 
-type MainNavLinkProps = {
+type MainNavLinkProps = Pick<ComponentProps<'a'>, 'target' | 'rel'> & {
   item: MainNavItem
   pathname: string
   children?: ReactNode
 }
 
-const MainNavLink = ({ item, pathname, children }: MainNavLinkProps) => {
+const NavLink = ({
+  item,
+  pathname,
+  children,
+  href,
+  target,
+  rel,
+}: MainNavLinkProps & { href: string }) => {
+  const queryClient = useQueryClient()
+  const locale = useLocale()
   const activated = item.active(pathname)
-  const appsHref = useStudioListHref('/apps')
+  const isExternal = target === '_blank'
+  // New-window links must preserve the Webapp URL without Console's base path.
+  const LinkComponent = isExternal ? 'a' : Link
+  const prefetchHandlers = usePrefetchOnIntent({
+    enabled: !isExternal && canPrefetchStaticRoute(href, pathname),
+    prefetchOnPointerDown: true,
+    onPrefetch: (prefetch, { prefetchInfinite }) => {
+      prefetchStaticRouteQueries({
+        queryClient,
+        href,
+        currentPathname: pathname,
+        locale,
+        prefetch,
+        prefetchInfinite,
+      })
+    },
+  })
+
+  const linkProps = isExternal
+    ? {}
+    : {
+        scroll: false,
+        ...prefetchHandlers,
+      }
 
   return (
-    <Link
-      href={item.href === '/apps' ? appsHref : item.href}
-      scroll={false}
+    <LinkComponent
+      href={href}
+      target={target}
+      rel={rel}
+      {...linkProps}
       aria-current={activated ? 'page' : undefined}
       title={item.label}
       className={cn(
@@ -38,8 +83,21 @@ const MainNavLink = ({ item, pathname, children }: MainNavLinkProps) => {
         {item.label}
       </span>
       {children}
-    </Link>
+    </LinkComponent>
   )
 }
+
+const StudioNavLink = (props: MainNavLinkProps) => {
+  const href = useStudioListHref('/apps')
+
+  return <NavLink {...props} href={href} />
+}
+
+const MainNavLink = (props: MainNavLinkProps) =>
+  props.item.href === '/apps' ? (
+    <StudioNavLink {...props} />
+  ) : (
+    <NavLink {...props} href={props.item.href} />
+  )
 
 export default MainNavLink

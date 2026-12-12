@@ -4,7 +4,7 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import DatasetDetailLayout from '@/app/(commonLayout)/datasets/(datasetDetailLayout)/[datasetId]/layout-main'
+import DatasetDetailLayout from '@/app/(console)/datasets/[datasetId]/layout-main'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import app from '@/i18n/locales/en-US/app.json'
@@ -288,6 +288,9 @@ it('does not save the other settings when the file scan policy is rejected', asy
   await expect
     .poll(() => fake.console.datasets.byDatasetId.fileScanPolicy.put.mock.calls.length)
     .toBe(1)
+  await expect
+    .element(screen.getByRole('dialog', { name: fileScan['policy.saveFailed'] }))
+    .toBeVisible()
   await expect
     .element(screen.getByRole('switch', { name: fileScan['policy.enable'] }))
     .toBeChecked()

@@ -4,7 +4,7 @@ import type {
   WorkflowGenerateResponse,
   WorkflowInstructionSuggestionsPayload,
 } from '@dify/contracts/api/console/workflow-generate/types.gen'
-import { consoleClient } from '@/service/console'
+import { consoleClient } from './console'
 import { streamGeneratorEvents } from './event-stream'
 
 export type GenerateWorkflowOptions = {

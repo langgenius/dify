@@ -1,10 +1,18 @@
 'use client'
 
 import type { EvaluationResourceProps } from '../../types'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { downloadUrl } from '@/utils/download'
 import { getEvaluationFile, useEvaluationRunDetailQuery } from '../../queries'
 import { useEvaluationResource } from '../../store'
@@ -105,7 +113,16 @@ const PipelineResultsPreview = ({
           page={page}
           totalPages={totalPages}
           onPageChange={setPage}
-        />
+        >
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+          </PaginationContent>
+        </Pagination>
       )}
     </div>
   )

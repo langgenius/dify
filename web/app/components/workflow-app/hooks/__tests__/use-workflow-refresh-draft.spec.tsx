@@ -13,8 +13,10 @@ import {
 } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
@@ -166,6 +168,7 @@ describe('useWorkflowRefreshDraft', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it.each([undefined, false, true])(
@@ -319,36 +322,37 @@ describe('useWorkflowRefreshDraft', () => {
     })
   })
 
-  it.each(['workflow', 'advanced-chat'] as const)(
-    'restores the appropriate empty canvas for %s',
-    async (mode) => {
-      fetchDraft.mockResolvedValue({ ...draftResponse, graph: { nodes: [], edges: [] } })
-      const { flow, refresh, store } = setup(mode)
-
-      await act(async () => {
-        await refresh.current!.handleRefreshWorkflowDraft()
-      })
-
-      await waitFor(() => {
-        const nodes = flow.current!.getNodes()
-        if (mode === 'workflow') {
-          expect(nodes).toEqual([
-            expect.objectContaining({
-              data: expect.objectContaining({
-                type: BlockEnum.StartPlaceholder,
-                selected: true,
-              }),
-            }),
-          ])
-        } else {
-          expect(nodes).toEqual([])
-        }
-        expect(flow.current!.getEdges()).toEqual([])
-        expect(flow.current!.getViewport()).toEqual({ x: 0, y: 0, zoom: 1 })
-      })
-      expect(store.getState().syncWorkflowDraftIsEmpty).toBe(true)
+  it.each([
+    {
+      mode: 'workflow' as const,
+      expectedNodes: [
+        expect.objectContaining({
+          data: expect.objectContaining({
+            type: BlockEnum.StartPlaceholder,
+            selected: true,
+          }),
+        }),
+      ],
     },
-  )
+    {
+      mode: 'advanced-chat' as const,
+      expectedNodes: [],
+    },
+  ])('restores the appropriate empty canvas for $mode', async ({ mode, expectedNodes }) => {
+    fetchDraft.mockResolvedValue({ ...draftResponse, graph: { nodes: [], edges: [] } })
+    const { flow, refresh, store } = setup(mode)
+
+    await act(async () => {
+      await refresh.current!.handleRefreshWorkflowDraft()
+    })
+
+    await waitFor(() => {
+      expect(flow.current!.getNodes()).toEqual(expectedNodes)
+      expect(flow.current!.getEdges()).toEqual([])
+      expect(flow.current!.getViewport()).toEqual({ x: 0, y: 0, zoom: 1 })
+    })
+    expect(store.getState().syncWorkflowDraftIsEmpty).toBe(true)
+  })
 
   it('restores the previously loaded state and releases the sync guard after failure', async () => {
     const deferred = createDeferred<FetchWorkflowDraftResponse>()
@@ -375,5 +379,37 @@ describe('useWorkflowRefreshDraft', () => {
       syncWorkflowDraftIsEmpty: false,
     })
     await expectGraph(flow, ['local-start', 'local-code'], ['local-edge'], localViewport)
+  })
+
+  const draftUnavailable = () =>
+    createHttpError(
+      { status: 500, statusText: '', headers: new Headers() },
+      { message: 'Draft unavailable' },
+    )
+
+  it('reports a failed refresh with the server message', async () => {
+    const toastError = vi.spyOn(toast, 'error')
+    fetchDraft.mockRejectedValue(draftUnavailable())
+    const { refresh } = setup()
+
+    await act(async () => {
+      expect(await refresh.current!.handleRefreshWorkflowDraft()).toBe(false)
+    })
+
+    expect(toastError).toHaveBeenCalledExactlyOnceWith('Draft unavailable')
+  })
+
+  it('keeps a failed collaboration reload silent', async () => {
+    const toastError = vi.spyOn(toast, 'error')
+    fetchDraft.mockRejectedValue(draftUnavailable())
+    const { refresh } = setup()
+
+    await act(async () => {
+      expect(
+        await refresh.current!.handleRefreshWorkflowDraft(false, { shouldApply: () => true }),
+      ).toBe(false)
+    })
+
+    expect(toastError).not.toHaveBeenCalled()
   })
 })

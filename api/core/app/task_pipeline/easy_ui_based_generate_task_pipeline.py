@@ -5,6 +5,7 @@ from collections.abc import Generator, Mapping, Sequence
 from threading import Thread
 from typing import Any, cast
 
+from dify_agent.protocol.tool_call_limits import agent_tool_activity_from_metadata
 from dify_trace_sdk.events import MessageCompleted
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -65,6 +66,10 @@ from graphon.model_runtime.entities.message_entities import (
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from libs.datetime_utils import naive_utc_now
 from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
+from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
+from repositories.entities.web_execution import EndUserBusyError
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
 
@@ -266,6 +271,8 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                         raise RuntimeError("TTS publisher returned an error terminal without an exception")
                     yield ErrorStreamResponse(err=audio.error, task_id=task_id)
                 return
+        except (ConversationAccessDeniedError, EndUserBusyError) as error:
+            yield self.error_to_stream_response(error)
         finally:
             if publisher:
                 publisher.cancel()
@@ -349,6 +356,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                             yield self._message_cycle_manager.message_replace_to_stream_response(answer=final_answer)
 
                     stopped_agent_message: Message | None = None
+                    completed_chat_message: Message | None = None
                     with session_factory.create_session() as session:
                         # A stopped Agent run may persist provider-reported usage after
                         # cancellation completes. Do not replace it with local token estimates.
@@ -357,8 +365,15 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                             if self._app_config.app_mode == AppMode.AGENT:
                                 stopped_agent_message = saved_message
                         else:
-                            self._save_message(session=session)
+                            saved_message = self._save_message(session=session)
+                        if self._requires_web_chat_ownership_check():
+                            completed_chat_message = saved_message
                         session.commit()
+                    if completed_chat_message is not None:
+                        message_was_created.send(
+                            completed_chat_message,
+                            application_generate_entity=self._application_generate_entity,
+                        )
                     if stopped_agent_message is not None:
                         # Provider/billing subscribers may perform external I/O.
                         # Release the stop-save row lock before notifying them.
@@ -455,9 +470,22 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         preserve_existing_usage: bool = False,
     ) -> Message:
         """
-        Save message.
+        Stage message output only while the original Chatbot actor still owns its history.
+
+        The caller commits or rolls back this short transaction. Ownership loss
+        raises before mutation or completion signals; no replacement actor is inferred.
         :return:
         """
+        entity = self._application_generate_entity
+        check_owner = self._requires_web_chat_ownership_check()
+        if check_owner:
+            require_web_message_owner(
+                session,
+                tenant_id=entity.app_config.tenant_id,
+                app_id=entity.app_config.app_id,
+                end_user_id=entity.user_id,
+                message_id=self._message_id,
+            )
         llm_result = self._task_state.llm_result
         usage = llm_result.usage
 
@@ -490,11 +518,18 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             message.message_tokens = usage.prompt_tokens
             message.message_unit_price = usage.prompt_unit_price
             message.message_price_unit = usage.prompt_price_unit
-        message.answer = (
+        answer = (
             PromptTemplateParser.remove_template_variables(llm_result.message.get_text_content().strip())
             if llm_result.message.content
             else ""
         )
+        introduced_file_ids = trusted_upload_file_ids(answer) - trusted_upload_file_ids(message.answer)
+        lock_and_validate_owned_upload_files_in_session(
+            session,
+            tenant_id=self._app_config.tenant_id,
+            upload_file_ids=tuple(sorted(introduced_file_ids)),
+        )
+        message.answer = answer
         message.updated_at = naive_utc_now()
         if not has_persisted_usage:
             message.answer_tokens = usage.completion_tokens
@@ -515,7 +550,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             metadata["agent_stop_requested"] = True
         message.message_metadata = json.dumps(metadata, ensure_ascii=False)
 
-        if not agent_stop_requested:
+        if not agent_stop_requested and not check_owner:
             message_was_created.send(
                 message,
                 application_generate_entity=self._application_generate_entity,
@@ -611,10 +646,11 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         )
 
     def _agent_thought_to_stream_response(self, event: QueueAgentThoughtEvent) -> AgentThoughtStreamResponse | None:
-        """
-        Agent thought to stream response.
-        :param event: agent thought event
-        :return:
+        """Serialize a committed thought snapshot and its validated tool sidecar.
+
+        The queue carries the owning thought id. Legacy rows remain unchanged;
+        raw tool metadata is never exposed, and execution is not inferred from
+        its observation. A missing row produces no SSE update.
         """
         with session_factory.create_session() as session:
             agent_thought: MessageAgentThought | None = session.scalar(
@@ -632,6 +668,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                 tool_labels=agent_thought.tool_labels,
                 tool_input=agent_thought.tool_input or "",
                 message_files=agent_thought.files,
+                tool_activity=agent_tool_activity_from_metadata(agent_thought.tool_meta),
             )
 
         return None

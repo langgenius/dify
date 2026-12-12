@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "Yenidən doğrulama üçün bu e-poçt ünvanına müvəqqəti doğrulama kodu göndərəcəyik.",
   "members.transferModal.verifyEmail": "Cari e-poçt ünvanını doğrula",
   "members.transferModal.warning": "“{{workspace}}” iş sahəsinin sahibliyini ötürmək üzrəsiniz. Bu, dərhal qüvvəyə minir və geri qaytarıla bilməz.",
-  "members.transferModal.warningTip": "Siz inzibatçı olacaqsınız, yeni sahib isə tam nəzarətə malik olacaq.",
+  "members.transferModal.warningTip": "Ötürmə başa çatdıqdan sonra bu iş sahəsində sahib səlahiyyətlərinizi itirəcəksiniz. Sahibliyi qəbul edən üzv yeni sahib olacaq.",
   "members.transferOwnership": "Sahibliyi ötür",
   "members.you": "(Siz)"
 }

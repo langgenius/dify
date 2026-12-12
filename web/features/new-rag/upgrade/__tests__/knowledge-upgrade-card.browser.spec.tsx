@@ -32,6 +32,7 @@ const upgrade: KnowledgeUpgrade = {
     app_count: 2,
     description: 'Support articles',
     document_count: 52,
+    tags: [{ id: 'tag-1', name: 'Support', type: 'knowledge' }],
   },
   job,
 }
@@ -110,7 +111,20 @@ it('replaces live progress with the completed total and a usable knowledge link 
   const link = page.getByRole('link', { name: 'Support knowledge', exact: true })
   await expect.element(link).toBeVisible()
   await expect.element(link).toHaveAttribute('href', '/datasets/new/space-1')
-  await expect.element(link.getByLabelText('knowledgeSpace.documents: 52')).toBeVisible()
+  const completedTotal = page.getByLabelText('knowledgeSpace.documents: 52')
+  await expect.element(completedTotal).toBeVisible()
+  const totalRect = completedTotal.element().getBoundingClientRect()
+  const totalTarget = document.elementFromPoint(
+    totalRect.left + totalRect.width / 2,
+    totalRect.top + totalRect.height / 2,
+  )
+  expect(link.element().contains(totalTarget)).toBe(true)
+  const tagRect = page.getByText('Support', { exact: true }).element().getBoundingClientRect()
+  const tagTarget = document.elementFromPoint(
+    tagRect.left + tagRect.width / 2,
+    tagRect.top + tagRect.height / 2,
+  )
+  expect(link.element().contains(tagTarget)).toBe(true)
   await expect
     .element(page.getByText('knowledgeUpgrade.upgrade.statusUpgrading', { exact: true }))
     .not.toBeInTheDocument()

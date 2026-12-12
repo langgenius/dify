@@ -22,6 +22,7 @@ import type { CRDTProvider } from './crdt-provider'
 import { cloneDeep } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
 import { v4 as uuid4 } from 'uuid'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { EventEmitter } from './event-emitter'
 import {
   emitWithAuthGuard,
@@ -29,6 +30,28 @@ import {
   isUnauthorizedAck,
   webSocketClient,
 } from './websocket-manager'
+
+const externalAgentSingleRunFields = new Set([
+  '_singleRunningStatus',
+  '_isSingleRun',
+  '_externalSingleRunExecutionId',
+  '_externalSingleRunCreatedAt',
+])
+
+function getLocalNodeDataEntries(data: Node['data'], localData: Node['data']) {
+  const externalBindingChanged =
+    isExternalAgentWorkflowPreviewData(data) &&
+    isExternalAgentWorkflowPreviewData(localData) &&
+    ((data.agent_binding?.agent_id ?? null) !== (localData.agent_binding?.agent_id ?? null) ||
+      (data.agent_binding?.binding_epoch ?? null) !==
+        (localData.agent_binding?.binding_epoch ?? null))
+
+  return Object.entries(localData).filter(
+    ([key]) =>
+      key === 'selected' ||
+      (key.startsWith('_') && !(externalBindingChanged && externalAgentSingleRunFields.has(key))),
+  )
+}
 
 type CrdtRuntime = (typeof import('./crdt-runtime'))['crdtRuntime']
 
@@ -188,6 +211,8 @@ export class CollaborationManager {
   private joinFailure: JoinFailure | null = null
   private joinPending = false
   private hasJoinedRoom = false
+  // Keep the identity in this page's manager across reconnects and editor remounts.
+  private pageSessionId: string | null = null
   private joinAttempt = 0
   private receivedConnectionStatus = false
   private pendingGraphImportEmit = false
@@ -264,10 +289,14 @@ export class CollaborationManager {
     this.joinPending = true
     const attempt = ++this.joinAttempt
     const sid = socket.id
+    this.pageSessionId ??= uuid4()
     emitWithAuthGuard(
       socket,
       'user_connect',
-      { workflow_id: this.currentAppId },
+      {
+        workflow_id: this.currentAppId,
+        resume: { page_id: this.pageSessionId, sequence: attempt },
+      },
       {
         onAck: (...args) => {
           if (
@@ -934,9 +963,11 @@ export class CollaborationManager {
     this.eventEmitter.emit('graphReloadRequired', this.getGraphReloadRequest())
   }
 
-  onGraphReloadRequired(callback: (request: GraphReloadRequest) => void): () => void {
+  onGraphReloadRequired(
+    callback: (request: GraphReloadRequest) => void | Promise<void>,
+  ): () => void {
     const unsubscribe = this.eventEmitter.on('graphReloadRequired', callback)
-    if (this.graphReloadRequired) callback(this.getGraphReloadRequest())
+    if (this.graphReloadRequired) void callback(this.getGraphReloadRequest())
     return unsubscribe
   }
 
@@ -1153,11 +1184,15 @@ export class CollaborationManager {
     return this.eventEmitter.on('onlineUsers', callback)
   }
 
-  onWorkflowUpdate(callback: (update: { appId: string; timestamp: number }) => void): () => void {
+  onWorkflowUpdate(
+    callback: (update: { appId: string; timestamp: number }) => void | Promise<void>,
+  ): () => void {
     return this.eventEmitter.on('workflowUpdate', callback)
   }
 
-  onVarsAndFeaturesUpdate(callback: (update: CollaborationUpdate) => void): () => void {
+  onVarsAndFeaturesUpdate(
+    callback: (update: CollaborationUpdate) => void | Promise<void>,
+  ): () => void {
     return this.eventEmitter.on('varsAndFeaturesUpdate', callback)
   }
 
@@ -1220,7 +1255,7 @@ export class CollaborationManager {
 
     this.sendCollaborationEvent({
       type: 'workflow_restore_intent',
-      data: data as Record<string, unknown>,
+      data,
       timestamp: Date.now(),
     })
   }
@@ -1230,7 +1265,7 @@ export class CollaborationManager {
 
     this.sendCollaborationEvent({
       type: 'workflow_restore_complete',
-      data: data as Record<string, unknown>,
+      data,
       timestamp: Date.now(),
     })
   }
@@ -1440,19 +1475,15 @@ export class CollaborationManager {
           const clonedNode: Node = {
             ...node,
             data: {
-              ...(node.data || {}),
+              ...node.data,
             },
           }
           const clonedNodeData = clonedNode.data as CommonNodeType & Record<string, unknown>
-          // Keep the previous node's private data properties (starting with _)
           const previousNode = previousNodeMap.get(clonedNode.id)
           if (previousNode?.data) {
-            const previousData = previousNode.data as Record<string, unknown>
-            Object.entries(previousData)
-              .filter(([key]) => key.startsWith('_'))
-              .forEach(([key, value]) => {
-                if (!(key in clonedNodeData)) clonedNodeData[key] = value
-              })
+            for (const [key, value] of getLocalNodeDataEntries(node.data, previousNode.data)) {
+              if (key !== 'selected' && !(key in clonedNodeData)) clonedNodeData[key] = value
+            }
           }
 
           if (selectedIds.has(clonedNode.id)) clonedNode.data.selected = true
@@ -1586,14 +1617,12 @@ export class CollaborationManager {
       if (!localNode) return node
 
       const nextNode = cloneDeep(node)
-      const nextData = { ...(nextNode.data || {}) } as Node['data']
+      const nextData = { ...nextNode.data } as Node['data']
       const nextDataRecord = nextData as Record<string, unknown>
-      const localData = localNode.data as Record<string, unknown> | undefined
-
-      if (localData) {
-        Object.entries(localData).forEach(([key, value]) => {
-          if (key === 'selected' || key.startsWith('_')) nextDataRecord[key] = value
-        })
+      if (localNode.data) {
+        for (const [key, value] of getLocalNodeDataEntries(node.data, localNode.data)) {
+          nextDataRecord[key] = value
+        }
       }
 
       if (
@@ -1936,7 +1965,7 @@ export class CollaborationManager {
       }
     })
 
-    socket.on('status', (data: { isLeader: boolean }) => {
+    socket.on('status', (data: { isLeader: boolean; requiresGraphReload?: boolean }) => {
       try {
         if (this.joinFailure && !this.joinPending) return
         if (!data || typeof data.isLeader !== 'boolean') {
@@ -1950,10 +1979,14 @@ export class CollaborationManager {
         const wasLeader = this.isLeader
         const wasAwaitingSnapshotImport = this.awaitingSnapshotImport
         this.isLeader = data.isLeader
+        if (this.isLeader && data.requiresGraphReload) this.crdtTrusted = false
 
         if (
           this.isLeader &&
-          (this.reconnectedWithFreshDoc || this.awaitingSnapshotImport || this.graphReloadRequired)
+          (data.requiresGraphReload ||
+            this.reconnectedWithFreshDoc ||
+            this.awaitingSnapshotImport ||
+            this.graphReloadRequired)
         ) {
           this.clearInitialSyncRetry()
           this.pendingInitialSync = false

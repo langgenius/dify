@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { act, fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -22,7 +21,7 @@ const mockHandleStopRun = vi.fn()
 let emitWorkflowEvent: ((event: { type: string }) => void) | undefined
 const EmitterProbe = ({ children }: { children: ReactNode }) => {
   const { eventEmitter } = useEventEmitterContextContext()
-  emitWorkflowEvent = (event) => eventEmitter?.emit(event as never)
+  emitWorkflowEvent = (event) => eventEmitter?.emit(event)
   return children
 }
 
@@ -51,7 +50,7 @@ const renderRunMode = ({
     </EventEmitterContextProvider>,
     {
       resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
       initialStoreState,
       hooksStoreProps: {
         handleWorkflowStartRunInWorkflow: mockHandleWorkflowStartRunInWorkflow,

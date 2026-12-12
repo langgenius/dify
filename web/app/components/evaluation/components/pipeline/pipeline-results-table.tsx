@@ -42,7 +42,7 @@ const ResultCellValue = ({
         delay={200}
         closeDelay={200}
         aria-label={`${viewDetailsLabel}: ${label}`}
-        className="block w-full min-w-0 cursor-pointer rounded-sm text-start"
+        className="block w-full min-w-0 rounded-sm text-start"
       >
         <span className="line-clamp-2 wrap-anywhere">
           {isMarkdown ? toPlainTextPreview(value) : value}
@@ -95,20 +95,18 @@ const PipelineResultsTable = ({ items, metricColumns, isLoading }: PipelineResul
         <thead>
           <tr className="bg-background-section">
             <th className="h-7 rounded-s-lg" />
-            <th className="h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary">
-              {queryLabel}
-            </th>
-            <th className="h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary">
+            <th className="h-7 px-3 system-xs-medium-uppercase text-text-tertiary">{queryLabel}</th>
+            <th className="h-7 px-3 system-xs-medium-uppercase text-text-tertiary">
               {expectedLabel}
             </th>
-            <th className="h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary">
+            <th className="h-7 px-3 system-xs-medium-uppercase text-text-tertiary">
               {actualLabel}
             </th>
             {metricColumns.map((column, index) => (
               <th
                 key={column.id}
                 className={cn(
-                  'h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary',
+                  'h-7 px-3 system-xs-medium-uppercase text-text-tertiary',
                   index === metricColumns.length - 1 && 'rounded-e-lg',
                 )}
               >

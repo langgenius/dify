@@ -13,6 +13,7 @@ Primary collaborators include ``PipelineRunner``,
 
 import json
 from collections.abc import Generator, Mapping
+from unittest.mock import create_autospec
 
 import pytest
 from pytest_mock import MockerFixture
@@ -26,6 +27,8 @@ from core.app.apps.pipeline.pipeline_queue_manager import PipelineQueueManager
 from core.app.apps.pipeline.pipeline_runner import PipelineRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity, UserFrom
 from core.app.entities.queue_entities import AppQueueEvent, QueueWorkflowFailedEvent
+from core.workflow.node_runtime import resolve_dify_run_context
+from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
 from core.workflow.workflow_entry import WorkflowEntry
 from graphon.engine_events import EngineEvent, GraphRunFailedEvent
 from graphon.graph import Graph
@@ -36,7 +39,9 @@ from models.enums import DocumentCreatedFrom
 from models.model import AppMode, EndUser
 from models.workflow import Workflow, WorkflowType
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from services.file_adapters import build_file_service
 from tests.helpers.unit.model_factories import make_dataset, make_document, make_end_user, make_workflow
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 def _pipeline(*, tenant_id: str = "tenant", pipeline_id: str = "pipe") -> Pipeline:
@@ -137,6 +142,7 @@ def isolate_queue_redis(monkeypatch: pytest.MonkeyPatch) -> None:
 def _build_runner(
     app_generate_entity: RagPipelineGenerateEntity, sqlite_engine: Engine, workflow: Workflow
 ) -> PipelineRunner:
+    sessions = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     return PipelineRunner(
         application_generate_entity=app_generate_entity,
         queue_manager=PipelineQueueManager(
@@ -148,7 +154,10 @@ def _build_runner(
         variable_loader=DUMMY_VARIABLE_LOADER,
         workflow=workflow,
         system_user_id="sys",
-        documents=SQLAlchemyDocumentRepository(session_factory=sessionmaker(bind=sqlite_engine)),
+        documents=SQLAlchemyDocumentRepository(session_factory=sessions),
+        knowledge_retrieval=make_knowledge_retriever(),
+        summary_index_service=create_autospec(SummaryIndexServiceProtocol, instance=True, spec_set=True),
+        files=build_file_service(session_factory=sessions),
     )
 
 
@@ -469,3 +478,20 @@ def test_run_normal_path_builds_graph(
     input_variable = graph_engine.runtime_state.variable_pool.get(["start", "input1"])
     assert input_variable is not None
     assert input_variable.value == "v1"
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+def test_published_worker_uses_server_recorded_credential_identity(
+    interactive: bool, sqlite_session: Session, sqlite_engine: Engine
+) -> None:
+    queued = _build_app_generate_entity()
+    queued.user_from = UserFrom.ACCOUNT
+    queued.invoke_from = InvokeFrom.PUBLISHED_PIPELINE
+    queued.use_account_credentials = interactive
+    # The worker reconstructs the envelope from storage before it constructs the datasource node.
+    entity = RagPipelineGenerateEntity.model_validate_json(queued.model_dump_json())
+    _, _, workflow = _persist_scope(sqlite_session, workflow=_start_workflow(), documents=(_document(),))
+    runner = _build_runner(entity, sqlite_engine, workflow)
+    graph = runner.prepare().entry.graph_engine.graph
+    context = resolve_dify_run_context(graph.root_node.init_params.run_context)
+    assert context.user_from == (UserFrom.ACCOUNT if interactive else UserFrom.END_USER)

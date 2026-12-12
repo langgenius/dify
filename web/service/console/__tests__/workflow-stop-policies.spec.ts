@@ -58,29 +58,38 @@ const cases = [
   },
 ]
 
+async function withStoppedWorkflowCase(
+  keys: (typeof cases)[number]['keys'],
+  assertOutcome: (client: QueryClient) => Promise<void>,
+) {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const client = createConsoleQueryClient()
+  try {
+    const affected: QueryKey[] = keys('owner')
+    const unrelated: QueryKey[] = keys('other')
+    for (const key of [...affected, ...unrelated]) client.setQueryData(key, { cached: true })
+    await assertOutcome(client)
+    for (const key of affected) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    for (const key of unrelated) expect(client.getQueryState(key)?.isInvalidated).toBe(false)
+  } finally {
+    client.clear()
+    vi.restoreAllMocks()
+  }
+}
+
+it.each(cases)('refreshes only the stopped $name resource after success', async ({ keys, run }) => {
+  await withStoppedWorkflowCase(keys, async (client) => {
+    request.mockResolvedValue(Response.json({ result: 'success' }))
+    await expect(run(client)).resolves.toBeDefined()
+  })
+})
+
 it.each(cases)(
-  'refreshes only the stopped $name resource after success or a lost response',
+  'refreshes only the stopped $name resource after a lost response',
   async ({ keys, run }) => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    try {
-      for (const failed of [false, true]) {
-        const client = createConsoleQueryClient()
-        const affected: QueryKey[] = keys('owner')
-        const unrelated: QueryKey[] = keys('other')
-        for (const key of [...affected, ...unrelated]) client.setQueryData(key, { cached: true })
-        if (failed) request.mockRejectedValue(new TypeError('Connection lost'))
-        else request.mockResolvedValue(Response.json({ result: 'success' }))
-        try {
-          if (failed) await expect(run(client)).rejects.toThrow('Connection lost')
-          else await run(client)
-          for (const key of affected) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
-          for (const key of unrelated) expect(client.getQueryState(key)?.isInvalidated).toBe(false)
-        } finally {
-          client.clear()
-        }
-      }
-    } finally {
-      vi.restoreAllMocks()
-    }
+    await withStoppedWorkflowCase(keys, async (client) => {
+      request.mockRejectedValue(new TypeError('Connection lost'))
+      await expect(run(client)).rejects.toThrow('Connection lost')
+    })
   },
 )

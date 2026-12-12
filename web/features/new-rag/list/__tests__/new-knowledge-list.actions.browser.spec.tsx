@@ -1,13 +1,23 @@
 import { page, userEvent } from 'vite-plus/test/browser'
 import { apiError, pendingResponse, setupFakeApi } from '@/test/fake-api'
-import { datasetsPage, members, setup, space, spacesPage } from './new-knowledge-list-test-env'
+import {
+  datasetsPage,
+  members,
+  setup,
+  space,
+  spaceDetail,
+  spacesPage,
+} from './new-knowledge-list-test-env'
 
 const fake = setupFakeApi(() => ({
   console: {
     knowledgeFs: {
       spaces: {
         get: async () => spacesPage(),
-        byControlSpaceId: { delete: async () => {} },
+        byControlSpaceId: {
+          get: async ({ params }) => spaceDetail(params.control_space_id),
+          delete: async () => {},
+        },
       },
     },
     workspaces: { current: { members: { get: async () => ({ accounts: members }) } } },
@@ -57,9 +67,10 @@ describe('NewKnowledgeList card actions', () => {
       await setup()
 
       const cardLink = page.getByRole('link', { name: 'Support knowledge' })
-      const actions = page.getByRole('button', { name: 'common.operation.more' })
+      const actions = page.getByRole('button', { name: /common\.operation\.moreActionsFor/ })
       await expect.element(cardLink.getByRole('button')).not.toBeInTheDocument()
 
+      await user.hover(cardLink)
       await user.click(actions)
 
       await expect
@@ -80,7 +91,8 @@ describe('NewKnowledgeList card actions', () => {
         .mockResolvedValue(spacesPage())
       await setup()
 
-      await user.click(page.getByRole('button', { name: 'common.operation.more' }))
+      await user.hover(page.getByRole('link', { name: 'Support knowledge' }))
+      await user.click(page.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
       await user.click(page.getByRole('menuitem', { name: 'common.operation.delete' }))
       const dialog = page.getByRole('alertdialog')
       const confirmation = dialog.getByRole('textbox')
@@ -116,7 +128,8 @@ describe('NewKnowledgeList card actions', () => {
       )
       await setup()
 
-      await user.click(page.getByRole('button', { name: 'common.operation.more' }))
+      await user.hover(page.getByRole('link', { name: 'Support knowledge' }))
+      await user.click(page.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
       await user.click(page.getByRole('menuitem', { name: 'common.operation.delete' }))
       const dialog = page.getByRole('alertdialog')
       const confirmation = dialog.getByRole('textbox')

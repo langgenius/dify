@@ -4,7 +4,6 @@ import { HydrationBoundary } from '@tanstack/react-query'
 import { dir } from 'i18next'
 import { Provider as JotaiProvider } from 'jotai/react'
 import { NuqsAdapter } from 'nuqs/adapters/next/app'
-import { AppToaster } from '@/app/notifications/app-toaster'
 import { IS_PROD } from '@/config'
 import { getDatasetMap } from '@/env'
 import AppAccessBoundary from '@/features/app-access-error/boundary'
@@ -23,6 +22,9 @@ import { CloudAnalytics } from './components/base/analytics-consent/cloud-analyt
 import { AgentationLoader } from './components/devtools/agentation-loader'
 import { ReactScanLoader } from './components/devtools/react-scan/loader'
 import { I18nServerProvider } from './components/provider/i18n-server'
+import { getHotkeyPlatform } from './hotkey-platform'
+import { HotkeysProvider } from './hotkeys-provider'
+import { AppToaster } from './notifications/app-toaster'
 import { TanStackQueryProvider } from './query-provider'
 import { QueryStateProvider } from './query-state-provider'
 import '@/service/console/server'
@@ -59,6 +61,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const nonce = IS_PROD ? (requestHeaders.get('x-nonce') ?? undefined) : undefined
 
   const errorDocument = getAppAccessErrorDocument(requestHeaders)
+  const hotkeyPlatform = errorDocument ? null : getHotkeyPlatform(requestHeaders.get('user-agent'))
   const [locale] = errorDocument
     ? [errorDocument.locale]
     : await Promise.all([getLocaleOnServer(), getOptionalSystemFeatures()])
@@ -82,9 +85,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                         <I18nServerProvider>
                           <AppToaster timeout={5000} limit={3} />
                           <SystemFeaturesBootstrapBoundary>
-                            <TooltipProvider delay={300} closeDelay={200}>
-                              <AppAccessBoundary>{children}</AppAccessBoundary>
-                            </TooltipProvider>
+                            <HotkeysProvider platform={hotkeyPlatform}>
+                              <TooltipProvider delay={300} closeDelay={200}>
+                                <AppAccessBoundary>{children}</AppAccessBoundary>
+                              </TooltipProvider>
+                            </HotkeysProvider>
                           </SystemFeaturesBootstrapBoundary>
                         </I18nServerProvider>
                       </HydrationBoundary>

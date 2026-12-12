@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Integration tests exercise the built package in native Node, including its module hooks. */
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -9,7 +8,6 @@ import { gzipSync } from 'node:zlib'
 import { build } from 'vite'
 import { parse, stringify } from 'yaml'
 import { openapi } from '../dist/tooling/vite.js'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 const root = resolve(import.meta.dirname, '..')
 const fixture = parse(readFileSync(join(root, 'examples/petstore/pets.openapi.yaml'), 'utf8'))

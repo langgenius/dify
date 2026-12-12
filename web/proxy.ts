@@ -1,10 +1,14 @@
-// oxlint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports -- Next.js proxy middleware requires NextRequest directly because @/next/server only re-exports connection.
 import type { NextRequest } from 'next/server'
 import { Buffer } from 'node:buffer'
-// oxlint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports -- Next.js proxy middleware requires NextResponse directly because @/next/server only re-exports connection.
 import { NextResponse } from 'next/server'
 import { env } from '@/env'
 import { getWebAppDocumentResponse } from '@/features/app-access-error/document-response'
+import {
+  canUseLogExportDownloadFrame,
+  LOG_EXPORT_AUTO_DOWNLOAD_PARAM,
+} from '@/features/log-export/utils'
 
 const NECESSARY_DOMAIN =
   '*.sentry.io http://localhost:* http://127.0.0.1:* https://analytics.google.com googletagmanager.com *.googletagmanager.com https://www.google-analytics.com https://cdn-cookieyes.com https://ungh.cc https://api2.amplitude.com *.amplitude.com'
@@ -67,6 +71,15 @@ export async function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set(CURRENT_PATHNAME_HEADER, pathname)
   requestHeaders.set(CURRENT_SEARCH_HEADER, search)
+
+  // The download route sets its own same-origin frame policy and signed storage origin.
+  if (
+    /^\/log-exports\/[^/]+\/(?:conversation|workflow|agent)\/[^/]+\/[^/]+\/?$/.test(pathname) &&
+    request.nextUrl.searchParams.get(LOG_EXPORT_AUTO_DOWNLOAD_PARAM) === '1' &&
+    canUseLogExportDownloadFrame(request.headers)
+  ) {
+    return NextResponse.next({ request: { headers: requestHeaders } })
+  }
 
   const isWhiteListEnabled =
     !!env.NEXT_PUBLIC_CSP_WHITELIST && process.env.NODE_ENV === 'production'

@@ -126,7 +126,7 @@ function WorkspaceCardTrigger({
         onMouseEnter={onPrefetchWorkspaces}
         onFocus={onPrefetchWorkspaces}
         className={cn(
-          'flex w-full items-center gap-1.5 py-1.5 ps-1.5 pe-3 text-start transition-colors hover:bg-state-base-hover focus-visible:ring-inset',
+          'flex w-full items-center gap-1.5 py-1.5 ps-1.5 pe-3 text-start transition-colors hover:bg-state-base-hover focus-visible:-outline-offset-2',
           showCloudBilling ? 'rounded-t-xl' : 'rounded-xl',
           'data-popup-open:bg-linear-to-b data-popup-open:from-background-section-burn data-popup-open:to-background-section',
         )}
@@ -150,7 +150,7 @@ function WorkspaceCardTrigger({
           {credits !== null && (
             <Link
               href={creditsHref}
-              className="flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start text-text-tertiary transition-colors hover:text-text-secondary focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start text-text-tertiary transition-colors hover:text-text-secondary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             >
               <span className="i-custom-vender-main-nav-credits size-3 shrink-0" aria-hidden />
               <WorkspaceCreditsLabel
@@ -163,7 +163,7 @@ function WorkspaceCardTrigger({
             <button
               type="button"
               title={planActionLabel}
-              className="max-w-30 shrink-0 truncate px-1 system-xs-semibold-uppercase text-saas-dify-blue-accessible transition-colors hover:text-saas-dify-blue-static-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+              className="max-w-30 shrink-0 truncate px-1 system-xs-semibold-uppercase text-saas-dify-blue-accessible transition-colors hover:text-saas-dify-blue-static-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={onPlanClick}
             >
               {planActionLabel}
@@ -210,7 +210,7 @@ function WorkspaceMenuHeader({
         <button
           type="button"
           title={settingsLabel}
-          className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+          className="flex h-8 w-full items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={onOpenSettings}
         >
           <WorkspaceMenuItemContent
@@ -224,7 +224,7 @@ function WorkspaceMenuHeader({
           <button
             type="button"
             title={inviteMembersLabel}
-            className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+            className="flex h-8 w-full items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={onInviteMembers}
           >
             <WorkspaceMenuItemContent

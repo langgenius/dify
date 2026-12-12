@@ -2,6 +2,7 @@
 
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentSkill } from '@/features/agent-v2/agent-composer/form-state'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -9,7 +10,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langge
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toastRequestError } from '@/app/query-error-toast'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { downloadUrl } from '@/utils/download'
 import { MissingReferenceWarning } from '../common/missing-reference-warning'
@@ -93,7 +94,7 @@ export function AgentSkillItem({
     downloadUrl({ url: result.url, fileName: skill.name })
   }, [apiContext, queryClient, skill.isMissing, skill.name])
   const handleDownload = useCallback(() => {
-    void downloadSkill().catch((error: unknown) => toastRequestError(error))
+    void downloadSkill().catch((error: unknown) => reportRequestError(error))
   }, [downloadSkill])
   const onDownloadSkill = canDownload ? handleDownload : undefined
   const hasActions = (!skill.isMissing && !!onDownloadSkill) || canRemove
@@ -124,7 +125,7 @@ export function AgentSkillItem({
           type="button"
           aria-label={skill.name}
           disabled={skill.isMissing}
-          className="flex h-full w-full min-w-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid disabled:cursor-default"
+          className="flex h-full w-full min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-default"
           onClick={handleOpenPreview}
         >
           <span
@@ -137,15 +138,14 @@ export function AgentSkillItem({
           {skill.isMissing ? (
             <span aria-hidden className="size-4 shrink-0" />
           ) : (
-            <span
+            <Badge
               className={cn(
-                'shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary',
                 hasActions && 'group-focus-within:opacity-0 group-hover:opacity-0',
                 'group-has-data-popup-open:opacity-0',
               )}
             >
               {t(($) => $['agentDetail.configure.skills.addMenu.upload.badge'])}
-            </span>
+            </Badge>
           )}
         </button>
         {skill.isMissing && (

@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next'
 import FileListItem from './components/file-list-item'
 import UploadDropzone from './components/upload-dropzone'
 import { PROGRESS_ERROR } from './constants'
-import { useFileUpload } from './hooks/use-file-upload'
+import { useFileItemsUpload } from './hooks/use-file-items-upload'
+import { useFileUploadConfig } from './hooks/use-file-upload-config'
 
 type IFileUploaderProps = {
   fileList: FileItem[]
@@ -28,26 +29,13 @@ const FileUploader = ({
 }: IFileUploaderProps) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
 
-  const {
-    dropRef,
-    dragRef,
-    fileUploaderRef,
-    dragging,
-    fileUploadConfig,
-    acceptTypes,
-    supportTypesShowNames,
-    hideUpload,
-    selectHandle,
-    fileChangeHandle,
-    removeFile,
-    handlePreview,
-  } = useFileUpload({
+  const { batch_count_limit } = useFileUploadConfig(supportBatchUpload)
+  const { addFiles, removeFile } = useFileItemsUpload({
     fileList,
+    batchCountLimit: batch_count_limit,
     prepareFileList,
     onFileUpdate,
     onFileListUpdate,
-    onPreview,
-    supportBatchUpload,
   })
 
   return (
@@ -72,18 +60,12 @@ const FileUploader = ({
         })}
       </div>
 
-      {!hideUpload && (
+      {(supportBatchUpload || fileList.length === 0) && (
         <UploadDropzone
-          dropRef={dropRef}
-          dragRef={dragRef}
-          fileUploaderRef={fileUploaderRef}
-          dragging={dragging}
           supportBatchUpload={supportBatchUpload}
-          supportTypesShowNames={supportTypesShowNames}
-          fileUploadConfig={fileUploadConfig}
-          acceptTypes={acceptTypes}
-          onSelectFile={selectHandle}
-          onFileChange={fileChangeHandle}
+          fileCount={fileList.length}
+          className="mb-2 max-w-160"
+          onFilesSelect={addFiles}
         />
       )}
 
@@ -93,7 +75,7 @@ const FileUploader = ({
             <FileListItem
               key={fileItem.fileID}
               fileItem={fileItem}
-              onPreview={handlePreview}
+              onPreview={onPreview}
               onRemove={removeFile}
             />
           ))}

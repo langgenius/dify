@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from types import SimpleNamespace
 
 import pytest
 from dify_agent.layers.config import DifyConfigLayerConfig, DifyConfigSkillConfig
@@ -37,13 +36,14 @@ from core.app.apps.agent_app.runtime_request_builder import (
 )
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import ModelRuntimeProfile
+from core.tools.entities.common_entities import I18nObject
 from core.workflow.file_reference import build_file_reference
-from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder
+from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder, WorkflowAgentToolLayers
 from extensions.tracing import bind_tracing
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from graphon.model_runtime.entities.model_entities import ModelFeature
-from models.agent_config_entities import AgentSoulConfig, AppVariableConfig
+from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AppVariableConfig
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
@@ -174,17 +174,22 @@ def test_builder_carries_application_trace_context_but_redacts_it_from_request_l
 
 
 class _NoToolsBuilder:
-    def __init__(self):
-        self.knowledge_fs_spaces = ()
+    def __init__(self) -> None:
+        self.knowledge_fs_spaces: tuple[AgentKnowledgeSpaceConfig, ...] = ()
 
-    def build_layers(self, **kwargs):
-        self.knowledge_fs_spaces = kwargs["knowledge_fs_spaces"]
-        return SimpleNamespace(plugin_tools=None, core_tools=None, exposed_tool_names=lambda: [])
+    def build_layers(
+        self, *, knowledge_fs_spaces: tuple[AgentKnowledgeSpaceConfig, ...] = (), **_kwargs: object
+    ) -> WorkflowAgentToolLayers:
+        self.knowledge_fs_spaces = knowledge_fs_spaces
+        return WorkflowAgentToolLayers()
 
 
 class _PluginLayerBuilder:
-    def build_layers(self, **kwargs):
-        return SimpleNamespace(
+    def __init__(self) -> None:
+        self.tool_labels = {"current_time": I18nObject(en_US="Current Time", zh_Hans="当前时间").to_dict()}
+
+    def build_layers(self, **_kwargs: object) -> WorkflowAgentToolLayers:
+        return WorkflowAgentToolLayers(
             plugin_tools=DifyPluginToolsLayerConfig(
                 tools=[
                     DifyPluginToolConfig(
@@ -202,14 +207,13 @@ class _PluginLayerBuilder:
                 ]
             ),
             core_tools=None,
-            exposed_tool_names=lambda: ["current_time"],
+            tool_labels=self.tool_labels,
         )
 
 
 class _CoreLayerBuilder:
-    def build_layers(self, **kwargs):
-        del kwargs
-        return SimpleNamespace(
+    def build_layers(self, **_kwargs: object) -> WorkflowAgentToolLayers:
+        return WorkflowAgentToolLayers(
             plugin_tools=None,
             core_tools=DifyCoreToolsLayerConfig(
                 tools=[
@@ -225,7 +229,7 @@ class _CoreLayerBuilder:
                     )
                 ]
             ),
-            exposed_tool_names=lambda: ["transcribe"],
+            tool_labels={"transcribe": I18nObject(en_US="Speech To Text", zh_Hans="语音转文字").to_dict()},
         )
 
 
@@ -238,6 +242,7 @@ def _ctx(
     files: tuple[File, ...] = (),
     image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
     capture_available_tools: bool = False,
+    difyctl_pat_encrypted: str | None = None,
 ) -> AgentAppRuntimeBuildContext:
     dify_context = DifyRunContext(
         tenant_id="tenant-1",
@@ -262,6 +267,7 @@ def _ctx(
         files=files,
         image_detail_config=image_detail_config,
         capture_available_tools=capture_available_tools,
+        difyctl_pat_encrypted=difyctl_pat_encrypted,
     )
 
 
@@ -668,7 +674,13 @@ class TestAgentAppRuntimeRequestBuilder:
             tool for tool in result.available_tools if tool.tool_ref == "plugin:langgenius/time/time/current_time"
         )
         assert plugin_tool.name == "current_time"
+        assert plugin_tool.display_name == "Current Time"
         assert plugin_tool.input_schema == {"type": "object", "properties": {}, "required": []}
+        assert result.tool_labels["current_time"]["zh_Hans"] == "当前时间"
+        tools_builder.tool_labels["current_time"]["en_US"] = "Renamed"
+        assert result.tool_labels["current_time"]["en_US"] == "Current Time"
+        assert "Current Time" not in result.request.model_dump_json()
+        assert "tool_labels" not in result.request.model_dump_json()
 
     def test_build_includes_plugin_tools_layer_returned_by_injected_builder_for_snapshot(self):
         soul = _soul_with_model()
@@ -690,6 +702,7 @@ class TestAgentAppRuntimeRequestBuilder:
         assert DIFY_PLUGIN_TOOLS_LAYER_ID in names
         assert DIFY_CORE_TOOLS_LAYER_ID not in names
         assert result.available_tools == ()
+        assert result.tool_labels["current_time"]["en_US"] == "Current Time"
 
     def test_build_includes_core_tools_layer_returned_by_injected_builder(self):
         soul = _soul_with_model()
@@ -711,6 +724,8 @@ class TestAgentAppRuntimeRequestBuilder:
         assert DIFY_PLUGIN_TOOLS_LAYER_ID not in names
         assert result.available_tools[0].tool_ref == "core:builtin/audio/transcribe"
         assert result.available_tools[0].name == "transcribe"
+        assert result.available_tools[0].display_name == "Speech To Text"
+        assert result.tool_labels["transcribe"]["zh_Hans"] == "语音转文字"
 
     def test_build_normalizes_marketplace_model_plugin_id(self):
         soul = _soul_with_model()
@@ -827,7 +842,7 @@ class TestAgentAppRuntimeRequestBuilder:
             builder.build(_ctx(AgentSoulConfig()))
         assert exc.value.error_code == "agent_model_not_configured"
 
-    def test_build_maps_agent_soul_shell_settings_to_shell_layer(self, monkeypatch: pytest.MonkeyPatch):
+    def test_build_maps_agent_soul_shell_settings_to_shell_layer(self, monkeypatch: pytest.MonkeyPatch) -> None:
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
         soul = AgentSoulConfig.model_validate(
             {
@@ -836,8 +851,19 @@ class TestAgentAppRuntimeRequestBuilder:
                     "model_provider": "langgenius/openai/openai",
                     "model": "gpt-4o-mini",
                 },
-                "tools": {"cli_tools": [{"name": "ripgrep", "install_command": "apt-get install -y ripgrep"}]},
-                "env": {"variables": [{"name": "PROJECT_NAME", "value": "demo"}]},
+                "tools": {
+                    "cli_tools": [
+                        {
+                            "name": "ripgrep",
+                            "install_command": "apt-get install -y ripgrep",
+                            "env": {"secret_refs": [{"name": "RG_AUTH", "value": "tool-inline-secret"}]},
+                        }
+                    ]
+                },
+                "env": {
+                    "variables": [{"name": "PROJECT_NAME", "value": "demo"}],
+                    "secret_refs": [{"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"}],
+                },
                 "sandbox": {"provider": "independent", "config": {"cpu": 2}},
             }
         )
@@ -852,8 +878,23 @@ class TestAgentAppRuntimeRequestBuilder:
             "config"
         ]
         assert shell_config["cli_tools"][0]["install_commands"] == ["apt-get install -y ripgrep"]
-        assert shell_config["env"][0] == {"name": "PROJECT_NAME", "value": "demo"}
+        assert shell_config["env"] == [
+            {"name": "PROJECT_NAME", "value": "demo"},
+            {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+        ]
+        assert shell_config["cli_tools"][0]["env"] == [{"name": "RG_AUTH", "value": "tool-inline-secret"}]
         assert "sandbox" not in shell_config
+        redacted_shell_config = {layer["name"]: layer for layer in result.redacted_request["composition"]["layers"]}[
+            DIFY_SHELL_LAYER_ID
+        ]["config"]
+        assert redacted_shell_config["env"] == [
+            {"name": "PROJECT_NAME", "value": "[REDACTED]"},
+            {"name": "DATABASE_URL", "value": "[REDACTED]"},
+        ]
+        assert redacted_shell_config["cli_tools"][0]["env"] == [{"name": "RG_AUTH", "value": "[REDACTED]"}]
+        serialized_redacted = json.dumps(result.redacted_request)
+        assert "postgres://user:pass@db/app" not in serialized_redacted
+        assert "tool-inline-secret" not in serialized_redacted
         assert result.metadata["agent_tools"] == {
             "dify_tool_count": 0,
             "dify_tool_names": [],
@@ -1103,3 +1144,42 @@ class TestAgentAppConfigLayer:
             "mention_target_missing",
             "mention_target_missing",
         ]
+
+    def test_agent_app_runtime_decrypts_difyctl_pat_into_shell_layer_and_omits_when_none(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        decrypt_calls: list[tuple[str, str]] = []
+
+        def fake_decrypt(tenant_id: str, ciphertext: str) -> str:
+            decrypt_calls.append((tenant_id, ciphertext))
+            return "dpat_agent_app_decrypted_secret"
+
+        monkeypatch.setattr(
+            "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
+            fake_decrypt,
+        )
+        builder = AgentAppRuntimeRequestBuilder(
+            dify_tools_builder=_NoToolsBuilder(),  # type: ignore[arg-type]
+        )
+
+        without_pat = builder.build(_ctx(_soul_with_model(), difyctl_pat_encrypted=None))
+        shell_without = next(
+            layer.config for layer in without_pat.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+        )
+        assert "difyctl_token" not in shell_without
+        assert decrypt_calls == []
+
+        with_pat = builder.build(_ctx(_soul_with_model(), difyctl_pat_encrypted="enc:agent-app-pat"))
+        shell_with = next(
+            layer.config for layer in with_pat.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+        )
+        assert decrypt_calls == [("tenant-1", "enc:agent-app-pat")]
+        assert shell_with["difyctl_token"] == "dpat_agent_app_decrypted_secret"
+        redacted_shell = next(
+            layer["config"]
+            for layer in with_pat.redacted_request["composition"]["layers"]
+            if layer["name"] == DIFY_SHELL_LAYER_ID
+        )
+        assert redacted_shell["difyctl_token"] == "[REDACTED]"
+        assert "dpat_agent_app_decrypted_secret" not in json.dumps(with_pat.redacted_request)

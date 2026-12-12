@@ -4,13 +4,13 @@ from unittest.mock import patch
 
 from core.rbac.entities import RBACPermission
 from services.enterprise import rbac_service
-from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
-from services.knowledge_fs.product_operations import (
+from services.knowledge_fs.operations import (
     KNOWLEDGE_FS_RBAC_PERMISSION_KEYS,
     RBAC_PERMISSION_BY_PRODUCT_PERMISSION,
     KnowledgeFSProductPermission,
     product_permissions_from_rbac_keys,
 )
+from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 from tests.helpers.unit.config_override import config_overrides_context
 
 
