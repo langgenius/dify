@@ -323,7 +323,7 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 	started()
 
 	// Wait for initial output
-	return s.WaitJob(jobID, &WaitJobRequest{
+	return s.WaitJob(context.Background(), jobID, &WaitJobRequest{
 		Offset:           0,
 		Timeout:          timeout.Seconds(),
 		OutputLimit:      outputLimit,
@@ -408,7 +408,8 @@ func (s *Service) waitForPipeReady(jobID, readyFile string) error {
 }
 
 // WaitJob blocks until output, completion, truncation, or timeout.
-func (s *Service) WaitJob(jobID string, req *WaitJobRequest) (*JobResult, error) {
+// Canceling ctx stops polling without terminating the job.
+func (s *Service) WaitJob(ctx context.Context, jobID string, req *WaitJobRequest) (*JobResult, error) {
 	row, err := s.db.GetJob(jobID)
 	if err != nil {
 		return nil, err
@@ -437,6 +438,9 @@ func (s *Service) WaitJob(jobID string, req *WaitJobRequest) (*JobResult, error)
 	pollInterval := s.config.PollInterval
 
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		view, err := s.GetJobStatus(jobID)
 		if err != nil {
 			return nil, err
@@ -498,7 +502,11 @@ func (s *Service) WaitJob(jobID string, req *WaitJobRequest) (*JobResult, error)
 			return s.jobResultFromView(view, row, window), nil
 		}
 
-		time.Sleep(pollInterval)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(pollInterval):
+		}
 		pollInterval = min(pollInterval*2, s.config.MaxPollInterval)
 	}
 }
@@ -594,7 +602,7 @@ func (s *Service) SendInput(jobID string, req *InputJobRequest) (*JobResult, err
 		return nil, err
 	}
 
-	return s.WaitJob(jobID, &WaitJobRequest{
+	return s.WaitJob(context.Background(), jobID, &WaitJobRequest{
 		Offset:           req.Offset,
 		Timeout:          req.Timeout,
 		OutputLimit:      req.OutputLimit,
