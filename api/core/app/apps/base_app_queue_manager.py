@@ -1,3 +1,4 @@
+import contextlib
 import errno
 import logging
 import queue
@@ -43,15 +44,27 @@ def _is_broken_pipe_error(error: BaseException) -> bool:
     return False
 
 
+DEFAULT_QUEUE_MAXSIZE = 1024
+
+
 class PublishFrom(IntEnum):
     APPLICATION_MANAGER = auto()
     TASK_PIPELINE = auto()
 
 
 class AppQueueManager(ABC):
-    def __init__(self, task_id: str, user_id: str, invoke_from: InvokeFrom):
+    def __init__(
+        self,
+        task_id: str,
+        user_id: str,
+        invoke_from: InvokeFrom,
+        *,
+        maxsize: int = DEFAULT_QUEUE_MAXSIZE,
+    ):
         if not user_id:
             raise ValueError("user is required")
+        if maxsize <= 0:
+            raise ValueError("maxsize must be positive")
 
         self._task_id = task_id
         self._user_id = user_id
@@ -62,17 +75,69 @@ class AppQueueManager(ABC):
         self._task_belong_cache_key = AppQueueManager._generate_task_belong_cache_key(self._task_id)
         redis_client.setex(self._task_belong_cache_key, 1800, f"{user_prefix}-{self._user_id}")
 
-        q: queue.Queue[WorkflowQueueMessage | MessageQueueMessage | None] = queue.Queue()
+        q: queue.Queue[WorkflowQueueMessage | MessageQueueMessage | None] = queue.Queue(maxsize=maxsize)
 
         self._q = q
         self._graph_runtime_state: RuntimeState | None = None
         self._stopped_cache: TTLCache[tuple, bool] = TTLCache(maxsize=1, ttl=1)
         self._cache_lock = threading.Lock()
         self._listener_segment_completed = threading.Event()
+        self._listener_closed = threading.Event()
+        self._stop_when_empty = threading.Event()
+        self._listener_thread_id: int | None = None
         self._execution_coordinator = AppExecutionCoordinator(
             task_id=self._task_id,
             on_timeout=self._publish_timeout_stop,
         )
+
+    def _drain_queue(self) -> None:
+        while True:
+            try:
+                self._q.get_nowait()
+            except queue.Empty:
+                break
+
+    def _put_queue_message(self, message: WorkflowQueueMessage | MessageQueueMessage) -> None:
+        if self._listener_closed.is_set():
+            return
+        if threading.get_ident() == self._listener_thread_id:
+            try:
+                self._q.put_nowait(message)
+            except queue.Full:
+                if isinstance(message.event, QueuePingEvent):
+                    return
+                with contextlib.suppress(queue.Empty):
+                    self._q.get_nowait()
+                with contextlib.suppress(queue.Full):
+                    self._q.put_nowait(message)
+            return
+
+        while not self._listener_closed.is_set():
+            try:
+                self._q.put(message, timeout=0.1)
+                break
+            except queue.Full:
+                continue
+        if self._listener_closed.is_set():
+            self._drain_queue()
+
+    def _put_sentinel(self) -> None:
+        if self._listener_closed.is_set():
+            return
+        try:
+            self._q.put_nowait(None)
+        except queue.Full:
+            if threading.get_ident() == self._listener_thread_id:
+                self._stop_when_empty.set()
+                return
+            while not self._listener_closed.is_set():
+                try:
+                    self._q.put(None, timeout=0.1)
+                    break
+                except queue.Full:
+                    continue
+        if self._listener_closed.is_set():
+            self._drain_queue()
 
     def listen(self) -> Generator[MessageQueueMessage | WorkflowQueueMessage]:
         """
@@ -82,15 +147,18 @@ class AppQueueManager(ABC):
         self._execution_coordinator.start_watchdog()
         start_time = time.monotonic()
         last_ping_time: int | float = 0
+        self._listener_thread_id = threading.get_ident()
         try:
             while True:
                 try:
-                    message = self._q.get(timeout=1)
+                    message = self._q.get_nowait() if self._stop_when_empty.is_set() else self._q.get(timeout=1)
                     if message is None:
                         break
 
                     yield message
                 except queue.Empty:
+                    if self._stop_when_empty.is_set():
+                        break
                     continue
                 finally:
                     elapsed_time = time.monotonic() - start_time
@@ -106,6 +174,9 @@ class AppQueueManager(ABC):
                         self.publish(QueuePingEvent(), PublishFrom.TASK_PIPELINE)
                         last_ping_time = elapsed_time // 10
         finally:
+            self._listener_closed.set()
+            self._listener_thread_id = None
+            self._drain_queue()
             self._execution_coordinator.listener_closed(segment_completed=self._listener_segment_completed.is_set())
             self._graph_runtime_state = None  # Release reference once consumers finish or close the generator.
 
@@ -120,7 +191,7 @@ class AppQueueManager(ABC):
 
         self._listener_segment_completed.set()
         self._clear_task_belong_cache()
-        self._q.put(None)
+        self._put_sentinel()
 
     @property
     def execution_state(self) -> AppExecutionState:
