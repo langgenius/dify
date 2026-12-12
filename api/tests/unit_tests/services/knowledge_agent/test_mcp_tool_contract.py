@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from typing import TypedDict
 
 import pytest
+from pydantic import ValidationError
 
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from services.knowledge_agent.mcp_server import (
@@ -293,9 +294,13 @@ def test_the_advertised_schema_carries_the_constraints_of_the_queries_the_tools_
     ):
         path = advertised[tool]["properties"]["path"]
         assert path["maxLength"] == query.model_json_schema()["properties"]["path"]["maxLength"]
-        for accepted in ("/knowledge/handbook.md", "/sources/a/b", "/evidence/x"):
+        for accepted in ("/knowledge/handbook.md", "/knowledge/docs/a/b"):
             query.model_validate({"path": accepted})
             assert _call_arguments_valid(tool, {"path": accepted})
+        # Regression: these were advertised, and the routes behind the tools answer 400 for them.
+        for unserved in ("/sources", "/sources/a/b", "/evidence/x"):
+            with pytest.raises(ValidationError):
+                _call_arguments_valid(tool, {"path": unserved})
     assert advertised["search"]["properties"]["query"]["pattern"] == r"\S"
     assert advertised["grep"]["properties"]["pattern"]["pattern"] == r"\S"
 

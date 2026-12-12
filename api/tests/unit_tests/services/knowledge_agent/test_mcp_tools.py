@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TypedDict
 
+import httpx
 import pytest
 from pydantic import BaseModel, Field, JsonValue
 
@@ -27,7 +28,9 @@ from services.knowledge_agent.mcp_server import (
 from services.knowledge_fs.document_detail.contracts import DocumentChunkPage, DocumentOutline
 from services.knowledge_fs.documents.contracts import LogicalDocument
 from services.knowledge_fs.errors import (
+    KnowledgeFSFailure,
     KnowledgeFSOperationUnavailableError,
+    KnowledgeFSProductRemoteError,
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
 )
@@ -51,6 +54,7 @@ from services.knowledge_fs.tidy.contracts import (
     TidyFindingKind,
     TidyFindingPage,
     TidyFindingStatus,
+    TidySettings,
     TidySummary,
 )
 from tests.helpers.unit.knowledge_agent import (
@@ -555,21 +559,38 @@ def test_grep_searches_the_documents_by_default_and_returns_openable_matches(har
             {"path": "/knowledge/faq.md", "snippet": "see E-1001"},
         ]
     }
+    # The service scans for a bounded time and answers with a cursor rather than being cut off.
     assert harness.facade.calls == [
-        ("grep_knowledge_fs", {**SCOPE, "query": KnowledgeFSGrepQuery(path="/knowledge", limit=20, query="E-1001")}),
+        (
+            "grep_knowledge_fs",
+            {**SCOPE, "query": KnowledgeFSGrepQuery(path="/knowledge", limit=20, query="E-1001", timeout_ms=6_000)},
+        ),
     ]
 
 
 def test_grep_forwards_path_limit_and_cursor_and_reports_the_next_page(harness: Harness) -> None:
     harness.facade.answers["grep_knowledge_fs"] = _grep(
-        [_match("/sources/crm/a", "E-1001")], next_cursor="page-3", truncated=True
+        [_match("/knowledge/docs/crm/a", "E-1001")], next_cursor="page-3", truncated=True
     )
-    result = harness.read("grep", {"pattern": "E-1001", "path": "/sources/crm", "limit": 5, "cursor": "page-2"})
+    result = harness.read("grep", {"pattern": "E-1001", "path": "/knowledge/docs/crm", "limit": 1, "cursor": "page-2"})
     assert result["nextCursor"] == "page-3"
     assert result["truncated"] is True
+    # A full page: the cursor is just the next page.
+    assert "note" not in result
     assert harness.facade.calls[0][1]["query"] == KnowledgeFSGrepQuery(
-        path="/sources/crm", limit=5, cursor="page-2", query="E-1001"
+        path="/knowledge/docs/crm", limit=1, cursor="page-2", query="E-1001", timeout_ms=6_000
     )
+
+
+def test_grep_says_a_search_that_ran_out_of_time_is_not_finished(harness: Harness) -> None:
+    """Regression: a large knowledge base timed out as "temporarily unavailable" on every call."""
+    harness.facade.answers["grep_knowledge_fs"] = _grep([], next_cursor="page-2", truncated=True)
+    assert harness.read("grep", {"pattern": "E-1001"}) == {
+        "matches": [],
+        "nextCursor": "page-2",
+        "truncated": True,
+        "note": "Not everything was searched yet. Call again with nextCursor to continue.",
+    }
 
 
 def test_grep_cuts_a_long_snippet_and_marks_the_result_truncated(harness: Harness) -> None:
@@ -614,15 +635,17 @@ def test_browse_lists_the_documents_folder_by_default(harness: Harness) -> None:
 
 def test_browse_pages_through_a_folder(harness: Harness) -> None:
     harness.facade.answers["list_knowledge_fs"] = KnowledgeFSListResponse.model_validate(
-        {"items": [], "nextCursor": "page-2", "path": "/sources", "truncated": True}
+        {"items": [], "nextCursor": "page-2", "path": "/knowledge/docs", "truncated": True}
     )
-    assert harness.read("browse", {"path": "/sources", "limit": 100, "cursor": "page-1"}) == {
-        "path": "/sources",
+    assert harness.read("browse", {"path": "/knowledge/docs", "limit": 100, "cursor": "page-1"}) == {
+        "path": "/knowledge/docs",
         "entries": [],
         "nextCursor": "page-2",
         "truncated": True,
     }
-    assert harness.facade.calls[0][1]["query"] == KnowledgeFSListQuery(path="/sources", limit=100, cursor="page-1")
+    assert harness.facade.calls[0][1]["query"] == KnowledgeFSListQuery(
+        path="/knowledge/docs", limit=100, cursor="page-1"
+    )
     over = harness.refused("browse", {"limit": 101})
     assert over.startswith("Invalid arguments: limit:")
     assert harness.facade.called() == ["list_knowledge_fs"]
@@ -834,10 +857,25 @@ def test_a_long_outline_stops_at_400_sections_and_long_summaries_are_cut(harness
 
 
 @pytest.mark.parametrize("tool", ["get_document_outline", "read_document"])
-def test_a_document_that_is_still_processing_has_nothing_to_read_yet(harness: Harness, tool: str) -> None:
-    harness.facade.answers["get_logical_document"] = _logical(active=False)
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ("pending", "This document has no readable revision yet: it is still being processed. Try again later."),
+        # Regression: a failed document read as "may still be processing", so agents kept waiting.
+        (
+            "failed",
+            "This document has no readable revision: its processing failed. It has to be processed again "
+            "or uploaded again in the console (see the url from get_document); waiting will not help.",
+        ),
+        ("deleting", "This document is being deleted and can no longer be read."),
+    ],
+)
+def test_a_document_without_a_readable_revision_says_why(
+    harness: Harness, tool: str, status: str, expected: str
+) -> None:
+    harness.facade.answers["get_logical_document"] = _logical(active=False, status=status)
     message = harness.refused(tool, {"documentId": "doc-1"})
-    assert message == "This document has no readable revision yet (it may still be processing)."
+    assert message == expected
     assert harness.facade.called() == ["get_logical_document"]
     assert harness.events[-1]["error"] == message
     assert harness.events[-1]["knowledge_base_id"] == KB
@@ -993,19 +1031,45 @@ def _finding(
     )
 
 
-def _tidy(harness: Harness, findings: list[TidyFinding], next_cursor: str | None = None) -> None:
+class _TidyState(TypedDict, total=False):
+    enabled: bool
+    conflicts: bool
+    scanning: int
+
+
+def _tidy(
+    harness: Harness,
+    findings: list[TidyFinding],
+    next_cursor: str | None = None,
+    *,
+    enabled: bool = True,
+    conflicts: bool = True,
+    scanning: int = 1,
+    counts: tuple[TidyFindingCount, ...] | None = None,
+) -> None:
     harness.facade.answers["get_tidy_summary"] = TidySummary(
-        findings=(TidyFindingCount(status=TidyFindingStatus.OPEN, kind=TidyFindingKind.CONFLICT, count=2),),
-        documents=TidyDocumentProgress(pending=0, scanning=1, complete=5, failed=0),
+        findings=(TidyFindingCount(status=TidyFindingStatus.OPEN, kind=TidyFindingKind.CONFLICT, count=2),)
+        if counts is None
+        else counts,
+        documents=TidyDocumentProgress(pending=0, scanning=scanning, complete=5, failed=0),
         model_calls=9,
         current=None,
     )
     harness.facade.answers["list_tidy_findings"] = TidyFindingPage(items=tuple(findings), next_cursor=next_cursor)
+    harness.facade.answers["get_tidy_settings"] = TidySettings(
+        enabled=enabled, conflicts=conflicts, revision=3, last_error=None, updated_at="2026-11-01T08:00:00Z"
+    )
 
 
 def test_tidy_findings_quote_both_sides_and_link_to_the_review_page(harness: Harness) -> None:
     _tidy(harness, [_finding("f" * 64, "similar", 0.93456), _finding("e" * 64, "conflict", None)], next_cursor="c" * 64)
     assert harness.read("list_tidy_findings", {}) == {
+        "tidy": {
+            "enabled": True,
+            "conflictDetection": True,
+            "documents": {"pending": 0, "scanning": 1, "complete": 5, "failed": 0},
+        },
+        "note": "Tidy is still scanning (5 of 6 documents done); findings may be incomplete.",
         "counts": [{"status": "open", "kind": "conflict", "count": 2}],
         "findings": [
             {
@@ -1056,7 +1120,46 @@ def test_tidy_findings_quote_both_sides_and_link_to_the_review_page(harness: Har
     assert harness.facade.calls == [
         ("get_tidy_summary", SCOPE),
         ("list_tidy_findings", {**SCOPE, "filters": TidyFindingFilter(status=TidyFindingStatus.OPEN)}),
+        ("get_tidy_settings", SCOPE),
     ]
+
+
+@pytest.mark.parametrize(
+    ("state", "tidy", "note"),
+    [
+        # Regression: with Tidy off the result was two empty lists, which reads as "no duplicates".
+        (
+            {"enabled": False, "scanning": 0},
+            {"enabled": False, "conflictDetection": False},
+            "Tidy is turned off for this knowledge base, so nothing was checked: no findings does not "
+            "mean there are no duplicates or conflicts. Its managers can turn it on at reviewUrl.",
+        ),
+        (
+            {"conflicts": False, "scanning": 0},
+            {"enabled": True, "conflictDetection": False},
+            "Conflict detection is off: only duplicate and similar documents are reported.",
+        ),
+        ({"scanning": 0}, {"enabled": True, "conflictDetection": True}, None),
+    ],
+)
+def test_tidy_findings_say_what_was_checked_when_there_is_nothing_to_report(
+    harness: Harness, state: _TidyState, tidy: dict[str, object], note: str | None
+) -> None:
+    _tidy(
+        harness,
+        [],
+        counts=(),
+        enabled=state.get("enabled", True),
+        conflicts=state.get("conflicts", True),
+        scanning=state.get("scanning", 1),
+    )
+    assert harness.read("list_tidy_findings", {}) == {
+        "tidy": {**tidy, "documents": {"pending": 0, "scanning": 0, "complete": 5, "failed": 0}},
+        **({"note": note} if note else {}),
+        "counts": [],
+        "findings": [],
+        "reviewUrl": f"{CONSOLE}/datasets/new/{KB}/tidy",
+    }
 
 
 def test_tidy_findings_filter_by_kind_and_status_and_cut_long_quotes(harness: Harness) -> None:
@@ -1089,7 +1192,7 @@ READS: dict[str, tuple[dict[str, object], str]] = {
 }
 NOT_FOUND = "Not found."
 FORBIDDEN = "Your account may not do this in that knowledge base."
-REJECTED = "The request was rejected by the knowledge service."
+REJECTED = "The knowledge service refused the request as invalid: change the arguments, retrying as is will not help."
 UNAVAILABLE = "This knowledge base is not available right now."
 RETRY = "The knowledge service is temporarily unavailable; retry shortly."
 FAILURES: list[tuple[Exception, str, bool]] = [
@@ -1100,6 +1203,55 @@ FAILURES: list[tuple[Exception, str, bool]] = [
     (KnowledgeFSOperationUnavailableError("capability secret-key missing"), UNAVAILABLE, False),
     (RuntimeError("connection to 10.0.0.5:secret refused"), RETRY, True),
 ]
+
+
+def test_a_refusal_says_what_the_public_error_contract_says_and_which_fields(harness: Harness) -> None:
+    """Regression: every refusal read the same, so an agent could not tell a bad argument from an outage."""
+    harness.facade.failures["open_knowledge_fs_node"] = KnowledgeFSProductRequestRejectedError(
+        status_code=400, violations=[{"field": ["nodeId"], "type": "invalid_string"}]
+    )
+    assert harness.refused("read_chunk", {"nodeId": "not-a-node"}) == f"{REJECTED} Refused: nodeId."
+
+    harness.facade.failures["list_knowledge_fs"] = KnowledgeFSProductRequestRejectedError(
+        status_code=503,
+        failure=KnowledgeFSFailure(
+            code="KNOWLEDGE_FS_UNAVAILABLE",
+            message="A service required by Agent Knowledge Base is temporarily unavailable.",
+            details={},
+        ),
+    )
+    message = harness.refused("browse", {})
+    assert message == (
+        "The knowledge service could not do this right now; retry later. [KNOWLEDGE_FS_UNAVAILABLE] "
+        "A service required by Agent Knowledge Base is temporarily unavailable."
+    )
+
+
+@pytest.mark.parametrize("mode", ["deep", "research"])
+def test_a_search_mode_that_is_not_ready_points_the_agent_at_fast(harness: Harness, mode: str) -> None:
+    harness.facade.failures["retrieve_evidence"] = KnowledgeFSProductRequestRejectedError(status_code=503)
+    assert harness.refused("search", {"query": "refunds", "mode": mode}) == (
+        "The knowledge service could not do this right now; retry later. "
+        f"Mode '{mode}' may not be ready for this knowledge base; search again with mode 'fast'."
+    )
+    # An invalid request is the caller's to fix in any mode, and fast has nothing to fall back to.
+    harness.facade.failures["retrieve_evidence"] = KnowledgeFSProductRequestRejectedError(status_code=422)
+    assert harness.refused("search", {"query": "refunds", "mode": mode}) == REJECTED
+    harness.facade.failures["retrieve_evidence"] = KnowledgeFSProductRequestRejectedError(status_code=503)
+    assert harness.refused("search", {"query": "refunds", "mode": "fast"}) == (
+        "The knowledge service could not do this right now; retry later."
+    )
+
+
+def test_a_request_the_knowledge_service_did_not_answer_in_time_says_so(harness: Harness) -> None:
+    failure = KnowledgeFSProductRemoteError("KnowledgeFS request failed")
+    failure.__cause__ = httpx.ReadTimeout("10.0.0.5:secret timed out")
+    harness.facade.failures["cat_knowledge_fs"] = failure
+    message = harness.refused("read_path", {"path": "/knowledge/handbook.md"})
+    assert message == (
+        "The knowledge service took too long to answer. Ask for less at once (a narrower path or a "
+        "smaller limit) or retry shortly."
+    )
 
 
 def test_every_knowledge_base_tool_is_covered_by_the_failure_table() -> None:

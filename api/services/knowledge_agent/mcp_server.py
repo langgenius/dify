@@ -17,6 +17,7 @@ from enum import StrEnum
 from functools import cache
 from typing import Any, Protocol, TypedDict
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from core.mcp import types as mcp_types
@@ -95,10 +96,14 @@ class _Args(BaseModel):
 
 _KNOWLEDGE_BASE_ARGUMENT = "knowledgeBaseId"
 # The argument models repeat the constraints of the KnowledgeFS queries the tools build, so the
-# advertised schema refuses what the knowledge service would refuse. The paths are those of
-# ``KNOWLEDGE_FS_PATH_PATTERN`` without the /workspaces root, which agents do not read.
-_FsPath = r"^/(?:sources|knowledge|evidence)(?:/[^/\s]+)*$"
-_FsFilePath = r"^/(?:sources|knowledge|evidence)(?:/[^/\s]+)+$"
+# advertised schema refuses what the knowledge service would refuse. Of the roots in
+# ``KNOWLEDGE_FS_PATH_PATTERN`` only /knowledge is served by the routes these tools call: the
+# service answers 400 for /sources and /evidence there, so they are not offered to agents.
+_FsPath = r"^/knowledge(?:/[^/\s]+)*$"
+_FsFilePath = r"^/knowledge(?:/[^/\s]+)+$"
+# How long the knowledge service scans for one grep call. It answers what it found so far with a
+# cursor, well inside this server's own request timeout, instead of being cut off with nothing.
+_GREP_SCAN_MS = 6_000
 _MAX_FS_PATH = 4_096
 _NOT_BLANK = r"\S"
 
@@ -300,14 +305,17 @@ TOOLS: tuple[_Tool, ...] = (
         "grep",
         "Exact text search",
         "Exact text search (words, error codes, numbers, names) across the documents of a knowledge base. "
-        "Returns matching snippets with the nodeId to open with read_chunk.",
+        "Returns matching snippets with the path to open with read_path (and a nodeId for read_chunk when "
+        "the match is a single passage). A large knowledge base is searched a part at a time: while the "
+        "result has nextCursor, call again with it, even when a page has no matches.",
         _GrepArgs,
     ),
     _Tool(
         "browse",
         "Browse",
         "List a folder of the knowledge base's virtual file system: /knowledge holds the documents and the "
-        "views by extracted entities, topics and communities when they are built; /sources lists sources.",
+        "views by extracted entities, topics and communities when they are built. Use list_documents for "
+        "the uploaded documents and their status.",
         _BrowseArgs,
     ),
     _Tool(
@@ -350,8 +358,9 @@ TOOLS: tuple[_Tool, ...] = (
     _Tool(
         "list_tidy_findings",
         "Tidy findings",
-        "Tidy review results (when its managers turned Tidy on): duplicate documents, largely similar "
-        "documents and possibly conflicting facts, each with the quoted passages on both sides.",
+        "Tidy review results: duplicate documents, largely similar documents and possibly conflicting "
+        "facts, each with the quoted passages on both sides. `tidy` says whether its managers turned Tidy "
+        "on and how far the scan is; no findings means no problems only when it is on and has finished.",
         _TidyArgs,
     ),
 )
@@ -570,12 +579,24 @@ class KnowledgeAgentMcpServer:
         return result
 
     def _tool_search(self, scope: _Scope, args: _SearchArgs) -> dict[str, Any]:
-        response = self._facade.retrieve_evidence(
-            **scope,
-            payload=_downstream(
-                KnowledgeFSRetrievalTestPayload, {"query": args.query, "mode": args.mode, "include_text": True}
-            ),
-        )
+        from services.knowledge_fs.errors import KnowledgeFSProductRequestRejectedError
+
+        try:
+            response = self._facade.retrieve_evidence(
+                **scope,
+                payload=_downstream(
+                    KnowledgeFSRetrievalTestPayload, {"query": args.query, "mode": args.mode, "include_text": True}
+                ),
+            )
+        except KnowledgeFSProductRequestRejectedError as exc:
+            if args.mode in (_SearchMode.DEEP, _SearchMode.RESEARCH) and exc.status_code in _UNAVAILABLE_STATUS:
+                # These modes need more than a reasoning model (a built graph, a page index); the
+                # agent can still get an answer the other way.
+                raise KnowledgeAgentToolError(
+                    f"{_rejected_message(exc)} Mode '{args.mode.value}' may not be ready for this knowledge "
+                    "base; search again with mode 'fast'."
+                ) from exc
+            raise
         budget = _Budget(MAX_RESULT_TEXT)
         items = response.items[: args.max_results or 10]
         results = []
@@ -607,29 +628,38 @@ class KnowledgeAgentMcpServer:
         }
 
     def _tool_grep(self, scope: _Scope, args: _GrepArgs) -> dict[str, Any]:
+        limit = args.limit or 20
         response = self._facade.grep_knowledge_fs(
             **scope,
             query=_downstream(
                 KnowledgeFSGrepQuery,
                 {
                     "path": args.path or "/knowledge",
-                    "limit": args.limit or 20,
+                    "limit": limit,
                     "cursor": args.cursor,
                     "query": args.pattern,
+                    "timeout_ms": _GREP_SCAN_MS,
                 },
             ),
         )
         budget = _Budget(MAX_RESULT_TEXT)
+        matches = [
+            {
+                **({"nodeId": match.node_id} if match.node_id else {}),
+                "path": match.path,
+                "snippet": budget.take(match.snippet, 1_000),
+            }
+            for match in response.matches
+        ]
         return {
-            "matches": [
-                {
-                    **({"nodeId": match.node_id} if match.node_id else {}),
-                    "path": match.path,
-                    "snippet": budget.take(match.snippet, 1_000),
-                }
-                for match in response.matches
-            ],
+            "matches": matches,
             **_page(response.next_cursor, budget.truncated or bool(response.truncated)),
+            # A page short of matches with a cursor is a scan that ran out of time, not the end.
+            **(
+                {"note": "Not everything was searched yet. Call again with nextCursor to continue."}
+                if response.next_cursor and len(matches) < limit
+                else {}
+            ),
         }
 
     def _tool_browse(self, scope: _Scope, args: _BrowseArgs) -> dict[str, Any]:
@@ -710,7 +740,7 @@ class KnowledgeAgentMcpServer:
             context=_request_context(scope), control_space_id=scope["control_space_id"], document_id=args.document_id
         )
         if document.active is None:
-            raise KnowledgeAgentToolError("This document has no readable revision yet (it may still be processing).")
+            raise KnowledgeAgentToolError(_UNREADABLE.get(document.status, _UNREADABLE["pending"]))
         return document.active
 
     def _tool_get_document_outline(self, scope: _Scope, args: _DocumentArgs) -> dict[str, Any]:
@@ -794,6 +824,24 @@ class KnowledgeAgentMcpServer:
             control_space_id=control_space_id,
             filters=TidyFindingFilter(status=args.status or TidyFindingStatus.OPEN, kind=args.kind, cursor=args.cursor),
         )
+        settings = self._tidy.get_settings(context=context, control_space_id=control_space_id)
+        progress = summary.documents
+        unfinished = progress.pending + progress.scanning
+        # An empty list reads as "nothing wrong" unless the result says what was actually checked.
+        if not settings.enabled:
+            note = (
+                "Tidy is turned off for this knowledge base, so nothing was checked: no findings does not "
+                "mean there are no duplicates or conflicts. Its managers can turn it on at reviewUrl."
+            )
+        elif unfinished:
+            note = (
+                f"Tidy is still scanning ({progress.complete} of {progress.complete + unfinished + progress.failed} "
+                "documents done); findings may be incomplete."
+            )
+        elif not settings.conflicts:
+            note = "Conflict detection is off: only duplicate and similar documents are reported."
+        else:
+            note = None
         budget = _Budget(MAX_RESULT_TEXT)
 
         def side(evidence: TidyEvidence) -> dict[str, Any]:
@@ -806,6 +854,18 @@ class KnowledgeAgentMcpServer:
             }
 
         return {
+            "tidy": {
+                "enabled": settings.enabled,
+                "conflictDetection": settings.enabled and settings.conflicts,
+                "documents": {
+                    "pending": progress.pending,
+                    "scanning": progress.scanning,
+                    "complete": progress.complete,
+                    "failed": progress.failed,
+                },
+                **({"lastError": settings.last_error.value} if settings.last_error else {}),
+            },
+            **({"note": note} if note else {}),
             "counts": [
                 {"status": row.status.value, "kind": row.kind.value, "count": row.count} for row in summary.findings
             ],
@@ -885,8 +945,59 @@ def _upstream_message(exc: Exception) -> str:
     if isinstance(exc, (PermissionError, KnowledgeFSAccessDeniedError)):
         return "Your account may not do this in that knowledge base."
     if isinstance(exc, KnowledgeFSProductRequestRejectedError):
-        return "The request was rejected by the knowledge service."
+        return _rejected_message(exc)
     if isinstance(exc, KnowledgeFSOperationUnavailableError):
         return "This knowledge base is not available right now."
     logger.warning("knowledge agent tool failed", exc_info=True)
+    if isinstance(exc.__cause__, httpx.TimeoutException):
+        return (
+            "The knowledge service took too long to answer. Ask for less at once (a narrower path or a "
+            "smaller limit) or retry shortly."
+        )
     return "The knowledge service is temporarily unavailable; retry shortly."
+
+
+# Why a document has nothing to read, by its status: a failed one will not become readable by waiting.
+_UNREADABLE = {
+    "pending": "This document has no readable revision yet: it is still being processed. Try again later.",
+    "failed": (
+        "This document has no readable revision: its processing failed. It has to be processed again "
+        "or uploaded again in the console (see the url from get_document); waiting will not help."
+    ),
+    "deleting": "This document is being deleted and can no longer be read.",
+}
+# Statuses that say the service could not do it now, as opposed to refusing what was asked.
+_UNAVAILABLE_STATUS = frozenset({429, 503, 504})
+_REJECTED_BY_STATUS = {
+    400: "The knowledge service refused the request as invalid: change the arguments, retrying as is will not help.",
+    403: "The knowledge service refused access to this.",
+    409: "The request conflicts with the knowledge base's current state; read it again and retry.",
+    413: "The request is too large for the knowledge service; ask for less at once.",
+    422: "The knowledge service refused the request as invalid: change the arguments, retrying as is will not help.",
+    429: "The knowledge service is receiving too many requests; retry later.",
+    503: "The knowledge service could not do this right now; retry later.",
+    504: "The knowledge service ran out of time on this request; ask for less at once or retry later.",
+}
+
+
+def _rejected_message(exc: Any) -> str:
+    """What a refusal by the knowledge service means for the caller's next step.
+
+    Built only from what the service's public error contract exposes: the status, its public error
+    code with this server's own wording for it, and the names of the refused fields. Upstream
+    diagnostic text never reaches the agent.
+    """
+    message = _REJECTED_BY_STATUS.get(exc.status_code, "The request was rejected by the knowledge service.")
+    failure = exc.failure
+    if failure is not None:
+        message = f"{message} [{failure.code}] {failure.message}"
+    fields = sorted(
+        {
+            ".".join(str(part) for part in violation["field"])
+            for violation in exc.violations or []
+            if isinstance(violation.get("field"), list) and violation["field"]
+        }
+    )
+    if fields:
+        message = f"{message} Refused: {', '.join(fields)}."
+    return message
