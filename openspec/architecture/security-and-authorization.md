@@ -24,6 +24,7 @@ opposite failure — locks out members who were given access through sharing bec
 checked ownership.
 
 **Evidence.**
+
 - `f6561d8cc0d` fix(api): enforce dataset operation permissions (#42758) — delete, use, file
   delete and download routes all required the edit permission; each now requires its own.
 - `178c7f8176a` fix: guard model configuration with the configure-models permission (#47210);
@@ -57,6 +58,7 @@ target in the spelling only validation knows passes validation, the authorisatio
 nothing and is skipped, and the caller reaches resources outside its grant.
 
 **Evidence.**
+
 - `aeb882288dd` fix(knowledge-fs): close the MCP scope bypass and address review findings — the
   check did `raw.get("knowledgeBaseId")` and ran only `if isinstance(…, str)`, while the models
   had `populate_by_name=True` and accepted `knowledge_base_id`.
@@ -81,6 +83,7 @@ resource was unshared or an admin switched the feature off — for as long as th
 nobody able to see or cut it.
 
 **Evidence.**
+
 - `56b627899eb` fix(knowledge-fs): address low-severity review findings — "a tool call re-checks
   authorisation in two statements instead of seven": the pressure to cache was removed by making
   the check cheap.
@@ -107,6 +110,7 @@ bearer behind: the UI says "disconnected" while the client refreshes and carries
 reuse detection a copied token and the original keep refreshing side by side.
 
 **Evidence.**
+
 - `aeb882288dd` — `api/repositories/knowledge_agent_grant_repository.py` created as the single
   revocation; the account session list switched to it.
 - `56b627899eb` — "a rotated access token is refused at once (cache invalidated after commit,
@@ -132,6 +136,7 @@ credential issued for that call.
 credential; a general token accepted at a scoped endpoint bypasses the grant's chosen resources.
 
 **Evidence.**
+
 - `b5722ed5572` fix(api): enforce dataset service API token scope (#44840) — a resource access
   token could list and reach datasets outside its scope.
 - `f183e0364b1` fix(api): let resource-scoped PATs discover their workspaces (#46610).
@@ -161,6 +166,7 @@ equal to its own origin, so "allow the request host" allows the attacker. A cach
 built from `Host` lets one caller poison the URLs served to the next.
 
 **Evidence.**
+
 - `56b627899eb` — "The Origin allow-list holds configured origins only; discovery built from the
   Host header is not cacheable."
 - `api/services/knowledge_agent/__init__.py` › `knowledge_agent_origin_allowed`;
@@ -184,6 +190,7 @@ share a proxy address or an attacker rotates addresses; a 429 without `Retry-Aft
 hammer.
 
 **Evidence.**
+
 - `e7e8dde32fb` fix(knowledge-fs): group Tidy findings across pages and harden client registration
   limits — "The … counter was INCR then EXPIRE; a crash between them blocked the address for
   good. The counter is created with its expiry, a deployment-wide ceiling bounds abuse when
@@ -211,6 +218,7 @@ arbitrary memory in a worker; an error page stored as "the file" poisons everyth
 an unproxied request reaches internal addresses.
 
 **Evidence.**
+
 - `api/AGENTS.md` — "route outbound HTTP through the existing SSRF-safe owner in
   `core.helper.ssrf_proxy`".
 - `56b627899eb` — "Request bodies and client metadata documents are capped while reading."
@@ -240,6 +248,7 @@ it are never looked up or echoed.
 of resources they have no access to — an enumeration of other teams' data.
 
 **Evidence.**
+
 - `56b627899eb` — "The blocked knowledge bases shown to a member are limited to those the member
   can read."
 - `api/services/knowledge_agent/policy.py` › `blocked_knowledge_bases`.
@@ -263,6 +272,7 @@ an anonymous webhook caller; logs that echo tokens or environment values turn th
 the leak.
 
 **Evidence.**
+
 - `d2fe62a9fd7` fix: replace str(e) with generic messages in error responses (#43049) —
   `InternalServerError(str(e))` replaced by logging plus a generic error.
 - `50454ab9bd3` fix(trigger): stop leaking internal exception text from webhook 500 responses
@@ -293,6 +303,7 @@ unencoded token or path parameter changes the URL it was put into; a stored file
 runs script in the application's origin.
 
 **Evidence.**
+
 - `0e92c72ad9d` fix(api): escape LIKE wildcards in snippet keyword search (#44708);
   `85ae1eb1647` fix: fix skill search not escape (#44922).
 - `f57fca6430e` fix(api): percent-encode custom tool path parameters (#45965);

@@ -22,6 +22,7 @@ workspace's data; an artefact stored under the wrong owner is later invisible to
 belongs to or visible to someone else.
 
 **Evidence.**
+
 - `docs/BACKEND_SQLALCHEMY.md` › "Enforce tenant_id scoping on shared-resource queries";
   `docs/BACKEND_ARCHITECTURE.md` › Adapters ("Every statement filters by the complete owner
   chain") and Review checks.
@@ -48,6 +49,7 @@ outside it or on a closed transaction, a failure in between leaves half of the d
 persisted, and a "missing" row is reported for data the same request just wrote.
 
 **Evidence.**
+
 - `efaaa82b6f5` fix(api): stage hit-testing query log with flush instead of committing caller
   session (#44084) — a logging helper's `session.commit()` closed the caller's transaction before
   its next lookup.
@@ -83,6 +85,7 @@ all of them time out. A lock held across a slow call expires before the work end
 protecting anything.
 
 **Evidence.**
+
 - `docs/BACKEND_SQLALCHEMY.md` › "Keep transaction windows short: avoid network I/O, heavy
   computation, or unrelated work inside the transaction"; `docs/BACKEND_ARCHITECTURE.md` ›
   "Keep external I/O outside open transactions."
@@ -119,6 +122,7 @@ and leaves orphans. An effect that fails the call after the commit loses a resul
 asked for again.
 
 **Evidence.**
+
 - `docs/BACKEND_ARCHITECTURE.md` › Business rules ("Trigger side effects after the write commits")
   and the outbox paragraph.
 - `56b627899eb` — "a rotated access token is refused at once (cache invalidated after commit,
@@ -148,6 +152,7 @@ documentation names the mechanism.
 redeemed twice, a revoked record is written to again, a per-tenant limit is exceeded.
 
 **Evidence.**
+
 - `docs/BACKEND_ARCHITECTURE.md` › Consistency; `docs/BACKEND_SQLALCHEMY.md` › "Protect write
   paths with concurrency safeguards".
 - `d7e47538d87` fix: consume OAuth proxy contexts atomically (#46001) — `redis.get` followed by
@@ -182,6 +187,7 @@ released before normal I/O.
 a row, or the second overwrites what the first saved.
 
 **Evidence.**
+
 - `c6a3bdb00d9` fix(workflow): serialize concurrent draft initialization (#47178) —
   `api/services/workflow/draft_creation_lock.py`; competing first saves create one draft and the
   loser is told about the conflict.
@@ -213,6 +219,7 @@ resources are missing, tools beyond the first page do not exist, and a permissio
 find the member it should offer.
 
 **Evidence.**
+
 - `56b627899eb` — "a grant's knowledge bases are resolved by id, not by scanning a capped list".
 - `36f9bb69e6c` fix(mcp): collect all tool discovery pages (#43842) — only the first page of a
   remote server's tool list was read.
@@ -236,6 +243,7 @@ pages. A retained `ORDER BY` makes the database sort the whole match set just to
 saturates I/O on large tables.
 
 **Evidence.**
+
 - `310c2e38a5b` fix(api): preserve timestamp ties in message pagination (#44023).
 - `d62f0791a0a` fix(api): strip ORDER BY from pagination count subquery (#45735) —
   `api/libs/pagination.py`.
@@ -259,6 +267,7 @@ performance contract, a test asserts it.
 and times out for the customers with real data.
 
 **Evidence.**
+
 - `a709c29669e` perf(api): batch segment list child chunks and attachments (#45050).
 - `26b4798e880` perf(dataset): fix N+1 database insert bottleneck in Notion sync (#39899).
 - `afc63faa9d8` perf: check a credential's policy once per provider configuration (#46441).
@@ -285,6 +294,7 @@ provides.
 silently compares wrongly, for every self-hosted MySQL deployment.
 
 **Evidence.**
+
 - `docs/BACKEND_DATABASE_SCHEMA.md` › "Avoid PostgreSQL-only dialect usage in models", "Guard
   migration incompatibilities with dialect checks and shared types".
 - `f43d1ae77e5` fix(api): sort installed apps without NULLS LAST for MySQL (#44029).
@@ -312,6 +322,7 @@ bookkeeping row, and an everyday action that triggers the sweep fails for reason
 what the user did. It happened twice in the same table.
 
 **Evidence.**
+
 - `d71c36086bc` fix: allow workspace membership changes after KnowledgeFS initialization (#45564)
   — removing a member failed because an audit-only anchor row was treated as a resource with a
   missing revision.
@@ -339,6 +350,7 @@ that no longer exists; a task the worker never imported is rejected as unregiste
 silently does not happen; an unbounded fan-out or leaked result connection exhausts the broker.
 
 **Evidence.**
+
 - `api/AGENTS.md` › "Celery tasks that may be retried or redelivered must keep side effects
   idempotent and log affected resource identifiers."
 - `06b8640c4ae` fix(api): discard index entries of documents deleted during indexing (#44364).
@@ -371,6 +383,7 @@ treated as "done" and stays for normal retry.
 against a deleted target fill the queue and the logs and block whatever waits behind them.
 
 **Evidence.**
+
 - `d8ec14027ed` fix(api): mark async workflow trigger log FAILED when dispatch raises (#42148)
   (#43009).
 - `a30dd002ee8` fix(agent): finalize run as failed when run_started cannot be appended (#43959).
@@ -396,6 +409,7 @@ every later workspace starts from; a shared client's cookie jar replays one tena
 cookie on another tenant's request.
 
 **Evidence.**
+
 - `2d5c83d2b6f` fix(api): keep tenant model defaults out of the shared app template (#45290) —
   `.copy()` replaced by `deepcopy`.
 - `afc63e57b86` fix(api): keep SSRF client cookies within one request (#44672) — "The pooled SSRF

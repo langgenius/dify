@@ -27,6 +27,7 @@ destructive option steers people into it; a confirmation for a harmless action, 
 "localhost:52159", trains people to approve without reading.
 
 **Evidence.**
+
 - `6e049b1ad51` feat(tidy): adopt one side of a conflict by patching the other document's indexed
   passage — "every reindex entry point (row menu, bulk toolbar, document page) now asks first and
   says so".
@@ -60,6 +61,7 @@ or rebuild; a dialog that closes on failure prints the error away from the contr
 it and loses what the user typed.
 
 **Evidence.**
+
 - `56b627899eb` fix(knowledge-fs): address low-severity review findings — "the bulk and detail
   confirmations close when the action becomes unavailable and cannot be confirmed twice";
   `aeb882288dd` — "consent cannot be submitted twice", "A failed dialog action no longer
@@ -93,6 +95,7 @@ vanish or switch variant for a few frames, focus cannot return to the trigger, a
 mutation's state leaks into the next opening.
 
 **Evidence.**
+
 - `5f16a632706` fix(web): align dialog mutation cleanup with session lifetime (#44623);
   `09ec59c7b80` fix(web): align dialog lifecycles across accounts, knowledge, apps, skills, and
   workflows (#46487); `cfe6367531f` fix(web): preserve tool deletion confirmation lifecycle
@@ -120,6 +123,7 @@ content updates (clearing a value, typing in a search box).
 and have to find their place again.
 
 **Evidence.**
+
 - `12ab116fffd` fix(web): preserve focus and align deletion dialog lifecycles (#44743).
 - `6ec4738a73c` fix(web): restore row focus after deleting resource access tokens (#46908);
   `fd8d0440424` fix(web): restore list focus after deleting an IP policy (#46819);
@@ -147,6 +151,7 @@ or a native `<form>`) with visible labels, accessible errors at the field and a 
 does nothing because the button is a click handler outside a form.
 
 **Evidence.**
+
 - `web/AGENTS.md` › Package Contracts ("Give save and submit flows a real form boundary with
   visible labels and accessible errors"); `packages/dify-ui/docs/forms.md`.
 - `f1b8e7f08bd` fix(web): keep draft dialogs open on backdrop press (#46778).
@@ -170,6 +175,7 @@ where a stale selection, an error on the wrong surface and a per-page grouping b
 per row multiplies mounted mutations and makes focus return impossible to reason about.
 
 **Evidence.**
+
 - `aeb882288dd` — a page of about 800 lines "is split into data hooks, a settings card, the …
   lists and one dialog per variant"; `56b627899eb` — an 861-line cards file "is split by card
   type"; "A document row mounts its reindex confirmation only when asked".
@@ -195,6 +201,7 @@ no label or filter entry and such items cannot be reached. With `satisfies`, a m
 the contract does not compile until it has an entry.
 
 **Evidence.**
+
 - `aeb882288dd` — "Kinds and statuses have one typed registry" (`web/features/new-rag/tidy/kinds.ts`);
   "Agents have one registry" (`web/features/new-rag/agent-access/agents.ts`).
 - `33fe3ac7ac3` — named enums in the generated schema give the registry its key type
@@ -217,6 +224,7 @@ key or falls back silently; a locale filled by copying another shows the wrong s
 terminology.
 
 **Evidence.**
+
 - `web/AGENTS.md` — "When adding or renaming a key, update every supported locale with the correct
   localized value."
 - `c00770708c1` feat(tidy): call the feature 内容体检 in Chinese and translate its name in other
@@ -247,6 +255,7 @@ assistive technology; a hand-built menu has no arrow-key navigation or focus ret
 colour is unreadable in dark mode.
 
 **Evidence.**
+
 - `web/AGENTS.md` › Package Contracts; `web/docs/landmarks.md`.
 - `47b92be2c68` fix(web): drop redundant cursor-pointer and turn click-only divs into buttons
   (SNP-1321) (#47478).
@@ -274,6 +283,7 @@ module's real interface; a cycle makes load order decide which value is `undefin
 `{value && <X/>}` with a number prints a stray `0`.
 
 **Evidence.**
+
 - `33fe3ac7ac3` — "Web: exports nobody imports are no longer exported; one conditional render no
   longer risks leaking a value".
 - `fb10acdf221` refactor(web): eliminate circular dependencies in workflow components (#47538);
@@ -299,6 +309,7 @@ bundle size past the reporting thresholds explains why in the pull request.
 show an editor, including the public web app.
 
 **Evidence.**
+
 - `b1fbb695b2a` perf(web): lazy-load Monaco CodeEditor to drop it from public initial bundles
   (#47589); `5f6bb5e6d38` perf(workflow): lazy load node configuration panels (#42970).
 - `web/docs/bundle-size.md`.
@@ -319,6 +330,7 @@ tree per breakpoint, copy the media query into state, or use width as a device c
 local state; state and screen disagree after the width changes.
 
 **Evidence.**
+
 - `web/docs/responsive-layout.md`.
 - `4fdf900f2a0` fix(web): keep marketplace catalog focus when the header slot hides on resize
   (#47097) — focus was lost when a breakpoint swapped the element that held it.

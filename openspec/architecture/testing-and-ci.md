@@ -32,6 +32,7 @@ that one and pushing reveals the next. A formatter-only difference fails CI like
 on a branch that deploys it blocks the deploy for everyone.
 
 **Evidence.**
+
 - `33fe3ac7ac3` fix(knowledge-fs): satisfy the repository style guards and cover the agent-access
   backend — "CI's Python Style job stopped at the first guard; the rest were failing behind it."
 - `cec42af64f3` fix(knowledge-fs): repair Tidy CI contract checks — pushed without the contract
@@ -60,6 +61,7 @@ real classes do not have, so they cannot catch an authorisation bypass or a race
 always succeeds lets a concurrency or expiry fix "pass" with the bug still present.
 
 **Evidence.**
+
 - `api/README.md` › Testing — "Test real production behavior with real objects. Do not use mocks,
   `SimpleNamespace`, or other shortcuts that bypass real testing."
 - `33fe3ac7ac3` — "Tests use real classes instead of Mock, SimpleNamespace, cast or constructor
@@ -89,6 +91,7 @@ bugs, and a coverage gate then fails the pull request after the fact. A fix with
 reproducing test comes back.
 
 **Evidence.**
+
 - `api/README.md` › Testing (mirrored layout); `web/docs/test.md` › Testing Mindset, Workflow
   ("For a behavior change or bug fix, establish the failing case first when practical").
 - `33fe3ac7ac3` — more than 3 000 lines of behaviour-level tests added in one commit after review
@@ -116,6 +119,7 @@ cannot remove a check unnoticed.
 succeed.
 
 **Evidence.**
+
 - `aeb882288dd`, `56b627899eb`, `e7e8dde32fb` — each fix arrives with an interleaving test in
   `api/tests/unit_tests/services/knowledge_agent/test_access_edges.py`.
 - `d7e47538d87` fix: consume OAuth proxy contexts atomically (#46001) — a concurrent-consumption
@@ -146,6 +150,7 @@ real network requests and control time zone, locale and randomness.
 skipped, and a skipped test hides the next real defect (DIFY-TEST-07).
 
 **Evidence.**
+
 - `web/docs/test.md` › Async, Time, and Isolation.
 - `9e75f341ab9` fix(api): isolate workflow archive retry sleep in tests (#47339) — the retry
   helper's `sleep` became patchable so tests no longer wait for real delays.
@@ -170,6 +175,7 @@ against the contract. It MUST NOT `vi.mock('@/service/…')`, stub `fetch`/`XMLH
 returns: it keeps passing after the request and response shapes changed.
 
 **Evidence.**
+
 - `web/docs/test.md` › Mock at Real Boundaries, API Data in Browser Specs.
 - `854931071ff` test(web): serve browser spec service calls from a contract-validated fake API
   (#46695); `edf20bad2a2` chore(web): guard browser spec ownership policy (#46007).
@@ -194,6 +200,7 @@ product is a product bug to fix, not a test to delete.
 never stopped — which the skip would have hidden.
 
 **Evidence.**
+
 - `web/docs/test.md` › Workflow (the `it.skip` / `it.fails` policy).
 - `8017daa9f68` test(web): skip browser specs that flake in CI (#46982).
 - `cd529ffd1cf` test(web): skip the overview activity retry spec that times out in CI (#47021) →
@@ -222,6 +229,7 @@ entries for rules about stale effects, unreachable controls and state copied in 
 each had to be worked off file by file.
 
 **Evidence.**
+
 - `c5bb93173b4` fix(web): eliminate unnecessary inline lint and TS suppressions (#47680);
   `419d41eac2d` fix(web): eliminate all react-hooks/exhaustive-deps suppressions (#47668);
   `5613273ee01` fix(web): eliminate all eslint-react/set-state-in-effect suppressions (#47675);
@@ -245,6 +253,7 @@ into the repository root gets its output path moved or ignored first.
 change and had to be removed by a follow-up commit; they remain in that branch's history.
 
 **Evidence.**
+
 - `c00770708c1` feat(tidy): call the feature 内容体检 in Chinese… — the stat shows `cov | Bin 0 ->
   9351168 bytes` and `glue-files | Bin 0 -> 1380 bytes` next to the locale files.
 - `617738bc4db` chore: remove local coverage output committed by mistake.
@@ -265,6 +274,7 @@ workflows use, and deployment-gate logic is itself tested.
 sharing that environment; a trigger that names a branch nobody pushes to silently runs no gate.
 
 **Evidence.**
+
 - `.github/workflows/knowledge-fs-ci.yml` — triggers on `main` and on a deployment branch; its
   coverage step notes "Mainline syncs are already gated on main; cover deployment-branch changes
   made after the newest sync instead of the merged diff."
@@ -289,6 +299,7 @@ Tests are renamed, merged into table-driven cases or deleted, the table still sa
 a reader trusts a guarantee that no longer exists.
 
 **Evidence.**
+
 - The first version of the knowledge-base specs kept a hand-written `verification.md` per
   capability. When the references were converted to `spec:` comments, 25 of the tests it cited
   could not be found in the repository: several had been folded into the table-driven

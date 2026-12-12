@@ -23,6 +23,7 @@ it keeps compiling and fails at runtime. A hand-written `useMutation` is invisib
 refresh that every write gets, so the screen keeps the old data.
 
 **Evidence.**
+
 - `web/AGENTS.md` › Package Contracts; `web/service/console/README.md` › Freshness ("forwarding
   hooks and handwritten API DTOs create a second owner").
 - `e0bbae0a54e` refactor(web): retire thin service wrappers and connect callers directly (#47574);
@@ -52,6 +53,7 @@ split into parts that are each atomic, and steps that must not be combined never
 has already changed under the remaining steps, and the action cannot be retried safely.
 
 **Evidence.**
+
 - `aeb882288dd` fix(knowledge-fs): close the MCP scope bypass and address review findings — "A
   keep-one merge is one request …, applied to every finding or none, instead of a sequence of
   requests with a cache refresh after each."
@@ -72,6 +74,7 @@ per-item actions remain.
 rest" leaves the members on the next page untouched while the user believes the group is settled.
 
 **Evidence.**
+
 - `e7e8dde32fb` fix(knowledge-fs): group Tidy findings across pages and harden client registration
   limits — "Open findings are now loaded across pages (up to a cap) before grouping … Past the
   cap, whole-group actions are withheld and the list says why."
@@ -94,6 +97,7 @@ lagging store looks like a new event and restarts work, and a form re-submits va
 now refuses so it can never be saved.
 
 **Evidence.**
+
 - `aeb882288dd` — "a selected copy that left its group falls back to the newest"; "Editing a
   connection drops knowledge bases that are blocked or gone".
 - `30d7fbbf4cc` fix(web): stop overview snapshot polling once tasks finish and re-enable skipped
@@ -124,6 +128,7 @@ happening, or keeps polling after every task finished: load on the API and its d
 open tab, for nothing.
 
 **Evidence.**
+
 - `56b627899eb` fix(knowledge-fs): address low-severity review findings — "polls only while a scan
   is active; when idle only the summary is read, once a minute."
 - `30d7fbbf4cc` — overview polling stops when tasks finish and resumes when one starts.
@@ -151,6 +156,7 @@ old row; an invalidation joins a read that started before the write and keeps th
 response.
 
 **Evidence.**
+
 - `web/service/console/README.md` › Policy ownership, Cache updates after writes.
 - `6b6bb591dbc` refactor(web): move shared mutation invalidation into cache policies (#47144);
   `1843f6dfa8e` refactor(web): split console cache policies by domain and centralize read
@@ -184,6 +190,7 @@ it, or — for queries that opted out — as an empty panel with no explanation;
 text replaces the server's reason (quota, name conflict, model not ready).
 
 **Evidence.**
+
 - `web/docs/toasts.md`.
 - `c3221f578a4` fix(web): keep error feedback at business boundaries (#45151).
 - `a5d95213de6` refactor(web): report request errors from the query cache instead of the fetch
@@ -214,6 +221,7 @@ found. Replacing the list with a skeleton on every keystroke unmounts the search
 is typing in.
 
 **Evidence.**
+
 - `e8b9a3c7fae` fix(web): search all New RAG documents and restore scrolling (#44818) — the
   client-side filter atom was removed; the list query takes `{ search, filter }`.
 - `aa15427c703` fix: paginate workspace members and search access permission candidates (#47461).
@@ -240,6 +248,7 @@ resets cursor and page. "Next" is disabled while placeholder data of the previou
 start, and a double click on Next during a transition skips a page.
 
 **Evidence.**
+
 - `56b627899eb` — "Back returns to the previous page of handled findings and scans."
 - `6a2da8a7d53` refactor(web): share nuqs contracts for navigation links (#46937).
 - `web/docs/test.md` › Dify Test Setup (use `web/test/nuqs-testing.tsx` and assert URL updates).
@@ -259,6 +268,7 @@ offered, so no item is unreachable.
 never be found again.
 
 **Evidence.**
+
 - `01567efb734` fix(tidy): keep the overlap card when a pair also has conflicts — folding one item
   into another "made it vanish from the list while the kind filter still counted it".
 - `aa15427c703` — the members page keeps the workspace total while paging.
@@ -280,6 +290,7 @@ the user's edits.
 first; two overlapping saves leave whichever answered last.
 
 **Evidence.**
+
 - `fbf95d3a044` fix(web): close golden question edits after the save succeeds (#46934).
 - `c63c55737d5` fix(web): prevent conflicting endpoint sessions during saves (#47393);
   `63069f5f47e` fix(web): protect model configuration while saving (#46867);
@@ -303,6 +314,7 @@ cancel rather than a timeout.
 an error that blames the content.
 
 **Evidence.**
+
 - `bf38ee59228` fix(web): stop aborting new RAG document uploads after 30s (#44965).
 - `a6ea1b0f9bd` fix(web): allow canceling workflow DSL exports (#46901).
 
@@ -322,6 +334,7 @@ alternative.
 call threw before any request was sent.
 
 **Evidence.**
+
 - `1848a09d8e3` fix(web): generate client IDs without crypto.randomUUID over plain HTTP (#46720)
   — four call sites switched to `uuid`, and the lint restriction was added.
 

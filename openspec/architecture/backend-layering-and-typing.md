@@ -25,6 +25,7 @@ every importer of the lower module; the two can then no longer be tested or spli
 handler that queries tables bypasses the owner scoping and transaction rules the service enforces.
 
 **Evidence.**
+
 - `docs/BACKEND_ARCHITECTURE.md` › Layers, Boundary contracts, Review checks;
   `docs/BACKEND_REPOSITORIES.md` › "Reach persistence only through consumer-owned ports".
 - `api/.importlinter` — about 140 contracts, for example `domain-boundary` and "Backend transport
@@ -56,6 +57,7 @@ another, clients cannot rely on the error `code`, and a caller's mistake reporte
 invites retries of a request that can never succeed.
 
 **Evidence.**
+
 - `docs/BACKEND_ARCHITECTURE.md` › Business rules ("Raise protocol errors and build responses only
   in the transport layer") and Transport layer step 4.
 - `03fe4879a43` fix(knowledge-fs): preserve model settings failure details (#44971) — the fix was
@@ -86,6 +88,7 @@ is split by use-case group in the change that adds the new responsibility, not l
 on one screen or tested without the rest; that is where the bugs were found.
 
 **Evidence.**
+
 - `docs/BACKEND_ARCHITECTURE.md` › Application services ("Split a large business area into shared
   contracts, ports, one module per use-case group, and adapters instead of one large module").
 - `aeb882288dd` — one 1 068-line access service was split into `authentication.py`,
@@ -110,6 +113,7 @@ and generated client schemas inline anonymous unions, so no consumer can key a t
 type.
 
 **Evidence.**
+
 - `api/AGENTS.md` › Typing Best Practises.
 - `33fe3ac7ac3` fix(knowledge-fs): satisfy the repository style guards and cover the agent-access
   backend — "Multi-value string Literals become StrEnums (same wire values); console schemas now
@@ -132,6 +136,7 @@ wrong type into "nothing happened"; a cast or bypassed constructor states a type
 not have, so the checker approves code that fails at runtime.
 
 **Evidence.**
+
 - `33fe3ac7ac3` — "No getattr: MCP tools dispatch through an explicit handler table; the grant
   repository narrows the statement result instead"; "Tests use real classes instead of Mock,
   SimpleNamespace, cast or constructor bypasses".
@@ -154,6 +159,7 @@ empty value, that encoding is normalised once at the boundary, not re-interprete
 executed behaviour disagree and nothing reports it.
 
 **Evidence.**
+
 - `api/AGENTS.md` › Typing ("Treat nullable types (`T | None`) strictly as union types; document
   the semantic meaning for each branch"; "verify that every added default … avoids masking unsafe
   runtime states").
@@ -182,6 +188,7 @@ malformed cursor travels downstream and comes back as an outage; a cache entry w
 version crashes the request that reads it.
 
 **Evidence.**
+
 - `api/AGENTS.md` › "Validate external values at boundaries with Pydantic v2 models or
   `TypeAdapter`"; "Reconstruct trusted internal references from validated database state after
   payload or async boundaries". `api/.ruff.toml` bans `flask_restx.reqparse` ("Use Pydantic
@@ -215,6 +222,7 @@ timestamps shift by the server's offset, differ between deployments, and a sched
 repeats a run when clocks change.
 
 **Evidence.**
+
 - `031a3ee8a01` fix(api): store retry attempt timestamps as UTC in the persistence layer (#45461);
   `741699a03de` fix(api): read the MCP provider updated_at as UTC in the console response
   (#45465); `bd0367cdfec` fix(api): read the START node sys.timestamp from the UTC clock (#44847)
@@ -243,6 +251,7 @@ a route that still answers while its feature is off exposes an unsupported surfa
 probes shows entry points that lead to errors.
 
 **Evidence.**
+
 - `api/AGENTS.md` › deployment edition guard; `scripts/check_no_new_deployment_edition.py`.
 - `f1739f12d76` fix: expose KnowledgeFS availability in workspace features (#45073) — the web had
   a server-side availability lookup of its own; the flag moved into the features payload.
@@ -268,6 +277,7 @@ implicit session ties a model to whatever request happens to be active: the same
 handler and fails, or silently holds a second connection, in a task.
 
 **Evidence.**
+
 - `docs/BACKEND_DATABASE_SCHEMA.md` › "Do not query other tables inside `@property`";
   `docs/BACKEND_ARCHITECTURE.md` › Business rules ("Below the transport layer, never read the
   tenant or account from framework globals").

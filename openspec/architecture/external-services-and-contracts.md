@@ -27,6 +27,7 @@ credential minted for them; a hand-written call has no permission mapping, no si
 contract check and breaks silently when the upstream changes.
 
 **Evidence.**
+
 - `api/AGENTS.md` › Billing And SaaS Calls — "Call billing and saas only through the generated
   functions" in `api/services/billing_client`; `api/.ruff.toml` bans reading
   `configs.dify_config.BILLING_API_URL` outside that package (TID251).
@@ -55,6 +56,7 @@ then registered (DIFY-EXT-01) and pinned (DIFY-EXT-05).
 public API exposes, and silently works for a subset of cases.
 
 **Evidence.**
+
 - `2127e0f308a` feat(tidy): resolve a conflict by adopting one side and rewriting the other
   document — implemented in the API as read source, substitute text, upload a new revision; it
   only worked for Markdown and plain-text sources.
@@ -83,6 +85,7 @@ have fixed; with raw upstream text, internal detail reaches the browser and Engl
 in a localised UI. Free text can be neither translated nor tested.
 
 **Evidence.**
+
 - `03fe4879a43` fix(knowledge-fs): preserve model settings failure details (#44971) — the failure
   was not part of the documented error shape; the fix declares a details model and writes it.
 - `3f72db6c4be` fix(knowledge): show precise document failure reasons and stages (#45128).
@@ -116,6 +119,7 @@ ranges that validation does not enforce, clients send calls that fail, and a sec
 spelling goes unnoticed (DIFY-SEC-02). An undocumented operation is used by guessing.
 
 **Evidence.**
+
 - `api/controllers/API_SCHEMA_GUIDE.md` › Principles ("Keep runtime validation and Swagger
   documentation wired to the same Pydantic model").
 - `aeb882288dd` — eleven hand-written tool schema blocks removed; "Tool input schemas are
@@ -151,6 +155,7 @@ review is done. CI does not clone the other service, so the pin is the only desc
 boundary it can verify.
 
 **Evidence.**
+
 - `cec42af64f3` fix(knowledge-fs): repair Tidy CI contract checks — a feature commit left the
   contract comparison out of date and CI failed.
 - `aeb882288dd`, `e7e8dde32fb`, `1e3f770acea` chore(knowledge-fs): pin the KnowledgeFS contract to
@@ -182,6 +187,7 @@ credentials stop working because a metering service is down, or a settings page 
 because one usage number failed to load.
 
 **Evidence.**
+
 - `3193f958dde` fix(api): keep custom model providers usable during billing outages (#47226) —
   "never persist an outage as a negative entitlement".
 - `290e81258dc` fix: keep Billing usable when storage usage fails (#47187).
@@ -208,6 +214,7 @@ body or a half-open stream leaks a connection until the pool is empty; a loop wi
 keeps a worker busy forever.
 
 **Evidence.**
+
 - `0ac99ea9f2c` perf(api): reuse one HTTP client per enterprise request class (#46246);
   `9ee668c94b5` perf(api): build the Celery Redis result backend once per worker process (#46274).
 - `d79bb35e385` perf(api): parallelize hosted moderation within a shared deadline (#47591);
