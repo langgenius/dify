@@ -1,5 +1,7 @@
 import type { ExternalAgentVerificationResponse } from '@dify/contracts/api/console/external-agents/types.gen'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { createInstance } from 'i18next'
+import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -13,8 +15,21 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
-import { ConnectExternalAgent } from '../components/connect-external-agent'
+import {
+  ConnectExternalAgent,
+  ConnectExternalAgentTrigger,
+} from '../components/connect-external-agent'
 import { createExternalOperation, createExternalVerification } from './external-connection-fixture'
+
+function ConnectExternalAgentHarness() {
+  const [handle] = useState(() => createDialogHandle())
+  return (
+    <>
+      <ConnectExternalAgentTrigger handle={handle} />
+      <ConnectExternalAgent handle={handle} />
+    </>
+  )
+}
 
 // boundary: observe events at the Amplitude integration.
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
@@ -77,7 +92,7 @@ async function setup() {
       <NavigationProvider>
         <I18nextProvider i18n={i18n}>
           <div className="p-8">
-            <ConnectExternalAgent />
+            <ConnectExternalAgentHarness />
           </div>
         </I18nextProvider>
       </NavigationProvider>

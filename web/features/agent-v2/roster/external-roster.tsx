@@ -1,16 +1,19 @@
 'use client'
 
 import type { GetExternalAgentsData } from '@dify/contracts/api/console/external-agents/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type {
   ExternalAgentConfirmationRequest,
   ExternalAgentEditRequest,
 } from './components/external-agent-actions'
+import type { ExternalAgentGuideEntryPoint } from './components/external-agent-guide-analytics'
+import type { ExternalAgentGuideConnection } from './components/external-agent-guide-dialog'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import {
   Select,
@@ -43,25 +46,33 @@ import { TagManagementDialogContent } from '@/features/tag-management/tag-manage
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
 import { AgentRosterSkeleton } from './components/agent-roster-skeleton'
-import { ConnectExternalAgent } from './components/connect-external-agent'
+import {
+  ConnectExternalAgent,
+  ConnectExternalAgentTrigger,
+} from './components/connect-external-agent'
 import {
   ExternalAgentConfirmationContent,
   ExternalAgentEditDialogContent,
 } from './components/external-agent-actions'
+import { ExternalAgentGuideDialogContent } from './components/external-agent-guide-dialog'
 import { ExternalAgentList } from './components/external-agent-list'
-import { externalRosterQueryParsers } from './query-params'
+import { externalRosterQueryParsers, rosterGuideQueryParsers } from './query-params'
 
 const EMPTY_STATUS_COUNTS = {
   enabled_count: 0,
   disabled_count: 0,
 } as const
 
-export function ExternalRoster() {
-  const workspace = useAtomValue(currentWorkspaceAtom)
-  return <ExternalRosterSession key={workspace.id} />
+type ExternalRosterProps = {
+  guideDialog: DialogHandle<ExternalAgentGuideEntryPoint>
 }
 
-function ExternalRosterSession() {
+export function ExternalRoster({ guideDialog }: ExternalRosterProps) {
+  const workspace = useAtomValue(currentWorkspaceAtom)
+  return <ExternalRosterSession key={workspace.id} guideDialog={guideDialog} />
+}
+
+function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const queryClient = useQueryClient()
   const workspace = useAtomValue(currentWorkspaceAtom)
@@ -71,6 +82,9 @@ function ExternalRosterSession() {
   const canReadDetails = !workspaceLoading && (canManage || workspace.role === 'editor')
   const [editDialog] = useState(() => createDialogHandle<ExternalAgentEditRequest>())
   const [confirmation] = useState(() => createAlertDialogHandle<ExternalAgentConfirmationRequest>())
+  const [connectDialog] = useState(() => createDialogHandle())
+  const connectTriggerId = useId()
+  const connectAfterGuideRef = useRef(false)
   const update = useMutation(
     consoleQuery.externalAgents.byAgentId.info.patch.mutationOptions({
       meta: { errorToast: false },
@@ -97,6 +111,12 @@ function ExternalRosterSession() {
   const [tagManagementDialog] = useState(() => createDialogHandle())
   const sortLabelId = useId()
   const [filters, setFilters] = useQueryStates(externalRosterQueryParsers)
+  const [guideQuery, setGuideQuery] = useQueryStates(rosterGuideQueryParsers)
+  useEffect(() => {
+    if (guideQuery.guide === null || workspaceLoading) return
+    if (guideQuery.guide) guideDialog.openWithPayload('notification')
+    void setGuideQuery({ guide: null })
+  }, [guideQuery.guide, workspaceLoading, guideDialog, setGuideQuery])
   const urlTagIds = filters.external_tag_ids
   const tagCatalog = useQuery(
     consoleQuery.tags.get.queryOptions({
@@ -166,15 +186,37 @@ function ExternalRosterSession() {
   const list = useInfiniteQuery({ ...listOptions, placeholderData: keepPreviousData })
   const accessDenied =
     getHttpErrorStatus(capabilities.error) === 403 || getHttpErrorStatus(list.error) === 403
-  if (accessDenied) {
-    return (
-      <div className="px-2 py-2 sm:px-8">
-        <Alert type="error">
-          <AlertTitle>{t(($) => $['external.list.noAccess'])}</AlertTitle>
-        </Alert>
-      </div>
-    )
-  }
+  const guideConnection: ExternalAgentGuideConnection = !canManage
+    ? 'admin_required'
+    : capabilities.data?.enabled === false
+      ? 'execution_disabled'
+      : !accessDenied && capabilities.data?.enabled === true
+        ? 'available'
+        : 'unavailable'
+  const guide = (
+    <Dialog
+      handle={guideDialog}
+      onOpenChangeComplete={(open) => {
+        if (open) connectAfterGuideRef.current = false
+        else if (connectAfterGuideRef.current) connectDialog.open(connectTriggerId)
+      }}
+    >
+      {({ payload }) =>
+        payload && (
+          <ExternalAgentGuideDialogContent
+            entryPoint={payload}
+            connection={guideConnection}
+            onConnect={() => {
+              connectAfterGuideRef.current = true
+              guideDialog.close()
+            }}
+            onClose={() => guideDialog.close()}
+            finalFocus={() => !connectAfterGuideRef.current}
+          />
+        )
+      }
+    </Dialog>
+  )
   const requestError = capabilities.isError ? capabilities : list.isError ? list : undefined
   const canRetry =
     getHttpErrorStatus(requestError?.error) === undefined ||
@@ -218,261 +260,291 @@ function ExternalRosterSession() {
   ] as const
   return (
     <>
-      <div className="flex shrink-0 flex-wrap items-center gap-2 px-2 pt-3.5 pb-2 sm:px-8">
-        <SegmentedControl
-          aria-label={t(($) => $['external.filters.label'])}
-          value={filters.external_status}
-          onValueChange={(value) => void setFilters({ external_status: value })}
-          className="shrink-0"
-        >
-          {statusOptions.map((option) => (
-            <SegmentedControlItem
-              key={option.value}
-              ref={option.value === 'all' ? allStatusRef : undefined}
-              value={option.value}
-              className="gap-1 data-checked:text-text-secondary"
-            >
-              <span>{option.label}</span>
-              {'count' in option && <Badge size="xs">{option.count}</Badge>}
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
-        <SearchInput
-          ref={searchRef}
-          aria-label={t(($) => $['roster.searchLabel'])}
-          placeholder={t(($) => $['external.searchPlaceholder'])}
-          value={filters.external_keyword}
-          onValueChange={(value) => void setFilters({ external_keyword: value })}
-          className="h-8 w-full min-w-0 sm:w-50"
-        />
-        <div aria-hidden className="hidden h-4 shrink-0 px-1 sm:flex">
-          <div className="h-full w-px bg-divider-regular" />
-        </div>
-        <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-components-input-bg-normal px-2 py-1 whitespace-nowrap">
-          <Checkbox
-            checked={filters.external_connected_by_me}
-            onCheckedChange={(checked) =>
-              void setFilters({ external_connected_by_me: checked === true })
-            }
-          />
-          <span className="p-1 system-sm-regular text-text-tertiary">
-            {t(($) => $['external.filters.connectedByMe'])}
-          </span>
-        </label>
-        <TagFilter
-          type="agent"
-          value={tagIds}
-          onChange={(nextIds) => {
-            resetRosterPagination(rosterQueryInput(1, nextIds))
-            void setFilters({ external_tag_ids: nextIds })
-          }}
-          onOpenTagManagement={() => tagManagementDialog.open(null)}
-        />
-        <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
-          <Select
-            items={sortOptions}
-            value={filters.external_sort_by}
-            onValueChange={(value) => {
-              if (value !== null) void setFilters({ external_sort_by: value })
-            }}
-          >
-            <SelectTrigger aria-labelledby={sortLabelId} className="w-auto max-w-45 min-w-0">
-              <span className="flex min-w-0 grow items-center gap-1 whitespace-nowrap">
-                <span
-                  id={sortLabelId}
-                  aria-hidden
-                  className="shrink-0 font-normal text-text-tertiary"
-                >
-                  {t(($) => $['roster.sort.label'])}
-                </span>
-                <SelectValue className="font-medium text-text-secondary" />
-              </span>
-              <SelectIcon />
-            </SelectTrigger>
-            <SelectContent>
-              {sortOptions.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  <SelectItemText>{option.label}</SelectItemText>
-                  <SelectItemIndicator />
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {canManage && <ConnectExternalAgent key={workspace.id} />}
-        </div>
-      </div>
-      {capabilities.data?.enabled === false && (
-        <div className="px-2 pb-2 sm:px-8">
-          <Alert type="warning">
-            <AlertTitle>{t(($) => $['external.api.executionDisabled'])}</AlertTitle>
+      {accessDenied ? (
+        <div className="px-2 py-2 sm:px-8">
+          <Alert type="error">
+            <AlertTitle>{t(($) => $['external.list.noAccess'])}</AlertTitle>
           </Alert>
         </div>
-      )}
-      <div className="flex min-h-0 flex-1 flex-col max-md:min-h-64">
-        {requestError && (
-          <div className="px-2 py-2 sm:px-8">
-            <Alert type="error">
-              <AlertTitle>
-                {canRetry
-                  ? t(($) => $['roster.loadingError'])
-                  : t(($) => $['errorBoundary.title'], { ns: 'common' })}
-              </AlertTitle>
-              {canRetry && (
-                <AlertActions>
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    loading={requestError.isFetching}
-                    onClick={() =>
-                      void (requestError === list && list.isFetchNextPageError
-                        ? list.fetchNextPage()
-                        : requestError.refetch())
-                    }
-                  >
-                    {t(($) => $['operation.retry'], { ns: 'common' })}
-                  </Button>
-                </AlertActions>
-              )}
-            </Alert>
-          </div>
-        )}
-        {capabilities.isLoadingError || list.isLoadingError ? null : capabilities.isPending ||
-          list.isPending ? (
-          <AgentRosterSkeleton className="px-2 pt-2 sm:px-8" />
-        ) : (
-          <div className="min-h-0 flex-1">
-            <ExternalAgentList
-              agents={agents}
-              canReadDetails={canReadDetails}
-              viewportRef={viewportRef}
-              onOpenTagManagement={() => tagManagementDialog.open(null)}
-              editDialog={canManage ? editDialog : undefined}
-              confirmation={canManage ? confirmation : undefined}
-              onClearFilters={() => {
-                resetRosterPagination({ query: firstUnfilteredPage })
-                void setFilters({
-                  external_keyword: '',
-                  external_tag_ids: [],
-                  external_status: 'all',
-                  external_connected_by_me: false,
-                })
-                allStatusRef.current?.focus()
-              }}
-              filtered={Boolean(
-                keyword ||
-                tagIds.length ||
-                filters.external_status !== 'all' ||
-                filters.external_connected_by_me,
-              )}
-            />
-          </div>
-        )}
-        {list.hasNextPage && !list.isFetchNextPageError && (
-          <div className="flex shrink-0 justify-center py-2">
-            <Button
-              variant="secondary"
-              loading={list.isFetchingNextPage}
-              onClick={() => void list.fetchNextPage()}
+      ) : (
+        <>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 px-2 pt-3.5 pb-2 sm:px-8">
+            <SegmentedControl
+              aria-label={t(($) => $['external.filters.label'])}
+              value={filters.external_status}
+              onValueChange={(value) => void setFilters({ external_status: value })}
+              className="shrink-0"
             >
-              {t(($) => $['roster.loadMore'])}
-            </Button>
-          </div>
-        )}
-      </div>
-      <Dialog
-        handle={editDialog}
-        disablePointerDismissal
-        onOpenChange={(open, details) => {
-          if (!open && update.isPending && details.reason !== 'imperative-action') details.cancel()
-        }}
-        onOpenChangeComplete={(open) => {
-          if (!open) {
-            update.reset()
-            const request = editFocusRef.current
-            editFocusRef.current = null
-            if (request) restoreRemovedOpener(request)
-          }
-        }}
-      >
-        {({ payload }) =>
-          payload && (
-            <ExternalAgentEditDialogContent
-              agent={payload.agent}
-              pending={update.isPending}
-              error={update.error}
-              onReset={update.reset}
-              onSubmit={(input) =>
-                update.mutate(input, {
-                  onSuccess: () => {
-                    editFocusRef.current = payload
-                    editDialog.close()
-                  },
-                })
-              }
+              {statusOptions.map((option) => (
+                <SegmentedControlItem
+                  key={option.value}
+                  ref={option.value === 'all' ? allStatusRef : undefined}
+                  value={option.value}
+                  className="gap-1 data-checked:text-text-secondary"
+                >
+                  <span>{option.label}</span>
+                  {'count' in option && <Badge size="xs">{option.count}</Badge>}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+            <SearchInput
+              ref={searchRef}
+              aria-label={t(($) => $['roster.searchLabel'])}
+              placeholder={t(($) => $['external.searchPlaceholder'])}
+              value={filters.external_keyword}
+              onValueChange={(value) => void setFilters({ external_keyword: value })}
+              className="h-8 w-full min-w-0 sm:w-50"
             />
-          )
-        }
-      </Dialog>
-      <AlertDialog
-        handle={confirmation}
-        onOpenChange={(open, details) => {
-          if (
-            !open &&
-            (toggle.isPending || deletion.isPending) &&
-            details.reason !== 'imperative-action'
-          )
-            details.cancel()
-        }}
-        onOpenChangeComplete={(open) => {
-          if (!open) {
-            toggle.reset()
-            deletion.reset()
-            const request = confirmationFocusRef.current
-            confirmationFocusRef.current = null
-            if (request) restoreRemovedOpener(request)
-          }
-        }}
-      >
-        {({ payload }) =>
-          payload && (
-            <ExternalAgentConfirmationContent
-              request={payload}
-              pending={toggle.isPending || deletion.isPending}
-              error={payload.kind === 'delete' ? deletion.error : toggle.error}
-              fallbackFocus={searchRef}
-              onPauseInstead={() => confirmation.openWithPayload({ ...payload, kind: 'toggle' })}
-              onConfirm={() => {
-                if (payload.kind === 'delete')
-                  deletion.mutate(
-                    { params: { agent_id: payload.agent.key } },
-                    {
-                      onSuccess: () => {
-                        confirmationFocusRef.current = payload
-                        confirmation.close()
-                      },
-                    },
-                  )
-                else
-                  toggle.mutate(
-                    {
-                      params: { agent_id: payload.agent.key },
-                      body: { enabled: !payload.agent.enabled },
-                    },
-                    {
-                      onSuccess: () => {
-                        confirmationFocusRef.current = payload
-                        confirmation.close()
-                      },
-                    },
-                  )
+            <div aria-hidden className="hidden h-4 shrink-0 px-1 sm:flex">
+              <div className="h-full w-px bg-divider-regular" />
+            </div>
+            <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-components-input-bg-normal px-2 py-1 whitespace-nowrap">
+              <Checkbox
+                checked={filters.external_connected_by_me}
+                onCheckedChange={(checked) =>
+                  void setFilters({ external_connected_by_me: checked === true })
+                }
+              />
+              <span className="p-1 system-sm-regular text-text-tertiary">
+                {t(($) => $['external.filters.connectedByMe'])}
+              </span>
+            </label>
+            <TagFilter
+              type="agent"
+              value={tagIds}
+              onChange={(nextIds) => {
+                resetRosterPagination(rosterQueryInput(1, nextIds))
+                void setFilters({ external_tag_ids: nextIds })
               }}
+              onOpenTagManagement={() => tagManagementDialog.open(null)}
             />
-          )
-        }
-      </AlertDialog>
-      <Dialog handle={tagManagementDialog}>
-        <TagManagementDialogContent type="agent" />
-      </Dialog>
+            <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+              <Select
+                items={sortOptions}
+                value={filters.external_sort_by}
+                onValueChange={(value) => {
+                  if (value !== null) void setFilters({ external_sort_by: value })
+                }}
+              >
+                <SelectTrigger aria-labelledby={sortLabelId} className="w-auto max-w-45 min-w-0">
+                  <span className="flex min-w-0 grow items-center gap-1 whitespace-nowrap">
+                    <span
+                      id={sortLabelId}
+                      aria-hidden
+                      className="shrink-0 font-normal text-text-tertiary"
+                    >
+                      {t(($) => $['roster.sort.label'])}
+                    </span>
+                    <SelectValue className="font-medium text-text-secondary" />
+                  </span>
+                  <SelectIcon />
+                </SelectTrigger>
+                <SelectContent>
+                  {sortOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      <SelectItemText>{option.label}</SelectItemText>
+                      <SelectItemIndicator />
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {canManage && (
+                <ConnectExternalAgentTrigger handle={connectDialog} id={connectTriggerId} />
+              )}
+            </div>
+          </div>
+          {capabilities.data?.enabled === false && (
+            <div className="px-2 pb-2 sm:px-8">
+              <Alert type="warning">
+                <AlertTitle>{t(($) => $['external.api.executionDisabled'])}</AlertTitle>
+              </Alert>
+            </div>
+          )}
+          <div className="flex min-h-0 flex-1 flex-col max-md:min-h-64">
+            {requestError && (
+              <div className="px-2 py-2 sm:px-8">
+                <Alert type="error">
+                  <AlertTitle>
+                    {canRetry
+                      ? t(($) => $['roster.loadingError'])
+                      : t(($) => $['errorBoundary.title'], { ns: 'common' })}
+                  </AlertTitle>
+                  {canRetry && (
+                    <AlertActions>
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        loading={requestError.isFetching}
+                        onClick={() =>
+                          void (requestError === list && list.isFetchNextPageError
+                            ? list.fetchNextPage()
+                            : requestError.refetch())
+                        }
+                      >
+                        {t(($) => $['operation.retry'], { ns: 'common' })}
+                      </Button>
+                    </AlertActions>
+                  )}
+                </Alert>
+              </div>
+            )}
+            {capabilities.isLoadingError || list.isLoadingError ? null : capabilities.isPending ||
+              list.isPending ? (
+              <AgentRosterSkeleton className="px-2 pt-2 sm:px-8" />
+            ) : (
+              <div className="min-h-0 flex-1">
+                <ExternalAgentList
+                  agents={agents}
+                  canReadDetails={canReadDetails}
+                  viewportRef={viewportRef}
+                  onOpenTagManagement={() => tagManagementDialog.open(null)}
+                  emptyActions={
+                    <>
+                      <DialogTrigger
+                        handle={guideDialog}
+                        payload="empty_state"
+                        render={<Button variant="secondary" />}
+                      >
+                        <span aria-hidden className="i-ri-compass-3-line size-4" />
+                        {t(($) => $['external.guide.open'])}
+                      </DialogTrigger>
+                      {canManage && <ConnectExternalAgentTrigger handle={connectDialog} />}
+                    </>
+                  }
+                  editDialog={canManage ? editDialog : undefined}
+                  confirmation={canManage ? confirmation : undefined}
+                  onClearFilters={() => {
+                    resetRosterPagination({ query: firstUnfilteredPage })
+                    void setFilters({
+                      external_keyword: '',
+                      external_tag_ids: [],
+                      external_status: 'all',
+                      external_connected_by_me: false,
+                    })
+                    allStatusRef.current?.focus()
+                  }}
+                  filtered={Boolean(
+                    keyword ||
+                    tagIds.length ||
+                    filters.external_status !== 'all' ||
+                    filters.external_connected_by_me,
+                  )}
+                />
+              </div>
+            )}
+            {list.hasNextPage && !list.isFetchNextPageError && (
+              <div className="flex shrink-0 justify-center py-2">
+                <Button
+                  variant="secondary"
+                  loading={list.isFetchingNextPage}
+                  onClick={() => void list.fetchNextPage()}
+                >
+                  {t(($) => $['roster.loadMore'])}
+                </Button>
+              </div>
+            )}
+          </div>
+          <Dialog
+            handle={editDialog}
+            disablePointerDismissal
+            onOpenChange={(open, details) => {
+              if (!open && update.isPending && details.reason !== 'imperative-action')
+                details.cancel()
+            }}
+            onOpenChangeComplete={(open) => {
+              if (!open) {
+                update.reset()
+                const request = editFocusRef.current
+                editFocusRef.current = null
+                if (request) restoreRemovedOpener(request)
+              }
+            }}
+          >
+            {({ payload }) =>
+              payload && (
+                <ExternalAgentEditDialogContent
+                  agent={payload.agent}
+                  pending={update.isPending}
+                  error={update.error}
+                  onReset={update.reset}
+                  onSubmit={(input) =>
+                    update.mutate(input, {
+                      onSuccess: () => {
+                        editFocusRef.current = payload
+                        editDialog.close()
+                      },
+                    })
+                  }
+                />
+              )
+            }
+          </Dialog>
+          <AlertDialog
+            handle={confirmation}
+            onOpenChange={(open, details) => {
+              if (
+                !open &&
+                (toggle.isPending || deletion.isPending) &&
+                details.reason !== 'imperative-action'
+              )
+                details.cancel()
+            }}
+            onOpenChangeComplete={(open) => {
+              if (!open) {
+                toggle.reset()
+                deletion.reset()
+                const request = confirmationFocusRef.current
+                confirmationFocusRef.current = null
+                if (request) restoreRemovedOpener(request)
+              }
+            }}
+          >
+            {({ payload }) =>
+              payload && (
+                <ExternalAgentConfirmationContent
+                  request={payload}
+                  pending={toggle.isPending || deletion.isPending}
+                  error={payload.kind === 'delete' ? deletion.error : toggle.error}
+                  fallbackFocus={searchRef}
+                  onPauseInstead={() =>
+                    confirmation.openWithPayload({ ...payload, kind: 'toggle' })
+                  }
+                  onConfirm={() => {
+                    if (payload.kind === 'delete')
+                      deletion.mutate(
+                        { params: { agent_id: payload.agent.key } },
+                        {
+                          onSuccess: () => {
+                            confirmationFocusRef.current = payload
+                            confirmation.close()
+                          },
+                        },
+                      )
+                    else
+                      toggle.mutate(
+                        {
+                          params: { agent_id: payload.agent.key },
+                          body: { enabled: !payload.agent.enabled },
+                        },
+                        {
+                          onSuccess: () => {
+                            confirmationFocusRef.current = payload
+                            confirmation.close()
+                          },
+                        },
+                      )
+                  }}
+                />
+              )
+            }
+          </AlertDialog>
+          <Dialog handle={tagManagementDialog}>
+            <TagManagementDialogContent type="agent" />
+          </Dialog>
+        </>
+      )}
+      {canManage && !accessDenied && <ConnectExternalAgent handle={connectDialog} />}
+      {guide}
     </>
   )
 }

@@ -1,5 +1,7 @@
 import type { ExternalAgentVerificationFailureDetailsResponse } from '@dify/contracts/api/console/external-agents/types.gen'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { createInstance } from 'i18next'
+import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -15,8 +17,21 @@ import {
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
-import { ConnectExternalAgent } from '../components/connect-external-agent'
+import {
+  ConnectExternalAgent,
+  ConnectExternalAgentTrigger,
+} from '../components/connect-external-agent'
 import { createExternalOperation, createExternalVerification } from './external-connection-fixture'
+
+function ConnectExternalAgentHarness() {
+  const [handle] = useState(() => createDialogHandle())
+  return (
+    <>
+      <ConnectExternalAgentTrigger handle={handle} />
+      <ConnectExternalAgent handle={handle} />
+    </>
+  )
+}
 
 // boundary: English translations make the visible field errors the acceptance contract.
 vi.mock('react-i18next', async (importOriginal) => importOriginal())
@@ -59,7 +74,7 @@ async function setup(editing: boolean) {
             {editing ? (
               <EditExternalAgentConnection overview={toExternalAgentOverview(detail)} />
             ) : (
-              <ConnectExternalAgent />
+              <ConnectExternalAgentHarness />
             )}
           </div>
         </I18nextProvider>
