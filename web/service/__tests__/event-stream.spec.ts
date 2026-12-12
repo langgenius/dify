@@ -812,4 +812,56 @@ describe('generated client streams', () => {
     localStorage.clear()
     window.history.replaceState({}, '', '/')
   })
+
+  it('reports error frames without a message field via onError rather than onData', async () => {
+    const onData = vi.fn()
+    const onError = vi.fn()
+    const onNotifyError = vi.fn()
+    const onCompleted = vi.fn()
+
+    streamEvents(
+      () => Promise.resolve(framesOf({ event: 'error', code: 'rate_limit' })),
+      { onData, onError, onNotifyError, onCompleted },
+    )
+
+    await vi.waitFor(() => expect(onCompleted).toHaveBeenCalledWith(true, 'Unknown stream error'))
+    expect(onData).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith('Unknown stream error', 'rate_limit', {
+      conversationId: undefined,
+      messageId: '',
+      errorMessage: 'Unknown stream error',
+      errorCode: 'rate_limit',
+    })
+  })
+
+  it('handles non-string answer fields safely without throwing', async () => {
+    const onData = vi.fn()
+    const onCompleted = vi.fn()
+
+    streamEvents(
+      () => Promise.resolve(framesOf({ event: 'message', answer: 123, id: 'm-1' })),
+      { onData, onCompleted },
+    )
+
+    await vi.waitFor(() => expect(onCompleted).toHaveBeenCalledWith())
+    expect(onData).toHaveBeenCalledWith('', true, {
+      event: 'message',
+      conversationId: undefined,
+      taskId: undefined,
+      messageId: 'm-1',
+    })
+  })
+
+  it('reports error frames in streamGeneratorEvents via onError without calling onCompleted', async () => {
+    const onError = vi.fn()
+    const onCompleted = vi.fn()
+
+    streamGeneratorEvents(
+      () => Promise.resolve(framesOf({ event: 'error', message: 'Planner failed' })),
+      { onError, onCompleted },
+    )
+
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('Planner failed'))
+    expect(onCompleted).not.toHaveBeenCalled()
+  })
 })
