@@ -394,6 +394,8 @@ def test_attachment_gateway_does_not_publish_valid_subset_when_another_requested
         delete_task=lambda *_args: None,
         enable_task=lambda *_args: None,
         disable_task=lambda *_args: None,
+        schedule_summary_regeneration=lambda *_args: None,
+        cancel_summary_regeneration=lambda *_args: None,
     )
 
     with pytest.raises(UploadFileReferenceNotFoundError):
