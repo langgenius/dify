@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from itertools import islice
 
-from sqlalchemy import select
+from sqlalchemy import String, or_, select
 from sqlalchemy.orm import Session
 
 from models import App, MessageFile
@@ -13,11 +13,60 @@ from repositories.file.reference_queries import (
     payload_reference_predicate,
 )
 from services.entities.upload_file import UploadFileReferenceCandidate
-from services.file_reference_parser import referenced_candidate_ids
+from services.file_reference_parser import CANONICAL_FILE_REFERENCE_PREFIX, referenced_candidate_ids
 
 # Online deletion holds upload locks. Larger legacy histories are checked by
 # the existing clear-orphaned-file-records maintenance command.
 _ONLINE_HISTORY_LIMIT = 256
+
+
+def _attached_file_ids(session: Session, candidates: Sequence[UploadFileReferenceCandidate]) -> set[str]:
+    """Return surviving attachment IDs for locked tenant files. Propagate current-read errors."""
+    return {
+        file_id
+        for batch in candidate_batches(candidates)
+        for file_id in session.scalars(
+            select(MessageFile.upload_file_id)
+            .where(MessageFile.upload_file_id.in_(tuple(candidate.id for candidate in batch)))
+            .with_for_update(read=True, nowait=True)
+        )
+        if file_id is not None
+    }
+
+
+def get_log_deletion_file_reference_ids(
+    session: Session, *, tenant_id: str, candidates: Sequence[UploadFileReferenceCandidate]
+) -> set[str]:
+    """Check surviving uses in a fresh transaction after locking the committed batch's file candidates.
+
+    Check attachments and both initial and per-turn file inputs. Links in chat or
+    annotation text do not establish ownership. Raise on a failed read so the caller retains the files.
+    """
+    referenced = _attached_file_ids(session, candidates)
+    for model in (Conversation, Message):
+        remaining = tuple(candidate for candidate in candidates if candidate.id not in referenced)
+        if not remaining:
+            return referenced
+        # Read the input snapshots after taking the file locks. FOR SHARE here would
+        # lock every unrelated turn with a file input for the remainder of cleanup.
+        inputs = model._inputs.cast(String)
+        input_query = (
+            select(model._inputs)
+            .join(App, App.id == model.app_id)
+            .where(
+                App.tenant_id == tenant_id,
+                or_(
+                    inputs.contains('"transfer_method"', autoescape=True),
+                    inputs.contains('file_id"', autoescape=True),
+                    inputs.contains(CANONICAL_FILE_REFERENCE_PREFIX),
+                ),
+            )
+            .execution_options(yield_per=64)
+        )
+        with session.execute(input_query) as rows:
+            referenced.update(referenced_candidate_ids(rows.scalars(), remaining))
+
+    return referenced
 
 
 def get_referenced_upload_file_ids(
@@ -32,17 +81,7 @@ def get_referenced_upload_file_ids(
     Online callers bound each legacy history read. Maintenance may request a full
     check, using the same parser and current reads before it deletes metadata.
     """
-    referenced: set[str] = set()
-    for batch in candidate_batches(candidates):
-        referenced.update(
-            file_id
-            for file_id in session.scalars(
-                select(MessageFile.upload_file_id)
-                .where(MessageFile.upload_file_id.in_(tuple(candidate.id for candidate in batch)))
-                .with_for_update(read=True, nowait=True)
-            )
-            if file_id is not None
-        )
+    referenced = _attached_file_ids(session, candidates)
 
     for model, columns in (
         (Conversation, (Conversation._inputs, Conversation.introduction, Conversation.system_instruction)),
@@ -74,4 +113,5 @@ def get_referenced_upload_file_ids(
                 referenced.update(referenced_candidate_ids(payloads, remaining))
                 if rows.fetchone() is not None:
                     return {candidate.id for candidate in candidates}
+
     return referenced

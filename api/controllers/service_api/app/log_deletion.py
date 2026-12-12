@@ -446,6 +446,15 @@ _COMMON_LOG_DELETION_ERRORS = (
 )
 
 
+_FILE_CLEANUP_NOTICE = (
+    "Deletion is irreversible. Uploads and tool-generated files used only by the deleted logs may also be removed. "
+    "Copying a link or file ID into a chat message or another system does not keep the file. "
+    "Saved annotations keep their question and answer text, but embedded images and links may stop working. "
+    "Dify keeps files still used as attachments, file inputs, knowledge base sources, or skill assets. "
+    "Download any files you need before deletion."
+)
+
+
 # ---------------------------------------------------------------------------
 # Conversation / Chatflow / Completion Log Deletions
 # ---------------------------------------------------------------------------
@@ -479,7 +488,7 @@ class ServiceConversationLogDeletionListApi(Resource):
     @service_api_ns.doc("create_conversation_log_deletion")
     @service_api_ns.doc(
         summary="Create Conversation Log Deletion Task",
-        description="Submit an asynchronous GDPR hard-deletion task for live conversation logs.",
+        description=f"Submit an asynchronous task to delete live conversation logs.\n\n{_FILE_CLEANUP_NOTICE}",
         tags=["Log Deletions"],
     )
     @service_api_ns.expect(service_api_ns.models[ServiceConversationLogDeletionRequest.__name__])
@@ -585,7 +594,7 @@ class ServiceWorkflowLogDeletionListApi(Resource):
     @service_api_ns.doc("create_workflow_log_deletion")
     @service_api_ns.doc(
         summary="Create Workflow Log Deletion Task",
-        description="Submit an asynchronous GDPR hard-deletion task for live workflow logs.",
+        description=f"Submit an asynchronous task to delete live workflow logs.\n\n{_FILE_CLEANUP_NOTICE}",
         tags=["Log Deletions"],
     )
     @service_api_ns.expect(service_api_ns.models[ServiceWorkflowLogDeletionRequest.__name__])
@@ -691,7 +700,7 @@ class ServiceAgentLogDeletionListApi(Resource):
     @service_api_ns.doc("create_agent_log_deletion")
     @service_api_ns.doc(
         summary="Create Agent Log Deletion Task",
-        description="Submit an asynchronous hard-deletion task for live Agent-owned webapp logs.",
+        description=f"Submit an asynchronous task to delete live Agent web app logs.\n\n{_FILE_CLEANUP_NOTICE}",
         tags=["Log Deletions"],
     )
     @service_api_ns.expect(service_api_ns.models[ServiceAgentLogDeletionRequest.__name__])

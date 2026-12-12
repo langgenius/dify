@@ -11,6 +11,7 @@ from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now
 from repositories.agent.upload_file_references import get_referenced_upload_file_ids as get_agent_file_reference_ids
 from repositories.app.upload_file_references import get_referenced_upload_file_ids as get_app_file_reference_ids
+from repositories.conversation.upload_file_references import get_log_deletion_file_reference_ids
 from repositories.conversation.upload_file_references import (
     get_referenced_upload_file_ids as get_message_file_reference_ids,
 )
@@ -36,19 +37,23 @@ from services.file_service import FileService
 from services.file_upload_policy import configured_file_upload_policy
 from services.system_feature_service import SystemFeatureService
 
+_KNOWLEDGE_AND_WORKFLOW_QUERIES: tuple[UploadFileReferenceQuery, ...] = (
+    get_knowledge_file_reference_ids,
+    get_workflow_file_reference_ids,
+    get_human_input_file_reference_ids,
+)
+_APP_AND_WORKSPACE_QUERIES: tuple[UploadFileReferenceQuery, ...] = (
+    get_app_file_reference_ids,
+    get_agent_file_reference_ids,
+    get_workspace_file_reference_ids,
+    get_external_agent_file_reference_ids,
+)
+
 
 def upload_file_reference_queries(*, scan_full_chat_history: bool) -> tuple[UploadFileReferenceQuery, ...]:
-    """Use bounded online chat reads unless maintenance explicitly requests a full check."""
-    return (
-        get_knowledge_file_reference_ids,
-        get_workflow_file_reference_ids,
-        get_human_input_file_reference_ids,
-        partial(get_message_file_reference_ids, scan_full_history=scan_full_chat_history),
-        get_app_file_reference_ids,
-        get_agent_file_reference_ids,
-        get_workspace_file_reference_ids,
-        get_external_agent_file_reference_ids,
-    )
+    """Check knowledge and workflow owners before reading chat history for remaining uploads."""
+    chat_query = partial(get_message_file_reference_ids, scan_full_history=scan_full_chat_history)
+    return (*_KNOWLEDGE_AND_WORKFLOW_QUERIES, chat_query, *_APP_AND_WORKSPACE_QUERIES)
 
 
 def _extract_text(file: UploadFileRecord) -> str:
@@ -88,6 +93,19 @@ def build_upload_file_reclaimer(
         session_factory=session_factory,
         files=files,
         reference_queries=upload_file_reference_queries(scan_full_chat_history=scan_full_chat_history),
+    )
+
+
+def build_log_deletion_file_reclaimer(*, session_factory: sessionmaker[Session]) -> SQLAlchemyUploadFileReclaimer:
+    """Recheck committed log candidates in a fresh session, starting with attachments and file inputs."""
+    return SQLAlchemyUploadFileReclaimer(
+        session_factory=session_factory,
+        files=UploadFileRepository(session_factory=session_factory),
+        reference_queries=(
+            get_log_deletion_file_reference_ids,
+            *_KNOWLEDGE_AND_WORKFLOW_QUERIES,
+            *_APP_AND_WORKSPACE_QUERIES,
+        ),
     )
 
 

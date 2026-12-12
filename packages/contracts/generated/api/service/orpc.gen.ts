@@ -669,11 +669,14 @@ export const get3 = oc
 /**
  * Create Agent Log Deletion Task
  *
- * Submit an asynchronous hard-deletion task for live Agent-owned webapp logs.
+ * Submit an asynchronous task to delete live Agent web app logs.
+ *
+ * Deletion is irreversible. Uploads and tool-generated files used only by the deleted logs may also be removed. Copying a link or file ID into a chat message or another system does not keep the file. Saved annotations keep their question and answer text, but embedded images and links may stop working. Dify keeps files still used as attachments, file inputs, knowledge base sources, or skill assets. Download any files you need before deletion.
  */
 export const post3 = oc
   .route({
-    description: 'Submit an asynchronous hard-deletion task for live Agent-owned webapp logs.',
+    description:
+      'Submit an asynchronous task to delete live Agent web app logs.\n\nDeletion is irreversible. Uploads and tool-generated files used only by the deleted logs may also be removed. Copying a link or file ID into a chat message or another system does not keep the file. Saved annotations keep their question and answer text, but embedded images and links may stop working. Dify keeps files still used as attachments, file inputs, knowledge base sources, or skill assets. Download any files you need before deletion.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAgentLogDeletions',
@@ -1255,11 +1258,14 @@ export const get8 = oc
 /**
  * Create Conversation Log Deletion Task
  *
- * Submit an asynchronous GDPR hard-deletion task for live conversation logs.
+ * Submit an asynchronous task to delete live conversation logs.
+ *
+ * Deletion is irreversible. Uploads and tool-generated files used only by the deleted logs may also be removed. Copying a link or file ID into a chat message or another system does not keep the file. Saved annotations keep their question and answer text, but embedded images and links may stop working. Dify keeps files still used as attachments, file inputs, knowledge base sources, or skill assets. Download any files you need before deletion.
  */
 export const post13 = oc
   .route({
-    description: 'Submit an asynchronous GDPR hard-deletion task for live conversation logs.',
+    description:
+      'Submit an asynchronous task to delete live conversation logs.\n\nDeletion is irreversible. Uploads and tool-generated files used only by the deleted logs may also be removed. Copying a link or file ID into a chat message or another system does not keep the file. Saved annotations keep their question and answer text, but embedded images and links may stop working. Dify keeps files still used as attachments, file inputs, knowledge base sources, or skill assets. Download any files you need before deletion.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postConversationLogDeletions',
@@ -5651,11 +5657,14 @@ export const get71 = oc
 /**
  * Create Workflow Log Deletion Task
  *
- * Submit an asynchronous GDPR hard-deletion task for live workflow logs.
+ * Submit an asynchronous task to delete live workflow logs.
+ *
+ * Deletion is irreversible. Uploads and tool-generated files used only by the deleted logs may also be removed. Copying a link or file ID into a chat message or another system does not keep the file. Saved annotations keep their question and answer text, but embedded images and links may stop working. Dify keeps files still used as attachments, file inputs, knowledge base sources, or skill assets. Download any files you need before deletion.
  */
 export const post68 = oc
   .route({
-    description: 'Submit an asynchronous GDPR hard-deletion task for live workflow logs.',
+    description:
+      'Submit an asynchronous task to delete live workflow logs.\n\nDeletion is irreversible. Uploads and tool-generated files used only by the deleted logs may also be removed. Copying a link or file ID into a chat message or another system does not keep the file. Saved annotations keep their question and answer text, but embedded images and links may stop working. Dify keeps files still used as attachments, file inputs, knowledge base sources, or skill assets. Download any files you need before deletion.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postWorkflowLogDeletions',

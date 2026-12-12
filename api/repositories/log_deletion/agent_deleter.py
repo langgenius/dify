@@ -181,6 +181,10 @@ class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
         now: datetime,
         lease_duration: timedelta,
     ) -> LogDeletionBatchResult:
+        """Apply the claimed Agent filters and commit progress before attempting file cleanup.
+
+        A stale or canceled claim skips deletion. File cleanup errors leave committed counts intact.
+        """
         if not isinstance(filters, AgentLogDeletionFilters):
             raise LogDeletionInvalidFilterAppError("Agent log deletion requires AgentLogDeletionFilters.")
 
@@ -270,15 +274,14 @@ class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
                 session.rollback()
                 return LogDeletionBatchResult(task=None, has_more=False)
 
-        # 3. Post-commit external storage, retired AgentWorkspace collection, and UploadFile reclamation.
-        if cleanup.deleted_conversations > 0 and (
-            cleanup.exclusive_blob_keys or cleanup.candidate_upload_file_ids or cleanup.retired_workspace_ids
-        ):
+        # 3. Check surviving file owners only after the batch commits.
+        if cleanup.deleted_conversations > 0:
             run_post_commit_log_deletion_cleanup(
                 tenant_id=tenant_id,
                 task_id=task_id,
                 blob_keys=cleanup.exclusive_blob_keys,
                 upload_file_ids=cleanup.candidate_upload_file_ids,
+                tool_file_ids=cleanup.candidate_tool_file_ids,
                 workspace_ids=cleanup.retired_workspace_ids,
                 delete_blob=self._delete_blob,
                 upload_file_reclaimer=self._upload_file_reclaimer,

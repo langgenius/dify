@@ -94,7 +94,6 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
-from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
 from repositories.human_input_v2.delivery_repository import (
     DeliveryTargetType,
@@ -106,7 +105,7 @@ from repositories.log_deletion import (
     SQLAlchemyWorkflowLogDeleter,
     effective_log_deletion_upper_bound,
 )
-from services.file_adapters import build_upload_file_reclaimer
+from services.file_adapters import build_log_deletion_file_reclaimer
 from services.log_deletion import (
     CreateLogDeletionTaskCommand,
     LogDeletionTaskService,
@@ -611,11 +610,7 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
         shared_file_id = shared_file.id
 
     clock = _SteppingClock(t0 + timedelta(days=1))
-    reclaimer = build_upload_file_reclaimer(
-        session_factory=sqlite_session_factory,
-        files=UploadFileRepository(session_factory=sqlite_session_factory),
-        scan_full_chat_history=True,
-    )
+    reclaimer = build_log_deletion_file_reclaimer(session_factory=sqlite_session_factory)
     deleter = SQLAlchemyWorkflowLogDeleter(
         session_factory=sqlite_session_factory,
         delete_blob=blob_store.delete,
@@ -1011,11 +1006,7 @@ def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs
         upload_id, run_1_id, run_2_id, ws_id = upload.id, run_1.id, run_2.id, ws.id
 
     clock = _SteppingClock(t0 + timedelta(minutes=5))
-    reclaimer = build_upload_file_reclaimer(
-        session_factory=sqlite_session_factory,
-        files=UploadFileRepository(session_factory=sqlite_session_factory),
-        scan_full_chat_history=True,
-    )
+    reclaimer = build_log_deletion_file_reclaimer(session_factory=sqlite_session_factory)
     deleter = SQLAlchemyWorkflowLogDeleter(
         session_factory=sqlite_session_factory,
         delete_blob=blob_store.delete,

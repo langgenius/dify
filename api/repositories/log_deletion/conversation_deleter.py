@@ -23,6 +23,7 @@ from domain.log_deletion import (
     LogDeletionFilters,
     ensure_naive_utc_datetime,
 )
+from graphon.file import FileTransferMethod
 from models.agent import AgentDebugConversation
 from models.enums import ConversationFromSource, MessageStatus
 from models.execution_extra_content import ExecutionExtraContent
@@ -54,7 +55,6 @@ from models.model import (
     MessageFeedback,
     MessageFile,
 )
-from models.skill import SkillDraftFile, SkillVersion
 from models.tools import ToolConversationVariables, ToolFile
 from models.web import PinnedConversation, SavedMessage
 from models.workflow import ConversationVariable, WorkflowPause, WorkflowRun
@@ -97,6 +97,7 @@ class ConversationBatchCleanupResult:
     exclusive_blob_keys: tuple[str, ...]
     candidate_upload_file_ids: tuple[str, ...]
     retired_workspace_ids: tuple[str, ...]
+    candidate_tool_file_ids: tuple[str, ...] = ()
 
 
 def build_conversation_identity_predicate(
@@ -252,63 +253,6 @@ def _build_conversation_predicates(
     return predicates
 
 
-def _find_unreferenced_tool_files(
-    session: Session,
-    *,
-    tenant_id: str,
-    conversation_ids: Sequence[str],
-    deletable_message_ids: Sequence[str],
-) -> tuple[list[str], list[str]]:
-    """Return ``(tool_file_ids, file_keys)`` owned by the conversations with zero outside references."""
-    if not conversation_ids:
-        return [], []
-
-    candidate_rows = session.execute(
-        select(ToolFile.id, ToolFile.file_key)
-        .where(
-            ToolFile.tenant_id == tenant_id,
-            ToolFile.conversation_id.in_(conversation_ids),
-        )
-        .order_by(ToolFile.id.asc())
-        .with_for_update()
-    ).all()
-    if not candidate_rows:
-        return [], []
-
-    candidate_ids = [row[0] for row in candidate_rows]
-    shared_ids: set[str] = set()
-
-    # 1. Preserve tool files still referenced by MessageFile rows outside the deleted messages.
-    msg_file_stmt = select(MessageFile.upload_file_id).where(MessageFile.upload_file_id.in_(candidate_ids))
-    if deletable_message_ids:
-        msg_file_stmt = msg_file_stmt.where(MessageFile.message_id.notin_(deletable_message_ids))
-    shared_ids.update(file_id for file_id in session.scalars(msg_file_stmt) if file_id is not None)
-
-    # 2. Preserve tool files referenced by Skill draft files or published Skill version archives.
-    shared_ids.update(
-        file_id
-        for file_id in session.scalars(
-            select(SkillDraftFile.tool_file_id).where(SkillDraftFile.tool_file_id.in_(candidate_ids))
-        )
-        if file_id is not None
-    )
-    shared_ids.update(
-        session.scalars(
-            select(SkillVersion.archive_tool_file_id).where(SkillVersion.archive_tool_file_id.in_(candidate_ids))
-        )
-    )
-
-    deletable_ids: list[str] = []
-    deletable_keys: list[str] = []
-    for tool_file_id, file_key in candidate_rows:
-        if tool_file_id in shared_ids:
-            continue
-        deletable_ids.append(tool_file_id)
-        if file_key:
-            deletable_keys.append(file_key)
-    return deletable_ids, deletable_keys
-
-
 def delete_conversations_batch_in_session(
     session: Session,
     *,
@@ -320,8 +264,8 @@ def delete_conversations_batch_in_session(
     """Hard-delete one bounded batch of conversations, skipping active executions and preserving shared assets.
 
     Caller owns the enclosing transaction and must have verified task lease
-    ownership beforehand. External storage and UploadFile reclamation artifacts
-    are returned for post-commit cleanup outside DB locks.
+    ownership beforehand. Return counts and file candidates for post-commit
+    checks against surviving owners. A rollback leaves files untouched.
     """
     if not conversation_ids:
         return ConversationBatchCleanupResult(
@@ -454,12 +398,11 @@ def delete_conversations_batch_in_session(
     blob_keys.update(run_artifacts.exclusive_blob_keys)
     candidate_upload_ids.update(run_artifacts.candidate_upload_file_ids)
 
-    conv_payload_rows = session.execute(
-        select(Conversation._inputs, Conversation.introduction, Conversation.system_instruction).where(
-            Conversation.id.in_(deletable_conversation_ids)
-        )
+    # A copied URL in chat text does not establish ownership of the linked file.
+    conversation_inputs = session.scalars(
+        select(Conversation._inputs).where(Conversation.id.in_(deletable_conversation_ids))
     ).all()
-    candidate_upload_ids.update(extract_upload_ids_from_payloads([value for row in conv_payload_rows for value in row]))
+    candidate_upload_ids.update(extract_upload_ids_from_payloads(conversation_inputs))
 
     conv_var_payloads = list(
         session.scalars(
@@ -480,18 +423,15 @@ def delete_conversations_batch_in_session(
     candidate_upload_ids.update(extract_upload_ids_from_payloads([*conv_var_payloads, *tool_var_payloads]))
 
     if deletable_message_ids:
-        msg_payload_rows = session.execute(
-            select(Message._inputs, Message.message, Message.answer).where(Message.id.in_(deletable_message_ids))
-        ).all()
-        candidate_upload_ids.update(
-            extract_upload_ids_from_payloads([value for row in msg_payload_rows for value in row])
-        )
+        message_inputs = session.scalars(select(Message._inputs).where(Message.id.in_(deletable_message_ids))).all()
+        candidate_upload_ids.update(extract_upload_ids_from_payloads(message_inputs))
         candidate_upload_ids.update(
             file_id
             for file_id in session.scalars(
                 select(MessageFile.upload_file_id).where(
                     MessageFile.message_id.in_(deletable_message_ids),
                     MessageFile.upload_file_id.is_not(None),
+                    MessageFile.transfer_method != FileTransferMethod.TOOL_FILE,
                 )
             )
             if file_id is not None
@@ -588,14 +528,15 @@ def delete_conversations_batch_in_session(
             )
             blob_keys.update(key for key in candidate_temp_keys if key not in shared_temp_keys)
 
-    # Unreferenced ToolFile rows owned by these conversations.
-    deletable_tool_file_ids, deletable_tool_file_keys = _find_unreferenced_tool_files(
-        session,
-        tenant_id=tenant_id,
-        conversation_ids=deletable_conversation_ids,
-        deletable_message_ids=deletable_message_ids,
+    # The originating conversation identifies candidates. Other owners can refer to them by URL or in JSON.
+    candidate_tool_file_ids = tuple(
+        session.scalars(
+            select(ToolFile.id).where(
+                ToolFile.tenant_id == tenant_id,
+                ToolFile.conversation_id.in_(deletable_conversation_ids),
+            )
+        )
     )
-    blob_keys.update(deletable_tool_file_keys)
 
     # 6. Detach application-level annotations (preserve rows, clear conversation/message FKs).
     annotation_filter: ColumnElement[bool] = MessageAnnotation.conversation_id.in_(deletable_conversation_ids)
@@ -694,13 +635,6 @@ def delete_conversations_batch_in_session(
             ConversationVariable.conversation_id.in_(deletable_conversation_ids),
         )
     )
-    if deletable_tool_file_ids:
-        session.execute(
-            delete(ToolFile).where(
-                ToolFile.tenant_id == tenant_id,
-                ToolFile.id.in_(deletable_tool_file_ids),
-            )
-        )
     if conv_hitl_form_ids:
         session.execute(
             delete(HumanInputFormUploadFile).where(
@@ -770,6 +704,7 @@ def delete_conversations_batch_in_session(
         skipped_conversations=skipped_conversations,
         exclusive_blob_keys=tuple(sorted(blob_keys)),
         candidate_upload_file_ids=tuple(sorted(candidate_upload_ids)),
+        candidate_tool_file_ids=candidate_tool_file_ids,
         retired_workspace_ids=tuple(dict.fromkeys(retired_workspace_ids)),
     )
 
@@ -858,6 +793,10 @@ class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPrevi
         now: datetime,
         lease_duration: timedelta,
     ) -> LogDeletionBatchResult:
+        """Apply the claimed conversation filters and commit progress before attempting file cleanup.
+
+        A stale or canceled claim skips deletion. File cleanup errors leave committed counts intact.
+        """
         if not isinstance(filters, ConversationLogDeletionFilters):
             raise LogDeletionInvalidFilterAppError("Conversation log deletion requires ConversationLogDeletionFilters.")
 
@@ -950,15 +889,14 @@ class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPrevi
                 session.rollback()
                 return LogDeletionBatchResult(task=None, has_more=False)
 
-        # 3. Post-commit external storage, workspace, and UploadFile reclamation outside DB locks.
-        if cleanup.deleted_conversations > 0 and (
-            cleanup.exclusive_blob_keys or cleanup.candidate_upload_file_ids or cleanup.retired_workspace_ids
-        ):
+        # 3. Check surviving file owners only after the batch commits.
+        if cleanup.deleted_conversations > 0:
             run_post_commit_log_deletion_cleanup(
                 tenant_id=tenant_id,
                 task_id=task_id,
                 blob_keys=cleanup.exclusive_blob_keys,
                 upload_file_ids=cleanup.candidate_upload_file_ids,
+                tool_file_ids=cleanup.candidate_tool_file_ids,
                 workspace_ids=cleanup.retired_workspace_ids,
                 delete_blob=self._delete_blob,
                 upload_file_reclaimer=self._upload_file_reclaimer,

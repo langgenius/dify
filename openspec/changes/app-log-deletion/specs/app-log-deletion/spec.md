@@ -131,7 +131,7 @@ Dify SHALL delete eligible conversations with their messages and directly owned 
 
 ### Requirement: Reclaim files conservatively on a best-effort basis
 
-Dify SHOULD reclaim uploads and tool-generated files used exclusively by deleted logs. Dify SHALL preserve files with uncertain ownership or a surviving use such as an attachment, file input, knowledge base source, or skill asset. If an embedded image or link in a saved annotation's question or answer identifies a Dify file, cleanup SHALL preserve that file. A failure to reclaim a file SHALL leave the committed log result and counts unchanged.
+Dify SHOULD reclaim uploads and tool-generated files used exclusively by deleted logs. Dify SHALL preserve files with uncertain ownership or a surviving use such as an attachment, file input, knowledge base source, or skill asset. An image link, download link, or file ID in a saved annotation's question or answer alone SHALL NOT prevent reclamation. A failure to reclaim a file SHALL leave the committed log result and counts unchanged.
 
 #### Scenario: Keep a file used elsewhere
 
@@ -142,15 +142,15 @@ Dify SHOULD reclaim uploads and tool-generated files used exclusively by deleted
 #### Scenario: Save a model reply as an annotation
 
 - **GIVEN** an operator saves a model reply as an annotation and the saved answer embeds a Dify image and links to a tool-generated PDF
-- **AND** only the original message uses a separate attachment
+- **AND** only the source conversation uses these files as an attachment or tool output
 - **WHEN** cleanup deletes the source conversation
-- **THEN** the annotation keeps its question and answer and cleanup preserves both the image and the PDF
-- **AND** the separate attachment remains eligible for reclamation
+- **THEN** the annotation keeps its question and answer text unchanged
+- **AND** the image and PDF remain eligible for reclamation, so the embedded image and download link may stop working
 
 #### Scenario: Warn operators about copied links
 
 - **WHEN** an operator reads the Service API log deletion instructions
-- **THEN** the guidance explains that uploads and tool-generated files may be deleted even if someone copied a link or file ID into an ordinary chat message (including Markdown) or an external system
+- **THEN** the guidance explains that uploads and tool-generated files may be deleted even if a chat message, saved annotation, or external system contains a link or file ID
 - **AND** it advises operators to download independent copies of files they need to keep
 
 #### Scenario: File cleanup fails after log deletion

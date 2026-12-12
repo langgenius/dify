@@ -50,12 +50,11 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
-from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.log_deletion import (
     SQLAlchemyAgentLogDeleter,
     SQLAlchemyLogDeletionTaskRepository,
 )
-from services.file_adapters import build_upload_file_reclaimer
+from services.file_adapters import build_log_deletion_file_reclaimer
 from services.log_deletion import (
     CreateLogDeletionTaskCommand,
     LogDeletionTaskService,
@@ -450,11 +449,7 @@ def test_agent_log_deletion_deletes_webapp_conversations_and_preserves_host_work
         }
 
     clock = _SteppingClock(t0 + timedelta(hours=1))
-    reclaimer = build_upload_file_reclaimer(
-        session_factory=sqlite_session_factory,
-        files=UploadFileRepository(session_factory=sqlite_session_factory),
-        scan_full_chat_history=True,
-    )
+    reclaimer = build_log_deletion_file_reclaimer(session_factory=sqlite_session_factory)
     deleter = SQLAlchemyAgentLogDeleter(
         session_factory=sqlite_session_factory,
         delete_blob=blob_store.delete,

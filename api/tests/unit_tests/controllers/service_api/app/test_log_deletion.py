@@ -744,6 +744,11 @@ def test_service_api_openapi_exposes_log_deletion_paths_and_documented_responses
         preview_responses = paths[f"{prefix}/preview"]["post"]["responses"]
         assert {"200", "400", "403", "503"}.issubset(preview_responses.keys())
 
+        description = paths[prefix]["post"]["description"]
+        assert "Download" in description
+        assert "link or file ID" in description
+        assert "Saved annotations keep their question and answer text" in description
+        assert "embedded images and links may stop working" in description
         create_responses = paths[prefix]["post"]["responses"]
         assert {"202", "400", "403", "409", "503"}.issubset(create_responses.keys())
 

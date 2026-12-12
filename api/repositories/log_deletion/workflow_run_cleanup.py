@@ -62,7 +62,7 @@ from models.workflow import (
     WorkflowRun,
 )
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
-from services.file_reference_parser import trusted_upload_file_ids
+from services.file_reference_parser import TextLinkedUploadFileId, trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
 
@@ -104,9 +104,12 @@ class UploadFileReclaimerPort(Protocol):
         *,
         tenant_id: str,
         file_ids: Sequence[str],
+        tool_file_ids: Sequence[str],
         delete_blob: Callable[[str], None],
         retry_on_contention: bool = True,
-    ) -> tuple[str, ...]: ...
+    ) -> tuple[str, ...]:
+        """Check tenant-owned upload and tool candidates from committed logs and reclaim only released files."""
+        ...
 
 
 class AgentResourceCollectorPort(Protocol):
@@ -172,13 +175,13 @@ def _decode_json_payload(payload: object) -> object:
 
 
 def extract_upload_ids_from_payloads(payloads: Sequence[object]) -> set[str]:
-    file_ids: set[str] = set()
-    for payload in payloads:
-        if payload is None or payload == "":
-            continue
-        decoded = _decode_json_payload(payload)
-        file_ids.update(str(file_id) for file_id in trusted_upload_file_ids(decoded))
-    return file_ids
+    """Collect upload candidates from selected log payloads, excluding text-only preview links."""
+    return {
+        file_id
+        for payload in payloads
+        for file_id in trusted_upload_file_ids(_decode_json_payload(payload))
+        if not isinstance(file_id, TextLinkedUploadFileId)
+    }
 
 
 def deleted_rowcount(result: object) -> int:
@@ -437,12 +440,13 @@ def run_post_commit_log_deletion_cleanup(
     task_id: str,
     blob_keys: Sequence[str],
     upload_file_ids: Sequence[str],
+    tool_file_ids: Sequence[str] = (),
     workspace_ids: Sequence[str],
     delete_blob: Callable[[str], None],
     upload_file_reclaimer: UploadFileReclaimerPort | None,
     enqueue_agent_resource_collection: AgentResourceCollectorPort | None,
 ) -> None:
-    """Run best-effort external storage, workspace, and UploadFile reclamation after DB commit.
+    """Reclaim files and workspaces for a committed batch, retaining files when ownership checks fail.
 
     Running strictly after commit guarantees rolled-back, canceled, or lost-lease
     batches never delete external objects. Individual post-commit failures are
@@ -463,17 +467,18 @@ def run_post_commit_log_deletion_cleanup(
                 exc_info=True,
             )
 
-    if upload_file_ids and upload_file_reclaimer is not None:
+    if (upload_file_ids or tool_file_ids) and upload_file_reclaimer is not None:
         try:
             upload_file_reclaimer.delete_unreferenced_files(
                 tenant_id=tenant_id,
                 file_ids=upload_file_ids,
+                tool_file_ids=tool_file_ids,
                 delete_blob=delete_blob,
                 retry_on_contention=True,
             )
         except Exception:
             logger.warning(
-                "UploadFile reclamation failed after log deletion: tenant=%s task=%s",
+                "File reclamation failed after log deletion: tenant=%s task=%s",
                 tenant_id,
                 task_id,
                 exc_info=True,

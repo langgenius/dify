@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.human_input_v2.resolved_form import ResolvedForm
+from core.workflow.file_reference import build_file_reference
 from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from domain.log_deletion import (
@@ -94,12 +95,12 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
-from repositories.file.upload_file_repository import UploadFileRepository
+from repositories.file.upload_file_reclamation import SQLAlchemyUploadFileReclaimer
 from repositories.log_deletion import (
     SQLAlchemyConversationLogDeleter,
     SQLAlchemyLogDeletionTaskRepository,
 )
-from services.file_adapters import build_upload_file_reclaimer
+from services.file_adapters import build_log_deletion_file_reclaimer
 from services.log_deletion import (
     CreateLogDeletionTaskCommand,
     LogDeletionTaskService,
@@ -350,8 +351,15 @@ def _seed_workflow_run(
     return run
 
 
+@pytest.fixture
+def log_file_reclaimer(sqlite_session_factory: sessionmaker[Session]) -> SQLAlchemyUploadFileReclaimer:
+    """Use the same owner checks as production log cleanup against the test database."""
+    return build_log_deletion_file_reclaimer(session_factory=sqlite_session_factory)
+
+
 def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotations_and_preserves_shared_assets(
     sqlite_session_factory: sessionmaker[Session],
+    log_file_reclaimer: SQLAlchemyUploadFileReclaimer,
 ) -> None:
     t0 = datetime(2026, 5, 10, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
@@ -368,6 +376,10 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
         upload_conv_input = _seed_upload_file(session, blob_store, key="upload_files/conv-input.txt")
         upload_hitl_exclusive = _seed_upload_file(session, blob_store, key="upload_files/hitl-exclusive.txt")
         upload_shared = _seed_upload_file(session, blob_store, key="upload_files/shared-file.txt")
+        annotated_image = _seed_upload_file(session, blob_store, key="upload_files/annotated.png")
+        annotated_image.mime_type = "image/png"
+        annotated_image.extension = "png"
+        copied_image = _seed_upload_file(session, blob_store, key="upload_files/copied.png")
 
         # Linked workflow runs:
         # 1) exclusive_run -> must be hard-deleted with its node execution, pause blob, and workspace.
@@ -385,12 +397,26 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
             from_end_user_id=eu_target.id,
             inputs={"doc": {"transfer_method": "local_file", "upload_file_id": upload_conv_input.id}},
         )
+        annotated_report = ToolFile(
+            user_id=eu_target.id,
+            tenant_id=_TENANT_ID,
+            conversation_id=target_conv.id,
+            file_key="tools/annotated.pdf",
+            mimetype="application/pdf",
+        )
+        session.add(annotated_report)
+        session.flush()
+        blob_store.blobs.add(annotated_report.file_key)
+        annotated_answer = (
+            f"![chart](/files/{annotated_image.id}/image-preview) [Report](/files/tools/{annotated_report.id}.pdf)"
+        )
         msg_1 = _seed_message(
             session,
             conversation_id=target_conv.id,
             created_at=t0 + timedelta(seconds=1),
             from_end_user_id=eu_target.id,
             workflow_run_id=exclusive_run.id,
+            answer=annotated_answer,
         )
         msg_2 = _seed_message(
             session,
@@ -398,6 +424,7 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
             created_at=t0 + timedelta(seconds=2),
             from_end_user_id=eu_target.id,
             workflow_run_id=eval_shared_run.id,
+            answer=f"![copied](/files/{copied_image.id}/image-preview)",
         )
         _seed_message(
             session,
@@ -523,7 +550,7 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
         annotation = MessageAnnotation(
             app_id=_APP_ID,
             question="what is dify?",
-            content="an llm app platform",
+            content=annotated_answer,
             account_id=_ACCOUNT_ID,
             conversation_id=target_conv.id,
             message_id=msg_1.id,
@@ -611,9 +638,18 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
             )
         )
 
-        # MessageFiles (exclusive upload, shared upload, exclusive tool file, survivor refs to shared upload & tool).
+        # The detached annotation keeps the Markdown links even when cleanup reclaims the image and report.
         session.add_all(
             [
+                MessageFile(
+                    message_id=msg_1.id,
+                    type=FileType.IMAGE,
+                    transfer_method=FileTransferMethod.LOCAL_FILE,
+                    created_by_role=CreatorUserRole.END_USER,
+                    created_by=eu_target.id,
+                    belongs_to=MessageFileBelongsTo.USER,
+                    upload_file_id=annotated_image.id,
+                ),
                 MessageFile(
                     message_id=msg_1.id,
                     type=FileType.DOCUMENT,
@@ -892,6 +928,9 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
             "upload_conv_input": upload_conv_input.id,
             "upload_hitl_exclusive": upload_hitl_exclusive.id,
             "upload_shared": upload_shared.id,
+            "annotated_image": annotated_image.id,
+            "annotated_report": annotated_report.id,
+            "copied_image": copied_image.id,
             "tool_exclusive": tool_exclusive.id,
             "tool_shared_msg": tool_shared_msg.id,
             "tool_shared_skill_draft": tool_shared_skill_draft.id,
@@ -899,15 +938,10 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
         }
 
     clock = _SteppingClock(t0 + timedelta(hours=2))
-    reclaimer = build_upload_file_reclaimer(
-        session_factory=sqlite_session_factory,
-        files=UploadFileRepository(session_factory=sqlite_session_factory),
-        scan_full_chat_history=True,
-    )
     deleter = SQLAlchemyConversationLogDeleter(
         session_factory=sqlite_session_factory,
         delete_blob=blob_store.delete,
-        upload_file_reclaimer=reclaimer,
+        upload_file_reclaimer=log_file_reclaimer,
         enqueue_agent_resource_collection=collector,
         batch_size=10,
     )
@@ -965,6 +999,11 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
         assert detached_ann is not None
         assert detached_ann.conversation_id is None
         assert detached_ann.message_id is None
+        assert detached_ann.question == "what is dify?"
+        assert detached_ann.content == annotated_answer
+        assert session.get(UploadFile, ids["annotated_image"]) is None
+        assert session.get(ToolFile, ids["annotated_report"]) is None
+        assert session.get(UploadFile, ids["copied_image"]) is not None
 
         # All conversation/message-owned dependent tables are empty for target_conv.
         assert session.scalars(select(AppAnnotationHitHistory)).all() == []
@@ -995,7 +1034,7 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
         assert session.get(UploadFile, ids["upload_hitl_exclusive"]) is None
         assert session.get(UploadFile, ids["upload_shared"]) is not None
 
-        # Exclusive ToolFile deleted; all 3 shared ToolFiles preserved.
+        # Exclusive tool file deleted, shared tool files preserved.
         assert session.get(ToolFile, ids["tool_exclusive"]) is None
         assert session.get(ToolFile, ids["tool_shared_msg"]) is not None
         assert session.get(ToolFile, ids["tool_shared_skill_draft"]) is not None
@@ -1017,10 +1056,13 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
         "upload_files/msg-exclusive.txt",
         "upload_files/conv-input.txt",
         "upload_files/hitl-exclusive.txt",
+        "upload_files/annotated.png",
+        "tools/annotated.pdf",
     ):
         assert key in blob_store.deleted
     for preserved_key in (
         "upload_files/shared-file.txt",
+        "upload_files/copied.png",
         "tools/shared-msg.png",
         "tools/shared-skill-draft.txt",
         "tools/shared-skill-archive.zip",
@@ -1029,6 +1071,114 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
     assert len(collector.collected) == 1
     assert collector.collected[0][0] == _TENANT_ID
     assert set(collector.collected[0][1]) == {ids["conv_ws"], ids["run_ws"]}
+
+
+def test_conversation_deletion_preserves_tool_files_reused_without_a_direct_message_file_id(
+    sqlite_session_factory: sessionmaker[Session],
+    log_file_reclaimer: SQLAlchemyUploadFileReclaimer,
+) -> None:
+    """Only the originating conversation is selected. The surviving references must keep their files usable."""
+    start = datetime(2026, 5, 10)
+    blobs = _InMemoryBlobStore()
+    with sqlite_session_factory.begin() as session:
+        _seed_app(session)
+        user = _seed_end_user(session, session_id="visitor")
+        origin = _seed_conversation(session, created_at=start, from_end_user_id=user.id)
+        _seed_message(session, conversation_id=origin.id, created_at=start, from_end_user_id=user.id)
+        tools = [
+            ToolFile(
+                user_id=user.id,
+                tenant_id=_TENANT_ID,
+                conversation_id=origin.id,
+                file_key=f"tools/{name}.png",
+                mimetype="image/png",
+            )
+            for name in ("legacy-url", "remote-url", "input", "canonical", "per-turn", "exclusive")
+        ]
+        session.add_all(tools)
+        blobs.blobs.update(tool.file_key for tool in tools)
+        legacy, remote, structured, canonical, per_turn, exclusive = tools
+        survivor = _seed_conversation(
+            session,
+            created_at=start + timedelta(days=2),
+            from_end_user_id=user.id,
+            inputs={
+                "image": {"type": "image", "transfer_method": "tool_file", "tool_file_id": structured.id},
+                "preview": {"transfer_method": "tool_file", "reference": build_file_reference(record_id=canonical.id)},
+            },
+        )
+        message = _seed_message(
+            session,
+            conversation_id=survivor.id,
+            created_at=survivor.created_at,
+            from_end_user_id=user.id,
+            answer=f"![copied](/files/tools/{exclusive.id}.png)",
+        )
+        message.inputs = {"images": [{"transfer_method": "tool_file", "tool_file_id": per_turn.id}]}
+        message.message = [{"text": f"Copied ID: {exclusive.id}"}]
+        remote_upload = _seed_upload_file(session, blobs, key="upload_files/remote.png")
+        session.add(
+            MessageFile(
+                message_id=message.id,
+                type=FileType.IMAGE,
+                transfer_method=FileTransferMethod.REMOTE_URL,
+                created_by_role=CreatorUserRole.END_USER,
+                created_by=user.id,
+                upload_file_id=remote_upload.id,
+                url=f"https://example.com/files/tools/{remote.id}.png",
+            )
+        )
+        session.add(
+            MessageFile(
+                message_id=message.id,
+                type=FileType.IMAGE,
+                transfer_method=FileTransferMethod.TOOL_FILE,
+                created_by_role=CreatorUserRole.END_USER,
+                created_by=user.id,
+                url=f"/files/tools/{legacy.id}.png",
+            )
+        )
+
+    deleter = SQLAlchemyConversationLogDeleter(
+        session_factory=sqlite_session_factory,
+        delete_blob=blobs.delete,
+        upload_file_reclaimer=log_file_reclaimer,
+    )
+    service = LogDeletionTaskService(
+        store=SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory),
+        queue=_InMemoryWorkspaceQueue(),
+        dispatcher=_RecordingDispatcher(),
+        deleters={LogDeletionKind.CONVERSATION: deleter},
+        clock=_SteppingClock(start + timedelta(days=3)),
+    )
+    task = service.create_task(
+        CreateLogDeletionTaskCommand(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_ID,
+            app_mode="advanced-chat",
+            log_kind=LogDeletionKind.CONVERSATION,
+            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
+            requested_by=_ACCOUNT_ID,
+            filters=ConversationLogDeletionFilters(
+                start=start, end=start + timedelta(days=1), annotation_status=ConversationAnnotationFilter.ALL
+            ),
+        )
+    )
+    result = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
+    assert result is not None
+    assert result.status is LogDeletionStatus.COMPLETED
+    assert result.deleted_log_count == 1
+    with sqlite_session_factory() as session:
+        assert session.get(Conversation, origin.id) is None
+        assert session.get(Conversation, survivor.id) is not None
+        assert set(session.scalars(select(ToolFile.id))) == {
+            legacy.id,
+            remote.id,
+            structured.id,
+            canonical.id,
+            per_turn.id,
+        }
+    assert blobs.deleted == [exclusive.file_key]
 
 
 def test_conversation_deletion_skips_active_executions_and_filters_by_identity_annotation_and_mode(
@@ -1337,6 +1487,7 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
 
 def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob_error(
     sqlite_session_factory: sessionmaker[Session],
+    log_file_reclaimer: SQLAlchemyUploadFileReclaimer,
 ) -> None:
     t0 = datetime(2026, 5, 12, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
@@ -1389,6 +1540,7 @@ def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob
     deleter = SQLAlchemyConversationLogDeleter(
         session_factory=sqlite_session_factory,
         delete_blob=blob_store.delete,
+        upload_file_reclaimer=log_file_reclaimer,
         batch_size=2,
     )
     store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
@@ -1419,6 +1571,8 @@ def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob
     assert completed is not None
     assert completed.status is LogDeletionStatus.COMPLETED
     assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (5, 5, 0)
+    assert not blob_store.fail_once_keys
+    assert blob_store.blobs == {"tools/tied-0.txt"}
     with sqlite_session_factory() as session:
         for cid in tied_ids:
             assert session.get(Conversation, cid) is None
