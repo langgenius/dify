@@ -4,7 +4,7 @@ import inspect
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from queue import Empty
 from typing import Protocol, runtime_checkable
@@ -101,6 +101,8 @@ def test_transport(endpoint_domain: EndpointDomain) -> Iterator[TestTransport]:
         config_overrides_context(
             EXTERNAL_AGENTS_ENABLED=True,
             EXTERNAL_AGENTS_QUEUE="test-external-commands-" + uuid4().hex,
+            EXTERNAL_AGENTS_CONTROL_QUEUE="",
+            EXTERNAL_AGENTS_QUERY_DEFER_SECONDS=7,
             OPS_TRACE_QUEUE="test-external-exports-" + uuid4().hex,
         ),
         setup_default_app(broker),
@@ -221,20 +223,37 @@ def test_capabilities_start_result_and_cancel_are_real_serialized_transitions(te
         invoke_test(domain, ExternalAgentTestResultApi, "get", agent_id=UUID(domain[2]), invocation_id=uuid4())
 
 
-def test_console_wakeup_uses_the_dedicated_queue_without_touching_old_retention(test_transport: TestTransport) -> None:
+@pytest.mark.parametrize("split_control_queue", [False, True])
+def test_console_wakeup_uses_the_dedicated_queue_without_touching_old_retention(
+    test_transport: TestTransport, split_control_queue: bool
+) -> None:
     """The real composition publisher keeps old cleanup envelopes out of BYOA work."""
     domain, _, broker = test_transport
-    with broker.connection_for_write() as connection:
+    services = domain[3].external_agents
+    assert services.limits.query_defer_seconds == services.settings.query_defer_seconds == 7
+    data_queue = dify_config.EXTERNAL_AGENTS_QUEUE
+    control_queue = data_queue + "-control" if split_control_queue else data_queue
+    with (
+        config_overrides_context(EXTERNAL_AGENTS_CONTROL_QUEUE=control_queue if split_control_queue else ""),
+        broker.connection_for_write() as connection,
+    ):
         with SimpleQueue(connection, "retention") as legacy:
             before = legacy.qsize()
-            domain[3].external_agents.enqueue()
+            started = datetime.now(UTC)
+            services.enqueue()
+            finished = datetime.now(UTC)
             assert legacy.qsize() == before
-        with SimpleQueue(connection, dify_config.EXTERNAL_AGENTS_QUEUE) as inbox:
+        with SimpleQueue(connection, control_queue) as inbox:
             message = inbox.get(block=False)
-            assert message.headers["task"] == "tasks.external_agent_task.drain_external_commands"
             message.ack()
+            assert message.headers["task"] == "tasks.external_agent_task.drain_external_commands"
+            expires = TypeAdapter(datetime).validate_python(message.headers["expires"])
+            assert started + timedelta(seconds=30) <= expires <= finished + timedelta(seconds=30)
             with pytest.raises(Empty):
                 inbox.get(block=False)
+        if split_control_queue:
+            with SimpleQueue(connection, data_queue) as inbox:
+                assert inbox.qsize() == 0
 
 
 def test_upload_read_cap_exact_file_projection_and_scope_preserving_clear(test_transport: TestTransport) -> None:

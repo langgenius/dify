@@ -1,25 +1,36 @@
 # OpenSpec in this repository
 
-Two kinds of specification live here, in separate directories, plus the changes that move them.
+Two kinds of specification live here, in separate directories.
 
 | Directory                             | What it holds                                                                                                                                                                            | Shape of an entry                                                                               |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `specs/<capability>/spec.md`          | **Product design**: the behaviour the product promises today, one capability per folder                                                                                                  | Purpose (the goal) → Requirements (`SHALL`) → Scenarios (`WHEN` / `THEN`, the acceptance cases) |
 | `specs/<capability>/coverage-gaps.md` | The scenarios of the capability that no test in this repository fully verifies, each with the reason. Its presence opts the capability in to the coverage check                          | One table row per gap: scenario, `untested` / `upstream` / `partial`, note                      |
 | `architecture/<topic>.md`             | **Architecture and code rules for the whole repository**: constraints the team keeps, each distilled from a fix in the history or from a convention the repository documents or enforces | Rule → Why + Evidence (commits, convention source) → Test case                                  |
-| `changes/<id>/`                       | A proposed change: proposal, design, spec deltas, tasks. Archived into `changes/archive/` when done, at which point its deltas become part of `specs/`                                   | See `schemas/behavior-driven/`                                                                  |
+
+`changes/archive/` keeps the change folders that were archived before specs were edited in place.
+New changes do not add files under `changes/`.
 
 ## Workflow
 
-1. Start from the canonical spec of the capability you are changing. A behaviour change is a
-   **change** under `changes/<id>/` with a proposal, a design and delta specs; it is not an edit
-   to `specs/` in place. Follow [`.agents/skills/dify-openspec/SKILL.md`](../.agents/skills/dify-openspec/SKILL.md).
-2. The design of a change **cites the architecture rule IDs** it relies on (for example
-   `DIFY-SEC-01`), and says so explicitly when it needs an exception.
-3. A **bug fix** either adds an evidence line to the rule it broke or adds a new rule. A fix
+Follow [`.agents/skills/dify-openspec/SKILL.md`](../.agents/skills/dify-openspec/SKILL.md).
+
+1. Propose a behaviour change by **editing the affected spec in `specs/` directly** on the pull
+   request branch; add a new folder there for a new capability. The proposal summary and the
+   design go in the pull request description.
+2. For a major feature, open a separate spec pull request for review first and keep it unmerged
+   until the implementation is verified; the spec lands with the implementation. A small change
+   carries its spec edit in the implementation pull request.
+3. The design section of the pull request description **cites the architecture rule IDs** the
+   change relies on (for example `DIFY-SEC-01`), and says so explicitly when it needs an
+   exception.
+4. A **bug fix** either adds an evidence line to the rule it broke or adds a new rule. A fix
    that teaches nothing says why in its description.
-4. When the change is verified, archive it. Every new or changed scenario is referenced by the
-   test that verifies it, or listed in `coverage-gaps.md` with a reason, in the same pull request.
+5. Before the implementation lands, every new or changed scenario is referenced by the test that
+   verifies it, or listed in `coverage-gaps.md` with a reason. A spec pull request that precedes
+   its implementation lists its new scenarios as `untested`; the implementation removes those
+   entries as it adds the tests. Executable end-to-end scenarios are added with the
+   implementation, not at proposal time.
 
 ## How a scenario is verified
 

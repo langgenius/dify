@@ -152,6 +152,7 @@ class RuntimeSettings:
     background_max_queries: int = 300
     workspace_query_concurrency: int = 20
     endpoint_query_concurrency: int = 5
+    query_defer_seconds: int = 2
     command_lease_seconds: int = 120
     admission_enabled: bool = True
 
@@ -388,8 +389,8 @@ class InvocationStore(Protocol):
         """Complete only matching fence; stale workers cannot complete a newer lease."""
         ...
 
-    def reconcile(self, scope: RuntimeScope, *, now: datetime) -> int:
-        """Reject pre-POST preparation or mark post-boundary acceptance unknown; never resend."""
+    def reconcile(self, scope: RuntimeScope, *, now: datetime, limit: int = 100) -> int:
+        """Recover at most limit orphaned preparations or mark post-boundary acceptance unknown; never resend."""
         ...
 
 

@@ -60,9 +60,8 @@ convention source (document, lint rule, guard script, configuration).
 
 ## Workflow obligations
 
-1. **A change cites the rules it relies on.** A design (an OpenSpec change under
-   `openspec/changes/`, or the pull request description when there is no change document) lists
-   the rule IDs it depends on or constrains, for example "new token endpoint: DIFY-SEC-01,
+1. **A change cites the rules it relies on.** The design section of the pull request
+   description (see `openspec/README.md` › Workflow) lists the rule IDs it depends on or constrains, for example "new token endpoint: DIFY-SEC-01,
    DIFY-SEC-05, DIFY-DATA-05". A reviewer checks the diff against exactly those rules; a rule
    that had to be bent is named with the reason.
 2. **A bug fix teaches something.** A fix either adds an evidence line (hash, subject, what was
