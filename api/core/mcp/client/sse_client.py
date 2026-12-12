@@ -11,7 +11,7 @@ from httpx_sse import EventSource, ServerSentEvent
 from sseclient import SSEClient
 
 from core.mcp import types
-from core.mcp.error import MCPAuthError, MCPConnectionError
+from core.mcp.error import MCPAuthError, MCPConnectionError, MCPTransportClosedError
 from core.mcp.types import SessionMessage
 from core.mcp.utils import create_ssrf_proxy_mcp_http_client, ssrf_proxy_sse_connect
 
@@ -164,14 +164,21 @@ class SSETransport:
         response.raise_for_status()
         logger.debug("Client message sent successfully: %s", response.status_code)
 
-    def post_writer(self, client: httpx.Client, endpoint_url: str, write_queue: WriteQueue):
+    def post_writer(self, client: httpx.Client, endpoint_url: str, write_queue: WriteQueue, read_queue: ReadQueue):
         """Handle writing messages to the server.
 
         Args:
             client: HTTP client to use.
             endpoint_url: The endpoint URL to send messages to.
             write_queue: Queue to read messages from.
+            read_queue: Session receive queue for reporting send failures.
+
+        With an established endpoint, send each queued message once. On failure,
+        mark the transport closed through its receive queue before stopping the
+        writer. The session must fail pending and subsequent requests, preserving
+        the original error only for the request whose POST failed.
         """
+        current_message: SessionMessage | None = None
         try:
             while True:
                 try:
@@ -182,15 +189,26 @@ class SSETransport:
                         write_queue.put(message)
                         continue
 
+                    current_message = message
                     self._send_message(client, endpoint_url, message)
+                    current_message = None
 
                 except queue.Empty:
                     continue
-        except httpx.ReadError as exc:
-            logger.debug("Post writer shutting down normally: %s", exc)
         except Exception as exc:
             logger.exception("Error writing messages")
-            write_queue.put(exc)
+            request_id = (
+                current_message.message.root.id
+                if current_message is not None and isinstance(current_message.message.root, types.JSONRPCRequest)
+                else None
+            )
+            request_error: MCPConnectionError
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 401:
+                request_error = MCPAuthError(response=exc.response)
+            else:
+                code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 500
+                request_error = MCPConnectionError(types.ErrorData(code=code, message=str(exc)))
+            read_queue.put(MCPTransportClosedError(request_id, request_error))
         finally:
             write_queue.put(None)
 
@@ -250,7 +268,7 @@ class SSETransport:
         self.endpoint_url = endpoint_url
 
         # Start post writer thread
-        executor.submit(self.post_writer, client, endpoint_url, write_queue)
+        executor.submit(self.post_writer, client, endpoint_url, write_queue, read_queue)
 
         return read_queue, write_queue
 
