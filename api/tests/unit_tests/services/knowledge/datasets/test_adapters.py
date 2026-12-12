@@ -198,6 +198,18 @@ def test_dataset_reads_normalize_reranking_provider_without_changing_storage(
         assert stored.retrieval_model == retrieval
 
 
+def test_dataset_read_leaves_non_object_reranking_settings_for_response_validation(
+    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        stored = session.get(Dataset, REF.dataset_id)
+        assert stored is not None
+        stored.retrieval_model = {"reranking_enable": True, "reranking_model": "invalid"}
+
+    result = operations.get_dataset(CONTEXT, REF)
+    assert result["retrieval_model_dict"]["reranking_model"] == "invalid"
+
+
 def dataset(**values: object) -> Dataset:
     row = Dataset(
         id="dataset",
