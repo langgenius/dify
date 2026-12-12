@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from threading import Thread
-from typing import cast
+from typing import cast, override
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -83,8 +83,12 @@ class _QueueManager(AppQueueManager):
     def __init__(self) -> None:
         self.messages: list[MessageQueueMessage] = []
 
-    def listen(self) -> Generator[MessageQueueMessage]:
-        yield from self.messages
+    @override
+    def listen(self) -> Generator[MessageQueueMessage, object]:
+        # Explicit loop instead of ``yield from``: pyrefly rejects the list's
+        # ``None`` send type against the parent's ``object`` send type.
+        for message in self.messages:  # noqa: UP028
+            yield message
 
     def _publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
         raise AssertionError("Stream dispatch must not publish queue events")
@@ -591,8 +595,12 @@ class _FakeQueueManager(AppQueueManager):
     def set_events(self, events: list[MessageQueueMessage | WorkflowQueueMessage]) -> None:
         self._events = events
 
-    def listen(self) -> Generator[MessageQueueMessage | WorkflowQueueMessage]:
-        yield from self._events
+    @override
+    def listen(self) -> Generator[MessageQueueMessage | WorkflowQueueMessage, object]:
+        # Explicit loop instead of ``yield from``: pyrefly rejects the list's
+        # ``None`` send type against the parent's ``object`` send type.
+        for event_message in self._events:  # noqa: UP028
+            yield event_message
 
     def publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
         self.published_events.append(event)

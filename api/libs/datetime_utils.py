@@ -20,7 +20,8 @@ class _NowFunction(Protocol):
 # _now_func is a callable with the _NowFunction signature.
 # Its sole purpose is to abstract time retrieval, enabling
 # developers to mock this behavior in tests and time-dependent scenarios.
-_now_func: _NowFunction = datetime.datetime.now
+def _now_func(tz: datetime.timezone | None = None) -> datetime.datetime:
+    return datetime.datetime.now(tz)
 
 
 def utc_now() -> datetime.datetime:
