@@ -1,6 +1,18 @@
 from abc import ABC, abstractmethod
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict
+
+
+class MultimodalEmbeddingInput(BaseModel):
+    """Typed multimodal payload accepted by embedding adapters."""
+
+    model_config = ConfigDict(frozen=True)
+
+    content: str
+    content_type: str
+    file_id: str
+
 
 class Embeddings(ABC):
     """Interface for embedding models."""
