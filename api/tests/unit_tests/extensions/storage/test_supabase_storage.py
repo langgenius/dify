@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
+from storage3.exceptions import StorageApiError
 
 from extensions.storage.supabase_storage import SupabaseStorage
 
@@ -111,6 +112,22 @@ class TestSupabaseStorage:
         # Verify the correct calls were made
         assert "test-bucket" in [call[0][0] for call in mock_client.storage.from_.call_args_list if call[0]]
         mock_client.storage.from_().download.assert_called_with("test.txt")
+
+    @pytest.mark.parametrize(
+        ("message", "code", "expected"),
+        [
+            ("missing", "NoSuchKey", FileNotFoundError),
+            ("Object not found", "not_found", FileNotFoundError),
+            ("Bucket not found", "not_found", StorageApiError),
+        ],
+    )
+    def test_load_missing_resource(
+        self, storage_with_mock_client: tuple[SupabaseStorage, Mock], message: str, code: str, expected: type[Exception]
+    ) -> None:
+        storage, client = storage_with_mock_client
+        client.storage.from_.return_value.download.side_effect = StorageApiError(message, code, 404)
+        with pytest.raises(expected):
+            storage.load_once("offload.json")
 
     def test_load_stream_yields_chunks(self, storage_with_mock_client: tuple[SupabaseStorage, Mock]) -> None:
         """Test load_stream yields chunks."""

@@ -7,14 +7,13 @@ stable download id before packaging archive Parquet objects into one user-facing
 """
 
 import datetime
-import hashlib
 import logging
 import re
 import tempfile
 import uuid
 import zipfile
 from collections.abc import Callable, Sequence
-from contextlib import ExitStack, closing
+from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
 from typing import IO
@@ -46,6 +45,7 @@ from services.retention.workflow_run.archive_log_service import (
     WorkflowRunArchiveDownloadTaskStore,
 )
 from services.retention.workflow_run.archive_month_lock import WorkflowRunArchiveMonthLease, WorkflowRunArchiveMonthLock
+from services.retention.workflow_run.archive_parquet import OFFLOAD_FILES_TABLE, download_verified_parquet
 from services.retention.workflow_run.constants import (
     ARCHIVE_BUNDLE_FORMAT,
     ARCHIVE_BUNDLE_MANIFEST_NAME,
@@ -217,7 +217,7 @@ class WorkflowRunArchiveDownloadPreparer:
                     header_written = False
                     for entry in entries:
                         self._assert_execution_owned(task, lease)
-                        _download_parquet(storage, entry, parquet_path)
+                        download_verified_parquet(storage, entry, parquet_path)
                         if len(_run_archive_cpu_work(lambda: pq.read_schema(parquet_path))) > 0:
                             if output is None:
                                 output = outputs.enter_context(
@@ -229,6 +229,7 @@ class WorkflowRunArchiveDownloadPreparer:
                                     parquet_path,
                                     output,
                                     include_header=not header_written,
+                                    batch_size=1 if table_name == OFFLOAD_FILES_TABLE else _PARQUET_BATCH_SIZE,
                                 )
                             )
                             header_written = header_written or wrote_csv
@@ -446,28 +447,12 @@ def _validate_manifest(
             )
 
 
-def _download_parquet(storage: ArchiveStorage, entry: ArchiveBundleTableManifestEntry, path: Path) -> None:
-    """Stream one indexed object to disk and verify its size and checksum before decoding; raise on corruption."""
-    checksum = hashlib.md5()
-    size = 0
-    with path.open("wb") as output, closing(storage.get_object_stream(entry["object_key"])) as chunks:
-        for chunk in chunks:
-            size += len(chunk)
-            if size > entry["size_bytes"]:
-                raise ValueError(f"archive object size mismatch for {entry['object_key']}")
-            checksum.update(chunk)
-            output.write(chunk)
-    if size != entry["size_bytes"]:
-        raise ValueError(f"archive object size mismatch for {entry['object_key']}")
-    if checksum.hexdigest() != entry["checksum"]:
-        raise ValueError(f"archive object checksum mismatch for {entry['object_key']}")
-
-
 def _append_parquet_csv(
     path: Path,
     output: IO[bytes],
     *,
     include_header: bool,
+    batch_size: int,
 ) -> bool:
     """Append bounded Arrow batches to an open ZIP entry, preserving CSV escaping and optional headers.
 
@@ -479,7 +464,7 @@ def _append_parquet_csv(
         with pa_csv.CSVWriter(
             output, parquet.schema_arrow, write_options=pa_csv.WriteOptions(include_header=include_header)
         ) as writer:
-            for batch in parquet.iter_batches(batch_size=_PARQUET_BATCH_SIZE, use_threads=False):
+            for batch in parquet.iter_batches(batch_size=batch_size, use_threads=False):
                 for column_index, field in enumerate(batch.schema):
                     if pa.types.is_string(field.type) or pa.types.is_large_string(field.type):
                         sanitized = pc.replace_substring_regex(  # pyrefly: ignore[missing-attribute]

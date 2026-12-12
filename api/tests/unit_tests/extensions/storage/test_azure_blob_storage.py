@@ -60,3 +60,31 @@ def test_delete_propagates_non_missing_sdk_failures() -> None:
         storage.delete("retry.txt")
 
     assert container.deleted == ["retry.txt"]
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("BlobNotFound", FileNotFoundError),
+        ("ContainerNotFound", ResourceNotFoundError),
+        (None, ResourceNotFoundError),
+    ],
+)
+def test_load_missing_resource(monkeypatch: pytest.MonkeyPatch, code: str | None, expected: type[Exception]) -> None:
+    storage = AzureBlobStorage()
+    storage.bucket_name = "container"
+    error = ResourceNotFoundError("missing")
+    if code is not None:
+        monkeypatch.setattr(error, "error_code", code, raising=False)
+    client = create_autospec(BlobServiceClient, instance=True, spec_set=True)
+    client.get_container_client.return_value.get_blob_client.return_value.download_blob.side_effect = error
+    monkeypatch.setattr(storage, "_sync_client", lambda: client)
+    with pytest.raises(expected):
+        storage.load_once("offload.json")
+
+
+def test_load_requires_container() -> None:
+    storage = AzureBlobStorage()
+    storage.bucket_name = ""
+    with pytest.raises(ValueError, match="bucket name"):
+        storage.load_once("offload.json")

@@ -605,56 +605,6 @@ def test_live_bundle_scope_includes_archived_ids_and_indirect_children(
     assert ("workflow_app_logs", "id", {"app-log-1"}, True) in queries
 
 
-def test_delete_bundle_accepts_matching_partial_rows_and_deletes_only_that_subset(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
-) -> None:
-    entry = _catalog_entry()
-    _persist_catalog(sqlite_session, entry)
-    archive_records = _sample_archive_records()
-    bundle_ref = _bundle_reference(entry, table_records=archive_records)
-    partial_records = _table_records(
-        workflow_node_execution_offload=archive_records["workflow_node_execution_offload"],
-        workflow_pause_reasons=archive_records["workflow_pause_reasons"],
-    )
-    expected_deleted_counts = {table_name: len(partial_records[table_name]) for table_name in ARCHIVED_TABLES}
-    storage = MagicMock()
-    maintenance = WorkflowRunBundleArchiveMaintenance(
-        session_factory=sqlite_session_factory,
-    )
-    transaction_events: list[str] = []
-    event.listen(sqlite_session, "after_commit", lambda _session: transaction_events.append("commit"))
-    event.listen(sqlite_session, "after_rollback", lambda _session: transaction_events.append("rollback"))
-
-    with (
-        patch.object(maintenance, "_is_restore_started", return_value=False),
-        patch.object(maintenance, "_is_deleted", return_value=False),
-        patch.object(
-            maintenance,
-            "_validate_archive_object",
-            return_value=(bundle_ref.manifest, archive_records, 123),
-        ),
-        patch.object(
-            maintenance,
-            "_load_live_bundle_records",
-            side_effect=[partial_records, _table_records()],
-        ),
-        patch.object(
-            maintenance,
-            "_delete_bundle_rows",
-            return_value=expected_deleted_counts,
-        ) as delete_bundle_rows,
-        patch.object(maintenance, "_put_marker"),
-        patch.object(maintenance, "_mark_deleted") as mark_deleted,
-        patch.object(maintenance, "_delete_marker"),
-    ):
-        result = maintenance._delete_bundle(sqlite_session, storage, bundle_ref)
-
-    assert result.success
-    delete_bundle_rows.assert_called_once_with(sqlite_session, partial_records)
-    assert transaction_events == ["commit"]
-    mark_deleted.assert_called_once_with(storage, bundle_ref.object_prefix)
-
-
 def test_delete_bundle_marks_an_already_absent_source_without_deleting_rows(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:

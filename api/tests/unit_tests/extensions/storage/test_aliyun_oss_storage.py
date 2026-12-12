@@ -2,7 +2,8 @@ from typing import override
 from unittest.mock import patch
 
 import pytest
-from oss2 import Auth
+from oss2 import Auth, Bucket
+from oss2.exceptions import NoSuchKey
 
 from extensions.storage.aliyun_oss_storage import AliyunOssStorage
 from tests.helpers.unit.oss.__mock.base import (
@@ -23,3 +24,12 @@ class TestAliyunOss(BaseStorageTest):
             self.storage = AliyunOssStorage()
         self.storage.bucket_name = get_example_bucket()
         self.storage.folder = get_example_folder()
+
+    def test_load_missing_key(self) -> None:
+        error = NoSuchKey(404, {}, "", {"Code": "NoSuchKey"})
+        with (
+            patch.object(Bucket, "get_object", side_effect=error),
+            pytest.raises(FileNotFoundError) as exc,
+        ):
+            self.storage.load_once("offload.json")
+        assert exc.value.__cause__ is error

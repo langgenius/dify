@@ -3,7 +3,8 @@ from typing import override
 from unittest.mock import MagicMock, patch
 
 import pytest
-from qcloud_cos import CosConfig
+from qcloud_cos import CosConfig, CosS3Client
+from qcloud_cos.cos_exception import CosServiceError
 
 from extensions.storage.tencent_cos_storage import TencentCosStorage
 from tests.helpers.unit.oss.__mock.base import (
@@ -31,6 +32,14 @@ class TestTencentCos(BaseStorageTest):
         destination = tmp_path / "download.txt"
         self.storage.download(get_example_filename(), str(destination))
         assert destination.read_bytes() == get_example_data()
+
+    @pytest.mark.parametrize(
+        ("code", "expected"), [("NoSuchKey", FileNotFoundError), ("NoSuchBucket", CosServiceError)]
+    )
+    def test_load_missing_resource(self, code: str, expected: type[Exception]) -> None:
+        error = CosServiceError("GET", {"code": code}, 404)
+        with patch.object(CosS3Client, "get_object", side_effect=error), pytest.raises(expected):
+            self.storage.load_once("offload.json")
 
 
 class TestTencentCosConfiguration:
