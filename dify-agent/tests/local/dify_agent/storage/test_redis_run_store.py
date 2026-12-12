@@ -16,6 +16,7 @@ from dify_agent.protocol.schemas import (
     CancelRunRequest,
     RunCancelledEvent,
     RunCancelledEventData,
+    RunEvent,
     RunFailedEvent,
     RunFailedEventData,
     RunFailureType,
@@ -27,7 +28,7 @@ from dify_agent.protocol.schemas import (
 from dify_agent.runtime.cancellation import RunCancellationIntent
 from dify_agent.runtime.event_sink import RunFinalizationResult, RunStreamSealedError
 from dify_agent.runtime.tool_call_limits import InMemoryToolCallLimitStore
-from dify_agent.storage.redis_keys import run_cancel_intent_key, run_idempotency_key, run_record_key
+from dify_agent.storage.redis_keys import run_cancel_intent_key, run_events_key, run_idempotency_key, run_record_key
 from dify_agent.storage.redis_run_store import (
     DEFAULT_RUN_EVENT_STREAM_MAX_LENGTH,
     DEFAULT_RUN_RETENTION_SECONDS,
@@ -149,6 +150,25 @@ class FakeRedis:
         self.stream_changed.set()
         return event_id
 
+    def _read_entries(
+        self,
+        streams: Mapping[str, str],
+        *,
+        count: int | None = None,
+    ) -> list[tuple[str, list[tuple[str, dict[str, object]]]]]:
+        response: list[tuple[str, list[tuple[str, dict[str, object]]]]] = []
+        for key, cursor in streams.items():
+            entries = [
+                entry
+                for entry in self.streams.get(key, [])
+                if self._stream_id_value(entry[0]) > self._stream_id_value(cursor)
+            ]
+            if count is not None:
+                entries = entries[:count]
+            if entries:
+                response.append((key, entries))
+        return response
+
     async def xread(
         self,
         streams: Mapping[str, str],
@@ -158,17 +178,7 @@ class FakeRedis:
     ) -> list[tuple[str, list[tuple[str, dict[str, object]]]]]:
         self.commands.append(("xread", dict(streams), count, block))
         while True:
-            response: list[tuple[str, list[tuple[str, dict[str, object]]]]] = []
-            for key, cursor in streams.items():
-                entries = [
-                    entry
-                    for entry in self.streams.get(key, [])
-                    if self._stream_id_value(entry[0]) > self._stream_id_value(cursor)
-                ]
-                if count is not None:
-                    entries = entries[:count]
-                if entries:
-                    response.append((key, entries))
+            response = self._read_entries(streams, count=count)
             if response or block is None:
                 return response
             self.stream_changed.clear()
@@ -203,6 +213,10 @@ def _terminal_event(
     if event_type == "run_cancelled":
         return RunCancelledEvent(run_id=run_id, data=RunCancelledEventData(reason="cancelled"))
     raise AssertionError(f"unexpected terminal event type: {event_type}")
+
+
+def _event_fields(event: RunEvent) -> dict[str, str]:
+    return {"payload": RUN_EVENT_ADAPTER.dump_json(event, exclude={"id"}).decode()}
 
 
 def test_create_run_writes_running_record_without_job_queue_and_with_retention() -> None:
@@ -945,31 +959,161 @@ def test_iter_events_does_not_replay_terminal_event_at_cursor(terminal_type: str
     [("run_succeeded", "succeeded"), ("run_failed", "failed"), ("run_cancelled", "cancelled")],
 )
 def test_iter_events_ends_for_finalized_run_at_terminal_cursor(terminal_type: str, status: str) -> None:
+    async def scenario() -> list[str]:
+        async with AsyncFakeRedis() as redis:
+            store = RedisRunStore(redis, prefix="test")
+            record = await store.create_run()
+            _ = await store.append_event(RunStartedEvent(run_id=record.run_id))
+            if terminal_type == "run_cancelled":
+                _ = await store.request_cancellation(record.run_id, CancelRunRequest(reason="cancelled"))
+                intent = await store.get_cancellation_intent(record.run_id)
+                assert intent is not None
+                finalization = await store.finalize_cancellation(record.run_id, intent)
+            else:
+                terminal = _terminal_event(terminal_type, record.run_id)
+                assert isinstance(terminal, (RunSucceededEvent, RunFailedEvent))
+                finalization = await store.finalize_run(terminal)
+            assert finalization.applied
+            assert finalization.status == status
+            assert finalization.event_id is not None
+            terminal_id = finalization.event_id
+
+            async def collect_events() -> list[str]:
+                return [event.type async for event in store.iter_events(record.run_id, after=terminal_id)]
+
+            return await asyncio.wait_for(collect_events(), timeout=1)
+
+    assert asyncio.run(scenario()) == []
+
+
+def test_iter_events_on_already_finalized_run_uses_single_get_and_nonblocking_xread() -> None:
     redis = FakeRedis()
     store = RedisRunStore(redis, prefix="test")  # pyright: ignore[reportArgumentType]
 
-    async def scenario() -> list[str]:
+    async def scenario() -> tuple[list[str], str, str]:
         record = await store.create_run()
-        terminal = _terminal_event(terminal_type, record.run_id)
+        events_key = run_events_key("test", record.run_id)
         terminal_id = redis._append_stream_entry(
-            f"test:runs:{record.run_id}:events",
-            {"payload": RUN_EVENT_ADAPTER.dump_json(terminal, exclude={"id"}).decode()},
+            events_key,
+            _event_fields(_terminal_event("run_succeeded", record.run_id)),
         )
-        finalized = record.model_copy(update={"status": status})
+        finalized = record.model_copy(update={"status": "succeeded"})
         await redis.set(run_record_key("test", record.run_id), finalized.model_dump_json(), ex=3600)
         redis.commands.clear()
 
         async def collect_events() -> list[str]:
             return [event.type async for event in store.iter_events(record.run_id, after=terminal_id)]
 
-        return await asyncio.wait_for(collect_events(), timeout=1)
+        return await asyncio.wait_for(collect_events(), timeout=1), record.run_id, terminal_id
 
-    assert asyncio.run(scenario()) == []
+    events, run_id, terminal_id = asyncio.run(scenario())
+    assert events == []
+    assert redis.commands == [
+        ("get", run_record_key("test", run_id)),
+        ("xread", {run_events_key("test", run_id): terminal_id}, 100, None),
+    ]
+
+
+def test_iter_events_drains_finalization_race_between_replay_and_status_check() -> None:
+    class RacingFinalizationFakeRedis(FakeRedis):
+        raced: bool
+        mid_event_id: str | None
+        terminal_event_id: str | None
+        run_id: str
+        finalized_record_json: str
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.raced = False
+            self.mid_event_id = None
+            self.terminal_event_id = None
+            self.run_id = ""
+            self.finalized_record_json = ""
+
+        async def xread(
+            self,
+            streams: Mapping[str, str],
+            *,
+            count: int | None = None,
+            block: int | None = None,
+        ) -> list[tuple[str, list[tuple[str, dict[str, object]]]]]:
+            response = await super().xread(streams, count=count, block=block)
+            if block is None and not response and not self.raced:
+                self.raced = True
+                events_key = run_events_key("test", self.run_id)
+                self.mid_event_id = self._append_stream_entry(
+                    events_key,
+                    _event_fields(RunStartedEvent(run_id=self.run_id)),
+                )
+                self.terminal_event_id = self._append_stream_entry(
+                    events_key,
+                    _event_fields(_terminal_event("run_succeeded", self.run_id)),
+                )
+                self.values[run_record_key("test", self.run_id)] = self.finalized_record_json
+            return response
+
+    redis = RacingFinalizationFakeRedis()
+    store = RedisRunStore(redis, prefix="test")  # pyright: ignore[reportArgumentType]
+
+    async def scenario() -> tuple[list[tuple[str | None, str]], str]:
+        record = await store.create_run()
+        redis.run_id = record.run_id
+        redis.finalized_record_json = record.model_copy(update={"status": "succeeded"}).model_dump_json()
+        cursor_id = redis._append_stream_entry(
+            run_events_key("test", record.run_id),
+            _event_fields(RunStartedEvent(run_id=record.run_id)),
+        )
+        redis.commands.clear()
+
+        async def collect_events() -> list[tuple[str | None, str]]:
+            return [(event.id, event.type) async for event in store.iter_events(record.run_id, after=cursor_id)]
+
+        return await asyncio.wait_for(collect_events(), timeout=1), cursor_id
+
+    delivered, cursor_id = asyncio.run(scenario())
+    assert redis.raced
+    assert delivered == [
+        (redis.mid_event_id, "run_started"),
+        (redis.terminal_event_id, "run_succeeded"),
+    ]
+    assert cursor_id not in [event_id for event_id, _event_type in delivered]
+    assert not any(command[0] == "xread" and command[3] is not None for command in redis.commands)
+
+
+def test_iter_events_ends_cleanly_when_run_expires_during_initial_replay() -> None:
+    redis = FakeRedis()
+    store = RedisRunStore(redis, prefix="test")  # pyright: ignore[reportArgumentType]
+
+    async def scenario() -> tuple[tuple[str | None, str], str]:
+        record = await store.create_run()
+        started_id = redis._append_stream_entry(
+            run_events_key("test", record.run_id),
+            _event_fields(RunStartedEvent(run_id=record.run_id)),
+        )
+        redis.commands.clear()
+
+        events = store.iter_events(record.run_id)
+        first = await asyncio.wait_for(anext(events), timeout=1)
+        redis.values.clear()
+        redis.streams.clear()
+        with pytest.raises(StopAsyncIteration):
+            _ = await asyncio.wait_for(anext(events), timeout=1)
+        return (first.id, first.type), started_id
+
+    first_event, started_id = asyncio.run(scenario())
+    assert first_event == (started_id, "run_started")
+    assert [command[0] for command in redis.commands].count("get") == 2
     assert not any(command[0] == "xread" and command[3] is not None for command in redis.commands)
 
 
 def test_iter_events_ends_when_run_expires_during_blocking_read() -> None:
     class ExpiringFakeRedis(FakeRedis):
+        blocking_reads: int
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.blocking_reads = 0
+
         async def xread(
             self,
             streams: Mapping[str, str],
@@ -979,6 +1123,10 @@ def test_iter_events_ends_when_run_expires_during_blocking_read() -> None:
         ) -> list[tuple[str, list[tuple[str, dict[str, object]]]]]:
             if block is not None:
                 self.commands.append(("xread", dict(streams), count, block))
+                await asyncio.sleep(0)
+                self.blocking_reads += 1
+                if self.blocking_reads > 1:
+                    raise AssertionError("iter_events issued another blocking XREAD after run expired")
                 self.values.clear()
                 self.streams.clear()
                 return []
@@ -987,12 +1135,186 @@ def test_iter_events_ends_when_run_expires_during_blocking_read() -> None:
     redis = ExpiringFakeRedis()
     store = RedisRunStore(redis, prefix="test")  # pyright: ignore[reportArgumentType]
 
-    async def scenario() -> list[str]:
+    async def scenario() -> tuple[list[str], str]:
         record = await store.create_run()
+        redis.commands.clear()
 
         async def collect_events() -> list[str]:
             return [event.type async for event in store.iter_events(record.run_id)]
 
-        return await asyncio.wait_for(collect_events(), timeout=1)
+        return await asyncio.wait_for(collect_events(), timeout=1), record.run_id
 
-    assert asyncio.run(scenario()) == []
+    events, run_id = asyncio.run(scenario())
+    record_key = run_record_key("test", run_id)
+    events_key = run_events_key("test", run_id)
+    assert events == []
+    assert redis.blocking_reads == 1
+    blocking_index = redis.commands.index(("xread", {events_key: "0-0"}, 100, 30_000))
+    assert redis.commands[blocking_index + 1 :] == [("get", record_key)]
+    assert record_key not in redis.values
+
+
+def test_iter_events_continues_after_empty_blocking_read_without_extra_gets_between_live_batches() -> None:
+    class LiveBatchFakeRedis(FakeRedis):
+        blocking_reads: int
+        run_id: str
+        first_batch_ids: list[str]
+        final_non_terminal_id: str | None
+        terminal_id: str | None
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.blocking_reads = 0
+            self.run_id = ""
+            self.first_batch_ids = []
+            self.final_non_terminal_id = None
+            self.terminal_id = None
+
+        async def xread(
+            self,
+            streams: Mapping[str, str],
+            *,
+            count: int | None = None,
+            block: int | None = None,
+        ) -> list[tuple[str, list[tuple[str, dict[str, object]]]]]:
+            if block is not None:
+                self.commands.append(("xread", dict(streams), count, block))
+                await asyncio.sleep(0)
+                self.blocking_reads += 1
+                events_key = run_events_key("test", self.run_id)
+                if self.blocking_reads == 1:
+                    return []
+                if self.blocking_reads == 2:
+                    self.first_batch_ids = [
+                        self._append_stream_entry(events_key, _event_fields(RunStartedEvent(run_id=self.run_id))),
+                        self._append_stream_entry(events_key, _event_fields(RunStartedEvent(run_id=self.run_id))),
+                    ]
+                    return self._read_entries(streams, count=count)
+                if self.blocking_reads == 3:
+                    self.final_non_terminal_id = self._append_stream_entry(
+                        events_key,
+                        _event_fields(RunStartedEvent(run_id=self.run_id)),
+                    )
+                    self.terminal_id = self._append_stream_entry(
+                        events_key,
+                        _event_fields(_terminal_event("run_succeeded", self.run_id)),
+                    )
+                    return self._read_entries(streams, count=count)
+                raise AssertionError("iter_events issued unexpected extra blocking XREAD")
+            return await super().xread(streams, count=count, block=block)
+
+    redis = LiveBatchFakeRedis()
+    store = RedisRunStore(redis, prefix="test")  # pyright: ignore[reportArgumentType]
+
+    async def scenario() -> tuple[list[tuple[str | None, str]], str, str]:
+        record = await store.create_run()
+        redis.run_id = record.run_id
+        started_id = redis._append_stream_entry(
+            run_events_key("test", record.run_id),
+            _event_fields(RunStartedEvent(run_id=record.run_id)),
+        )
+        redis.commands.clear()
+
+        async def collect_events() -> list[tuple[str | None, str]]:
+            return [(event.id, event.type) async for event in store.iter_events(record.run_id)]
+
+        return await asyncio.wait_for(collect_events(), timeout=1), record.run_id, started_id
+
+    delivered, run_id, started_id = asyncio.run(scenario())
+    record_key = run_record_key("test", run_id)
+    events_key = run_events_key("test", run_id)
+    assert delivered == [
+        (started_id, "run_started"),
+        (redis.first_batch_ids[0], "run_started"),
+        (redis.first_batch_ids[1], "run_started"),
+        (redis.final_non_terminal_id, "run_started"),
+        (redis.terminal_id, "run_succeeded"),
+    ]
+    blocking_indices = [
+        idx for idx, command in enumerate(redis.commands) if command[0] == "xread" and command[3] == 30_000
+    ]
+    assert len(blocking_indices) == 3
+    assert redis.commands[blocking_indices[0]] == ("xread", {events_key: started_id}, 100, 30_000)
+    assert redis.commands[blocking_indices[1]] == ("xread", {events_key: started_id}, 100, 30_000)
+    assert redis.commands[blocking_indices[2]] == ("xread", {events_key: redis.first_batch_ids[-1]}, 100, 30_000)
+    assert ("get", record_key) in redis.commands[blocking_indices[0] + 1 : blocking_indices[1]]
+    assert not any(command[0] == "get" for command in redis.commands[blocking_indices[1] + 1 : blocking_indices[2]])
+
+
+def test_iter_events_drains_post_cursor_events_after_finalization_during_blocking_timeout() -> None:
+    class FinalizingOnTimeoutFakeRedis(FakeRedis):
+        blocking_reads: int
+        run_id: str
+        finalized_record_json: str
+        post_cursor_id: str | None
+        terminal_id: str | None
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.blocking_reads = 0
+            self.run_id = ""
+            self.finalized_record_json = ""
+            self.post_cursor_id = None
+            self.terminal_id = None
+
+        async def xread(
+            self,
+            streams: Mapping[str, str],
+            *,
+            count: int | None = None,
+            block: int | None = None,
+        ) -> list[tuple[str, list[tuple[str, dict[str, object]]]]]:
+            if block is not None:
+                self.commands.append(("xread", dict(streams), count, block))
+                await asyncio.sleep(0)
+                self.blocking_reads += 1
+                if self.blocking_reads > 1:
+                    raise AssertionError("iter_events issued a second blocking XREAD after finalization")
+                events_key = run_events_key("test", self.run_id)
+                self.post_cursor_id = self._append_stream_entry(
+                    events_key,
+                    _event_fields(RunStartedEvent(run_id=self.run_id)),
+                )
+                self.terminal_id = self._append_stream_entry(
+                    events_key,
+                    _event_fields(_terminal_event("run_succeeded", self.run_id)),
+                )
+                self.values[run_record_key("test", self.run_id)] = self.finalized_record_json
+                return []
+            return await super().xread(streams, count=count, block=block)
+
+    redis = FinalizingOnTimeoutFakeRedis()
+    store = RedisRunStore(redis, prefix="test")  # pyright: ignore[reportArgumentType]
+
+    async def scenario() -> tuple[list[tuple[str | None, str]], str, str]:
+        record = await store.create_run()
+        redis.run_id = record.run_id
+        redis.finalized_record_json = record.model_copy(update={"status": "succeeded"}).model_dump_json()
+        started_id = redis._append_stream_entry(
+            run_events_key("test", record.run_id),
+            _event_fields(RunStartedEvent(run_id=record.run_id)),
+        )
+        redis.commands.clear()
+
+        async def collect_events() -> list[tuple[str | None, str]]:
+            return [(event.id, event.type) async for event in store.iter_events(record.run_id)]
+
+        return await asyncio.wait_for(collect_events(), timeout=1), record.run_id, started_id
+
+    delivered, run_id, started_id = asyncio.run(scenario())
+    record_key = run_record_key("test", run_id)
+    events_key = run_events_key("test", run_id)
+    assert delivered == [
+        (started_id, "run_started"),
+        (redis.post_cursor_id, "run_started"),
+        (redis.terminal_id, "run_succeeded"),
+    ]
+    blocking_indices = [
+        idx for idx, command in enumerate(redis.commands) if command[0] == "xread" and command[3] is not None
+    ]
+    assert len(blocking_indices) == 1
+    assert redis.commands[blocking_indices[0]] == ("xread", {events_key: started_id}, 100, 30_000)
+    assert redis.commands[blocking_indices[0] + 1 :] == [
+        ("get", record_key),
+        ("xread", {events_key: started_id}, 100, None),
+    ]

@@ -516,71 +516,70 @@ class RedisRunStore(RunEventSink):
         ``RunNotFoundError``.
         """
         await self.get_run(run_id)
-        response = await self.redis.xread(
-            {run_events_key(self.prefix, run_id): after},
-            count=limit,
-        )
-        events = [
-            self._decode_event(run_id, raw_id, fields)
-            for _stream_name, entries in response
-            for raw_id, fields in entries
-        ]
+        events = await self._read_events_page(run_id, after=after, limit=limit)
         next_cursor = events[-1].id if events else after
         return RunEventsResponse(run_id=run_id, events=events, next_cursor=next_cursor)
 
     async def iter_events(self, run_id: str, *, after: str = "0-0") -> AsyncIterator[RunEvent]:
-        """Yield replayed and future events through the first terminal event.
+        """Yield replayed and future events strictly after ``after`` through the first terminal event.
 
-        A run that is already terminal once replay is drained (e.g. a resume
-        cursor at or past the terminal event) ends the stream instead of
-        entering the blocking read, as does a run that expires or finalizes
-        while the blocking read is waiting.
+        Raises ``RunNotFoundError`` if the run record does not exist when
+        iteration starts. Already-finalized runs end cleanly after draining any
+        remaining events strictly after ``after`` without blocking. If the run
+        finalizes mid-stream, iteration drains any remaining events strictly
+        after the current cursor without blocking and then ends cleanly. If the
+        run expires mid-stream, iteration ends cleanly instead of raising
+        ``RunNotFoundError``.
         """
-        await self.get_run(run_id)
+        record = await self.get_run(run_id)
         cursor = after
-
-        async def drain() -> AsyncIterator[RunEvent]:
-            nonlocal cursor
-            while True:
-                page = await self.get_events(run_id, after=cursor, limit=100)
-                for event in page.events:
+        blocking = False
+        while True:
+            events = await self._read_events_page(
+                run_id,
+                after=cursor,
+                limit=100,
+                block=30_000 if blocking else None,
+            )
+            if events:
+                for event in events:
                     if event.id is not None:
                         cursor = event.id
                     yield event
                     if event.type in _TERMINAL_RUN_EVENT_TYPES:
                         return
-                if not page.events:
-                    return
-
-        async for event in drain():
-            yield event
-            if event.type in _TERMINAL_RUN_EVENT_TYPES:
+                continue
+            if record.status != "running":
                 return
-        while True:
             try:
                 record = await self.get_run(run_id)
             except RunNotFoundError:
                 return
-            if record.status != "running":
-                # Final drain closes the race where finalization committed
-                # between the last replay page and this status check.
-                try:
-                    async for event in drain():
-                        yield event
-                except RunNotFoundError:
-                    pass
-                return
-            response = await self.redis.xread({run_events_key(self.prefix, run_id): cursor}, block=30_000, count=100)
-            if not response:
-                continue
-            for _stream_name, entries in response:
-                for raw_id, fields in entries:
-                    event = self._decode_event(run_id, raw_id, fields)
-                    if event.id is not None:
-                        cursor = event.id
-                    yield event
-                    if event.type in _TERMINAL_RUN_EVENT_TYPES:
-                        return
+            # A transition out of "running" switches back to nonblocking reads so
+            # any events committed strictly after cursor before finalization drain
+            # before iteration exits.
+            blocking = record.status == "running"
+
+    async def _read_events_page(
+        self,
+        run_id: str,
+        *,
+        after: str,
+        limit: int = 100,
+        block: int | None = None,
+    ) -> list[RunEvent]:
+        response = await self.redis.xread(
+            {run_events_key(self.prefix, run_id): after},
+            count=limit,
+            block=block,
+        )
+        if not response:
+            return []
+        return [
+            self._decode_event(run_id, raw_id, fields)
+            for _stream_name, entries in response
+            for raw_id, fields in entries
+        ]
 
     @staticmethod
     def _decode_event(run_id: str, raw_id: object, fields: dict[object, object]) -> RunEvent:
