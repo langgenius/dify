@@ -3,17 +3,63 @@
 set -e
 
 CELERY_APPLICATION_MODULE="celery_entrypoint.celery"
+MAX_CHILD_TASKS="${MAX_TASKS_PER_CHILD:-50}"
+CHILD_MEMORY_OPTION=()
 
-# Resolve the dedicated queue from the container's merged env_file environment,
-# exactly as API/Beat configuration does, rather than Compose interpolation.
+trim_queue() {
+  local queue="$1"
+  queue="${queue#"${queue%%[![:space:]]*}"}"
+  printf '%s' "${queue%"${queue##*[![:space:]]}"}"
+}
+
+# Resolve dedicated queues from the merged container environment shared with API and Beat.
 if [[ "${MODE}" == "external_agent_worker" ]]; then
   CELERY_APPLICATION_MODULE="external_agent_celery_entrypoint.celery"
   # Spawn starts a new Python interpreter; preserve the API import root beyond
   # Celery CLI's temporary import-from-cwd lookup, including configured paths.
   export PYTHONPATH="${PWD}${PYTHONPATH:+:$PYTHONPATH}"
-  export CELERY_WORKER_QUEUES="${EXTERNAL_AGENTS_QUEUE:-external_agents}"
+  EXTERNAL_AGENT_DATA_QUEUE="${EXTERNAL_AGENTS_QUEUE:-external_agents}"
+  EXTERNAL_AGENT_CONTROL_QUEUE="$(trim_queue "${EXTERNAL_AGENTS_CONTROL_QUEUE:-}")"
+  EXTERNAL_AGENT_CONTROL_QUEUE="${EXTERNAL_AGENT_CONTROL_QUEUE:-$EXTERNAL_AGENT_DATA_QUEUE}"
+  if [[ -n "${CELERY_WORKER_QUEUES+x}" ]]; then
+    # Keep a final delimiter so an explicit empty or trailing item is validated too.
+    remaining_queues="${CELERY_WORKER_QUEUES},"
+    selected_queues=""
+    while [[ -n "$remaining_queues" ]]; do
+      queue="$(trim_queue "${remaining_queues%%,*}")"
+      remaining_queues="${remaining_queues#*,}"
+      if [[ -z "$queue" || ( "$queue" != "$EXTERNAL_AGENT_DATA_QUEUE" && "$queue" != "$EXTERNAL_AGENT_CONTROL_QUEUE" ) ]]; then
+        printf 'Invalid CELERY_WORKER_QUEUES entry %q for External Agent worker. Use only %q or %q.\n' \
+          "$queue" "$EXTERNAL_AGENT_CONTROL_QUEUE" "$EXTERNAL_AGENT_DATA_QUEUE" >&2
+        exit 1
+      fi
+      if [[ ",$selected_queues," != *",$queue,"* ]]; then
+        selected_queues="${selected_queues:+$selected_queues,}$queue"
+      fi
+    done
+    export CELERY_WORKER_QUEUES="$selected_queues"
+  elif [[ "$EXTERNAL_AGENT_CONTROL_QUEUE" != "$EXTERNAL_AGENT_DATA_QUEUE" ]]; then
+    export CELERY_WORKER_QUEUES="$EXTERNAL_AGENT_CONTROL_QUEUE,$EXTERNAL_AGENT_DATA_QUEUE"
+  else
+    export CELERY_WORKER_QUEUES="$EXTERNAL_AGENT_DATA_QUEUE"
+  fi
   export CELERY_WORKER_POOL=prefork
   export CELERY_PREFETCH_MULTIPLIER=1
+  # A one-second idle scanner must not force constant cold interpreter imports.
+  # A dedicated explicit limit wins; honor existing generic overrides otherwise.
+  MAX_CHILD_TASKS="${EXTERNAL_AGENTS_MAX_TASKS_PER_CHILD:-${MAX_TASKS_PER_CHILD:-2000}}"
+  if [[ ! "$MAX_CHILD_TASKS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "External Agent max tasks per child must be a positive integer." >&2
+    exit 1
+  fi
+  MAX_CHILD_MEMORY="${EXTERNAL_AGENTS_MAX_MEMORY_PER_CHILD:-1048576}"
+  if [[ ! "$MAX_CHILD_MEMORY" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    echo "External Agent max memory per child must be a nonnegative integer in KiB." >&2
+    exit 1
+  fi
+  if [[ "$MAX_CHILD_MEMORY" != "0" ]]; then
+    CHILD_MEMORY_OPTION=(--max-memory-per-child "$MAX_CHILD_MEMORY")
+  fi
   export MODE=worker
 fi
 
@@ -113,7 +159,7 @@ if [[ "${MODE}" == "worker" ]]; then
   echo "Starting Celery worker with queues: ${DEFAULT_QUEUES}"
 
   exec celery -A "${CELERY_APPLICATION_MODULE}" worker -P ${WORKER_POOL} $CONCURRENCY_OPTION \
-    --max-tasks-per-child ${MAX_TASKS_PER_CHILD:-50} --loglevel ${LOG_LEVEL:-INFO} \
+    --max-tasks-per-child "$MAX_CHILD_TASKS" "${CHILD_MEMORY_OPTION[@]}" --loglevel ${LOG_LEVEL:-INFO} \
     -Q "${DEFAULT_QUEUES}" \
     --prefetch-multiplier=${CELERY_PREFETCH_MULTIPLIER:-1}
 

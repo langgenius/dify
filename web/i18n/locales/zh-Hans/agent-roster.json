@@ -304,7 +304,7 @@
   "roster.filters.label": "Agent 筛选",
   "roster.filters.published": "已发布",
   "roster.learnMore": "了解 Agent",
-  "roster.learnMoreExternal": "了解更多关于外部 Agent 的信息",
+  "roster.learnMoreExternal": "了解外部 Agent",
   "roster.listLabel": "Agent 列表",
   "roster.loadMore": "加载更多",
   "roster.loadingError": "Agent 加载失败。请刷新后重试。",

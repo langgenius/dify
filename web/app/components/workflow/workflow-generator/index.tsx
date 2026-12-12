@@ -26,6 +26,7 @@ import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Textarea } from '@langgenius/dify-ui/textarea'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -253,27 +254,20 @@ function WorkflowGeneratorModal() {
   const abortRef = useRef<AbortController | null>(null)
   // Companion timer so the timeout doesn't keep running after the response
   // lands. Cleared inside the same ``finally`` block that flips loading off.
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const generationTimeout = useTimeout()
   // Mode the user generated against. If they switch app context mid-flight
   // (e.g. open the same modal from a different Studio in another tab) we
   // hide the "Apply to current" button so the wrong-mode graph never lands
   // in the wrong Studio. Captured at Generate time, not Apply time.
   const generatedModeRef = useRef<typeof mode | null>(null)
 
-  const clearTimers = useCallback(() => {
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current)
-      timeoutRef.current = null
-    }
-  }, [])
-
   const abortInFlight = useCallback(() => {
     if (abortRef.current) {
       abortRef.current.abort()
       abortRef.current = null
     }
-    clearTimers()
-  }, [clearTimers])
+    generationTimeout.clear()
+  }, [generationTimeout])
 
   // Cleanup on unmount — a modal unmount mid-generation must NOT leave the
   // request running in the background (it would still resolve, mutate the
@@ -348,12 +342,12 @@ function WorkflowGeneratorModal() {
     // runs a planner call plus parallel builder calls and may retry transient
     // errors, so aborting a slow-but-succeeding generation is the worse
     // failure mode.
-    timeoutRef.current = setTimeout(() => {
+    generationTimeout.start(WORKFLOW_GENERATION_TIMEOUT_MS, () => {
       abortRef.current?.abort()
       abortRef.current = null
       toast.error(t(($) => $['workflowGenerator.errors.timeout'], { ns: 'workflowGenerator' }))
       setIsLoading(false)
-    }, WORKFLOW_GENERATION_TIMEOUT_MS)
+    })
 
     // Refine mode: pull the current draft so the backend amends it instead of
     // starting from scratch. The modal mounts outside the Studio's ReactFlow
@@ -392,7 +386,7 @@ function WorkflowGeneratorModal() {
 
     const finish = () => {
       setIsLoading(false)
-      clearTimers()
+      generationTimeout.clear()
       abortRef.current = null
     }
 

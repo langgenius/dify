@@ -5,6 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -38,7 +39,7 @@ export const AppTypeIcon = memo(
     const iconClassNames = cn('size-3.5 text-components-avatar-shape-fill-stop-100', className)
     if (type === 'chat') {
       return (
-        <div style={style} className={cn(wrapperClassNames, 'bg-components-icon-bg-blue-solid')}>
+        <span style={style} className={cn(wrapperClassNames, 'bg-components-icon-bg-blue-solid')}>
           <span
             aria-hidden
             className={cn(
@@ -46,22 +47,22 @@ export const AppTypeIcon = memo(
               iconClassNames,
             )}
           />
-        </div>
+        </span>
       )
     }
     if (type === 'agent-chat' || type === 'agent') {
       return (
-        <div style={style} className={cn(wrapperClassNames, 'bg-components-icon-bg-violet-solid')}>
+        <span style={style} className={cn(wrapperClassNames, 'bg-components-icon-bg-violet-solid')}>
           <span
             aria-hidden
             className={cn('i-custom-vender-solid-communication-logic h-6 w-6', iconClassNames)}
           />
-        </div>
+        </span>
       )
     }
     if (type === 'advanced-chat') {
       return (
-        <div
+        <span
           style={style}
           className={cn(wrapperClassNames, 'bg-components-icon-bg-blue-light-solid')}
         >
@@ -72,19 +73,19 @@ export const AppTypeIcon = memo(
               iconClassNames,
             )}
           />
-        </div>
+        </span>
       )
     }
     if (type === 'workflow') {
       return (
-        <div style={style} className={cn(wrapperClassNames, 'bg-components-icon-bg-indigo-solid')}>
+        <span style={style} className={cn(wrapperClassNames, 'bg-components-icon-bg-indigo-solid')}>
           <span aria-hidden="true" className={cn('i-ri-exchange-2-fill', iconClassNames)} />
-        </div>
+        </span>
       )
     }
     if (type === 'completion') {
       return (
-        <div style={style} className={cn(wrapperClassNames, 'bg-components-icon-bg-teal-solid')}>
+        <span style={style} className={cn(wrapperClassNames, 'bg-components-icon-bg-teal-solid')}>
           <span
             aria-hidden
             className={cn(
@@ -92,7 +93,7 @@ export const AppTypeIcon = memo(
               iconClassNames,
             )}
           />
-        </div>
+        </span>
       )
     }
     return null
@@ -170,6 +171,7 @@ const AppTypeSelector = ({ value, onChange }: AppSelectorProps) => {
           <SelectValue<AppType, true>>
             {(selected) => <AppTypeSelectTrigger values={selected ?? []} />}
           </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent>
           {allTypes.map((type) => (

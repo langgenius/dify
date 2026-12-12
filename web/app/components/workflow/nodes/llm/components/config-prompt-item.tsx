@@ -2,6 +2,7 @@
 import type { SelectorParam } from 'i18next'
 import type { ModelConfig, Node, NodeOutPutVar, PromptItem, Variable } from '../../../types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
@@ -92,13 +93,14 @@ const ConfigPromptItem = ({
     : undefined
   const workflowStore = useWorkflowStore()
   const { setControlPromptEditorRerenderKey } = workflowStore.getState()
+  const rerenderTimeout = useTimeout()
 
   const handleGenerated = useCallback(
     (prompt: string) => {
       onPromptChange(prompt)
-      setTimeout(() => setControlPromptEditorRerenderKey(Date.now()))
+      rerenderTimeout.start(0, () => setControlPromptEditorRerenderKey(Date.now()))
     },
-    [onPromptChange, setControlPromptEditorRerenderKey],
+    [onPromptChange, rerenderTimeout, setControlPromptEditorRerenderKey],
   )
 
   return (

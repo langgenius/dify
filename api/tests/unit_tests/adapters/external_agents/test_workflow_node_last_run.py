@@ -5,7 +5,8 @@ from dataclasses import replace
 import pytest
 from sqlalchemy import select
 
-from adapters.external_agents.workflow_node import DifyExternalWorkflowWake, ExternalAgentNodeData, last_run_inputs
+from adapters.external_agents.workflow_node import ExternalAgentNodeData
+from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake, last_run_inputs
 from graphon.enums import ErrorStrategy, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.node_events.node import PauseRequestedEvent, StreamCompletedEvent
 from models.agent import WorkflowAgentNodeBinding

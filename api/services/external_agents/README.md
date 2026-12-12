@@ -63,9 +63,9 @@ new starts, business Send operations and retry dispatches are blocked. Both peri
 
 | Work | Queue and recovery |
 | --- | --- |
-| Durable command scan | Scheduled on `EXTERNAL_AGENTS_QUEUE` (default `external_agents`); once per second while enabled and every five seconds in drain-only mode. It publishes admitted commands to that same dedicated queue. |
+| Durable command scan | Scheduled on `EXTERNAL_AGENTS_QUEUE` (default `external_agents`); once per second while enabled and every five seconds in drain-only mode. It recovers one bounded batch and publishes admitted commands to that same dedicated queue; soft/hard limits 100/110 seconds. |
 | Send/GetTask/Cancel/Wake | Dedicated prefork external-agent workers, default concurrency 4 and prefetch 1; SQL command and query leases fence redelivery. |
-| Maintenance | Dedicated `EXTERNAL_AGENTS_QUEUE`, every 60 seconds by default while enabled or draining. Runs bounded GC before scheduling exports. |
+| Maintenance | Dedicated `EXTERNAL_AGENTS_QUEUE`, every 60 seconds by default while enabled or draining. Runs bounded GC before scheduling exports; soft/hard limits 100/110 seconds. |
 | Third-party trace delivery | Existing `OPS_TRACE_QUEUE` (default `ops_trace_v2`), separate from runtime and GC. Soft/hard task limits are 40/45 seconds. |
 
 Trace publication also has a 120-second SQL lease. A worker can claim a published intent immediately; publication
@@ -89,6 +89,7 @@ Configuration lives in `configs/feature/external_agents.py`; deployment may tigh
 | Logical run / cancel window | 3,600 / 30 seconds; the Caller wait is 600 seconds unless configured otherwise within the design bounds. |
 | Post-wait tracking | At most 86,400 seconds from local wait end; background query delay 60 → 300 seconds, at most 300 attempts. |
 | Background query concurrency | Workspace 20; workspace plus endpoint 5. |
+| Denied query retry | 2 seconds by default (`EXTERNAL_AGENTS_QUERY_DEFER_SECONDS`, 1–30 seconds). |
 | Worker batch / maintenance | 100 rows / 60 seconds. |
 | Files per direction / raw total | 5 / 30 MiB. Document 15 MiB, image 10 MiB; PDF, TXT, MD, PNG and JPEG input profile. |
 
@@ -109,13 +110,38 @@ deployment's existing worker queue lists and replica counts. All these processes
 database, Redis namespace, encryption setup and shared storage. Existing provider network egress policy applies to
 tracing. Never put credentials, signed URLs or private deployment access details into this README or task messages.
 
-Put `EXTERNAL_AGENTS_ENABLED`, optional `EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED`, and a custom
-`EXTERNAL_AGENTS_QUEUE` in the common `docker/envs/core-services/api-worker.env` or use the deployment's root `.env`
-override. API, Beat and both workers
-read the same merged container environment. The dedicated service uses `MODE=external_agent_worker`; its entrypoint
-selects `EXTERNAL_AGENTS_QUEUE` at container startup and then enters the ordinary worker path with prefork and
-prefetch 1. It does not resolve the queue or override the admission flag through Compose interpolation. Generic
-`CELERY_QUEUES`/`CELERY_WORKER_QUEUES` settings do not redirect this dedicated worker away from the producer queue.
+Put `EXTERNAL_AGENTS_ENABLED` and any External Agent overrides in the common
+`docker/envs/core-services/api-worker.env` or use the deployment's root `.env` override. API, Beat and workers read
+the same merged container environment. `EXTERNAL_AGENTS_QUEUE` defaults to `external_agents` and carries command
+execution. `EXTERNAL_AGENTS_CONTROL_QUEUE` carries command drains and maintenance, including immediate wakeups
+from the API. Leaving it blank keeps all three tasks on the execution queue.
+
+With `MODE=external_agent_worker`, an unset `CELERY_WORKER_QUEUES` subscribes to both queues, listing the control
+queue first when distinct. For separate prefork pools, set `EXTERNAL_AGENTS_CONTROL_QUEUE=external_agents_control`
+across API, Beat and the dedicated workers. Run a control worker with `CELERY_WORKER_QUEUES=external_agents_control`
+and an execution worker with `CELERY_WORKER_QUEUES=external_agents` (or your configured execution queue). Start
+consumers for both queues before switching producers. The entrypoint trims surrounding whitespace and removes
+duplicates from explicit worker queue lists. It rejects empty entries and queues outside the two configured names.
+Dedicated workers use prefork and prefetch 1.
+
+The dedicated Celery parent registers only External Agent tasks. Its prefork
+pool still uses Billiard **spawn**: each child creates its own database/session,
+Redis, storage, file-runtime, key-provider and External Agent services, with
+configured LogStore/Sentry/OTel support. It does not load HTTP blueprints or
+the general workflow/knowledge/plugin task catalog. The parent opens storage
+only if an unset `SECRET_KEY` needs its persisted-key fallback before spawning.
+
+The one-second scanner interval is unchanged to preserve scheduling latency.
+This service defaults to **2,000 tasks per child** instead of the generic 50
+and a **1,048,576 KiB child RSS** recycle threshold (1 GiB, checked after a
+task, not a container hard limit). `EXTERNAL_AGENTS_MAX_TASKS_PER_CHILD`
+takes precedence over an explicit `MAX_TASKS_PER_CHILD`; both must be
+positive for this service. `EXTERNAL_AGENTS_MAX_MEMORY_PER_CHILD` is a
+nonnegative KiB value; 0 disables the RSS threshold. These entrypoint controls
+do not alter general workers or Beat. Drain and maintenance limits remain
+below the 120-second command publication lease. Command delivery expires on that same lease duration. A poll or
+cancel denied a query slot or deferred behind foreground work becomes eligible for republication after the configured
+short delay. Recovery uses durable state and preserves the business Send fence.
 
 ## Console API overview
 

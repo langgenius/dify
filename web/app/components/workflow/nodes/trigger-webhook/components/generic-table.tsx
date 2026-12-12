@@ -5,6 +5,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -13,6 +14,7 @@ import {
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { memo, useCallback, useMemo } from 'react'
 import { replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
@@ -151,11 +153,12 @@ const renderSelectCell = (
       <SelectTrigger
         size="small"
         className={cn(
-          'h-6 w-full min-w-0 rounded-none bg-transparent py-0 ps-0 pe-6 text-text-secondary',
+          'min-w-0 rounded-none bg-transparent py-0 ps-0 pe-6 text-text-secondary',
           'hover:bg-transparent focus-visible:bg-transparent',
         )}
       >
-        {selectedOption?.name ?? column.placeholder}
+        <SelectValue>{selectedOption?.name ?? column.placeholder ?? ''}</SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectPortal>
         <SelectPositioner className="-translate-x-3">
