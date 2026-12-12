@@ -254,6 +254,67 @@ def test_search_preserves_ranking_and_document_filters(runtime: KeywordRuntime) 
     assert [doc.metadata["doc_id"] for doc in documents] == ["node-1"]
 
 
+@pytest.mark.parametrize(
+    ("query", "document_ids_filter", "expected"),
+    [
+        pytest.param("iphone", None, {"node-1", "node-2"}, id="lowercase-query"),
+        pytest.param("IPHONE", None, {"node-1", "node-2"}, id="uppercase-query"),
+        pytest.param("iphone", ["document-2"], {"node-2"}, id="document-filter-still-applies"),
+    ],
+)
+def test_search_matches_keywords_case_insensitively(
+    runtime: KeywordRuntime,
+    query: str,
+    document_ids_filter: list[str] | None,
+    expected: set[str],
+) -> None:
+    """Search ignores case in both stored and query keywords.
+
+    Precondition: the stored table holds "iPhone" and "iphone" for nodes in
+    different documents. Postcondition: either query casing finds both nodes,
+    and the document filter still limits the matches.
+    """
+    first, second = segment("node-1"), segment("node-2")
+    second.document_id = "document-2"
+    runtime.session.add_all([first, second])
+    keyword = Jieba(runtime.dataset)
+    keyword.add_texts(
+        [
+            Document(page_content="iPhone", metadata={"doc_id": "node-1"}),
+            Document(page_content="iphone", metadata={"doc_id": "node-2"}),
+        ],
+        runtime.session,
+    )
+    runtime.session.commit()
+
+    documents = keyword.search(query, session=runtime.session, top_k=4, document_ids_filter=document_ids_filter)
+
+    assert {doc.metadata["doc_id"] for doc in documents} == expected
+
+
+def test_query_keywords_differing_only_in_case_count_once(runtime: KeywordRuntime) -> None:
+    """Repeating a keyword in other casings does not raise a node's rank.
+
+    Precondition: node-1 stores only "API"; node-2 stores "banana" and "krill".
+    Postcondition: for "API api Api banana krill", node-2 matches two distinct
+    keywords and ranks above node-1, which matches one.
+    """
+    runtime.session.add_all([segment("node-1"), segment("node-2")])
+    keyword = Jieba(runtime.dataset)
+    keyword.add_texts(
+        [
+            Document(page_content="API", metadata={"doc_id": "node-1"}),
+            Document(page_content="banana krill", metadata={"doc_id": "node-2"}),
+        ],
+        runtime.session,
+    )
+    runtime.session.commit()
+
+    documents = keyword.search("API api Api banana krill", session=runtime.session, top_k=2)
+
+    assert [doc.metadata["doc_id"] for doc in documents] == ["node-2", "node-1"]
+
+
 @pytest.mark.parametrize(("document_ids_filter", "expects_match"), [(["document-1"], True), ([], False)])
 def test_filtered_search_projects_candidates_and_materializes_only_scoped_top_k_matches(
     runtime: KeywordRuntime,
