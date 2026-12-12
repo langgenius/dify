@@ -167,6 +167,29 @@ def test_search_by_vector_validates_top_k(opengauss_module: ModuleType) -> None:
         vector.search_by_vector([0.1, 0.2], top_k=0)
 
 
+def test_search_applies_document_ids_filter_for_vector_and_full_text(opengauss_module: ModuleType) -> None:
+    vector = opengauss_module.OpenGauss.__new__(opengauss_module.OpenGauss)
+    vector.table_name = "embedding_collection_1"
+    cursor = MagicMock()
+    cursor.__iter__.return_value = iter([])
+
+    @contextmanager
+    def _cursor_ctx() -> Generator[MagicMock]:
+        yield cursor
+
+    vector._get_cursor = _cursor_ctx
+
+    vector.search_by_vector([0.1, 0.2], top_k=4, document_ids_filter=["doc-a", "doc-b"])
+    vec_sql, vec_params = cursor.execute.call_args.args
+    assert "WHERE meta->>'document_id' IN %s" in vec_sql
+    assert vec_params == ("[0.1, 0.2]", ("doc-a", "doc-b"))
+
+    vector.search_by_full_text("hello", top_k=5, document_ids_filter=["doc-a"])
+    ft_sql, ft_params = cursor.execute.call_args.args
+    assert "AND meta->>'document_id' IN %s" in ft_sql
+    assert ft_params == ("'hello'", "'hello'", ("doc-a",))
+
+
 def test_delete_by_ids_short_circuits_with_empty_input(
     opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
