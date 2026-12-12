@@ -1,7 +1,11 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as render,
+} from '@/test/console/query-data'
 import Footer from '../footer'
 
 const mocks = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), importDSL: vi.fn() }))
@@ -27,35 +31,43 @@ beforeEach(() => {
   searchParams = new URLSearchParams()
 })
 
-it.each([false, true])(
-  'opens the import form with remote URL = %s and clears the URL on cancel',
-  async (remote) => {
-    const user = userEvent.setup()
-    if (remote) searchParams.set('remoteInstallUrl', 'https://example.com/documents.pipeline')
-    render(<Footer />)
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'datasetPipeline.creation.importDSL' }))
-    expect(await screen.findByRole('dialog', { name: 'app.importFromDSL' })).toBeInTheDocument()
-    if (remote) {
-      expect(screen.getByRole('tab', { name: 'app.importFromDSLUrl' })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      )
-      expect(screen.getByRole('textbox', { name: 'DSL URL' })).toHaveValue(
-        'https://example.com/documents.pipeline',
-      )
-    } else {
-      expect(screen.getByRole('tab', { name: 'app.importFromDSLFile' })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      )
-    }
-    await user.click(screen.getByRole('button', { name: 'app.newApp.Cancel' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    if (remote) expect(mocks.replace).toHaveBeenCalledWith('/datasets/create-from-pipeline')
-    else expect(mocks.replace).not.toHaveBeenCalled()
-  },
-)
+async function openImportDialog(user: ReturnType<typeof userEvent.setup>) {
+  render(<Footer />)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'datasetPipeline.creation.importDSL' }))
+  expect(await screen.findByRole('dialog', { name: 'app.importFromDSL' })).toBeInTheDocument()
+}
+
+async function cancelImportDialog(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'app.newApp.Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+}
+
+it('opens the import form on the file tab by default and cancels without replacing the URL', async () => {
+  const user = userEvent.setup()
+  await openImportDialog(user)
+  expect(screen.getByRole('tab', { name: 'app.importFromDSLFile' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await cancelImportDialog(user)
+  expect(mocks.replace).not.toHaveBeenCalled()
+})
+
+it('opens the import form with remoteInstallUrl and clears the URL on cancel', async () => {
+  const user = userEvent.setup()
+  searchParams.set('remoteInstallUrl', 'https://example.com/documents.pipeline')
+  await openImportDialog(user)
+  expect(screen.getByRole('tab', { name: 'app.importFromDSLUrl' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  expect(screen.getByRole('textbox', { name: 'DSL URL' })).toHaveValue(
+    'https://example.com/documents.pipeline',
+  )
+  await cancelImportDialog(user)
+  expect(mocks.replace).toHaveBeenCalledWith('/datasets/create-from-pipeline')
+})
 
 it('invalidates the dataset list after a successful DSL import and opens the new pipeline', async () => {
   const user = userEvent.setup()
@@ -66,7 +78,9 @@ it('invalidates the dataset list after a successful DSL import and opens the new
     dataset_id: 'dataset-1',
     pipeline_id: 'pipeline-1',
   })
-  const { queryClient } = render(<Footer />)
+  const { queryClient } = render(<Footer />, {
+    queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
+  })
   const listKey = consoleQuery.datasets.get.queryKey({ input: { query: { page: 1, limit: 20 } } })
   queryClient.setQueryData(listKey, { data: [], has_more: false, limit: 20, page: 1, total: 0 })
   await user.click(screen.getByRole('button', { name: 'datasetPipeline.creation.importDSL' }))

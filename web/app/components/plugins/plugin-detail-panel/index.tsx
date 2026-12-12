@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -22,21 +21,21 @@ import { usePluginStore } from './store'
 import { SubscriptionList } from './subscription-list'
 import { TriggerEventsList } from './trigger/event-list'
 
-type Props = Readonly<{
+type Props = {
   canDeletePlugin?: boolean
   canUpdatePlugin?: boolean
   detail?: PluginDetail
   onUpdate: () => void
   onHide: () => void
-}>
+}
 
-const PluginDetailPanel: FC<Props> = ({
+const PluginDetailPanel = ({
   canDeletePlugin = true,
   canUpdatePlugin = true,
   detail,
   onUpdate,
   onHide,
-}) => {
+}: Props) => {
   const handleUpdate = useCallback(
     (isDelete = false) => {
       if (isDelete) onHide()
@@ -78,10 +77,10 @@ const PluginDetailPanel: FC<Props> = ({
         <DrawerViewport className="pointer-events-none">
           <DrawerPopup
             className={cn(
-              'pointer-events-auto touch-auto justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl data-[swipe-direction=right]:border-[0.5px] data-[swipe-direction=right]:border-components-panel-border',
+              'pointer-events-auto touch-auto justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl',
             )}
           >
-            <DrawerContent className="flex min-h-0 flex-1 flex-col p-0 pb-0">
+            <DrawerContent>
               {detail && (
                 <>
                   <DetailHeader

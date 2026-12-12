@@ -1,5 +1,5 @@
 import { Input } from '@langgenius/dify-ui/input'
-import * as React from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type KnowledgeBaseInfoProps = {
@@ -8,10 +8,10 @@ type KnowledgeBaseInfoProps = {
   onChange: (data: { name?: string; description?: string }) => void
 }
 
-const KnowledgeBaseInfo: React.FC<KnowledgeBaseInfoProps> = ({ name, description, onChange }) => {
+const KnowledgeBaseInfo = ({ name, description, onChange }: KnowledgeBaseInfoProps) => {
   const { t } = useTranslation(['dataset'])
-  const nameInputId = React.useId()
-  const descriptionInputId = React.useId()
+  const nameInputId = useId()
+  const descriptionInputId = useId()
 
   return (
     <div className="flex flex-col gap-4 self-stretch">
@@ -26,7 +26,7 @@ const KnowledgeBaseInfo: React.FC<KnowledgeBaseInfoProps> = ({ name, description
             id={nameInputId}
             value={name}
             onValueChange={(nextValue) => onChange({ name: nextValue })}
-            placeholder={t(($) => $.externalKnowledgeNamePlaceholder, { ns: 'dataset' }) ?? ''}
+            placeholder={t(($) => $.externalKnowledgeNamePlaceholder, { ns: 'dataset' })}
           />
         </div>
         <div className="flex flex-col gap-1 self-stretch">
@@ -40,9 +40,7 @@ const KnowledgeBaseInfo: React.FC<KnowledgeBaseInfoProps> = ({ name, description
               id={descriptionInputId}
               value={description}
               onChange={(e) => onChange({ description: e.target.value })}
-              placeholder={
-                t(($) => $.externalKnowledgeDescriptionPlaceholder, { ns: 'dataset' }) ?? ''
-              }
+              placeholder={t(($) => $.externalKnowledgeDescriptionPlaceholder, { ns: 'dataset' })}
               className={`flex h-20 items-start self-stretch rounded-lg bg-components-input-bg-normal p-3 py-2 ${description ? 'text-components-input-text-filled' : 'text-components-input-text-placeholder'} system-sm-regular`}
             />
           </div>

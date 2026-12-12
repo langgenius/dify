@@ -1,14 +1,13 @@
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
 import ModelName from '@/app/components/header/account-setting/model-provider-page/model-name'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type Props = {
   detail: PluginDetail
-}>
+}
 
 const ModelList = ({ detail }: Props) => {
   const { t } = useTranslation(['plugin'])
@@ -29,7 +28,7 @@ const ModelList = ({ detail }: Props) => {
         {res.data.map((model) => (
           <div key={model.model} className="flex h-6 items-center py-1">
             <ModelIcon
-              className="mr-2 shrink-0"
+              className="me-2 shrink-0"
               provider={(model as any).provider}
               modelName={model.model}
             />

@@ -2,18 +2,21 @@ from collections.abc import Callable
 from functools import wraps
 
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
 from configs import dify_config
-from extensions.ext_database import db
+from core.db.session_factory import session_factory
 from libs.login import current_account_with_tenant
 from models.account import TenantPluginDebugPermission, TenantPluginInstallPermission, TenantPluginPermission
+from services.plugin.plugin_permission_service import may_install_plugins
 
 
 def plugin_permission_required(
     install_required: bool = False,
     debug_required: bool = False,
+    *,
+    session_maker: sessionmaker[Session] | None = None,
 ):
     def interceptor[**P, R](view: Callable[P, R]) -> Callable[P, R]:
         @wraps(view)
@@ -25,7 +28,8 @@ def plugin_permission_required(
             user = current_user
             tenant_id = current_tenant_id
 
-            with sessionmaker(db.engine).begin() as session:
+            maker = session_maker or session_factory.get_session_maker()
+            with maker() as session:
                 permission = session.scalar(
                     select(TenantPluginPermission)
                     .where(
@@ -39,25 +43,20 @@ def plugin_permission_required(
                 )
                 debug_permission = permission.debug_permission if permission else TenantPluginDebugPermission.EVERYONE
 
-                if install_required:
-                    match install_permission:
-                        case TenantPluginInstallPermission.NOBODY:
-                            raise Forbidden()
-                        case TenantPluginInstallPermission.ADMINS:
-                            if not user.is_admin_or_owner:
-                                raise Forbidden()
-                        case TenantPluginInstallPermission.EVERYONE:
-                            pass
+            if install_required and not may_install_plugins(
+                install_permission, is_admin_or_owner=user.is_admin_or_owner
+            ):
+                raise Forbidden()
 
-                if debug_required:
-                    match debug_permission:
-                        case TenantPluginDebugPermission.NOBODY:
+            if debug_required:
+                match debug_permission:
+                    case TenantPluginDebugPermission.NOBODY:
+                        raise Forbidden()
+                    case TenantPluginDebugPermission.ADMINS:
+                        if not user.is_admin_or_owner:
                             raise Forbidden()
-                        case TenantPluginDebugPermission.ADMINS:
-                            if not user.is_admin_or_owner:
-                                raise Forbidden()
-                        case TenantPluginDebugPermission.EVERYONE:
-                            pass
+                    case TenantPluginDebugPermission.EVERYONE:
+                        pass
 
             return view(*args, **kwargs)
 

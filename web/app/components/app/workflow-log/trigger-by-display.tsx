@@ -1,15 +1,11 @@
 'use client'
 
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { TriggerMetadata } from '@/models/log'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
-import useTheme from '@/hooks/use-theme'
 import { WorkflowRunTriggeredFrom } from '@/models/log'
-import { Theme } from '@/types/app'
 
 type TriggerByDisplayProps = {
   triggeredFrom: WorkflowRunTriggeredFrom
@@ -39,21 +35,9 @@ const getTriggerDisplayName = (
   return nameMap[triggeredFrom] || triggeredFrom
 }
 
-const getPluginIcon = (metadata: TriggerMetadata | undefined, theme: Theme) => {
-  if (!metadata) return null
-
-  const icon =
-    theme === Theme.dark ? metadata.icon_dark || metadata.icon : metadata.icon || metadata.icon_dark
-
-  if (!icon) return null
-
-  return <BlockIcon type={BlockEnum.TriggerPlugin} size="md" toolIcon={icon} />
-}
-
 const getTriggerIcon = (
   triggeredFrom: WorkflowRunTriggeredFrom,
   metadata: TriggerMetadata | undefined,
-  theme: Theme,
 ) => {
   switch (triggeredFrom) {
     case 'webhook':
@@ -76,7 +60,12 @@ const getTriggerIcon = (
       )
     case 'plugin':
       return (
-        getPluginIcon(metadata, theme) || <BlockIcon type={BlockEnum.TriggerPlugin} size="md" />
+        <BlockIcon
+          type={BlockEnum.TriggerPlugin}
+          size="md"
+          toolIcon={metadata?.icon || metadata?.icon_dark || undefined}
+          toolIconDark={metadata?.icon_dark || undefined}
+        />
       )
     case 'debugging':
       return (
@@ -111,17 +100,16 @@ const getTriggerIcon = (
   }
 }
 
-const TriggerByDisplay: FC<TriggerByDisplayProps> = ({
+const TriggerByDisplay = ({
   triggeredFrom,
   className = '',
   showText = true,
   triggerMetadata,
-}) => {
+}: TriggerByDisplayProps) => {
   const { t } = useTranslation(['appLog'])
-  const { theme } = useTheme()
 
   const displayName = getTriggerDisplayName(triggeredFrom, t, triggerMetadata)
-  const icon = getTriggerIcon(triggeredFrom, triggerMetadata, theme)
+  const icon = getTriggerIcon(triggeredFrom, triggerMetadata)
 
   return (
     <div className={`flex items-center gap-1.5 ${className}`}>

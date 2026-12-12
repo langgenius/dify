@@ -11,7 +11,7 @@ from flask import Response, jsonify, request, stream_with_context
 from flask_restx import Resource
 from pydantic import RootModel
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.common.errors import InvalidArgumentError, NotFoundError
@@ -32,16 +32,16 @@ from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
+from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import HumanInputSurface, is_recipient_type_allowed_for_surface
 from core.workflow.nodes.human_input.entities import FormInputConfig
-from extensions.ext_database import db
+from enums.creator import CreatorUserRole
 from libs.external_api import error_responses
 from libs.login import login_required
 from models import Account, App
-from models.enums import CreatorUserRole
 from models.model import AppMode
 from models.workflow import WorkflowRun
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.human_input_service import (
     Form,
     FormExpiredError,
@@ -106,7 +106,7 @@ class ConsoleHumanInputFormApi(Resource):
 
         GET /console/api/form/human_input/<form_token>
         """
-        service = HumanInputService(db.engine)
+        service = HumanInputService(session_factory.get_session_maker())
         form = service.get_form_definition_by_token_for_console(form_token)
         if form is None:
             raise NotFoundError(f"form not found, token={form_token}")
@@ -143,7 +143,7 @@ class ConsoleHumanInputFormApi(Resource):
             "action": "Approve"
         }
         """
-        service = HumanInputService(db.engine)
+        service = HumanInputService(session_factory.get_session_maker())
         form = service.get_form_by_token(form_token)
         if form is None:
             raise NotFoundError(f"form not found, token={form_token}")
@@ -183,8 +183,8 @@ class ConsoleWorkflowEventsApi(Resource):
 
         Returns Server-Sent Events stream.
         """
-        session_maker = sessionmaker(db.engine)
-        repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+        session_maker = session_factory.get_session_maker()
+        repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
         workflow_run = repo.get_workflow_run_by_id_and_tenant_id(
             tenant_id=tenant_id,
             run_id=workflow_run_id,
@@ -198,7 +198,7 @@ class ConsoleWorkflowEventsApi(Resource):
         if workflow_run.created_by != user.id:
             raise NotFoundError(f"WorkflowRun not created by the current account, id={workflow_run_id}")
 
-        with Session(expire_on_commit=False, bind=db.engine) as session:
+        with session_factory.create_session() as session:
             app = _retrieve_app_for_workflow_run(session, workflow_run)
 
         if workflow_run.finished_at is not None:

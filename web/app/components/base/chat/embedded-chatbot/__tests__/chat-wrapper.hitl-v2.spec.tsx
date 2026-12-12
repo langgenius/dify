@@ -1,15 +1,14 @@
 import type { ChatItemInTree } from '../../types'
 import type { EmbeddedChatbotContextValue } from '../context'
+import type { RecordedStreamCall } from '@/test/stream-recorder'
 import type { HumanInputFormData } from '@/types/workflow'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { onTestFinished } from 'vite-plus/test'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
-// oxlint-disable-next-line no-restricted-imports -- Exercise the existing chat SSE transport at its network boundary.
-import { sseGet } from '@/service/base'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { AppSourceType, submitHumanInputForm } from '@/service/share'
-import { submitWebAppHumanInputForm } from '@/service/webapp-human-input'
 import { submitHumanInputForm as submitInstalledHumanInput } from '@/service/workflow'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
@@ -22,8 +21,12 @@ import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import ChatWrapper from '../chat-wrapper'
 import { EmbeddedChatbotContext } from '../context'
 
-// oxlint-disable-next-line typescript/no-deprecated -- Existing workflow event transport boundary.
-const workflowEvents = vi.mocked(sseGet)
+const { sseGet, ssePost } = vi.hoisted(() => ({
+  sseGet: vi.fn<RecordedStreamCall>(),
+  ssePost: vi.fn<RecordedStreamCall>(),
+}))
+
+const workflowEvents = sseGet
 
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
@@ -33,21 +36,30 @@ vi.mock('@/next/navigation', () => ({
   useParams: () => ({ token: 'share-code' }),
   usePathname: () => '/chat/share-code',
 }))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  sseGet: vi.fn(),
-  ssePost: vi.fn(),
+const streams = await vi.hoisted(async () => {
+  const { createStreamRecorder } = await import('@/test/stream-recorder')
+  return createStreamRecorder({ post: ssePost, get: sseGet })
+})
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: streams.streamEvents,
+}))
+vi.mock('@/service/workflow-events', () => ({
+  workflowRunEventsRequest: streams.workflowRunEventsRequest,
+}))
+vi.mock('@/service/console-chat-messages', () => streams.consoleChatMessages)
+vi.mock('@/service/debug', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/debug')>()),
+  appCompletionMessagesSender: streams.appCompletionMessagesSender,
 }))
 vi.mock('@/service/share', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/share')>()),
   submitHumanInputForm: vi.fn().mockResolvedValue(undefined),
+  chatMessagesSender: streams.chatMessagesSender,
 }))
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
   submitHumanInputForm: vi.fn().mockResolvedValue(undefined),
-}))
-vi.mock('@/service/webapp-human-input', () => ({
-  submitWebAppHumanInputForm: vi.fn().mockResolvedValue(undefined),
 }))
 
 const createForm = (formVersion: HumanInputFormData['form_version']): HumanInputFormData =>
@@ -104,10 +116,9 @@ const renderSubject = (
     ...overrides,
   })
   renderWithConsoleQuery(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <EmbeddedChatbotContext.Provider value={context}>
+    <ContextSelectorProvider context={EmbeddedChatbotContext} value={context}>
       <ChatWrapper />
-    </EmbeddedChatbotContext.Provider>,
+    </ContextSelectorProvider>,
   )
   return userEvent.setup()
 }
@@ -151,7 +162,6 @@ describe('EmbeddedChatbot human-input submission', () => {
         ),
       )
       expect(submitHumanInputForm).not.toHaveBeenCalled()
-      expect(submitWebAppHumanInputForm).not.toHaveBeenCalled()
     },
   )
 
@@ -171,7 +181,6 @@ describe('EmbeddedChatbot human-input submission', () => {
         ),
       )
       expect(submitInstalledHumanInput).not.toHaveBeenCalled()
-      expect(submitWebAppHumanInputForm).not.toHaveBeenCalled()
     },
   )
 
@@ -181,17 +190,95 @@ describe('EmbeddedChatbot human-input submission', () => {
       const user = renderSubject(formVersion, { appSourceType: AppSourceType.webApp })
       await submitVisibleForm(user)
 
-      expect(submitWebAppHumanInputForm).not.toHaveBeenCalled()
       await confirmWorkflowReady()
       await waitFor(() =>
-        expect(submitWebAppHumanInputForm).toHaveBeenCalledExactlyOnceWith(
+        expect(submitHumanInputForm).toHaveBeenCalledExactlyOnceWith(
           'form-token',
           { inputs: { review: 'Approved' }, action: 'approve' },
           formVersion,
         ),
       )
       expect(submitInstalledHumanInput).not.toHaveBeenCalled()
-      expect(submitHumanInputForm).not.toHaveBeenCalled()
     },
   )
+
+  it('synchronizes chat state and resumes when refreshed history adds a paused answer', async () => {
+    const cachedList: ChatItemInTree[] = [
+      {
+        id: 'cached-question',
+        content: 'Earlier question',
+        isAnswer: false,
+        children: [
+          {
+            id: 'cached-answer',
+            content: 'Earlier answer',
+            isAnswer: true,
+            parentMessageId: 'cached-question',
+          },
+        ],
+      },
+    ]
+    const refreshedList: ChatItemInTree[] = [
+      {
+        id: 'cached-question',
+        content: 'Earlier question',
+        isAnswer: false,
+        children: [
+          {
+            id: 'cached-answer',
+            content: 'Earlier answer',
+            isAnswer: true,
+            parentMessageId: 'cached-question',
+            children: pausedConversation('2'),
+          },
+        ],
+      },
+    ]
+    const baseContext = createEmbeddedChatbotContextFixture({
+      appId: 'app-1',
+      appData: {
+        app_id: 'app-1',
+        mode: 'chat',
+        custom_config: null,
+        site: { title: 'Embedded App', input_placeholder: 'Ask the assistant' },
+      },
+      appMeta: { tool_icons: {} },
+      appParams: createChatConfigFixture(),
+      currentConversationId: 'conversation-1',
+      appSourceType: AppSourceType.webApp,
+      appPrevChatList: cachedList,
+    })
+    const view = renderWithConsoleQuery(
+      <ContextSelectorProvider context={EmbeddedChatbotContext} value={baseContext}>
+        <ChatWrapper />
+      </ContextSelectorProvider>,
+    )
+    expect(screen.getByText('Earlier answer')).toBeVisible()
+    expect(workflowEvents).not.toHaveBeenCalled()
+
+    view.rerender(
+      <ContextSelectorProvider
+        context={EmbeddedChatbotContext}
+        value={{
+          ...baseContext,
+          appPrevChatList: refreshedList,
+        }}
+      >
+        <ChatWrapper />
+      </ContextSelectorProvider>,
+    )
+
+    const user = userEvent.setup()
+    expect(await screen.findByText('Earlier answer')).toBeVisible()
+    expect(await screen.findByText('Please review')).toBeVisible()
+    await submitVisibleForm(user)
+    await confirmWorkflowReady()
+    await waitFor(() =>
+      expect(submitHumanInputForm).toHaveBeenCalledExactlyOnceWith(
+        'form-token',
+        { inputs: { review: 'Approved' }, action: 'approve' },
+        '2',
+      ),
+    )
+  })
 })

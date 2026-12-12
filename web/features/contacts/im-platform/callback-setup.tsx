@@ -1,11 +1,11 @@
 import type { resolveContactImCallbackSetup } from './provider-form-adapters'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
-import copy from 'copy-to-clipboard'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
+import { TextLink } from '@/app/components/base/text-link'
 
 type ContactImCallbackSetupProps = {
   callbackUrl: string
@@ -26,7 +26,6 @@ export function ContactImCallbackSetup({
 }: ContactImCallbackSetupProps) {
   const { t } = useTranslation(['contacts'])
   const inputRef = useRef<HTMLInputElement>(null)
-  const [copied, setCopied] = useState(false)
 
   useEffect(() => {
     inputRef.current?.focus()
@@ -40,26 +39,13 @@ export function ContactImCallbackSetup({
           <InputGroup>
             <InputGroupInput ref={inputRef} readOnly value={callbackUrl} />
             <InputGroupAddon align="inline-end">
-              <IconButton
-                aria-label={t(($) => $['imPlatform.action.copyCallback'])}
-                onClick={async () => {
-                  try {
-                    setCopied(await copy(callbackUrl))
-                  } catch {
-                    setCopied(false)
-                  }
-                }}
-              >
-                <span
-                  aria-hidden
-                  className={copied ? 'i-ri-check-line size-4' : 'i-ri-file-copy-line size-4'}
-                />
-              </IconButton>
+              <CopyFeedback
+                content={callbackUrl}
+                copyLabel={t(($) => $['imPlatform.action.copyCallback'])}
+                copiedLabel={t(($) => $['imPlatform.action.copied'])}
+              />
             </InputGroupAddon>
           </InputGroup>
-          <span role="status" className="sr-only">
-            {copied ? t(($) => $['imPlatform.action.copied']) : ''}
-          </span>
         </Field>
 
         {setup && (
@@ -74,14 +60,9 @@ export function ContactImCallbackSetup({
                 }
                 components={{
                   console: (
-                    <a
-                      className="rounded-sm font-medium text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-                      href={setup.consoleUrl}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
+                    <TextLink className="font-medium" href={setup.consoleUrl} target="_blank">
                       {providerName}
-                    </a>
+                    </TextLink>
                   ),
                 }}
               />
@@ -97,15 +78,9 @@ export function ContactImCallbackSetup({
       </div>
 
       <div className="mt-auto flex shrink-0 flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-6">
-        <a
-          className="inline-flex items-center gap-1 rounded-sm system-xs-regular text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-          href={setupGuideUrl}
-          rel="noreferrer"
-          target="_blank"
-        >
-          {t(($) => $['imPlatform.bindingDialog.viewSetupGuide'])}
-          <span aria-hidden className="i-ri-external-link-line size-3" />
-        </a>
+        <TextLink className="system-xs-regular" href={setupGuideUrl} target="_blank">
+          {t(($) => $['imPlatform.bindingDialog.openSetupGuide'])}
+        </TextLink>
         <div className="ms-auto flex gap-2">
           <Button className="min-w-18" onClick={onBack}>
             {t(($) => $['imPlatform.bindingDialog.back'])}

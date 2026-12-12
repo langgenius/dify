@@ -1,6 +1,5 @@
 'use client'
 import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import {
   Menu,
@@ -10,14 +9,13 @@ import {
   MenuSubmenuTrigger,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { noop, useMutation } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { noop, useMutation, useQuery } from '@tanstack/react-query'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { jsonToCSV } from 'react-papaparse'
 import { useLocale } from '#i18n'
 import { LanguagesSupported } from '@/i18n/language'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import AddAnnotationDialog from '../add-annotation-modal'
 import BatchAddModal from '../batch-add-annotation-modal'
@@ -26,11 +24,10 @@ import { ClearAllAnnotationsConfirmContent } from '../clear-all-annotations-conf
 const CSV_HEADER_QA_EN = ['Question', 'Answer']
 const CSV_HEADER_QA_CN = ['问题', '答案']
 
-type Props = Readonly<{
+type Props = {
   appId: string
   onAdded: () => void
-  controlUpdateList: number
-}>
+}
 
 type OperationsMenuProps = {
   list: Annotation[]
@@ -59,12 +56,7 @@ const downloadAnnotationCsv = (list: Annotation[], locale: string) => {
   downloadBlob({ data: file, fileName: `annotations-${locale}.csv` })
 }
 
-const OperationsMenu: FC<OperationsMenuProps> = ({
-  list,
-  onBulkImport,
-  onClearAll,
-  onExportJsonl,
-}) => {
+const OperationsMenu = ({ list, onBulkImport, onClearAll, onExportJsonl }: OperationsMenuProps) => {
   const { t } = useTranslation(['appAnnotation'])
   const locale = useLocale()
   const annotationUnavailable = list.length === 0
@@ -124,24 +116,19 @@ const OperationsMenu: FC<OperationsMenuProps> = ({
   )
 }
 
-const HeaderOptions: FC<Props> = ({ appId, onAdded, controlUpdateList }) => {
+const HeaderOptions = ({ appId, onAdded }: Props) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
   const locale = useLocale()
-  const [list, setList] = useState<Annotation[]>([])
-
-  const fetchList = React.useCallback(async () => {
-    const { data } = await consoleClient.apps.byAppId.annotations.export.get({
-      params: { app_id: appId },
-    })
-    setList(data)
-  }, [appId])
-
-  useEffect(() => {
-    fetchList()
-  }, [fetchList])
-  useEffect(() => {
-    if (controlUpdateList) fetchList()
-  }, [controlUpdateList, fetchList])
+  // The export menu is enabled only when there is something to export, so the full list
+  // stays loaded; annotation changes refresh it through the annotations key.
+  const { data: list = [] } = useQuery(
+    consoleQuery.apps.byAppId.annotations.export.get.queryOptions({
+      input: { params: { app_id: appId } },
+      // Exports must include changes made outside this client, so reload on every visit.
+      staleTime: 0,
+      select: (data) => data.data,
+    }),
+  )
 
   const [showBulkImportModal, setShowBulkImportModal] = useState(false)
   const [showClearConfirm, setShowClearConfirm] = useState(false)
@@ -153,25 +140,20 @@ const HeaderOptions: FC<Props> = ({ appId, onAdded, controlUpdateList }) => {
       },
     }),
   )
-  const handleShowBulkImportModal = React.useCallback(() => {
+  const handleShowBulkImportModal = useCallback(() => {
     setShowBulkImportModal(true)
   }, [])
-  const handleClearAll = React.useCallback(() => {
+  const handleClearAll = useCallback(() => {
     setShowClearConfirm(true)
   }, [])
-  const handleExportJsonl = React.useCallback(() => {
+  const handleExportJsonl = useCallback(() => {
     downloadAnnotationJsonl(list, locale)
   }, [list, locale])
 
   return (
     <div className="flex space-x-2">
-      <AddAnnotationDialog
-        appId={appId}
-        onAdded={() => {
-          onAdded()
-          void fetchList().catch(noop)
-        }}
-      />
+      {/* A new annotation refreshes the list and export through its cache policy. */}
+      <AddAnnotationDialog appId={appId} onAdded={noop} />
       <Menu modal={false}>
         <MenuTrigger
           aria-label={t(($) => $['operation.more'], { ns: 'common' })}
@@ -188,14 +170,12 @@ const HeaderOptions: FC<Props> = ({ appId, onAdded, controlUpdateList }) => {
           />
         </MenuContent>
       </Menu>
-      {showBulkImportModal && (
-        <BatchAddModal
-          appId={appId}
-          isShow={showBulkImportModal}
-          onCancel={() => setShowBulkImportModal(false)}
-          onAdded={onAdded}
-        />
-      )}
+      <BatchAddModal
+        appId={appId}
+        isShow={showBulkImportModal}
+        onCancel={() => setShowBulkImportModal(false)}
+        onAdded={onAdded}
+      />
       <AlertDialog
         open={showClearConfirm}
         onOpenChange={(open, details) => {
@@ -214,4 +194,4 @@ const HeaderOptions: FC<Props> = ({ appId, onAdded, controlUpdateList }) => {
     </div>
   )
 }
-export default React.memo(HeaderOptions)
+export default memo(HeaderOptions)

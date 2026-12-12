@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -19,11 +19,11 @@ from dify_agent.layers.shell.layer import (
     DEFAULT_TERMINATE_GRACE_SECONDS,
     ShellSession,
     State,
+    render_prompt_observation_from_result,
 )
 from dify_agent.adapters.shell.protocols import (
     ShellCommandResult,
     ShellCommandStatus,
-    ShellExecutionMode,
     ShellProviderError,
 )
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
@@ -31,6 +31,7 @@ from dify_agent.runtime_backend import (
     RuntimeLayout,
     RuntimeLease,
 )
+from tests.local.dify_agent.shell_support import FakeCommands, InterruptCall, TailCall
 
 
 def _command_result(
@@ -101,115 +102,8 @@ def _capture_logged_exceptions(monkeypatch: pytest.MonkeyPatch) -> list[tuple[st
     return logged
 
 
-@dataclass(slots=True)
-class RunCall:
-    script: str
-    cwd: str | None
-    env: Mapping[str, str] | None
-    timeout: float
-    mode: ShellExecutionMode = "pty"
-
-
-@dataclass(slots=True)
-class WaitCall:
-    job_id: str
-    offset: int
-    timeout: float
-
-
-@dataclass(slots=True)
-class InputCall:
-    job_id: str
-    text: str
-    offset: int
-    timeout: float
-
-
-@dataclass(slots=True)
-class TailCall:
-    job_id: str
-
-
-@dataclass(slots=True)
-class InterruptCall:
-    job_id: str
-    grace_seconds: float
-
-
-@dataclass(slots=True)
-class DeleteCall:
-    job_id: str
-    force: bool
-    grace_seconds: float | None
-
-
 class _UnexpectedToolError(Exception):
     pass
-
-
-@dataclass(slots=True)
-class FakeCommands:
-    run_handler: Callable[[str, str | None, Mapping[str, str] | None, float], ShellCommandResult] | None = None
-    wait_handler: Callable[[str, int, float], ShellCommandResult] | None = None
-    input_handler: Callable[[str, str, int, float], ShellCommandResult] | None = None
-    tail_handler: Callable[[str], ShellCommandResult] | None = None
-    interrupt_handler: Callable[[str, float], ShellCommandStatus] | None = None
-    delete_handler: Callable[[str, bool, float | None], None] | None = None
-    run_calls: list[RunCall] = field(default_factory=list)
-    wait_calls: list[WaitCall] = field(default_factory=list)
-    input_calls: list[InputCall] = field(default_factory=list)
-    tail_calls: list[TailCall] = field(default_factory=list)
-    interrupt_calls: list[InterruptCall] = field(default_factory=list)
-    delete_calls: list[DeleteCall] = field(default_factory=list)
-
-    async def run(
-        self,
-        script: str,
-        *,
-        cwd: str | None = None,
-        env: dict[str, str] | None = None,
-        timeout: float,
-        mode: ShellExecutionMode = "pty",
-    ):
-        self.run_calls.append(RunCall(script=script, cwd=cwd, env=env, timeout=timeout, mode=mode))
-        if self.run_handler is None:
-            raise AssertionError("Unexpected run() call")
-        return self.run_handler(script, cwd, env, timeout)
-
-    async def wait(self, job_id: str, *, offset: int, timeout: float):
-        self.wait_calls.append(WaitCall(job_id=job_id, offset=offset, timeout=timeout))
-        if self.wait_handler is None:
-            raise AssertionError("Unexpected wait() call")
-        return self.wait_handler(job_id, offset, timeout)
-
-    async def read_output(self, job_id: str, *, offset: int):
-        self.wait_calls.append(WaitCall(job_id=job_id, offset=offset, timeout=0.0))
-        if self.wait_handler is None:
-            raise AssertionError("Unexpected read_output() call")
-        return self.wait_handler(job_id, offset, 0.0)
-
-    async def input(self, job_id: str, text: str, *, offset: int, timeout: float):
-        self.input_calls.append(InputCall(job_id=job_id, text=text, offset=offset, timeout=timeout))
-        if self.input_handler is None:
-            raise AssertionError("Unexpected input() call")
-        return self.input_handler(job_id, text, offset, timeout)
-
-    async def interrupt(self, job_id: str, *, grace_seconds: float):
-        self.interrupt_calls.append(InterruptCall(job_id=job_id, grace_seconds=grace_seconds))
-        if self.interrupt_handler is None:
-            raise AssertionError("Unexpected interrupt() call")
-        return self.interrupt_handler(job_id, grace_seconds)
-
-    async def tail(self, job_id: str):
-        self.tail_calls.append(TailCall(job_id=job_id))
-        if self.tail_handler is None:
-            raise AssertionError("Unexpected tail() call")
-        return self.tail_handler(job_id)
-
-    async def delete(self, job_id: str, *, force: bool = False, grace_seconds: float | None = None) -> None:
-        self.delete_calls.append(DeleteCall(job_id=job_id, force=force, grace_seconds=grace_seconds))
-        if self.delete_handler is not None:
-            self.delete_handler(job_id, force, grace_seconds)
 
 
 @dataclass(slots=True)
@@ -304,7 +198,7 @@ def test_shell_layer_uses_sandbox_layout_for_home_and_workspace_cwd() -> None:
         del timeout
         if script == "pwd":
             assert cwd == expected_workspace_cwd
-            assert env == {"HOME": expected_home}
+            assert env == {"HOME": expected_home, "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
             return _command_result("user-job", status="exited", done=True, exit_code=0, output=expected_home, offset=13)
         raise AssertionError(f"Unexpected script: {script!r}")
 
@@ -328,7 +222,7 @@ def test_shell_layer_tools_map_inputs_and_maintain_offsets_with_tail_end() -> No
     def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
         assert script == "pwd"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "user-job",
             status="running",
@@ -421,7 +315,7 @@ def test_shell_run_keeps_original_offset_when_tail_lookup_fails_for_truncated_ou
     def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
         assert script == "pwd"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "user-job",
             status="running",
@@ -485,6 +379,99 @@ def test_shell_run_formats_large_non_truncated_output_without_tail_lookup() -> N
         assert "-tail" in output
 
     asyncio.run(scenario())
+    assert commands.tail_calls == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "edge_bytes"),
+    [
+        pytest.param("A" * 4096, 4096, id="exact-edge-4096"),
+        pytest.param("A" * 4097, 4096, id="edge-plus-one-4097"),
+        pytest.param("A" * 3000 + "MIDDLE_MARKER" + "Z" * 3000, 4096, id="mid-range-6013"),
+        pytest.param("A" * 4090 + "MIDDLE_MARKER" + "Z" * 4089, 4096, id="exact-budget-8192"),
+        pytest.param("a" * 4095 + "中" * 100, 4096, id="utf8-straddling-edge"),
+        pytest.param("B" * 32, 16, id="custom-edge-exact-budget-32"),
+    ],
+)
+def test_render_prompt_observation_preserves_non_truncated_output_within_budget(
+    payload: str,
+    edge_bytes: int,
+) -> None:
+    expected_offset = len(payload.encode("utf-8"))
+    result = _command_result(
+        "job-within-budget",
+        status="exited",
+        done=True,
+        exit_code=0,
+        output=payload,
+        offset=expected_offset,
+        truncated=False,
+        output_path="/tmp/output.log",
+    )
+    commands = FakeCommands()
+
+    observation = asyncio.run(render_prompt_observation_from_result(commands, result, edge_bytes=edge_bytes))
+
+    assert observation.text == payload
+    assert observation.output_path == "/tmp/output.log"
+    assert observation.offset == expected_offset
+    assert commands.tail_calls == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "edge_bytes", "omitted_marker", "chars_within_budget"),
+    [
+        pytest.param("A" * 4096 + "!" + "Z" * 4096, 4096, "!", False, id="budget-plus-one-8193"),
+        pytest.param(
+            "H" * 11 + "中" * 1400 + "MIDDLE_MARKER" + "中" * 1400 + "T" * 11,
+            4096,
+            "MIDDLE_MARKER",
+            True,
+            id="utf8-bytes-over-budget",
+        ),
+        pytest.param("A" * 16 + "!" + "Z" * 16, 16, "!", False, id="custom-edge-budget-plus-one-33"),
+    ],
+)
+def test_render_prompt_observation_truncates_non_truncated_output_over_budget(
+    payload: str,
+    edge_bytes: int,
+    omitted_marker: str,
+    chars_within_budget: bool,
+) -> None:
+    max_output_size_bytes = 2 * edge_bytes
+    payload_bytes = len(payload.encode("utf-8"))
+    assert payload_bytes > max_output_size_bytes
+    if chars_within_budget:
+        assert len(payload) <= max_output_size_bytes
+
+    result = _command_result(
+        "job-over-budget",
+        status="exited",
+        done=True,
+        exit_code=0,
+        output=payload,
+        offset=payload_bytes,
+        truncated=False,
+        output_path="/tmp/output.log",
+    )
+    commands = FakeCommands()
+
+    observation = asyncio.run(render_prompt_observation_from_result(commands, result, edge_bytes=edge_bytes))
+
+    head, marker, tail, path_hint = observation.text.splitlines()
+    assert len(head.encode("utf-8")) <= edge_bytes
+    assert len(tail.encode("utf-8")) <= edge_bytes
+    assert payload.startswith(head)
+    assert payload.endswith(tail)
+    assert len(head.encode("utf-8")) + len(tail.encode("utf-8")) < payload_bytes
+    assert omitted_marker not in observation.text
+    assert (
+        marker
+        == f"... (truncated in middle because the max output size is limited to {max_output_size_bytes} bytes) ..."
+    )
+    assert path_hint == "(check the /tmp/output.log for full output)"
+    assert observation.output_path == "/tmp/output.log"
+    assert observation.offset == payload_bytes
     assert commands.tail_calls == []
 
 
@@ -778,7 +765,7 @@ def test_run_remote_script_complete_uses_read_output_before_wait_and_deletes_job
         events.append("run")
         assert script == "printf 'abcdefghi'"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result("remote-job", status="running", done=False, output="abc", offset=3, truncated=True)
 
     def wait_handler(job_id: str, offset: int, timeout: float) -> ShellCommandResult:
@@ -816,7 +803,7 @@ def test_run_remote_script_complete_uses_agent_specific_home_and_workspace_cwd()
         del timeout
         assert script == "pwd"
         assert cwd == expected_workspace_cwd
-        assert env == {"HOME": expected_home}
+        assert env == {"HOME": expected_home, "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "remote-job",
             status="exited",
@@ -845,7 +832,11 @@ def test_run_remote_script_complete_passes_config_env_values_to_shellctl_env() -
         del timeout
         assert script == "printenv API_TOKEN"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1", "API_TOKEN": "inline-secret-value"}
+        assert env == {
+            "HOME": "/home/agent-1",
+            "API_TOKEN": "inline-secret-value",
+            "DIFY_AGENT_WORKSPACE_ID": "tenant-1",
+        }
         return _command_result(
             "remote-job",
             status="exited",
@@ -880,7 +871,7 @@ def test_run_remote_script_uses_agent_specific_home_and_workspace_cwd() -> None:
         del timeout
         assert script == "pwd"
         assert cwd == expected_workspace_cwd
-        assert env == {"HOME": expected_home}
+        assert env == {"HOME": expected_home, "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "remote-job",
             status="exited",
@@ -908,7 +899,7 @@ def test_run_remote_script_complete_returns_incomplete_reason_for_output_limit()
     def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
         del script, timeout
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "remote-job",
             status="running",
@@ -954,7 +945,7 @@ def test_run_remote_script_complete_returns_incomplete_reason_for_timeout(
         nonlocal now
         assert script == "sleep 10"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         assert timeout == pytest.approx(60.0, rel=0, abs=0.01)
         now = 161.0
         return _command_result("remote-job", status="running", done=False, output="hello", offset=5)

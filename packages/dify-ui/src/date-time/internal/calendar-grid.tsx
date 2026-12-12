@@ -24,6 +24,7 @@ type CalendarGridProps = {
   minDate?: string
   maxDate?: string
   isDateUnavailable?: (date: string) => boolean
+  readOnly?: boolean
 }
 
 function toCalendarDate(value: string): Date {
@@ -36,15 +37,26 @@ function fromCalendarDate(date: Date): string {
   return formatDateValue(new TZDate(date.getTime(), 'UTC'))
 }
 
+function ReadOnlyMonthGrid(props: React.ComponentProps<'table'>) {
+  return <table {...props} aria-readonly />
+}
+
 function StyledDayButton(props: React.ComponentProps<typeof DayButton>) {
   // Keep the visible numeral independently addressable (e.g. 15, not only 15th),
   // while retaining DayPicker's localized full date, today and selected labels.
   // DayPicker supplies formatDay's string as children and labelDayButton's label.
-  const visibleDay = String(props.children)
+  const visibleDay =
+    typeof props.children === 'string' || typeof props.children === 'number'
+      ? String(props.children)
+      : ''
+  const ariaLabel =
+    visibleDay && props['aria-label']
+      ? `${visibleDay}: ${props['aria-label']}`
+      : props['aria-label']
   return (
     <DayButton
       {...props}
-      aria-label={`${visibleDay}: ${props['aria-label']}`}
+      aria-label={ariaLabel}
       aria-current={props.modifiers.today ? 'date' : undefined}
     >
       {props.children}
@@ -67,7 +79,7 @@ function CalendarNavigation({
   onNextClick,
   ...navProps
 }: NavProps) {
-  const navigation = React.useContext(NavigationContext)
+  const navigation = React.use(NavigationContext)
   if (!navigation) throw new Error('CalendarNavigation requires CalendarGrid.')
   return (
     <nav {...navProps} className="flex h-10 items-center justify-between px-2 pt-2">
@@ -80,7 +92,7 @@ function CalendarNavigation({
           onClick={onPreviousClick}
         >
           <span
-            className="i-ri-arrow-up-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+            className="i-dify-ui-ri-arrow-up-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
             aria-hidden="true"
           />
         </IconButton>
@@ -91,7 +103,7 @@ function CalendarNavigation({
           onClick={onNextClick}
         >
           <span
-            className="i-ri-arrow-down-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+            className="i-dify-ui-ri-arrow-down-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
             aria-hidden="true"
           />
         </IconButton>
@@ -112,7 +124,7 @@ const calendarClassNames = {
   [UI.Week]: 'flex h-8 gap-0.5',
   [UI.Day]: 'flex size-8 items-center justify-center p-0 text-center',
   [UI.DayButton]:
-    'relative flex size-8 items-center justify-center rounded-lg text-text-secondary system-sm-medium hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-state-accent-solid disabled:cursor-default',
+    'relative flex size-8 items-center justify-center rounded-lg text-text-secondary system-sm-medium outline-offset-0 outline-state-accent-solid hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-solid disabled:cursor-default',
   [SelectionState.selected]:
     '[&>button]:bg-components-button-primary-bg [&>button]:text-components-button-primary-text [&>button]:hover:bg-components-button-primary-bg forced-colors:[&>button]:outline forced-colors:[&>button]:outline-[Highlight]',
   [DayFlag.outside]:
@@ -134,6 +146,7 @@ function CalendarGrid({
   minDate,
   maxDate,
   isDateUnavailable,
+  readOnly,
 }: CalendarGridProps) {
   const [today] = React.useState(() =>
     toCalendarDate(formatDateValue(timeZone ? new TZDate(Date.now(), timeZone) : new Date())),
@@ -187,7 +200,11 @@ function CalendarGrid({
               (minDate && day < minDate) || (maxDate && day > maxDate) || isDateUnavailable?.(day),
             )
           }}
-          components={{ DayButton: StyledDayButton, Nav: CalendarNavigation }}
+          components={{
+            DayButton: StyledDayButton,
+            Nav: CalendarNavigation,
+            ...(readOnly && { MonthGrid: ReadOnlyMonthGrid }),
+          }}
           classNames={calendarClassNames}
         />
       </div>
@@ -196,5 +213,4 @@ function CalendarGrid({
   /* oxlint-enable jsx-a11y/no-autofocus */
 }
 
-export { CalendarGrid, fromCalendarDate, toCalendarDate }
-export type { CalendarGridProps }
+export { CalendarGrid, toCalendarDate }

@@ -4,6 +4,7 @@ import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -19,9 +20,14 @@ type AppListSortBy = NonNullable<AppListQuery['sort_by']>
 type AppSortFilterProps = {
   value: AppListSortBy
   onChange: (value: AppListSortBy) => void
+  excludeLastModified?: boolean
 }
 
-export function AppSortFilter({ value, onChange }: AppSortFilterProps) {
+export function AppSortFilter({
+  value,
+  onChange,
+  excludeLastModified = false,
+}: AppSortFilterProps) {
   const { t } = useTranslation(['app'])
   const sortLabelId = useId()
 
@@ -36,19 +42,22 @@ export function AppSortFilter({ value, onChange }: AppSortFilterProps) {
       label: t(($) => $['studio.sort.earliestCreated'], { ns: 'app' }),
     },
   ] satisfies Array<{ value: AppListSortBy; label: string }>
+  const items = excludeLastModified
+    ? options.filter((option) => option.value !== 'last_modified')
+    : options
 
   const sortByLabel = t(($) => $['studio.sort.sortBy'], { ns: 'app' })
 
   return (
     <Select<AppListSortBy>
-      items={options}
+      items={items}
       value={value}
       onValueChange={(nextValue) => {
         if (nextValue !== null) onChange(nextValue)
       }}
     >
       <SelectTrigger aria-labelledby={sortLabelId} className="w-auto">
-        <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+        <span className="flex min-w-0 grow items-center gap-1 whitespace-nowrap">
           {/* aria-labelledby names the control; exclude this prefix from its accessible value. */}
           <span
             id={sortLabelId}
@@ -57,11 +66,12 @@ export function AppSortFilter({ value, onChange }: AppSortFilterProps) {
           >
             {sortByLabel}
           </span>{' '}
-          <SelectValue className="min-w-0 truncate font-medium text-text-secondary" />
+          <SelectValue className="font-medium text-text-secondary" />
         </span>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent>
-        {options.map((option) => (
+        {items.map((option) => (
           <SelectItem<AppListSortBy> key={option.value} value={option.value}>
             <SelectItemText>{option.label}</SelectItemText>
             <SelectItemIndicator />

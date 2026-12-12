@@ -15,6 +15,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from constants.oauth_bearer import TokenType
+from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi.auth.requirements import Requirement
 from enums import DeploymentEdition
 
@@ -95,6 +97,9 @@ class EndpointSpec:
     not `ExternalSsoPipeline`'s own gate, which 403s a token kind after
     authentication.
 
+    `mcp` is false for an operation the MCP tools must not offer: no token kind sees it there, while the
+    catalog and difyctl still list it.
+
     `context` selects the handler's `ctx` argument and admission Session lifetime.
     `"orm"` keeps the Session open for the handler; all other values commit and
     close it before the handler runs. `None` omits the `ctx` argument; admission
@@ -105,6 +110,8 @@ class EndpointSpec:
     catalog: CatalogMeta
     edition: frozenset[DeploymentEdition] | None = None
     context: AdmissionContext | None = "orm"
+    pat_policy: PersonalAccessTokenPolicy | None = None
+    mcp: bool = True
 
     def allows(self, edition: DeploymentEdition) -> bool:
         """Whether this deployment exposes the route at all. `edition is None`
@@ -112,6 +119,14 @@ class EndpointSpec:
         catalog leaves the op out, so both read the gate from here.
         """
         return self.edition is None or edition in self.edition
+
+    def admits(self, token_type: TokenType) -> bool:
+        """Whether a token of this kind can ever reach the handler: the PAT policy admits it and so does every
+        requirement. The MCP tools hide the ops this answers False for."""
+        if token_type is TokenType.PERSONAL_ACCESS:
+            if self.pat_policy is None:
+                return False
+        return all(requirement.admits(token_type) for requirement in self.requirements)
 
 
 def spec_of(view: Any) -> EndpointSpec | None:

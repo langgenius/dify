@@ -24,7 +24,7 @@ const view = (node: Node) => (
 )
 function renderNode(node: Node, parents: Node[] = []) {
   const { queryClient } = createConsoleQueryWrapper({
-    systemFeatures: { enable_collaboration_mode: false, enable_marketplace: false },
+    systemFeatures: { enable_marketplace: false },
     workspacePermissionKeys: ['plugin.install'],
   })
   seedAppDslVersion(queryClient)
@@ -90,6 +90,7 @@ it('removes the missing-plugin lock when the catalog gains the tool and accepts 
           name: 'search',
           plugin_id: 'plugin-search',
           plugin_unique_identifier: 'plugin-search@1.0.0',
+          is_team_authorization: true,
         }),
       ],
     }),
@@ -172,7 +173,7 @@ function observeNodeResizes() {
   vi.stubGlobal('ResizeObserver', ResizeObserverStub)
   return (content: HTMLElement) => {
     // Deliver a browser-boundary notification to the observed node containing this public slot.
-    for (const observer of [...observers]) {
+    for (const observer of Array.from(observers)) {
       for (const target of observer.targets) {
         if (!target.contains(content)) continue
         observer.callback(

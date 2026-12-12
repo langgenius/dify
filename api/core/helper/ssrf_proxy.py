@@ -13,12 +13,13 @@ client.
 import logging
 import time
 import urllib.request
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from http.client import HTTPResponse
 from http.cookiejar import Cookie, CookieJar
-from typing import Any, override
+from types import MappingProxyType
+from typing import Any, Final, override
 
 import httpx
 from pydantic import TypeAdapter, ValidationError
@@ -222,7 +223,7 @@ def make_request(
     """Send one SSRF-protected request with optional streaming.
 
     Cookies set by responses are sent only on the redirect hops of the same attempt, never on later requests;
-    callers that need a cookie pass it explicitly.
+    callers that need a cookie pass it explicitly. Retry warnings omit URLs and exception text.
 
     Args:
         method: HTTP method sent through the configured SSRF client.
@@ -334,16 +335,12 @@ def make_request(
             if response.status_code not in STATUS_FORCELIST or max_retries == 0:
                 return response
             else:
-                logger.warning(
-                    "Received status code %s for URL %s which is in the force list",
-                    response.status_code,
-                    url,
-                )
+                logger.warning("HTTP request received retryable status code %s", response.status_code)
                 response.close()
 
         except httpx.RequestError as e:
             last_request_error = e
-            logger.warning("Request to URL %s failed on attempt %s: %s", url, retries + 1, e)
+            logger.warning("HTTP request failed on attempt %s: %s", retries + 1, type(e).__name__)
             if max_retries == 0:
                 raise
 
@@ -359,17 +356,27 @@ def make_request(
     raise error
 
 
-def buffer_response(response: httpx.Response, *, max_response_bytes: int) -> httpx.Response:
-    """Consume one open identity response under a decoded byte limit and close its stream."""
+# The pooled client offers gzip/br/zstd by default; requests read through buffer_response must ask for identity.
+IDENTITY_ENCODING_HEADERS: Final[Mapping[str, str]] = MappingProxyType({"Accept-Encoding": "identity"})
+
+
+def buffer_response(
+    response: httpx.Response, *, max_response_bytes: int, check_deadline: Callable[[], object] | None = None
+) -> httpx.Response:
+    """Buffer an open identity response within the byte limit; close it even if the caller's deadline check raises."""
     if max_response_bytes <= 0:
         raise ValueError("max_response_bytes must be positive")
 
     try:
+        if check_deadline is not None:
+            check_deadline()
         content_encoding = response.headers.get("content-encoding", "identity").strip().lower()
         if content_encoding not in {"", "identity"}:
             raise UnsupportedResponseEncodingError(f"content encoding {content_encoding} cannot be safely bounded")
         content = bytearray()
         for chunk in response.iter_bytes():
+            if check_deadline is not None:
+                check_deadline()
             if len(content) + len(chunk) > max_response_bytes:
                 raise ResponseTooLargeError(f"response exceeded {max_response_bytes} bytes")
             content.extend(chunk)

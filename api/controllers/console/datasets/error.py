@@ -1,10 +1,26 @@
 from libs.exception import BaseHTTPException
+from services.knowledge_fs.product_dto import (
+    KnowledgeFSUpgradeModelErrorDetailsResponse,
+    KnowledgeFSUpgradeModelIssueResponse,
+)
 
 
 class DatasetNotInitializedError(BaseHTTPException):
     error_code = "dataset_not_initialized"
     description = "The dataset is still being initialized or indexing. Please wait a moment."
     code = 400
+
+
+class KnowledgeFSUpgradeModelsUnavailableHTTPError(BaseHTTPException):
+    error_code = "knowledge_fs_upgrade_models_unavailable"
+    description = "One or more selected upgrade models are unavailable."
+    code = 422
+    details_model = KnowledgeFSUpgradeModelErrorDetailsResponse
+
+    def __init__(self, issues: list[KnowledgeFSUpgradeModelIssueResponse]) -> None:
+        super().__init__()
+        assert self.data is not None
+        self.data["details"] = KnowledgeFSUpgradeModelErrorDetailsResponse(issues=issues).model_dump(mode="json")
 
 
 class ArchivedDocumentImmutableError(BaseHTTPException):
@@ -16,6 +32,12 @@ class ArchivedDocumentImmutableError(BaseHTTPException):
 class DatasetNameDuplicateError(BaseHTTPException):
     error_code = "dataset_name_duplicate"
     description = "The dataset name already exists. Please modify your dataset name."
+    code = 409
+
+
+class DatasetConcurrentUpdateError(BaseHTTPException):
+    error_code = "dataset_concurrent_update"
+    description = "The dataset changed while it was being updated. Please retry the request."
     code = 409
 
 
@@ -49,7 +71,7 @@ class InvalidMetadataError(BaseHTTPException):
     code = 400
 
 
-class WebsiteCrawlError(BaseHTTPException):
+class WebsiteCrawlRequestError(BaseHTTPException):
     error_code = "crawl_failed"
     description = "{message}"
     code = 500

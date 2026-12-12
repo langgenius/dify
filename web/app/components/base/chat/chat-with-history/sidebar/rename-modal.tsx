@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -12,8 +11,7 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type IRenameModalProps = {
@@ -24,11 +22,12 @@ type IRenameModalProps = {
   onSave: (name: string) => void
 }
 
-const RenameModal: FC<IRenameModalProps> = ({ isShow, saveLoading, name, onClose, onSave }) => {
+const RenameModal = ({ isShow, saveLoading, name, onClose, onSave }: IRenameModalProps) => {
   const { t } = useTranslation(['common'])
   const [tempName, setTempName] = useState(name)
-  const conversationNamePlaceholder =
-    t(($) => $['chat.conversationNamePlaceholder'], { ns: 'common' }) || ''
+  const conversationNamePlaceholder = t(($) => $['chat.conversationNamePlaceholder'], {
+    ns: 'common',
+  })
 
   return (
     <Dialog open={isShow} onOpenChange={(open) => !open && onClose()}>
@@ -68,4 +67,4 @@ const RenameModal: FC<IRenameModalProps> = ({ isShow, saveLoading, name, onClose
     </Dialog>
   )
 }
-export default React.memo(RenameModal)
+export default memo(RenameModal)

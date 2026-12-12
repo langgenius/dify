@@ -8,14 +8,17 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
@@ -54,14 +57,14 @@ export type ReasoningConfigValue = Record<
   }
 >
 
-type Props = Readonly<{
+type Props = {
   value: ReasoningConfigValue
   onChange: (val: ReasoningConfigValue) => void
   schemas: ToolFormSchema[]
   nodeOutputVars: NodeOutPutVar[]
   availableNodes: Node[]
   nodeId: string
-}>
+}
 
 export function ReasoningConfigForm({
   value,
@@ -144,7 +147,7 @@ export function ReasoningConfigForm({
     const tooltipText = tooltip?.[language] || tooltip?.en_US
     const tooltipContent = tooltipText && (
       <Infotip>
-        <InfotipTrigger aria-labelledby={`${fieldLabelId}-${variable}`} className="ml-0.5" />
+        <InfotipTrigger aria-labelledby={`${fieldLabelId}-${variable}`} className="ms-0.5" />
         <InfotipContent aria-labelledby={`${fieldLabelId}-${variable}`} className="w-50">
           {tooltipText}
         </InfotipContent>
@@ -187,7 +190,7 @@ export function ReasoningConfigForm({
             >
               {fieldTitle}
             </span>
-            {required && <span className="ml-1 text-red-500">*</span>}
+            {required && <span className="ms-1 text-red-500">*</span>}
             {tooltipContent}
             <span className="mx-1 system-xs-regular text-text-quaternary">·</span>
             <span className="system-xs-regular text-text-tertiary">
@@ -267,8 +270,11 @@ export function ReasoningConfigForm({
                   handleValueChange(variable, type)(value)
                 }}
               >
-                <SelectTrigger className="h-8 grow">
-                  {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+                <SelectTrigger className="grow">
+                  <SelectValue>
+                    {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+                  </SelectValue>
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {pickerProps.selectItems.map((item) => (
@@ -332,15 +338,9 @@ export function ReasoningConfigForm({
           </div>
         )}
         {url && (
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center text-xs text-text-accent"
-          >
+          <TextLink href={url} target="_blank" className="body-xs-regular">
             {t(($) => $.howToGet, { ns: 'tools' })}
-            <span aria-hidden className="ml-1 i-ri-arrow-right-up-line size-3" />
-          </a>
+          </TextLink>
         )}
       </div>
     )

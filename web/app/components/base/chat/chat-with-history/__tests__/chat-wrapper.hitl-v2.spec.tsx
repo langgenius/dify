@@ -1,15 +1,15 @@
-import type { ChatConfig, ChatItemInTree } from '../../types'
+import type { ChatItemInTree } from '../../types'
 import type { ChatWithHistoryContextValue } from '../context'
-import type { AppData } from '@/models/share'
+import type { RecordedStreamCall } from '@/test/stream-recorder'
 import type { HumanInputFormData } from '@/types/workflow'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { onTestFinished } from 'vite-plus/test'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
-// oxlint-disable-next-line no-restricted-imports -- Exercise the existing chat SSE transport at its network boundary.
-import { sseGet } from '@/service/base'
-import { submitWebAppHumanInputForm } from '@/service/webapp-human-input'
+import { ContextSelectorProvider } from '@/context/selector-provider'
+import { submitHumanInputForm as submitWebAppHumanInputForm } from '@/service/share'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import {
@@ -20,8 +20,12 @@ import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import ChatWrapper from '../chat-wrapper'
 import { ChatWithHistoryContext } from '../context'
 
-// oxlint-disable-next-line typescript/no-deprecated -- Existing workflow event transport boundary.
-const workflowEvents = vi.mocked(sseGet)
+const { sseGet, ssePost } = vi.hoisted(() => ({
+  sseGet: vi.fn<RecordedStreamCall>(),
+  ssePost: vi.fn<RecordedStreamCall>(),
+}))
+
+const workflowEvents = sseGet
 
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
@@ -33,13 +37,26 @@ vi.mock('@/next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
   useParams: () => ({ token: 'test-token' }),
 }))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  sseGet: vi.fn(),
-  ssePost: vi.fn(),
+const streams = await vi.hoisted(async () => {
+  const { createStreamRecorder } = await import('@/test/stream-recorder')
+  return createStreamRecorder({ post: ssePost, get: sseGet })
+})
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: streams.streamEvents,
 }))
-vi.mock('@/service/webapp-human-input', () => ({
-  submitWebAppHumanInputForm: vi.fn().mockResolvedValue(undefined),
+vi.mock('@/service/workflow-events', () => ({
+  workflowRunEventsRequest: streams.workflowRunEventsRequest,
+}))
+vi.mock('@/service/console-chat-messages', () => streams.consoleChatMessages)
+vi.mock('@/service/debug', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/debug')>()),
+  appCompletionMessagesSender: streams.appCompletionMessagesSender,
+}))
+vi.mock('@/service/share', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/share')>()),
+  submitHumanInputForm: vi.fn().mockResolvedValue(undefined),
+  chatMessagesSender: streams.chatMessagesSender,
 }))
 
 const createForm = (formVersion: HumanInputFormData['form_version']): HumanInputFormData =>
@@ -85,8 +102,8 @@ const createContext = (
     mode: 'advanced-chat',
     custom_config: null,
     site: { title: 'Test Chat' },
-  } as AppData,
-  appParams: createChatConfigFixture() as ChatConfig,
+  },
+  appParams: createChatConfigFixture(),
   appMeta: { tool_icons: {} },
   currentConversationId: 'conversation-1',
   currentConversationItem: {
@@ -120,7 +137,7 @@ const createContext = (
   handleFeedback: vi.fn().mockResolvedValue(undefined),
   pinnedConversationList: [],
   chatShouldReloadKey: '',
-  isMobile: false,
+  isBelowSm: false,
   currentConversationInputs: {},
   setCurrentConversationInputs: vi.fn(),
   allInputsHidden: false,
@@ -129,10 +146,9 @@ const createContext = (
 
 const renderSubject = (formVersion: HumanInputFormData['form_version']) => {
   renderWithConsoleQuery(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <ChatWithHistoryContext.Provider value={createContext(formVersion)}>
+    <ContextSelectorProvider context={ChatWithHistoryContext} value={createContext(formVersion)}>
       <ChatWrapper />
-    </ChatWithHistoryContext.Provider>,
+    </ContextSelectorProvider>,
   )
   return userEvent.setup()
 }
@@ -175,4 +191,167 @@ describe('ChatWithHistory human-input submission', () => {
       )
     },
   )
+
+  it('reconnects the paused workflow stream after StrictMode effect cleanup and submits', async () => {
+    renderWithConsoleQuery(
+      <StrictMode>
+        <ContextSelectorProvider context={ChatWithHistoryContext} value={createContext('2')}>
+          <ChatWrapper />
+        </ContextSelectorProvider>
+      </StrictMode>,
+    )
+    const user = userEvent.setup()
+
+    await user.type(await screen.findByRole('textbox', { name: 'review' }), 'Approved')
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(workflowEvents).toHaveBeenCalledOnce())
+
+    act(() =>
+      workflowEvents.mock.calls[0]![2].onWorkflowPaused?.({
+        task_id: 'task-1',
+        workflow_run_id: 'run-1',
+        event: 'workflow_paused',
+        data: {
+          workflow_run_id: 'run-1',
+          outputs: {},
+          paused_nodes: ['human-input'],
+          reasons: [],
+        },
+      }),
+    )
+
+    await waitFor(() =>
+      expect(submitWebAppHumanInputForm).toHaveBeenCalledExactlyOnceWith(
+        'form-token',
+        { inputs: { review: 'Approved' }, action: 'approve' },
+        '2',
+      ),
+    )
+  })
+
+  it('synchronizes chat state and resumes when paused history arrives after the initial render', async () => {
+    const initialContext = { ...createContext('2'), appPrevChatTree: [] }
+    const view = renderWithConsoleQuery(
+      <ContextSelectorProvider context={ChatWithHistoryContext} value={initialContext}>
+        <ChatWrapper />
+      </ContextSelectorProvider>,
+    )
+    expect(workflowEvents).not.toHaveBeenCalled()
+
+    view.rerender(
+      <ContextSelectorProvider context={ChatWithHistoryContext} value={createContext('2')}>
+        <ChatWrapper />
+      </ContextSelectorProvider>,
+    )
+
+    const user = userEvent.setup()
+    expect(await screen.findByText('Please review')).toBeVisible()
+    await user.type(await screen.findByRole('textbox', { name: 'review' }), 'Approved')
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(workflowEvents).toHaveBeenCalledOnce())
+
+    act(() =>
+      workflowEvents.mock.calls[0]![2].onWorkflowPaused?.({
+        task_id: 'task-1',
+        workflow_run_id: 'run-1',
+        event: 'workflow_paused',
+        data: {
+          workflow_run_id: 'run-1',
+          outputs: {},
+          paused_nodes: ['human-input'],
+          reasons: [],
+        },
+      }),
+    )
+
+    await waitFor(() =>
+      expect(submitWebAppHumanInputForm).toHaveBeenCalledExactlyOnceWith(
+        'form-token',
+        { inputs: { review: 'Approved' }, action: 'approve' },
+        '2',
+      ),
+    )
+  })
+
+  it('synchronizes chat state instead of clearing display when refreshed history adds a paused answer', async () => {
+    const cachedTree: ChatItemInTree[] = [
+      {
+        id: 'cached-question',
+        content: 'Earlier question',
+        isAnswer: false,
+        children: [
+          {
+            id: 'cached-answer',
+            content: 'Earlier answer',
+            isAnswer: true,
+            parentMessageId: 'cached-question',
+          },
+        ],
+      },
+    ]
+    const refreshedTree: ChatItemInTree[] = [
+      {
+        id: 'cached-question',
+        content: 'Earlier question',
+        isAnswer: false,
+        children: [
+          {
+            id: 'cached-answer',
+            content: 'Earlier answer',
+            isAnswer: true,
+            parentMessageId: 'cached-question',
+            children: pausedConversation('2'),
+          },
+        ],
+      },
+    ]
+    const view = renderWithConsoleQuery(
+      <ContextSelectorProvider
+        context={ChatWithHistoryContext}
+        value={{ ...createContext('2'), appPrevChatTree: cachedTree }}
+      >
+        <ChatWrapper />
+      </ContextSelectorProvider>,
+    )
+    expect(screen.getByText('Earlier answer')).toBeVisible()
+    expect(workflowEvents).not.toHaveBeenCalled()
+
+    view.rerender(
+      <ContextSelectorProvider
+        context={ChatWithHistoryContext}
+        value={{ ...createContext('2'), appPrevChatTree: refreshedTree }}
+      >
+        <ChatWrapper />
+      </ContextSelectorProvider>,
+    )
+
+    const user = userEvent.setup()
+    expect(await screen.findByText('Earlier answer')).toBeVisible()
+    expect(await screen.findByText('Please review')).toBeVisible()
+    await user.type(await screen.findByRole('textbox', { name: 'review' }), 'Approved')
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(workflowEvents).toHaveBeenCalledOnce())
+
+    act(() =>
+      workflowEvents.mock.calls[0]![2].onWorkflowPaused?.({
+        task_id: 'task-1',
+        workflow_run_id: 'run-1',
+        event: 'workflow_paused',
+        data: {
+          workflow_run_id: 'run-1',
+          outputs: {},
+          paused_nodes: ['human-input'],
+          reasons: [],
+        },
+      }),
+    )
+
+    await waitFor(() =>
+      expect(submitWebAppHumanInputForm).toHaveBeenCalledExactlyOnceWith(
+        'form-token',
+        { inputs: { review: 'Approved' }, action: 'approve' },
+        '2',
+      ),
+    )
+  })
 })

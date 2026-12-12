@@ -1,22 +1,22 @@
 'use client'
 import type { TrialAppDetailResponse } from '@dify/contracts/api/console/trial-apps/types.gen'
-import type { FC } from 'react'
 import type { Features as FeaturesData, FileUpload } from '@/app/components/base/features/types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Collection } from '@/app/components/tools/types'
 import type { ModelConfig } from '@/models/debug'
 import type { PromptVariable } from '@/types/app'
+import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { clone } from 'es-toolkit/object'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import Config from '@/app/components/app/configuration/config'
 import Debug from '@/app/components/app/configuration/debug'
-import { FeaturesProvider } from '@/app/components/base/features'
+import { FeaturesProvider } from '@/app/components/base/features/context'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { useTextGenerationCurrentProviderAndModelAndModelList } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { CollectionType } from '@/app/components/tools/types'
 import { selectToolCollections } from '@/app/components/tools/utils/query-select'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
@@ -27,16 +27,15 @@ import {
   DEFAULT_COMPLETION_PROMPT_CONFIG,
 } from '@/config'
 import ConfigContext from '@/context/debug-configuration'
-import useBreakpoints, { MediaType } from '@/hooks/use-breakpoints'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptMode } from '@/models/debug'
 import { consoleQuery } from '@/service/console'
-import { useGetTryAppDataSets } from '@/service/use-try-app'
+import { tryAppDatasetsQueryOptions } from '@/service/try-app-queries'
 import { AgentStrategy, ModelModeType, Resolution, TransferMethod, TtsAutoPlay } from '@/types/app'
 import { correctModelProvider, correctToolProvider } from '@/utils'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { basePath } from '@/utils/var'
-import { useTextGenerationCurrentProviderAndModelAndModelList } from '../../../header/account-setting/model-provider-page/hooks'
 
 type Props = {
   readonly appId: string
@@ -121,7 +120,7 @@ const normalizeEnabledConfig = (value: unknown): { enabled: boolean } | null => 
   return {
     ...value,
     enabled: getBoolean(value.enabled),
-  } as { enabled: boolean }
+  }
 }
 
 const normalizeTextToSpeech = (value: unknown): ModelConfig['text_to_speech'] => {
@@ -139,7 +138,7 @@ const normalizeTextToSpeech = (value: unknown): ModelConfig['text_to_speech'] =>
     voice: getOptionalString(value.voice),
     language: getOptionalString(value.language),
     ...(autoPlay ? { autoPlay } : {}),
-  } as ModelConfig['text_to_speech']
+  }
 }
 
 const normalizeAnnotationReply = (value: unknown): ModelConfig['annotation_reply'] => {
@@ -155,7 +154,7 @@ const normalizeAnnotationReply = (value: unknown): ModelConfig['annotation_reply
       embedding_provider_name: getString(embeddingModel.embedding_provider_name),
       embedding_model_name: getString(embeddingModel.embedding_model_name),
     },
-  } as ModelConfig['annotation_reply']
+  }
 }
 
 const normalizeModeration = (value: unknown): ModelConfig['sensitive_word_avoidance'] => {
@@ -166,7 +165,7 @@ const normalizeModeration = (value: unknown): ModelConfig['sensitive_word_avoida
     enabled: getBoolean(value.enabled),
     type: getOptionalString(value.type),
     config: isRecord(value.config) ? value.config : undefined,
-  } as ModelConfig['sensitive_word_avoidance']
+  }
 }
 
 const normalizeSuggestedQuestionsAfterAnswer = (
@@ -178,7 +177,7 @@ const normalizeSuggestedQuestionsAfterAnswer = (
     ...value,
     enabled: getBoolean(value.enabled),
     prompt: getOptionalString(value.prompt),
-  } as ModelConfig['suggested_questions_after_answer']
+  }
 }
 
 const normalizeFileUploadSection = (value: unknown, includeDetail = false) => {
@@ -208,7 +207,7 @@ const normalizeFileUpload = (value: unknown): ModelConfig['file_upload'] => {
     allowed_file_extensions: getStringArray(value.allowed_file_extensions),
     allowed_file_upload_methods: getTransferMethods(value.allowed_file_upload_methods),
     number_limits: getNumber(value.number_limits, 0),
-  } as ModelConfig['file_upload']
+  }
 }
 
 const normalizeExternalDataTools = (
@@ -326,12 +325,11 @@ const normalizeAgentTool = (
     ),
     notAuthor: toolInCollectionList?.is_team_authorization === false,
     credential_id: getOptionalString(tool.credential_id),
-  } as AgentToolItem
+  }
 }
 
-const BasicAppPreview: FC<Props> = ({ appId, appDetail }) => {
-  const media = useBreakpoints()
-  const isMobile = media === MediaType.mobile
+const BasicAppPreview = ({ appId, appDetail }: Props) => {
+  const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
   const { data: collectionListFromServer, isLoading: isLoadingToolProviders } = useQuery(
     consoleQuery.workspaces.current.toolProviders.get.queryOptions({
@@ -361,9 +359,8 @@ const BasicAppPreview: FC<Props> = ({ appId, appDetail }) => {
 
     return []
   })()
-  const { data: dataSetData, isLoading: isLoadingDatasets } = useGetTryAppDataSets(
-    appId,
-    datasetIds,
+  const { data: dataSetData, isLoading: isLoadingDatasets } = useQuery(
+    tryAppDatasetsQueryOptions(appId, datasetIds),
   )
   const dataSets = dataSetData?.data || []
   const isLoading = isLoadingDatasets || isLoadingToolProviders
@@ -610,19 +607,19 @@ const BasicAppPreview: FC<Props> = ({ appId, appDetail }) => {
     setRerankSettingModalOpen: noop,
   }
   return (
-    <ConfigContext.Provider value={value as any}>
+    <ContextSelectorProvider context={ConfigContext} value={value as any}>
       <FeaturesProvider features={featuresData}>
         <div className="flex size-full flex-col bg-components-panel-on-panel-item-bg">
           <div className="relative flex h-50 grow">
             <div className="flex size-full shrink-0 flex-col sm:w-1/2">
               <Config />
             </div>
-            {!isMobile && (
+            {!isBelowSm && (
               <div
                 className="relative flex h-full w-1/2 grow flex-col overflow-y-auto"
                 style={{ borderColor: 'rgba(0, 0, 0, 0.02)' }}
               >
-                <div className="flex grow flex-col rounded-tl-2xl border-t-[0.5px] border-l-[0.5px] border-components-panel-border bg-chatbot-bg">
+                <div className="flex grow flex-col rounded-ss-2xl border-s-[0.5px] border-t-[0.5px] border-components-panel-border bg-chatbot-bg">
                   <Debug
                     isPreview
                     onSetting={noop}
@@ -641,7 +638,7 @@ const BasicAppPreview: FC<Props> = ({ appId, appDetail }) => {
           </div>
         </div>
       </FeaturesProvider>
-    </ConfigContext.Provider>
+    </ContextSelectorProvider>
   )
 }
-export default React.memo(BasicAppPreview)
+export default memo(BasicAppPreview)

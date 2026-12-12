@@ -3,8 +3,8 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider, useAtomValue, useSetAtom } from 'jotai'
 import { renderToString } from 'react-dom/server'
-import DatasetDocumentCreateFromPipelineDetailSidebarSlot from '@/app/(commonLayout)/@detailSidebar/datasets/[datasetId]/documents/create-from-pipeline/page'
-import DatasetDocumentCreateDetailSidebarSlot from '@/app/(commonLayout)/@detailSidebar/datasets/[datasetId]/documents/create/page'
+import DatasetDocumentCreateFromPipelineDetailSidebarSlot from '@/app/(console)/@detailSidebar/datasets/[datasetId]/documents/create-from-pipeline/page'
+import DatasetDocumentCreateDetailSidebarSlot from '@/app/(console)/@detailSidebar/datasets/[datasetId]/documents/create/page'
 import {
   detailSidebarModeAtom,
   setDetailSidebarModeAtom,
@@ -12,7 +12,7 @@ import {
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { usePathname } from '@/next/navigation'
 import { render } from '@/test/console/render'
-import MainNavLayout from '../layout'
+import MainNavLayout from '../main-nav-layout'
 
 function DetailSidebarModeProbe() {
   const mode = useAtomValue(detailSidebarModeAtom)
@@ -58,6 +58,10 @@ vi.mock('../index', () => ({
       <a href="/integrations/model-provider">Integrations</a>
     </aside>
   ),
+}))
+
+vi.mock('../mobile-nav', () => ({
+  MainNavMobileBar: () => <header data-testid="main-nav-mobile-bar" />,
 }))
 
 vi.mock('@/app/components/app-sidebar/dataset-detail-sidebar', () => ({
@@ -143,7 +147,7 @@ describe('MainNavLayout', () => {
     )
   })
 
-  it('lets the first keyboard action skip navigation and focus the single main landmark', async () => {
+  it('renders a single main landmark paired with the skip link target without capturing pointer focus', () => {
     render(
       <MainNavLayout initialDetailSidebarMode="expand">
         <div>content</div>
@@ -151,19 +155,20 @@ describe('MainNavLayout', () => {
     )
 
     const main = screen.getByRole('main')
+    const skipLink = screen.getByRole('link', { name: /navigation\.skipToMain/ })
 
     expect(screen.getAllByRole('main')).toHaveLength(1)
     expect(main).toHaveAttribute('id', 'main-content')
-    expect(main).toHaveAttribute('tabIndex', '-1')
-    const user = userEvent.setup()
-    await user.tab()
-    expect(screen.getByRole('link', { name: /navigation\.skipToMain/ })).toHaveFocus()
-    await user.keyboard('{Enter}')
-    expect(main).toHaveFocus()
+    expect(main).not.toHaveAttribute('tabIndex')
+    expect(skipLink).toHaveAttribute('href', '#main-content')
     expect(main).toHaveTextContent('content')
   })
 
-  it.each(['/datasets/dataset-1/documents', '/datasets/dataset-1/documents/document-1/settings'])(
+  it.each([
+    '/datasets/dataset-1/documents',
+    '/datasets/dataset-1/documents/document-1/settings',
+    '/external-agent/contract-review/overview',
+  ])(
     'renders the detail sidebar slot outside the single skip navigation target on route %s',
     (pathname) => {
       ;(usePathname as Mock).mockReturnValue(pathname)
@@ -181,6 +186,8 @@ describe('MainNavLayout', () => {
       const detailSidebar = screen.getByRole('complementary', { name: 'Detail sidebar' })
 
       expect(screen.queryByTestId('main-nav')).not.toBeInTheDocument()
+
+      expect(screen.queryByTestId('main-nav-mobile-bar')).not.toBeInTheDocument()
       expect(screen.getAllByRole('main')).toHaveLength(1)
       expect(main).toHaveAttribute('id', 'main-content')
       expect(main).toHaveTextContent('dataset detail')
@@ -188,24 +195,29 @@ describe('MainNavLayout', () => {
     },
   )
 
-  it('ignores a retained legacy detail sidebar on New Knowledge routes', () => {
-    ;(usePathname as Mock).mockReturnValue('/datasets/new/knowledge-1/sources')
+  it.each(['/datasets/new/knowledge-1/sources', '/datasets/new/create', '/collaboration-demo'])(
+    'hides global navigation and ignores a retained legacy detail sidebar on New Knowledge route %s',
+    (pathname) => {
+      ;(usePathname as Mock).mockReturnValue(pathname)
 
-    render(
-      <MainNavLayout
-        initialDetailSidebarMode="expand"
-        detailSidebar={<aside aria-label="Legacy dataset sidebar">Legacy dataset sidebar</aside>}
-      >
-        <div>new knowledge detail</div>
-      </MainNavLayout>,
-    )
+      render(
+        <MainNavLayout
+          initialDetailSidebarMode="expand"
+          detailSidebar={<aside aria-label="Legacy dataset sidebar">Legacy dataset sidebar</aside>}
+        >
+          <div>new knowledge detail</div>
+        </MainNavLayout>,
+      )
 
-    expect(screen.queryByTestId('main-nav')).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('complementary', { name: 'Legacy dataset sidebar' }),
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole('main')).toHaveTextContent('new knowledge detail')
-  })
+      expect(screen.queryByTestId('main-nav')).not.toBeInTheDocument()
+
+      expect(screen.queryByTestId('main-nav-mobile-bar')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('complementary', { name: 'Legacy dataset sidebar' }),
+      ).not.toBeInTheDocument()
+      expect(screen.getByRole('main')).toHaveTextContent('new knowledge detail')
+    },
+  )
 
   it('hides the global main nav on a skill detail route', () => {
     ;(usePathname as Mock).mockReturnValue('/skills/skill-1')
@@ -217,6 +229,8 @@ describe('MainNavLayout', () => {
     )
 
     expect(screen.queryByTestId('main-nav')).not.toBeInTheDocument()
+
+    expect(screen.queryByTestId('main-nav-mobile-bar')).not.toBeInTheDocument()
     expect(screen.getByRole('main')).toHaveTextContent('skill detail')
   })
 
@@ -230,6 +244,8 @@ describe('MainNavLayout', () => {
     )
 
     expect(screen.getByTestId('main-nav')).toBeInTheDocument()
+
+    expect(screen.getByTestId('main-nav-mobile-bar')).toBeInTheDocument()
   })
 
   it.each([
@@ -251,6 +267,7 @@ describe('MainNavLayout', () => {
 
       expect(screen.getByRole('complementary', { name: 'Knowledge sidebar' })).toBeInTheDocument()
       expect(screen.queryByTestId('main-nav')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('main-nav-mobile-bar')).not.toBeInTheDocument()
       expect(screen.getByRole('main')).toHaveTextContent('document upload')
     },
   )
@@ -259,7 +276,6 @@ describe('MainNavLayout', () => {
     '/datasets/create',
     '/datasets/create-from-pipeline',
     '/datasets/connect',
-    '/datasets/new/create',
     '/deployments/create',
   ])('keeps the global main nav on collection and creation route %s', (pathname) => {
     ;(usePathname as Mock).mockReturnValue(pathname)
@@ -274,12 +290,24 @@ describe('MainNavLayout', () => {
     )
 
     expect(screen.getByTestId('main-nav')).toBeInTheDocument()
+
+    expect(screen.getByTestId('main-nav-mobile-bar')).toBeInTheDocument()
     expect(screen.queryByRole('complementary', { name: 'Detail sidebar' })).not.toBeInTheDocument()
   })
 
   it.each([
     { pathname: '/agents/agent-1/configure', datasetOperator: true, agentV2Enabled: true },
     { pathname: '/agents/agent-1/configure', datasetOperator: false, agentV2Enabled: false },
+    {
+      pathname: '/external-agent/contract-review/overview',
+      datasetOperator: true,
+      agentV2Enabled: true,
+    },
+    {
+      pathname: '/external-agent/contract-review/overview',
+      datasetOperator: false,
+      agentV2Enabled: false,
+    },
     {
       pathname: '/deployments/app-instance-1/overview',
       datasetOperator: false,
@@ -300,6 +328,7 @@ describe('MainNavLayout', () => {
         </MainNavLayout>,
       )
       expect(screen.getByTestId('main-nav')).toBeInTheDocument()
+      expect(screen.getByTestId('main-nav-mobile-bar')).toBeInTheDocument()
       expect(
         screen.queryByRole('complementary', { name: 'Detail sidebar' }),
       ).not.toBeInTheDocument()

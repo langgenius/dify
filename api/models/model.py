@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import field
 from datetime import datetime
 from decimal import Decimal
-from enum import StrEnum, auto
+from enum import StrEnum
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict, cast, override
 from uuid import uuid4
@@ -15,11 +15,13 @@ from uuid import uuid4
 import sqlalchemy as sa
 from flask import request
 from flask_login import UserMixin  # type: ignore[import-untyped]
-from sqlalchemy import BigInteger, Float, Index, PrimaryKeyConstraint, String, exists, func, select, text
+from sqlalchemy import Float, Index, PrimaryKeyConstraint, String, exists, func, select, text
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship, scoped_session, validates
 
 from configs import dify_config
 from constants import DEFAULT_FILE_NUMBER_LIMITS
+from enums import IconType
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from factories.file_url_factory import re_sign_file_urls
 from graphon.enums import WorkflowExecutionStatus
@@ -31,7 +33,6 @@ from models.utils.file_input_compat import build_file_from_input_mapping
 
 from .account import Account, Tenant
 from .base import Base, TypeBase, gen_uuidv4_string
-from .engine import db
 from .enums import (
     ApiTokenBindingResourceType,
     ApiTokenType,
@@ -39,7 +40,6 @@ from .enums import (
     BannerStatus,
     ConversationFromSource,
     ConversationStatus,
-    CreatorUserRole,
     CustomizeTokenStrategy,
     EndUserType,
     FeedbackFromSource,
@@ -49,7 +49,6 @@ from .enums import (
     MessageFileBelongsTo,
     MessageStatus,
     PromptType,
-    ProviderQuotaType,
     TagType,
 )
 from .provider_ids import GenericProviderID
@@ -411,12 +410,6 @@ class AppMode(StrEnum):
             if mode.value == value:
                 return mode
         raise ValueError(f"invalid mode value {value}")
-
-
-class IconType(StrEnum):
-    IMAGE = auto()
-    EMOJI = auto()
-    LINK = auto()
 
 
 class App(TypeBase):
@@ -1482,6 +1475,7 @@ class Message(TypeBase):
         Index("message_end_user_idx", "app_id", "from_source", "from_end_user_id"),
         Index("message_account_idx", "app_id", "from_source", "from_account_id"),
         Index("message_workflow_run_id_idx", "conversation_id", "workflow_run_id"),
+        Index("message_app_workflow_run_idx", "app_id", "workflow_run_id", "conversation_id"),
         Index("message_app_mode_idx", "app_mode"),
         Index("message_created_at_id_idx", "created_at", "id"),
     )
@@ -1739,19 +1733,6 @@ class Message(TypeBase):
     @property
     def extra_contents(self) -> list[ExtraContentDict]:
         return getattr(self, "_extra_contents", [])
-
-    @property
-    def workflow_run(self):
-        if self.workflow_run_id:
-            from sqlalchemy.orm import sessionmaker
-
-            from repositories.factory import DifyAPIRepositoryFactory
-
-            session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
-            repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
-            return repo.get_workflow_run_by_id_without_tenant(run_id=self.workflow_run_id)
-
-        return None
 
     def to_dict(self, *, session: Session) -> MessageDict:
         return {
@@ -2056,6 +2037,8 @@ class EndUser(UserMixin, TypeBase):
         sa.PrimaryKeyConstraint("id", name="end_user_pkey"),
         sa.Index("end_user_session_id_idx", "session_id", "type"),
         sa.Index("end_user_tenant_session_id_idx", "tenant_id", "session_id", "type"),
+        sa.UniqueConstraint("tenant_id", "app_id", "type", "account_id", name="end_user_app_account_key"),
+        sa.Index("end_user_account_apps_idx", "account_id", "type", "tenant_id", "app_id", "id"),
     )
 
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False, default=None)
@@ -2072,6 +2055,8 @@ class EndUser(UserMixin, TypeBase):
     _is_anonymous: Mapped[bool] = mapped_column(
         "is_anonymous", sa.Boolean, nullable=False, server_default=sa.true(), default=True
     )
+    # Internal identity link; never include it in public DTOs or Passport claims.
+    account_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
 
     @property
     @override
@@ -2227,7 +2212,7 @@ class ApiToken(TypeBase):
       expressed with ``DatasetApiTokenBinding`` rows (a key with no binding rows can
       reach every dataset in the tenant — the default and the pre-scoping behavior; a
       key with binding rows is limited to exactly those datasets). Enforcement lives in
-      ``validate_dataset_token`` (controllers/service_api/wraps.py).
+      the dataset Service API admission service.
 
     """
 
@@ -2319,7 +2304,7 @@ class UploadFile(TypeBase):
     __tablename__ = "upload_files"
     __table_args__ = (
         sa.PrimaryKeyConstraint("id", name="upload_file_pkey"),
-        sa.Index("upload_file_tenant_idx", "tenant_id"),
+        sa.Index("upload_file_owner_idx", "tenant_id", "created_by_role", "created_by"),
     )
 
     # NOTE: The `id` field is generated within the application to minimize extra roundtrips
@@ -2336,7 +2321,7 @@ class UploadFile(TypeBase):
     size: Mapped[int] = mapped_column(sa.Integer, nullable=False)
     extension: Mapped[str] = mapped_column(String(255), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(255), nullable=True)
-    # The `created_by` field stores the ID of the entity that created this upload file.
+    # The `created_by` field stores the current owner; Guest migration can update this ID.
     #
     # If `created_by_role` is `ACCOUNT`, it corresponds to `Account.id`.
     # `END_USER` corresponds to `EndUser.id`; `DATASET_API_KEY` corresponds to `ApiToken.id`.
@@ -2601,7 +2586,7 @@ class Tag(TypeBase):
         sa.Index("tag_name_idx", "name"),
     )
 
-    TAG_TYPE_LIST = ["knowledge", "app", "snippet", "skill"]
+    TAG_TYPE_LIST = ["knowledge", "app", "agent", "snippet", "skill"]
 
     id: Mapped[str] = mapped_column(
         StringUUID, insert_default=lambda: str(uuid4()), default_factory=lambda: str(uuid4()), init=False
@@ -2640,6 +2625,7 @@ class TraceAppConfig(TypeBase):
     __table_args__ = (
         sa.PrimaryKeyConstraint("id", name="tracing_app_config_pkey"),
         sa.Index("trace_app_config_app_id_idx", "app_id"),
+        sa.Index("trace_app_config_app_provider_uq", "app_id", "tracing_provider", unique=True),
     )
 
     id: Mapped[str] = mapped_column(
@@ -2678,39 +2664,3 @@ class TraceAppConfig(TypeBase):
             "created_at": str(self.created_at) if self.created_at else None,
             "updated_at": str(self.updated_at) if self.updated_at else None,
         }
-
-
-class TenantCreditPool(TypeBase):
-    __tablename__ = "tenant_credit_pools"
-    __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="tenant_credit_pool_pkey"),
-        sa.Index("tenant_credit_pool_tenant_id_idx", "tenant_id"),
-        sa.Index("tenant_credit_pool_pool_type_idx", "pool_type"),
-    )
-
-    id: Mapped[str] = mapped_column(
-        StringUUID, insert_default=lambda: str(uuid4()), default_factory=lambda: str(uuid4()), init=False
-    )
-    tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    pool_type: Mapped[ProviderQuotaType] = mapped_column(
-        EnumText(ProviderQuotaType, length=40), nullable=False, default=ProviderQuotaType.TRIAL
-    )
-    quota_limit: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
-    quota_used: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
-    created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"), init=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
-        nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
-        init=False,
-    )
-
-    @property
-    def remaining_credits(self) -> int:
-        return max(0, self.quota_limit - self.quota_used)
-
-    def has_sufficient_credits(self, required_credits: int) -> bool:
-        return self.remaining_credits >= required_credits

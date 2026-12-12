@@ -22,18 +22,44 @@ import {
   IconPickerIcon,
   IconPickerTrigger,
 } from '@/app/components/base/icon-picker'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 
 type PublishAsKnowledgePipelineModalProps = {
+  open?: boolean
   confirmDisabled?: boolean
   onCancel: () => void
   onConfirm: (name: string, icon: IconInfo, description?: string) => Promise<void>
 }
 const PublishAsKnowledgePipelineModal = ({
+  open = true,
   confirmDisabled,
   onCancel,
   onConfirm,
 }: PublishAsKnowledgePipelineModalProps) => {
+  return (
+    <Dialog
+      open={open}
+      disablePointerDismissal
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onCancel()
+      }}
+    >
+      <DialogContent className="w-120">
+        <PublishAsKnowledgePipelineModalContent
+          confirmDisabled={confirmDisabled}
+          onCancel={onCancel}
+          onConfirm={onConfirm}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function PublishAsKnowledgePipelineModalContent({
+  confirmDisabled,
+  onCancel,
+  onConfirm,
+}: Omit<PublishAsKnowledgePipelineModalProps, 'open'>) {
   const { t } = useTranslation(['common', 'pipeline', 'workflow'])
   const workflowStore = useWorkflowStore()
   const [pipelineName, setPipelineName] = useState(() => workflowStore.getState().knowledgeName!)
@@ -68,99 +94,81 @@ const PublishAsKnowledgePipelineModal = ({
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onCancel()
+    <form
+      className="contents"
+      onSubmit={(event) => {
+        event.preventDefault()
+        handleConfirm()
       }}
     >
-      <DialogContent className="w-120">
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault()
-            handleConfirm()
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{t(($) => $['common.publishAs'], { ns: 'pipeline' })}</DialogTitle>
-            <DialogHeaderCloseButton
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+      <DialogHeader>
+        <DialogTitle>{t(($) => $['common.publishAs'], { ns: 'pipeline' })}</DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <DialogBody>
+        <div className="mb-5 flex">
+          <Field className="me-3 grow" name="name">
+            <FieldLabel>
+              {t(($) => $['common.publishAsPipeline.name'], { ns: 'pipeline' })}
+            </FieldLabel>
+            <Input
+              autoComplete="off"
+              value={pipelineName}
+              onChange={(e) => setPipelineName(e.target.value)}
+              placeholder={t(($) => $['common.publishAsPipeline.namePlaceholder'], {
+                ns: 'pipeline',
+              })}
             />
-          </DialogHeader>
-          <DialogBody>
-            <div className="mb-5 flex">
-              <Field className="mr-3 grow" name="name">
-                <FieldLabel>
-                  {t(($) => $['common.publishAsPipeline.name'], { ns: 'pipeline' })}
-                </FieldLabel>
-                <Input
-                  autoComplete="off"
-                  value={pipelineName}
-                  onChange={(e) => setPipelineName(e.target.value)}
-                  placeholder={
-                    t(($) => $['common.publishAsPipeline.namePlaceholder'], { ns: 'pipeline' }) ||
-                    ''
+          </Field>
+          <IconPicker
+            value={
+              pipelineIcon.icon_type === 'emoji'
+                ? {
+                    type: 'emoji',
+                    icon: pipelineIcon.icon,
+                    background: pipelineIcon.icon_background,
                   }
-                />
-              </Field>
-              <IconPicker
-                value={
-                  pipelineIcon.icon_type === 'emoji'
-                    ? {
-                        type: 'emoji',
-                        icon: pipelineIcon.icon,
-                        background: pipelineIcon.icon_background,
-                      }
-                    : {
-                        type: 'image',
-                        fileId: pipelineIcon.icon,
-                        url: pipelineIcon.icon_url || '',
-                      }
-                }
-                onValueChange={handleSelectIcon}
-              >
-                <IconPickerTrigger
-                  aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $['common.publishAsPipeline.name'], { ns: 'pipeline' })}`}
-                  className="mt-2 shrink-0 cursor-pointer rounded-2xl"
-                >
-                  <IconPickerIcon size="xxl" />
-                </IconPickerTrigger>
-                <IconPickerContent />
-              </IconPicker>
-            </div>
-            <Field name="description">
-              <FieldLabel>
-                {t(($) => $['common.publishAsPipeline.description'], { ns: 'pipeline' })}
-              </FieldLabel>
-              <Textarea
-                autoComplete="off"
-                className="resize-none"
-                placeholder={
-                  t(($) => $['common.publishAsPipeline.descriptionPlaceholder'], {
-                    ns: 'pipeline',
-                  }) || ''
-                }
-                value={description}
-                onValueChange={(value) => setDescription(value)}
-              />
-            </Field>
-          </DialogBody>
-          <DialogFooter>
-            <Button type="button" onClick={onCancel}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Button>
-            <Button
-              type="submit"
-              disabled={!pipelineName?.trim() || confirmDisabled}
-              variant="primary"
+                : {
+                    type: 'image',
+                    fileId: pipelineIcon.icon,
+                    url: pipelineIcon.icon_url || '',
+                  }
+            }
+            onValueChange={handleSelectIcon}
+          >
+            <IconPickerTrigger
+              aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $['common.publishAsPipeline.name'], { ns: 'pipeline' })}`}
+              className="mt-2 shrink-0 rounded-2xl"
             >
-              {t(($) => $['common.publish'], { ns: 'workflow' })}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+              <IconPickerIcon size="xxl" />
+            </IconPickerTrigger>
+            <IconPickerContent />
+          </IconPicker>
+        </div>
+        <Field name="description">
+          <FieldLabel>
+            {t(($) => $['common.publishAsPipeline.description'], { ns: 'pipeline' })}
+          </FieldLabel>
+          <Textarea
+            autoComplete="off"
+            className="resize-none"
+            placeholder={t(($) => $['common.publishAsPipeline.descriptionPlaceholder'], {
+              ns: 'pipeline',
+            })}
+            value={description}
+            onValueChange={(value) => setDescription(value)}
+          />
+        </Field>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" onClick={onCancel}>
+          {t(($) => $['operation.cancel'], { ns: 'common' })}
+        </Button>
+        <Button type="submit" disabled={!pipelineName?.trim() || confirmDisabled} variant="primary">
+          {t(($) => $['common.publish'], { ns: 'workflow' })}
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }
 

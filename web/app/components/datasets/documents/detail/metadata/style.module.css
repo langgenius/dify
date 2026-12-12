@@ -1,23 +1,23 @@
 @reference "../../../../../styles/globals.css";
 
 .main {
-  @apply w-full shrink-0 overflow-y-auto border-none p-0 sm:w-96 sm:border-l sm:border-l-gray-100 sm:px-6 sm:py-5 xl:w-[360px];
+  @apply w-full shrink-0 overflow-y-auto border-none p-0 sm:w-96 sm:border-l sm:border-l-divider-subtle sm:px-6 sm:py-5 xl:w-[360px];
 }
 .operationWrapper {
   @apply mt-7 mb-8 flex flex-col items-center gap-4;
 }
 .iconWrapper {
   @apply box-border inline-flex h-8 w-8 cursor-pointer items-center justify-center;
-  @apply rounded-lg border border-[#EAECF5] hover:border-primary-200 hover:bg-primary-25 hover:shadow-md;
+  @apply rounded-lg border border-divider-regular hover:border-state-accent-hover-alt hover:bg-state-accent-hover hover:shadow-md;
 }
 .icon {
-  @apply h-4 w-4 stroke-current stroke-[2px] text-gray-700 group-hover:stroke-primary-600;
+  @apply h-4 w-4 stroke-current stroke-[2px] text-text-secondary group-hover:text-text-accent;
 }
 .iconCheck {
-  @apply !border-[1.5px] !border-primary-400 !bg-primary-25 !shadow-xs;
+  @apply !border-[1.5px] !border-components-option-card-option-selected-border !bg-state-accent-hover !shadow-xs;
 }
 .commonIcon {
-  @apply inline-block h-4 w-4 bg-gray-700 align-middle hover:bg-primary-600;
+  @apply inline-block h-4 w-4 bg-text-secondary align-middle hover:bg-state-accent-solid;
 }
 .bookOpenIcon {
   mask-image: url(../../assets/bookOpen.svg);
@@ -47,17 +47,17 @@
   @apply !mr-0 !rounded-lg !p-0 hover:bg-transparent;
 }
 .title {
-  @apply text-sm leading-6 font-medium text-gray-800;
+  @apply text-sm leading-6 font-medium text-text-primary;
 }
 .titleWrapper {
   @apply flex items-center justify-between;
 }
 .desc {
-  @apply text-xs text-gray-500;
+  @apply text-xs text-text-tertiary;
 }
 
 .changeTip {
-  @apply text-center text-xs text-[#D92D20];
+  @apply text-center text-xs text-text-destructive;
 }
 .opBtnWrapper {
   @apply flex items-center justify-center gap-1;
@@ -67,19 +67,19 @@
 }
 .opEditBtn {
   box-shadow: 0px 1px 2px rgba(16, 24, 40, 0.05);
-  @apply !border-[0.5px] !border-gray-200 !bg-white;
+  @apply !border-[0.5px] !border-components-button-secondary-border !bg-components-button-secondary-bg;
 }
 .opCancelBtn {
-  @apply !border-none !bg-gray-50 !font-medium !text-gray-700 hover:!bg-gray-100;
+  @apply !border-none !bg-components-button-tertiary-bg !font-medium !text-components-button-tertiary-text hover:!bg-components-button-tertiary-bg-hover;
 }
 .opSaveBtn {
-  @apply !border-[0.5px] !border-primary-700 !font-medium hover:!border-none;
+  @apply !border-[0.5px] !border-components-button-primary-border !font-medium hover:!border-none;
 }
 .opIcon {
   @apply mr-1 h-3 w-3 stroke-current stroke-2;
 }
 .select {
-  @apply !h-7 rounded-md !bg-gray-50 !py-0 !ps-2 !text-xs !shadow-none hover:!bg-gray-100;
+  @apply !h-7 rounded-md !bg-components-input-bg-normal !py-0 !ps-2 !text-xs !shadow-none hover:!bg-components-input-bg-hover;
 }
 .selectWrapper {
   @apply !h-7 w-full;
@@ -91,18 +91,18 @@
   @apply flex h-8 items-center;
 }
 .documentTypeShow {
-  @apply flex items-center text-xs text-gray-500;
+  @apply flex items-center text-xs text-text-tertiary;
 }
 .iconShow {
   mask-size: contain;
-  @apply !mr-1 !h-3 !w-3 !bg-gray-500 hover:!bg-none;
+  @apply !mr-1 !h-3 !w-3 !bg-text-tertiary hover:!bg-none;
 }
 .textArea {
-  @apply rounded-md bg-gray-50 px-2 py-1 caret-primary-600 placeholder:text-gray-400 hover:bg-gray-100 focus-visible:border focus-visible:border-gray-300 focus-visible:bg-white focus-visible:outline-hidden;
+  @apply rounded-md bg-components-input-bg-normal px-2 py-1 text-components-input-text-filled caret-text-accent placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus-visible:border focus-visible:border-components-input-border-active focus-visible:bg-components-input-bg-active focus-visible:outline-hidden;
 }
 .textArea:hover {
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
 }
 .input {
-  @apply !bg-gray-50 hover:!bg-gray-100 focus-visible:!bg-white;
+  @apply !bg-components-input-bg-normal hover:!bg-components-input-bg-hover focus-visible:!bg-components-input-bg-active;
 }

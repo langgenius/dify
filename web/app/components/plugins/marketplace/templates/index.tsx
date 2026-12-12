@@ -1,6 +1,6 @@
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { TemplateCategory } from './categories'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { cn } from '@langgenius/dify-ui/cn'
 import { getTranslation } from '@/i18n/server'
 import { redirect } from '@/next/navigation'
@@ -270,7 +270,7 @@ export async function EmbeddedTemplatesMarketplace({
             {/* The locale filter runs after pagination, so the API total
                 does not describe what is on screen; show the number of
                 templates actually rendered on this page instead. */}
-            <div className="mb-5 text-right text-sm text-text-tertiary">
+            <div className="mb-5 text-end text-sm text-text-tertiary">
               {tExplore(($) => $['apps.resultNum'], { ns: 'explore', num: templates.length })}
             </div>
             {templates.length > 0 ? (

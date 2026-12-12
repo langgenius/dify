@@ -1,19 +1,19 @@
 'use client'
-import type { FC } from 'react'
+import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
+import { memo, useId } from 'react'
 
-type Props = Readonly<{
+type Props = {
   className?: string
-  icon: React.JSX.Element
+  icon: JSX.Element
   name: string
   description: string
-  children: React.JSX.Element
-}>
+  children: JSX.Element
+}
 
-const ItemPanel: FC<Props> = ({ className, icon, name, description, children }) => {
-  const titleId = React.useId()
+const ItemPanel = ({ className, icon, name, description, children }: Props) => {
+  const titleId = useId()
 
   return (
     <div
@@ -24,7 +24,7 @@ const ItemPanel: FC<Props> = ({ className, icon, name, description, children }) 
     >
       <div className="flex items-center">
         {icon}
-        <div id={titleId} className="mr-1 ml-3 text-sm/6 font-semibold text-text-secondary">
+        <div id={titleId} className="ms-3 me-1 text-sm/6 font-semibold text-text-secondary">
           {name}
         </div>
         <Infotip>
@@ -38,4 +38,4 @@ const ItemPanel: FC<Props> = ({ className, icon, name, description, children }) 
     </div>
   )
 }
-export default React.memo(ItemPanel)
+export default memo(ItemPanel)

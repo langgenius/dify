@@ -10,18 +10,23 @@ import {
   EnvVarValueSource as EnvVarValueSourceEnum,
   EnvVarValueType,
 } from '@dify/contracts/enterprise-app-deploy/types.gen'
+import { Field, FieldDescription, FieldError } from '@langgenius/dify-ui/field'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import dynamic from 'next/dynamic'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { isLLMEnvironmentVariableValue } from '@/app/components/workflow/llm-environment-variable'
 import { environmentVariableFieldId } from './utils/field-id'
 import { resolveEnvironmentVariableSelection } from './utils/workflow-deployment-input'
@@ -51,13 +56,11 @@ function displayEnvironmentVariableValue(value: unknown) {
 
 export const EnvironmentVariableField = memo(
   ({
-    error,
     slot,
     workflowId,
     getInitialSelection,
     onChange,
   }: {
-    error?: string
     slot: EnvironmentVariableSlot
     workflowId: string
     getInitialSelection: (
@@ -100,15 +103,10 @@ export const EnvironmentVariableField = memo(
     const labelId = `${inputId}-label`
     const descriptionId = `${inputId}-description`
     const errorId = `${inputId}-error`
-    const describedBy =
-      [slot.description && descriptionId, error && errorId].filter(Boolean).join(' ') || undefined
     const editable = source === EnvVarValueSourceEnum.ENV_VAR_VALUE_SOURCE_CUSTOM
+    const isSecret = slot.value_type === EnvVarValueType.ENV_VAR_VALUE_TYPE_SECRET
     const inputType =
-      editable && slot.value_type === EnvVarValueType.ENV_VAR_VALUE_TYPE_SECRET
-        ? 'password'
-        : editable && slot.value_type === EnvVarValueType.ENV_VAR_VALUE_TYPE_NUMBER
-          ? 'number'
-          : 'text'
+      editable && slot.value_type === EnvVarValueType.ENV_VAR_VALUE_TYPE_NUMBER ? 'number' : 'text'
     const sourceLabel = sourceLabels[source] ?? t(($) => $['deployDrawer.envVarSource.literal'])
     // Secret values arrive masked, so these are safe to show as-is.
     const sourceValues: Partial<Record<EnvVarValueSource, string>> = {
@@ -142,9 +140,20 @@ export const EnvironmentVariableField = memo(
       onChange(workflowId, slot.key, nextSelection)
     }
 
+    const customValueInputProps = {
+      id: inputId,
+      value: editable && typeof customValue === 'string' ? customValue : '',
+      placeholder,
+      disabled: !editable,
+      onValueChange: (value: string) =>
+        updateSelection({
+          ...selection,
+          customValue: value,
+        }),
+    }
     return (
-      <fieldset className="flex min-w-0 flex-col gap-1">
-        <legend className="sr-only">{slot.key}</legend>
+      <Fieldset className="flex flex-col gap-1">
+        <FieldsetLegend className="sr-only">{slot.key}</FieldsetLegend>
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex min-w-0 grow items-center gap-1">
             <span
@@ -165,7 +174,7 @@ export const EnvironmentVariableField = memo(
               </label>
             )}
             <span className="shrink-0 system-xs-regular text-text-tertiary">{valueTypeLabel}</span>
-            {slot.value_type === EnvVarValueType.ENV_VAR_VALUE_TYPE_SECRET && (
+            {isSecret && (
               <span aria-hidden className="i-ri-lock-2-line size-3 shrink-0 text-text-tertiary" />
             )}
           </div>
@@ -188,7 +197,8 @@ export const EnvironmentVariableField = memo(
               size="small"
               className="h-7 w-auto max-w-48 shrink-0 border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-2 shadow-xs backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:bg-components-button-secondary-bg"
             >
-              {sourceLabel}
+              <SelectValue>{sourceLabel}</SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent align="end" className="w-52">
               {availableSources.map((option) => (
@@ -206,8 +216,10 @@ export const EnvironmentVariableField = memo(
             tabIndex={-1}
             role="group"
             aria-labelledby={labelId}
-            aria-describedby={describedBy}
-            className="flex w-full min-w-0 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            aria-describedby={[slot.description && descriptionId, errorId]
+              .filter(Boolean)
+              .join(' ')}
+            className="flex w-full min-w-0 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <LLMEnvironmentVariableValueField
               disabled={!editable}
@@ -221,36 +233,25 @@ export const EnvironmentVariableField = memo(
               }
             />
           </div>
-        ) : (
-          <Input
-            id={inputId}
-            aria-describedby={describedBy}
-            aria-invalid={Boolean(error)}
-            step={inputType === 'number' ? 'any' : undefined}
-            type={inputType}
-            value={editable && typeof customValue === 'string' ? customValue : ''}
-            placeholder={placeholder}
-            disabled={!editable}
-            autoComplete="off"
-            onChange={(event) =>
-              updateSelection({
-                ...selection,
-                customValue: event.target.value,
-              })
-            }
-          />
-        )}
-        {slot.description && (
-          <p id={descriptionId} className="system-xs-regular text-text-tertiary">
-            {slot.description}
-          </p>
-        )}
-        {error && (
-          <p id={errorId} role="alert" className="system-xs-regular text-text-destructive">
-            {error}
-          </p>
-        )}
-      </fieldset>
+        ) : null}
+        <Field name={inputId} className="contents">
+          {!isLLM &&
+            (editable && isSecret ? (
+              <SecretInput {...customValueInputProps} />
+            ) : (
+              <Input
+                {...customValueInputProps}
+                step={inputType === 'number' ? 'any' : undefined}
+                type={inputType}
+                autoComplete="off"
+              />
+            ))}
+          {slot.description && (
+            <FieldDescription id={descriptionId}>{slot.description}</FieldDescription>
+          )}
+          <FieldError id={errorId} />
+        </Field>
+      </Fieldset>
     )
   },
 )

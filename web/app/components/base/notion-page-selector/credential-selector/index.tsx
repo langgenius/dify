@@ -1,6 +1,7 @@
 'use client'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -9,6 +10,7 @@ import {
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { CredentialIcon } from '@/app/components/datasets/common/credential-icon'
 
@@ -39,9 +41,9 @@ const CredentialSelector = ({ value, items, onSelect }: CredentialSelectorProps)
       onValueChange={(nextValue) => nextValue && onSelect(nextValue)}
     >
       <SelectTrigger aria-label={currentDisplayName} className="w-42">
-        <span className="flex min-w-0 items-center">
+        <SelectValue className="flex items-center">
           <CredentialIcon
-            className="mr-2 shrink-0"
+            className="me-2 shrink-0"
             avatarUrl={currentCredential?.workspaceIcon}
             name={currentDisplayName}
             size={20}
@@ -49,7 +51,8 @@ const CredentialSelector = ({ value, items, onSelect }: CredentialSelectorProps)
           <span className="truncate" title={currentDisplayName}>
             {currentDisplayName}
           </span>
-        </span>
+        </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectPortal>
         <SelectPositioner>
@@ -64,7 +67,7 @@ const CredentialSelector = ({ value, items, onSelect }: CredentialSelectorProps)
                     className="h-9 px-3"
                   >
                     <CredentialIcon
-                      className="mr-2 shrink-0"
+                      className="me-2 shrink-0"
                       avatarUrl={item.workspaceIcon}
                       name={displayName}
                       size={20}

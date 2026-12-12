@@ -1,13 +1,11 @@
 'use client'
 import type { CustomFile as File, FileItem } from '@/models/datasets'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiDeleteBinLine, RiErrorWarningFill } from '@remixicon/react'
 import dynamic from 'next/dynamic'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import DocumentFileIcon from '@/app/components/datasets/common/document-file-icon'
-import useTheme from '@/hooks/use-theme'
-import { Theme } from '@/types/app'
+import { useResolvedTheme } from '@/features/theme/hooks'
 import { formatFileSize, getFileExtension } from '@/utils/format'
 import { PROGRESS_COMPLETE, PROGRESS_ERROR } from '../constants'
 
@@ -26,8 +24,8 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
   const fileNameId = useId()
   const previewLabelId = useId()
   const removeLabelId = useId()
-  const { theme } = useTheme()
-  const chartColor = useMemo(() => (theme === Theme.dark ? '#5289ff' : '#296dff'), [theme])
+  const theme = useResolvedTheme()
+  const chartColor = useMemo(() => (theme === 'dark' ? '#5289ff' : '#296dff'), [theme])
 
   const isUploading = fileItem.progress >= 0 && fileItem.progress < PROGRESS_COMPLETE
   const isError = fileItem.progress === PROGRESS_ERROR
@@ -43,7 +41,7 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
         disabled={!fileItem.file?.id}
         aria-labelledby={`${previewLabelId} ${fileNameId}`}
         onClick={handleClick}
-        className="flex h-full min-w-0 grow items-center rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-components-input-border-active"
+        className="flex h-full min-w-0 grow items-center rounded-lg text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-components-input-border-active"
       >
         <span id={previewLabelId} className="sr-only">
           {t(($) => $['stepOne.filePreview'], { ns: 'datasetCreation' })}
@@ -69,7 +67,7 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
           </div>
         </div>
       </button>
-      <div className="flex w-16 shrink-0 items-center justify-end gap-1 pr-3">
+      <div className="flex w-16 shrink-0 items-center justify-end gap-1 pe-3">
         {isUploading && (
           <SimplePieChart
             percentage={fileItem.progress}
@@ -78,7 +76,12 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
             animationDuration={0}
           />
         )}
-        {isError && <RiErrorWarningFill className="size-4 text-text-destructive" />}
+        {isError && (
+          <span
+            aria-hidden="true"
+            className="i-ri-error-warning-fill size-4 text-text-destructive"
+          />
+        )}
         <span id={removeLabelId} className="sr-only">
           {t(($) => $['operation.remove'], { ns: 'common' })}
         </span>
@@ -87,7 +90,7 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
           aria-labelledby={`${removeLabelId} ${fileNameId}`}
           onClick={() => onRemove(fileItem.fileID)}
         >
-          <RiDeleteBinLine aria-hidden="true" className="size-4" />
+          <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
         </IconButton>
       </div>
     </div>

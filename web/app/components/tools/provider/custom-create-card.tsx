@@ -1,27 +1,38 @@
 'use client'
 import type { CustomCollectionBackend } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
+import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EditCustomToolModal from '@/app/components/tools/edit-custom-collection-modal'
 import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
+import { toCustomCollectionCreateBody } from '@/app/components/tools/utils/request-body'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useDocLink } from '@/context/i18n'
-import { createCustomCollection } from '@/service/tools'
+import { consoleQuery } from '@/service/console'
 import CreateEntryCard from './create-entry-card'
 
-type Props = Readonly<{
+type Props = {
   onRefreshData: () => void
   stepByStepTourTarget?: string
-}>
+}
 
 function useCustomToolCreateAction({ onRefreshData }: Props) {
   const canManageTools = useCanManageTools()
   const [isShowEditCustomCollectionModal, setIsShowEditCustomCollectionModal] = useState(false)
+  const { mutateAsync: createCustomCollection } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.api.add.post.mutationOptions(),
+  )
 
   const doCreateCustomToolCollection = async (data: CustomCollectionBackend) => {
     if (!canManageTools) return
 
-    await createCustomCollection(data)
+    try {
+      await createCustomCollection({ body: toCustomCollectionCreateBody(data) })
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
     setIsShowEditCustomCollectionModal(false)
     onRefreshData()
   }
@@ -57,13 +68,12 @@ export const NewCustomToolButton = ({ onRefreshData }: Props) => {
         <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
         {addSwaggerAPIAsToolLabel}
       </Button>
-      {isShowEditCustomCollectionModal && (
-        <EditCustomToolModal
-          payload={null}
-          onHide={() => setIsShowEditCustomCollectionModal(false)}
-          onAdd={doCreateCustomToolCollection}
-        />
-      )}
+      <EditCustomToolModal
+        open={isShowEditCustomCollectionModal}
+        payload={null}
+        onHide={() => setIsShowEditCustomCollectionModal(false)}
+        onAdd={doCreateCustomToolCollection}
+      />
     </>
   )
 }
@@ -90,13 +100,12 @@ const Contribute = ({ onRefreshData, stepByStepTourTarget }: Props) => {
           stepByStepTourTarget={stepByStepTourTarget}
         />
       )}
-      {isShowEditCustomCollectionModal && (
-        <EditCustomToolModal
-          payload={null}
-          onHide={() => setIsShowEditCustomCollectionModal(false)}
-          onAdd={doCreateCustomToolCollection}
-        />
-      )}
+      <EditCustomToolModal
+        open={isShowEditCustomCollectionModal}
+        payload={null}
+        onHide={() => setIsShowEditCustomCollectionModal(false)}
+        onAdd={doCreateCustomToolCollection}
+      />
     </>
   )
 }

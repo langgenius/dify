@@ -1,7 +1,7 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DrawerActions } from '@langgenius/dify-ui/drawer'
-import type { FC } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
@@ -13,12 +13,9 @@ import {
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
-import useBreakpoints, { MediaType } from '@/hooks/use-breakpoints'
 import { useKnowledge } from '@/hooks/use-knowledge'
 import SettingsModal from '../settings-modal'
 
@@ -31,9 +28,7 @@ type ItemProps = {
   editable?: boolean
 }
 
-const Item: FC<ItemProps> = ({ config, onSave, onRemove, readonly = false, editable = true }) => {
-  const media = useBreakpoints()
-  const isMobile = media === MediaType.mobile
+const Item = ({ config, onSave, onRemove, readonly = false, editable = true }: ItemProps) => {
   const settingsDrawerActionsRef = useRef<DrawerActions>(null)
   const { formatIndexingTechniqueAndMethod } = useKnowledge()
   const { t } = useTranslation(['common', 'dataset'])
@@ -66,7 +61,7 @@ const Item: FC<ItemProps> = ({ config, onSave, onRemove, readonly = false, edita
           {config.name}
         </div>
       </div>
-      <div className="ml-2 hidden shrink-0 items-center space-x-1 group-hover:flex">
+      <div className="ms-2 hidden shrink-0 items-center space-x-1 group-hover:flex">
         {editable && !readonly && (
           <Drawer actionsRef={settingsDrawerActionsRef} modal swipeDirection="right">
             <DrawerTrigger
@@ -83,10 +78,10 @@ const Item: FC<ItemProps> = ({ config, onSave, onRemove, readonly = false, edita
               }
             />
             <DrawerPortal>
-              <DrawerBackdrop className={cn(!isMobile && 'bg-transparent')} />
+              <DrawerBackdrop className="sm:bg-transparent" />
               <DrawerViewport>
                 <DrawerPopup className="p-0! data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-3 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-160 data-[swipe-direction=right]:rounded-xl">
-                  <DrawerContent className="flex min-h-0 flex-1 flex-col p-0 pb-0">
+                  <DrawerContent>
                     <SettingsModal
                       currentDataset={config}
                       onCancel={() => settingsDrawerActionsRef.current?.close()}
@@ -111,19 +106,15 @@ const Item: FC<ItemProps> = ({ config, onSave, onRemove, readonly = false, edita
         )}
       </div>
       {!!config.indexing_technique && (
-        <Badge
-          className="shrink-0 group-hover:hidden"
-          text={formatIndexingTechniqueAndMethod(
+        <Badge className="group-hover:hidden">
+          {formatIndexingTechniqueAndMethod(
             config.indexing_technique,
             config.retrieval_model_dict?.search_method,
           )}
-        />
+        </Badge>
       )}
       {config.provider === 'external' && (
-        <Badge
-          className="shrink-0 group-hover:hidden"
-          text={t(($) => $.externalTag, { ns: 'dataset' }) as string}
-        />
+        <Badge className="group-hover:hidden">{t(($) => $.externalTag, { ns: 'dataset' })}</Badge>
       )}
     </div>
   )

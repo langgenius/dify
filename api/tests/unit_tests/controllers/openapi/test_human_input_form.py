@@ -13,13 +13,14 @@ from __future__ import annotations
 import json
 import sys
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import Mock
 
 import pytest
-from flask import Flask
+from flask import Flask, Response
 from jsonschema import Draft202012Validator
 
 from controllers.openapi import bp as openapi_bp
@@ -38,11 +39,13 @@ from controllers.openapi.human_input_form import (
 )
 from controllers.openapi.workflow_events import OpenApiWorkflowEventsApi
 from core.app.entities.task_entities import HumanInputRequiredResponse
-from core.workflow.nodes.human_input import ParagraphInputConfig, UserActionConfig
-from models.account import Account
-from models.enums import CreatorUserRole, EndUserType
+from core.workflow.nodes.human_input import FormInputConfig, ParagraphInputConfig, UserActionConfig
+from enums.creator import CreatorUserRole
+from models.account import Account, Tenant
+from models.enums import EndUserType
 from models.human_input import RecipientType
 from models.model import App, AppMode, EndUser
+from tests.unit_tests.controllers.openapi.conftest import openapi_endpoint_spec, openapi_handler
 
 _MODULE = "controllers.openapi.human_input_form"
 
@@ -63,22 +66,24 @@ def _context(caller: Account | EndUser, caller_role: CreatorUserRole) -> Context
         enable_api=True,
     )
     ctx._caller = caller
+    workspace = Tenant(name="Human input workspace")
+    workspace.id = "tenant-1"
+    ctx._workspace = workspace
     return ctx
 
 
-def _mock_service(monkeypatch: pytest.MonkeyPatch, form) -> Mock:
-    """Bind a mocked `HumanInputService` (and the engine it is built from) into the module."""
+def _mock_service(monkeypatch: pytest.MonkeyPatch, form: SimpleNamespace | None) -> Mock:
+    """Bind a mocked `HumanInputService` into the module."""
     service_mock = Mock()
     service_mock.get_form_by_token.return_value = form
     module = sys.modules[_MODULE]
     monkeypatch.setattr(module, "HumanInputService", lambda _engine: service_mock)
-    monkeypatch.setattr(module, "db", SimpleNamespace(engine=object()))
     return service_mock
 
 
 def _make_form(
     app_id: str = "app-1",
-    recipient_type: RecipientType = RecipientType.STANDALONE_WEB_APP,
+    recipient_type: RecipientType | None = RecipientType.STANDALONE_WEB_APP,
     workflow_run_id: str | None = None,
 ) -> SimpleNamespace:
     form = SimpleNamespace(
@@ -108,7 +113,7 @@ def _make_end_user(end_user_id: str = "eu-1") -> EndUser:
 
 
 class TestOpenApiHumanInputFormGet:
-    def test_get_success(self, app: Flask, monkeypatch: pytest.MonkeyPatch):
+    def test_get_success(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         definition = SimpleNamespace(
             model_dump=lambda: {
                 "rendered_content": "Fill out the form",
@@ -123,39 +128,40 @@ class TestOpenApiHumanInputFormGet:
 
         api = OpenApiWorkflowHumanInputFormApi()
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/tok-1"):
-            resp = api.get.__handler__(
+            resp = openapi_handler(OpenApiWorkflowHumanInputFormApi.get)(
                 api,
                 _context(_make_account(), CreatorUserRole.ACCOUNT),
                 app_id="app-1",
                 form_token="tok-1",
             )
 
+        assert isinstance(resp, Response)
         payload = json.loads(resp.get_data(as_text=True))
         assert payload["form_content"] == "Fill out the form"
         assert payload["resolved_default_values"] == {"field1": "default"}
         assert payload["user_actions"] == [{"id": "submit", "title": "Submit"}]
         service_mock.ensure_form_active.assert_called_once_with(form)
 
-    def test_get_form_not_found(self, app: Flask, monkeypatch: pytest.MonkeyPatch):
+    def test_get_form_not_found(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         _mock_service(monkeypatch, None)
 
         api = OpenApiWorkflowHumanInputFormApi()
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/bad"):
             with pytest.raises(HumanInputFormNotFound):
-                api.get.__handler__(
+                openapi_handler(OpenApiWorkflowHumanInputFormApi.get)(
                     api,
                     _context(_make_account(), CreatorUserRole.ACCOUNT),
                     app_id="app-1",
                     form_token="bad",
                 )
 
-    def test_get_form_wrong_app(self, app: Flask, monkeypatch: pytest.MonkeyPatch):
+    def test_get_form_wrong_app(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         _mock_service(monkeypatch, _make_form(app_id="other-app"))
 
         api = OpenApiWorkflowHumanInputFormApi()
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/tok-1"):
             with pytest.raises(HumanInputFormNotFound):
-                api.get.__handler__(
+                openapi_handler(OpenApiWorkflowHumanInputFormApi.get)(
                     api,
                     _context(_make_account(), CreatorUserRole.ACCOUNT),
                     app_id="app-1",
@@ -164,7 +170,7 @@ class TestOpenApiHumanInputFormGet:
 
 
 class TestOpenApiHumanInputFormPost:
-    def test_post_account_caller_uses_user_id(self, app: Flask, monkeypatch: pytest.MonkeyPatch):
+    def test_post_account_caller_uses_user_id(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         service_mock = _mock_service(monkeypatch, _make_form())
 
         api = OpenApiWorkflowHumanInputFormSubmitApi()
@@ -173,7 +179,7 @@ class TestOpenApiHumanInputFormPost:
             method="POST",
             json={"action": "approve", "inputs": {"field1": "val"}},
         ):
-            result = api.post.__handler__(
+            result = openapi_handler(OpenApiWorkflowHumanInputFormSubmitApi.post)(
                 api,
                 _context(_make_account("acct-42"), CreatorUserRole.ACCOUNT),
                 app_id="app-1",
@@ -189,9 +195,10 @@ class TestOpenApiHumanInputFormPost:
             submission_user_id="acct-42",
             submission_end_user_id=None,
         )
+        assert isinstance(result, FormSubmitResponse)
         assert result == FormSubmitResponse()
 
-    def test_post_end_user_caller_uses_end_user_id(self, app: Flask, monkeypatch: pytest.MonkeyPatch):
+    def test_post_end_user_caller_uses_end_user_id(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         service_mock = _mock_service(monkeypatch, _make_form())
 
         api = OpenApiWorkflowHumanInputFormSubmitApi()
@@ -200,7 +207,7 @@ class TestOpenApiHumanInputFormPost:
             method="POST",
             json={"action": "approve", "inputs": {}},
         ):
-            result = api.post.__handler__(
+            result = openapi_handler(OpenApiWorkflowHumanInputFormSubmitApi.post)(
                 api,
                 _context(_make_end_user("eu-7"), CreatorUserRole.END_USER),
                 app_id="app-1",
@@ -216,6 +223,7 @@ class TestOpenApiHumanInputFormPost:
             submission_user_id=None,
             submission_end_user_id="eu-7",
         )
+        assert isinstance(result, FormSubmitResponse)
         assert result == FormSubmitResponse()
 
 
@@ -226,13 +234,16 @@ class TestSubmitFollowRunHint:
         _mock_service(monkeypatch, _make_form(workflow_run_id=workflow_run_id))
         api = OpenApiWorkflowHumanInputFormSubmitApi()
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/tok-1:submit", method="POST"):
-            return api.post.__handler__(
+            result = openapi_handler(OpenApiWorkflowHumanInputFormSubmitApi.post)(
                 api,
                 _context(_make_account(), CreatorUserRole.ACCOUNT),
                 app_id="app-1",
                 form_token="tok-1",
                 body=OpenApiFormSubmitPayload(action="approve", inputs={}),
             )
+
+        assert isinstance(result, FormSubmitResponse)
+        return result
 
     def test_hints_following_the_run_the_form_paused(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         result = self._submit(app, monkeypatch, workflow_run_id="run-9")
@@ -264,13 +275,14 @@ class TestSubmitFollowRunHint:
     [OpenApiWorkflowHumanInputFormApi.get, OpenApiWorkflowHumanInputFormSubmitApi.post],
     ids=["get", "submit"],
 )
-def test_both_routes_declare_the_surface_check_last_at_the_default_rank(view):
+def test_both_routes_declare_the_surface_check_last_at_the_default_rank(view: Callable[..., object]) -> None:
     """The wiring, not the requirement's own logic: `CheckFormSurface` only runs
     on a route that declares it, and the allow/deny matrix has no console-recipient
     case, so removing either declaration changes no row there. It carries no rank
     of its own, so declaration order is what keeps it last.
     """
-    assert isinstance(view.__spec__.requirements[-1], CheckFormSurface)
+    spec = openapi_endpoint_spec(view)
+    assert isinstance(spec.requirements[-1], CheckFormSurface)
     assert CheckFormSurface.rank is Rank.NORMAL
 
 
@@ -279,23 +291,25 @@ class TestCheckFormSurface:
     the handler body runs.
     """
 
-    def _run(self, monkeypatch: pytest.MonkeyPatch, form) -> None:
+    def _run(self, monkeypatch: pytest.MonkeyPatch, form: SimpleNamespace | None) -> None:
         _mock_service(monkeypatch, form)
         ctx = _context(_make_account(), CreatorUserRole.ACCOUNT)
         CheckFormSurface().run(ctx.subject, ctx, Mock())
 
-    def test_admits_a_web_app_recipient(self, monkeypatch: pytest.MonkeyPatch):
+    def test_admits_a_web_app_recipient(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self._run(monkeypatch, _make_form(recipient_type=RecipientType.STANDALONE_WEB_APP))
 
     @pytest.mark.parametrize("recipient_type", [RecipientType.CONSOLE, RecipientType.BACKSTAGE, None])
-    def test_refuses_a_recipient_this_surface_may_not_act_on(self, monkeypatch: pytest.MonkeyPatch, recipient_type):
+    def test_refuses_a_recipient_this_surface_may_not_act_on(
+        self, monkeypatch: pytest.MonkeyPatch, recipient_type: RecipientType | None
+    ) -> None:
         with pytest.raises(RecipientSurfaceMismatch):
             self._run(monkeypatch, _make_form(recipient_type=recipient_type))
 
     @pytest.mark.parametrize("form", [None, "foreign"])
     def test_leaves_a_form_the_caller_could_not_have_found_to_the_handlers_404(
-        self, monkeypatch: pytest.MonkeyPatch, form
-    ):
+        self, monkeypatch: pytest.MonkeyPatch, form: str | None
+    ) -> None:
         """Answering 403 on a console-bound form in another app would confirm the
         token exists; the handler's own 404 owns both cases.
         """
@@ -303,8 +317,11 @@ class TestCheckFormSurface:
         self._run(monkeypatch, foreign if form == "foreign" else None)
 
 
-def _paused(*, form_token: str | None, inputs: list, actions: list) -> dict:
-    response = HumanInputRequiredResponse(
+def _paused(
+    *, form_token: str | None, inputs: list[FormInputConfig], actions: list[UserActionConfig]
+) -> HumanInputRequiredResponse:
+    """The paused-form event as its production model, not an ad hoc dict."""
+    return HumanInputRequiredResponse(
         task_id="t1",
         workflow_run_id="r1",
         data=HumanInputRequiredResponse.Data(
@@ -318,18 +335,19 @@ def _paused(*, form_token: str | None, inputs: list, actions: list) -> dict:
             expiration_time=4102444800,
         ),
     )
-    return response.model_dump(mode="json")
 
 
 class TestFormHints:
-    def test_with_form_hints_adds_one_hint_per_action_targeting_the_submit_route(self):
+    def test_with_form_hints_adds_one_hint_per_action_targeting_the_submit_route(self) -> None:
         event = _paused(
             form_token="ft-1",
             inputs=[ParagraphInputConfig(output_variable_name="comment")],
             actions=[UserActionConfig(id="approve", title="批准"), UserActionConfig(id="reject", title="")],
         )
-        [out] = list(with_form_hints(iter([f"data: {json.dumps(event)}\n\n"]), app_id="a1"))
+        payload = json.dumps(event.model_dump(mode="json"))
+        [out] = list(with_form_hints(iter([f"data: {payload}\n\n"]), app_id="a1"))
         body = json.loads(out[len("data: ") :])
+        form_inputs = [field.model_dump(mode="json") for field in event.data.inputs]
         op = op_of(OpenApiWorkflowHumanInputFormSubmitApi.post)
         assert op == "submit.run.form"
         assert body["hints"] == [
@@ -337,12 +355,12 @@ class TestFormHints:
                 "summary": "批准",
                 "op": op,
                 "input": {"app_id": "a1", "form_token": "ft-1", "action": "approve", "inputs": {"comment": None}},
-                "form": event["data"]["inputs"],
+                "form": form_inputs,
             },
             {
                 "summary": "reject",
                 "op": op,
                 "input": {"app_id": "a1", "form_token": "ft-1", "action": "reject", "inputs": {"comment": None}},
-                "form": event["data"]["inputs"],
+                "form": form_inputs,
             },
         ]

@@ -2,13 +2,17 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from core.tools.entities.tool_bundle import ApiToolBundle
+from core.tools.tool_manager import ApiToolProviderDetail
 from models.tools import MCPToolProvider
 from services.data_migration.dependency_discovery_service import DiscoveredDependency
 from services.data_migration.entities import (
     ConflictStrategy,
     DependencyKind,
+    ExportedApiTool,
     IdStrategy,
     MigrationDataError,
+    ResourceReportItem,
     ResourceType,
 )
 from services.data_migration.export_service import ExportConfigParser, MigrationExportService
@@ -18,7 +22,7 @@ _OTHER_TENANT_ID = "22222222-2222-2222-2222-222222222222"
 _USER_ID = "33333333-3333-3333-3333-333333333333"
 
 
-def test_export_config_parser_accepts_new_scripted_shape():
+def test_export_config_parser_accepts_new_scripted_shape() -> None:
     selection = ExportConfigParser().parse(
         {
             "source_tenant": {"mode": "single", "name": "admin's Workspace"},
@@ -50,7 +54,7 @@ def test_export_config_parser_accepts_new_scripted_shape():
     assert selection.import_options.conflict_strategy == ConflictStrategy.FAIL
 
 
-def test_export_config_parser_defaults_to_secret_free_all_apps():
+def test_export_config_parser_defaults_to_secret_free_all_apps() -> None:
     selection = ExportConfigParser().parse(
         {
             "source_tenant": {"name": "source"},
@@ -63,12 +67,12 @@ def test_export_config_parser_defaults_to_secret_free_all_apps():
     assert selection.include_secrets is False
 
 
-def test_export_config_parser_requires_explicit_source_tenant_name_for_new_shape():
+def test_export_config_parser_requires_explicit_source_tenant_name_for_new_shape() -> None:
     with pytest.raises(MigrationDataError, match="source_tenant.name"):
         ExportConfigParser().parse({"source_tenant": {"mode": "single"}, "apps": {"all": True}})
 
 
-def test_export_config_parser_accepts_limited_backwards_draft_shape():
+def test_export_config_parser_accepts_limited_backwards_draft_shape() -> None:
     selection = ExportConfigParser().parse(
         {
             "tenant_name": "legacy-source",
@@ -88,7 +92,7 @@ def test_export_config_parser_accepts_limited_backwards_draft_shape():
     assert selection.include_secrets is False
 
 
-def test_export_config_parser_rejects_unsupported_app_modes():
+def test_export_config_parser_rejects_unsupported_app_modes() -> None:
     with pytest.raises(MigrationDataError, match="Unsupported app modes"):
         ExportConfigParser().parse(
             {
@@ -98,39 +102,113 @@ def test_export_config_parser_rejects_unsupported_app_modes():
         )
 
 
-def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(monkeypatch: pytest.MonkeyPatch):
-    calls = []
-
-    def fake_get_api_provider(provider: str, tenant_id: str, mask: bool = True):
-        calls.append((provider, tenant_id, mask))
-        return {"credentials": {"api_key": "masked"}, "schema": {"openapi": "3.0.0"}, "tools": ["unused"]}
-
-    monkeypatch.setattr(
-        "services.data_migration.export_service.ToolManager.user_get_api_provider",
-        fake_get_api_provider,
-    )
-    service = MigrationExportService()
-    tools: list[dict] = []
-    report_items = []
-
-    service._export_api_tools(
-        "tenant-1",
-        ["weather"],
-        include_secrets=False,
-        exported_tools=tools,
-        report_items=report_items,
+def _api_provider_detail(credentials: dict[str, str]) -> ApiToolProviderDetail:
+    return ApiToolProviderDetail(
+        schema_type="openapi",
+        schema='{"openapi": "3.0.0"}',
+        tools=[
+            ApiToolBundle(
+                server_url="https://weather.example.com",
+                method="get",
+                author="caller",
+                openapi={},
+                operation_id="forecast",
+            )
+        ],
+        icon={"background": "#252525", "content": "W"},
+        description="Weather",
+        credentials=credentials,
+        privacy_policy=None,
+        custom_disclaimer="",
+        labels=[],
     )
 
-    assert calls == [("weather", "tenant-1", True)]
-    assert tools == [{"schema": {"openapi": "3.0.0"}, "provider_name": "weather", "source_tenant_id": "tenant-1"}]
-    assert report_items[0].resource_type == ResourceType.API_TOOL
+
+def _fake_user_get_api_provider(
+    provider: str, tenant_id: str, mask: bool = True, *, session: Session
+) -> ApiToolProviderDetail:
+    """Serve one provider named ``weather`` in ``tenant-1``, masking its secret when asked."""
+    session.get_bind()  # like the real lookup, fail when the session is not bound
+    if (tenant_id, provider) != ("tenant-1", "weather"):
+        raise ValueError(f"you have not added provider {provider}")
+    return _api_provider_detail({"api_key": "******" if mask else "secret"})
+
+
+def _exported_weather_tool() -> ExportedApiTool:
+    return ExportedApiTool(
+        schema_type="openapi",
+        schema='{"openapi": "3.0.0"}',
+        icon={"background": "#252525", "content": "W"},
+        description="Weather",
+        privacy_policy=None,
+        custom_disclaimer="",
+        labels=[],
+        provider_name="weather",
+        source_tenant_id="tenant-1",
+    )
 
 
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-def test_secret_free_mcp_dependencies_are_dependency_only(sqlite_session: Session):
+def test_secret_free_api_tool_export_omits_credentials_and_tools(sqlite_session: Session) -> None:
+    service = MigrationExportService(api_tool_provider_reader=_fake_user_get_api_provider)
+    report_items: list[ResourceReportItem] = []
+
+    tools = service._export_api_tools(
+        "tenant-1",
+        ["weather"],
+        include_secrets=False,
+        report_items=report_items,
+        session=sqlite_session,
+    )
+
+    assert tools == [_exported_weather_tool()]
+    assert report_items == [ResourceReportItem(ResourceType.API_TOOL, "weather", "weather", "exported")]
+
+
+@pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+def test_api_tool_export_with_secrets_keeps_unmasked_credentials(sqlite_session: Session) -> None:
+    service = MigrationExportService(api_tool_provider_reader=_fake_user_get_api_provider)
+    report_items: list[ResourceReportItem] = []
+
+    tools = service._export_api_tools(
+        "tenant-1",
+        ["weather"],
+        include_secrets=True,
+        report_items=report_items,
+        session=sqlite_session,
+    )
+
+    expected = _exported_weather_tool()
+    expected["credentials"] = {"api_key": "secret"}
+    assert tools == [expected]
+
+
+@pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+def test_api_tool_export_reports_a_missing_provider_as_unresolved(sqlite_session: Session) -> None:
+    service = MigrationExportService(api_tool_provider_reader=_fake_user_get_api_provider)
+    report_items: list[ResourceReportItem] = []
+
+    tools = service._export_api_tools(
+        "tenant-1",
+        ["missing"],
+        include_secrets=False,
+        report_items=report_items,
+        session=sqlite_session,
+    )
+
+    assert tools == []
+    assert report_items == [
+        ResourceReportItem(
+            ResourceType.API_TOOL, "missing", "missing", "unresolved", "you have not added provider missing"
+        )
+    ]
+
+
+@pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+def test_secret_free_mcp_dependencies_are_dependency_only(sqlite_session: Session) -> None:
     service = MigrationExportService()
-    dependencies: list[dict] = []
-    mcp_tools: list[dict] = []
+    dependencies: list[dict[str, object]] = []
+    mcp_tools: list[dict[str, object]] = []
     report_items = []
 
     service._export_mcp_tools(
@@ -158,7 +236,7 @@ def test_secret_free_mcp_dependencies_are_dependency_only(sqlite_session: Sessio
 
 
 @pytest.mark.parametrize("sqlite_session", [(MCPToolProvider,)], indirect=True)
-def test_get_mcp_provider_does_not_compare_non_uuid_identifier_to_uuid_id(sqlite_session: Session):
+def test_get_mcp_provider_does_not_compare_non_uuid_identifier_to_uuid_id(sqlite_session: Session) -> None:
     sqlite_session.add(
         MCPToolProvider(
             name="Other tenant provider",
@@ -176,7 +254,7 @@ def test_get_mcp_provider_does_not_compare_non_uuid_identifier_to_uuid_id(sqlite
 
     statements = []
 
-    def capture_statement(_conn, _cursor, statement, _parameters, _context, _executemany):
+    def capture_statement(_conn, _cursor, statement: str, _parameters, _context, _executemany) -> None:
         statements.append(statement)
 
     bind = sqlite_session.get_bind()
@@ -193,7 +271,7 @@ def test_get_mcp_provider_does_not_compare_non_uuid_identifier_to_uuid_id(sqlite
     assert "tool_mcp_providers.server_identifier =" in statements[0]
 
 
-def test_dependency_ids_are_deduplicated_with_manual_selection_first():
+def test_dependency_ids_are_deduplicated_with_manual_selection_first() -> None:
     service = MigrationExportService()
     provider_ids = service._provider_ids(
         manual_provider_ids=["weather", "weather", "manual"],
@@ -208,7 +286,7 @@ def test_dependency_ids_are_deduplicated_with_manual_selection_first():
     assert provider_ids == ["weather", "manual", "forecast"]
 
 
-def test_api_provider_ids_use_provider_name_from_discovered_dependencies():
+def test_api_provider_ids_use_provider_name_from_discovered_dependencies() -> None:
     service = MigrationExportService()
     provider_ids = service._provider_ids(
         manual_provider_ids=[],
@@ -221,7 +299,7 @@ def test_api_provider_ids_use_provider_name_from_discovered_dependencies():
     assert provider_ids == ["weather"]
 
 
-def test_mcp_authentication_export_omits_runtime_header_shape():
+def test_mcp_authentication_export_omits_runtime_header_shape() -> None:
     service = MigrationExportService()
 
     assert service._serialize_mcp_authentication({"Authorization": "Bearer token"}) is None

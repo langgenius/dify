@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
-import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store'
-import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
+import type {
+  Shape as HooksStoreShape,
+  SyncDraftCallback,
+} from '@/app/components/workflow/hooks-store/store'
 import type { HumanInputNodeType } from '@/app/components/workflow/nodes/human-input/types'
 import type { Node } from '@/app/components/workflow/types'
 import { ORPCError } from '@orpc/client'
@@ -10,6 +12,7 @@ import { use } from 'react'
 import { useStoreApi } from 'reactflow'
 import { createDefaultFormInputByType } from '@/app/components/workflow/nodes/human-input/types'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
+import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createEdge, createNode } from '../../../../__tests__/fixtures'
@@ -152,7 +155,9 @@ it('keeps the original graph without migration UI or requests when the release g
   runtime.releaseEnabled = false
   const view = setup()
   expect(screen.getByText('Original workflow canvas')).toBeInTheDocument()
-  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('note', { name: 'workflow.nodes.humanInputMigration.banner.ariaLabel' }),
+  ).not.toBeInTheDocument()
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   expect(view.graph().nodes[0]!.data).toEqual(createLegacyNode().data)
   expect(postMigration).not.toHaveBeenCalled()
@@ -165,9 +170,7 @@ it('migrates the real graph through one shared dialog and updates the insertion 
   const edges = view.graph().edges
   expect(screen.getByText('insertion-blocked')).toBeInTheDocument()
   expect(
-    screen.getByRole('complementary', {
-      name: 'workflow.nodes.humanInputMigration.banner.ariaLabel',
-    }),
+    screen.getByText('workflow.nodes.humanInputMigration.banner.description'),
   ).toBeInTheDocument()
   await confirmMigration(user)
   expect(await screen.findByText('insertion-enabled')).toBeInTheDocument()
@@ -178,13 +181,12 @@ it('migrates the real graph through one shared dialog and updates the insertion 
   expect(view.graph().nodes[0]!.data).not.toHaveProperty('delivery_methods')
   expect(view.graph().nodes[1]!.data).toEqual(unrelated.data)
   expect(view.graph().edges).toEqual(edges)
-  expect(postMigration).toHaveBeenCalledExactlyOnceWith(
-    {
-      body: { nodes: [{ node_id: 'legacy-human-input', node_data: createLegacyNode().data }] },
-    },
-    { context: { silent: true } },
-  )
-  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(postMigration).toHaveBeenCalledExactlyOnceWith({
+    body: { nodes: [{ node_id: 'legacy-human-input', node_data: createLegacyNode().data }] },
+  })
+  expect(
+    screen.queryByRole('note', { name: 'workflow.nodes.humanInputMigration.banner.ariaLabel' }),
+  ).not.toBeInTheDocument()
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   await act(async () => vi.advanceTimersByTime(500))
 })
@@ -231,6 +233,22 @@ it('reports the server preflight blocker without changing the graph', async () =
   expect(screen.getByText('insertion-blocked')).toBeInTheDocument()
 })
 
+it('reports the preflight failure over a generic server message', async () => {
+  const view = setup({ nodes: [createLegacyNode(true)] })
+  const original = view.graph()
+  postMigration.mockRejectedValueOnce(
+    createHttpError(new Response(null, { status: 500 }), {
+      code: 'internal_server_error',
+      message: 'Server says why',
+    }),
+  )
+  await confirmMigration(newUser())
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'workflow.nodes.humanInputMigration.error.preflight',
+  )
+  expect(view.graph()).toEqual(original)
+})
+
 it('preserves a supported select field through migration', async () => {
   const input = createDefaultFormInputByType(InputVarType.select, 'decision')
   const view = setup({ nodes: [createLegacyNode(false, 'legacy-human-input', [input])] })
@@ -254,7 +272,10 @@ it('starts only one migration when confirmation is double-clicked during a draft
   await user.dblClick(
     screen.getByRole('button', { name: 'workflow.nodes.humanInputMigration.action.migrate' }),
   )
-  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+  expect(
+    screen.getByRole('button', { name: 'workflow.nodes.humanInputMigration.action.migrate' }),
+  ).toHaveAttribute('aria-disabled', 'true')
   expect(view.graph().nodes[0]!.data.version).toBe('2')
   expect(postMigration).toHaveBeenCalledTimes(1)
   expect(sync).toHaveBeenCalledTimes(1)

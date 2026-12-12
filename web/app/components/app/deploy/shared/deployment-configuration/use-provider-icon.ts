@@ -5,9 +5,9 @@ import { useCallback } from 'react'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { findNodeIcon } from '@/app/components/workflow/hooks/use-tool-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
-import useTheme from '@/hooks/use-theme'
+import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
-import { useAllTriggerPlugins } from '@/service/use-triggers'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 
 const PROVIDER_ICON_BLOCK_TYPES = new Set<string>([
   BlockEnum.DataSource,
@@ -59,8 +59,8 @@ export const useGetProviderIcon = (nodes: UnsupportedNode[]) => {
       enabled: hasDataSourceNode,
     }),
   )
-  const { data: triggerPlugins } = useAllTriggerPlugins(hasTriggerPluginNode)
-  const { theme } = useTheme()
+  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(hasTriggerPluginNode))
+  const theme = useResolvedTheme()
 
   return useCallback(
     (node: UnsupportedNode) => {

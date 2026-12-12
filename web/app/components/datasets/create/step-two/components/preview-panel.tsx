@@ -1,13 +1,12 @@
 'use client'
 
 import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { ComponentProps, FC } from 'react'
-import type { ParentChildConfig } from '../hooks'
+import type { ComponentProps } from 'react'
+import type { ParentChildConfig } from '../hooks/use-segmentation-state'
 import type { DataSourceType } from '@/models/datasets'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiSearchEyeLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import FloatRightContainer from '@/app/components/base/float-right-container'
 import {
   SkeletonContainer,
@@ -26,7 +25,7 @@ import PreviewContainer from '../../../preview/container'
 
 type PreviewPanelProps = {
   // State
-  isMobile: boolean
+  isBelowSm: boolean
   isOpen: boolean
   onClose: () => void
   finalFocus?: ComponentProps<typeof FloatRightContainer>['finalFocus']
@@ -45,8 +44,8 @@ type PreviewPanelProps = {
   onPickerChange: (selected: { id: string; name: string }) => void
 }
 
-export const PreviewPanel: FC<PreviewPanelProps> = ({
-  isMobile,
+export const PreviewPanel = ({
+  isBelowSm,
   isOpen,
   onClose,
   finalFocus,
@@ -60,13 +59,13 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
   isIdle,
   isPending,
   onPickerChange,
-}) => {
+}: PreviewPanelProps) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
 
   return (
     <FloatRightContainer
-      isMobile={isMobile}
-      isOpen={!isMobile || isOpen}
+      presentation={isBelowSm ? 'drawer' : 'inline'}
+      isOpen={!isBelowSm || isOpen}
       onClose={onClose}
       showClose
       title={t(($) => $['stepTwo.preview'], { ns: 'datasetCreation' })}
@@ -85,16 +84,14 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
       <PreviewContainer
         header={
           <div>
-            {!isMobile && (
+            {!isBelowSm && (
               <h2 className="mb-1 px-1 system-2xs-semibold-uppercase text-text-accent uppercase">
                 {t(($) => $['stepTwo.preview'], { ns: 'datasetCreation' })}
               </h2>
             )}
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               <PreviewDocumentPicker
-                files={
-                  pickerFiles as Array<Required<{ id: string; name: string; extension: string }>>
-                }
+                files={pickerFiles}
                 onChange={onPickerChange}
                 value={isSetting ? pickerFiles[0] : pickerValue}
               />
@@ -111,7 +108,7 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
         }
         className={cn(
           'relative flex min-w-0 shrink-0 p-4',
-          isMobile ? 'min-h-0 w-full flex-1' : 'h-full w-1/2 pr-0',
+          isBelowSm ? 'min-h-0 w-full flex-1' : 'h-full w-1/2 pe-0',
         )}
         mainClassName="space-y-6 wrap-break-word"
       >
@@ -181,7 +178,10 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
         {isIdle && (
           <div className="flex size-full items-center justify-center">
             <div className="flex flex-col items-center justify-center gap-3">
-              <RiSearchEyeLine className="size-10 text-text-empty-state-icon" />
+              <span
+                aria-hidden="true"
+                className="i-ri-search-eye-line size-10 text-text-empty-state-icon"
+              />
               <p className="text-sm text-text-tertiary">
                 {t(($) => $['stepTwo.previewChunkTip'], { ns: 'datasetCreation' })}
               </p>

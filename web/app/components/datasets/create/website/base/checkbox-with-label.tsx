@@ -4,14 +4,14 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useId } from 'react'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   isChecked: boolean
   onChange: (isChecked: boolean) => void
   label: string
   labelClassName?: string
   tooltip?: string
-}>
+}
 
 export default function CheckboxWithLabel({
   className = '',
@@ -30,14 +30,14 @@ export default function CheckboxWithLabel({
         <span
           id={labelId}
           className={cn(
-            'ml-2 min-w-0 text-left text-sm font-normal text-text-secondary',
+            'ms-2 min-w-0 text-start text-sm font-normal text-text-secondary',
             labelClassName,
           )}
         >
           {label}
         </span>
       </label>
-      <div className="ml-1 flex min-w-0 items-center">
+      <div className="ms-1 flex min-w-0 items-center">
         {tooltip && (
           <Infotip>
             <InfotipTrigger aria-labelledby={labelId} />

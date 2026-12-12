@@ -173,7 +173,7 @@ export function EmailRecipientsField({
       </div>
       <InputGroup
         // oxlint-disable-next-line shadcn/no-restyle -- Recipient chips keep the shared field indicator while showing their own navigation highlight.
-        className="max-h-24 flex-wrap content-start gap-1 overflow-y-auto px-2 py-0.75 focus-within:ring-2 focus-within:ring-state-accent-solid"
+        className="max-h-24 flex-wrap content-start gap-1 overflow-y-auto px-2 py-0.75 focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid"
       >
         {recipients.length > 0 && (
           <ul
@@ -188,7 +188,7 @@ export function EmailRecipientsField({
                   key={value}
                   className={cn(
                     'flex h-6 max-w-full items-center gap-1 rounded-md bg-components-badge-bg-gray-soft px-2 system-xs-medium text-text-secondary outline-hidden',
-                    'focus-within:ring-1 focus-within:ring-state-accent-solid',
+                    'focus-within:outline-1 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid',
                     !isValid && 'bg-components-badge-bg-red-soft text-text-destructive',
                   )}
                 >
@@ -250,7 +250,7 @@ export function EmailRecipientsField({
           inputMode="email"
           placeholder={
             recipients.length === 0
-              ? t(($) => $['members.emailPlaceholder'], { ns: 'workspaceMembers' }) || ''
+              ? t(($) => $['members.emailPlaceholder'], { ns: 'workspaceMembers' })
               : ''
           }
           value={draft}

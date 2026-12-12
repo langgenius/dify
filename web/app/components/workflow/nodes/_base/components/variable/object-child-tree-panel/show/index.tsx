@@ -1,14 +1,13 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import Field from './field'
 
-type Props = Readonly<{
+type Props = {
   payload: { schema: unknown }
   rootClassName?: string
-}>
+}
 
-const ShowPanel: FC<Props> = ({ payload, rootClassName }) => {
+const ShowPanel = ({ payload, rootClassName }: Props) => {
   const schema = payload.schema
   if (!schema || typeof schema !== 'object' || !('properties' in schema)) return null
   const properties = schema.properties
@@ -16,7 +15,7 @@ const ShowPanel: FC<Props> = ({ payload, rootClassName }) => {
   const required = 'required' in schema && Array.isArray(schema.required) ? schema.required : []
 
   return (
-    <div className="relative -left-1.75">
+    <div className="relative -inset-s-1.75">
       {Object.entries(properties).map(([name, field]: [string, unknown]) => (
         <Field
           key={name}
@@ -29,4 +28,4 @@ const ShowPanel: FC<Props> = ({ payload, rootClassName }) => {
     </div>
   )
 }
-export default React.memo(ShowPanel)
+export default memo(ShowPanel)
