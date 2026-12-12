@@ -46,13 +46,14 @@ from graphon.model_runtime.entities.message_entities import AssistantPromptMessa
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
 from graphon.model_runtime.entities.text_embedding_entities import EmbeddingResult
+from graphon.model_runtime.errors.invoke import InvokeRateLimitError
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk
 from models.provider import ProviderType
 from services.billing_client import billing
 from services.billing_service import BillingService
-from tests.helpers.unit.core.model_fixtures import make_model_config
+from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
 from tests.helpers.unit.core.model_moderation_fixtures import (
     RecordingLLM,
     RecordingProviderManager,
@@ -730,6 +731,181 @@ def test_quota_managed_stream_releases_when_provider_fails_before_first_chunk() 
 
     reservation.commit.assert_not_called()
     reservation.release.assert_called_once_with()
+
+
+def _custom_llm_instance() -> tuple[ModelInstance, LargeLanguageModel]:
+    instance = make_model_instance(provider="openai", model="gpt-4")
+    assert type(instance) is ModelInstance
+    return instance, instance.model_type_instance
+
+
+def _llm_chunk(text: str) -> LLMResultChunk:
+    return LLMResultChunk(
+        model="gpt-4",
+        prompt_messages=[],
+        delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content=text)),
+    )
+
+
+def test_rate_limited_stream_is_retried_before_the_first_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, llm = _custom_llm_instance()
+    chunk = _llm_chunk("recovered")
+    calls = 0
+    sleeps: list[float] = []
+
+    def invoke(**_: object) -> Iterator[LLMResultChunk]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+
+            def rejected() -> Iterator[LLMResultChunk]:
+                raise InvokeRateLimitError("429 Too Many Requests")
+                yield chunk
+
+            return rejected()
+
+        def delivered() -> Iterator[LLMResultChunk]:
+            yield chunk
+
+        return delivered()
+
+    monkeypatch.setattr(llm, "invoke", invoke)
+    monkeypatch.setattr("core.model_manager.time.sleep", sleeps.append)
+
+    assert list(instance.invoke_llm(prompt_messages=[], stream=True)) == [chunk]
+    assert calls == 2
+    assert sleeps == [0.5]
+
+
+def test_rate_limited_non_streaming_call_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, llm = _custom_llm_instance()
+    result = LLMResult(
+        model="gpt-4",
+        prompt_messages=[],
+        message=AssistantPromptMessage(content="answer"),
+        usage=LLMUsage.empty_usage(),
+    )
+    calls = 0
+    sleeps: list[float] = []
+
+    def invoke(**_: object) -> LLMResult:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise InvokeRateLimitError("429 Too Many Requests")
+        return result
+
+    monkeypatch.setattr(llm, "invoke", invoke)
+    monkeypatch.setattr("core.model_manager.time.sleep", sleeps.append)
+
+    assert instance.invoke_llm(prompt_messages=[], stream=False) is result
+    assert calls == 2
+    assert sleeps == [0.5]
+
+
+def test_rate_limit_after_the_first_chunk_is_not_replayed(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, llm = _custom_llm_instance()
+    chunk = _llm_chunk("partial")
+    calls = 0
+    sleeps: list[float] = []
+
+    def invoke(**_: object) -> Iterator[LLMResultChunk]:
+        nonlocal calls
+        calls += 1
+
+        def partial_then_rejected() -> Iterator[LLMResultChunk]:
+            yield chunk
+            raise InvokeRateLimitError("429 Too Many Requests")
+
+        return partial_then_rejected()
+
+    monkeypatch.setattr(llm, "invoke", invoke)
+    monkeypatch.setattr("core.model_manager.time.sleep", sleeps.append)
+
+    response = instance.invoke_llm(prompt_messages=[], stream=True)
+    assert next(response) is chunk
+    with pytest.raises(InvokeRateLimitError):
+        next(response)
+    assert calls == 1
+    assert sleeps == []
+
+
+def test_rate_limit_retry_stops_at_the_bounded_attempt_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, llm = _custom_llm_instance()
+    calls = 0
+    sleeps: list[float] = []
+
+    def invoke(**_: object) -> Iterator[LLMResultChunk]:
+        nonlocal calls
+        calls += 1
+
+        def rejected() -> Iterator[LLMResultChunk]:
+            raise InvokeRateLimitError("429 Too Many Requests")
+            yield _llm_chunk("never")
+
+        return rejected()
+
+    monkeypatch.setattr(llm, "invoke", invoke)
+    monkeypatch.setattr("core.model_manager.time.sleep", sleeps.append)
+
+    with pytest.raises(InvokeRateLimitError):
+        list(instance.invoke_llm(prompt_messages=[], stream=True))
+    assert calls == 3
+    assert sleeps == [0.5, 1.5]
+
+
+def test_non_rate_limit_failure_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, llm = _custom_llm_instance()
+    calls = 0
+    sleeps: list[float] = []
+
+    def invoke(**_: object) -> LLMResult:
+        nonlocal calls
+        calls += 1
+        raise ValueError("bad request")
+
+    monkeypatch.setattr(llm, "invoke", invoke)
+    monkeypatch.setattr("core.model_manager.time.sleep", sleeps.append)
+
+    with pytest.raises(ValueError, match="bad request"):
+        instance.invoke_llm(prompt_messages=[], stream=False)
+    assert calls == 1
+    assert sleeps == []
+
+
+def test_load_balanced_stream_switches_credentials_after_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance, llm = _custom_llm_instance()
+    first = ModelLoadBalancingConfiguration(id="cred-1", name="first", credentials={"api_key": "first"})
+    second = ModelLoadBalancingConfiguration(id="cred-2", name="second", credentials={"api_key": "second"})
+    load_balancing_manager = MagicMock()
+    load_balancing_manager.fetch_next.side_effect = [first, second]
+    instance.load_balancing_manager = load_balancing_manager
+    chunk = _llm_chunk("from-second-credential")
+    credentials: list[dict[str, object]] = []
+    sleeps: list[float] = []
+
+    def invoke(**kwargs: object) -> Iterator[LLMResultChunk]:
+        credentials.append(kwargs["credentials"])  # type: ignore[arg-type]
+        if len(credentials) == 1:
+
+            def rejected() -> Iterator[LLMResultChunk]:
+                raise InvokeRateLimitError("429 Too Many Requests")
+                yield chunk
+
+            return rejected()
+
+        def delivered() -> Iterator[LLMResultChunk]:
+            yield chunk
+
+        return delivered()
+
+    monkeypatch.setattr(llm, "invoke", invoke)
+    monkeypatch.setattr("core.model_manager.time.sleep", sleeps.append)
+
+    assert list(instance.invoke_llm(prompt_messages=[], stream=True)) == [chunk]
+    assert credentials == [{"api_key": "first"}, {"api_key": "second"}]
+    load_balancing_manager.cooldown.assert_called_once_with(first, expire=60)
+    assert sleeps == [0.5]
 
 
 def test_quota_managed_usage_stream_commits_before_delivering_buffered_chunks() -> None:
