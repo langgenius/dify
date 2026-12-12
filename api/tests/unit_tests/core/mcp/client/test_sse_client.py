@@ -3,6 +3,9 @@ import json
 import queue
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from typing import override
 from unittest.mock import patch
 
 import httpx
@@ -13,6 +16,7 @@ from sseclient import SSEClient
 from core.mcp import types
 from core.mcp.client.sse_client import sse_client
 from core.mcp.error import MCPAuthError, MCPConnectionError
+from core.mcp.session.client_session import ClientSession
 
 SSE_ENDPOINT = "event: endpoint\ndata: /messages/?session_id=test-123\n\n"
 
@@ -567,6 +571,263 @@ class TestPostWriter:
         sentinel = write_queue.get_nowait()
         assert sentinel is None
         assert call_count["n"] >= 2  # Empty on first, None on second (and possibly more retries)
+
+    def test_post_writer_propagates_500_to_waiting_session_immediately(self, make_http_client):
+        from core.mcp.client.sse_client import SSETransport
+
+        transport = SSETransport("http://example.com/sse")
+        read_queue: queue.Queue = queue.Queue()
+        write_queue: queue.Queue = queue.Queue()
+        mock_client, requests = make_http_client(httpx.Response(500, text="simulated server failure"))
+
+        start = time.monotonic()
+        with ClientSession(read_queue, write_queue, read_timeout_seconds=timedelta(seconds=5)) as session:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                writer = executor.submit(
+                    transport.post_writer,
+                    mock_client,
+                    "http://example.com/messages/",
+                    write_queue,
+                    read_queue,
+                )
+                with pytest.raises(MCPConnectionError) as exc_info:
+                    session.send_ping()
+                elapsed = time.monotonic() - start
+                writer.result(timeout=2)
+
+        assert elapsed < 1.0
+        assert len(requests) == 1
+        assert exc_info.value.args[0].code == 500
+
+    def test_post_writer_propagates_401_preserving_auth_error(self, make_http_client):
+        from core.mcp.client.sse_client import SSETransport
+
+        transport = SSETransport("http://example.com/sse")
+        read_queue: queue.Queue = queue.Queue()
+        write_queue: queue.Queue = queue.Queue()
+        auth_header = (
+            'Bearer resource_metadata="https://auth.example/.well-known/oauth-protected-resource", scope="mcp:read"'
+        )
+        mock_client, _requests = make_http_client(httpx.Response(401, headers={"WWW-Authenticate": auth_header}))
+
+        start = time.monotonic()
+        with ClientSession(read_queue, write_queue, read_timeout_seconds=timedelta(seconds=5)) as session:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                writer = executor.submit(
+                    transport.post_writer,
+                    mock_client,
+                    "http://example.com/messages/",
+                    write_queue,
+                    read_queue,
+                )
+                with pytest.raises(MCPAuthError) as exc_info:
+                    session.send_ping()
+                elapsed = time.monotonic() - start
+                writer.result(timeout=2)
+
+        assert elapsed < 1.0
+        assert exc_info.value.resource_metadata_url == "https://auth.example/.well-known/oauth-protected-resource"
+        assert exc_info.value.scope_hint == "mcp:read"
+
+    def test_post_writer_propagates_transport_error_to_waiting_session(self, make_http_client):
+        from core.mcp.client.sse_client import SSETransport
+
+        transport = SSETransport("http://example.com/sse")
+        read_queue: queue.Queue = queue.Queue()
+        write_queue: queue.Queue = queue.Queue()
+        mock_client, _requests = make_http_client(httpx.ReadError("connection reset"))
+
+        start = time.monotonic()
+        with ClientSession(read_queue, write_queue, read_timeout_seconds=timedelta(seconds=5)) as session:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                writer = executor.submit(
+                    transport.post_writer,
+                    mock_client,
+                    "http://example.com/messages/",
+                    write_queue,
+                    read_queue,
+                )
+                with pytest.raises(MCPConnectionError) as exc_info:
+                    session.send_ping()
+                elapsed = time.monotonic() - start
+                writer.result(timeout=2)
+
+        assert elapsed < 1.0
+        assert exc_info.value.args[0].code == 500
+        assert "connection reset" in exc_info.value.args[0].message
+
+    def test_post_writer_routes_error_to_matching_request_id(self, make_http_client):
+        from core.mcp.client.sse_client import SSETransport
+
+        transport = SSETransport("http://example.com/sse")
+        read_queue: queue.Queue = queue.Queue()
+        write_queue: queue.Queue = queue.Queue()
+        mock_client, _requests = make_http_client(httpx.Response(502, text="bad gateway"))
+
+        msg_req_10 = types.SessionMessage(
+            types.JSONRPCMessage(types.JSONRPCRequest(jsonrpc="2.0", id=10, method="ping"))
+        )
+        write_queue.put(msg_req_10)
+
+        transport.post_writer(mock_client, "http://example.com/messages/", write_queue, read_queue)
+
+        routed = read_queue.get_nowait()
+        assert isinstance(routed, types.SessionMessage)
+        assert isinstance(routed.message.root, types.JSONRPCError)
+        assert routed.message.root.id == 10
+        assert routed.message.root.error.code == 502
+        assert read_queue.get_nowait() is None
+
+    def test_post_writer_notification_failure_closes_read_queue(self, make_http_client):
+        from core.mcp.client.sse_client import SSETransport
+
+        transport = SSETransport("http://example.com/sse")
+        read_queue: queue.Queue = queue.Queue()
+        write_queue: queue.Queue = queue.Queue()
+        mock_client, _requests = make_http_client(httpx.Response(500, text="server error"))
+
+        notif = types.SessionMessage(
+            types.JSONRPCMessage(types.JSONRPCNotification(jsonrpc="2.0", method="notifications/initialized"))
+        )
+        write_queue.put(notif)
+
+        transport.post_writer(mock_client, "http://example.com/messages/", write_queue, read_queue)
+
+        assert read_queue.get_nowait() is None
+
+    def test_post_writer_concurrent_500_unblocks_all_queued_requests(self):
+        from core.mcp.client.sse_client import SSETransport
+
+        transport = SSETransport("http://example.com/sse")
+        read_queue: queue.Queue = queue.Queue()
+        write_queue: queue.Queue = queue.Queue()
+        posted: list[int | str] = []
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            posted.append(json.loads(request.content)["id"])
+            return httpx.Response(500, text="server error")
+
+        mock_client = httpx.Client(transport=httpx.MockTransport(handle))
+        try:
+            with ClientSession(read_queue, write_queue, read_timeout_seconds=timedelta(seconds=5)) as session:
+                with ThreadPoolExecutor(max_workers=3) as executor:
+                    req_a = executor.submit(session.send_ping)
+                    msg_a = write_queue.get(timeout=2)
+                    req_b = executor.submit(session.send_ping)
+                    msg_b = write_queue.get(timeout=2)
+                    write_queue.put(msg_a)
+                    write_queue.put(msg_b)
+
+                    start = time.monotonic()
+                    writer = executor.submit(
+                        transport.post_writer,
+                        mock_client,
+                        "http://example.com/messages/",
+                        write_queue,
+                        read_queue,
+                    )
+                    writer.result(timeout=2)
+
+                    with pytest.raises(MCPConnectionError) as exc_a:
+                        req_a.result(timeout=1)
+                    with pytest.raises(MCPConnectionError) as exc_b:
+                        req_b.result(timeout=1)
+                    elapsed = time.monotonic() - start
+        finally:
+            mock_client.close()
+
+        assert elapsed < 1.0
+        assert posted == [0]
+        assert exc_a.value.args[0].code == 500
+        assert exc_b.value.args[0].message == "No response received"
+
+    def test_post_writer_concurrent_401_isolates_auth_error_to_failed_request(self):
+        from core.mcp.client.sse_client import SSETransport
+
+        transport = SSETransport("http://example.com/sse")
+        read_queue: queue.Queue = queue.Queue()
+        write_queue: queue.Queue = queue.Queue()
+        posted: list[int | str] = []
+        auth_header = (
+            'Bearer resource_metadata="https://auth.example/.well-known/oauth-protected-resource", scope="mcp:read"'
+        )
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            posted.append(json.loads(request.content)["id"])
+            return httpx.Response(401, headers={"WWW-Authenticate": auth_header})
+
+        mock_client = httpx.Client(transport=httpx.MockTransport(handle))
+        try:
+            with ClientSession(read_queue, write_queue, read_timeout_seconds=timedelta(seconds=5)) as session:
+                with ThreadPoolExecutor(max_workers=3) as executor:
+                    req_a = executor.submit(session.send_ping)
+                    msg_a = write_queue.get(timeout=2)
+                    req_b = executor.submit(session.send_ping)
+                    msg_b = write_queue.get(timeout=2)
+                    write_queue.put(msg_a)
+                    write_queue.put(msg_b)
+
+                    start = time.monotonic()
+                    writer = executor.submit(
+                        transport.post_writer,
+                        mock_client,
+                        "http://example.com/messages/",
+                        write_queue,
+                        read_queue,
+                    )
+                    writer.result(timeout=2)
+
+                    with pytest.raises(MCPAuthError) as exc_a:
+                        req_a.result(timeout=1)
+                    with pytest.raises(MCPConnectionError) as exc_b:
+                        req_b.result(timeout=1)
+                    elapsed = time.monotonic() - start
+        finally:
+            mock_client.close()
+
+        assert elapsed < 1.0
+        assert posted == [0]
+        assert exc_a.value.resource_metadata_url == "https://auth.example/.well-known/oauth-protected-resource"
+        assert exc_a.value.scope_hint == "mcp:read"
+        assert not isinstance(exc_b.value, MCPAuthError)
+        assert exc_b.value.args[0].message == "No response received"
+
+    def test_sse_client_connected_post_failure_unblocks_session(self, monkeypatch: pytest.MonkeyPatch):
+        stream_closed = threading.Event()
+
+        class _OpenSSEStream(httpx.SyncByteStream):
+            @override
+            def __iter__(self):
+                yield SSE_ENDPOINT.encode()
+                stream_closed.wait(timeout=5)
+
+            @override
+            def close(self):
+                stream_closed.set()
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            if request.method == "GET":
+                return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=_OpenSSEStream())
+            return httpx.Response(500, text="server error")
+
+        monkeypatch.setattr(
+            "core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client",
+            lambda *, headers: httpx.Client(headers=headers, transport=httpx.MockTransport(handle)),
+        )
+
+        start = time.monotonic()
+        with sse_client("http://test.example/sse") as (read_queue, write_queue):
+            with ClientSession(read_queue, write_queue, read_timeout_seconds=timedelta(seconds=5)) as session:
+                with pytest.raises(MCPConnectionError) as exc_info:
+                    session.send_ping()
+                # Reusing the session after writer failure fails immediately instead of timing out.
+                with pytest.raises(MCPConnectionError) as reuse_exc:
+                    session.send_ping()
+        elapsed = time.monotonic() - start
+
+        assert elapsed < 1.0
+        assert exc_info.value.args[0].code == 500
+        assert reuse_exc.value.args[0].message == "No response received"
 
 
 class TestWaitForEndpoint:
