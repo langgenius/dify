@@ -23,6 +23,7 @@ from controllers.common.session import with_session
 from controllers.console.wraps import model_validate, setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import enterprise_inner_api_only
+from core.entities.provider_configuration import ProviderConfigurations
 from core.helper import encrypter
 from core.helper.provider_cache import ToolProviderCredentialsCache
 from core.helper.provider_encryption import create_provider_encrypter
@@ -92,7 +93,7 @@ class EnterpriseRuntimeCredentialsResolve(Resource):
 
         # Model resolution shares one provider configuration set; build it lazily
         # so a tool-only request never pays for the plugin daemon round trip.
-        model_configurations = None
+        model_configurations: ProviderConfigurations | None = None
 
         resolved: list[InnerRuntimeCredentialResponse] = []
         for item in args.credentials:
@@ -121,7 +122,10 @@ class EnterpriseRuntimeCredentialsResolve(Resource):
 
 
 def _resolve_model(
-    session: Session, tenant_id: str, provider_configurations: Any, item: InnerRuntimeCredentialResolveItem
+    session: Session,
+    tenant_id: str,
+    provider_configurations: ProviderConfigurations,
+    item: InnerRuntimeCredentialResolveItem,
 ) -> tuple[dict[str, Any] | None, ResolveError | None]:
     provider_configuration = provider_configurations.get(item.provider)
     if provider_configuration is None:
