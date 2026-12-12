@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from openpyxl import Workbook, load_workbook
+from openpyxl.chart import BarChart, Reference
 from openpyxl.drawing.image import Image as WorksheetImage
 from openpyxl.worksheet.worksheet import Worksheet
 from PIL import Image
@@ -105,6 +106,28 @@ def _fail_on_second_row_scan(worksheet: Worksheet, monkeypatch: pytest.MonkeyPat
 
 
 class TestExcelExtractor:
+    def test_extract_xlsx_skips_standalone_chart_sheet(self, tmp_path: Path) -> None:
+        """A chart between two worksheets must preserve both data rows in workbook order."""
+        workbook = Workbook()
+        west = workbook.worksheets[0]
+        west.title = "West"
+        west.append(["Units"])
+        west.append([12])
+
+        chart = BarChart()
+        chart.add_data(Reference(west, min_col=1, min_row=2, max_row=2))
+        workbook.create_chartsheet("Chart").add_chart(chart)
+
+        east = workbook.create_sheet("East")
+        east.append(["Units"])
+        east.append([7])
+        path = tmp_path / "sales.xlsx"
+        workbook.save(path)
+
+        documents = ExcelExtractor(str(path)).extract()
+
+        assert [doc.page_content for doc in documents] == ['"Units":"12"', '"Units":"7"']
+
     def test_extract_xlsx_with_hyperlinks_and_sheet_skip(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         workbook, sheet = _workbook_with_rows([("Name", "Link"), ("Alice", "Doc"), (None, 123)])
         sheet["B2"].hyperlink = "https://example.com/doc"
