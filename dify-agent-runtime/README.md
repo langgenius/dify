@@ -42,9 +42,11 @@ for the Agent Stub and inner API endpoints.
   merged, sanitized, and written to `output.log`; the job accepts `/input`.
 - `stdio` keeps tmux as the lifecycle owner but gives the child `/dev/null` as
   stdin and captures stdout and stderr through separate pipes. Public output
-  and pagination read stdout from `output.log`; private diagnostics are written
-  to `stderr.log`. A stdio job completes only after both streams reach EOF and
-  does not accept `/input`.
+  and pagination read stdout from `output.log`; user script stderr is written
+  to `stderr.log`. Pre-exec runner setup failures (such as Landlock setup
+  errors) are mirrored to both `stderr.log` and `output.log`, while post-exec
+  user script stdout and stderr remain separate. A stdio job completes only
+  after both streams reach EOF and does not accept `/input`.
 - `tunnel_id` (optional) binds the job to an active reverse tunnel created via
   `POST /v1/tunnels`. `shellctl` validates the tunnel (returning
   `404 tunnel_not_found` if unknown or closed), injects
@@ -134,7 +136,9 @@ them and `$HOME`/`cwd` remain denied.
 
 On Linux, `shellctl serve` also sets `PR_SET_DUMPABLE=0` at startup to prevent
 same-UID job processes from inspecting `shellctl` memory via `/proc/<pid>/mem`
-or `ptrace`.
+or `ptrace`. When path isolation is enabled on a kernel without Landlock
+support, `shellctl serve` logs a startup warning while continuing to start and
+serve `/healthz`.
 
 ### Environment Variables
 

@@ -746,7 +746,9 @@ func (s *Service) materializeStatusView(row *JobRow, sessionExists bool, pipeAct
 		}
 	} else if exit := s.completedExitMetadata(row); exit != nil {
 		// Recover from mode-specific completed exit artifacts.
-		_ = s.db.RecordRunnerExit(jobID, exit.exitCode, exit.endedAt)
+		if err := s.db.RecordRunnerExit(jobID, exit.exitCode, exit.endedAt); err == nil && exit.exitCode != 0 {
+			log.Printf("job [%s]: exited with code %d", jobID, exit.exitCode)
+		}
 		if r, err := s.db.GetJob(jobID); err == nil {
 			row = r
 		}

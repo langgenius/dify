@@ -67,10 +67,13 @@ func parseParentArgs(args []string) (roFiles []string, jobDir, jobID, cwd, modeR
 	return roFiles, jobDir, jobID, cwd, modeRaw, nil
 }
 
-func buildChildArgs(enableIsolation bool, roFiles []string, scriptPath, cwd string) []string {
+func buildChildArgs(enableIsolation, stdioMode bool, roFiles []string, scriptPath, cwd string) []string {
 	childArgs := []string{"--exec"}
 	if enableIsolation {
 		childArgs = append(childArgs, "--landlock")
+	}
+	if stdioMode {
+		childArgs = append(childArgs, "--stdio")
 	}
 	for _, f := range roFiles {
 		childArgs = append(childArgs, "--ro-file", f)
@@ -79,15 +82,18 @@ func buildChildArgs(enableIsolation bool, roFiles []string, scriptPath, cwd stri
 	return childArgs
 }
 
-func parseChildArgs(args []string) (applyLandlock bool, roFiles []string, scriptPath, cwd string, err error) {
+func parseChildArgs(args []string) (applyLandlock, stdioMode bool, roFiles []string, scriptPath, cwd string, err error) {
 	for len(args) > 0 {
 		switch args[0] {
 		case "--landlock":
 			applyLandlock = true
 			args = args[1:]
+		case "--stdio":
+			stdioMode = true
+			args = args[1:]
 		case "--ro-file":
 			if len(args) < 2 || args[1] == "" {
-				return false, nil, "", "", fmt.Errorf("--ro-file requires a non-empty path")
+				return false, false, nil, "", "", fmt.Errorf("--ro-file requires a non-empty path")
 			}
 			roFiles = append(roFiles, args[1])
 			args = args[2:]
@@ -97,9 +103,9 @@ func parseChildArgs(args []string) (applyLandlock bool, roFiles []string, script
 	}
 positional:
 	if len(args) < 2 {
-		return false, nil, "", "", fmt.Errorf("bad args")
+		return false, false, nil, "", "", fmt.Errorf("bad args")
 	}
-	return applyLandlock, roFiles, args[0], args[1], nil
+	return applyLandlock, stdioMode, roFiles, args[0], args[1], nil
 }
 
 // parentMode is the entry point when called by tmux.
@@ -155,7 +161,7 @@ func parentMode() {
 
 	// Build child command: re-exec self in --exec mode.
 	self, _ := os.Executable()
-	childArgs := buildChildArgs(enableIsolation, roFiles, scriptPath, cwd)
+	childArgs := buildChildArgs(enableIsolation, mode == jobmode.Stdio, roFiles, scriptPath, cwd)
 
 	cmd := exec.Command(self, childArgs...)
 	cmd.Env = env
@@ -322,23 +328,40 @@ func commandExitCode(err error) int {
 	return 125
 }
 
+// failChild reports a pre-exec child setup error and exits with code.
+// In stdio mode, parentMode captures stdout (output.log) and stderr (stderr.log)
+// separately while JobResult exposes only output.log, so mirroring pre-exec
+// runner diagnostics to stdout surfaces setup failures without changing
+// post-exec user script stdout/stderr separation.
+func failChild(stdioMode bool, err error, code int, format string, args ...any) {
+	if err == nil {
+		return
+	}
+	line := fmt.Sprintf("shellctl: %s: %v\n", fmt.Sprintf(format, args...), err)
+	_, _ = fmt.Fprint(os.Stderr, line)
+	if stdioMode {
+		_, _ = fmt.Fprint(os.Stdout, line)
+	}
+	os.Exit(code)
+}
+
 // childMode applies Landlock (if --landlock flag) and exec's the user script.
-// Args: shellctl-runner --exec [--landlock] [--ro-file <path>]... <script_path> <cwd>
+// Args: shellctl-runner --exec [--landlock] [--stdio] [--ro-file <path>]... <script_path> <cwd>
 func childMode() {
-	applyLandlockFlag, roFiles, scriptPath, cwd, err := parseChildArgs(os.Args[2:])
+	applyLandlockFlag, stdioMode, roFiles, scriptPath, cwd, err := parseChildArgs(os.Args[2:])
 	if err != nil {
 		cmdutil.HandleError(err, 125, "--exec: missing script_path and cwd")
 	}
 
 	// chdir
-	cmdutil.HandleError(os.Chdir(cwd), 111, "chdir %s", cwd)
+	failChild(stdioMode, os.Chdir(cwd), 111, "chdir %s", cwd)
 
 	// Determine argv for exec.
 	argv := buildExecArgv(scriptPath)
 
 	// Resolve binary before Landlock (PATH search).
 	binary, err := exec.LookPath(argv[0])
-	cmdutil.HandleError(err, 127, "%s: not found", argv[0])
+	failChild(stdioMode, err, 127, "%s: not found", argv[0])
 
 	// Apply Landlock if requested.
 	if applyLandlockFlag {
@@ -346,11 +369,11 @@ func childMode() {
 		jobDir := filepath.Dir(scriptPath)
 		cfg := landlock.ConfigFromEnv(home, cwd, jobDir)
 		cfg.ROFiles = append(cfg.ROFiles, roFiles...)
-		cmdutil.HandleError(landlock.Restrict(cfg), 125, "apply Landlock restrictions")
+		failChild(stdioMode, landlock.Restrict(cfg), 125, "apply Landlock restrictions")
 	}
 
 	// exec replaces the current process.
-	cmdutil.HandleError(syscall.Exec(binary, argv, os.Environ()), 126, "exec %s", binary)
+	failChild(stdioMode, syscall.Exec(binary, argv, os.Environ()), 126, "exec %s", binary)
 }
 
 // buildExecArgv determines whether the script has a shebang or needs sh.
