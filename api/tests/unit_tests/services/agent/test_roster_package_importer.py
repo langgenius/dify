@@ -942,7 +942,11 @@ def test_import_does_not_create_records_when_storage_fails(
 
 @pytest.mark.parametrize(
     ("constraint", "expected"),
-    [("roster_unique_name", AgentNameConflictError), ("other constraint", RosterAgentPackageImportFailedError)],
+    [
+        ("roster_unique_name", AgentNameConflictError),
+        ("agents_tenant_id_active_roster_name_key", AgentNameConflictError),
+        ("other constraint", RosterAgentPackageImportFailedError),
+    ],
 )
 def test_import_preserves_database_error_mapping(
     sqlite_session_factory: sessionmaker[Session], constraint: str, expected: type[Exception]

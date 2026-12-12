@@ -354,7 +354,11 @@ class AgentAppRepository:
                 create_installed_app_record(app=app, session=session)
                 return app.id, agent.id
         except IntegrityError as exc:
-            if "roster_unique_name" in str(exc):
+            # The active-roster uniqueness guard moved from the generated
+            # roster_unique_name column to the partial unique index
+            # agents_tenant_id_active_roster_name_key (#39460); match both
+            # so name conflicts keep mapping to AgentAppNameConflictError.
+            if "roster_unique_name" in str(exc) or "agents_tenant_id_active_roster_name_key" in str(exc):
                 raise AgentAppNameConflictError from exc
             raise
 
