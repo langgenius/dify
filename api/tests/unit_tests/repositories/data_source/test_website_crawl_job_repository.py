@@ -7,13 +7,15 @@ releases wrote.
 import datetime
 import json
 import logging
+from hashlib import sha256
 
 import pytest
+from redis.exceptions import LockNotOwnedError
 
 from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from repositories.data_source.website_crawl_job_repository import WebsiteCrawlJobRepository
-from services.data_source.website_crawl.contracts import CrawledPage
+from services.data_source.website_crawl.contracts import CrawledPage, CrawlProgress
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError, WebsiteCrawlStorageError
 from tests.helpers.unit.services.website_crawl_fakes import InMemoryKeyValueCache, InMemoryObjectStorage
 
@@ -77,6 +79,7 @@ def test_receipt_written_by_an_earlier_release_is_found(
     storage.objects[RECEIPT_KEY] = RECEIPT_JSON.encode()
 
     assert repository.has_receipt(_ref())
+    assert repository.receipt_created_at(_ref()) == CREATED_AT
 
 
 def test_start_marker_key_and_lifetime(repository: WebsiteCrawlJobRepository, cache: InMemoryKeyValueCache) -> None:
@@ -96,6 +99,105 @@ def test_retained_results_key_and_content(
     assert storage.objects == {
         RESULTS_KEY: b'[{"title": "T", "description": null, "source_url": "https://e.com", "markdown": "# T"}]'
     }
+
+
+def test_jina_snapshot_uses_the_existing_scoped_key_and_progress_format(
+    repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
+) -> None:
+    jina = WebsiteCrawlProvider.JINA_READER
+    ref = _ref("jina-" + "1" * 32, provider=jina)
+    digest = sha256(ref.job_id.encode()).hexdigest()
+    key = f"website_files/tenant-1/jinareader/{jina.instance_id()}/{digest}.json"
+    page = CrawledPage(title="T", description=None, source_url="https://e.com", markdown="# T")
+    progress = CrawlProgress(
+        status="completed", job_id=ref.job_id, total=2, current=2, data=(page,), time_consuming=1.5
+    )
+    # The pre-refactor local implementation wrote the full progress object at this key.
+    expected = {
+        "status": "completed",
+        "job_id": ref.job_id,
+        "total": 2,
+        "current": 2,
+        "data": [{"title": "T", "description": None, "source_url": "https://e.com", "markdown": "# T"}],
+        "time_consuming": 1.5,
+    }
+    storage.objects[key] = json.dumps(expected).encode()
+    assert repository.load_jina_progress(ref) == progress
+    repository.save_jina_progress(ref, progress)
+    assert set(storage.objects) == {key}
+    assert json.loads(storage.objects[key]) == expected
+    assert repository.load_jina_progress(_ref(ref.job_id, tenant_id="tenant-2", provider=jina)) is None
+
+    storage.objects[key] = json.dumps(expected | {"job_id": "jina-" + "2" * 32}).encode()
+    with pytest.raises(WebsiteCrawlJobError, match="Invalid Jina Reader crawl result"):
+        repository.load_jina_progress(ref)
+    storage.objects[key] = json.dumps(expected | {"status": "active"}).encode()
+    with pytest.raises(WebsiteCrawlJobError, match="Invalid Jina Reader crawl result"):
+        repository.load_jina_progress(ref)
+
+
+def test_jina_snapshot_distinguishes_missing_objects_from_storage_failures(
+    repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
+) -> None:
+    ref = _ref("jina-" + "1" * 32, provider=WebsiteCrawlProvider.JINA_READER)
+    progress = CrawlProgress(status="failed", job_id=ref.job_id, total=1, current=1, data=())
+    repository.save_jina_progress(ref, progress)
+
+    storage.fail_on["load_once"] = FileNotFoundError("snapshot disappeared")
+    assert repository.load_jina_progress(ref) is None
+
+    storage.fail_on["load_once"] = OSError("storage down")
+    with pytest.raises(WebsiteCrawlStorageError, match="storage down"):
+        repository.load_jina_progress(ref)
+
+    storage.fail_on["save"] = OSError("disk full")
+    with pytest.raises(WebsiteCrawlStorageError, match="disk full"):
+        repository.save_jina_progress(ref, progress)
+
+
+def test_jina_worker_lock_logs_warning_when_release_raises_lock_not_owned_error(
+    repository: WebsiteCrawlJobRepository,
+    cache: InMemoryKeyValueCache,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ref = _ref("jina-" + "1" * 32, provider=WebsiteCrawlProvider.JINA_READER)
+
+    class _ExpiredLock:
+        def __init__(self) -> None:
+            self.blocking: bool | None = None
+            self.released = False
+
+        def acquire(self, blocking: bool = False) -> bool:
+            self.blocking = blocking
+            return True
+
+        def release(self) -> None:
+            self.released = True
+            raise LockNotOwnedError("Cannot release a lock that's no longer owned")
+
+    expired_lock = _ExpiredLock()
+    lock_timeouts: list[float] = []
+
+    def _lock(_name: str, *, timeout: float) -> _ExpiredLock:
+        lock_timeouts.append(timeout)
+        return expired_lock
+
+    monkeypatch.setattr(cache, "lock", _lock)
+
+    with caplog.at_level(logging.WARNING):
+        with repository.hold_jina_worker_lock(ref, timeout=600) as acquired:
+            assert acquired is True
+
+    assert lock_timeouts == [600]
+    assert expired_lock.blocking is False
+    assert expired_lock.released is True
+    assert any(
+        record.levelno == logging.WARNING
+        and f"tenant={ref.workspace_id}" in record.message
+        and ref.job_id in record.message
+        for record in caplog.records
+    )
 
 
 def test_cleanup_turn_key_and_lifetime(repository: WebsiteCrawlJobRepository, cache: InMemoryKeyValueCache) -> None:

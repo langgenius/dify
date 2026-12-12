@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "Selectează tot",
   "stepOne.website.totalPageScraped": "Total pagini răzuite:",
   "stepOne.website.unknownError": "Eroare necunoscută",
-  "stepOne.website.useSitemap": "Utilizarea hărții site-ului",
-  "stepOne.website.useSitemapTooltip": "Urmați harta site-ului pentru a accesa cu crawlere site-ul. Dacă nu, Jina Reader va accesa cu crawlere iterativ în funcție de relevanța paginii, producând mai puține pagini, dar de calitate superioară.",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl nu este configurat",
   "stepOne.website.waterCrawlNotConfiguredDescription": "Configurează Watercrawl cu cheia API pentru a-l folosi.",
   "stepOne.website.watercrawlDoc": "Documentele Watercrawl",

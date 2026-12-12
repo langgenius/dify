@@ -3092,6 +3092,7 @@ source_modules =
     services.data_source.website_crawl.contracts
     services.data_source.website_crawl.crawling
     services.data_source.website_crawl.errors
+    services.data_source.website_crawl.jina_crawl
     services.data_source.website_crawl.pages
     services.data_source.website_crawl.retention
     services.data_source.website_crawl.stored_sources

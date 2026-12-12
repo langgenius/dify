@@ -3,6 +3,7 @@
 import dataclasses
 import datetime
 
+import httpx
 import pytest
 
 from domain.website_crawl.provider import WebsiteCrawlProvider
@@ -104,22 +105,38 @@ def test_the_job_belongs_to_the_endpoint_the_credential_points_to(world: CrawlWo
 
 def test_a_jina_single_page_is_returned_as_sent_and_records_no_job(world: CrawlWorld, context: RequestContext) -> None:
     page = {"title": None, "url": "https://example.com", "content": "# Body", "usage": {"tokens": 3}}
-    world.gateways[JINA].start = ProviderCrawlStart(status="active", page=page)
+    world.jina_handler = lambda _: httpx.Response(200, json={"code": 200, "data": page})
 
     result = world.crawling.start_crawl(context, _command(JINA, crawl_sub_pages=False))
 
     assert result == PageCrawled(status="active", data=page)
     assert world.storage.objects == {}
     assert world.cache.values == {}
+    assert world.jina_tasks == []
 
 
 def test_a_jina_sub_page_crawl_records_its_job(world: CrawlWorld, context: RequestContext) -> None:
-    world.gateways[JINA].start = ProviderCrawlStart(status="active", job_id="task-1")
-
     result = world.crawling.start_crawl(context, _command(JINA, crawl_sub_pages=True))
 
-    assert result == CrawlStarted(status="active", job_id="task-1")
-    assert world.job_store.has_receipt(world.ref(JINA, "task-1"))
+    assert isinstance(result, CrawlStarted)
+    assert result.status == "active"
+    assert result.job_id.startswith("jina-")
+    ref = world.ref(JINA, result.job_id)
+    assert world.job_store.has_receipt(ref)
+    assert world.jina_tasks == [(ref, "https://example.com/", 1, 600)]
+    assert world.jina_requests == []
+
+
+@pytest.mark.parametrize("limit", [0, 101, False, "5", 2.5])
+def test_a_jina_sub_page_crawl_rejects_invalid_limits(
+    world: CrawlWorld, context: RequestContext, limit: object
+) -> None:
+    with pytest.raises(WebsiteCrawlInputError, match="page limit must be an integer between 1 and 100"):
+        world.crawling.start_crawl(context, _command(JINA, crawl_sub_pages=True, limit=limit))
+
+    assert world.storage.objects == {}
+    assert world.jina_tasks == []
+    assert world.jina_requests == []
 
 
 @pytest.mark.parametrize("options", [{"limit": 1}, {}])
@@ -286,17 +303,14 @@ def test_completed_firecrawl_job_without_a_start_marker_reports_no_duration(
     assert progress.time_consuming is None
 
 
-@pytest.mark.parametrize("provider", [WATERCRAWL, JINA])
-def test_other_providers_report_their_own_duration_and_retain_nothing(
-    world: CrawlWorld, context: RequestContext, provider: WebsiteCrawlProvider
-) -> None:
-    _start(world, context, provider, "job-1")
+def test_watercrawl_reports_its_own_duration_and_retains_nothing(world: CrawlWorld, context: RequestContext) -> None:
+    _start(world, context, WATERCRAWL, "job-1")
     stored_before = dict(world.storage.objects)
-    world.gateways[provider].progress = ProviderCrawlProgress(
+    world.gateways[WATERCRAWL].progress = ProviderCrawlProgress(
         status="completed", total=1, current=1, pages=(PAGE,), elapsed_seconds=62.5
     )
 
-    progress = world.crawling.get_crawl_status(context, provider=provider, job_id="job-1")
+    progress = world.crawling.get_crawl_status(context, provider=WATERCRAWL, job_id="job-1")
 
     assert progress.time_consuming == 62.5
     assert progress.data == (PAGE,)
@@ -363,7 +377,16 @@ def test_an_unknown_jina_job_is_refused(world: CrawlWorld, context: RequestConte
     with pytest.raises(WebsiteCrawlJobError, match="Crawl job provider instance is not recorded"):
         world.crawling.get_crawl_status(context, provider=JINA, job_id="task-unknown")
 
-    assert world.gateways[JINA].progress_calls == []
+    assert world.jina_requests == []
+
+
+def test_a_recorded_retired_jina_job_requires_recrawl(world: CrawlWorld, context: RequestContext) -> None:
+    world.job_store.save_receipt(world.ref(JINA, "legacy-job"), created_at=NOW)
+
+    with pytest.raises(WebsiteCrawlJobError, match="crawl the website again"):
+        world.crawling.get_crawl_status(context, provider=JINA, job_id="legacy-job")
+
+    assert world.jina_requests == []
 
 
 @pytest.mark.parametrize(("job_id", "message"), [("a/b", "Invalid crawl job ID"), ("x" * 256, "Invalid crawl job ID")])

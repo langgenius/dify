@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "सभी चुनें",
   "stepOne.website.totalPageScraped": "कुल पृष्ठ स्क्रैप किए गए:",
   "stepOne.website.unknownError": "अज्ञात त्रुटि",
-  "stepOne.website.useSitemap": "साइटमैप का इस्तेमाल करना",
-  "stepOne.website.useSitemapTooltip": "साइट क्रॉल करने के लिए साइटमैप का अनुसरण करें. यदि नहीं, तो जीना रीडर पृष्ठ प्रासंगिकता के आधार पर पुनरावृत्त रूप से क्रॉल करेगा, कम लेकिन उच्च-गुणवत्ता वाले पृष्ठों की उपज देगा।",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl को कॉन्फ़िगर नहीं किया गया है",
   "stepOne.website.waterCrawlNotConfiguredDescription": "इसे उपयोग करने के लिए वॉटरक्रॉल को एपीआई कुंजी के साथ कॉन्फ़िगर करें।",
   "stepOne.website.watercrawlDoc": "वाटरक्रॉल दस्तावेज़",

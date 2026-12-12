@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "انتخاب همه",
   "stepOne.website.totalPageScraped": "کل صفحات خراشیده شده:",
   "stepOne.website.unknownError": "خطای ناشناخته",
-  "stepOne.website.useSitemap": "از نقشه سایت استفاده کنید",
-  "stepOne.website.useSitemapTooltip": "نقشه سایت را دنبال کنید تا سایت را بخزید. در غیر این صورت، Jina Reader بر اساس ارتباط صفحه به صورت تکراری می خزد و صفحات کمتر اما با کیفیت بالاتر را به دست می آورد.",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl پیکربندی نشده است",
   "stepOne.website.waterCrawlNotConfiguredDescription": "برای استفاده از Watercrawl، آن را با کلید API پیکربندی کنید.",
   "stepOne.website.watercrawlDoc": "مستندات واتر کراول",

@@ -1,6 +1,5 @@
-"""Jina Reader gateway against scripted HTTP responses."""
+"""Jina Reader's unchanged single-page contract against scripted HTTP responses."""
 
-import json
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -8,35 +7,28 @@ import httpx
 import pytest
 
 from domain.website_crawl.provider import WebsiteCrawlProvider
-from services.data_source.website_crawl.contracts import CrawledPage, CrawlOptions, ProviderCredential
-from services.data_source.website_crawl.errors import (
-    WebsiteCrawlJobError,
-    WebsiteCrawlProviderAnswerError,
-    WebsiteCrawlProviderError,
-)
+from services.data_source.website_crawl.contracts import CrawledPage, PageCrawled, ProviderCredential
+from services.data_source.website_crawl.errors import WebsiteCrawlProviderAnswerError, WebsiteCrawlProviderError
 from services.data_source.website_crawl.gateways.jina_reader import JinaReaderGateway
+from tests.helpers.unit.services.website_crawl_fakes import MockTransportHttp
+from tests.unit_tests.services.data_source.website_crawl.conftest import Clock
 
 JINA = WebsiteCrawlProvider.JINA_READER
-CRAWL_URL = "https://adaptivecrawl-kir3wx7b3a-uc.a.run.app"
-STATUS_URL = "https://adaptivecrawlstatus-kir3wx7b3a-uc.a.run.app"
 CREDENTIAL = ProviderCredential(provider=JINA, api_key="jina-key", base_url=None, instance_id=JINA.instance_id())
 SINGLE_PAGE_FALLBACK = "Jina Reader failed to crawl the page."
 Handler = Callable[[httpx.Request], httpx.Response]
 
 
 def _gateway(handler: Handler) -> JinaReaderGateway:
-    transport = httpx.MockTransport(handler)
     return JinaReaderGateway(
-        reader_client=httpx.Client(transport=transport), adaptive_crawl_client=httpx.Client(transport=transport)
+        reader_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        http=MockTransportHttp(handler),
+        clock=Clock(),
     )
 
 
 def _ok(data: object) -> httpx.Response:
     return httpx.Response(200, json={"code": 200, "data": data})
-
-
-def _processed(url: str, *, title: str = "Title") -> dict[str, object]:
-    return {"data": {"title": title, "description": "Description", "url": url, "content": "# Body"}}
 
 
 @pytest.mark.parametrize(
@@ -51,9 +43,9 @@ def test_a_single_page_is_read_directly_without_a_job(api_key: str | None, autho
         requests.append(request)
         return _ok(page)
 
-    started = _gateway(handler).start_crawl(replace(CREDENTIAL, api_key=api_key), "https://example.com", CrawlOptions())
+    started = _gateway(handler).read_single_page(replace(CREDENTIAL, api_key=api_key), "https://example.com")
 
-    assert (started.status, started.job_id, started.page) == ("active", None, page)
+    assert started == PageCrawled(status="active", data=page)
     [request] = requests
     assert (request.method, str(request.url)) == ("GET", "https://r.jina.ai/https://example.com")
     assert request.headers.get("Authorization") == authorization
@@ -63,24 +55,7 @@ def test_a_single_page_is_read_directly_without_a_job(api_key: str | None, autho
 @pytest.mark.parametrize("page", [None, "text", {"title": 5}, {"content": ["not", "text"]}])
 def test_an_unusable_single_page_is_an_unusable_answer(page: object) -> None:
     with pytest.raises(WebsiteCrawlProviderAnswerError, match="Invalid crawled page"):
-        _gateway(lambda _: _ok(page)).start_crawl(CREDENTIAL, "https://example.com", CrawlOptions())
-
-
-def test_a_sub_page_crawl_creates_an_adaptive_crawl_job() -> None:
-    requests: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        return _ok({"taskId": "task-1"})
-
-    started = _gateway(handler).start_crawl(
-        CREDENTIAL, "https://example.com", CrawlOptions(crawl_sub_pages=True, limit=5, use_sitemap=False)
-    )
-
-    assert (started.status, started.job_id, started.page) == ("active", "task-1", None)
-    [request] = requests
-    assert (request.method, str(request.url)) == ("POST", CRAWL_URL)
-    assert json.loads(request.content) == {"url": "https://example.com", "maxPages": 5, "useSitemap": False}
+        _gateway(lambda _: _ok(page)).read_single_page(CREDENTIAL, "https://example.com")
 
 
 @pytest.mark.parametrize(
@@ -122,18 +97,9 @@ def test_a_sub_page_crawl_creates_an_adaptive_crawl_job() -> None:
 )
 def test_reports_a_single_page_rejection(response: httpx.Response, message: str) -> None:
     with pytest.raises(WebsiteCrawlProviderAnswerError) as raised:
-        _gateway(lambda _: response).start_crawl(CREDENTIAL, "https://example.com", CrawlOptions())
+        _gateway(lambda _: response).read_single_page(CREDENTIAL, "https://example.com")
 
     assert str(raised.value) == message
-
-
-def test_reports_a_multi_page_rejection() -> None:
-    with pytest.raises(WebsiteCrawlProviderAnswerError) as raised:
-        _gateway(lambda _: httpx.Response(200, json={"code": 402, "message": "no credit"})).start_crawl(
-            CREDENTIAL, "https://example.com", CrawlOptions(crawl_sub_pages=True)
-        )
-
-    assert str(raised.value) == "Failed to crawl"
 
 
 def test_reports_a_network_failure() -> None:
@@ -141,98 +107,30 @@ def test_reports_a_network_failure() -> None:
         raise httpx.ConnectError("connection refused")
 
     with pytest.raises(WebsiteCrawlProviderError, match="connection refused"):
-        _gateway(handler).start_crawl(CREDENTIAL, "https://example.com", CrawlOptions())
+        _gateway(handler).read_single_page(CREDENTIAL, "https://example.com")
 
 
 def test_reports_a_url_the_http_client_cannot_send() -> None:
     with pytest.raises(WebsiteCrawlProviderError, match="Invalid non-printable ASCII character in URL"):
-        _gateway(lambda _: _ok({})).start_crawl(CREDENTIAL, "https://example.com/\x00", CrawlOptions())
-
-
-def test_reports_a_running_job() -> None:
-    bodies: list[dict[str, object]] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert str(request.url) == STATUS_URL
-        bodies.append(json.loads(request.content))
-        return _ok(
-            {
-                "_id": "task-1",
-                "status": "processing",
-                "urls": ["a", "b", "c"],
-                "processed": {"a": {}},
-                "failed": {"b": {}},
-                "duration": 1500,
-            }
-        )
-
-    progress = _gateway(handler).get_progress(CREDENTIAL, "task-1")
-
-    assert bodies == [{"taskId": "task-1"}]
-    assert (progress.status, progress.total, progress.current) == ("processing", 3, 2)
-    assert progress.pages == ()
-    assert progress.elapsed_seconds == 1.5
-
-
-def test_a_completed_job_reports_its_pages() -> None:
-    bodies: list[dict[str, object]] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        bodies.append(body)
-        if "urls" in body:
-            return _ok({"_id": "task-1", "processed": {"https://example.com/a": _processed("https://example.com/a")}})
-        return _ok(
-            {
-                "_id": "task-1",
-                "status": "completed",
-                "urls": ["https://example.com/a"],
-                "processed": {"https://example.com/a": {}},
-                "duration": 2000,
-            }
-        )
-
-    progress = _gateway(handler).get_progress(CREDENTIAL, "task-1")
-
-    assert bodies == [{"taskId": "task-1"}, {"taskId": "task-1", "urls": ["https://example.com/a"]}]
-    assert progress.pages == (
-        CrawledPage(title="Title", description="Description", source_url="https://example.com/a", markdown="# Body"),
-    )
-    assert progress.elapsed_seconds == 2.0
+        _gateway(lambda _: _ok({})).read_single_page(CREDENTIAL, "https://example.com/\x00")
 
 
 @pytest.mark.parametrize(
-    ("response", "message"),
+    "response",
     [
-        (httpx.Response(200, json={"code": 404, "data": {}}), "Invalid Jina Reader response"),
-        (httpx.Response(200, json=["not", "an", "object"]), "Invalid Jina Reader response"),
-        (_ok({}), "Invalid Jina Reader response"),
-        (_ok({"_id": "task-2", "status": "processing"}), "Jina Reader response does not match requested job"),
-        (_ok({"taskId": "task-2", "status": "processing"}), "Jina Reader response does not match requested job"),
-        (_ok({"_id": "task-1", "status": "mystery"}), "Invalid Jina Reader crawl status response"),
-        (
-            _ok({"_id": "task-1", "status": "processing", "urls": "a"}),
-            "Invalid Jina Reader crawl status response",
-        ),
+        httpx.Response(200, json={"code": 404, "data": {}}),
+        httpx.Response(200, json=["not", "an", "object"]),
+        _ok({}),
     ],
 )
-def test_rejects_an_unusable_answer(response: httpx.Response, message: str) -> None:
-    with pytest.raises(WebsiteCrawlProviderAnswerError) as raised:
-        _gateway(lambda _: response).get_progress(CREDENTIAL, "task-1")
-
-    assert str(raised.value) == message
-
-
-def test_a_duration_that_is_not_a_number_is_a_provider_failure() -> None:
-    with pytest.raises(WebsiteCrawlProviderError, match="Invalid Jina Reader crawl status response"):
-        _gateway(lambda _: _ok({"_id": "task-1", "status": "processing", "duration": "soon"})).get_progress(
-            CREDENTIAL, "task-1"
-        )
+def test_rejects_an_unusable_scrape_answer(response: httpx.Response) -> None:
+    with pytest.raises(WebsiteCrawlProviderAnswerError, match="Invalid Jina Reader response"):
+        _gateway(lambda _: response).scrape(CREDENTIAL, "https://example.com", only_main_content=True)
 
 
 def test_reports_an_error_status() -> None:
     with pytest.raises(WebsiteCrawlProviderError, match="500"):
-        _gateway(lambda _: httpx.Response(500)).get_progress(CREDENTIAL, "task-1")
+        _gateway(lambda _: httpx.Response(500)).scrape(CREDENTIAL, "https://example.com", only_main_content=True)
 
 
 @pytest.mark.parametrize(
@@ -257,49 +155,9 @@ def test_scraping_reads_the_page_afresh(api_key: str | None, authorization: str 
     assert request.headers["Accept"] == "application/json"
 
 
-def test_returns_the_jobs_copy_of_the_page() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if "urls" in json.loads(request.content):
-            return _ok(
-                {
-                    "_id": "task-1",
-                    "processed": {
-                        "https://example.com/a": _processed("https://example.com/a", title="A"),
-                        "https://example.com/b": _processed("https://example.com/b", title="B"),
-                    },
-                }
-            )
-        return _ok({"_id": "task-1", "status": "completed", "processed": {"https://example.com/a": {}}})
-
-    gateway = _gateway(handler)
-
-    assert gateway.read_job_page(CREDENTIAL, "task-1", "https://example.com/b") == CrawledPage(
-        title="B", description="Description", source_url="https://example.com/b", markdown="# Body"
-    )
-    assert gateway.read_job_page(CREDENTIAL, "task-1", "https://example.com/missing") is None
-
-
-def test_a_job_that_is_still_running_has_no_pages_yet() -> None:
-    with pytest.raises(WebsiteCrawlJobError, match="Crawl job is not completed"):
-        _gateway(lambda _: _ok({"_id": "task-1", "status": "processing"})).read_job_page(
-            CREDENTIAL, "task-1", "https://example.com/a"
-        )
-
-
 def test_a_scraped_page_without_content_reads_as_empty() -> None:
     page = _gateway(lambda _: _ok({"title": "T", "url": "https://example.com/a"})).scrape(
         CREDENTIAL, "https://example.com/a", only_main_content=False
     )
 
     assert page == CrawledPage(title="T", description=None, source_url="https://example.com/a", markdown="")
-
-
-@pytest.mark.parametrize("item", ["text", {"data": "text"}])
-def test_a_job_page_that_is_not_an_object_is_a_provider_failure(item: object) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if "urls" in json.loads(request.content):
-            return _ok({"_id": "task-1", "processed": {"https://example.com/a": item}})
-        return _ok({"_id": "task-1", "status": "completed", "processed": {"https://example.com/a": {}}})
-
-    with pytest.raises(WebsiteCrawlProviderError, match="Invalid Jina Reader crawl data response"):
-        _gateway(handler).read_job_page(CREDENTIAL, "task-1", "https://example.com/a")

@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "Pilih Semua",
   "stepOne.website.totalPageScraped": "Total halaman yang dikikis:",
   "stepOne.website.unknownError": "Kesalahan tidak diketahui",
-  "stepOne.website.useSitemap": "Menggunakan peta situs",
-  "stepOne.website.useSitemapTooltip": "Ikuti peta situs untuk meng-crawl situs. Jika tidak, Jina Reader akan merayapi secara berulang berdasarkan relevansi halaman, menghasilkan halaman yang lebih sedikit tetapi berkualitas lebih tinggi.",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl tidak dikonfigurasi",
   "stepOne.website.waterCrawlNotConfiguredDescription": "Konfigurasikan Watercrawl dengan kunci API untuk menggunakannya.",
   "stepOne.website.watercrawlDoc": "Dokumen Watercrawl",

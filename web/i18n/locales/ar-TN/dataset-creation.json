@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "تحديد الكل",
   "stepOne.website.totalPageScraped": "إجمالي الصفحات التي تم كشطها:",
   "stepOne.website.unknownError": "خطأ غير معروف",
-  "stepOne.website.useSitemap": "استخدام خريطة الموقع",
-  "stepOne.website.useSitemapTooltip": "اتبع خريطة الموقع للزحف إلى الموقع. إذا لم يكن كذلك، سيقوم Jina Reader بالزحف بشكل متكرر بناءً على صلة الصفحة، مما يؤدي إلى صفحات أقل ولكن بجودة أعلى.",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl غير مكون",
   "stepOne.website.waterCrawlNotConfiguredDescription": "قم بتكوين Watercrawl باستخدام مفتاح API لاستخدامه.",
   "stepOne.website.watercrawlDoc": "مستندات Watercrawl",

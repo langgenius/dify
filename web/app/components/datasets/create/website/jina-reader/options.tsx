@@ -36,15 +36,6 @@ const Options = ({ className = '', payload, onChange }: Props) => {
         onChange={handleChange('crawl_sub_pages')}
         labelClassName="text-[13px] leading-[16px] font-medium text-text-secondary"
       />
-      <CheckboxWithLabel
-        label={t(($) => $[`${I18N_PREFIX}.useSitemap`], { ns: 'datasetCreation' })}
-        isChecked={payload.use_sitemap}
-        onChange={handleChange('use_sitemap')}
-        tooltip={
-          t(($) => $[`${I18N_PREFIX}.useSitemapTooltip`], { ns: 'datasetCreation' }) as string
-        }
-        labelClassName="text-[13px] leading-[16px] font-medium text-text-secondary"
-      />
       <div className="flex justify-between space-x-4">
         <Field
           className="shrink-0 grow"

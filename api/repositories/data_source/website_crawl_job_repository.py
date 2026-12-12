@@ -8,18 +8,19 @@ records written by earlier releases must stay readable.
 import datetime
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from hashlib import sha256
 from itertools import islice
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, field_validator
 from redis.exceptions import RedisError
 
 from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
-from services.data_source.website_crawl.contracts import CrawledPage
+from services.data_source.website_crawl.contracts import CrawledPage, CrawlProgress, CrawlStatus
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError, WebsiteCrawlStorageError
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,7 @@ _RECEIPT_SUFFIX = ".receipt.json"
 _PATH_UNSAFE_CHARACTERS = "/\\\x00"
 _START_MARKER_TTL_SECONDS = 24 * 60 * 60
 _CLEANUP_TURN_SECONDS = 60 * 60
+_JINA_PROGRESS = TypeAdapter(CrawlProgress)
 
 
 class ObjectStorage(Protocol):
@@ -50,6 +52,14 @@ class KeyValueCache(Protocol):
     def setex(self, name: str, time: int, value: str) -> object: ...
 
     def set(self, name: str, value: str, *, ex: int, nx: bool) -> object: ...
+
+    def lock(self, name: str, *, timeout: float) -> "CrawlWorkerLock": ...
+
+
+class CrawlWorkerLock(Protocol):
+    def acquire(self, blocking: bool = ...) -> bool: ...
+
+    def release(self) -> None: ...
 
 
 class _StoredJobRef(BaseModel):
@@ -103,10 +113,14 @@ class WebsiteCrawlJobRepository:
         self._cache = cache
 
     def has_receipt(self, ref: WebsiteJobRef) -> bool:
+        return self.receipt_created_at(ref) is not None
+
+    def receipt_created_at(self, ref: WebsiteJobRef) -> datetime.datetime | None:
+        """Return the creation time of a receipt that names this exact job, if present."""
         key = _receipt_key(ref)
         try:
             if not self._storage.exists(key):
-                return False
+                return None
             stored = self._storage.load_once(key)
         except Exception as error:
             raise WebsiteCrawlStorageError(str(error)) from error
@@ -116,7 +130,7 @@ class WebsiteCrawlJobRepository:
             raise WebsiteCrawlJobError("Invalid crawl job receipt") from error
         if not receipt.names(ref):
             raise WebsiteCrawlJobError("Crawl job receipt does not match requested job")
-        return True
+        return receipt.created_at
 
     def has_start_marker(self, ref: WebsiteJobRef) -> bool:
         marker_key = _start_marker_key(ref)
@@ -195,6 +209,55 @@ class WebsiteCrawlJobRepository:
         if not isinstance(decoded, list):
             raise WebsiteCrawlStorageError("Invalid crawl cache data")
         return tuple(_retained_page(item) for item in decoded)
+
+    def load_jina_progress(self, ref: WebsiteJobRef) -> CrawlProgress | None:
+        """Read a terminal Jina snapshot from its existing scoped crawl-result key."""
+        key = _retained_results_key(ref)
+        try:
+            if not self._storage.exists(key):
+                return None
+            stored = self._storage.load_once(key)
+        except FileNotFoundError:
+            return None
+        except Exception as error:
+            raise WebsiteCrawlStorageError(str(error)) from error
+        try:
+            progress = _JINA_PROGRESS.validate_json(stored)
+        except ValidationError:
+            # A local storage file can be visible before its write finishes.
+            return None
+        _validate_jina_progress(ref, progress)
+        return progress
+
+    def save_jina_progress(self, ref: WebsiteJobRef, progress: CrawlProgress) -> None:
+        """Persist one terminal snapshot without changing the legacy Firecrawl page format."""
+        _validate_jina_progress(ref, progress)
+        key = _retained_results_key(ref)
+        try:
+            self._storage.save(key, _JINA_PROGRESS.dump_json(progress))
+        except Exception as error:
+            raise WebsiteCrawlStorageError(str(error)) from error
+
+    @contextmanager
+    def hold_jina_worker_lock(self, ref: WebsiteJobRef, *, timeout: float) -> Generator[bool]:
+        """Hold the scoped worker lock if available so duplicate deliveries cannot both read pages."""
+        lock_key = f"{_retained_results_key(ref)}:worker"
+        lock = self._cache.lock(lock_key, timeout=timeout)
+        acquired = lock.acquire(blocking=False)
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                try:
+                    lock.release()
+                except RedisError:
+                    logger.warning(
+                        "Failed to release Jina worker lock tenant=%s job=%s key=%s",
+                        ref.workspace_id,
+                        ref.job_id,
+                        lock_key,
+                        exc_info=True,
+                    )
 
     def claim_cleanup_turn(
         self, *, workspace_id: str, provider: WebsiteCrawlProvider, provider_instance_id: str
@@ -278,6 +341,16 @@ def _stored_page(page: CrawledPage) -> dict[str, str | None]:
         "source_url": page.source_url,
         "markdown": page.markdown,
     }
+
+
+def _validate_jina_progress(ref: WebsiteJobRef, progress: CrawlProgress) -> None:
+    """Only a terminal snapshot naming the requested local job may be reused."""
+    if (
+        ref.provider is not WebsiteCrawlProvider.JINA_READER
+        or progress.job_id != ref.job_id
+        or progress.status not in {CrawlStatus.COMPLETED, CrawlStatus.FAILED}
+    ):
+        raise WebsiteCrawlJobError("Invalid Jina Reader crawl result")
 
 
 def _retained_page(value: object) -> CrawledPage:

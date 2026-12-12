@@ -1,10 +1,16 @@
 """Use case: read one page of a knowledge source."""
 
+import httpx
 import pytest
 
 from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
-from services.data_source.website_crawl.contracts import CrawledPage, ProviderCrawlProgress, WebsiteSourceMode
+from services.data_source.website_crawl.contracts import (
+    CrawledPage,
+    CrawlProgress,
+    ProviderCrawlProgress,
+    WebsiteSourceMode,
+)
 from services.data_source.website_crawl.errors import (
     WebsiteCrawlJobError,
     WebsiteCrawlProviderError,
@@ -88,15 +94,44 @@ def test_corrupt_retained_results_are_reported(world: CrawlWorld) -> None:
         _read(world, ref, "https://example.com/a")
 
 
-@pytest.mark.parametrize("provider", [WATERCRAWL, JINA])
-def test_other_providers_serve_the_jobs_page_on_request(world: CrawlWorld, provider: WebsiteCrawlProvider) -> None:
+def test_watercrawl_serves_the_jobs_page_on_request(world: CrawlWorld) -> None:
     page = CrawledPage(title="A", description=None, source_url="https://example.com/a", markdown="# A")
-    world.gateways[provider].pages[("job-1", "https://example.com/a")] = page
+    world.gateways[WATERCRAWL].pages[("job-1", "https://example.com/a")] = page
 
-    assert _read(world, world.ref(provider, "job-1"), "https://example.com/a") == page
-    assert _read(world, world.ref(provider, "job-1"), "https://example.com/missing") is None
-    assert world.gateways[provider].scrape_calls == []
+    assert _read(world, world.ref(WATERCRAWL, "job-1"), "https://example.com/a") == page
+    assert _read(world, world.ref(WATERCRAWL, "job-1"), "https://example.com/missing") is None
+    assert world.gateways[WATERCRAWL].scrape_calls == []
     assert world.storage.objects == {}
+
+
+def test_a_jina_job_reads_only_its_retained_pages(world: CrawlWorld) -> None:
+    ref = world.ref(JINA, "jina-" + "1" * 32)
+    world.job_store.save_jina_progress(
+        ref, CrawlProgress(status="completed", job_id=ref.job_id, total=2, current=2, data=PAGES)
+    )
+
+    assert _read(world, ref, "https://example.com/a") == PAGES[0]
+    assert _read(world, ref, "https://example.com/missing") is None
+    assert world.jina_requests == []
+
+
+def test_a_jina_job_without_completed_results_cannot_be_imported(world: CrawlWorld) -> None:
+    ref = world.ref(JINA, "jina-" + "1" * 32)
+
+    with pytest.raises(WebsiteCrawlJobError, match="Crawl job is not completed"):
+        _read(world, ref, "https://example.com/a")
+    world.job_store.save_jina_progress(
+        ref, CrawlProgress(status="failed", job_id=ref.job_id, total=1, current=1, data=())
+    )
+    with pytest.raises(WebsiteCrawlJobError, match="Crawl job is not completed"):
+        _read(world, ref, "https://example.com/a")
+    assert world.jina_requests == []
+
+
+def test_a_retired_jina_job_requires_recrawl_in_crawl_mode(world: CrawlWorld) -> None:
+    with pytest.raises(WebsiteCrawlJobError, match="crawl the website again"):
+        _read(world, world.ref(JINA, "old-job"), "https://example.com/a")
+    assert world.jina_requests == []
 
 
 @pytest.mark.parametrize("provider", list(WebsiteCrawlProvider))
@@ -111,11 +146,11 @@ def test_a_job_recorded_on_another_endpoint_is_not_read(world: CrawlWorld, provi
     with pytest.raises(WebsiteCrawlJobError, match="Website provider endpoint has changed"):
         _read(world, ref, "https://example.com/a")
 
-    assert world.gateways[provider].job_page_calls == []
-    assert world.gateways[provider].progress_calls == []
+    assert all(not gateway.job_page_calls and not gateway.progress_calls for gateway in world.gateways.values())
+    assert world.jina_requests == []
 
 
-@pytest.mark.parametrize("provider", list(WebsiteCrawlProvider))
+@pytest.mark.parametrize("provider", [FIRECRAWL, WATERCRAWL])
 def test_scrape_mode_reads_the_page_afresh_through_the_workspaces_credential(
     world: CrawlWorld, provider: WebsiteCrawlProvider
 ) -> None:
@@ -130,11 +165,27 @@ def test_scrape_mode_reads_the_page_afresh_through_the_workspaces_credential(
     assert world.gateways[provider].progress_calls == []
 
 
-def test_a_jina_source_without_a_job_is_read_afresh_in_crawl_mode(world: CrawlWorld) -> None:
-    world.gateways[JINA].scraped = FRESH
+@pytest.mark.parametrize(("job_id", "mode"), [("", WebsiteSourceMode.CRAWL), ("old-job", WebsiteSourceMode.SCRAPE)])
+def test_a_fresh_jina_read_works_without_a_job_or_with_a_retired_job(
+    world: CrawlWorld, job_id: str, mode: WebsiteSourceMode
+) -> None:
+    world.jina_handler = lambda _: httpx.Response(
+        200,
+        json={
+            "code": 200,
+            "data": {
+                "title": FRESH.title,
+                "description": FRESH.description,
+                "url": FRESH.source_url,
+                "content": FRESH.markdown,
+            },
+        },
+    )
 
-    assert _read(world, world.ref(JINA, ""), "https://example.com/a") == FRESH
-    assert world.gateways[JINA].job_page_calls == []
+    assert _read(world, world.ref(JINA, job_id), "https://example.com/a", mode) == FRESH
+    [request] = world.jina_requests
+    assert (request.method, str(request.url)) == ("GET", "https://r.jina.ai/https://example.com/a")
+    assert request.headers["Authorization"] == "Bearer secret-key"
 
 
 def test_a_job_recorded_on_another_endpoint_is_not_scraped(world: CrawlWorld) -> None:

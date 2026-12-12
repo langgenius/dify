@@ -19,6 +19,7 @@ from sqlalchemy import Connection, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
+from core.helper.ssrf_proxy import ssrf_proxy
 from core.llm_generator.prompts import CONVERSATION_TITLE_PROMPT
 from core.model_context import get_credit_usage_metadata, use_credit_usage_metadata
 from core.plugin.impl import base as plugin_http
@@ -28,6 +29,7 @@ from enums import DeploymentEdition, WebAppAccessMode
 from extensions import ext_application_services
 from extensions.application_services.app import AppServices
 from extensions.application_services.data_sources import (
+    build_jina_crawl_for_worker,
     build_website_crawl_retention_for_worker,
     build_website_pages_for_worker,
     build_website_stored_sources_for_worker,
@@ -140,6 +142,7 @@ from services.data_source.website_crawl.gateways.credentials import DatasourceCr
 from services.data_source.website_crawl.gateways.firecrawl import FirecrawlGateway
 from services.data_source.website_crawl.gateways.jina_reader import JinaReaderGateway
 from services.data_source.website_crawl.gateways.watercrawl import WaterCrawlGateway
+from services.data_source.website_crawl.jina_crawl import JinaCrawlWorker
 from services.data_source.website_crawl.pages import WebsitePageService
 from services.data_source.website_crawl.retention import WebsiteCrawlRetentionService
 from services.data_source.website_crawl.stored_sources import WebsiteStoredSourceService
@@ -1202,15 +1205,15 @@ def test_build_application_services_wires_website_crawl(
     assert {provider: type(gateway) for provider, gateway in gateways.items()} == {
         WebsiteCrawlProvider.FIRECRAWL: FirecrawlGateway,
         WebsiteCrawlProvider.WATERCRAWL: WaterCrawlGateway,
-        WebsiteCrawlProvider.JINA_READER: JinaReaderGateway,
     }
+    assert isinstance(crawling._jina, JinaReaderGateway)
+    assert crawling._jina is sources.pages._jina
     assert sources.claims._verifiers == {
         WebsiteCrawlProvider.FIRECRAWL: gateways[WebsiteCrawlProvider.FIRECRAWL],
         WebsiteCrawlProvider.WATERCRAWL: gateways[WebsiteCrawlProvider.WATERCRAWL],
     }
     assert sources.pages._job_page_readers == {
         WebsiteCrawlProvider.WATERCRAWL: gateways[WebsiteCrawlProvider.WATERCRAWL],
-        WebsiteCrawlProvider.JINA_READER: gateways[WebsiteCrawlProvider.JINA_READER],
     }
     estimate_sources = services.knowledge.indexing_estimates._websites
     assert isinstance(estimate_sources, WebsiteSourceAdapter)
@@ -1218,7 +1221,7 @@ def test_build_application_services_wires_website_crawl(
     assert estimate_sources._stored_sources is sources.stored_sources
 
 
-def test_jina_requests_use_pooled_clients_with_bounded_timeouts_and_limits(
+def test_jina_reads_use_the_pooled_client_and_the_ssrf_safe_owner(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     services = ext_application_services.build_application_services(
@@ -1228,11 +1231,21 @@ def test_jina_requests_use_pooled_clients_with_bounded_timeouts_and_limits(
         redis=_redis(),
     )
 
-    jina = services.data_sources.website_sources.pages._gateways[WebsiteCrawlProvider.JINA_READER]
+    jina = services.data_sources.website_sources.pages._jina
     assert isinstance(jina, JinaReaderGateway)
-    assert jina._reader_client is not jina._adaptive_crawl_client
     assert jina._reader_client.timeout == httpx.Timeout(30.0, connect=5.0)
-    assert jina._adaptive_crawl_client.timeout == httpx.Timeout(30.0, connect=5.0)
+    assert jina._http is ssrf_proxy
+
+
+def test_worker_jina_crawl_wires_the_reader_and_scoped_job_repository(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    worker = build_jina_crawl_for_worker(database_client=sqlite_session_factory)
+    assert isinstance(worker, JinaCrawlWorker)
+    assert isinstance(worker._access._credentials, DatasourceCredentialGateway)
+    assert isinstance(worker._jobs, WebsiteCrawlJobRepository)
+    assert isinstance(worker._reader, JinaReaderGateway)
+    assert worker._reader._http is ssrf_proxy
 
 
 def test_worker_stored_source_validation_wires_only_the_credential_reader(
@@ -1252,8 +1265,9 @@ def test_worker_page_reading_wires_the_gateways_and_the_job_repository(
     assert isinstance(pages, WebsitePageService)
     assert isinstance(pages._access._credentials, DatasourceCredentialGateway)
     assert isinstance(pages._jobs, WebsiteCrawlJobRepository)
-    assert set(pages._gateways) == set(WebsiteCrawlProvider)
-    assert set(pages._job_page_readers) == {WebsiteCrawlProvider.WATERCRAWL, WebsiteCrawlProvider.JINA_READER}
+    assert set(pages._gateways) == {WebsiteCrawlProvider.FIRECRAWL, WebsiteCrawlProvider.WATERCRAWL}
+    assert isinstance(pages._jina, JinaReaderGateway)
+    assert set(pages._job_page_readers) == {WebsiteCrawlProvider.WATERCRAWL}
 
 
 def test_worker_crawl_retention_wires_only_the_job_repository_and_the_document_query(

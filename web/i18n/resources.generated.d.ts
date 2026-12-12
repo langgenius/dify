@@ -3150,8 +3150,6 @@ export default interface Resources {
     'stepOne.website.selectAll': 'Select All'
     'stepOne.website.totalPageScraped': 'Total pages scraped:'
     'stepOne.website.unknownError': 'Unknown error'
-    'stepOne.website.useSitemap': 'Use sitemap'
-    'stepOne.website.useSitemapTooltip': 'Follow the sitemap to crawl the site. If not, Jina Reader will crawl iteratively based on page relevance, yielding fewer but higher-quality pages.'
     'stepOne.website.waterCrawlNotConfigured': 'Watercrawl is not configured'
     'stepOne.website.waterCrawlNotConfiguredDescription': 'Configure Watercrawl with API key to use it.'
     'stepOne.website.watercrawlDoc': 'Watercrawl docs'

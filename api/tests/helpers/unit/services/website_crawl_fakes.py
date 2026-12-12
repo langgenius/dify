@@ -7,6 +7,7 @@ production repository and gateways instead of replacing them.
 
 from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field
+from threading import Lock
 
 import httpx
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -67,6 +68,7 @@ class InMemoryKeyValueCache:
     def __init__(self) -> None:
         self.values: dict[str, bytes] = {}
         self.expirations: dict[str, int] = {}
+        self.locks: dict[str, Lock] = {}
         self.unavailable = False
 
     def _maybe_fail(self) -> None:
@@ -91,6 +93,10 @@ class InMemoryKeyValueCache:
         self.expirations[name] = ex
         return True
 
+    def lock(self, name: str, *, timeout: float) -> Lock:
+        self._maybe_fail()
+        return self.locks.setdefault(name, Lock())
+
 
 @dataclass(frozen=True)
 class SentRequest:
@@ -101,6 +107,7 @@ class SentRequest:
     max_retries: int
     stream_response: bool
     timeout: httpx.Timeout | None
+    follow_redirects: object
 
 
 class MockTransportHttp:
@@ -126,6 +133,7 @@ class MockTransportHttp:
                 max_retries=max_retries,
                 stream_response=stream_response,
                 timeout=timeout if isinstance(timeout, httpx.Timeout) else None,
+                follow_redirects=kwargs.get("follow_redirects"),
             )
         )
         return self._client.request(method, url, **kwargs)  # type: ignore[arg-type]
