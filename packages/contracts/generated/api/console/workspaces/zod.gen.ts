@@ -1866,7 +1866,7 @@ export const zImportStatus = z.enum(['completed', 'completed-with-warnings', 'fa
 /**
  * DslImportWarning
  *
- * Portable DSL reference that could not be restored in the target workspace.
+ * Something an import could not carry over as written, such as a reference missing in the target workspace.
  */
 export const zDslImportWarning = z.object({
   code: z.string(),

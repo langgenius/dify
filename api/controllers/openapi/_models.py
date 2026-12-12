@@ -1035,7 +1035,11 @@ class NodeRunPayload(BaseModel):
 
     inputs: dict[str, Any] = Field(
         default_factory=dict,
-        description="Overrides for what the last draft run saved, keyed by variable reference such as #llm.text#",
+        description="Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its "
+        "type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local "
+        "variable name such as arg1 for a template transform. An input the node does not read, or an environment "
+        "variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not "
+        "checked.",
     )
     files: UploadParts | None = Field(
         default=None,
@@ -1044,7 +1048,11 @@ class NodeRunPayload(BaseModel):
 
 
 class AdvancedChatNodeRunPayload(NodeRunPayload):
-    query: str = Field(default="", description="The user message the node sees as sys.query")
+    query: str = Field(
+        default="",
+        description="The user message the node sees as sys.query. Any node other than the start node gets it as the "
+        "#sys.query# input, so a node that does not read sys.query rejects it.",
+    )
 
 
 class WebApp(BaseModel):
