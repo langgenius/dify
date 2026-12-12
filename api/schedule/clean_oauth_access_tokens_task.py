@@ -11,11 +11,11 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import click
-from sqlalchemy import delete, or_, select
+from sqlalchemy import ColumnElement, delete, or_, select
 
 import app
 from configs import dify_config
-from extensions.ext_database import db
+from core.db.session_factory import session_factory
 from models.oauth import OAuthAccessToken
 
 logger = logging.getLogger(__name__)
@@ -23,8 +23,30 @@ logger = logging.getLogger(__name__)
 DELETE_BATCH_SIZE = 500
 
 
+def _delete_next_batch(candidates: ColumnElement[bool]) -> int:
+    """Delete up to ``DELETE_BATCH_SIZE`` rows that match ``candidates`` in one short-lived session.
+
+    Pre: the global session factory is configured. Post: the selected rows are deleted and committed,
+    and the session is closed, so no connection or transaction stays open between batches. Returns the
+    number of rows deleted; 0 means no row matched and nothing was written. On a database error the
+    session rolls back on close and the error propagates.
+    """
+    with session_factory.create_session() as session:
+        ids = session.scalars(select(OAuthAccessToken.id).where(candidates).limit(DELETE_BATCH_SIZE)).all()
+        if ids:
+            session.execute(delete(OAuthAccessToken).where(OAuthAccessToken.id.in_(ids)))
+            session.commit()
+        return len(ids)
+
+
 @app.celery.task(queue="retention")
 def clean_oauth_access_tokens_task():
+    """Delete revoked and expired-but-never-revoked tokens older than the retention window, batch by batch.
+
+    Post: no row revoked before the cutoff, and no unrevoked row that expired before it, is left. Each
+    batch commits on its own, so a failure keeps the batches already deleted and a rerun resumes the
+    cleanup. Recent and still-valid rows are kept.
+    """
     click.echo(click.style("Start clean oauth_access_tokens.", fg="green"))
     retention_days = int(dify_config.OAUTH_ACCESS_TOKEN_RETENTION_DAYS)
     cutoff = datetime.now(UTC) - timedelta(days=retention_days)
@@ -37,13 +59,10 @@ def clean_oauth_access_tokens_task():
     )
 
     total = 0
-    while True:
-        ids = db.session.scalars(select(OAuthAccessToken.id).where(candidates).limit(DELETE_BATCH_SIZE)).all()
-        if not ids:
-            break
-        db.session.execute(delete(OAuthAccessToken).where(OAuthAccessToken.id.in_(ids)))
-        db.session.commit()
-        total += len(ids)
+    deleted = _delete_next_batch(candidates)
+    while deleted:
+        total += deleted
+        deleted = _delete_next_batch(candidates)
 
     end_at = time.perf_counter()
     click.echo(
