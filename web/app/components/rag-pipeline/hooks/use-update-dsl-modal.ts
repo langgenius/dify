@@ -44,6 +44,8 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   // File state
   const [currentFile, setDSLFile] = useState<File>()
   const [fileContent, setFileContent] = useState<string>()
+  const readerRef = useRef<FileReader | null>(null)
+  const canImport = !!currentFile && !!fileContent && !!pipelineId
   // Modal state
   const [show, setShow] = useState(true)
   const [showErrorModal, setShowErrorModal] = useState(false)
@@ -53,17 +55,18 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   const [importId, setImportId] = useState<string>()
   const isCreatingRef = useRef(false)
   const errorModalTimeout = useTimeout()
-  const readFile = (file: File) => {
+  const handleFile = (file?: File) => {
+    readerRef.current?.abort()
+    setDSLFile(file)
+    setFileContent(undefined)
+    if (!file) return
+
     const reader = new FileReader()
+    readerRef.current = reader
     reader.onload = (event) => {
       setFileContent(event.target?.result as string)
     }
     reader.readAsText(file)
-  }
-  const handleFile = (file?: File) => {
-    setDSLFile(file)
-    if (file) readFile(file)
-    if (!file) setFileContent('')
   }
   const notifyError = useCallback(
     (message?: string) => {
@@ -130,11 +133,9 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
     [errorModalTimeout],
   )
   const handleImport: MouseEventHandler = useCallback(async () => {
-    if (isCreatingRef.current) return
+    if (!canImport || isCreatingRef.current) return
     isCreatingRef.current = true
-    if (!currentFile) return
     try {
-      if (!pipelineId || !fileContent) return
       setLoading(true)
       const response = await importDSL({
         body: {
@@ -153,7 +154,7 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
     }
     isCreatingRef.current = false
   }, [
-    currentFile,
+    canImport,
     fileContent,
     pipelineId,
     importDSL,
@@ -178,6 +179,7 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   }, [importId, importDSLConfirm, completeImport, notifyError])
   return {
     currentFile,
+    canImport,
     handleFile,
     show,
     showErrorModal,
