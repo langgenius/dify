@@ -1012,6 +1012,15 @@ class WorkflowConfig(BaseSettings):
         default=100,
     )
 
+    AGENT_NODE_TOOL_CALL_REPLAY_MAX_CHARS: int = Field(
+        description=(
+            "Maximum characters replayed per tool result when the Agent node rebuilds its "
+            "conversation memory with past tool calls. Values <= 0 disable tool-call replay "
+            "and restore text-only history."
+        ),
+        default=300,
+    )
+
     WORKFLOW_MAX_EXECUTION_STEPS: PositiveInt = Field(
         description="Maximum number of steps allowed in a single workflow execution",
         default=500,
