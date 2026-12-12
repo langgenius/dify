@@ -68,7 +68,7 @@ async function renderSidebar({
         <ThemeProvider defaultPreference="light">
           <InitialDetailSidebarMode mode={mode}>
             <HotkeysProvider defaultOptions={{ hotkey: { platform: 'mac' } }}>
-              <div className="flex h-[720px]">
+              <div className="flex h-dvh">
                 <DetailSidebarFrame
                   renderTop={({ expand, onToggle }) => (
                     <header aria-label="Detail sidebar">
@@ -153,8 +153,7 @@ it('uses the real compact viewport without overwriting the desktop preference', 
   expect(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME)).toBeUndefined()
 })
 
-// TODO(https://github.com/langgenius/dify/issues/45933): the following main content wins native hit testing.
-it.fails('keeps the hovered preview actionable without persisting it', async () => {
+it('persists the hovered preview only after clicking the toggle', async () => {
   const screen = await renderSidebar({ mode: 'collapse' })
   const toggle = screen.getByRole('button', { name: 'Toggle detail' })
   await expect.element(screen.getByText('Collapsed content')).toBeVisible()
@@ -167,6 +166,9 @@ it.fails('keeps the hovered preview actionable without persisting it', async () 
   const bounds = element.getBoundingClientRect()
   const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
   expect(element.contains(hit)).toBe(true)
+
+  await userEvent.click(toggle)
+  expect(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME)).toBe('expand')
 })
 
 it('does not turn collapsed bottom actions into a detail preview', async () => {
