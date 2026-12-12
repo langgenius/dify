@@ -83,7 +83,9 @@ Clear the conversation and message links on `message_annotations` before deletin
 
 ### 5. Reclaim resources after commit on a best-effort basis
 
-Collect candidates only from logs selected for deletion. Check known references before reclaiming files. Keep shared or uncertain files, even if that leaves unused storage. Use `UploadFileReclaimer` with full chat history checks for uploaded files. A tool file's originating conversation alone does not establish exclusive ownership.
+Collect candidates only from logs selected for deletion. Use `UploadFileReclaimer` to check surviving file uses, including attachments and file inputs stored in structured payloads. A tool file's originating conversation alone does not establish exclusive ownership. Keep shared or uncertain files, even if that leaves unused storage.
+
+An annotation stores the question and answer independently of the source message. Check the saved content for identifiable Dify images and file links even after detaching the annotation. Saving a reply does not preserve every attachment from the original message or extend a temporary link's expiry. Ordinary chat text can contain copied links or IDs. Cleanup need not search the entire message history for those copies.
 
 After a successful commit, attempt to remove exclusive storage objects such as pause state, temporary leases, and tool files, request collection of retired Agent workspaces, and reclaim eligible uploads. This order avoids removing a file required by a rolled-back batch.
 

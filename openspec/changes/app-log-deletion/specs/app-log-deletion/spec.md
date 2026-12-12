@@ -131,13 +131,27 @@ Dify SHALL delete eligible conversations with their messages and directly owned 
 
 ### Requirement: Reclaim files conservatively on a best-effort basis
 
-Dify SHALL preserve files with known references outside the deletion scope or uncertain ownership. After deleting a log, Dify SHOULD reclaim files identified as exclusive to it. A failure to reclaim a file SHALL leave the committed log result and counts unchanged.
+Dify SHOULD reclaim uploads and tool-generated files used exclusively by deleted logs. Dify SHALL preserve files with uncertain ownership or a surviving use such as an attachment, file input, knowledge base source, or skill asset. If an embedded image or link in a saved annotation's question or answer identifies a Dify file, cleanup SHALL preserve that file. A failure to reclaim a file SHALL leave the committed log result and counts unchanged.
 
 #### Scenario: Keep a file used elsewhere
 
-- **GIVEN** an upload or tool file is also referenced by a retained conversation, knowledge base, or skill
+- **GIVEN** a retained conversation, workflow, knowledge base, or skill also uses an upload or tool file from the selected conversation
 - **WHEN** cleanup removes the matching conversation and its file links
 - **THEN** the shared file stays available to its other users
+
+#### Scenario: Save a model reply as an annotation
+
+- **GIVEN** an operator saves a model reply as an annotation and the saved answer embeds a Dify image and links to a tool-generated PDF
+- **AND** only the original message uses a separate attachment
+- **WHEN** cleanup deletes the source conversation
+- **THEN** the annotation keeps its question and answer and cleanup preserves both the image and the PDF
+- **AND** the separate attachment remains eligible for reclamation
+
+#### Scenario: Warn operators about copied links
+
+- **WHEN** an operator reads the Service API log deletion instructions
+- **THEN** the guidance explains that uploads and tool-generated files may be deleted even if someone copied a link or file ID into an ordinary chat message (including Markdown) or an external system
+- **AND** it advises operators to download independent copies of files they need to keep
 
 #### Scenario: File cleanup fails after log deletion
 

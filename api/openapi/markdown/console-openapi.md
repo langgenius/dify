@@ -3327,6 +3327,55 @@ Enable or disable app API
 | 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /apps/{app_id}/api-log-deletion-enable
+**Return whether Service API log deletion is enabled for the admitted application**
+
+Read whether Service API log deletion is enabled for an application
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | API log deletion status retrieved successfully | **application/json**: [AppApiLogDeletionStatusResponse](#appapilogdeletionstatusresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /apps/{app_id}/api-log-deletion-enable
+**Update whether Service API log deletion is allowed for the admitted application**
+
+Enable or disable Service API log deletion for an application
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [AppApiLogDeletionStatusPayload](#appapilogdeletionstatuspayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | API log deletion status updated successfully | **application/json**: [AppApiLogDeletionStatusResponse](#appapilogdeletionstatusresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /apps/{app_id}/audio-to-text
 Transcript audio to text for chat messages
 
@@ -24911,6 +24960,18 @@ This class is used to store the schema information of an api based tool.
 | id | string |  | Yes |
 | score_threshold | number |  | Yes |
 
+#### AppApiLogDeletionStatusPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| enable_api_log_deletion | boolean | Enable or disable Service API log deletion for this application | Yes |
+
+#### AppApiLogDeletionStatusResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| enable_api_log_deletion | boolean | Whether Service API log deletion is enabled for this application | Yes |
+
 #### AppApiStatusPayload
 
 | Name | Type | Description | Required |
@@ -37288,6 +37349,14 @@ Paginated response body for organization candidate search.
 | configs | [ object ] |  | No |
 | enabled | boolean |  | No |
 
+#### LogDeletionUnsupportedAppModeError
+
+Log deletion is not supported for this application mode.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionUnsupportedAppModeError |  | Log deletion is not supported for this application mode. |  |
+
 #### LogExportEmailNotificationPayload
 
 Set the requester's mail preference for a single export.
@@ -41717,6 +41786,14 @@ This Secret variable cannot be restored to its last run value. Rerun the node th
 | option_source | [StringListSource](#stringlistsource) | Source of options for `select` inputs. Present only when `type` is `select`. | Yes |
 | output_variable_name | string |  | Yes |
 | type | string |  | No |
+
+#### ServiceUnavailableError
+
+The service is temporarily unavailable. Please retry later.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ServiceUnavailableError |  | The service is temporarily unavailable. Please retry later. |  |
 
 #### SessionModel
 
