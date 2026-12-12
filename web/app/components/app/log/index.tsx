@@ -146,6 +146,12 @@ const Logs = ({ appDetail }: ILogsProps) => {
     })
   }
 
+  const handleLimitChange = (nextLimit: number) => {
+    if (nextLimit === limit) return
+    setLimit(nextLimit)
+    if (pageParam !== null) void setPageParam(null)
+  }
+
   if (!ready) return null
 
   return (
@@ -205,7 +211,11 @@ const Logs = ({ appDetail }: ILogsProps) => {
                 <PaginationNext />
               </PaginationNavigation>
               <PaginationPageList />
-              <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
+              <PaginationPageSize
+                value={limit}
+                options={[10, 25, 50]}
+                onValueChange={handleLimitChange}
+              />
             </PaginationContent>
           </Pagination>
         ) : null}
