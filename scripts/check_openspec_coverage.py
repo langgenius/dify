@@ -18,7 +18,6 @@ a table of the scenarios that are knowingly not (fully) verified here:
 
     | Scenario | Status | Note |
     | <scenario title> | untested | why, or what test is missing |
-    | <scenario title> | upstream | the test in another repository |
     | <scenario title> | partial  | what the linked tests do not assert |
 
 The check fails when
@@ -26,9 +25,8 @@ The check fails when
   * a ``spec:`` comment is not directly above a test;
   * two scenarios of one capability have the same slug;
   * a scenario of an opted-in capability has neither a test nor a gap entry;
-  * a gap entry names a scenario that does not exist, is ``untested`` or
-    ``upstream`` although a test references it, or is ``partial`` although no
-    test references it.
+  * a gap entry names a scenario that does not exist, is ``untested`` although a
+    test references it, or is ``partial`` although no test references it.
 
 ``--report`` prints the scenario-to-test table instead of the summary.
 """
@@ -81,7 +79,6 @@ _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 class GapStatus(StrEnum):
     UNTESTED = "untested"
-    UPSTREAM = "upstream"
     PARTIAL = "partial"
 
 
@@ -306,19 +303,19 @@ def check(root: Path) -> Result:
 
 def render_summary(result: Result) -> str:
     lines = [
-        "| Capability | Scenarios | Tested | Partial | Upstream | Untested |",
-        "|---|---:|---:|---:|---:|---:|",
+        "| Capability | Scenarios | Tested | Partial | Untested |",
+        "|---|---:|---:|---:|---:|",
     ]
     for capability in sorted(result.opted_in):
         scenarios = [scenario for scenario in result.scenarios if scenario.capability == capability]
-        counts = {status: 0 for status in GapStatus}
+        counts = dict.fromkeys(GapStatus, 0)
         for gap in result.gaps:
             if gap.capability == capability:
                 counts[gap.status] += 1
         tested = sum(1 for scenario in scenarios if result.tests_for(scenario)) - counts[GapStatus.PARTIAL]
         lines.append(
             f"| {capability} | {len(scenarios)} | {tested} | {counts[GapStatus.PARTIAL]} "
-            f"| {counts[GapStatus.UPSTREAM]} | {counts[GapStatus.UNTESTED]} |"
+            f"| {counts[GapStatus.UNTESTED]} |"
         )
     return "\n".join(lines)
 

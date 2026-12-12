@@ -1191,6 +1191,7 @@ describe('Tidy', () => {
     ])
   })
   // spec: knowledge-tidy/adopt-the-left-statement
+  // spec: knowledge-tidy/edited-chunk-would-be-too-long
   // spec: knowledge-tidy/edit-the-wording-before-rewriting
   // spec: knowledge-tidy/what-the-dialog-shows
   it('adopts one side of a conflict by rewriting the passage in the other document, after showing the edit', async () => {

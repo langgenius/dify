@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the Retrieval Test page of an Agent Knowledge Base: how a workspace member asks a real question (text, images, or both), which retrieval mode answers it, what comes back as evidence, and how runs are kept, reopened and shared by link. It guarantees that what the tester sees is what the knowledge base would actually return for that question, and that every run leaves a record that can be reopened or turned into quality data. It does not cover the tools that agents use to search over MCP ([knowledge-agent-access](../knowledge-agent-access/spec.md)), retrieval and model settings or who holds which role ([knowledge-spaces](../knowledge-spaces/spec.md)), document content and the document viewer ([knowledge-documents](../knowledge-documents/spec.md)), or the management of golden questions, bad cases and evaluations ([knowledge-quality](../knowledge-quality/spec.md)).
+Define the Retrieval Test page of an Agent Knowledge Base: how a workspace member asks a real question (text, images, or both), which retrieval mode answers it, what comes back as evidence, and how runs are kept, reopened and shared by link. It guarantees that what the tester sees is what the knowledge base would actually return for that question, and that every run leaves a record that can be reopened or turned into quality data. What the KnowledgeFS service retrieves for a query — the pipeline of each mode, how query images are searched, ranking, research tasks, and what a stored record still discloses — is specified in the KnowledgeFS repository (`knowledge-fs: openspec/specs/retrieval/spec.md`); this capability specifies the page and the console API around it. It does not cover the tools that agents use to search over MCP ([knowledge-agent-access](../knowledge-agent-access/spec.md)), retrieval and model settings or who holds which role ([knowledge-spaces](../knowledge-spaces/spec.md)), document content and the document viewer ([knowledge-documents](../knowledge-documents/spec.md)), or the management of golden questions, bad cases and evaluations ([knowledge-quality](../knowledge-quality/spec.md)).
 
 ## Requirements
 
@@ -60,7 +60,7 @@ Each selected image SHALL appear in the composer immediately with its own upload
 
 ### Requirement: Offer Fast, Deep and Research Retrieval Modes
 
-The composer SHALL offer exactly three retrieval modes, named **Fast**, **Deep** and **Research**, with **Fast** selected by default; the automatic mode selector available to other callers SHALL NOT be offered on this page. **Fast** and **Deep** SHALL return retrieved chunks only and SHALL NOT produce a generated answer. **Research** SHALL return one generated answer that cites the evidence it was based on.
+The composer SHALL offer exactly three retrieval modes, named **Fast**, **Deep** and **Research**, with **Fast** selected by default; the automatic mode selector available to other callers SHALL NOT be offered on this page. For a **Fast** or **Deep** run the result panel SHALL show the retrieved chunks and no generated answer; for a **Research** run it SHALL show the generated answer followed by the evidence it cites.
 
 #### Scenario: Fast returns chunks without an answer
 
@@ -76,39 +76,6 @@ The composer SHALL offer exactly three retrieval modes, named **Fast**, **Deep**
 
 - **WHEN** a user opens the Retrieval Test page
 - **THEN** the mode control offers **Fast**, **Deep** and **Research** only, **Fast** is selected, and no automatic mode is offered
-
-### Requirement: Run the Retrieval Pipeline of the Selected Mode
-
-Each mode SHALL run its own retrieval pipeline. **Fast** SHALL combine semantic and full-text recall, fuse the candidates and apply the knowledge base's reranking when it is enabled. **Deep** SHALL do the same and additionally expand the candidates through the knowledge graph before the final reranking. **Research** SHALL run as a multi-step task that gathers evidence over several searches and then writes one answer that cites it.
-
-#### Scenario: Fast fuses semantic and full-text recall
-
-- **WHEN** a query runs in **Fast** mode
-- **THEN** semantic and full-text candidates are recalled and fused, and the knowledge base's reranking is applied when it is enabled
-
-#### Scenario: Deep expands through the knowledge graph
-
-- **WHEN** a query runs in **Deep** mode
-- **THEN** the candidates are recalled and fused as in **Fast**, and are additionally expanded through the knowledge graph before the final reranking
-
-#### Scenario: Research works through several steps
-
-- **WHEN** a research task runs
-- **THEN** it searches with several queries, expands through document outlines and optionally the knowledge graph, has the reasoning model judge whether the evidence is sufficient, and then has the reasoning model write one answer that cites the evidence
-
-### Requirement: Treat Query Images According to the Mode
-
-With image queries, **Fast** SHALL search by the image itself and SHALL NOT convert the image to text, whereas **Deep** and **Research** MAY describe the image in text so that full-text recall and reranking can take part.
-
-#### Scenario: Fast searches by the image itself
-
-- **WHEN** a query with an image runs in **Fast** mode
-- **THEN** the search uses the image itself and the image is not converted to text
-
-#### Scenario: Deep or Research describes the image
-
-- **WHEN** a query with an image runs in **Deep** or **Research** mode
-- **THEN** the image may be described in text, so that full-text recall and reranking can take part
 
 ### Requirement: Require the Models the Selected Mode Needs
 
@@ -175,7 +142,7 @@ Each retrieved chunk SHALL be shown as an evidence card with its title, its full
 
 ### Requirement: Open Evidence in Its Source Document
 
-An evidence card SHALL offer **Open**, which takes the user to the source document positioned at that chunk and at the revision the chunk came from; the document view itself is defined in [knowledge-documents](../knowledge-documents/spec.md). Evidence whose source document has since been deleted, or that the user may no longer view, SHALL stay in the result as an unavailable card that shows neither the old text nor **Open**, without hiding the rest of the result.
+An evidence card SHALL offer **Open**, which takes the user to the source document positioned at that chunk and at the revision the chunk came from; the document view itself is defined in [knowledge-documents](../knowledge-documents/spec.md). Evidence the service returns as unavailable, because its document was deleted or the user may no longer view it, SHALL stay in the result as an unavailable card that shows neither the old text nor **Open**, without hiding the rest of the result.
 
 #### Scenario: Open a chunk
 
@@ -221,7 +188,7 @@ The result panel SHALL distinguish four situations, each with its own message: n
 
 ### Requirement: Run Research as a Background Task
 
-Starting a **Research** run SHALL first request a plan and then create a task using the planned budget and result count; only one task SHALL be created per trigger. The task SHALL run in the background, SHALL be addressable by link, and SHALL keep running if the user leaves the page. While the selected task is running the composer SHALL be locked and the panel SHALL show the task's stages and the chunks found so far.
+Starting a **Research** run SHALL first request a plan and then create a task using the planned budget and result count; only one task SHALL be created per trigger. The task runs in the KnowledgeFS service independently of the page; the page SHALL make it addressable by link and SHALL show its current state when that link is opened again. While the selected task is running the composer SHALL be locked and the panel SHALL show the task's stages and the chunks found so far.
 
 #### Scenario: Start a research task
 
@@ -250,11 +217,11 @@ Starting a **Research** run SHALL first request a plan and then create a task us
 
 - **GIVEN** a research task is running
 - **WHEN** the user leaves the page and later opens the task's link
-- **THEN** the task has kept running in the background and is shown in its current state
+- **THEN** the page shows the task in the state the service now reports, and does not start a new task
 
 ### Requirement: Stream Research Progress and the Answer
 
-While a research task is selected the page SHALL follow its progress live: stage changes SHALL update the process log, and the answer SHALL appear incrementally as it is written. If the live connection ends before the task finishes, the page SHALL resume from the last progress it received, and it SHALL fall back to periodic refreshing when live progress is unavailable. A completed task SHALL show its saved final answer and evidence, also when it is reopened later.
+While a research task is selected the page SHALL follow its progress live: stage changes SHALL update the process log, and the answer SHALL appear incrementally as it is written. If the live connection ends before the task finishes, the page SHALL ask for the progress after the last event it received, and it SHALL fall back to periodic refreshing when live progress is unavailable. A completed task SHALL show its saved final answer and evidence, also when it is reopened later.
 
 #### Scenario: Watch the answer being written
 
@@ -266,7 +233,7 @@ While a research task is selected the page SHALL follow its progress live: stage
 
 - **GIVEN** a research task is running and its live progress connection times out
 - **WHEN** the page reconnects
-- **THEN** progress continues from the last received event without repeating or losing stages
+- **THEN** the page requests the events after the last one it received, and the process log shows each stage once
 
 #### Scenario: Reopen a finished task
 
@@ -303,7 +270,7 @@ Numbered citations in a research answer, written as `[n]`, SHALL be links when `
 
 ### Requirement: Cancel, Fail and Retry Research Tasks
 
-A user with query permission SHALL be able to cancel a running research task with **Cancel**; a canceled task SHALL be kept in history. Canceling a task that has already finished SHALL be refused. A failed task SHALL keep the evidence found before the failure visible, and SHALL offer **Retry** only when the failure can be retried; when the failure requires a change first, it SHALL instead offer a link to where it can be fixed.
+A user with query permission SHALL be able to cancel a running research task with **Cancel**; a canceled task SHALL stay listed in history. When the service refuses a cancel, the page SHALL show an error and keep the state the service reports. A failed task SHALL keep the evidence found before the failure visible, and SHALL offer **Retry** only when the failure can be retried; when the failure requires a change first, it SHALL instead offer a link to where it can be fixed.
 
 #### Scenario: Retry a failed research task
 

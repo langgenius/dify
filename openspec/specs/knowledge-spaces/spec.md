@@ -4,6 +4,8 @@
 
 Define the Agent Knowledge Base as a container: how workspace members find, create, open, monitor and delete one, and which members may do what inside it. A member who can see a knowledge base can always tell whether it is ready, what needs attention and which actions their permissions allow.
 
+Dify decides who may see and change a knowledge base and what the pages show. What the KnowledgeFS service does for the knowledge base behind it — provisioning it once, computing its health, query figures and findings, keeping its activity history, enforcing its limits and removing its content after deletion — is specified in the KnowledgeFS repository (`knowledge-fs: openspec/specs/spaces/spec.md`).
+
 This capability does not cover the configuration form ([Knowledge Space Settings](../knowledge-space-settings/spec.md)), document and upload handling ([Knowledge Documents](../knowledge-documents/spec.md)), data source setup and sync ([Knowledge Sources](../knowledge-sources/spec.md)), retrieval testing ([Knowledge Retrieval](../knowledge-retrieval/spec.md)), quality review ([Knowledge Quality](../knowledge-quality/spec.md)), Tidy ([Knowledge Tidy](../knowledge-tidy/spec.md)), personal agent connections ([Knowledge Agent Access](../knowledge-agent-access/spec.md)) or upgrading a Classic Knowledge Base ([Knowledge Upgrade](../knowledge-upgrade/spec.md)).
 
 ## Requirements

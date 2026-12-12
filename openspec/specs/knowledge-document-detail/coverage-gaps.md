@@ -6,7 +6,6 @@ not listed here is referenced by at least one test (`spec: knowledge-document-de
 `--report` prints the full scenario-to-test table.
 
 - `untested`: no automated test. The note says what is missing.
-- `upstream`: verified only by tests in the knowledge-fs repository, which this check cannot see.
 - `partial`: a test references the scenario but does not assert the part named in the note.
 
 | Scenario                                      | Status   | Note                                                                                                                                                                                                                 |
@@ -27,4 +26,3 @@ not listed here is referenced by at least one test (`spec: knowledge-document-de
 | Reserved field name                           | untested | Reserved names are not asserted one by one                                                                                                                                                                           |
 | Read-only member                              | untested | Read-only state of the Meta Data panel is untested; name validation is covered by "validates a metadata name in the metadata drawer before submitting it"                                                            |
 | Models are not configured                     | partial  | Session restore is covered by "restores an accepted re-index after the document page remounts"                                                                                                                       |
-| Confirmed re-index from the header            | untested | Backend behaviour; needs a full-stack test (see knowledge-documents)                                                                                                                                                 |

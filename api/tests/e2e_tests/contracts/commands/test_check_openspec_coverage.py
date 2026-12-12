@@ -193,7 +193,7 @@ def test_a_malformed_reference_fails(tmp_path: Path) -> None:
     ("gaps", "message"),
     [
         ("| Save succeeds | untested | Not written yet |\n", "is 'untested' but a test references it"),
-        ("| Save succeeds | upstream | Checked in another repository |\n", "is 'upstream' but a test references it"),
+        ("| Save succeeds | upstream | Checked in another repository |\n", "unknown status 'upstream'"),
         ("| Delete a note | untested | Not written yet |\n", "'Delete a note' is not a scenario of notes"),
         ("| Save succeeds | someday | Not written yet |\n", "unknown status 'someday'"),
         ("| Save succeeds | partial | — |\n", "needs a note"),
@@ -274,7 +274,7 @@ def test_command_reports_a_summary_and_exits_non_zero_on_problems(
     repo = notes_repo(tmp_path, python_test=BOTH_SCENARIOS_TESTED)
 
     assert coverage.main(["--root", str(repo)]) == 0
-    assert "| notes | 2 | 2 | 0 | 0 | 0 |" in capsys.readouterr().out
+    assert "| notes | 2 | 2 | 0 | 0 |" in capsys.readouterr().out
 
     (repo / "api/tests/unit_tests/test_notes.py").write_text("", encoding="utf-8")
 

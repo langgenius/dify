@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the Quality page of an Agent Knowledge Base, where the people who maintain a knowledge base keep a set of golden questions with the evidence each should retrieve, review bad cases captured from real retrievals, and run evaluations that replay the golden questions to see whether the expected evidence is still found. It guarantees that this reference set stays truthful when source documents change, and that an evaluation reports exactly which expected passages were hit or missed. It does not cover running ad-hoc queries or how a bad case or golden question is first captured from a result ([knowledge-retrieval](../knowledge-retrieval/spec.md)), document lifecycle and publication ([knowledge-documents](../knowledge-documents/spec.md), [knowledge-sources](../knowledge-sources/spec.md)), roles and retrieval settings ([knowledge-spaces](../knowledge-spaces/spec.md)), or content clean-up suggestions ([knowledge-tidy](../knowledge-tidy/spec.md)).
+Define the Quality page of an Agent Knowledge Base, where the people who maintain a knowledge base keep a set of golden questions with the evidence each should retrieve, review bad cases captured from real retrievals, and run evaluations that replay the golden questions to see whether the expected evidence is still found. It guarantees that the page shows the status, reasons and results the knowledge service reports, that every change needs edit permission and, where it cannot be undone, a confirmation, and that an interrupted action can be repeated without doing it twice. How a golden question's status is derived and kept through source changes, how evidence is matched, how bad cases are captured automatically, and how evaluation runs are admitted, executed and scored is defined by the knowledge service (knowledge-fs: `openspec/specs/quality-evaluation/spec.md`). It does not cover running ad-hoc queries or how a bad case or golden question is first captured from a result ([knowledge-retrieval](../knowledge-retrieval/spec.md)), document lifecycle and publication ([knowledge-documents](../knowledge-documents/spec.md), [knowledge-sources](../knowledge-sources/spec.md)), roles and retrieval settings ([knowledge-spaces](../knowledge-spaces/spec.md)), or content clean-up suggestions ([knowledge-tidy](../knowledge-tidy/spec.md)).
 
 ## Requirements
 
@@ -93,7 +93,7 @@ In the golden-question dialog, **Find evidence** SHALL take a pasted passage or 
 #### Scenario: Search for evidence
 
 - **WHEN** an editor runs **Find evidence** with a pasted passage or a description of at most 8,000 characters
-- **THEN** up to 5 matching document passages whose similarity is at least 70% are returned, each with its text, its location in the document and its similarity
+- **THEN** the console asks the knowledge service for up to 5 matching document passages whose similarity is at least 70%, and the dialog shows each returned passage with its text, its location in the document and its similarity
 
 #### Scenario: Select more than one passage
 
@@ -105,71 +105,43 @@ In the golden-question dialog, **Find evidence** SHALL take a pasted passage or 
 - **WHEN** an editor opens **Edit** on a golden question with bound passages
 - **THEN** the passages already bound are shown with their current text
 
-### Requirement: Derive Golden Question Status From Its Evidence
+### Requirement: Show Each Golden Question's Status and Its Reason
 
-Every golden question SHALL show one status: **Active** when it has at least one expected evidence passage and its sources are available, **Draft** when it has none, **Stale** when a bound passage no longer exists, and **Paused** when a document it depends on is disabled. **Stale** and **Paused** SHALL explain the reason next to the status. Only **Active** questions SHALL take part in evaluations.
-
-#### Scenario: A draft becomes active
-
-- **GIVEN** a golden question with the status **Draft**
-- **WHEN** an editor binds at least one valid passage to it and saves
-- **THEN** its status becomes **Active**
+The list SHALL show one status for every golden question, taken from what the knowledge service reports: **Active**, **Draft**, **Stale** when the service marks the question stale, and **Paused** when the service reports an active question whose source document is disabled. **Stale** and **Paused** SHALL explain the reason next to the status, and the golden-question dialog SHALL warn before saving a question without evidence.
 
 #### Scenario: Evidence is cleared
 
 - **GIVEN** an **Active** golden question
-- **WHEN** an editor removes all of its passages and saves
-- **THEN** the dialog warns "No evidence selected; this question will be saved as a draft." before saving, and the status becomes **Draft**
+- **WHEN** an editor removes all of its passages in the dialog
+- **THEN** the dialog warns "No evidence selected; this question will be saved as a draft." before saving, and after the save the list shows the status the service returned
 
-### Requirement: Keep Golden Questions Truthful When Sources Change
+#### Scenario: A stale question shows its reason
 
-Golden questions SHALL survive changes to the documents they point to. A golden question SHALL follow a bound passage that is carried over into a new revision, SHALL become **Stale** when its source document is deleted or an update removes a bound passage, and SHALL be **Paused** while a source document is disabled. Deleting and disabling documents is defined in [knowledge-documents](../knowledge-documents/spec.md).
+- **GIVEN** the knowledge service reports a golden question as stale because its source was deleted
+- **WHEN** a user opens the Golden questions tab
+- **THEN** the question is listed with its question, annotation and tags, the status **Stale** and the reason "Source deleted. Rebind the evidence."
 
-#### Scenario: The source document is deleted
+#### Scenario: A paused question shows its reason
 
-- **GIVEN** an **Active** golden question bound to a passage of one document
-- **WHEN** that document is deleted
-- **THEN** the golden question remains in the list with its question, annotation and tags, with the status **Stale** and the reason "Source deleted. Rebind the evidence.", and it no longer retains copied text of the removed source
+- **GIVEN** the knowledge service reports an active golden question whose source document is disabled
+- **WHEN** a user opens the Golden questions tab
+- **THEN** the question is listed with the status **Paused** and the reason "Document disabled. Re-enable it to resume evaluation."
 
-#### Scenario: The source document is disabled and re-enabled
+#### Scenario: A question without a recorded status
 
-- **GIVEN** an **Active** golden question bound to a passage of one document
-- **WHEN** that document is disabled, and later enabled again
-- **THEN** the golden question shows **Paused** with the reason "Document disabled. Re-enable it to resume evaluation." while the document is disabled, and **Active** again afterwards without any edit
-
-#### Scenario: Evaluate while a source is unavailable
-
-- **GIVEN** one golden question is **Stale** and another is **Paused**
-- **WHEN** an editor starts an evaluation
-- **THEN** neither question is replayed and neither counts toward the run's total
-
-#### Scenario: The bound passage is carried over into a new revision
-
-- **GIVEN** an **Active** golden question bound to a passage of one document
-- **WHEN** the document is updated and the passage is carried over into the new revision
-- **THEN** the golden question follows the passage and stays **Active**
-
-#### Scenario: An update removes the bound passage
-
-- **GIVEN** an **Active** golden question bound to a passage of one document
-- **WHEN** the document is updated and the passage is removed
-- **THEN** the golden question is kept with its question, annotation and tags and becomes **Stale** with the reason "Source deleted. Rebind the evidence."
-
-#### Scenario: A stale question waits for new evidence
-
-- **GIVEN** a **Stale** golden question
-- **WHEN** no editor has bound new evidence to it
-- **THEN** it stays **Stale**
+- **GIVEN** the knowledge service returns a golden question without a recorded lifecycle status
+- **WHEN** the console reads it
+- **THEN** it is shown as **Active** when it has expected evidence and as **Draft** when it has none
 
 ### Requirement: Import Golden Questions From CSV
 
-An editor SHALL be able to import golden questions with **Import CSV** from a file of bounded size, columns and row count. The dialog SHALL preview the file before anything is saved, SHALL name the problem when a file is refused, and SHALL report the outcome of the import. On import, each row's evidence SHALL be matched to a document passage: a row with a match SHALL be created as **Active**, and a row without one as **Draft** with its evidence text kept.
+An editor SHALL be able to import golden questions with **Import CSV** from a file of bounded size, columns and row count. The dialog SHALL preview the file before anything is saved, SHALL name the problem when a file is refused, and SHALL report the outcome of the import as the numbers of active and draft golden questions the knowledge service created.
 
 #### Scenario: Import a mixed file
 
-- **GIVEN** a CSV with 3 valid rows, two of which quote passages that exist in the knowledge base
-- **WHEN** an editor imports it
-- **THEN** the dialog reports "Import complete" with 2 active and 1 draft golden questions created
+- **GIVEN** a CSV with 3 valid rows
+- **WHEN** an editor imports it and the knowledge service creates 2 of them as active and 1 as a draft
+- **THEN** all rows were sent in one import request and the dialog reports "Import complete" with 2 active and 1 draft golden questions created
 
 #### Scenario: The file has too many rows
 
@@ -201,11 +173,6 @@ An editor SHALL be able to import golden questions with **Import CSV** from a fi
 - **WHEN** an editor chooses a file that is larger than 1 MB, that does not have exactly the columns `question`, `evidence` and `tags`, or that has no data row
 - **THEN** the file is refused and the dialog names the problem
 
-#### Scenario: A row's evidence matches no passage
-
-- **WHEN** an imported row's evidence cannot be matched to a document passage
-- **THEN** the row is created as a **Draft** golden question with its evidence text kept
-
 #### Scenario: An import is running
 
 - **WHEN** an import has been started and has not finished
@@ -234,7 +201,7 @@ An editor SHALL be able to delete one golden question from its row menu, or seve
 
 ### Requirement: Collect Bad Cases From Retrieval Records
 
-The **Bad cases** tab SHALL list retrievals that were judged poor. A bad case SHALL always refer to one saved retrieval record and carry a reason. Bad cases SHALL come from editors flagging a result on the Retrieval Test page ([knowledge-retrieval](../knowledge-retrieval/spec.md)) and from automatic capture. A retrieval record SHALL have at most one unresolved bad case at a time. Ignored bad cases SHALL NOT be listed.
+The **Bad cases** tab SHALL list retrievals that were judged poor, each referring to one saved retrieval record and carrying a reason: those an editor flagged on the Retrieval Test page ([knowledge-retrieval](../knowledge-retrieval/spec.md)) and those the knowledge service captured automatically. Ignored bad cases SHALL NOT be listed. After a workflow retrieval that returned no evidence, Dify SHALL ask the knowledge service in the background to classify it, without affecting the workflow.
 
 #### Scenario: A flagged retrieval appears in the list
 
@@ -245,13 +212,14 @@ The **Bad cases** tab SHALL list retrievals that were judged poor. A bad case SH
 #### Scenario: Flag the same record twice
 
 - **GIVEN** a retrieval record already has an unresolved bad case
-- **WHEN** a second bad case is recorded for the same record through the API
-- **THEN** the request is refused as a conflict and no duplicate appears in the list
+- **WHEN** an editor flags the same record again and the knowledge service refuses it as a conflict
+- **THEN** the page treats the record as already being an open bad case and no duplicate appears in the list
 
-#### Scenario: A retrieval finds nothing although the answer exists
+#### Scenario: An empty workflow retrieval is reported for classification
 
-- **WHEN** a workflow retrieval or an agent investigation finds no evidence although the knowledge base appears to contain the answer
-- **THEN** a bad case is captured automatically for that retrieval record
+- **WHEN** a knowledge retrieval step of a workflow returns no evidence
+- **THEN** the step still succeeds, and Dify asks the knowledge service in the background to classify it, under one event identifier that is reused when the request is retried, so that a retrieval miss appears as a bad case
+- **AND** a failure to queue or deliver that request never changes the outcome of the workflow
 
 #### Scenario: Read a bad case row
 
@@ -316,7 +284,7 @@ An editor SHALL be able to resolve a bad case in two ways: **To golden question*
 
 ### Requirement: Run an Evaluation Over the Active Golden Questions
 
-An editor SHALL be able to start an evaluation with **Run evaluation** in a chosen retrieval mode. Starting SHALL queue one background run that replays every active golden question against the knowledge base as it is published at that moment, and SHALL open the run's report. An evaluation that has no question to replay, has too many, or cannot retrieve in the chosen mode SHALL be refused. Repeating a start whose outcome was unknown SHALL NOT create a second run.
+An editor SHALL be able to start an evaluation with **Run evaluation** in a chosen retrieval mode. Starting SHALL ask the knowledge service for one run over all active golden questions and SHALL open the run's report. When the service refuses the run, the dialog SHALL show the refusal and no report SHALL open. Repeating a start whose outcome is unknown SHALL carry the same idempotency key, so that it cannot create a second run.
 
 #### Scenario: Start an evaluation
 
@@ -327,31 +295,20 @@ An editor SHALL be able to start an evaluation with **Run evaluation** in a chos
 #### Scenario: No active golden question exists
 
 - **GIVEN** every golden question is a draft
-- **WHEN** an editor starts an evaluation
-- **THEN** no run is created and an error explains that at least one active golden question is needed
+- **WHEN** an editor starts an evaluation and the knowledge service refuses it
+- **THEN** no report opens and the refusal is shown as an error
 
 #### Scenario: The start request times out and is retried
 
 - **GIVEN** an editor started an evaluation and the response was lost
 - **WHEN** the editor selects **Start evaluation** again with the same mode
-- **THEN** at most one run exists for the two attempts
+- **THEN** the second request carries the same idempotency key as the first, so at most one run exists for the two attempts
+- **AND** a start after a definitive refusal, or in another mode, carries a new key
 
 #### Scenario: Open the evaluation dialog
 
 - **WHEN** an editor opens **Run evaluation**
 - **THEN** the dialog states how many active golden questions will be replayed, counted across the whole set and not only the rows currently loaded, states that drafts and stale questions are skipped, and offers the retrieval modes **Fast**, **Deep** and **Research** with **Fast** selected each time the dialog opens
-
-#### Scenario: Too many active golden questions
-
-- **GIVEN** the knowledge base has more than 1,000 active golden questions
-- **WHEN** an editor starts an evaluation
-- **THEN** the evaluation is refused and no run is created
-
-#### Scenario: The knowledge base is not ready for the chosen mode
-
-- **GIVEN** the knowledge base is not ready to retrieve in the chosen mode
-- **WHEN** an editor starts an evaluation
-- **THEN** the evaluation is refused and no run is created
 
 ### Requirement: List Evaluation Runs
 
@@ -381,7 +338,7 @@ The **Evaluations** tab SHALL list runs with their creation time, status, retrie
 
 ### Requirement: Report Evaluation Progress and Results
 
-A run's report SHALL show the evidence hit rate, the number of questions hit and missed, the progress, and one row per question with its status, the number of expected passages found out of the number expected, and how long its retrieval took. While a run is queued or running, the report SHALL refresh on its own and say that the run continues in the background. A run that could not be executed SHALL say so and advise checking the retrieval configuration.
+A run's report SHALL show, as the knowledge service reports them, the evidence hit rate, the number of questions hit and missed, the progress, and one row per question with its status, the expected passages found out of those expected, and how long its retrieval took. While a run is queued or running, the report SHALL refresh on its own and say that the run continues in the background. A run that could not be executed SHALL say so and advise checking the retrieval configuration.
 
 #### Scenario: Follow a running evaluation
 
@@ -399,29 +356,15 @@ A run's report SHALL show the evidence hit rate, the number of questions hit and
 - **WHEN** a report cannot be loaded
 - **THEN** an error is shown with actions to go back to the runs and to reload
 
-### Requirement: Score an Evaluation by Evidence Hits
-
-A question SHALL count as hit when its expected passages were retrieved as its evidence match policy requires. The evidence hit rate SHALL be the share of hit questions among those completed. A run SHALL end as **Passed** only when every question was hit, and as **Failed** otherwise.
-
 #### Scenario: One question misses its evidence
 
-- **GIVEN** a run over 10 questions in which 9 retrieved all expected passages and 1 retrieved one of its two expected passages under **Require all**
-- **WHEN** the run completes
+- **GIVEN** the knowledge service reports a finished run over 10 questions in which 9 were hit and 1 found one of its two expected passages
+- **WHEN** a user opens the run's report
 - **THEN** the report shows a 90% evidence hit rate, 9 hit and 1 missed, that question shows 1 / 2 passages found, and the run's status is **Failed**
-
-#### Scenario: Require all and Require any
-
-- **WHEN** a question's retrieval is scored
-- **THEN** the question counts as hit when all of its expected passages were retrieved under **Require all**, or at least one of them under **Require any**
-
-#### Scenario: Every question is hit
-
-- **WHEN** a run completes and every question was hit
-- **THEN** the run's status is **Passed**
 
 ### Requirement: Show Which Expected Passages Were Hit or Missed
 
-From a report row, the user SHALL be able to open "Evidence hit details", which lists every expected passage of that question in two groups, **Hit** and **Missed**, each with its count. A passage that no longer exists, or that the viewer is no longer allowed to see, SHALL be listed in its group with a notice instead of its text. If the details cannot be loaded, the dialog SHALL say so and offer **Reload**.
+From a report row, the user SHALL be able to open "Evidence hit details", which lists every expected passage of that question in two groups, **Hit** and **Missed**, each with its count. A passage that the knowledge service reports as no longer available SHALL be listed in its group with a notice instead of its text. If the details cannot be loaded, the dialog SHALL say so and offer **Reload**.
 
 #### Scenario: Inspect a missed question
 
@@ -429,9 +372,9 @@ From a report row, the user SHALL be able to open "Evidence hit details", which 
 - **WHEN** the user opens its evidence details
 - **THEN** one passage is listed under **Hit** and one under **Missed**, each group with its count and each passage with its document name, its location in the document, its page when known, and its text
 
-#### Scenario: An expected passage was deleted after the run
+#### Scenario: An expected passage is no longer available
 
-- **GIVEN** a report whose question expected a passage that no longer exists because its document has since been deleted, or that the viewer is no longer allowed to see
+- **GIVEN** a report whose question expected a passage that the knowledge service reports as no longer available, because it no longer exists or the viewer is no longer allowed to see it
 - **WHEN** the user opens the evidence details
 - **THEN** that passage is listed in its group with the notice that the historical passage is no longer available, and no text is shown for it
 
@@ -471,22 +414,6 @@ Viewing golden questions, bad cases, evaluation runs and reports SHALL require r
 - **GIVEN** a user with read permission and without edit permission
 - **WHEN** the user opens the Evaluations tab and a report
 - **THEN** runs and reports are shown with **View report**, **Run evaluation** is not offered, and the evaluation dialog cannot be opened from the report
-
-### Requirement: Keep Quality Results Advisory
-
-Golden questions, bad cases and evaluation results SHALL inform the people maintaining a knowledge base and SHALL NOT gate it: a failed evaluation, a stale golden question or an open bad case SHALL NOT block or roll back document processing, publication or querying. An evaluation SHALL run only when an editor starts one; processing or syncing documents SHALL NOT start one.
-
-#### Scenario: Publish after a failed evaluation
-
-- **GIVEN** the most recent evaluation run ended as **Failed**
-- **WHEN** a document is added or updated in the knowledge base
-- **THEN** the document is processed and published as usual and queries keep being answered
-
-#### Scenario: Documents are synced
-
-- **GIVEN** a knowledge base with active golden questions
-- **WHEN** its sources are synced and new document revisions are published
-- **THEN** no evaluation run is created until an editor starts one
 
 ## Verification References
 

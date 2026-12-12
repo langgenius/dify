@@ -6,7 +6,6 @@ not listed here is referenced by at least one test (`spec: knowledge-documents/<
 `--report` prints the full scenario-to-test table.
 
 - `untested`: no automated test. The note says what is missing.
-- `upstream`: verified only by tests in the knowledge-fs repository, which this check cannot see.
 - `partial`: a test references the scenario but does not assert the part named in the note.
 
 | Scenario                                                | Status   | Note                                                                                                                                                                                                 |
@@ -35,11 +34,9 @@ not listed here is referenced by at least one test (`spec: knowledge-documents/<
 | Unchanged or blank name                                 | untested | Save-disabled rule is untested                                                                                                                                                                       |
 | Selection contains a document that cannot be downloaded | partial  | 500 MB cap: `api/tests/unit_tests/services/knowledge_fs/test_download_service.py` › `test_build_zip_rejects_oversized_batch_before_storage_reads` (api-unit)                                         |
 | Member lacks download permission                        | untested | Web menu state for a member without the permission is not asserted                                                                                                                                   |
-| Disable and re-enable                                   | partial  | Skipping disabled documents during a source sync is backend behaviour with no test in this repository                                                                                                |
 | Document is queued, processing or failed                | partial  | The row-menu state is not asserted separately                                                                                                                                                        |
 | Member cancels the prompt                               | partial  | Covers the confirm path; the cancel path is not asserted                                                                                                                                             |
-| Passage edit is overwritten                             | untested | Only the warning text is tested here; the overwrite itself is backend behaviour and needs a full-stack test                                                                                          |
-| Rebuild fails or is interrupted                         | partial  | Asserts the displayed status only; keeping the revision searchable is backend behaviour and needs a full-stack test                                                                                  |
+| Rebuild fails or is interrupted                         | partial  | Only an interrupted (cancelled) re-index is asserted; a failed one is not                                                                                                                            |
 | No tasks                                                | partial  | The empty sentence itself is not asserted                                                                                                                                                            |
 | Panel description and task states                       | partial  | Each state label is not asserted individually                                                                                                                                                        |
 | States update while work is active                      | partial  | The 5-second bound is not measured                                                                                                                                                                   |

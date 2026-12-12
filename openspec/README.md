@@ -5,7 +5,7 @@ Two kinds of specification live here, in separate directories.
 | Directory                             | What it holds                                                                                                                                                                            | Shape of an entry                                                                               |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `specs/<capability>/spec.md`          | **Product design**: the behaviour the product promises today, one capability per folder                                                                                                  | Purpose (the goal) → Requirements (`SHALL`) → Scenarios (`WHEN` / `THEN`, the acceptance cases) |
-| `specs/<capability>/coverage-gaps.md` | The scenarios of the capability that no test in this repository fully verifies, each with the reason. Its presence opts the capability in to the coverage check                          | One table row per gap: scenario, `untested` / `upstream` / `partial`, note                      |
+| `specs/<capability>/coverage-gaps.md` | The scenarios of the capability that no test in this repository fully verifies, each with the reason. Its presence opts the capability in to the coverage check                          | One table row per gap: scenario, `untested` / `partial`, note                                   |
 | `architecture/<topic>.md`             | **Architecture and code rules for the whole repository**: constraints the team keeps, each distilled from a fix in the history or from a convention the repository documents or enforces | Rule → Why + Evidence (commits, convention source) → Test case                                  |
 
 `changes/archive/` keeps the change folders that were archived before specs were edited in place.
@@ -31,6 +31,23 @@ Follow [`.agents/skills/dify-openspec/SKILL.md`](../.agents/skills/dify-openspec
    its implementation lists its new scenarios as `untested`; the implementation removes those
    entries as it adds the tests. Executable end-to-end scenarios are added with the
    implementation, not at proposal time.
+
+## Which repository owns a requirement
+
+A requirement is written in the repository whose code produces the outcome, and is verified by
+that repository's tests.
+
+- **Here** (`specs/knowledge-*`): what Dify does around the knowledge service. What a page shows
+  and asks, client-side validation, what the console API validates and authorises, the feature
+  switch, upload staging, the upgrade of classic datasets, and agent access over OAuth and MCP.
+- **In the knowledge-fs repository** (`openspec/specs/`): what the KnowledgeFS service decides or
+  does. How documents are parsed, indexed and published, what a scan or an evaluation computes,
+  when a model is called, what retrieval returns, how decisions survive a new revision,
+  service-side limits, quotas, conflicts and idempotency.
+
+A behaviour that spans both is split: the service rule there, the page's reaction to it here. A
+Dify spec points to the KnowledgeFS spec it relies on by repository and path, and neither
+repository lists the other's tests as proof.
 
 ## How a scenario is verified
 
@@ -58,18 +75,18 @@ def test_conflict_detection_requires_cost_acknowledgment(): ...
   verify, and Cucumber runs them straight from the spec (see `e2e/AGENTS.md`). Do not repeat an
   executable scenario as a Markdown `#### Scenario:`.
 - **`coverage-gaps.md`** is the only hand-written list, and it holds only what is _not_ verified:
-  `untested` (no test), `upstream` (verified only in another repository, which the check cannot
-  see) and `partial` (a test references the scenario but does not assert the part in the note).
+  `untested` (no test) and `partial` (a test references the scenario but does not assert the
+  part named in the note).
 
 `python scripts/check_openspec_coverage.py` runs in CI and fails when the two sides disagree:
 
-| Situation                                                                                                                      | Result |
-| ------------------------------------------------------------------------------------------------------------------------------ | ------ |
-| A test references a scenario or capability that does not exist (the scenario was renamed or removed)                           | fails  |
-| A `spec:` comment is not directly above a test                                                                                 | fails  |
-| A scenario of an opted-in capability has neither a test nor a gap entry                                                        | fails  |
-| A gap entry is `untested` or `upstream` although a test now references the scenario, or names a scenario that no longer exists | fails  |
-| A gap entry is `partial` although no test references the scenario                                                              | fails  |
+| Situation                                                                                                        | Result |
+| ---------------------------------------------------------------------------------------------------------------- | ------ |
+| A test references a scenario or capability that does not exist (the scenario was renamed or removed)             | fails  |
+| A `spec:` comment is not directly above a test                                                                   | fails  |
+| A scenario of an opted-in capability has neither a test nor a gap entry                                          | fails  |
+| A gap entry is `untested` although a test now references the scenario, or names a scenario that no longer exists | fails  |
+| A gap entry is `partial` although no test references the scenario                                                | fails  |
 
 `python scripts/check_openspec_coverage.py --report` prints the full scenario-to-test table. That
 table is generated on demand and is never committed. The check proves that a test claims a

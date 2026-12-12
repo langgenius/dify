@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the single-document view of an Agent Knowledge Base: what a member can read about one document (its outline, chunks, extracted images, facts and index figures), which revision is shown, how custom metadata is edited, and how a re-index is started, followed and cancelled from that view. It guarantees that the content shown is the content retrieval uses for that revision, and that a failed or interrupted re-index never hides the last ready revision. It does not cover the document list, upload, bulk actions or the tasks panel rules ([knowledge-documents](../knowledge-documents/spec.md)), source synchronisation ([knowledge-sources](../knowledge-sources/spec.md)), or editing passages to resolve conflicts ([knowledge-tidy](../knowledge-tidy/spec.md)).
+Define the single-document view of an Agent Knowledge Base: what a member can read about one document (its outline, chunks, extracted images, facts and index figures), which revision is shown, how custom metadata is edited, and how a re-index is started, followed and cancelled from that view. It guarantees that the content shown is the content retrieval uses for that revision, and that a failed or interrupted re-index never hides the last ready revision. It does not cover the document list, upload, bulk actions or the tasks panel rules ([knowledge-documents](../knowledge-documents/spec.md)), source synchronisation ([knowledge-sources](../knowledge-sources/spec.md)), or editing passages to resolve conflicts ([knowledge-tidy](../knowledge-tidy/spec.md)). What the KnowledgeFS service serves and enforces for a document — its chunks, revisions, metadata rules, re-indexing and tasks — is specified in the knowledge-fs repository (knowledge-fs: `openspec/specs/document-ingestion/spec.md`); this capability covers the view.
 
 ## Requirements
 
@@ -131,7 +131,7 @@ The system SHALL show facts about the document and the shown revision, and index
 
 ### Requirement: Edit custom metadata of a document
 
-The system SHALL let a member with document-write permission add, change and remove custom metadata values on a document, choosing each value from the knowledge base's metadata fields or creating a new field in place. Changes SHALL be saved together when the member presses Save and discarded on Cancel. A save SHALL be refused when the document was changed by someone else after editing began. Editing metadata SHALL NOT reprocess the document.
+The system SHALL let a member with document-write permission add, change and remove custom metadata values on a document, choosing each value from the knowledge base's metadata fields or creating a new field in place. Changes SHALL be saved together on Save and discarded on Cancel. Each save SHALL name the document version the editor opened with, so that the service can refuse a stale save (knowledge-fs: `openspec/specs/document-ingestion/spec.md`). The editor SHALL NOT start a re-index.
 
 #### Scenario: Nothing changed
 
@@ -155,7 +155,7 @@ The system SHALL let a member with document-write permission add, change and rem
 
 ### Requirement: Validate metadata field types and names
 
-The system SHALL give every metadata field a type of text, number or time, and SHALL accept a field name only when it is well-formed, unique in the knowledge base and not a reserved name.
+The web app SHALL offer the field types text, number and time, and SHALL validate a field name before sending it: well-formed, unique in the knowledge base and not a reserved name. The service enforces its own type and name rules (knowledge-fs: `openspec/specs/document-ingestion/spec.md`).
 
 #### Scenario: Invalid field name
 
@@ -174,7 +174,7 @@ The system SHALL give every metadata field a type of text, number or time, and S
 
 ### Requirement: Manage the knowledge base's metadata fields
 
-The system SHALL let a member with document-write permission create, rename and delete metadata fields for the whole knowledge base from the Meta Data panel of the Documents page, applying the same naming rules as for a single document. Deleting a field SHALL require confirmation. Creating a field SHALL NOT change any existing document. A rename or delete SHALL be refused when the field was changed by someone else since it was loaded.
+The system SHALL let a member with document-write permission create, rename and delete metadata fields for the whole knowledge base from the Meta Data panel of the Documents page, applying the same naming rules as for a single document. Deleting a field SHALL require confirmation. A rename or delete SHALL name the field version that was loaded; the service's rules for stale versions and for documents are in knowledge-fs: `openspec/specs/document-ingestion/spec.md`.
 
 #### Scenario: Delete a field
 
@@ -193,7 +193,7 @@ The system SHALL let a member with document-write permission create, rename and 
 
 ### Requirement: Re-index from the document view
 
-The system SHALL offer a Re-index action in the document header that asks for the same confirmation and has the same effect as re-indexing from the list (see [knowledge-documents](../knowledge-documents/spec.md)). The action SHALL be unavailable to members without write permission and whenever the document's state does not allow a re-index or cannot be determined.
+The system SHALL offer a Re-index action in the document header that asks for the same confirmation and sends the same re-index request as re-indexing from the list (see [knowledge-documents](../knowledge-documents/spec.md)); what a re-index does to the document is specified in knowledge-fs: `openspec/specs/document-ingestion/spec.md`. The action SHALL be unavailable to members without write permission and whenever the document's state does not allow a re-index or cannot be determined.
 
 #### Scenario: Re-index a disabled document
 
@@ -216,11 +216,6 @@ The system SHALL offer a Re-index action in the document header that asks for th
 - **WHEN** the member confirms a re-index in a knowledge base whose models are not ready
 - **THEN** the model setup prompt (see [knowledge-space-settings](../knowledge-space-settings/spec.md)) is shown and no re-index starts
 
-#### Scenario: Confirmed re-index from the header
-
-- **WHEN** a member confirms the re-index started from the document header
-- **THEN** chunks are rebuilt from the source file and passage edits made inside the knowledge base are overwritten
-
 #### Scenario: When Re-index is unavailable
 
 - **WHEN** a member opens the detail view
@@ -238,7 +233,7 @@ While a re-index is running the view SHALL say so, SHALL keep showing the curren
 #### Scenario: Cancel a running re-index
 
 - **WHEN** the member presses "Cancel re-index" while the rebuild is running
-- **THEN** the rebuild is interrupted, the previously published revision stays shown and searchable, and the action returns to Re-index
+- **THEN** one cancel request is sent for the re-index task, the previously published revision stays shown, and the action returns to Re-index
 
 #### Scenario: Cancel is rejected
 

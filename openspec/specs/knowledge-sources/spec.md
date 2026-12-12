@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define how workspace members connect external data sources to an Agent Knowledge Base — websites, online document workspaces, online drives and code repositories — choose what to bring in, keep it synchronised, and manage the source afterwards. It guarantees that a member can see where knowledge comes from, how fresh it is and whether the last sync succeeded, and that a sync never silently discards the published content when it fails. It does not cover files uploaded by hand, the document list or re-indexing ([knowledge-documents](../knowledge-documents/spec.md)), the single-document view ([knowledge-document-detail](../knowledge-document-detail/spec.md)), choosing the first source while creating a knowledge base ([knowledge-spaces](../knowledge-spaces/spec.md)), model setup ([knowledge-space-settings](../knowledge-space-settings/spec.md)), or resolving conflicting passages ([knowledge-tidy](../knowledge-tidy/spec.md)).
+Define how workspace members connect external data sources to an Agent Knowledge Base — websites, online document workspaces, online drives and code repositories — choose what to bring in, keep it synchronised, and manage the source afterwards. It guarantees that a member can see where knowledge comes from, how fresh it is and whether the last sync succeeded. What a sync changes in the knowledge base — which items it rebuilds, adds or removes, how it treats disabled documents and in-place passage edits, and how the service validates, schedules, retries and removes — is specified in the knowledge-fs repository (knowledge-fs: `openspec/specs/sources/spec.md`); this capability covers what Dify's pages and console API do. It does not cover files uploaded by hand, the document list or re-indexing ([knowledge-documents](../knowledge-documents/spec.md)), the single-document view ([knowledge-document-detail](../knowledge-document-detail/spec.md)), choosing the first source while creating a knowledge base ([knowledge-spaces](../knowledge-spaces/spec.md)), model setup ([knowledge-space-settings](../knowledge-space-settings/spec.md)), or resolving conflicting passages ([knowledge-tidy](../knowledge-tidy/spec.md)).
 
 ## Requirements
 
@@ -215,7 +215,7 @@ The system SHALL let the member choose, when adding or editing a source, how it 
 #### Scenario: Manual only
 
 - **WHEN** a member chooses "Manual only"
-- **THEN** no schedule text is shown, and the source syncs only when a member chooses "Sync now"
+- **THEN** no schedule text is shown and the source is saved with a manual policy
 
 #### Scenario: Custom edit is cancelled
 
@@ -234,7 +234,7 @@ The system SHALL let the member choose, when adding or editing a source, how it 
 
 ### Requirement: Add a source and import in the background
 
-When a member adds a source, the system SHALL first verify that the knowledge base's models are ready for ingestion (see [knowledge-space-settings](../knowledge-space-settings/spec.md)), then accept the source with its name, selection and sync policy in one step and return the member to the Sources page without waiting for documents to be processed. Submitting the same add twice, including after a lost response, SHALL create one source.
+When a member adds a source, the system SHALL first verify that the models are ready (see [knowledge-space-settings](../knowledge-space-settings/spec.md)), then submit the source with its name, selection and sync policy in one step and return the member to the Sources page without waiting for processing. A repeated submission of the same add, also after a lost response, SHALL reuse the first idempotency key so that one source results (knowledge-fs: `openspec/specs/sources/spec.md`).
 
 #### Scenario: Models are not configured when adding a source
 
@@ -245,7 +245,7 @@ When a member adds a source, the system SHALL first verify that the knowledge ba
 
 - **GIVEN** the add request was accepted but its response never reached the browser
 - **WHEN** the member submits again
-- **THEN** the already accepted import is recognised and no duplicate source or import is created
+- **THEN** the submission reuses the first attempt's idempotency key, the page continues with the import that was already accepted, and no second add is started
 
 #### Scenario: Import is rejected
 
@@ -298,60 +298,9 @@ The system SHALL let a member with write permission start a sync with "Sync now"
 - **WHEN** the member reloads the page while a sync is active
 - **THEN** the source is still shown as syncing
 
-### Requirement: Apply a sync to documents without losing published content
-
-A sync SHALL compare each selected item with what was imported before and SHALL apply to the knowledge base only what changed. The previously published revision of a changed document SHALL stay searchable until the new one is published and SHALL remain in place if processing fails. Documents that a member disabled SHALL NOT be refreshed.
-
-#### Scenario: Changed item fails to process
-
-- **WHEN** a changed item cannot be processed during a sync
-- **THEN** the document's previously published revision remains searchable, and the failure is reported on the source and in the tasks list
-
-#### Scenario: Disabled document
-
-- **GIVEN** a document from the source that a member disabled
-- **WHEN** the source syncs and the item changed at the provider
-- **THEN** the document is not refreshed and stays Disabled
-
-#### Scenario: Unchanged item
-
-- **WHEN** a sync finds a selected item whose content is unchanged
-- **THEN** the item is left untouched
-
-#### Scenario: Changed item
-
-- **WHEN** a sync finds a selected item whose content changed
-- **THEN** the item is rebuilt from the provider's content and published as a new revision of the same document, replacing that document's chunks
-
-#### Scenario: New item in the selection
-
-- **WHEN** a sync finds a new item within the selection
-- **THEN** the item becomes a new document
-
-#### Scenario: Item gone from the provider or the selection
-
-- **WHEN** a sync finds that an item no longer exists at the provider, or the item was removed from the source's selection
-- **THEN** its document is removed from the knowledge base
-
-### Requirement: Overwrite in-place passage edits only when the source content changed
-
-Because a changed item is rebuilt from the provider's content, any edit made to that document's passages inside the knowledge base (such as adopting another document's statement in [knowledge-tidy](../knowledge-tidy/spec.md)) SHALL be overwritten by the sync, exactly as by a re-index; edits to documents whose source content did not change SHALL survive the sync.
-
-#### Scenario: Page changed at the source
-
-- **GIVEN** a synced web page whose passage was rewritten inside the knowledge base, and whose content has since changed on the website
-- **WHEN** the source syncs
-- **THEN** the document gets a new revision built from the website's current content and the in-place rewrite is gone
-
-#### Scenario: Page unchanged at the source
-
-- **GIVEN** a synced page whose passage was rewritten inside the knowledge base and whose content on the website is unchanged
-- **WHEN** the source syncs
-- **THEN** the document keeps its revision, its chunks and the rewrite
-
 ### Requirement: Edit a source
 
-The system SHALL let a member with write permission edit a source's name, sync policy, provider parameters and selection once its first import has succeeded. For a website source, a new crawl preview and page selection SHALL be required only after the member changes crawl parameters or asks for a preview. An edit SHALL be refused when the source was changed by someone else since the editor was opened.
+The system SHALL let a member with write permission edit a source's name, sync policy, provider parameters and selection once its first import has succeeded. For a website source, a new crawl preview and page selection SHALL be required only after the member changes crawl parameters or asks for a preview. Each save SHALL name the source version the editor opened with; a save the service refuses as stale (knowledge-fs: `openspec/specs/sources/spec.md`) SHALL be explained and overwrite nothing.
 
 #### Scenario: Name or sync policy only
 
@@ -366,7 +315,7 @@ The system SHALL let a member with write permission edit a source's name, sync p
 #### Scenario: Selection reduced
 
 - **WHEN** a member saves an online-document source with fewer selected items than before
-- **THEN** the documents of the deselected items are removed from the knowledge base by the import that follows
+- **THEN** the reduced selection is submitted as the source's complete selection and an import follows; removing the documents of deselected items is the service's part (knowledge-fs: `openspec/specs/sources/spec.md`)
 
 #### Scenario: Source changed elsewhere
 
@@ -381,7 +330,7 @@ The system SHALL let a member with write permission edit a source's name, sync p
 
 ### Requirement: Disable and enable a source
 
-The system SHALL let a member with write permission disable a source and enable it again, once its first import has succeeded. A disabled source SHALL show the status Disabled. Disabling a source SHALL NOT disable, remove or otherwise change the status of the documents it already brought in. A sync that was already running when the source was disabled SHALL remain visible until it ends.
+The system SHALL let a member with write permission disable a source and enable it again, once its first import has succeeded. A disabled source SHALL show the status Disabled. The Documents page SHALL NOT derive a document's status from the status of its source, so disabling a source changes the status of none of its documents. A sync that was already running when the source was disabled SHALL remain visible until it ends.
 
 #### Scenario: Disable and enable
 
@@ -395,7 +344,7 @@ The system SHALL let a member with write permission disable a source and enable 
 
 ### Requirement: Remove a source after confirmation and keep its documents
 
-The system SHALL remove a source only after the member confirms a "Delete?" prompt, and SHALL offer no undo. Removing a source from the Sources page SHALL keep the documents that the source brought in; they remain listed and searchable and are no longer synchronised. Removal SHALL be unavailable while the source is initializing or while its first import is being retried, and SHALL be refused when the source was changed by someone else since it was loaded.
+The system SHALL remove a source only after the member confirms a "Delete?" prompt, and SHALL offer no undo. Removing a source from the Sources page SHALL ask the service to keep the documents that the source brought in (knowledge-fs: `openspec/specs/sources/spec.md`), and SHALL name the source version that was loaded. Removal SHALL be unavailable while the source is initializing or while its first import is being retried.
 
 #### Scenario: Member cancels the prompt
 
@@ -406,7 +355,7 @@ The system SHALL remove a source only after the member confirms a "Delete?" prom
 
 - **GIVEN** a source that imported 20 documents
 - **WHEN** a member removes the source and confirms
-- **THEN** the source disappears from the Sources page and the 20 documents remain on the Documents page
+- **THEN** the removal is requested with the documents kept and the loaded source version, and the source disappears from the Sources page
 
 #### Scenario: Removal fails
 
@@ -424,8 +373,8 @@ The system SHALL describe every source, connection, crawl and import failure in 
 
 #### Scenario: Partial import
 
-- **WHEN** some items of an import fail while others succeed
-- **THEN** the successful items become documents, and the failure reads "Some documents could not be imported from the data source. Check the failed items in the document list, then retry."
+- **WHEN** the service reports an import as partially failed
+- **THEN** the failure reads "Some documents could not be imported from the data source. Check the failed items in the document list, then retry."
 
 #### Scenario: Unknown failure code
 

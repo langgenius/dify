@@ -1296,6 +1296,7 @@ def test_automatic_metadata_catalog_follows_pagination_cursors() -> None:
     assert extractor.calls[0]["field_names"] == ["department", "year"]
 
 
+# spec: knowledge-quality/an-empty-workflow-retrieval-is-reported-for-classification
 def test_empty_retrieval_is_successful_and_dispatches_quality_capture(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

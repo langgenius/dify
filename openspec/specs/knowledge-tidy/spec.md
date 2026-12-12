@@ -2,13 +2,13 @@
 
 ## Purpose
 
-Tidy (内容体检) lets the editors of an Agent Knowledge Base opt in to a background check that finds exact copies, largely overlapping documents and possible factual conflicts between documents, and gives them one page to review and settle what it found. It guarantees that nothing is changed without a reviewer's explicit decision, that the source files are never modified, and that model cost is incurred only after explicit consent. It does not cover how documents are uploaded, disabled, reindexed or published ([knowledge-documents](../knowledge-documents/spec.md)), retrieval behaviour ([knowledge-retrieval](../knowledge-retrieval/spec.md)), the knowledge base's models and permissions ([knowledge-spaces](../knowledge-spaces/spec.md)), or reading findings from a personal agent ([knowledge-agent-access](../knowledge-agent-access/spec.md)).
+Tidy (内容体检) lets the editors of an Agent Knowledge Base opt in to a background check that finds exact copies, largely overlapping documents and possible factual conflicts between documents, and gives them one page to review and settle what it found. It guarantees that nothing is changed without a reviewer's explicit decision, that the source files are never modified, and that model cost is incurred only after explicit consent. It does not cover how documents are uploaded, disabled, reindexed or published ([knowledge-documents](../knowledge-documents/spec.md)), retrieval behaviour ([knowledge-retrieval](../knowledge-retrieval/spec.md)), the knowledge base's models and permissions ([knowledge-spaces](../knowledge-spaces/spec.md)), or reading findings from a personal agent ([knowledge-agent-access](../knowledge-agent-access/spec.md)). This spec covers what the Dify console and its console API do. Scanning, detection, how decisions are applied and carried across revisions, model-call bounds, pausing and retry, and in-place passage rewrites are implemented by the KnowledgeFS service and specified in `knowledge-fs: openspec/specs/tidy/spec.md`.
 
 ## Requirements
 
 ### Requirement: Opt in with two switches and explicit cost consent
 
-Tidy SHALL be off for every knowledge base until an editor turns on "Enable Tidy". Detecting duplicates and overlap SHALL make no model calls and SHALL need no cost consent. Turning on "Detect factual conflicts", a separate switch that uses the knowledge base's reasoning model, SHALL require the editor to confirm a notice that it consumes billable tokens, and the API SHALL refuse a request that enables it without that acknowledgment.
+Tidy SHALL be off for every knowledge base until an editor turns on "Enable Tidy". Enabling the detection of duplicates and overlap alone SHALL need no cost consent, and the dialog SHALL state that it makes no model calls. Turning on "Detect factual conflicts", a separate switch that uses the knowledge base's reasoning model, SHALL require the editor to confirm a notice that it consumes billable tokens, and the API SHALL refuse a request that enables it without that acknowledgment.
 
 #### Scenario: Enable duplicate detection only
 
@@ -36,8 +36,8 @@ Tidy SHALL be off for every knowledge base until an editor turns on "Enable Tidy
 #### Scenario: Settings changed by someone else
 
 - **GIVEN** two editors have the Tidy page open, and every settings change carries the settings revision its editor last saw
-- **WHEN** the second editor saves a switch after the first one already changed the settings
-- **THEN** the second save is refused as a conflict because the settings changed in the meantime, and the page says the evidence or document changed and asks to refresh
+- **WHEN** the second editor saves a switch and the knowledge service refuses the save as a conflict because the settings changed in the meantime
+- **THEN** the switch keeps its saved value, and the page says the evidence or document changed and asks to refresh
 
 #### Scenario: Saving fails in the consent dialog
 
@@ -54,9 +54,9 @@ Tidy SHALL be off for every knowledge base until an editor turns on "Enable Tidy
 - **WHEN** an editor turns "Enable Tidy" or "Detect factual conflicts" off
 - **THEN** the change is saved without asking for confirmation
 
-### Requirement: Scan published documents in the background and show progress
+### Requirement: Show scan progress
 
-When Tidy is on, the system SHALL scan the enabled, published documents of the knowledge base in the background without blocking document processing or retrieval, and SHALL keep looking for new document revisions once it is idle. While Tidy is on the page SHALL show how many documents are scanned, the model calls made so far, the document being scanned, and a "Scan progress" list with the state of each document.
+While Tidy is on the page SHALL show how many documents are scanned, the model calls made so far, the document being scanned, and a "Scan progress" list with the state of each document. How documents are scanned in the background is specified in `knowledge-fs: openspec/specs/tidy/spec.md`.
 
 #### Scenario: A long document is being scanned
 
@@ -64,22 +64,10 @@ When Tidy is on, the system SHALL scan the enabled, published documents of the k
 - **WHEN** an editor opens the Tidy page
 - **THEN** the page shows how many documents are scanned and, because documents are waiting or being scanned, a progress bar plus the title of the current document with "passage {done} of {total}"
 
-#### Scenario: A lone document costs no model calls
-
-- **GIVEN** conflict detection is on and the knowledge base holds one document
-- **WHEN** the scan of that document completes
-- **THEN** no model call was made, because no other document covers the same passages
-
 #### Scenario: Tidy is off
 
 - **WHEN** a member opens the Tidy page of a knowledge base whose Tidy is off
 - **THEN** the settings card shows only the "Enable Tidy" switch and its schedule note; the conflict switch, the progress line and any pause notice are not shown
-
-#### Scenario: Idle scanner
-
-- **GIVEN** Tidy is on and every document is scanned
-- **WHEN** the scanner is idle
-- **THEN** it looks for new document revisions about every 5 minutes
 
 #### Scenario: Progress line
 
@@ -93,30 +81,30 @@ When Tidy is on, the system SHALL scan the enabled, published documents of the k
 
 ### Requirement: Explain why scanning paused and let editors retry
 
-A failure that is not caused by one document SHALL pause scanning for the whole knowledge base, and the page SHALL show the reason as a warning with a Retry button for editors. A document whose own scan keeps failing SHALL be marked "Scan failed" while the other documents continue. Retry SHALL resume failed documents, clear the pause reason and renew the scanner's authorization, and SHALL be refused while Tidy is off.
+When the knowledge service reports that scanning is paused, the page SHALL show the reason as a warning with a Retry button for editors, and SHALL say how many documents could not be scanned. Retry SHALL be unavailable in the page while Tidy is off. When scanning pauses, which documents fail and what a retry resumes are specified in `knowledge-fs: openspec/specs/tidy/spec.md`.
 
 #### Scenario: Authorization expired
 
-- **GIVEN** scanning is paused because its authorization expired
-- **WHEN** an editor presses Retry
-- **THEN** the pause notice disappears and scanning resumes with that editor's authorization
+- **GIVEN** the knowledge service reports that scanning is paused because its authorization expired
+- **WHEN** an editor presses Retry and the retry succeeds
+- **THEN** the page reads its data again and the pause notice disappears
 
 #### Scenario: Model unavailable
 
-- **GIVEN** conflict detection is on and the reasoning model cannot be used
+- **GIVEN** the knowledge service reports that scanning is paused because the reasoning model cannot be used
 - **WHEN** an editor opens the Tidy page
-- **THEN** the page says scanning is paused because the selected model is unavailable and suggests checking the model settings or turning off factual conflict detection; no document is marked as failed for this reason
+- **THEN** the page says scanning is paused because the selected model is unavailable and suggests checking the model settings or turning off factual conflict detection
 
 #### Scenario: Documents failed
 
 - **GIVEN** two documents failed to scan
 - **WHEN** an editor presses Retry in "Scan progress"
-- **THEN** both documents are queued again and the response reports that 2 scans were resumed
+- **THEN** the retry is forwarded to the knowledge service and the response reports that 2 scans were resumed
 
 #### Scenario: Retry while Tidy is off
 
 - **WHEN** Tidy is off
-- **THEN** the Retry button in "Scan progress" is disabled, and a retry sent to the API is refused as a conflict
+- **THEN** the Retry button in "Scan progress" is disabled
 
 #### Scenario: A reader sees the pause
 
@@ -130,94 +118,38 @@ A failure that is not caused by one document SHALL pause scanning for the whole 
 
 #### Scenario: A document keeps failing
 
-- **GIVEN** the scan of one document fails 3 consecutive times for a reason of its own
-- **WHEN** the scanner continues
-- **THEN** that document is marked "Scan failed", the other documents are still scanned, and the page says how many documents could not be scanned
+- **GIVEN** the knowledge service reports documents whose scan failed
+- **WHEN** an editor opens the Tidy page
+- **THEN** those documents are listed as "Scan failed" in "Scan progress" and the page says how many documents could not be scanned
 
-#### Scenario: One press resumes up to 100 documents
+### Requirement: Show findings retired by a new revision as Outdated
 
-- **WHEN** an editor presses Retry
-- **THEN** up to 100 failed documents are resumed by that press
-
-#### Scenario: A review action renews the authorization
-
-- **GIVEN** the scanner's authorization expired
-- **WHEN** an editor takes any review action on a finding
-- **THEN** the scanner's authorization is renewed with that editor's authorization
-
-### Requirement: Rescan only what changed
-
-Completed scans SHALL be reused: a document SHALL be scanned again only when its published content, its index or what Tidy has to check for it changed, or when an editor retries its failed scan. Turning conflict detection off and on again SHALL NOT repeat model work already paid for. When the new revision of a document is scanned, open findings that quote an older revision of it SHALL become "Outdated".
+Findings that the knowledge service retired because a newer revision of a quoted document was scanned SHALL be listed under the "Outdated" status and not under "To review". When documents are scanned again is specified in `knowledge-fs: openspec/specs/tidy/spec.md`.
 
 #### Scenario: New revision
 
-- **GIVEN** an open finding quotes revision 1 of a document
-- **WHEN** revision 2 of that document is published and scanned
-- **THEN** the old finding is listed under the "Outdated" status and no longer under "To review"
+- **GIVEN** the knowledge service reports a finding as outdated because a newer revision of a document it quotes was scanned
+- **WHEN** a reviewer opens the review queue
+- **THEN** the finding is listed under the "Outdated" status and no longer under "To review"
 
-#### Scenario: Conflict detection toggled
+### Requirement: Present three kinds of findings without choosing a winner
 
-- **GIVEN** all documents were scanned with conflict detection on
-- **WHEN** an editor turns conflict detection off and later on again
-- **THEN** the documents remain scanned and no fact extraction or comparison is repeated for them
-
-#### Scenario: Turning Tidy off mid-scan
-
-- **WHEN** an editor turns Tidy off while a model request is in flight
-- **THEN** no new work starts and the result of the in-flight request is not saved, although that request may still be charged by the provider
-
-#### Scenario: What causes a rescan
-
-- **WHEN** a scanned document gets a new published revision, is reindexed, has conflict detection turned on after it was scanned for text only, or has its failed scan retried by an editor
-- **THEN** that document is scanned again, and a document to which none of this happened and none of whose passages was rewritten in place is not scanned again
-
-#### Scenario: A passage was rewritten in place
-
-- **GIVEN** one passage of a scanned document was rewritten in place by "Use this statement"
-- **WHEN** the scanner runs
-- **THEN** only the rewritten passage is checked again
-
-#### Scenario: Too many passages wait for a recheck
-
-- **GIVEN** more than 64 passages of one document are waiting to be rechecked
-- **WHEN** the scanner runs
-- **THEN** the whole document is rescanned instead
-
-### Requirement: Detect three kinds of findings without choosing a winner
-
-Tidy SHALL report three kinds of findings, Duplicate, Similar text and Possible conflict, each between two documents with a quoted passage from both. The system SHALL NOT decide which side is right, merge documents, rewrite content or delete sources on its own, and the page SHALL state that suggestions require review and that no findings does not prove there are no conflicts.
+The page SHALL present the three kinds of findings the knowledge service reports, Duplicate, Similar text and Possible conflict, each between two documents with a quoted passage from both. The page SHALL NOT present one side as the right one, and SHALL state that suggestions require review and that no findings does not prove there are no conflicts. How findings are detected is specified in `knowledge-fs: openspec/specs/tidy/spec.md`.
 
 #### Scenario: Reworded copy
 
-- **GIVEN** two documents say the same thing in different words
-- **WHEN** they are scanned with conflict detection off
-- **THEN** one Similar text finding for the pair is reported with "{percent}% of passages match in meaning", and no model call was made
-
-#### Scenario: Records from one template
-
-- **GIVEN** two documents share a template but differ in their numbers and codes
-- **WHEN** they are scanned
-- **THEN** they are not reported as saying the same thing
+- **GIVEN** the knowledge service reports a Similar text finding for two documents that say the same thing in different words
+- **WHEN** a reviewer opens its card
+- **THEN** the card shows "{percent}% of passages match in meaning"
 
 #### Scenario: Overlap is never shown as identical
 
 - **WHEN** a textual-overlap finding has a similarity that rounds to 100%
 - **THEN** the card shows at most "99% overlap"; only Duplicate findings are labelled "Identical"
 
-#### Scenario: What each kind means
-
-- **WHEN** two documents are scanned
-- **THEN** identical content is reported as Duplicate; substantial textual overlap, or passages that say the same thing in different words, as Similar text; and different values for the same fact as Possible conflict, with a short reason
-
-#### Scenario: One finding per document pair
-
-- **GIVEN** two documents overlap in several passages
-- **WHEN** they are scanned
-- **THEN** Duplicate and Similar text are each reported once for the document pair
-
 ### Requirement: Review queue with type tabs and a status filter
 
-The review queue SHALL offer type tabs, each with the count of findings in the selected status, and a status filter, and SHALL keep the tab, the status and the position in the list in the page URL. Counts and lists SHALL only include findings whose two documents the viewer may read. An empty list SHALL say there are no results on this page and point to scan progress and the next page.
+The review queue SHALL offer type tabs, each with the count of findings in the selected status, and a status filter, and SHALL keep the tab, the status and the position in the list in the page URL. An empty list SHALL say there are no results on this page and point to scan progress and the next page.
 
 #### Scenario: Filter by type
 
@@ -228,12 +160,6 @@ The review queue SHALL offer type tabs, each with the count of findings in the s
 
 - **WHEN** a reviewer selects the "Outdated" status
 - **THEN** the findings retired by a newer document revision are listed, without an Undo button
-
-#### Scenario: A document the viewer cannot read
-
-- **GIVEN** a finding quotes a document the viewer has no permission to read
-- **WHEN** the viewer opens the queue
-- **THEN** the finding, its document card and its count are absent
 
 #### Scenario: Loading fails
 
@@ -327,7 +253,7 @@ So that a group is never built from part of its findings, the page SHALL load th
 
 ### Requirement: Settle findings with reversible review decisions
 
-For each finding awaiting review, an editor SHALL be able to dismiss it, mark it reviewed, or disable one of its two documents. A decision SHALL be accepted only for a finding that is still awaiting review, at the revision the reviewer saw, and whose quoted documents have not changed; otherwise it SHALL be refused as a conflict and the page SHALL ask the reviewer to refresh.
+For each finding awaiting review, an editor SHALL be able to dismiss it, mark it reviewed, or disable one of its two documents. Every decision SHALL carry the revision of the finding the reviewer saw; when the knowledge service refuses it as a conflict, the page SHALL say the evidence or document changed and ask the reviewer to refresh. A finding the service marks as stale SHALL offer no actions.
 
 #### Scenario: Not a conflict
 
@@ -341,15 +267,15 @@ For each finding awaiting review, an editor SHALL be able to dismiss it, mark it
 
 #### Scenario: Two reviewers act on the same finding
 
-- **GIVEN** two editors see the same open finding
-- **WHEN** the second one acts after the first one's decision was saved
-- **THEN** the second action is refused, nothing changes, and the page says the evidence or document changed and asks to refresh
+- **GIVEN** two editors see the same open finding, and every action carries the finding revision its editor saw
+- **WHEN** the second one acts after the first one's decision was saved and the knowledge service refuses the action as a conflict
+- **THEN** the console API answers with a conflict, and the page says the evidence or document changed and asks to refresh
 
 #### Scenario: Stale evidence
 
-- **GIVEN** a document quoted by an open finding changed since the finding was found: it has a newer revision that Tidy has not scanned yet
+- **GIVEN** the knowledge service marks an open finding as stale because a document it quotes has a newer revision that Tidy has not scanned yet
 - **WHEN** an editor views the finding
-- **THEN** it carries the "Document updated" badge and shows no action buttons, and an action sent to the API for it is refused
+- **THEN** it carries the "Document updated" badge and shows no action buttons
 
 #### Scenario: Decisions and the status they give
 
@@ -361,11 +287,11 @@ For each finding awaiting review, an editor SHALL be able to dismiss it, mark it
 #### Scenario: Dismiss a grouped card
 
 - **WHEN** an editor dismisses a grouped card
-- **THEN** every finding of the group is dismissed
+- **THEN** one request dismisses every finding of the group
 
 ### Requirement: Disable a document only after confirmation
 
-Disabling a document from Tidy SHALL always ask for confirmation in a dialog that names the document and explains the effect. Disabling SHALL only change the document's availability; it SHALL NOT delete or alter the document. When the card holds other open findings about the same pair, those findings SHALL be marked Reviewed in the same request. What disabling means for retrieval is defined in [knowledge-documents](../knowledge-documents/spec.md).
+Disabling a document from Tidy SHALL always ask for confirmation in a dialog that names the document and explains the effect. When the card holds other open findings about the same pair, the page SHALL send them to be marked Reviewed in the same request. What disabling means for retrieval is defined in [knowledge-documents](../knowledge-documents/spec.md).
 
 #### Scenario: Disable the older of two overlapping documents
 
@@ -376,13 +302,13 @@ Disabling a document from Tidy SHALL always ask for confirmation in a dialog tha
 
 - **GIVEN** a conflict card with three differences between documents A and B
 - **WHEN** an editor presses "Disable “A”" and confirms
-- **THEN** the dialog said how many other open findings about the pair are marked reviewed, and A is disabled and all three differences leave "To review" (one as Disabled, the others as Reviewed), all or none
+- **THEN** the dialog said how many other open findings about the pair are marked reviewed, and one request disables A for one difference and marks the others reviewed, so that all three leave "To review"
 
 #### Scenario: The document changed in between
 
-- **GIVEN** the document was edited, disabled or re-published after the finding was loaded
+- **GIVEN** the knowledge service refuses the disable as a conflict because the document was edited, disabled or re-published after the finding was loaded
 - **WHEN** the editor confirms disabling it
-- **THEN** the request is refused as a conflict, the document's availability is unchanged, and the error is shown inside the dialog
+- **THEN** the error is shown inside the dialog and the card stays as it was
 
 #### Scenario: Cancel
 
@@ -396,7 +322,7 @@ Disabling a document from Tidy SHALL always ask for confirmation in a dialog tha
 
 ### Requirement: Keep one copy and disable the rest as one request
 
-For a complete copy group, an editor SHALL be able to choose the copy to keep (the newest by default) and, after confirmation, disable every other copy with a single all-or-nothing request: each other copy is disabled exactly once and every finding of the group ends up handled, or nothing changes. The editor SHALL alternatively be able to keep every copy with "Keep all (dismiss)".
+For a complete copy group, an editor SHALL be able to choose the copy to keep (the newest by default) and, after confirmation, disable every other copy with a single request, which the knowledge service applies to every finding or to none (`knowledge-fs: openspec/specs/tidy/spec.md`). The editor SHALL alternatively be able to keep every copy with "Keep all (dismiss)".
 
 #### Scenario: Keep the newest
 
@@ -411,9 +337,8 @@ For a complete copy group, an editor SHALL be able to choose the copy to keep (t
 
 #### Scenario: One copy cannot be disabled
 
-- **GIVEN** one copy of the group changed after the list was loaded
-- **WHEN** the editor confirms the merge
-- **THEN** the whole request is refused and no copy is disabled
+- **WHEN** the editor confirms the merge of a copy group
+- **THEN** the whole merge is sent as one request, which the knowledge service applies to every finding or to none
 
 #### Scenario: Group larger than one request
 
@@ -423,19 +348,13 @@ For a complete copy group, an editor SHALL be able to choose the copy to keep (t
 
 ### Requirement: Undo a decision while it is still safe
 
-A finding that was dismissed, reviewed or disabled by a recorded decision SHALL offer Undo to editors, which returns it to "To review"; undoing a Disabled decision SHALL also re-enable the document. Undo SHALL be refused when the finding or the disabled document changed after the decision, and SHALL be applied to one finding per request. Undo SHALL NOT be offered for Outdated findings or for a conflict settled with "Use this statement".
-
-#### Scenario: Undo a disable
-
-- **GIVEN** a document was disabled from Tidy and has not changed since
-- **WHEN** an editor presses Undo on the finding
-- **THEN** the document is enabled again and the finding is back under "To review"
+A finding that was dismissed, reviewed or disabled by a recorded decision SHALL offer Undo to editors, sent for one finding per request. When the knowledge service refuses an undo as a conflict, the page SHALL say the evidence or document changed. Undo SHALL NOT be offered for Outdated findings or for a conflict settled with "Use this statement".
 
 #### Scenario: Undo after the document changed
 
 - **GIVEN** a document disabled from Tidy was changed afterwards: it got a new revision, was edited, or was enabled or disabled elsewhere
-- **WHEN** an editor presses Undo
-- **THEN** the request is refused as a conflict, the document stays as it is, and the page says the evidence or document changed
+- **WHEN** an editor presses Undo and the knowledge service refuses it as a conflict
+- **THEN** the page says the evidence or document changed and the finding stays as it was
 
 #### Scenario: Undo combined with other actions
 
@@ -445,17 +364,17 @@ A finding that was dismissed, reviewed or disabled by a recorded decision SHALL 
 #### Scenario: Adopted statement
 
 - **WHEN** a reviewer opens a conflict that was settled with "Use this statement"
-- **THEN** it is shown as Reviewed without an Undo button, because a rewritten passage cannot be put back by Tidy
+- **THEN** it is shown as Reviewed without an Undo button
 
 ### Requirement: Adopt one side of a conflict by rewriting the other passage in place
 
-On each side of an open conflict, an editor SHALL be able to press "Use this statement" and, after confirming the edit in a dialog, have the system replace the passage in the other document's indexed content, for a document of any file type, so that retrieval returns the new wording. The source file SHALL NOT be modified, the conflict SHALL be marked Reviewed with the finding quoting the new wording, and only one conflict SHALL be adopted per request.
+On each side of an open conflict, an editor SHALL be able to press "Use this statement" and, after confirming the edit in a dialog, send the adoption with the replacement text, one conflict per request. The dialog SHALL state that only the data in the knowledge base changes and that the source file is not modified. How the passage is rewritten, retried and overwritten by a later reindex is specified in `knowledge-fs: openspec/specs/tidy/spec.md`.
 
 #### Scenario: Adopt the left statement
 
 - **GIVEN** documents A and B disagree about one value
 - **WHEN** an editor presses "Use this statement" under A's passage and confirms "Rewrite"
-- **THEN** B's passage reads as the replacement in the knowledge base, B's source file is unchanged, and the conflict is listed under "Reviewed"
+- **THEN** the adoption of A's statement is sent with the replacement text for B's passage, and once it succeeds the conflict is listed under "Reviewed"
 
 #### Scenario: Edit the wording before rewriting
 
@@ -467,12 +386,6 @@ On each side of an open conflict, an editor SHALL be able to press "Use this sta
 - **WHEN** the replacement is blank or longer than 20,000 characters, that is, not 1 to 20,000 characters of non-blank text
 - **THEN** "Rewrite" is disabled in the dialog, and the API rejects such a request as invalid
 
-#### Scenario: Other conflicts with the rewritten passage
-
-- **GIVEN** a third document had an open conflict with the passage that was rewritten
-- **WHEN** the rewrite succeeds
-- **THEN** that open conflict is removed and the rewritten passage is checked again by the scanner, which reports any conflict that is still true
-
 #### Scenario: What the dialog shows
 
 - **WHEN** an editor presses "Use this statement"
@@ -481,122 +394,42 @@ On each side of an open conflict, an editor SHALL be able to press "Use this sta
 
 #### Scenario: Confirmation after the rewrite
 
-- **WHEN** the editor presses "Rewrite" and the rewrite succeeds
-- **THEN** the page confirms with "Updated this passage in “{title}”." and the finding, now Reviewed, quotes the new wording
+- **WHEN** the editor presses "Rewrite" and the knowledge service returns the conflict as Reviewed
+- **THEN** the page confirms with "Updated this passage in “{title}”." and the finding quotes the new wording the service returned
 
-### Requirement: Refuse a rewrite with a reason and change nothing
+### Requirement: Explain a refused rewrite in the dialog
 
-When a passage cannot be rewritten the request SHALL be refused as a conflict that carries a machine-readable status, nothing SHALL be changed, the finding SHALL stay open, and the dialog SHALL stay open with a message for the reason.
+When the knowledge service refuses a rewrite with a machine-readable status, the dialog SHALL stay open and show the message for that status, and the finding SHALL stay open in the page. The statuses and when each is given are specified in `knowledge-fs: openspec/specs/tidy/spec.md`.
 
 #### Scenario: Document is being processed
 
-- **GIVEN** the target document is still being processed or has a newer revision
-- **WHEN** an editor confirms a rewrite
-- **THEN** the refusal carries the status `document_busy`, the dialog says the document is still being processed and to try again once it is ready, and the passage is unchanged
+- **WHEN** the knowledge service refuses a rewrite with the status `document_busy`
+- **THEN** the dialog stays open and says the document is still being processed and to try again once it is ready
 
 #### Scenario: Ambiguous passage
 
-- **GIVEN** the quoted passage occurs more than once in its chunk and its recorded position no longer matches
-- **WHEN** an editor confirms a rewrite
-- **THEN** the refusal carries the status `passage_ambiguous`, and the dialog says it is unclear which occurrence to change and advises correcting the source file and uploading it again
+- **WHEN** the knowledge service refuses a rewrite with the status `passage_ambiguous`
+- **THEN** the dialog stays open, says it is unclear which occurrence to change and advises correcting the source file and uploading it again
 
 #### Scenario: Deployment without in-place edits
 
-- **WHEN** an editor confirms a rewrite on a deployment that cannot edit passages in place
-- **THEN** the refusal carries the status `unsupported`, and the dialog says passages cannot be edited directly in this environment and advises correcting the source file, uploading it again, then marking the conflict as handled
+- **WHEN** the knowledge service refuses a rewrite with the status `unsupported`
+- **THEN** the dialog stays open, says passages cannot be edited directly in this environment and advises correcting the source file, uploading it again, then marking the conflict as handled
 
 #### Scenario: Passage no longer there
 
-- **GIVEN** the passage can no longer be found, or the document was reindexed
-- **WHEN** an editor confirms a rewrite
-- **THEN** the refusal carries the status `passage_not_found` or `not_indexed`, and nothing is changed
+- **WHEN** the knowledge service refuses a rewrite with the status `passage_not_found` or `not_indexed`
+- **THEN** the dialog stays open, says the passage has changed and the text to replace can no longer be found, and asks to refresh the page and review it again
 
 #### Scenario: Replacement equals the current text
 
-- **WHEN** an editor confirms a rewrite whose replacement equals the current text
-- **THEN** the refusal carries the status `no_change`, and nothing is changed
+- **WHEN** the knowledge service refuses a rewrite with the status `no_change`
+- **THEN** the dialog stays open and says the replacement is the same as the current text
 
 #### Scenario: Edited chunk would be too long
 
-- **WHEN** an editor confirms a rewrite after which the edited chunk would exceed the chunk length limit
-- **THEN** the refusal carries the status `too_long`, and nothing is changed
-
-### Requirement: Make rewrites safe to retry and safe between reviewers
-
-A rewrite SHALL be applied at most once: if an attempt rewrote the passage but failed before the decision was recorded, the next attempt on the same conflict SHALL record the decision instead of editing again. When two reviewers adopt opposite sides of the same conflict at the same time, only the first SHALL rewrite a passage. Any other decision on the finding SHALL withdraw a rewrite that was announced but not applied.
-
-#### Scenario: Retry after a lost response
-
-- **GIVEN** a rewrite was applied but the response never reached the browser
-- **WHEN** the editor confirms the same rewrite again
-- **THEN** the passage is not edited a second time and the conflict is reported as Reviewed
-
-#### Scenario: Opposite sides at once
-
-- **GIVEN** reviewer 1 adopts document A's statement and reviewer 2 adopts document B's statement for the same conflict
-- **WHEN** both requests arrive together
-- **THEN** exactly one document is rewritten, and the other reviewer is refused because the finding changed, with a conflict response asking to refresh
-
-#### Scenario: A different request after a half-finished rewrite
-
-- **GIVEN** an earlier attempt rewrote B's passage but was not recorded
-- **WHEN** a later request asks for a different side or wording, for example to adopt B's statement instead
-- **THEN** the already applied rewrite is recorded as the outcome and the caller is told the conflict was already settled
-
-#### Scenario: Another decision after an announced rewrite
-
-- **GIVEN** a rewrite of a finding was announced but not applied
-- **WHEN** an editor takes any other decision on that finding
-- **THEN** the announced rewrite is withdrawn and the other decision is recorded
-
-### Requirement: Let the source win again after a reindex
-
-A rewrite made by Tidy lives only in the indexed content. When the rewritten document is reindexed, or its data source syncs new content, the passage SHALL return to what the source says and the document SHALL be scanned again so that a conflict that is true again is reported afresh. Decisions a reviewer made by judgement SHALL survive the reindex. Reindex itself is defined in [knowledge-documents](../knowledge-documents/spec.md).
-
-#### Scenario: Reindex after adopting a statement
-
-- **GIVEN** B's passage was rewritten with "Use this statement" and B's source file still holds the old value
-- **WHEN** B is reindexed and scanned again
-- **THEN** B's indexed passage shows the source's value and the conflict with A is reported under "To review" again
-
-#### Scenario: Reindex after a dismissal
-
-- **GIVEN** a conflict between A and B was marked "Not a conflict"
-- **WHEN** B is reindexed without a change to the quoted statements
-- **THEN** the conflict stays Dismissed
-
-#### Scenario: Findings forgotten by a reindex
-
-- **GIVEN** a conflict of document B was settled by rewriting B's passage, and B has other open conflicts
-- **WHEN** B is reindexed or its data source syncs new content
-- **THEN** the conflict settled by that rewrite is forgotten together with B's open conflicts, and B is scanned again
-
-#### Scenario: Reindex after marking handled
-
-- **GIVEN** a conflict between A and B was settled with "Mark handled" (Reviewed), a decision by judgement like Dismissed
-- **WHEN** B is reindexed without a change to the quoted statements
-- **THEN** the conflict stays Reviewed
-
-### Requirement: Carry decisions about unchanged statements to the next revision
-
-When a document gets a new revision and the same finding is detected again, a previous Dismissed or Reviewed decision about the same two documents SHALL be applied to the new finding instead of reopening it: for Duplicate and Similar text by document pair, for conflicts only when both quoted passages read the same as before. Disabling a document SHALL NOT be carried over. A carried decision SHALL be undoable like any other.
-
-#### Scenario: Unchanged statements in a new revision
-
-- **GIVEN** a conflict between A and B was marked "Not a conflict"
-- **WHEN** A gets a new revision that still contains the same statement and is scanned
-- **THEN** the conflict detected for the new revision is listed under "Dismissed", not "To review"
-
-#### Scenario: The statement changed
-
-- **GIVEN** a conflict between A and B was marked "Not a conflict"
-- **WHEN** A's new revision states a different value in that passage
-- **THEN** the new conflict is listed under "To review"
-
-#### Scenario: Reopen a carried decision
-
-- **WHEN** an editor presses Undo on a finding whose decision was carried over
-- **THEN** the finding returns to "To review"
+- **WHEN** the knowledge service refuses a rewrite with the status `too_long`
+- **THEN** the dialog stays open, says the edited passage exceeds the length limit for a single chunk and asks to shorten it
 
 ### Requirement: Poll only while the page can change by itself
 
@@ -655,9 +488,9 @@ Members who can read the knowledge base SHALL be able to open Tidy, see the sett
 - **WHEN** an action names a finding that does not exist in the addressed knowledge base
 - **THEN** it is refused and nothing is changed
 
-### Requirement: Bound work and inputs with observable limits
+### Requirement: Bound inputs with observable limits
 
-The API SHALL refuse unknown query parameters and malformed cursors on the findings and scan lists, SHALL page findings and scans forward only, and SHALL bound how many findings one action request settles, how long a replacement text is and how many failed documents one retry resumes. Conflict detection SHALL bound the model calls it spends on one passage window and the identical documents it reports for each document.
+The console API SHALL refuse unknown query parameters and malformed cursors on the findings and scan lists, SHALL page findings and scans forward only, and SHALL bound how many findings one action request settles and how long a replacement text is. The bounds of scanning itself are specified in `knowledge-fs: openspec/specs/tidy/spec.md`.
 
 #### Scenario: Unknown query parameter
 
@@ -670,24 +503,7 @@ The API SHALL refuse unknown query parameters and malformed cursors on the findi
 - **WHEN** a link to the second page of handled findings is opened in a new browser tab and the reviewer presses Back
 - **THEN** the list returns to the first page
 
-#### Scenario: More than 100 failed documents
-
-- **GIVEN** 150 documents failed to scan
-- **WHEN** an editor presses Retry once
-- **THEN** 100 scans are resumed, and pressing Retry again resumes the rest
-
 #### Scenario: Action and replacement bounds
 
 - **WHEN** an editor settles findings or rewrites a passage
 - **THEN** one action request settles at most 64 findings and a replacement text is at most 20,000 characters
-
-#### Scenario: Conflict detection per window
-
-- **WHEN** conflict detection checks one passage window
-- **THEN** it spends at most 8 model calls on it and compares only statements about the same thing whose values differ
-
-#### Scenario: Many identical documents
-
-- **GIVEN** a document has more than 5 other identical documents
-- **WHEN** it is scanned
-- **THEN** at most 5 other identical documents are reported for it

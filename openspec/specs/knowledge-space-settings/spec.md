@@ -4,6 +4,8 @@
 
 Define how members configure one Agent Knowledge Base: its basic information, who can access it, which external channels may read it, and the models and retrieval defaults it uses — including what a model change does to documents that are already indexed and how the product keeps model-dependent actions from starting before the models are ready. A member always knows which of their edits were saved, and a change made elsewhere is never silently overwritten.
 
+What the KnowledgeFS service does with a saved setting — which changes rebuild the index, what keeps serving retrieval meanwhile, when a new configuration becomes active and how readiness is computed — is specified in the KnowledgeFS repository (`knowledge-fs: openspec/specs/spaces/spec.md`). This capability specifies what the Settings page and the console API do around it.
+
 This capability does not cover creation, the access model itself or deletion ([Knowledge Spaces](../knowledge-spaces/spec.md)), how personal agents connect ([Knowledge Agent Access](../knowledge-agent-access/spec.md)), how retrieval modes behave at query time ([Knowledge Retrieval](../knowledge-retrieval/spec.md)), or document processing and re-indexing of individual documents ([Knowledge Documents](../knowledge-documents/spec.md)).
 
 ## Requirements
@@ -205,30 +207,30 @@ Changing the embedding model of a knowledge base that contains documents SHALL r
 - **WHEN** a member selects a different embedding model
 - **THEN** the selection is staged without a confirmation
 
-### Requirement: Re-index in the background and report the save on activation
+### Requirement: Report an embedding model save when the rebuild is active
 
-Saving a changed embedding model SHALL rebuild the index of every document with the new model in the background. The previously published index SHALL keep serving retrieval until the rebuilt index is activated, and the save SHALL be reported as successful only after activation. If the rebuild fails or is cancelled, the save SHALL be reported as failed and the previous embedding model SHALL remain in effect.
+After a save that changed the embedding model is accepted, the page SHALL follow the rebuild the service started and SHALL keep the save pending until the service reports the rebuilt index active; only then SHALL it report success. If the service reports the rebuild failed or cancelled, the page SHALL report the save as failed. The rebuild itself, and what serves retrieval while it runs, are specified in `knowledge-fs: openspec/specs/spaces/spec.md`.
 
 #### Scenario: Re-index fails
 
 - **GIVEN** a member saved a new embedding model
-- **WHEN** the background rebuild ends as failed
-- **THEN** the page reports that saving failed, and retrieval keeps using the previous index
+- **WHEN** the service reports that the background rebuild ended as failed
+- **THEN** the page reports that saving failed and does not report success
 
 #### Scenario: Save is pending during the rebuild
 
 - **WHEN** a save that changed the embedding model is waiting for activation
 - **THEN** every settings control and the delete action are disabled and **Save changes** shows progress until activation or failure
 
-### Requirement: Apply other model and retrieval changes without re-indexing
+### Requirement: Save other model and retrieval changes without confirmation
 
-Changing the reasoning model, rerank model, depth, Top K or score threshold SHALL NOT ask for confirmation and SHALL NOT re-index documents, but SHALL likewise be reported as saved only once the new retrieval configuration is active.
+Changing the reasoning model, rerank model, depth, Top K or score threshold SHALL NOT ask for confirmation, because the service applies these changes without reprocessing documents (`knowledge-fs: openspec/specs/spaces/spec.md`). The page SHALL likewise report the save only once the service reports the new retrieval configuration active.
 
 #### Scenario: Reasoning model is changed
 
 - **GIVEN** a knowledge base with documents
 - **WHEN** a member selects a different reasoning model and saves
-- **THEN** no confirmation is asked, no document is re-indexed, and the save is reported once the new configuration is active
+- **THEN** no confirmation is asked, and the save is reported as successful only once the service reports the new configuration active
 
 ### Requirement: Save all edits together
 
@@ -303,14 +305,9 @@ A settings save SHALL apply only against the version the member was editing. If 
 - **WHEN** the page refreshes its data in the background
 - **THEN** no conflict notice is shown
 
-### Requirement: Report model readiness
+### Requirement: Show model readiness to members
 
-The knowledge base SHALL report whether its model configuration is usable, which of the embedding, reasoning and rerank models (or the published index) has a problem, and which model-dependent capabilities are currently available. A complete configuration that has not yet processed a first document SHALL NOT be presented as a problem. A failed replacement of a working configuration SHALL NOT disable the working configuration.
-
-#### Scenario: Capabilities reported
-
-- **WHEN** the readiness of a knowledge base is read
-- **THEN** it states for each of these capabilities whether it is currently available: ingesting documents, building the index, syncing sources, querying, Deep retrieval and Research retrieval
+The pages SHALL present the readiness the service reports (`knowledge-fs: openspec/specs/spaces/spec.md`). Settings SHALL show a warning naming the models of an incomplete configuration and an error naming models that failed validation. Pages whose main action depends on models SHALL show a banner with **Configure models** in both cases, and with **Retry** when readiness cannot be determined. Complete settings awaiting a first document SHALL NOT be shown as a problem.
 
 #### Scenario: Complete configuration before the first document
 
@@ -320,13 +317,9 @@ The knowledge base SHALL report whether its model configuration is usable, which
 
 #### Scenario: A replacement model fails validation
 
-- **GIVEN** a knowledge base that already answers queries
-- **WHEN** a newly selected model fails validation
-- **THEN** Settings shows the failure for that model and stays editable, and querying with the previous configuration remains available
-
-### Requirement: Show model readiness to members
-
-When the configuration is incomplete the Settings page SHALL show a warning naming the affected models; when validation of the selected models failed it SHALL show an error naming them. Pages whose main action depends on models SHALL show a banner with **Configure models** when the configuration is incomplete or failed, and a banner with **Retry** when readiness cannot be determined.
+- **GIVEN** a knowledge base whose working configuration the service still reports as available
+- **WHEN** the service reports that a newly selected model failed validation
+- **THEN** Settings shows the failure for that model and stays editable, and controls that depend on the working configuration are not disabled
 
 #### Scenario: Models were never configured
 

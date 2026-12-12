@@ -6,7 +6,6 @@ not listed here is referenced by at least one test (`spec: knowledge-upgrade/<sc
 `--report` prints the full scenario-to-test table.
 
 - `untested`: no automated test. The note says what is missing.
-- `upstream`: verified only by tests in the knowledge-fs repository, which this check cannot see.
 - `partial`: a test references the scenario but does not assert the part named in the note.
 
 | Scenario                                                           | Status   | Note                                                                                                                                                |

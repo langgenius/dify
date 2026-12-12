@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define how workspace members add files to an Agent Knowledge Base, follow their processing, and manage the resulting documents from the Documents page: the list with statuses, filters, selection and bulk actions, per-document actions, re-indexing, and the background tasks panel. The outcome it guarantees is that a member always knows whether a document is searchable, why it is not, and what a destructive or overwriting action will do before it happens. It does not cover the single-document view ([knowledge-document-detail](../knowledge-document-detail/spec.md)), documents brought in by data sources ([knowledge-sources](../knowledge-sources/spec.md)), creating knowledge bases ([knowledge-spaces](../knowledge-spaces/spec.md)), model setup and other settings ([knowledge-space-settings](../knowledge-space-settings/spec.md)), or editing passages to resolve conflicts ([knowledge-tidy](../knowledge-tidy/spec.md)).
+Define how workspace members add files to an Agent Knowledge Base, follow their processing, and manage the resulting documents from the Documents page: the list with statuses, filters, selection and bulk actions, per-document actions, re-indexing, and the background tasks panel. The outcome it guarantees is that a member always knows whether a document is searchable, why it is not, and what a destructive or overwriting action will do before it happens. It does not cover the single-document view ([knowledge-document-detail](../knowledge-document-detail/spec.md)), documents brought in by data sources ([knowledge-sources](../knowledge-sources/spec.md)), creating knowledge bases ([knowledge-spaces](../knowledge-spaces/spec.md)), model setup and other settings ([knowledge-space-settings](../knowledge-space-settings/spec.md)), or editing passages to resolve conflicts ([knowledge-tidy](../knowledge-tidy/spec.md)). How the KnowledgeFS service admits, processes, publishes, re-indexes, disables and deletes documents, and what it enforces on its own (quotas, limits, conflicts, task rules), is specified in the knowledge-fs repository (knowledge-fs: `openspec/specs/document-ingestion/spec.md`); this capability covers what Dify's pages and console API do with those outcomes.
 
 ## Requirements
 
@@ -126,7 +126,7 @@ The system SHALL upload each valid file to the workspace as soon as it is added 
 
 ### Requirement: Check plan quota and model setup before processing
 
-Before creating documents the system SHALL verify that the knowledge base's models are ready for ingestion (see [knowledge-space-settings](../knowledge-space-settings/spec.md)) and, on Dify Cloud, that the workspace has remaining document count and vector storage. If a check fails or cannot be completed the system SHALL NOT create any document. Quota SHALL be re-read at the moment of confirmation rather than taken from an earlier reading.
+Before sending files for processing the Documents page SHALL verify that the knowledge base's models are ready for ingestion (see [knowledge-space-settings](../knowledge-space-settings/spec.md)) and, on Dify Cloud, that the workspace has remaining document count and vector storage. If a check fails or cannot be completed the page SHALL NOT send any file. Quota SHALL be re-read at the moment of confirmation. Service-side admission: knowledge-fs: `openspec/specs/document-ingestion/spec.md`.
 
 #### Scenario: Document limit reached
 
@@ -313,12 +313,12 @@ The system SHALL let a member with document-download permission download the ori
 
 ### Requirement: Enable and disable documents
 
-The system SHALL let a member with write permission disable a ready document and enable a disabled one, from the row menu or for a selection. A disabled document SHALL show the status Disabled, SHALL NOT be re-indexable until it is enabled, and SHALL NOT be refreshed by a source sync (see [knowledge-sources](../knowledge-sources/spec.md)). Disabling a data source SHALL NOT change the status of its documents.
+The system SHALL let a member with write permission disable a ready document and enable a disabled one, from the row menu or for a selection. A disabled document SHALL show the status Disabled and SHALL NOT be offered Re-index until it is enabled. A document's status SHALL NOT be derived from the status of its data source. What disabling means for processing and source syncs: knowledge-fs: `openspec/specs/document-ingestion/spec.md` and `openspec/specs/sources/spec.md`.
 
 #### Scenario: Disable and re-enable
 
 - **WHEN** a member disables a ready document and later enables it from the same menu entry
-- **THEN** its status becomes Disabled and then returns to Ready without any reprocessing
+- **THEN** each action sends one availability change for that document, and its status reads Disabled and then Ready again
 
 #### Scenario: Document changed since it was loaded
 
@@ -333,7 +333,7 @@ The system SHALL let a member with write permission disable a ready document and
 
 ### Requirement: Remove documents permanently after confirmation
 
-The system SHALL remove a document, or the selected documents, only after the member confirms a "Delete?" prompt, and SHALL offer no undo. While a removal is in progress the prompt SHALL NOT be dismissible. A removal SHALL be refused for a document that changed after the member loaded it, so that a stale page cannot delete a newer state.
+The system SHALL remove a document, or the selected documents, only after the member confirms a "Delete?" prompt, and SHALL offer no undo. While a removal is in progress the prompt SHALL NOT be dismissible. Each removal SHALL name the revision of the document the page loaded, so that the service can refuse to delete a newer state (knowledge-fs: `openspec/specs/document-ingestion/spec.md`).
 
 #### Scenario: Member cancels the prompt
 
@@ -358,7 +358,7 @@ The system SHALL ask for confirmation before every re-index started from a row, 
 #### Scenario: Member cancels the confirmation
 
 - **WHEN** the member opens the re-index confirmation and presses Cancel
-- **THEN** no re-index starts and the document's chunks, including any passage edits, are unchanged
+- **THEN** the confirmation closes and no re-index request is sent
 
 #### Scenario: Confirm pressed twice
 
@@ -381,21 +381,15 @@ The system SHALL ask for confirmation before every re-index started from a row, 
 - **WHEN** the re-index confirmation is shown
 - **THEN** it is titled "Reindex from the source file?" and states that re-indexing rebuilds every chunk and index entry from the source file, that edits made to chunks inside the knowledge base (such as adopting another document's statement when resolving a conflict in [knowledge-tidy](../knowledge-tidy/spec.md)) will be overwritten by the source file's content, and that search keeps using the current index until re-indexing finishes; for a selection, it names the number of selected documents
 
-### Requirement: Rebuild from the original file while the published revision stays searchable
+### Requirement: Keep showing a published document as Ready when its rebuild does not finish
 
-A confirmed re-index SHALL rebuild the document from its stored original file, SHALL keep the currently published revision searchable until the rebuild is published, and SHALL leave that revision in place if the rebuild fails or is interrupted.
-
-#### Scenario: Passage edit is overwritten
-
-- **GIVEN** a ready document one of whose passages was rewritten inside the knowledge base
-- **WHEN** the member confirms a re-index and it completes
-- **THEN** the document's chunks again match the source file and the rewritten passage is gone; until completion, search answers from the previous index
+The Documents page SHALL keep showing a document that has a published revision as Ready when a later re-index of it fails or is interrupted. How a re-index rebuilds the document from its original file, replaces its chunks (overwriting passage edits) and keeps the published revision searchable until the rebuild is published is specified in knowledge-fs: `openspec/specs/document-ingestion/spec.md`.
 
 #### Scenario: Rebuild fails or is interrupted
 
 - **GIVEN** a confirmed re-index of a document with a published revision
-- **WHEN** the rebuild fails or is interrupted
-- **THEN** the previously published revision stays in place and searchable
+- **WHEN** the service reports the rebuild as failed or interrupted
+- **THEN** the list keeps showing the document as Ready
 
 ### Requirement: Show background tasks and what needs attention
 
