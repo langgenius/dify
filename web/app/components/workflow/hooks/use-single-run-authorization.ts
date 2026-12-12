@@ -7,7 +7,7 @@ import { consoleQuery } from '@/service/console'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { isToolAuthorizationRequired } from '../nodes/tool/auth'
 import { useToolAuthorization } from '../nodes/tool/hooks/use-tool-authorization'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 
 export const useSingleRunAuthorization = (id: string, data: Node['data']) => {

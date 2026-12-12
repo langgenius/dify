@@ -67,7 +67,7 @@ const documentsQuery = vi.hoisted(() => ({
   data: undefined as
     | { pages: Array<{ items: LogicalDocument[]; nextCursor?: string }> }
     | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -77,7 +77,7 @@ const documentsQuery = vi.hoisted(() => ({
 
 const tasksQuery = vi.hoisted(() => ({
   data: undefined as { pages: Array<{ items: BackgroundTask[]; nextCursor?: string }> } | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -87,7 +87,7 @@ const tasksQuery = vi.hoisted(() => ({
 
 const sourcesQuery = vi.hoisted(() => ({
   data: undefined as { pages: Array<{ items: Source[]; nextCursor?: string }> } | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -112,7 +112,7 @@ const renameMetadataField = vi.hoisted(() => vi.fn())
 const deleteMetadataField = vi.hoisted(() => vi.fn())
 const metadataFieldsQuery = vi.hoisted(() => ({
   data: undefined as DocumentMetadataField[] | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
   refetch: vi.fn(),
 }))
@@ -126,7 +126,7 @@ const streamProcessingTaskEvents = vi.hoisted(() => vi.fn())
 const getTaskSnapshot = vi.hoisted(() => vi.fn())
 const permissionStateMock = vi.hoisted(() => ({
   datasetKeys: ['dataset.acl.edit'],
-  error: null as unknown,
+  error: null as Error | null,
   loading: false,
   refreshAfterDenial: vi.fn(),
   spaceKeys: ['knowledge_space_document_write'] as KnowledgeFsProductPermission[],
@@ -294,7 +294,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
   type PagedState<Item> = {
     data: { pages: Array<{ items: Item[]; nextCursor?: string }> } | undefined
-    error: unknown
+    error: Error | null | undefined
     fetchNextPage: (...args: never[]) => unknown
     hasNextPage: boolean
     isFetchNextPageError: boolean
@@ -322,13 +322,19 @@ vi.mock('@/service/console', async (importOriginal) => {
               'error' in refreshed &&
               refreshed.error
             )
-              throw refreshed.error
+              throw refreshed.error instanceof Error
+                ? refreshed.error
+                : new Error(
+                    typeof refreshed.error === 'string'
+                      ? refreshed.error
+                      : JSON.stringify(refreshed.error),
+                  )
           }
           // Data with an error means cached rows whose latest refresh failed: answer the first
           // read with the rows, and let the follow-up refresh after render fail.
           const failing = state.error && (refetch || !state.data)
           server.served.set(resource, { data: state.data, error: failing ? state.error : null })
-          if (failing) throw state.error
+          if (failing && state.error) throw state.error
         }
         const pages = state.data?.pages ?? []
         const cursorIndex = pages.findIndex((_, i) => i > 0 && pages[i - 1]?.nextCursor === cursor)
@@ -355,7 +361,9 @@ vi.mock('@/service/console', async (importOriginal) => {
               )
                 return false
               const name = item.sourceId ? names.get(item.sourceId) : undefined
-              return `${item.title} ${name ?? item.userMetadata.sourceName ?? ''}`
+              const sourceName =
+                typeof item.userMetadata.sourceName === 'string' ? item.userMetadata.sourceName : ''
+              return `${item.title} ${name ?? sourceName}`
                 .toLowerCase()
                 .includes(input.query?.query?.toLowerCase() ?? '')
             },
@@ -2788,7 +2796,7 @@ describe('DocumentsPage', () => {
     const preview = await screen.findByRole('img', { name: 'PDF preview' })
     expect(preview).toHaveAttribute('data-url', 'blob:handbook')
     expect(createObjectUrl).toHaveBeenCalledWith(expect.any(Blob))
-    expect((createObjectUrl.mock.calls[0]?.[0] as Blob).size).toBe(file.size)
+    expect((createObjectUrl.mock.calls[0]?.[0] as Blob | undefined)?.size).toBe(file.size)
     expect(open).not.toHaveBeenCalled()
     expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
 
@@ -3108,110 +3116,144 @@ describe('DocumentsPage', () => {
     ).toBeVisible()
   })
 
-  it.each(['sandbox', 'professional', 'team'])(
-    'shows the append rules before file selection for the %s plan',
+  const openAppendFormForPlan = async (plan: string) => {
+    const user = userEvent.setup()
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = plan
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
+    expect(stageUploadMutation).not.toHaveBeenCalled()
+    expect(
+      within(screen.getByRole('form', { name: 'knowledgeSpace.addDocument' })).getByText(
+        /knowledgeSpace\.documentUploadFormats:.*"size":15/,
+      ),
+    ).toBeVisible()
+  }
+
+  it('shows the append rules and upgrade notice before file selection for the sandbox plan', async () => {
+    await openAppendFormForPlan('sandbox')
+    const title = screen.getByText('billing.upgrade.uploadMultiplePages.title')
+    expect(title).toBeVisible()
+    const notice = title.parentElement!.parentElement!
+    expect(
+      within(notice).getByText(
+        /datasetCreation\.stepOne\.uploader\.tip:.*"size":15.*"batchCount":1/,
+      ),
+    ).toBeVisible()
+    expect(
+      within(notice).getByRole('button', { name: 'billing.triggerLimitModal.upgrade' }),
+    ).toBeVisible()
+    expect(notice).not.toHaveTextContent('50')
+  })
+
+  it.each(['professional', 'team'])(
+    'shows the append rules without the upgrade notice before file selection for the %s plan',
     async (plan) => {
-      const user = userEvent.setup()
-      systemFeaturesStateMock.deploymentEdition = 'CLOUD'
-      uploadPlanMock.plan = plan
-      await render(<DocumentsPage knowledgeSpaceId="space-1" />)
-      await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-      expect(stageUploadMutation).not.toHaveBeenCalled()
+      await openAppendFormForPlan(plan)
       expect(
-        within(screen.getByRole('form', { name: 'knowledgeSpace.addDocument' })).getByText(
-          /knowledgeSpace\.documentUploadFormats:.*"size":15/,
-        ),
-      ).toBeVisible()
-      const title = screen.queryByText('billing.upgrade.uploadMultiplePages.title')
-      if (plan === 'sandbox') {
-        expect(title).toBeVisible()
-        const notice = title!.parentElement!.parentElement!
-        expect(
-          within(notice).getByText(
-            /datasetCreation\.stepOne\.uploader\.tip:.*"size":15.*"batchCount":1/,
-          ),
-        ).toBeVisible()
-        expect(
-          within(notice).getByRole('button', { name: 'billing.triggerLimitModal.upgrade' }),
-        ).toBeVisible()
-        expect(notice).not.toHaveTextContent('50')
-      } else expect(title).not.toBeInTheDocument()
+        screen.queryByText('billing.upgrade.uploadMultiplePages.title'),
+      ).not.toBeInTheDocument()
     },
   )
 
-  it.each(['single-file', 'multiple-files'] as const)(
-    'clears the drag overlay and handles a Sandbox inner drop once for %s',
-    async (selection) => {
-      systemFeaturesStateMock.deploymentEdition = 'CLOUD'
-      uploadPlanMock.plan = 'sandbox'
-      await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-      const surface = screen
-        .getByRole('heading', { name: 'knowledgeSpace.addDocument' })
-        .closest('section')!
-      const dropZone = screen.getByText('knowledgeCreate.uploadDropZoneTitle').closest('button')!
-      const files = [new File(['one'], 'one.md')]
-      if (selection === 'multiple-files') files.push(new File(['two'], 'two.md'))
-      const dataTransfer = { files, types: ['Files'] }
+  const dropOnSandboxAppendSurface = async (files: File[]) => {
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = 'sandbox'
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
+    const surface = screen
+      .getByRole('heading', { name: 'knowledgeSpace.addDocument' })
+      .closest('section')!
+    const dropZone = screen.getByText('knowledgeCreate.uploadDropZoneTitle').closest('button')!
+    const dataTransfer = { files, types: ['Files'] }
 
-      fireEvent.dragEnter(surface, { dataTransfer })
-      fireEvent.dragEnter(dropZone, { dataTransfer })
-      expect(surface).toHaveAttribute('data-dragging')
-      fireEvent.drop(dropZone, { dataTransfer })
+    fireEvent.dragEnter(surface, { dataTransfer })
+    fireEvent.dragEnter(dropZone, { dataTransfer })
+    expect(surface).toHaveAttribute('data-dragging')
+    fireEvent.drop(dropZone, { dataTransfer })
 
-      expect(surface).not.toHaveAttribute('data-dragging')
-      if (selection === 'single-file') {
-        await waitForDocumentFilesStaged()
-        expect(stageUploadMutation).toHaveBeenCalledTimes(1)
-        expect(screen.getByText('one.md')).toBeVisible()
-        expect(toastMock.error).not.toHaveBeenCalled()
-      } else {
-        expect(stageUploadMutation).not.toHaveBeenCalled()
-        expect(screen.queryByText('one.md')).not.toBeInTheDocument()
-        expect(toastMock.error).toHaveBeenCalledTimes(1)
-        expect(toastMock.error).toHaveBeenCalledWith(
-          expect.stringContaining('datasetCreation.stepOne.uploader.validation.filesNumber'),
-        )
-      }
-      expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
+    expect(surface).not.toHaveAttribute('data-dragging')
+    return { surface, dataTransfer }
+  }
 
-      // A fresh gesture must not inherit the nested drag depth from the completed drop.
-      fireEvent.dragEnter(surface, { dataTransfer })
-      expect(surface).toHaveAttribute('data-dragging')
-      fireEvent.dragLeave(surface, { dataTransfer })
-      expect(surface).not.toHaveAttribute('data-dragging')
+  const expectFreshDragCycleAfterDrop = (
+    surface: HTMLElement,
+    dataTransfer: { files: File[]; types: string[] },
+  ) => {
+    expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
+
+    // A fresh gesture must not inherit the nested drag depth from the completed drop.
+    fireEvent.dragEnter(surface, { dataTransfer })
+    expect(surface).toHaveAttribute('data-dragging')
+    fireEvent.dragLeave(surface, { dataTransfer })
+    expect(surface).not.toHaveAttribute('data-dragging')
+  }
+
+  it('clears the drag overlay and handles a Sandbox inner drop once for single-file', async () => {
+    const { surface, dataTransfer } = await dropOnSandboxAppendSurface([
+      new File(['one'], 'one.md'),
+    ])
+    await waitForDocumentFilesStaged()
+    expect(stageUploadMutation).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('one.md')).toBeVisible()
+    expect(toastMock.error).not.toHaveBeenCalled()
+    expectFreshDragCycleAfterDrop(surface, dataTransfer)
+  })
+
+  it('clears the drag overlay and handles a Sandbox inner drop once for multiple-files', async () => {
+    const { surface, dataTransfer } = await dropOnSandboxAppendSurface([
+      new File(['one'], 'one.md'),
+      new File(['two'], 'two.md'),
+    ])
+    expect(stageUploadMutation).not.toHaveBeenCalled()
+    expect(screen.queryByText('one.md')).not.toBeInTheDocument()
+    expect(toastMock.error).toHaveBeenCalledTimes(1)
+    expect(toastMock.error).toHaveBeenCalledWith(
+      expect.stringContaining('datasetCreation.stepOne.uploader.validation.filesNumber'),
+    )
+    expectFreshDragCycleAfterDrop(surface, dataTransfer)
+  })
+
+  const expectSandboxMultiFileAppendRejected = () => {
+    expect(toastMock.error).toHaveBeenCalledTimes(1)
+    expect(toastMock.error).toHaveBeenCalledWith(
+      expect.stringContaining('datasetCreation.stepOne.uploader.validation.filesNumber'),
+    )
+    expect(stageUploadMutation).not.toHaveBeenCalled()
+    expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
+    expect(screen.queryByText('one.md')).not.toBeInTheDocument()
+  }
+
+  it('blocks Sandbox multi-file append through picker', async () => {
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = 'sandbox'
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
+    const files = [new File(['one'], 'one.md'), new File(['two'], 'two.md')]
+    const input = uploadInput()
+    expect(input).not.toHaveAttribute('multiple')
+    fireEvent.change(input, { target: { files } })
+    expectSandboxMultiFileAppendRejected()
+  })
+
+  it.each([
+    {
+      entry: 'page-drop',
+      renderOptions: undefined,
+      getTarget: () =>
+        screen.getByRole('heading', { name: 'knowledgeSpace.documents' }).closest('section')!,
     },
-  )
-
-  it.each(['picker', 'page-drop', 'form-drop'])(
-    'blocks Sandbox multi-file append through %s',
-    async (entry) => {
-      systemFeaturesStateMock.deploymentEdition = 'CLOUD'
-      uploadPlanMock.plan = 'sandbox'
-      await render(
-        <DocumentsPage knowledgeSpaceId="space-1" />,
-        entry === 'page-drop' ? undefined : { searchParams: '?upload=1' },
-      )
-      const files = [new File(['one'], 'one.md'), new File(['two'], 'two.md')]
-      if (entry === 'picker') {
-        const input = uploadInput()
-        expect(input).not.toHaveAttribute('multiple')
-        fireEvent.change(input, { target: { files } })
-      } else {
-        const target =
-          entry === 'page-drop'
-            ? screen.getByRole('heading', { name: 'knowledgeSpace.documents' }).closest('section')!
-            : screen.getByText('knowledgeCreate.uploadDropZoneTitle').closest('button')!
-        fireEvent.drop(target, { dataTransfer: { files, types: ['Files'] } })
-      }
-      expect(toastMock.error).toHaveBeenCalledTimes(1)
-      expect(toastMock.error).toHaveBeenCalledWith(
-        expect.stringContaining('datasetCreation.stepOne.uploader.validation.filesNumber'),
-      )
-      expect(stageUploadMutation).not.toHaveBeenCalled()
-      expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
-      expect(screen.queryByText('one.md')).not.toBeInTheDocument()
+    {
+      entry: 'form-drop',
+      renderOptions: { searchParams: '?upload=1' },
+      getTarget: () => screen.getByText('knowledgeCreate.uploadDropZoneTitle').closest('button')!,
     },
-  )
+  ])('blocks Sandbox multi-file append through $entry', async ({ renderOptions, getTarget }) => {
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = 'sandbox'
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, renderOptions)
+    const files = [new File(['one'], 'one.md'), new File(['two'], 'two.md')]
+    fireEvent.drop(getTarget(), { dataTransfer: { files, types: ['Files'] } })
+    expectSandboxMultiFileAppendRejected()
+  })
 
   it('blocks accumulated Sandbox append selections and permits another upload after completion', async () => {
     const user = userEvent.setup()
@@ -3257,30 +3299,33 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(uploadMutation.mutateAsync).toHaveBeenCalledTimes(2))
   })
 
-  it.each([
-    ['sandbox', 0],
-    ['sandbox', 1],
-    ['professional', 0],
-    ['professional', 1],
-  ] as const)(
-    'enforces the %s 15MB append boundary despite legacy 50MB configuration with %s extra bytes',
-    async (plan, extraBytes) => {
-      const user = userEvent.setup()
-      systemFeaturesStateMock.deploymentEdition = 'CLOUD'
-      uploadPlanMock.plan = plan
-      await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-      const file = new File(['content'], 'boundary.pdf', { type: 'application/pdf' })
-      Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 + extraBytes })
-      await user.upload(uploadInput(), file)
-      if (extraBytes) {
-        expect(stageUploadMutation).not.toHaveBeenCalled()
-        expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toBeDisabled()
-        expect(screen.getByText(/knowledgeSpace\.documentUploadExclusion\.fileSize/)).toBeVisible()
-      } else {
-        await waitForDocumentFilesStaged()
-        expect(stageUploadMutation).toHaveBeenCalledTimes(1)
-        expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toBeEnabled()
-      }
+  const uploadAppendBoundaryFile = async (plan: string, extraBytes: number) => {
+    const user = userEvent.setup()
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = plan
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
+    const file = new File(['content'], 'boundary.pdf', { type: 'application/pdf' })
+    Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 + extraBytes })
+    await user.upload(uploadInput(), file)
+  }
+
+  it.each(['sandbox', 'professional'] as const)(
+    'allows the %s 15MB append boundary despite legacy 50MB configuration',
+    async (plan) => {
+      await uploadAppendBoundaryFile(plan, 0)
+      await waitForDocumentFilesStaged()
+      expect(stageUploadMutation).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toBeEnabled()
+    },
+  )
+
+  it.each(['sandbox', 'professional'] as const)(
+    'rejects the %s 15MB+1 append boundary despite legacy 50MB configuration',
+    async (plan) => {
+      await uploadAppendBoundaryFile(plan, 1)
+      expect(stageUploadMutation).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toBeDisabled()
+      expect(screen.getByText(/knowledgeSpace\.documentUploadExclusion\.fileSize/)).toBeVisible()
     },
   )
 
@@ -3820,166 +3865,204 @@ describe('DocumentsPage', () => {
     expect(lastInput('documents')).toMatchObject({ query: {} })
   })
 
+  const assertFilterTransitionRefresh = async ({
+    filter,
+    from,
+    to,
+    assertBefore,
+    assertAfter,
+  }: {
+    filter: 'queued' | 'processing'
+    from: 'queued' | 'running'
+    to: 'running' | 'retry_wait'
+    assertBefore: () => void
+    assertAfter: () => Promise<void>
+  }) => {
+    const progress = createDeferred<void>()
+    const moreProgress = createDeferred<void>()
+    const initialTask = task({ state: from })
+    documentsQuery.data = { pages: [{ items: [document({ latestTask: initialTask })] }] }
+    tasksQuery.data = { pages: [{ items: [initialTask] }] }
+    streamProcessingTaskEvents.mockImplementation(async function* () {
+      await progress.promise
+      yield {
+        data: {
+          progressPercent: 50,
+          stage: 'parsed' as const,
+          state: to,
+          updatedAt: '2026-07-20T10:02:00Z',
+        },
+        event: 'progress' as const,
+        id: 'task-1:changed',
+      }
+      await moreProgress.promise
+      yield {
+        data: {
+          progressPercent: 60,
+          stage: 'parsed' as const,
+          state: to,
+          updatedAt: '2026-07-20T10:03:00Z',
+        },
+        event: 'progress' as const,
+        id: 'task-1:more-progress',
+      }
+      await new Promise<void>(() => {})
+    })
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, {
+      searchParams: `?status=${filter}`,
+    })
+    assertBefore()
+
+    const inactiveFilter = filter === 'queued' ? 'processing' : 'queued'
+    const inactiveKey = logicalDocumentsInfiniteOptions('space-1', {
+      filter: inactiveFilter,
+    }).queryKey
+    const otherSpaceKey = logicalDocumentsInfiniteOptions('space-2', { filter }).queryKey
+    for (const key of [inactiveKey, otherSpaceKey])
+      queryClient.setQueryData(key, { pages: [], pageParams: [] })
+    documentsQuery.refetch.mockClear()
+    documentsQuery.data = {
+      pages: [
+        {
+          items: [document({ latestTask: task({ state: to, updatedAt: '2026-07-20T10:02:00Z' }) })],
+        },
+      ],
+    }
+    await act(async () => progress.resolve())
+    await assertAfter()
+    expect(documentsQuery.refetch).toHaveBeenCalledOnce()
+    expect(lastInput('documents')).toMatchObject({ query: { status: filter } })
+    expect(queryClient.getQueryState(inactiveKey)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(otherSpaceKey)?.isInvalidated).toBe(false)
+
+    await act(async () => moreProgress.resolve())
+    await settle()
+    expect(documentsQuery.refetch).toHaveBeenCalledOnce()
+  }
+
   it.each([
-    { filter: 'queued', from: 'queued', to: 'running', matches: false },
-    { filter: 'processing', from: 'queued', to: 'running', matches: true },
-    { filter: 'queued', from: 'running', to: 'retry_wait', matches: true },
-    { filter: 'processing', from: 'running', to: 'retry_wait', matches: false },
+    { filter: 'queued', from: 'queued', to: 'running' },
+    { filter: 'processing', from: 'running', to: 'retry_wait' },
   ] as const)(
-    'refreshes $filter matches when live progress changes $from to $to',
-    async ({ filter, from, to, matches }) => {
-      const progress = createDeferred<void>()
-      const moreProgress = createDeferred<void>()
-      const initialTask = task({ state: from })
-      documentsQuery.data = { pages: [{ items: [document({ latestTask: initialTask })] }] }
-      tasksQuery.data = { pages: [{ items: [initialTask] }] }
-      streamProcessingTaskEvents.mockImplementation(async function* () {
-        await progress.promise
-        yield {
-          data: {
-            progressPercent: 50,
-            stage: 'parsed' as const,
-            state: to,
-            updatedAt: '2026-07-20T10:02:00Z',
-          },
-          event: 'progress' as const,
-          id: 'task-1:changed',
-        }
-        await moreProgress.promise
-        yield {
-          data: {
-            progressPercent: 60,
-            stage: 'parsed' as const,
-            state: to,
-            updatedAt: '2026-07-20T10:03:00Z',
-          },
-          event: 'progress' as const,
-          id: 'task-1:more-progress',
-        }
-        await new Promise<void>(() => {})
+    'removes $filter matches when live progress changes $from to $to',
+    async ({ filter, from, to }) => {
+      await assertFilterTransitionRefresh({
+        filter,
+        from,
+        to,
+        assertBefore: () =>
+          expect(screen.getByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument(),
+        assertAfter: async () => {
+          expect(
+            await screen.findByText('knowledgeDocuments.noMatchingDocuments'),
+          ).toBeInTheDocument()
+        },
       })
-      await render(<DocumentsPage knowledgeSpaceId="space-1" />, {
-        searchParams: `?status=${filter}`,
-      })
-      if (!matches)
-        expect(screen.getByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
-      else expect(screen.getByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument()
-
-      const inactiveFilter = filter === 'queued' ? 'processing' : 'queued'
-      const inactiveKey = logicalDocumentsInfiniteOptions('space-1', {
-        filter: inactiveFilter,
-      }).queryKey
-      const otherSpaceKey = logicalDocumentsInfiniteOptions('space-2', { filter }).queryKey
-      for (const key of [inactiveKey, otherSpaceKey])
-        queryClient.setQueryData(key, { pages: [], pageParams: [] })
-      documentsQuery.refetch.mockClear()
-      documentsQuery.data = {
-        pages: [
-          {
-            items: [
-              document({ latestTask: task({ state: to, updatedAt: '2026-07-20T10:02:00Z' }) }),
-            ],
-          },
-        ],
-      }
-      await act(async () => progress.resolve())
-      if (matches)
-        expect(await screen.findByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
-      else
-        expect(
-          await screen.findByText('knowledgeDocuments.noMatchingDocuments'),
-        ).toBeInTheDocument()
-      expect(documentsQuery.refetch).toHaveBeenCalledOnce()
-      expect(lastInput('documents')).toMatchObject({ query: { status: filter } })
-      expect(queryClient.getQueryState(inactiveKey)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(otherSpaceKey)?.isInvalidated).toBe(false)
-
-      await act(async () => moreProgress.resolve())
-      await settle()
-      expect(documentsQuery.refetch).toHaveBeenCalledOnce()
     },
   )
 
-  it.each(['retry_wait', 'succeeded'] as const)(
-    'tracks a filtered-out document outside loaded task history through %s',
-    async (nextState) => {
-      const running = createDeferred<void>()
-      const nextUpdate = createDeferred<void>()
-      const initialTask = task({ state: 'queued' })
-      const updatedTask = task({ state: nextState, updatedAt: '2026-07-20T10:03:00Z' })
-      documentsQuery.data = { pages: [{ items: [document({ latestTask: initialTask })] }] }
-      tasksQuery.data = {
-        pages: [
-          {
-            items: Array.from({ length: 100 }, (_, index) =>
-              backgroundTask({ id: `other-${index}` }),
-            ),
-          },
-          { items: [initialTask] },
-        ],
-      }
-      tasksQuery.hasNextPage = true
-      getTaskSnapshot.mockResolvedValue(updatedTask)
-      streamProcessingTaskEvents.mockImplementation(async function* () {
-        await running.promise
-        yield {
-          data: {
-            progressPercent: 50,
-            stage: 'parsed' as const,
-            state: 'running' as const,
-            updatedAt: '2026-07-20T10:02:00Z',
-          },
-          event: 'progress' as const,
-          id: 'task-1:running',
-        }
-        await nextUpdate.promise
-        yield {
-          data: {
-            progressPercent: 50,
-            stage: 'parsed' as const,
-            state: nextState,
-            updatedAt: updatedTask.updatedAt,
-          },
-          event: 'progress' as const,
-          id: 'task-1:next',
-        }
-        if (nextState === 'succeeded')
-          yield { data: { state: nextState }, event: 'terminal' as const, id: 'task-1:terminal' }
-        await new Promise<void>(() => {})
+  it.each([
+    { filter: 'processing', from: 'queued', to: 'running' },
+    { filter: 'queued', from: 'running', to: 'retry_wait' },
+  ] as const)(
+    'shows $filter matches when live progress changes $from to $to',
+    async ({ filter, from, to }) => {
+      await assertFilterTransitionRefresh({
+        filter,
+        from,
+        to,
+        assertBefore: () =>
+          expect(screen.getByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument(),
+        assertAfter: async () => {
+          expect(
+            await screen.findByRole('link', { name: 'sso-enterprise.pdf' }),
+          ).toBeInTheDocument()
+        },
       })
-      await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?status=queued' })
-      expect(screen.getByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
-      documentsQuery.data = {
-        pages: [
-          {
-            items: [
-              document({
-                latestTask: task({ state: 'running', updatedAt: '2026-07-20T10:02:00Z' }),
-              }),
-            ],
-          },
-        ],
-      }
-      await act(async () => running.resolve())
-      expect(await screen.findByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument()
-      documentsQuery.refetch.mockClear()
-      documentsQuery.data = { pages: [{ items: [document({ latestTask: updatedTask })] }] }
-      await act(async () => nextUpdate.resolve())
-      await waitFor(() => expect(documentsQuery.refetch).toHaveBeenCalledOnce())
-      if (nextState === 'retry_wait')
-        expect(await screen.findByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
-      else {
-        await waitFor(() => expect(getTaskSnapshot).toHaveBeenCalledOnce())
-        const user = userEvent.setup()
-        await user.click(screen.getByRole('combobox'))
-        await user.click(
-          screen.getByRole('option', { name: 'knowledgeSpace.documentStatus.ready' }),
-        )
-        expect(await screen.findByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
-      }
-      expect(streamProcessingTaskEvents).toHaveBeenCalledOnce()
     },
   )
+
+  const runFilteredOutTaskHistoryTransition = async (nextState: 'retry_wait' | 'succeeded') => {
+    const running = createDeferred<void>()
+    const nextUpdate = createDeferred<void>()
+    const initialTask = task({ state: 'queued' })
+    const updatedTask = task({ state: nextState, updatedAt: '2026-07-20T10:03:00Z' })
+    documentsQuery.data = { pages: [{ items: [document({ latestTask: initialTask })] }] }
+    tasksQuery.data = {
+      pages: [
+        {
+          items: Array.from({ length: 100 }, (_, index) =>
+            backgroundTask({ id: `other-${index}` }),
+          ),
+        },
+        { items: [initialTask] },
+      ],
+    }
+    tasksQuery.hasNextPage = true
+    getTaskSnapshot.mockResolvedValue(updatedTask)
+    streamProcessingTaskEvents.mockImplementation(async function* () {
+      await running.promise
+      yield {
+        data: {
+          progressPercent: 50,
+          stage: 'parsed' as const,
+          state: 'running' as const,
+          updatedAt: '2026-07-20T10:02:00Z',
+        },
+        event: 'progress' as const,
+        id: 'task-1:running',
+      }
+      await nextUpdate.promise
+      yield {
+        data: {
+          progressPercent: 50,
+          stage: 'parsed' as const,
+          state: nextState,
+          updatedAt: updatedTask.updatedAt,
+        },
+        event: 'progress' as const,
+        id: 'task-1:next',
+      }
+      if (nextState === 'succeeded')
+        yield { data: { state: nextState }, event: 'terminal' as const, id: 'task-1:terminal' }
+      await new Promise<void>(() => {})
+    })
+    await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?status=queued' })
+    expect(screen.getByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
+    documentsQuery.data = {
+      pages: [
+        {
+          items: [
+            document({
+              latestTask: task({ state: 'running', updatedAt: '2026-07-20T10:02:00Z' }),
+            }),
+          ],
+        },
+      ],
+    }
+    await act(async () => running.resolve())
+    expect(await screen.findByText('knowledgeDocuments.noMatchingDocuments')).toBeInTheDocument()
+    documentsQuery.refetch.mockClear()
+    documentsQuery.data = { pages: [{ items: [document({ latestTask: updatedTask })] }] }
+    await act(async () => nextUpdate.resolve())
+    await waitFor(() => expect(documentsQuery.refetch).toHaveBeenCalledOnce())
+  }
+
+  it('tracks a filtered-out document outside loaded task history through retry_wait', async () => {
+    await runFilteredOutTaskHistoryTransition('retry_wait')
+    expect(await screen.findByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
+    expect(streamProcessingTaskEvents).toHaveBeenCalledOnce()
+  })
+
+  it('tracks a filtered-out document outside loaded task history through succeeded', async () => {
+    await runFilteredOutTaskHistoryTransition('succeeded')
+    await waitFor(() => expect(getTaskSnapshot).toHaveBeenCalledOnce())
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox'))
+    await user.click(screen.getByRole('option', { name: 'knowledgeSpace.documentStatus.ready' }))
+    expect(await screen.findByRole('link', { name: 'sso-enterprise.pdf' })).toBeInTheDocument()
+    expect(streamProcessingTaskEvents).toHaveBeenCalledOnce()
+  })
 
   it('finds a document beyond twenty unfiltered pages and clears an exhausted search', async () => {
     const user = userEvent.setup()
@@ -6426,6 +6509,7 @@ describe('DocumentsPage', () => {
     tasksQuery.data = { pages: [{ items: [task({ id: 'forbidden-stream' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
       await streamGate
+      yield* []
     })
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -6606,8 +6690,10 @@ describe('DocumentsPage', () => {
     let streamCount = 0
     streamProcessingTaskEvents.mockImplementation(async function* () {
       streamCount += 1
-      if (streamCount === 1) throw createHttpError(new Response(null, { status: 403 }))
+      if (streamCount === 1)
+        await Promise.reject(createHttpError(new Response(null, { status: 403 })))
       await new Promise<void>(() => {})
+      yield* []
     })
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -6729,7 +6815,8 @@ describe('DocumentsPage', () => {
       .mockImplementationOnce(() => new Promise(() => {}))
     tasksQuery.data = { pages: [{ items: [task({ id: 'retry-document-denial' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
-      throw createHttpError(new Response(null, { status: 403 }))
+      await Promise.reject(createHttpError(new Response(null, { status: 403 })))
+      yield* []
     })
 
     const rendered = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -7500,6 +7587,7 @@ describe('DocumentsPage', () => {
       await new Promise<void>((resolve) => {
         releaseStream = resolve
       })
+      yield* []
     })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'streaming' })] }] }
@@ -7615,6 +7703,7 @@ describe('DocumentsPage', () => {
     tasksQuery.data = { pages: [{ items: [task({ id: 'external-terminal' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
       await new Promise<void>(() => {})
+      yield* []
     })
     const { rerender } = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.click(
@@ -7829,6 +7918,7 @@ describe('DocumentsPage', () => {
     vi.useFakeTimers()
     streamProcessingTaskEvents.mockImplementation(async function* () {
       await new Promise<void>(() => {})
+      yield* []
     })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = {
@@ -8277,9 +8367,12 @@ describe('DocumentsPage', () => {
     }
   })
 
-  it.each(['running', 'failed'] as const)(
-    'observes newer %s history while the document still has a canceled snapshot',
-    async (state) => {
+  it.each([
+    { state: 'running', expectedSnapshotCalls: 0 },
+    { state: 'failed', expectedSnapshotCalls: 1 },
+  ] as const)(
+    'observes newer $state history while the document still has a canceled snapshot',
+    async ({ state, expectedSnapshotCalls }) => {
       vi.useFakeTimers()
       const taskId = 'external-retry'
       const updatedAt = '2026-07-20T10:03:00Z'
@@ -8318,7 +8411,7 @@ describe('DocumentsPage', () => {
       try {
         openTasksDrawer()
         await act(async () => vi.advanceTimersByTime(5000))
-        if (state === 'failed') expect(getTaskSnapshot).toHaveBeenCalledOnce()
+        expect(getTaskSnapshot).toHaveBeenCalledTimes(expectedSnapshotCalls)
         expect(streamProcessingTaskEvents).toHaveBeenCalledOnce()
         vi.useRealTimers()
         await userEvent.setup().keyboard('{Escape}')
@@ -8529,6 +8622,7 @@ describe('DocumentsPage', () => {
     getTaskSnapshot.mockRejectedValueOnce(createHttpError(new Response(null, { status: 403 })))
     streamProcessingTaskEvents.mockImplementation(async function* () {
       await new Promise<void>(() => {})
+      yield* []
     })
 
     const rendered = await render(<DocumentsPage knowledgeSpaceId="space-1" />)

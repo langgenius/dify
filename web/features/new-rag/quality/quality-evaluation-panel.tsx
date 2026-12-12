@@ -4,8 +4,10 @@ import type {
   KnowledgeFsQualityReplayEvidenceItem,
   KnowledgeFsQualityReplayResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { BadgeTone } from '@langgenius/dify-ui/badge'
 import type { RetrievalMode } from '../components/retrieval-mode-segmented-control'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -46,11 +48,11 @@ const goldenQuestionPageSize = 100
 const replayRefreshInterval = 1000
 const activeReplayStates = new Set<ReplayState>(['queued', 'running'])
 
-function evaluationStateClassName(state: ReplayState) {
-  if (state === 'passed') return 'border-state-success-solid text-text-success'
-  if (state === 'failed') return 'border-state-destructive-solid text-text-destructive'
-  if (state === 'canceled') return 'border-divider-deep text-text-tertiary'
-  return 'border-state-accent-solid text-text-accent'
+function evaluationStateTone(state: ReplayState): BadgeTone {
+  if (state === 'passed') return 'success'
+  if (state === 'failed') return 'destructive'
+  if (state === 'canceled') return 'neutral'
+  return 'accent'
 }
 
 function percent(value: number, locale: string) {
@@ -80,14 +82,9 @@ function keepLatestReplay(
 function EvaluationState({ state }: { state: ReplayState }) {
   const { t } = useTranslation(['knowledgeQuality'])
   return (
-    <span
-      className={cn(
-        'inline-flex w-fit items-center rounded-[5px] border bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase',
-        evaluationStateClassName(state),
-      )}
-    >
+    <Badge tone={evaluationStateTone(state)}>
       {t(($) => $[`qualityPage.evaluation.state.${state}`], { ns: 'knowledgeQuality' })}
-    </span>
+    </Badge>
   )
 }
 
@@ -151,7 +148,7 @@ export function EvaluationReport({
       <div className="flex h-6 items-center">
         <button
           type="button"
-          className="flex items-center gap-1 rounded-md system-sm-medium text-text-tertiary outline-hidden hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex items-center gap-1 rounded-md system-sm-medium text-text-tertiary outline-hidden hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={onBack}
         >
           <span aria-hidden className="i-ri-arrow-left-line size-4" />
@@ -396,16 +393,9 @@ function EvidenceDetailsContent({ item, runId }: { item: ReplayItem; runId: stri
               <section key={String(group.matched)} aria-label={group.title}>
                 <div className="mb-2 flex items-center gap-2">
                   <h3 className="system-sm-semibold text-text-primary">{group.title}</h3>
-                  <span
-                    className={cn(
-                      'inline-flex min-w-4 items-center justify-center rounded-[5px] border bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium',
-                      group.matched
-                        ? 'border-state-success-solid text-text-success'
-                        : 'border-state-destructive-solid text-text-destructive',
-                    )}
-                  >
+                  <Badge tone={group.matched ? 'success' : 'destructive'} size="xs">
                     {group.items.length}
-                  </span>
+                  </Badge>
                 </div>
                 {group.items.length === 0 ? (
                   <p className="rounded-lg border border-divider-subtle px-3 py-3 system-sm-regular text-text-tertiary">

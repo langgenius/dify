@@ -27,6 +27,7 @@ import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { tracingProviders } from './providers'
 
 type ProviderRemoval = {
@@ -89,6 +90,27 @@ export function ProviderConfigForm({
                 typeof label === 'string' ? label : t(($) => $[label.key], { ns: 'app' })
               const keepsSavedSecret = field.secret && configuredSecrets.includes(field.name)
               const required = field.required && !keepsSavedSecret
+              const inputProps = {
+                ref: index === 0 ? firstInputRef : undefined,
+                defaultValue: field.secret ? '' : (defaultValues[field.name] ?? ''),
+                inputMode: field.inputMode,
+                maxLength: field.maxLength,
+                pattern: field.pattern ?? (required ? String.raw`.*\S.*` : undefined),
+                placeholder: keepsSavedSecret
+                  ? t(($) => $['tracing.configProvider.configuredSecretPlaceholder'], {
+                      ns: 'app',
+                    })
+                  : (field.placeholder ??
+                    t(($) => $['tracing.configProvider.placeholder'], {
+                      ns: 'app',
+                      key: labelText,
+                    })),
+                required,
+                onValueChange:
+                  field.destination && onDestinationChange
+                    ? (value: string) => onDestinationChange(field.name, value)
+                    : undefined,
+              }
               return (
                 <Field key={field.name} name={field.name} disabled={pending}>
                   <FieldLabel>
@@ -99,32 +121,15 @@ export function ProviderConfigForm({
                       </span>
                     )}
                   </FieldLabel>
-                  <Input
-                    ref={index === 0 ? firstInputRef : undefined}
-                    autoComplete={field.secret ? 'off' : undefined}
-                    defaultValue={field.secret ? '' : (defaultValues[field.name] ?? '')}
-                    inputMode={field.inputMode}
-                    maxLength={field.maxLength}
-                    pattern={field.pattern ?? (required ? String.raw`.*\S.*` : undefined)}
-                    placeholder={
-                      keepsSavedSecret
-                        ? t(($) => $['tracing.configProvider.configuredSecretPlaceholder'], {
-                            ns: 'app',
-                          })
-                        : (field.placeholder ??
-                          t(($) => $['tracing.configProvider.placeholder'], {
-                            ns: 'app',
-                            key: labelText,
-                          }))
-                    }
-                    required={required}
-                    type={maskSecrets && field.secret ? 'password' : field.type}
-                    onValueChange={
-                      field.destination && onDestinationChange
-                        ? (value) => onDestinationChange(field.name, value)
-                        : undefined
-                    }
-                  />
+                  {maskSecrets && field.secret ? (
+                    <SecretInput {...inputProps} />
+                  ) : (
+                    <Input
+                      {...inputProps}
+                      autoComplete={field.secret ? 'off' : undefined}
+                      type={field.type}
+                    />
+                  )}
                   {description && (
                     <FieldDescription>{t(($) => $[description], { ns: 'app' })}</FieldDescription>
                   )}

@@ -111,12 +111,10 @@ let fake: ReturnType<typeof installOverviewApi>
 async function renderOverview({
   deploymentEdition = 'COMMUNITY',
   searchParams = '',
-  settle = true,
   spacePermissions = ['knowledge_space_document_write'],
 }: {
   deploymentEdition?: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE'
   searchParams?: string
-  settle?: boolean
   spacePermissions?: KnowledgeFsProductPermission[]
 } = {}) {
   const onUrlUpdate = vi.fn()
@@ -141,7 +139,7 @@ async function renderOverview({
       </Wrapper>
     </NavigationProvider>,
   )
-  if (settle) await expect.poll(() => queryClient.isFetching()).toBe(0)
+  await expect.poll(() => queryClient.isFetching()).toBe(0)
   const refetch = async (path: () => readonly unknown[]) => {
     await queryClient.invalidateQueries({ queryKey: path() })
   }
@@ -315,10 +313,10 @@ describe('KnowledgeOverviewPage indexing', () => {
     queryData.tasks[0]!.source_id = 'source-1'
     queryData.tasks[0]!.state = 'running'
     await renderOverview()
-    await // The source name is a dependent request that starts once the indexing task is known.
+    // The source name is a dependent request that starts once the indexing task is known.
     await expect
       .element(
-        await page.getByRole('heading', {
+        page.getByRole('heading', {
           name: 'knowledgeOverview.overview.indexingSource:{"source":"Notion — Support SOP"}',
         }),
       )
@@ -328,9 +326,17 @@ describe('KnowledgeOverviewPage indexing', () => {
         page.getByText('knowledgeOverview.overview.indexedDocuments:{"indexed":1,"total":2}'),
       )
       .toBeInTheDocument()
+    const progressbar = page.getByRole('progressbar', {
+      name: 'knowledgeOverview.overview.indexing',
+    })
+    await expect.element(progressbar).toHaveAttribute('aria-valuenow', '1')
+    await expect.element(progressbar).toHaveAttribute('aria-valuemax', '2')
     await expect
-      .element(page.getByRole('progressbar', { name: 'knowledgeOverview.overview.indexing' }))
-      .toHaveAttribute('aria-valuenow', '1')
+      .element(progressbar)
+      .toHaveAttribute(
+        'aria-valuetext',
+        'knowledgeOverview.overview.indexedDocuments:{"indexed":1,"total":2}',
+      )
     await expect
       .element(page.getByRole('heading', { name: 'knowledgeOverview.overview.noSources' }))
       .not.toBeInTheDocument()
@@ -350,6 +356,9 @@ describe('KnowledgeOverviewPage indexing', () => {
     })
     await expect.element(progressbar).not.toHaveAttribute('aria-valuemax')
     await expect.element(progressbar).not.toHaveAttribute('aria-valuenow')
+    await expect
+      .element(progressbar)
+      .toHaveAttribute('aria-valuetext', 'knowledgeOverview.overview.indexingInProgress')
   })
 
   it('keeps the generic first-indexing title when the task has no source', async () => {

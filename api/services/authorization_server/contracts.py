@@ -1,0 +1,80 @@
+"""Types, errors and ports shared by the authorization server modules.
+
+Nothing here touches the database or Redis, so a resource's own contracts can import it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Protocol, overload
+
+ClientMetadataFetcher = Callable[[str], tuple[int, bytes]]
+Clock = Callable[[], datetime]
+
+
+class AccessError(Exception):
+    """A client-visible failure of a Console call (consent page, connection management)."""
+
+    def __init__(self, status: int, code: str, message: str, details: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+        self.details = details or {}
+
+
+def access_unavailable() -> AccessError:
+    """The refusal of a Console or registration call while the deployment does not offer the resource."""
+    return AccessError(404, "agent_access_unavailable", "Agent connections are not enabled")
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorizationUrls:
+    """Public URLs of one protected resource and its OAuth endpoints, as the request reaches this deployment."""
+
+    issuer: str
+    resource: str
+    authorize: str
+    token: str
+    register: str
+    revocation: str
+
+
+class AuthorizationRedis(Protocol):
+    """The Redis commands the authorization server uses: authorization codes, rate counters, the token cache."""
+
+    def get(self, name: str, /) -> Any: ...
+
+    def set(self, name: str, value: str, /, *, ex: int, nx: bool) -> Any: ...
+
+    def setex(self, name: str, time: int, value: str, /) -> Any: ...
+
+    def delete(self, *names: str | bytes) -> int: ...
+
+    def incr(self, name: str, /) -> int: ...
+
+    def expire(self, name: str, time: int, /) -> Any: ...
+
+    def ttl(self, name: str, /) -> int: ...
+
+
+def utcnow() -> datetime:
+    """The default clock of the authorization server."""
+    return datetime.now(UTC)
+
+
+@overload
+def aware(value: datetime) -> datetime: ...
+
+
+@overload
+def aware(value: datetime | None) -> datetime | None: ...
+
+
+def aware(value: datetime | None) -> datetime | None:
+    """Dialects without zone-aware DATETIME (MySQL, SQLite) return naive values stored in UTC."""
+    if value is None:
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)

@@ -92,9 +92,11 @@ export function ExportSecretsSession({
                     )}
                   >
                     <div className="truncate system-xs-regular text-text-secondary">
-                      {typeof env.value === 'object'
-                        ? JSON.stringify(env.value)
-                        : String(env.value)}
+                      {typeof env.value === 'string' ||
+                      typeof env.value === 'number' ||
+                      typeof env.value === 'boolean'
+                        ? String(env.value)
+                        : JSON.stringify(env.value)}
                     </div>
                   </td>
                 </tr>

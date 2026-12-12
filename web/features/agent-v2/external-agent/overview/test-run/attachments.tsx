@@ -50,7 +50,7 @@ export function TestAgentAttachments({
   const unavailable = disabled || !rules?.modes.length || rules.maxFiles === 0
   return (
     <Fieldset>
-      <FieldsetLegend className="system-xs-medium">
+      <FieldsetLegend className="mb-1 py-1 system-xs-medium">
         {t(($) => $['external.overview.attachments'])}
       </FieldsetLegend>
       <div className="flex gap-1">

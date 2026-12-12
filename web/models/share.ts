@@ -1,6 +1,6 @@
 import type { AppMode, WebAppParametersResponse } from '@dify/contracts/api/web/types.gen'
 import type { ChatConfig } from '@/app/components/base/chat/types'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import type { AppIconType } from '@/types/app'
 
 export type ConversationItem = {

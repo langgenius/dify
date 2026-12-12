@@ -28,7 +28,9 @@ function isButtonSize(value: string): value is NonNullable<ButtonProps['size']> 
 }
 
 function normalizeAttribute(value: unknown) {
-  return value == null ? '' : String(value)
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    ? String(value)
+    : ''
 }
 
 function getMarkdownButtonAppearance(

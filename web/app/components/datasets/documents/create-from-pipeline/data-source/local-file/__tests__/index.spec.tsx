@@ -65,49 +65,57 @@ beforeEach(() => {
 })
 afterEach(() => toast.dismiss())
 
-it.each([true, false])(
-  'previews a stored file and applies batch-upload availability (%s)',
-  async (supportBatchUpload) => {
-    const { user, store, file } = setup({ supportBatchUpload, existing: true })
-    await user.click(screen.getByText('Guide.pdf'))
-    expect(store.getState().currentLocalFile).toBe(file)
-    const browse = screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' })
-    if (supportBatchUpload) expect(browse).toBeInTheDocument()
-    else expect(browse).not.toBeInTheDocument()
-  },
-)
+async function setupAndPreviewStoredFile(supportBatchUpload: boolean) {
+  const { user, store, file } = setup({ supportBatchUpload, existing: true })
+  await user.click(screen.getByText('Guide.pdf'))
+  expect(store.getState().currentLocalFile).toBe(file)
+}
 
-it.each([
-  { allowedExtensions: ['csv'], accept: '.csv', canUpload: true },
-  { allowedExtensions: [], accept: '', canUpload: false },
-])(
-  'uses the pipeline format override $allowedExtensions without fetching default supported formats',
-  async ({ allowedExtensions, accept, canUpload }) => {
-    const { user, store } = setup({ allowedExtensions })
-    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
-    expect(input).toHaveAttribute('accept', accept)
-    expect(supportedFormats).not.toHaveBeenCalled()
-    await user.upload(input, new File(['row'], 'data.csv', { type: 'text/csv' }))
-    if (canUpload) {
-      await waitFor(() =>
-        expect(store.getState().localFileList[0]).toMatchObject({
-          file: { id: 'csv-file', name: 'data.csv' },
-          progress: 100,
-        }),
-      )
-      await user.click(screen.getByText('data.csv'))
-      expect(store.getState().currentLocalFile?.id).toBe('csv-file')
-      expect(upload).toHaveBeenCalledOnce()
-    } else {
-      expect(input).toBeDisabled()
-      expect(
-        screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
-      ).not.toBeInTheDocument()
-      expect(store.getState().localFileList).toEqual([])
-      expect(upload).not.toHaveBeenCalled()
-    }
-  },
-)
+it('previews a stored file and keeps browse button available when batch upload is enabled', async () => {
+  await setupAndPreviewStoredFile(true)
+  expect(
+    screen.getByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).toBeInTheDocument()
+})
+
+it('previews a stored file and hides browse button when batch upload is disabled', async () => {
+  await setupAndPreviewStoredFile(false)
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
+})
+
+async function setupWithFormatOverride(allowedExtensions: string[], expectedAccept: string) {
+  const { user, store } = setup({ allowedExtensions })
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+  expect(input).toHaveAttribute('accept', expectedAccept)
+  expect(supportedFormats).not.toHaveBeenCalled()
+  await user.upload(input, new File(['row'], 'data.csv', { type: 'text/csv' }))
+  return { user, store, input }
+}
+
+it('uses the pipeline format override to upload matching files without fetching default supported formats', async () => {
+  const { user, store } = await setupWithFormatOverride(['csv'], '.csv')
+  await waitFor(() =>
+    expect(store.getState().localFileList[0]).toMatchObject({
+      file: { id: 'csv-file', name: 'data.csv' },
+      progress: 100,
+    }),
+  )
+  await user.click(screen.getByText('data.csv'))
+  expect(store.getState().currentLocalFile?.id).toBe('csv-file')
+  expect(upload).toHaveBeenCalledOnce()
+})
+
+it('disables uploading when pipeline format override is empty without fetching default supported formats', async () => {
+  const { store, input } = await setupWithFormatOverride([], '')
+  expect(input).toBeDisabled()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
+  expect(store.getState().localFileList).toEqual([])
+  expect(upload).not.toHaveBeenCalled()
+})
 
 it('updates only the uploaded file and keeps other files through progress, success and removal', async () => {
   let resolve!: (value: FileResponse) => void

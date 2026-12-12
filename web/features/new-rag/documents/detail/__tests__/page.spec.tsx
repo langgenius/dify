@@ -81,7 +81,7 @@ type BulkDocumentReindexResult = {
 // cursor read is the next page, so the refetch/fetchNextPage spies keep their meaning.
 const documentQuery = vi.hoisted(() => ({
   data: undefined as LogicalDocument | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
   refetch: vi.fn(),
 }))
@@ -91,7 +91,7 @@ const knowledgeSpaceQuery = vi.hoisted(() => ({
     control_space_id: 'space-1',
     technical_summary: { name: 'Support knowledge' },
   } as { control_space_id: string; technical_summary: { name: string } } | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
 }))
 
@@ -104,7 +104,7 @@ const submittedJobQuery = vi.hoisted(() => ({
         updated_at?: number
       }
     | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
 }))
 
@@ -112,7 +112,7 @@ const revisionsQuery = vi.hoisted(() => ({
   data: undefined as
     | { pages: Array<{ items: LogicalDocumentRevision[]; nextCursor?: string }> }
     | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -125,7 +125,7 @@ const chunksQuery = vi.hoisted(() => ({
   data: undefined as
     | { pages: Array<{ items: DocumentRevisionChunk[]; nextCursor?: string }> }
     | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -136,27 +136,27 @@ const chunksQuery = vi.hoisted(() => ({
 
 const outlineQuery = vi.hoisted(() => ({
   data: undefined as KnowledgeFsDocumentOutlineResponse | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
   refetch: vi.fn(),
 }))
 
 const multimodalQuery = vi.hoisted(() => ({
   data: undefined as KnowledgeFsDocumentMultimodalManifestResponse | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
   refetch: vi.fn(),
 }))
 
 const taskSnapshotQuery = vi.hoisted(() => ({
   data: undefined as DocumentProcessingTask | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   refetch: vi.fn(),
 }))
 
 const tasksQuery = vi.hoisted(() => ({
   data: undefined as { pages: Array<{ items: BackgroundTask[]; nextCursor?: string }> } | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -177,7 +177,7 @@ const listLogicalDocuments = vi.hoisted(() => vi.fn())
 const createMetadataField = vi.hoisted(() => vi.fn())
 const metadataFieldsQuery = vi.hoisted(() => ({
   data: [] as DocumentMetadataField[] | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
   refetch: vi.fn(),
 }))
@@ -331,7 +331,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     server.reads.set(resource, reads + 1)
     return reads > 0
   }
-  type Resource = { error: unknown; isPending?: boolean; refetch?: () => unknown }
+  type Resource = { error: Error | null | undefined; isPending?: boolean; refetch?: () => unknown }
   const record = (resource: string, input: unknown) =>
     server.inputs.set(resource, [...(server.inputs.get(resource) ?? []), input])
   const single =
@@ -3292,7 +3292,7 @@ describe('DocumentDetailPage', () => {
     expect(tree).toHaveAttribute('aria-activedescendant', last.id)
     expect(last).toHaveAttribute('aria-posinset', '100')
     expect(last).toHaveAttribute('aria-setsize', '100')
-    expect(last).toHaveClass('ring-state-accent-solid')
+    expect(last).toHaveClass('outline-state-accent-solid')
     fireEvent.keyDown(tree, { key: 'Home' })
     expect(tree).toHaveAttribute('aria-activedescendant', first.id)
   })

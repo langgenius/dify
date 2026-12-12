@@ -3,6 +3,7 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { ExternalAgentOverview } from '../../model'
 import type { TestFileRules } from './file-limits'
+import type { TestAgentRunEvent } from './use-test-run'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -25,9 +26,12 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
+import { currentWorkspaceAtom } from '@/context/workspace-state'
 import { consoleQuery } from '@/service/console'
 import { TestAgentAttachments } from './attachments'
 import { getTestFileRules } from './file-limits'
@@ -340,7 +344,7 @@ function TestAgentSession({
             <p>{testRun.failure}</p>
           </div>
         )}
-        <TestAgentCompletionAnnouncement status={run?.status} />
+        <TestAgentCompletionAnnouncement run={run} />
         {run && (
           <div className="mt-5 shrink-0">
             <TestAgentResults run={run} tab={tab} onTabChange={setTab} />
@@ -353,9 +357,10 @@ function TestAgentSession({
 
 function ExternalAgentTestPage({ overview }: TestAgentProps) {
   const { t } = useTranslation(['agentRoster'])
+  const workspace = useAtomValue(currentWorkspaceAtom)
   const [open, setOpen] = useState(false)
   const [task, setTask] = useState('')
-  const pageSessionId = useTestAgentPageSession(overview)
+  const pageSessionId = useTestAgentPageSession()
   const capabilities = useQuery(
     consoleQuery.externalAgents.capabilities.get.queryOptions({
       input: { query: { agent_id: overview.asset.id } },
@@ -372,8 +377,21 @@ function ExternalAgentTestPage({ overview }: TestAgentProps) {
     }
   }
 
+  function trackTestAgent(event: { action: 'opened' } | TestAgentRunEvent) {
+    if (!workspace.id || !workspace.plan) return
+    trackEvent('external_agent_test', {
+      workspace_id: workspace.id,
+      workspace_plan: workspace.plan,
+      external_agent_id: overview.asset.id,
+      ...event,
+    })
+  }
+
   function changeOpen(nextOpen: boolean) {
-    if (nextOpen) dismissNotification()
+    if (nextOpen) {
+      dismissNotification()
+      if (!open) trackTestAgent({ action: 'opened' })
+    }
     setOpen(nextOpen)
   }
 
@@ -381,6 +399,7 @@ function ExternalAgentTestPage({ overview }: TestAgentProps) {
   const testRun = useTestAgentRun({
     overview,
     pageSessionId,
+    onRunEvent: trackTestAgent,
     onAccepted: (ids) => files.markSubmitted(ids),
     onCompleted(outcome) {
       // The open panel already presents the result at the action's owner.

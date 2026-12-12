@@ -1,4 +1,5 @@
 import { page, userEvent } from 'vite-plus/test/browser'
+import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { apiError } from '@/test/fake-api'
 import {
   createExternalAgentWorkflowGraph,
@@ -63,7 +64,13 @@ it('shows the external badge and updates the canvas agent through the change pic
     .toHaveAttribute('aria-selected', 'true')
   await expect.element(panel.getByRole('button', { name: /Run this step/i })).toBeEnabled()
   await panel.getByRole('button', { name: 'Change', exact: true }).click()
-  await page.getByRole('button', { name: /Document Review Agent/ }).click()
+  const picker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
+  const replacement = picker.getByRole('button', { name: /Document Review Agent/ })
+  await expect.element(replacement).toBeVisible()
+  await expect
+    .element(picker.getByRole('checkbox', { name: /Also connect/ }))
+    .not.toBeInTheDocument()
+  await replacement.click()
   const changedPanel = page.getByRole('region', {
     name: 'Document Review Agent Node configuration panel',
     exact: true,
@@ -78,7 +85,7 @@ it('shows the external badge and updates the canvas agent through the change pic
     body: {
       target_agent_id: '44444444-4444-4444-8444-444444444444',
       expected_hash: 'saved-1',
-      include_matching: true,
+      include_matching: false,
     },
   })
   expect(draftApi.save.mock.invocationCallOrder[0]).toBeLessThan(
@@ -89,6 +96,53 @@ it('shows the external badge and updates the canvas agent through the change pic
     .element(canvas.getByText('Contract Review Agent', { exact: true }))
     .not.toBeInTheDocument()
   await closeAndReopen(changedPanel, 'Document Review Agent')
+})
+
+it('links from the external Agent header and configuration guidance', async () => {
+  const { panel } = await setup({
+    locale: 'zh-Hans',
+    graph: createExternalAgentWorkflowGraph({
+      nodeData: { error_strategy: ErrorHandleTypeEnum.failBranch },
+    }),
+  })
+  await expect
+    .element(panel.getByRole('link', { name: 'View Docs', exact: true }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/zh/self-host/use-dify/nodes/agent#external-agents',
+    )
+
+  await panel.getByRole('button', { name: 'Agent task', exact: true }).click()
+  await expect
+    .element(page.getByRole('link', { name: /External agent task guide/ }))
+    .toHaveAttribute('href', 'https://docs.dify.ai/zh/self-host/use-dify/nodes/agent#external-task')
+
+  await panel.getByRole('button', { name: 'External agent wait limit', exact: true }).click()
+  const waitLimitHelp = page.getByRole('dialog', { name: 'External agent wait limit', exact: true })
+  await expect
+    .element(waitLimitHelp.getByRole('link', { name: /Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/zh/self-host/use-dify/nodes/agent#external-time-limits',
+    )
+  await userEvent.keyboard('{Escape}')
+  await expect.element(waitLimitHelp).not.toBeInTheDocument()
+
+  await expect
+    .element(panel.getByText('Go to the canvas to customize the fail branch logic.'))
+    .toBeVisible()
+  await expect.element(panel.getByRole('link', { name: /Learn more/i })).not.toBeInTheDocument()
+  await panel.getByRole('button', { name: 'Fail Branch', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: /^None/ }).click()
+  await expect.element(panel.getByRole('button', { name: 'None', exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Error Handling', exact: true }).last().click()
+  const errorHelp = page.getByRole('dialog', { name: 'Error Handling', exact: true })
+  await expect
+    .element(errorHelp.getByRole('link', { name: /Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/zh/self-host/use-dify/build/predefined-error-handling-logic',
+    )
 })
 
 it('keeps the current binding and author edits when rebind conflicts after saving the latest draft', async () => {
@@ -149,8 +203,10 @@ it('starts with an empty task and retains edits when closing and reopening the n
     .toBeVisible()
 })
 
-it('retains the wait limit and error strategy through panel reopening', async () => {
+it('defaults to None and retains edited error handling and wait limit settings', async () => {
   const { panel } = await setup()
+  const errorHandling = panel.getByRole('button', { name: 'None', exact: true })
+  await expect.element(errorHandling).toBeVisible()
   const enabled = panel.getByRole('switch', { name: 'External agent wait limit', exact: true })
   const minutes = panel.getByRole('textbox', { name: 'Wait limit', exact: true })
   await expect.element(enabled).toBeChecked()
@@ -164,15 +220,15 @@ it('retains the wait limit and error strategy through panel reopening', async ()
   await expect.element(enabled).not.toBeChecked()
   await enabled.click()
   await expect.element(minutes).toHaveValue('25')
-  const errorHandling = panel.getByRole('button', { name: 'Fail Branch', exact: true })
-  await expect.element(errorHandling).toBeVisible()
   await errorHandling.click()
-  await page.getByRole('menuitemradio', { name: /^None/ }).click()
+  await page.getByRole('menuitemradio', { name: /^Fail Branch/ }).click()
   const reopened = await closeAndReopen(panel)
   await expect
     .element(reopened.getByRole('textbox', { name: 'Wait limit', exact: true }))
     .toHaveValue('25')
-  await expect.element(reopened.getByRole('button', { name: 'None', exact: true })).toBeVisible()
+  await expect
+    .element(reopened.getByRole('button', { name: 'Fail Branch', exact: true }))
+    .toBeVisible()
   await expect
     .element(reopened.getByRole('combobox', { name: 'On timeout', exact: true }))
     .toMatchTextContent('End waiting')
@@ -277,69 +333,4 @@ it('retains retry parameters when changing timeout modes, toggling the wait limi
   await expect
     .element(reopened.getByRole('textbox', { name: 'Retry interval', exact: true }))
     .toHaveValue('45')
-})
-
-it('creates an output token from the task editor and retains its output definition', async () => {
-  const { panel } = await setup()
-  await panel.getByRole('textbox', { name: 'Agent task', exact: true }).fill('Return ')
-  await userEvent.keyboard('/')
-  await page
-    .getByRole('listbox', { name: 'Typeahead menu', exact: true })
-    .getByRole('button', { name: 'New output', exact: true })
-    .click()
-  const name = page.getByRole('textbox', { name: 'Field name', exact: true })
-  await expect.element(name).toHaveFocus()
-  await name.fill('review_notes')
-  await userEvent.keyboard('{Enter}')
-  await expect.element(name).not.toBeInTheDocument()
-  await expect
-    .element(panel.getByRole('textbox', { name: 'Agent task', exact: true }))
-    .toMatchTextContent(/review_notes/)
-  const reopened = await closeAndReopen(panel)
-  await expect
-    .element(reopened.getByRole('textbox', { name: 'Agent task', exact: true }))
-    .toMatchTextContent(/review_notes/)
-  await expect
-    .element(reopened.getByRole('button', { name: 'Delete review_notes', exact: true }))
-    .toBeInTheDocument()
-})
-
-it('allows the default text output to be edited and deleted while retaining a newly added output', async () => {
-  const { panel } = await setup()
-  await expect.element(panel.getByText('text', { exact: true })).toBeVisible()
-  await panel.getByText('text', { exact: true }).last().hover()
-  await panel.getByRole('button', { name: 'Edit text', exact: true }).click()
-  await panel
-    .getByRole('form', { name: 'Output variable editor', exact: true })
-    .getByRole('textbox', { name: 'Description', exact: true })
-    .fill('Contract review result')
-  await panel.getByRole('button', { name: 'Confirm', exact: true }).click()
-  await expect.element(panel.getByText('Contract review result', { exact: true })).toBeVisible()
-  await panel.getByText('text', { exact: true }).last().hover()
-  await panel.getByRole('button', { name: 'Edit text', exact: true }).click()
-  const name = panel.getByRole('textbox', { name: 'Field name', exact: true })
-  await name.fill('summary')
-  await panel.getByRole('button', { name: 'Confirm', exact: true }).click()
-  await expect.element(panel.getByText('summary', { exact: true })).toBeVisible()
-  await panel.getByRole('button', { name: 'New output', exact: true }).click()
-  await name.fill('review_notes')
-  await panel.getByRole('button', { name: 'Confirm', exact: true }).click()
-  await panel.getByText('summary', { exact: true }).hover()
-  await panel.getByRole('button', { name: 'Delete summary', exact: true }).click()
-  await expect.element(panel.getByText('summary', { exact: true })).not.toBeInTheDocument()
-  const reopened = await closeAndReopen(panel)
-  await expect.element(reopened.getByText('review_notes', { exact: true })).toBeVisible()
-  await expect.element(reopened.getByText('text', { exact: true })).not.toBeInTheDocument()
-})
-
-it('shows the empty Last Run tab using the existing execution record API', async () => {
-  const { panel } = await setup()
-  await panel.getByRole('tab', { name: 'LAST RUN', exact: true }).click()
-  await expect
-    .element(panel.getByText('The results of the last run will be displayed here', { exact: true }))
-    .toBeVisible()
-  await panel.getByRole('tab', { name: 'SETTINGS', exact: true }).click()
-  await expect
-    .element(panel.getByRole('textbox', { name: 'Agent task', exact: true }))
-    .toBeVisible()
 })

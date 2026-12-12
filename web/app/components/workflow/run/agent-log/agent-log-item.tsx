@@ -1,7 +1,6 @@
 import type { AgentLogItemWithChildren } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowRightSLine, RiListView } from '@remixicon/react'
 import { useMemo, useState } from 'react'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import BlockIcon from '@/app/components/workflow/block-icon'
@@ -21,7 +20,7 @@ const AgentLogItem = ({ item, onShowAgentOrToolLog }: AgentLogItemProps) => {
   const toolIcon = useMemo(() => {
     const icon = metadata?.icon
 
-    if (icon) {
+    if (typeof icon === 'string' && icon) {
       if (icon.includes('http')) return icon
 
       return getIconUrl(icon)
@@ -41,15 +40,21 @@ const AgentLogItem = ({ item, onShowAgentOrToolLog }: AgentLogItemProps) => {
       <button
         type="button"
         className={cn(
-          'flex w-full items-center py-2 ps-1.5 pe-3 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+          'flex w-full items-center py-2 ps-1.5 pe-3 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           expanded && 'pb-1',
         )}
         onClick={() => setExpanded(!expanded)}
       >
         {expanded ? (
-          <RiArrowRightSLine className="size-4 shrink-0 rotate-90 text-text-quaternary" />
+          <span
+            aria-hidden="true"
+            className="i-ri-arrow-right-s-line size-4 shrink-0 rotate-90 text-text-quaternary"
+          />
         ) : (
-          <RiArrowRightSLine className="size-4 shrink-0 text-text-quaternary" />
+          <span
+            aria-hidden="true"
+            className="i-ri-arrow-right-s-line size-4 shrink-0 text-text-quaternary"
+          />
         )}
         <BlockIcon
           className="me-1.5 shrink-0"
@@ -78,11 +83,17 @@ const AgentLogItem = ({ item, onShowAgentOrToolLog }: AgentLogItemProps) => {
               onClick={() => onShowAgentOrToolLog(item)}
             >
               <div className="flex items-center">
-                <RiListView className="me-1 size-4 shrink-0 text-components-button-tertiary-text" />
+                <span
+                  aria-hidden="true"
+                  className="me-1 i-ri-list-view size-4 shrink-0 text-components-button-tertiary-text"
+                />
                 {`${children.length} Action Logs`}
               </div>
               <div className="flex">
-                <RiArrowRightSLine className="size-4 shrink-0 text-components-button-tertiary-text" />
+                <span
+                  aria-hidden="true"
+                  className="i-ri-arrow-right-s-line size-4 shrink-0 text-components-button-tertiary-text"
+                />
               </div>
             </Button>
           )}

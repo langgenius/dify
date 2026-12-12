@@ -4,6 +4,7 @@ import type { KnowledgeBaseOption } from './knowledge-base-options'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { useTranslation } from 'react-i18next'
 import { KnowledgeSpaceIcon } from '../components/knowledge-space-icon'
 
@@ -47,15 +48,18 @@ export function KnowledgeBasePicker({
     )
   }
   return (
-    <CheckboxGroup
-      render={<fieldset disabled={disabled} />}
-      className="flex w-full min-w-0 flex-col overflow-hidden rounded-lg border border-divider-subtle"
-      value={groupValue}
-      onValueChange={(next) => onChange([...unloadedValue, ...next])}
-      allValues={selectableIds}
-      disabled={disabled}
+    <Fieldset
+      className="flex w-full flex-col overflow-hidden rounded-lg border border-divider-subtle"
+      render={
+        <CheckboxGroup
+          value={groupValue}
+          onValueChange={(next) => onChange([...unloadedValue, ...next])}
+          allValues={selectableIds}
+          disabled={disabled}
+        />
+      }
     >
-      <legend className="sr-only">{t(($) => $['agents.knowledgeBases'])}</legend>
+      <FieldsetLegend className="sr-only">{t(($) => $['agents.knowledgeBases'])}</FieldsetLegend>
       <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-divider-subtle px-3">
         <label className="flex min-w-0 items-center gap-2 system-xs-medium text-text-primary">
           <Checkbox
@@ -109,12 +113,18 @@ export function KnowledgeBasePicker({
         })}
         {hasMore && (
           <div className="flex justify-center p-2">
-            <Button size="small" variant="ghost" loading={loadingMore} onClick={onLoadMore}>
+            <Button
+              size="small"
+              variant="ghost"
+              disabled={disabled}
+              loading={loadingMore}
+              onClick={onLoadMore}
+            >
               {t(($) => $.loadMore)}
             </Button>
           </div>
         )}
       </div>
-    </CheckboxGroup>
+    </Fieldset>
   )
 }

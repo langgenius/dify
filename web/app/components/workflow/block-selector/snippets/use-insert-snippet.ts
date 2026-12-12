@@ -17,7 +17,7 @@ import { AssignerNodeInputType } from '../../nodes/assigner/types'
 import { notifyHumanInputInsertionBlocked } from '../../nodes/human-input-v2/migration/insertion-feedback'
 import { getHumanInputNodesInsertionBlocker } from '../../nodes/human-input-v2/migration/policy'
 import { BlockEnum } from '../../types'
-import { getNodesConnectedSourceOrTargetHandleIdsMap } from '../../utils'
+import { getNodesConnectedSourceOrTargetHandleIdsMap } from '../../utils/workflow'
 
 type SnippetInsertPayload = Parameters<OnNodeAdd>[1]
 
@@ -368,7 +368,7 @@ const createBoundaryEdges = ({
             _connectedNodeIsSelected: true,
           },
           zIndex,
-        } as Edge
+        }
       }),
     )
   }
@@ -396,7 +396,7 @@ const createBoundaryEdges = ({
             _connectedNodeIsSelected: true,
           },
           zIndex,
-        } as Edge
+        }
       }),
     )
   }
@@ -480,7 +480,7 @@ export const useInsertSnippet = () => {
           data: {
             ...node.data,
             selected: false,
-            ...(nodesConnectedSourceOrTargetHandleIdsMap[node.id] ?? {}),
+            ...nodesConnectedSourceOrTargetHandleIdsMap[node.id],
             _children:
               parentNode?.id === node.id
                 ? [
@@ -521,7 +521,7 @@ export const useInsertSnippet = () => {
             zIndex: shouldMoveIntoParent || isNestedInSnippet ? NESTED_ELEMENT_Z_INDEX : 0,
             data: {
               ...node.data,
-              ...(nodesConnectedSourceOrTargetHandleIdsMap[node.id] ?? {}),
+              ...nodesConnectedSourceOrTargetHandleIdsMap[node.id],
               isInIteration: shouldMoveIntoParent ? isInIteration : node.data.isInIteration,
               isInLoop: shouldMoveIntoParent ? isInLoop : node.data.isInLoop,
               iteration_id:

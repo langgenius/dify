@@ -90,7 +90,7 @@ export function createEditConnectionFixture({ date }: { date?: string } = {}) {
       interpolation: { escapeValue: false },
     })
     const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
-      currentWorkspace: { role: 'owner' },
+      currentWorkspace: { role: 'owner', plan: 'team' },
       accountProfile: { id: '11111111-1111-4111-8111-111111111111' },
     })
     onTestFinished(() => queryClient.clear())

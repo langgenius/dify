@@ -24,10 +24,16 @@ from models.account import TenantAccountJoin, TenantAccountRole
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
+    AgentConfigVersionKind,
+    AgentHomeSnapshot,
     AgentIconType,
     AgentScope,
     AgentSource,
     AgentStatus,
+    AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
+    AgentWorkspaceOwnerType,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
@@ -78,6 +84,18 @@ def _persist_app(session: Session, *, tenant_id: str, name: str = "Visible App")
     session.add(app)
     session.commit()
     return app
+
+
+def _app_workspace(app: App) -> AgentWorkspace:
+    """Build an active conversation workspace owned by the supplied App."""
+    return AgentWorkspace(
+        tenant_id=app.tenant_id,
+        app_id=app.id,
+        owner_type=AgentWorkspaceOwnerType.CONVERSATION,
+        owner_id=str(uuid4()),
+        owner_scope_key="root",
+        backend_workspace_ref="workspace-ref",
+    )
 
 
 @pytest.mark.parametrize("sqlite_session", [(App,)], indirect=True)
@@ -844,9 +862,11 @@ class TestAgentAppType:
         assert sqlite_session.get(Agent, backing_agent.id).name == "Old"  # type: ignore[union-attr]
 
     def test_delete_agent_app_archives_backing_agent(self, sqlite_session: Session) -> None:
+        """Archive the backing Agent and retire its Workflow Binding before publishing cleanup."""
         app, backing_agent = _persist_agent_app(sqlite_session)
         workflow_app = _persist_app(sqlite_session, tenant_id=app.tenant_id, name="Workflow")
         workflow_app.mode = AppMode.WORKFLOW
+        snapshot_id = str(uuid4())
         referencing_workflow = Workflow.new(
             tenant_id=app.tenant_id,
             app_id=workflow_app.id,
@@ -867,7 +887,7 @@ class TestAgentAppType:
             node_id="agent-node",
             binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
             agent_id=backing_agent.id,
-            current_snapshot_id="snapshot-1",
+            current_snapshot_id=snapshot_id,
             node_job_config={},
         )
         workflow_agents = [
@@ -885,10 +905,58 @@ class TestAgentAppType:
             )
             for index in range(2)
         ]
-        sqlite_session.add_all([referencing_workflow, workflow_binding, *workflow_agents])
+        home = AgentHomeSnapshot(tenant_id=app.tenant_id, agent_id=backing_agent.id, snapshot_ref="home-ref")
+        workspace = _app_workspace(app)
+        workspace_binding = AgentWorkspaceBinding(
+            tenant_id=app.tenant_id,
+            app_id=app.id,
+            workspace_id=workspace.id,
+            agent_id=workflow_agents[0].id,
+            agent_config_version_id="snapshot-1",
+            agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+            backend_binding_ref="binding-ref",
+        )
+        workflow_workspace = AgentWorkspace(
+            tenant_id=workflow_app.tenant_id,
+            app_id=workflow_app.id,
+            owner_type=AgentWorkspaceOwnerType.WORKFLOW_RUN,
+            owner_id=str(uuid4()),
+            owner_scope_key=f"{workflow_binding.node_id}:{workflow_binding.id}",
+            backend_workspace_ref="workflow-workspace-ref",
+        )
+        backing_agent_binding = AgentWorkspaceBinding(
+            tenant_id=workflow_app.tenant_id,
+            app_id=workflow_app.id,
+            workspace_id=workflow_workspace.id,
+            agent_id=backing_agent.id,
+            base_home_snapshot_id=home.id,
+            agent_config_version_id=snapshot_id,
+            agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+            backend_binding_ref="workflow-binding-ref",
+        )
+        sqlite_session.add_all(
+            [
+                referencing_workflow,
+                workflow_binding,
+                *workflow_agents,
+                home,
+                workspace,
+                workspace_binding,
+                workflow_workspace,
+                backing_agent_binding,
+            ]
+        )
         sqlite_session.commit()
         account_id = str(uuid4())
         events: list[str] = []
+
+        def record_retirement(_session: Session) -> None:
+            assert workspace.status is AgentWorkingResourceStatus.RETIRED
+            assert workspace_binding.status is AgentWorkingResourceStatus.RETIRED
+            assert backing_agent_binding.status is AgentWorkingResourceStatus.RETIRED
+            events.append("retire-app-workspaces")
+
+        event.listen(sqlite_session, "before_commit", record_retirement, once=True)
         event.listen(sqlite_session, "after_commit", lambda _session: events.append("commit"))
 
         with (
@@ -905,15 +973,7 @@ class TestAgentAppType:
                 side_effect=lambda **_kwargs: events.append("enqueue-app-cleanup"),
             ),
             patch(
-                "services.app_service.AgentHomeSnapshotService.retire_all_for_agent",
-                return_value=["home-1"],
-            ) as mock_retire_homes,
-            patch(
-                "services.app_service.AgentWorkspaceService.retire_all_for_app",
-                side_effect=lambda **_kwargs: events.append("retire-app-workspaces") or ["workspace-1"],
-            ) as mock_retire_workspaces,
-            patch(
-                "services.app_service.WorkflowAgentRetirementService.retire_unowned",
+                "services.app_service.retire_unowned_workflow_agents",
                 side_effect=lambda **_kwargs: events.append("retire-workflow-agents"),
             ) as mock_workflow_retirement,
             patch(
@@ -934,6 +994,7 @@ class TestAgentAppType:
         persisted_agent = sqlite_session.get(Agent, backing_agent.id)
         assert persisted_agent is not None
         assert sqlite_session.get(App, app.id) is None
+        assert sqlite_session.get(App, workflow_app.id) is not None
         assert persisted_agent.status == AgentStatus.ARCHIVED
         assert persisted_agent.archived_by == account_id
         assert persisted_agent.archived_at is not None
@@ -951,21 +1012,15 @@ class TestAgentAppType:
             agent_ids={agent.id for agent in workflow_agents},
             account_id=account_id,
         )
-        mock_retire_workspaces.assert_called_once_with(
-            session=sqlite_session,
-            tenant_id=app.tenant_id,
-            app_id=app.id,
-        )
-        mock_retire_homes.assert_called_once_with(
-            session=sqlite_session,
-            tenant_id=app.tenant_id,
-            agent_id=backing_agent.id,
-        )
+        assert workspace.status is AgentWorkingResourceStatus.RETIRED
+        assert workspace_binding.status is AgentWorkingResourceStatus.RETIRED
+        assert backing_agent_binding.status is AgentWorkingResourceStatus.RETIRED
+        assert home.status is AgentWorkingResourceStatus.RETIRED
         mock_enqueue_collection.assert_called_once_with(
             tenant_id=app.tenant_id,
-            workspace_ids=["workspace-1"],
-            binding_ids=[],
-            home_snapshot_ids=["home-1"],
+            workspace_ids=[workspace.id],
+            binding_ids=[backing_agent_binding.id],
+            home_snapshot_ids=[home.id],
             purge_agent_ids=[backing_agent.id],
         )
 
@@ -986,18 +1041,19 @@ class TestAgentAppType:
             workflow_id=str(uuid4()),
             workflow_node_id="node-1",
         )
-        sqlite_session.add(workflow_agent)
+        workspace = _app_workspace(app)
+        sqlite_session.add_all([workflow_agent, workspace])
         sqlite_session.commit()
 
         def fail_commit(_session: Session) -> None:
+            assert workspace.status is AgentWorkingResourceStatus.RETIRED
             raise RuntimeError("commit failed")
 
         event.listen(sqlite_session, "before_commit", fail_commit, once=True)
         with (
             patch("services.app_service.current_user", _account_identity(str(uuid4()))),
             patch("services.app_service.app_was_deleted.send"),
-            patch("services.app_service.AgentWorkspaceService.retire_all_for_app", return_value=["workspace-1"]),
-            patch("services.app_service.WorkflowAgentRetirementService.retire_unowned") as retire_unowned,
+            patch("services.app_service.retire_unowned_workflow_agents") as retire_unowned,
             patch("services.app_service.enqueue_agent_resource_collection") as enqueue_collection,
             patch("services.app_service.remove_app_and_related_data_task.delay") as enqueue_app_cleanup,
         ):
@@ -1008,6 +1064,7 @@ class TestAgentAppType:
         enqueue_collection.assert_not_called()
         enqueue_app_cleanup.assert_not_called()
         sqlite_session.rollback()
+        assert workspace.status is AgentWorkingResourceStatus.ACTIVE
 
     def test_delete_workflow_app_releases_all_bindings_before_retirement(self, sqlite_session: Session) -> None:
         app = _persist_app(sqlite_session, tenant_id=str(uuid4()))
@@ -1062,13 +1119,12 @@ class TestAgentAppType:
             patch("services.app_service.SystemFeatureService"),
             patch("services.app_service.BillingService"),
             patch("services.app_service.EnterpriseService"),
-            patch("services.app_service.AgentWorkspaceService.retire_all_for_app", return_value=[]),
             patch(
                 "services.app_service.remove_app_and_related_data_task.delay",
                 side_effect=lambda **_kwargs: events.append("enqueue-app-cleanup"),
             ),
             patch(
-                "services.app_service.WorkflowAgentRetirementService.retire_unowned",
+                "services.app_service.retire_unowned_workflow_agents",
                 side_effect=retire_unowned,
             ),
             patch("services.app_service.enqueue_agent_resource_collection"),
@@ -1086,9 +1142,8 @@ class TestAgentAppType:
         with (
             patch("services.app_service.current_user", _account_identity(str(uuid4()))),
             patch("services.app_service.app_was_deleted.send"),
-            patch("services.app_service.AgentWorkspaceService.retire_all_for_app", return_value=[]),
             patch("services.app_service.remove_app_and_related_data_task.delay", side_effect=error),
-            patch("services.app_service.WorkflowAgentRetirementService.retire_unowned") as retire_unowned,
+            patch("services.app_service.retire_unowned_workflow_agents") as retire_unowned,
             patch("services.app_service.enqueue_agent_resource_collection") as enqueue_collection,
         ):
             with pytest.raises(RuntimeError) as exc_info:

@@ -3,6 +3,7 @@ import type {
   ExternalAgentListResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { Mock } from 'vite-plus/test'
+import type { Locale } from '@/i18n/locale'
 import type { ConsoleClient } from '@/service/console'
 import { ORPCError } from '@orpc/client'
 import { createInstance } from 'i18next'
@@ -13,6 +14,7 @@ import { render } from 'vitest-browser-react'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
+import navigation from '@/i18n/locales/en-US/navigation.json'
 import {
   createExternalAgentAsset,
   createExternalAgentCapabilities,
@@ -35,20 +37,23 @@ export const vendorId = '44444444-4444-4444-8444-444444444444'
 export const server: { assets: ExternalAgentAssetResponse[] } = { assets: [] }
 
 export async function createRosterFixture({
+  locale = 'en-US',
   role = 'owner',
   searchParams = '',
   pageOwner = false,
   workspacePermissionKeys = [],
 }: {
-  role?: 'owner' | 'editor' | 'normal'
+  locale?: Locale
+  role?: 'owner' | 'editor' | 'normal' | 'dataset_operator'
   searchParams?: string
   pageOwner?: boolean
   workspacePermissionKeys?: string[]
 } = {}) {
   const i18n = createInstance()
   await i18n.init({
-    lng: 'en-US',
-    resources: { 'en-US': { agentRoster, common, app } },
+    lng: locale,
+    fallbackLng: 'en-US',
+    resources: { 'en-US': { agentRoster, common, app, navigation } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })

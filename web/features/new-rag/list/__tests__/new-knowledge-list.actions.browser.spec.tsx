@@ -1,13 +1,23 @@
 import { page, userEvent } from 'vite-plus/test/browser'
 import { apiError, pendingResponse, setupFakeApi } from '@/test/fake-api'
-import { datasetsPage, members, setup, space, spacesPage } from './new-knowledge-list-test-env'
+import {
+  datasetsPage,
+  members,
+  setup,
+  space,
+  spaceDetail,
+  spacesPage,
+} from './new-knowledge-list-test-env'
 
 const fake = setupFakeApi(() => ({
   console: {
     knowledgeFs: {
       spaces: {
         get: async () => spacesPage(),
-        byControlSpaceId: { delete: async () => {} },
+        byControlSpaceId: {
+          get: async ({ params }) => spaceDetail(params.control_space_id),
+          delete: async () => {},
+        },
       },
     },
     workspaces: { current: { members: { get: async () => ({ accounts: members }) } } },

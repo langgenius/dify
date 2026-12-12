@@ -1,6 +1,6 @@
 import type { HumanInputFormData, HumanInputRequiredResponse } from '@/types/workflow'
 import { act, waitFor } from '@testing-library/react'
-import { createNode } from '../../../__tests__/fixtures'
+import { createNode, createNodeTracing } from '../../../__tests__/fixtures'
 import { baseRunningData } from '../../../__tests__/workflow-test-env'
 import { BlockEnum, NodeRunningStatus } from '../../../types'
 import { useWorkflowNodeHumanInputRequired } from '../use-workflow-node-human-input-required'
@@ -37,7 +37,20 @@ it.each([BlockEnum.HumanInput, BlockEnum.Tool])(
       edges: [],
       initialStoreState: {
         workflowRunningData: baseRunningData({
-          tracing: ['n1', 'n2'].map((node_id) => ({ node_id, status: NodeRunningStatus.Running })),
+          tracing: [
+            createNodeTracing({
+              node_id: 'n1',
+              node_type: nodeType,
+              id: 'prior-execution',
+              status: NodeRunningStatus.Succeeded,
+            }),
+            createNodeTracing({
+              node_id: 'n1',
+              node_type: nodeType,
+              id: nodeType === BlockEnum.Tool ? 'tool-execution' : 'form-n1',
+            }),
+            createNodeTracing({ node_id: 'n2', node_type: BlockEnum.HumanInput, id: 'form-n2' }),
+          ],
         }),
       },
     })
@@ -54,6 +67,7 @@ it.each([BlockEnum.HumanInput, BlockEnum.Tool])(
     send(first)
     expect(store.getState().workflowRunningData!.humanInputFormDataList).toEqual([first])
     expect(store.getState().workflowRunningData!.tracing).toMatchObject([
+      { node_id: 'n1', status: NodeRunningStatus.Succeeded },
       { node_id: 'n1', status: NodeRunningStatus.Paused },
       { node_id: 'n2', status: NodeRunningStatus.Running },
     ])

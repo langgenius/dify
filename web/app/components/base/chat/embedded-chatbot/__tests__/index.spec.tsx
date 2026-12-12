@@ -1,7 +1,7 @@
-import type { ReactElement, RefObject } from 'react'
+import type { ReactElement } from 'react'
 import type { ChatConfig } from '../../types'
 import type { Theme } from '../theme/theme'
-import type { AppData, AppMeta, ConversationItem } from '@/models/share'
+import type { AppData, ConversationItem } from '@/models/share'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { screen } from '@testing-library/react'
 import { vi } from 'vite-plus/test'
@@ -65,7 +65,7 @@ const createHookReturn = (
 ): EmbeddedChatbotHookReturn => {
   const base: EmbeddedChatbotHookReturn = {
     conversationSession: 0,
-    appSourceType: 'webApp' as EmbeddedChatbotHookReturn['appSourceType'],
+    appSourceType: 'webApp',
     isInstalledApp: false,
     appId: 'app-1',
     currentConversationId: '',
@@ -74,7 +74,7 @@ const createHookReturn = (
     handleConversationIdInfoChange: vi.fn(),
     appData: createAppData(),
     appParams: {} as ChatConfig,
-    appMeta: { tool_icons: {} } as AppMeta,
+    appMeta: { tool_icons: {} },
     appPinnedConversationData: { data: [], has_more: false, limit: 20 },
     appConversationData: { data: [], has_more: false, limit: 20 },
     appConversationDataLoading: false,
@@ -85,7 +85,7 @@ const createHookReturn = (
     conversationList: [] as ConversationItem[],
     setShowNewConversationItemInList: vi.fn(),
     newConversationInputs: {},
-    newConversationInputsRef: { current: {} } as unknown as RefObject<Record<string, unknown>>,
+    newConversationInputsRef: { current: {} },
     handleNewConversationInputsChange: vi.fn(),
     inputsForms: [],
     handleNewConversation: vi.fn(),

@@ -41,7 +41,7 @@ export function AppDetailTop({ expand = true, onToggle }: AppDetailTopProps) {
     <div className="flex items-center p-2">
       <Link
         href={appsHref}
-        className="me-auto inline-flex h-8 min-w-18.5 items-center rounded-lg py-2 ps-0.5 pe-1.5 system-sm-semibold-uppercase whitespace-nowrap text-text-secondary transition-colors hover:bg-background-default-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="me-auto inline-flex h-8 min-w-18.5 items-center rounded-lg py-2 ps-0.5 pe-1.5 system-sm-semibold-uppercase whitespace-nowrap text-text-secondary transition-colors hover:bg-background-default-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <span
           aria-hidden

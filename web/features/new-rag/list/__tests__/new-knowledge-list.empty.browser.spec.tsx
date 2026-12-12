@@ -1,6 +1,12 @@
 import { page } from 'vite-plus/test/browser'
 import { installFakeApi, pendingResponse } from '@/test/fake-api'
-import { datasetsPage, members, setup, spacesPage } from './new-knowledge-list-test-env'
+import {
+  datasetsPage,
+  members,
+  setup,
+  spaceDetail,
+  spacesPage,
+} from './new-knowledge-list-test-env'
 
 function installListApi() {
   return installFakeApi({
@@ -8,7 +14,10 @@ function installListApi() {
       knowledgeFs: {
         spaces: {
           get: async () => spacesPage(),
-          byControlSpaceId: { delete: async () => {} },
+          byControlSpaceId: {
+            get: async ({ params }) => spaceDetail(params.control_space_id),
+            delete: async () => {},
+          },
         },
       },
       workspaces: { current: { members: { get: async () => ({ accounts: members }) } } },

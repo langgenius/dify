@@ -117,7 +117,7 @@ export const useUpload = () => {
         })
         setFiles(newFiles)
         fileUpload({
-          file: uploadingFile!.originalFile!,
+          file: uploadingFile.originalFile!,
           onProgressCallback: (progress) => {
             handleUpdateFile({ ...uploadingFile, progress })
           },

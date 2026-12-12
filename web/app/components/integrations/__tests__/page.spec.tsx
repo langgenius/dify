@@ -18,8 +18,9 @@ import IntegrationsPage from '../index'
 
 const api = vi.hoisted(() => ({
   push: vi.fn(),
-  manifest: vi.fn<typeof import('@/service/plugins').fetchManifestFromMarketPlace>(),
-  upload: vi.fn<typeof import('@/service/plugins').uploadFile>(),
+  manifest:
+    vi.fn<typeof import('@/features/marketplace/lookups').fetchMarketplacePluginByIdentifier>(),
+  upload: vi.fn<(file: File, isBundle: boolean) => Promise<unknown>>(),
   permission:
     vi.fn<
       typeof import('@/service/console').consoleClient.workspaces.current.plugin.permission.fetch.get
@@ -51,10 +52,16 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
+  const { withConsoleClientResponses, withConsoleResponses } =
     await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.upload.pkg.post': (input: { body: { pkg: File } }) =>
+        api.upload(input.body.pkg, false),
+      'workspaces.current.plugin.upload.bundle.post': (input: { body: { bundle: File } }) =>
+        api.upload(input.body.bundle, true),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.byCategory.list.get': api.category,
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
@@ -74,17 +81,14 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.permission.fetch.get': api.permission,
       'workspaces.current.plugin.autoUpgrade.fetch.get': api.autoUpgrade,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.permission.change.post': api.savePermission,
       'workspaces.current.plugin.autoUpgrade.change.post': api.saveAutoUpgrade,
     }),
   }
 })
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  fetchManifestFromMarketPlace: api.manifest,
-  uploadFile: api.upload,
+vi.mock('@/features/marketplace/lookups', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/marketplace/lookups')>()),
+  fetchMarketplacePluginByIdentifier: api.manifest,
 }))
 vi.mock('@/service/marketplace', async (importOriginal) => {
   const { withMarketplaceResponses } = await import('@/test/marketplace-service')
@@ -450,10 +454,11 @@ it('shows a real remote debug connection from the sidebar', async () => {
   await user.click(await screen.findByRole('button', { name: 'plugin.debugInfo.title' }))
   const dialog = screen.getByRole('dialog', { name: 'plugin.debugInfo.title' })
   expect(within(dialog).getByText('localhost:5003')).toBeInTheDocument()
-  expect(within(dialog).getByRole('link', { name: 'plugin.debugInfo.viewDocs' })).toHaveAttribute(
-    'href',
-    expect.stringContaining('remote-debug-a-plugin'),
-  )
+  expect(
+    within(dialog).getByRole('link', {
+      name: 'plugin.debugInfo.viewDocs common.operation.opensInNewTab',
+    }),
+  ).toHaveAttribute('href', expect.stringContaining('remote-debug-a-plugin'))
 })
 
 it('hides install, debug, and settings actions for a reader without requesting debug credentials', async () => {
@@ -548,44 +553,59 @@ it('restores the selected legacy permission when saving fails', async () => {
   expect(screen.getByRole('button', { name: 'plugin.installAction' })).toBeEnabled()
 })
 
-it.each([true, false])(
-  'waits for permission before consuming a marketplace URL; installation allowed: %s',
-  async (allowed) => {
-    const user = userEvent.setup()
-    const permission = createDeferred<Awaited<ReturnType<typeof api.permission>>>()
-    api.permission.mockReturnValueOnce(permission.promise)
-    const packageId = 'test/trigger:1.0.0@package'
-    const view = renderPage({
-      props: { section: 'trigger' },
-      rbacEnabled: false,
-      searchParams: { 'package-ids': JSON.stringify([packageId]) },
-    })
-    await screen.findByText('plugin.list.noTriggerFound')
-    expect(api.manifest).not.toHaveBeenCalled()
-    expect(view.onUrlUpdate).not.toHaveBeenCalled()
-    await act(async () =>
-      permission.resolve({
-        install_permission: allowed ? 'everyone' : 'noone',
-        debug_permission: 'everyone',
-      }),
-    )
-    if (allowed) {
-      const dialog = await screen.findByRole('dialog', {
-        name: 'plugin.installModal.installPlugin',
-      })
-      expect(within(dialog).getByText('Trigger Package')).toBeInTheDocument()
-      expect(api.manifest).toHaveBeenCalledWith(packageId)
-      await user.click(within(dialog).getByRole('button', { name: 'common.operation.cancel' }))
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    } else {
-      expect(api.manifest).not.toHaveBeenCalled()
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    }
-    await waitFor(() =>
-      expect(view.onUrlUpdate.mock.lastCall?.[0].searchParams.has('package-ids')).toBe(false),
-    )
-  },
-)
+const setupPendingPermissionPackage = () => {
+  const permission = createDeferred<Awaited<ReturnType<typeof api.permission>>>()
+  api.permission.mockReturnValueOnce(permission.promise)
+  const packageId = 'test/trigger:1.0.0@package'
+  const view = renderPage({
+    props: { section: 'trigger' },
+    rbacEnabled: false,
+    searchParams: { 'package-ids': JSON.stringify([packageId]) },
+  })
+  return { permission, packageId, view }
+}
+
+it('waits for permission before opening the installer from a marketplace URL when allowed', async () => {
+  const user = userEvent.setup()
+  const { permission, packageId, view } = setupPendingPermissionPackage()
+  await screen.findByText('plugin.list.noTriggerFound')
+  expect(api.manifest).not.toHaveBeenCalled()
+  expect(view.onUrlUpdate).not.toHaveBeenCalled()
+  await act(async () =>
+    permission.resolve({
+      install_permission: 'everyone',
+      debug_permission: 'everyone',
+    }),
+  )
+  const dialog = await screen.findByRole('dialog', {
+    name: 'plugin.installModal.installPlugin',
+  })
+  expect(within(dialog).getByText('Trigger Package')).toBeInTheDocument()
+  expect(api.manifest).toHaveBeenCalledWith(packageId)
+  await user.click(within(dialog).getByRole('button', { name: 'common.operation.cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await waitFor(() =>
+    expect(view.onUrlUpdate.mock.lastCall?.[0].searchParams.has('package-ids')).toBe(false),
+  )
+})
+
+it('waits for permission and clears a marketplace URL without installing when disallowed', async () => {
+  const { permission, view } = setupPendingPermissionPackage()
+  await screen.findByText('plugin.list.noTriggerFound')
+  expect(api.manifest).not.toHaveBeenCalled()
+  expect(view.onUrlUpdate).not.toHaveBeenCalled()
+  await act(async () =>
+    permission.resolve({
+      install_permission: 'noone',
+      debug_permission: 'everyone',
+    }),
+  )
+  expect(api.manifest).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await waitFor(() =>
+    expect(view.onUrlUpdate.mock.lastCall?.[0].searchParams.has('package-ids')).toBe(false),
+  )
+})
 
 it('opens the real local installer for a dropped tool package and clears it when cancelled', async () => {
   const user = userEvent.setup()

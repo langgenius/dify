@@ -1473,7 +1473,7 @@ describe('RetrievalTestPage', () => {
     await renderPage({ searchParams: '?research=research-completed' })
 
     expect(screen.queryByRole('heading', { name: 'Chunk 7' })).not.toBeInTheDocument()
-    await user.click(await screen.findByRole('link', { name: '[7]' }))
+    await user.click(await screen.findByRole('button', { name: '[7]' }))
 
     const citedEvidence = screen.getByRole('heading', { name: 'Chunk 7' }).closest('article')
     expect(citedEvidence).toHaveFocus()
@@ -3025,7 +3025,7 @@ describe('RetrievalTestPage', () => {
     )
     const progress = screen.getByRole('progressbar')
     expect(progress).toHaveAttribute('aria-valuenow', '0')
-    const { onUploadProgress } = apiMock.uploadFile.mock.calls[0]?.[1].context
+    const { onUploadProgress } = apiMock.uploadFile.mock.calls[0]![1].context
     act(() => onUploadProgress({ loaded: 449, total: 1000 }))
     expect(progress).toHaveAttribute('aria-valuenow', '45')
     act(() => onUploadProgress({ loaded: 0, total: 0 }))

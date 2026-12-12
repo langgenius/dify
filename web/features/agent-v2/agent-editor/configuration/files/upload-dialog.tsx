@@ -16,6 +16,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { FileTreeIcon } from '@langgenius/dify-ui/file-tree'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -24,7 +25,6 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid } from 'uuid'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
 import { getSupportFileType } from '@/app/components/base/file-uploader/utils'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
@@ -83,7 +83,7 @@ function AgentFileDropzone({
         <span aria-hidden className="i-ri-upload-cloud-2-line size-6 text-text-tertiary" />
         <div className="text-text-tertiary">
           {t(($) => $['agentDetail.configure.files.upload.dropzone'])}
-          <FileDropTrigger className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed">
+          <FileDropTrigger className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent">
             {t(($) => $['agentDetail.configure.files.upload.browse'])}
           </FileDropTrigger>
         </div>

@@ -1,0 +1,77 @@
+import { createTimeline, isFinished } from '../timeline'
+
+let frames: Map<number, FrameRequestCallback>
+let nextId: number
+
+beforeEach(() => {
+  frames = new Map()
+  nextId = 0
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    nextId += 1
+    frames.set(nextId, callback)
+    return nextId
+  })
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    frames.delete(id)
+  })
+  vi.spyOn(performance, 'now').mockReturnValue(0)
+})
+
+const nextFrame = (now: number) => {
+  const pending = [...frames.values()]
+  frames.clear()
+  pending.forEach((callback) => callback(now))
+}
+
+it('picks up where it was after a long gap between frames, such as a hidden tab', () => {
+  const timeline = createTimeline(10)
+  timeline.play()
+
+  nextFrame(15_000)
+
+  expect(timeline.getState()).toMatchObject({ seconds: expect.closeTo(0.1), playing: true })
+})
+
+it('stops at the end and does not play again until restarted', () => {
+  const timeline = createTimeline(10)
+  timeline.play()
+
+  timeline.skip()
+  timeline.play()
+  expect(timeline.getState()).toMatchObject({ seconds: 10, playing: false })
+  expect(isFinished(timeline.getState())).toBe(true)
+
+  timeline.restart()
+  expect(timeline.getState()).toMatchObject({ seconds: 0, playing: true })
+})
+
+it('holds its time while paused', () => {
+  const timeline = createTimeline(10)
+  timeline.play()
+  nextFrame(50)
+  const paused = timeline.getState().seconds
+  expect(paused).toBeGreaterThan(0)
+
+  timeline.pause()
+  nextFrame(5_000)
+
+  expect(timeline.getState()).toMatchObject({ seconds: paused, playing: false })
+})
+
+it('notifies subscribers once per change and not after they unsubscribe', () => {
+  const timeline = createTimeline(10)
+  const listener = vi.fn()
+  const unsubscribe = timeline.subscribe(listener)
+
+  timeline.play()
+  nextFrame(50)
+  expect(listener).toHaveBeenCalledTimes(2)
+
+  timeline.pause()
+  timeline.pause()
+  expect(listener).toHaveBeenCalledTimes(3)
+
+  unsubscribe()
+  timeline.play()
+  expect(listener).toHaveBeenCalledTimes(3)
+})

@@ -2,6 +2,7 @@ import type { FilterState } from '../index'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PluginPageContext } from '../../context'
 import FilterManagement from '../index'
 
@@ -12,8 +13,8 @@ function FilterExample() {
     searchQuery: 'test query',
   })
   return (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <PluginPageContext.Provider
+    <ContextSelectorProvider
+      context={PluginPageContext}
       value={{
         selectedItem: undefined,
         setSelectedItem: () => {},
@@ -26,7 +27,7 @@ function FilterExample() {
     >
       <FilterManagement onFilterChange={setFilters} />
       <output aria-label="Saved filters">{JSON.stringify(filters)}</output>
-    </PluginPageContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 

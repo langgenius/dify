@@ -83,13 +83,19 @@ describe('bundle metadata', () => {
     { marketplace_plugin_unique_identifier: 'test/remote:1.0.0@hash' },
     { organization: 'test', plugin: 'remote', version: '1.0.0' },
   ])('normalizes dependency %j and maps metadata back to the original slots', async (value) => {
-    const remote = createMockPlugin({ org: 'test', name: 'remote', plugin_id: 'test/remote' })
+    const remote = createMockPlugin({
+      org: 'test',
+      name: 'remote',
+      plugin_id: 'test/remote',
+      latest_package_identifier: 'test/remote:1.0.0@hash',
+    })
     const second = createMockPlugin({
       org: 'test',
       name: 'second',
       plugin_id: 'test/second',
       version: '',
       latest_version: '2.0.0',
+      latest_package_identifier: 'test/second:2.0.0@hash',
     })
     // For identifier dependencies, the response can arrive in a different order.
     const responseOrder =
@@ -157,6 +163,44 @@ describe('bundle metadata', () => {
     expect(result.current.errorIndexes).toEqual([2])
     expect(result.current.plugins[0]?.plugin_id).toBe('test/local:1.0.0')
     expect(result.current.plugins[1]?.plugin_id).toBe('test/remote')
+  })
+
+  it('rejects a batch row that pairs one plugin with another plugin’s release', async () => {
+    requests.marketplace.mockResolvedValue({
+      data: {
+        list: [
+          {
+            plugin: createMockPlugin({ plugin_id: 'test/remote' }),
+            version: { unique_identifier: 'test/other:1.0.0@hash' },
+          },
+        ],
+      },
+    })
+    const input = params([marketplaceDependency])
+    const { result } = renderHook(() => useInstallMultiState(input))
+    await waitFor(() => expect(result.current.errorIndexes).toEqual([0]))
+    expect(result.current.installableIndexes).toEqual([])
+  })
+
+  it('does not substitute the latest release for a missing requested version', async () => {
+    requests.marketplace.mockResolvedValue({
+      data: {
+        list: [
+          {
+            plugin: createMockPlugin({
+              plugin_id: 'test/remote',
+              latest_package_identifier: 'test/remote:2.0.0@new',
+            }),
+          },
+        ],
+      },
+    })
+    const input = params([
+      { type: 'marketplace', value: { organization: 'test', plugin: 'remote', version: '1.0.0' } },
+    ])
+    const { result } = renderHook(() => useInstallMultiState(input))
+    await waitFor(() => expect(result.current.errorIndexes).toEqual([0]))
+    expect(result.current.installableIndexes).toEqual([])
   })
 
   it('waits for every source and installed lookup while preserving concurrent GitHub results and failures', async () => {

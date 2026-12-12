@@ -21,6 +21,7 @@ from fields.base import ResponseModel
 from models.knowledge_fs import (
     KnowledgeFSAppSpaceJoinType,
 )
+from services.knowledge_fs.errors import KnowledgeFSFailure
 
 
 class KnowledgeFSAppBindingPayload(BaseModel):
@@ -287,6 +288,12 @@ class KnowledgeFSPublicFailureResponse(ResponseModel):
     def replace_untrusted_message_with_bff_fallback(self) -> KnowledgeFSPublicFailureResponse:
         self.message = self._SAFE_MESSAGE_BY_CODE.get(self.code, self._SAFE_MESSAGE_BY_CATEGORY[self.category])
         return self
+
+    def as_failure(self) -> KnowledgeFSFailure:
+        """This failure as errors and use cases carry it, free of the wire model."""
+        return KnowledgeFSFailure(
+            code=self.code, message=self.message, details=self.model_dump(by_alias=True, exclude_none=True)
+        )
 
 
 class KnowledgeFSQueryImageReference(BaseModel):

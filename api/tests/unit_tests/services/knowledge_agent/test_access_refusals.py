@@ -8,28 +8,24 @@ from datetime import UTC, datetime, timedelta
 from typing import TypedDict
 
 import pytest
-from sqlalchemy import delete, event, select
+from sqlalchemy import delete, event, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.account import TenantAccountJoin
-from models.knowledge_agent import KnowledgeAgentGrant
-from models.oauth import OAuthAccessToken
-from services.knowledge_agent import knowledge_agent_origin_allowed
-from services.knowledge_agent.access_service import (
-    KnowledgeAgentAccessError,
-    KnowledgeAgentAuthFailure,
-    KnowledgeAgentPrincipal,
-)
-from services.knowledge_agent.clients import CLIENT_METADATA_MAX_BYTES, KnowledgeAgentClientRegistry
-from services.knowledge_agent.contracts import ClientMetadataFetcher
-from services.knowledge_agent.oauth import (
+from models.oauth import OAuthAccessToken, OAuthGrant
+from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, ClientRegistry
+from services.authorization_server.contracts import AccessError, ClientMetadataFetcher
+from services.authorization_server.oauth import (
     REFRESH_TOKEN_TTL_SECONDS,
-    KnowledgeAgentOAuthError,
+    OAuthError,
     is_client_metadata_url,
     is_loopback_url,
     redirect_uri_matches,
     validate_redirect_uri,
 )
+from services.knowledge_agent import knowledge_agent_origin_allowed
+from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
+from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     URLS,
@@ -112,9 +108,7 @@ def _request(client_id: object, **overrides: object) -> dict[str, object]:
 
 
 def _describe(world: World, params: dict[str, object]) -> ConsentView:
-    described = world.service.describe_authorization(
-        account=world.member_account, tenant_id=world.tenant, params=params, urls=URLS
-    )
+    described = world.authorization.describe(account_id=world.member, tenant_id=world.tenant, params=params, urls=URLS)
     return {
         "agent_access_enabled": described["agent_access_enabled"],
         "client": described["client"],
@@ -122,21 +116,21 @@ def _describe(world: World, params: dict[str, object]) -> ConsentView:
     }
 
 
-def _refused_request(world: World, params: dict[str, object]) -> KnowledgeAgentAccessError:
-    with pytest.raises(KnowledgeAgentAccessError) as error:
+def _refused_request(world: World, params: dict[str, object]) -> AccessError:
+    with pytest.raises(AccessError) as error:
         _describe(world, params)
     return error.value
 
 
-def _token_error(world: World, form: Mapping[str, object]) -> KnowledgeAgentOAuthError:
-    with pytest.raises(KnowledgeAgentOAuthError) as error:
+def _token_error(world: World, form: Mapping[str, object]) -> OAuthError:
+    with pytest.raises(OAuthError) as error:
         world.service.exchange_token(dict(form), URLS)
     return error.value
 
 
 def _personal_token(world: World, **body: object) -> CreatedToken:
-    created = world.service.create_personal_token(
-        account=world.member_account,
+    created = world.grants.create_personal_token(
+        account_id=world.member,
         tenant_id=world.tenant,
         body={"name": "CI", "knowledge_base_ids": ["kb-handbook"], **body},
     )
@@ -145,15 +139,15 @@ def _personal_token(world: World, **body: object) -> CreatedToken:
     return {"grant": created["grant"], "token": created["token"]}
 
 
-def _refused_token(world: World, **body: object) -> KnowledgeAgentAccessError:
-    with pytest.raises(KnowledgeAgentAccessError) as error:
+def _refused_token(world: World, **body: object) -> AccessError:
+    with pytest.raises(AccessError) as error:
         _personal_token(world, **body)
     return error.value
 
 
 def _live_grants(world: World) -> list[str]:
     with world.sessions() as session:
-        return list(session.scalars(select(KnowledgeAgentGrant.id).where(KnowledgeAgentGrant.revoked_at.is_(None))))
+        return list(session.scalars(select(OAuthGrant.id).where(OAuthGrant.revoked_at.is_(None))))
 
 
 # -- The authorization request -----------------------------------------------------------------------
@@ -177,8 +171,8 @@ def test_state_is_echoed_when_it_is_a_string_and_refused_when_it_is_too_long(wor
     client_id = register(world)
 
     def decide(state: object) -> str:
-        return world.service.decide_authorization(
-            account=world.member_account,
+        return world.authorization.decide(
+            account_id=world.member,
             tenant_id=world.tenant,
             body={**_request(client_id, state=state), "approve": False},
             urls=URLS,
@@ -191,7 +185,7 @@ def test_state_is_echoed_when_it_is_a_string_and_refused_when_it_is_too_long(wor
         assert "state=" not in redirect
         assert redirect.startswith(f"{CALLBACK}?iss=")
         assert redirect.endswith("error=access_denied")
-    with pytest.raises(KnowledgeAgentAccessError) as error:
+    with pytest.raises(AccessError) as error:
         decide("s" * 1025)
     assert (error.value.status, error.value.code, error.value.message) == (422, "invalid_request", "state is too long")
 
@@ -279,7 +273,7 @@ def test_a_code_presented_with_the_wrong_details_is_burnt_and_issues_nothing(
     # The code is gone for the rightful client too, and nothing is left to revoke on a replay.
     again = _token_error(world, code_form(flow))
     assert (again.error, again.description) == ("invalid_grant", "The authorization code is invalid or expired")
-    assert not [key for key in world.redis.values if key.startswith("knowledge_agent:code")]
+    assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
 
 def test_a_code_is_redeemed_with_the_redirect_uri_it_was_issued_for(world: World) -> None:
@@ -326,11 +320,23 @@ def test_a_member_who_left_the_workspace_cannot_refresh(world: World) -> None:
     assert world.service.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
 
 
+def test_a_grant_of_another_resource_cannot_be_refreshed_here(world: World) -> None:
+    client_id = register(world)
+    tokens = exchange(world, authorize(world, client_id=client_id, spaces=["kb-handbook"]))
+    with world.sessions.begin() as session:
+        session.execute(update(OAuthGrant).values(resource="/openapi/v1"))
+    foreign = _token_error(
+        world, {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}
+    )
+    assert (foreign.error, foreign.description) == ("invalid_grant", "The refresh token is invalid")
+    assert len(_live_grants(world)) == 1
+
+
 def test_revocation_needs_a_token_and_an_access_token_ends_the_connection_too(world: World) -> None:
     tokens = exchange(world, authorize(world, client_id=register(world), spaces=["kb-handbook"]))
     forms: list[dict[str, object]] = [{}, {"token": ""}, {"token": ["dfok_x"]}, {"token_type_hint": "access_token"}]
     for form in forms:
-        with pytest.raises(KnowledgeAgentOAuthError) as error:
+        with pytest.raises(OAuthError) as error:
             world.service.revoke_token(form)
         assert (error.value.error, error.value.description) == ("invalid_request", "token is required")
     assert isinstance(world.service.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
@@ -346,7 +352,7 @@ def test_registration_requires_the_authorization_code_grant_and_cleans_the_clien
     uris = ["http://127.0.0.1/callback"]
     refused_grant_types: list[object] = [["refresh_token"], list[str](), "authorization_code"]
     for grant_types in refused_grant_types:
-        with pytest.raises(KnowledgeAgentOAuthError) as error:
+        with pytest.raises(OAuthError) as error:
             world.service.register_client({"redirect_uris": uris, "grant_types": grant_types}, ip_address="10.0.0.1")
         assert (error.value.error, error.value.status) == ("invalid_client_metadata", 400)
         assert error.value.retry_after is None
@@ -365,7 +371,7 @@ def test_registration_requires_the_authorization_code_grant_and_cleans_the_clien
     assert name_of(["Claude"]) == "MCP client"
     assert name_of("n" * 300) == "n" * 120
     for count in (0, 11):
-        with pytest.raises(KnowledgeAgentOAuthError) as error:
+        with pytest.raises(OAuthError) as error:
             world.service.register_client({"redirect_uris": uris * count}, ip_address="10.0.0.3")
         assert error.value.error == "invalid_redirect_uri"
 
@@ -436,14 +442,15 @@ def _boom(_url: str) -> tuple[int, bytes]:
 def test_a_metadata_document_that_cannot_be_trusted_is_an_invalid_client_and_is_not_stored(
     sqlite_session_factory: sessionmaker[Session], fetcher: ClientMetadataFetcher | None, message: str
 ) -> None:
-    registry = KnowledgeAgentClientRegistry(
+    registry = ClientRegistry(
         session_maker=sqlite_session_factory,
         redis_client=FakeRedis(),
         fetch_client_metadata=fetcher,
+        client_id_prefix=DCR_CLIENT_ID_PREFIX,
         clock=lambda: datetime.now(UTC),
     )
     for _ in range(2):
-        with pytest.raises(KnowledgeAgentAccessError) as error:
+        with pytest.raises(AccessError) as error:
             registry.resolve(METADATA_URL)
         assert (error.value.status, error.value.code, error.value.message) == (422, "invalid_client", message)
 
@@ -559,13 +566,13 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a
 
     unavailable = _refused_token(world)
     assert (unavailable.status, unavailable.code) == (404, "agent_access_unavailable")
-    with pytest.raises(KnowledgeAgentAccessError) as required:
+    with pytest.raises(AccessError) as required:
         world.service.require_enabled()
     assert required.value.status == 404
     assert _refused_request(world, _request(client_id)).code == "agent_access_unavailable"
-    with pytest.raises(KnowledgeAgentAccessError) as decided:
-        world.service.decide_authorization(
-            account=world.member_account,
+    with pytest.raises(AccessError) as decided:
+        world.authorization.decide(
+            account_id=world.member,
             tenant_id=world.tenant,
             body={**_request(client_id), "approve": True, "knowledge_base_ids": ["kb-handbook"]},
             urls=URLS,
@@ -573,10 +580,10 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a
     assert decided.value.code == "agent_access_unavailable"
     assert world.service.authenticate(token) == KnowledgeAgentAuthFailure(404, "agent_access_unavailable")
     # The member still sees their connection, and that the feature is off.
-    mine = world.service.list_mine(account=world.member_account, tenant_id=world.tenant, urls=URLS)
+    mine = world.grants.list_mine(account_id=world.member, tenant_id=world.tenant, urls=URLS)
     assert mine["available"] is False
     assert [grant["name"] for grant in mine["grants"]] == ["CI"]
-    assert not [key for key in world.redis.values if key.startswith("knowledge_agent:code")]
+    assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
     world.deployment.on = True
     world.service.require_enabled()
@@ -585,21 +592,21 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a
 
 def test_only_workspace_admins_see_and_set_the_workspace_switch(world: World) -> None:
     for role in ("normal", "editor", None):
-        with pytest.raises(KnowledgeAgentAccessError) as read:
-            world.service.workspace_settings(tenant_id=world.tenant, role=role)
+        with pytest.raises(AccessError) as read:
+            world.grants.workspace_settings(tenant_id=world.tenant, role=role)
         assert (read.value.status, read.value.code) == (403, "permission_denied")
-        with pytest.raises(KnowledgeAgentAccessError) as write:
-            world.service.update_workspace_settings(
-                account=world.member_account, tenant_id=world.tenant, role=role, body={"enabled": False}
+        with pytest.raises(AccessError) as write:
+            world.grants.update_workspace_settings(
+                account_id=world.member, tenant_id=world.tenant, role=role, body={"enabled": False}
             )
         assert (write.value.status, write.value.code) == (403, "permission_denied")
     for value in (None, "false", 0, 1):
-        with pytest.raises(KnowledgeAgentAccessError) as invalid:
-            world.service.update_workspace_settings(
-                account=world.admin_account, tenant_id=world.tenant, role="owner", body={"enabled": value}
+        with pytest.raises(AccessError) as invalid:
+            world.grants.update_workspace_settings(
+                account_id=world.admin, tenant_id=world.tenant, role="owner", body={"enabled": value}
             )
         assert (invalid.value.status, invalid.value.code) == (422, "invalid_agent_access")
-    assert world.service.workspace_settings(tenant_id=world.tenant, role="admin") == {
+    assert world.grants.workspace_settings(tenant_id=world.tenant, role="admin") == {
         "agent_access_enabled": True,
         "grants": [],
     }
@@ -610,8 +617,8 @@ def test_the_workspace_switch_stops_new_and_existing_connections_until_it_is_tur
     token = _personal_token(world, name="Laptop")["token"]
 
     def switch(enabled: bool) -> WorkspaceView:
-        settings = world.service.update_workspace_settings(
-            account=world.admin_account, tenant_id=world.tenant, role="owner", body={"enabled": enabled}
+        settings = world.grants.update_workspace_settings(
+            account_id=world.admin, tenant_id=world.tenant, role="owner", body={"enabled": enabled}
         )
         assert set(settings) == {"agent_access_enabled", "grants"}
         return {"agent_access_enabled": settings["agent_access_enabled"], "grants": settings["grants"]}
@@ -627,17 +634,17 @@ def test_the_workspace_switch_stops_new_and_existing_connections_until_it_is_tur
     assert (disabled.status, disabled.code) == (403, "agent_access_disabled")
     # The consent page still opens, and says the switch is off; approving is what is refused.
     assert _describe(world, _request(client_id))["agent_access_enabled"] is False
-    with pytest.raises(KnowledgeAgentAccessError) as approved:
-        world.service.decide_authorization(
-            account=world.member_account,
+    with pytest.raises(AccessError) as approved:
+        world.authorization.decide(
+            account_id=world.member,
             tenant_id=world.tenant,
             body={**_request(client_id), "approve": True, "knowledge_base_ids": ["kb-handbook"]},
             urls=URLS,
         )
     assert (approved.value.status, approved.value.code) == (403, "agent_access_disabled")
-    assert not [key for key in world.redis.values if key.startswith("knowledge_agent:code")]
+    assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
     assert (
-        world.service.list_mine(account=world.member_account, tenant_id=world.tenant, urls=URLS)["agent_access_enabled"]
+        world.grants.list_mine(account_id=world.member, tenant_id=world.tenant, urls=URLS)["agent_access_enabled"]
         is False
     )
 
@@ -654,16 +661,14 @@ def test_a_connection_ended_just_after_its_bases_were_changed_reads_as_not_found
     def disconnect_once(_session: Session) -> None:
         if pending:
             pending.clear()
-            world.service.revoke_grant(
-                account=world.admin_account, tenant_id=world.tenant, role="owner", grant_id=grant_id
-            )
+            world.grants.revoke_grant(account_id=world.admin, tenant_id=world.tenant, role="owner", grant_id=grant_id)
 
     # An admin disconnects the member between the write and the answer that would describe it.
     event.listen(world.sessions, "after_commit", disconnect_once)
     try:
-        with pytest.raises(KnowledgeAgentAccessError) as error:
-            world.service.update_grant(
-                account=world.member_account,
+        with pytest.raises(AccessError) as error:
+            world.grants.update_grant(
+                account_id=world.member,
                 tenant_id=world.tenant,
                 grant_id=grant_id,
                 body={"knowledge_base_ids": ["kb-finance"]},
@@ -682,9 +687,7 @@ def test_a_bearer_whose_row_is_gone_is_refused_even_while_it_is_still_cached(wor
     created = _personal_token(world)
     assert isinstance(world.service.authenticate(created["token"]), KnowledgeAgentPrincipal)
     with world.sessions.begin() as session:
-        session.execute(
-            delete(OAuthAccessToken).where(OAuthAccessToken.knowledge_agent_grant_id == created["grant"]["id"])
-        )
+        session.execute(delete(OAuthAccessToken).where(OAuthAccessToken.grant_id == created["grant"]["id"]))
     assert world.service.authenticate(created["token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
 
 

@@ -2,7 +2,6 @@
 
 import type {
   SkillDetailResponse,
-  SkillFileCheckResponse,
   SkillFileResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type {
@@ -52,6 +51,7 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { ORPCError } from '@orpc/client'
 import { matchesKeyboardEvent, useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -198,7 +198,6 @@ export function SkillFileTree({
     () => canEdit && !readonly && renameRequested,
   )
   useEffect(() => {
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Consume the URL navigation flag after the loaded detail initializes its local editor.
     if (renameRequested) void setRenameRequested(null)
   }, [renameRequested, setRenameRequested])
   const [selectedPaths, setSelectedPaths] = useState<string[]>([])
@@ -229,7 +228,7 @@ export function SkillFileTree({
   const activeUploadRef = useRef<AbortController | undefined>(undefined)
   const cancelUploadRef = useRef(false)
   const stopSidebarResizeRef = useRef<() => void>(() => undefined)
-  const closeSidebarFloatingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const closeSidebarFloatingTimeout = useTimeout()
 
   useEffect(() => {
     const fetchedReferenceCount = referencesQuery.data?.data?.length
@@ -249,20 +248,18 @@ export function SkillFileTree({
   useEffect(
     () => () => {
       stopSidebarResizeRef.current()
-      if (closeSidebarFloatingTimerRef.current) clearTimeout(closeSidebarFloatingTimerRef.current)
     },
     [],
   )
 
   const openSidebarFloatingPreview = () => {
     if (!collapsed) return
-    if (closeSidebarFloatingTimerRef.current) clearTimeout(closeSidebarFloatingTimerRef.current)
+    closeSidebarFloatingTimeout.clear()
     setSidebarFloating(true)
   }
 
   const closeSidebarFloatingPreview = () => {
-    if (closeSidebarFloatingTimerRef.current) clearTimeout(closeSidebarFloatingTimerRef.current)
-    closeSidebarFloatingTimerRef.current = setTimeout(() => setSidebarFloating(false), 120)
+    closeSidebarFloatingTimeout.start(120, () => setSidebarFloating(false))
   }
 
   const handleSidebarResizePointerDown = useCallback(
@@ -343,6 +340,8 @@ export function SkillFileTree({
   ) => {
     if (!detail || fileMutation.isPending) return
 
+    // Save the open file's edits before its path changes; the save is queued ahead of the rename.
+    if (body.operation === 'rename') draftMutationCoordinator.flushPendingDraft?.()
     void runSkillDraftMutation(draftMutationCoordinator, (expectedUpdatedAt) =>
       fileMutation.mutateAsync({
         params: {
@@ -462,7 +461,7 @@ export function SkillFileTree({
     const itemIds = filesToUpload.map(() => createUploadItemId())
     const paths = filesToUpload.map((file) => getUploadPath(file, targetDirectory))
     try {
-      const response = (await fileCheckMutation.mutateAsync({
+      const response = await fileCheckMutation.mutateAsync({
         params: { skill_id: skillId },
         body: {
           files: filesToUpload.map((file, index) => ({
@@ -472,7 +471,7 @@ export function SkillFileTree({
             size: file.size,
           })),
         },
-      })) as SkillFileCheckResponse
+      })
       const reviewItems = buildUploadReviewItems({
         checks: response.data ?? {},
         existingFiles: files,
@@ -793,6 +792,8 @@ export function SkillFileTree({
       let lastTargetPath = ''
       let latestDetail = detail
       const movedTargetPaths: string[] = []
+      // Save the open file's edits before its path changes; the save is queued ahead of the moves.
+      draftMutationCoordinator.flushPendingDraft?.()
       for (const sourcePath of movablePaths) {
         const targetPath = joinSkillPath(targetDirectory, getPathBaseName(sourcePath))
         if (sourcePath === targetPath) continue
@@ -1136,7 +1137,7 @@ export function SkillFileTree({
                 <button
                   type="button"
                   aria-label={t(($) => $['skillManagement.detail.expandSidebar'])}
-                  className="mt-2 flex size-8 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="mt-2 flex size-8 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={() => onCollapsedChange(false)}
                 >
                   <span
@@ -1278,7 +1279,7 @@ export function SkillFileTree({
                   <button
                     type="button"
                     aria-label={t(($) => $['skillManagement.detail.collapseSidebar'])}
-                    className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                     onClick={() => {
                       if (collapsed) {
                         setSidebarFloating(false)

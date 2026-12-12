@@ -13,7 +13,7 @@ import { intersection } from 'es-toolkit/array'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockSelector from '@/app/components/workflow/block-selector'
-import { getNodeCatalogType } from '@/app/components/workflow/utils'
+import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
 import { useAvailableBlocks } from '../../../../hooks/use-available-blocks'
 import { useNodesInteractions } from '../../../../hooks/use-nodes-interactions'
 

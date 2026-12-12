@@ -7,6 +7,7 @@ import type {
 } from './components/external-agent-actions'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
@@ -14,6 +15,7 @@ import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segm
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -27,7 +29,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useQueryStates } from 'nuqs'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -39,6 +41,7 @@ import { toExternalAgentListItem } from '@/features/agent-v2/external-agent/mode
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import { consoleQuery } from '@/service/console'
+import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
 import { AgentRosterSkeleton } from './components/agent-roster-skeleton'
 import { ConnectExternalAgent } from './components/connect-external-agent'
 import {
@@ -109,13 +112,17 @@ function ExternalRosterSession() {
   }, [urlTagIds, tagCatalog.data, tagCatalog.isSuccess, tagCatalog.isFetching])
   useEffect(() => {
     if (tagIds.length === urlTagIds.length) return
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Reconcile the shareable filter with the authoritative catalog.
     void setFilters({ external_tag_ids: tagIds })
   }, [tagIds, urlTagIds, setFilters])
   const trimmedKeyword = filters.external_keyword.trim().slice(0, 255)
-  const delayedKeyword = useDebounce(trimmedKeyword, { wait: 300 })
+  const delayedKeyword = useDebouncedValue(trimmedKeyword, 300)
   const keyword = trimmedKeyword ? delayedKeyword : ''
-  const capabilities = useQuery(consoleQuery.externalAgents.capabilities.get.queryOptions())
+  const capabilities = useQuery(
+    consoleQuery.externalAgents.capabilities.get.queryOptions({
+      meta: { errorToast: false },
+      retry: false,
+    }),
+  )
   const sortBy = filters.external_sort_by === 'last_modified' ? 'updated_at' : 'created_at'
   const sortOrder = filters.external_sort_by === 'earliest_created' ? 'asc' : 'desc'
   const firstUnfilteredPage = {
@@ -153,9 +160,25 @@ function ExternalRosterSession() {
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page * last.limit < last.total ? last.page + 1 : undefined),
     enabled: !workspaceLoading,
+    meta: { errorToast: false },
+    retry: false,
   })
   const list = useInfiniteQuery({ ...listOptions, placeholderData: keepPreviousData })
+  const accessDenied =
+    getHttpErrorStatus(capabilities.error) === 403 || getHttpErrorStatus(list.error) === 403
+  if (accessDenied) {
+    return (
+      <div className="px-2 py-2 sm:px-8">
+        <Alert type="error">
+          <AlertTitle>{t(($) => $['external.list.noAccess'])}</AlertTitle>
+        </Alert>
+      </div>
+    )
+  }
   const requestError = capabilities.isError ? capabilities : list.isError ? list : undefined
+  const canRetry =
+    getHttpErrorStatus(requestError?.error) === undefined ||
+    isTransientHttpError(requestError?.error)
   function restoreRemovedOpener(request: ExternalAgentEditRequest) {
     // The updated query cache is authoritative before React commits the removed card.
     const currentList = queryClient.getQueryData(listOptions.queryKey)
@@ -210,11 +233,7 @@ function ExternalRosterSession() {
               className="gap-1 data-checked:text-text-secondary"
             >
               <span>{option.label}</span>
-              {'count' in option && (
-                <span className="flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary tabular-nums">
-                  {option.count}
-                </span>
-              )}
+              {'count' in option && <Badge size="xs">{option.count}</Badge>}
             </SegmentedControlItem>
           ))}
         </SegmentedControl>
@@ -258,7 +277,7 @@ function ExternalRosterSession() {
             }}
           >
             <SelectTrigger aria-labelledby={sortLabelId} className="w-auto max-w-45 min-w-0">
-              <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+              <span className="flex min-w-0 grow items-center gap-1 whitespace-nowrap">
                 <span
                   id={sortLabelId}
                   aria-hidden
@@ -266,8 +285,9 @@ function ExternalRosterSession() {
                 >
                   {t(($) => $['roster.sort.label'])}
                 </span>
-                <SelectValue className="min-w-0 truncate font-medium text-text-secondary" />
+                <SelectValue className="font-medium text-text-secondary" />
               </span>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {sortOptions.map((option) => (
@@ -292,21 +312,27 @@ function ExternalRosterSession() {
         {requestError && (
           <div className="px-2 py-2 sm:px-8">
             <Alert type="error">
-              <AlertTitle>{t(($) => $['roster.loadingError'])}</AlertTitle>
-              <AlertActions>
-                <Button
-                  variant="secondary"
-                  size="small"
-                  loading={requestError.isFetching}
-                  onClick={() =>
-                    void (requestError === list && list.isFetchNextPageError
-                      ? list.fetchNextPage()
-                      : requestError.refetch())
-                  }
-                >
-                  {t(($) => $['operation.retry'], { ns: 'common' })}
-                </Button>
-              </AlertActions>
+              <AlertTitle>
+                {canRetry
+                  ? t(($) => $['roster.loadingError'])
+                  : t(($) => $['errorBoundary.title'], { ns: 'common' })}
+              </AlertTitle>
+              {canRetry && (
+                <AlertActions>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    loading={requestError.isFetching}
+                    onClick={() =>
+                      void (requestError === list && list.isFetchNextPageError
+                        ? list.fetchNextPage()
+                        : requestError.refetch())
+                    }
+                  >
+                    {t(($) => $['operation.retry'], { ns: 'common' })}
+                  </Button>
+                </AlertActions>
+              )}
             </Alert>
           </div>
         )}

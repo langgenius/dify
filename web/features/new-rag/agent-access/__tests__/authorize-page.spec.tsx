@@ -92,7 +92,14 @@ beforeEach(() => {
     limit: 100,
     page: 1,
   })
-  vi.stubGlobal('location', { ...window.location, assign: api.assign })
+  vi.stubGlobal('location', {
+    href: window.location.href,
+    origin: window.location.origin,
+    pathname: window.location.pathname,
+    search: window.location.search,
+    hash: window.location.hash,
+    assign: api.assign,
+  })
 })
 
 afterEach(() => {

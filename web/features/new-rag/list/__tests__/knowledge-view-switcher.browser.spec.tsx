@@ -60,16 +60,21 @@ it.each(['ltr', 'rtl'] as const)(
     await userEvent.keyboard(direction === 'rtl' ? '{ArrowRight}' : '{ArrowLeft}')
     const classic = page.getByRole('radio', { name: 'knowledgeSpace.view.classic' })
     await expect.element(classic).toHaveFocus()
-    expect(getComputedStyle(classic.element()).boxShadow).toContain('inset')
+    expect(getComputedStyle(classic.element()).outlineStyle).toBe('solid')
+    expect(getComputedStyle(classic.element()).outlineWidth).toBe('2px')
+    expect(getComputedStyle(classic.element()).outlineOffset).toBe('-2px')
   },
 )
+
+function focusBeforeSwitcher(button: HTMLButtonElement | null) {
+  button?.focus()
+}
 
 it('keeps existing focus for the automatic guide and focuses Got it when explicitly reopened', async () => {
   const { wrapper: QueryProvider } = createConsoleQueryWrapper()
   await render(
     <QueryProvider>
-      {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- Existing focus must survive the automatically opened guide. */}
-      <button type="button" autoFocus>
+      <button ref={focusBeforeSwitcher} type="button">
         Before switcher
       </button>
       <ViewOwner />

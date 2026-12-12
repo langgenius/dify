@@ -66,7 +66,7 @@ export function SourcesEmpty({
                 provider: shortcut.provider,
                 sourceType: shortcut.sourceType,
               })}
-              className="inline-flex size-8 rounded-md outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="inline-flex size-8 rounded-md outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             >
               {icon}
               <span className="sr-only">{shortcut.provider}</span>
@@ -77,7 +77,7 @@ export function SourcesEmpty({
           <Link
             aria-label={t(($) => $.moreProviders)}
             href={newKnowledgeAddSourcePath(knowledgeSpaceId)}
-            className="inline-flex size-8 rounded-md outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="inline-flex size-8 rounded-md outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <span
               aria-hidden
@@ -104,7 +104,7 @@ export function SourcesEmpty({
       {canAddSource && (
         <Link
           href={newKnowledgeAddSourcePath(knowledgeSpaceId)}
-          className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-components-button-primary-bg px-3.5 system-sm-medium text-components-button-primary-text shadow-sm outline-hidden hover:bg-components-button-primary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-components-button-primary-bg px-3.5 system-sm-medium text-components-button-primary-text shadow-sm outline-hidden hover:bg-components-button-primary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
           <span aria-hidden className="i-ri-add-line size-4" />
           {t(($) => $.addSource)}

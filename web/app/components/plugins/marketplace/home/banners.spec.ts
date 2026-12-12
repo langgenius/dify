@@ -1,6 +1,16 @@
+import type { PluginBanner } from '@dify/contracts/marketplace'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { marketplaceClient } from '@/service/marketplace'
 import { fetchPluginBanners } from './banners'
+
+function expectBannerOfStyle<T extends PluginBanner['style_type']>(
+  banner: PluginBanner | undefined,
+  styleType: T,
+): asserts banner is Extract<PluginBanner, { style_type: T }> {
+  expect(banner?.style_type).toBe(styleType)
+  if (banner?.style_type !== styleType)
+    throw new Error(`Expected ${styleType} banner, got ${banner?.style_type}`)
+}
 
 vi.mock('@/service/marketplace', () => ({
   marketplaceClient: {
@@ -138,35 +148,29 @@ describe('fetchPluginBanners', () => {
     expect(banners.map((banner) => banner.id)).toEqual(['recommend', 'blog', 'event', 'ad'])
 
     const recommend = banners[0]
-    expect(recommend?.style_type).toBe('recommend')
-    if (recommend?.style_type === 'recommend') {
-      expect(recommend.content.cards.map((card) => card.display_name)).toEqual([
-        'First',
-        'Second',
-        'Third',
-        'Fourth',
-      ])
-      expect(recommend.content.cards[0]).toMatchObject({
-        creator: 'langgenius',
-        badges: ['verified', 'partner'],
-        auto_batch_id: '11111111-1111-4111-8111-111111111111',
-      })
-    }
+    expectBannerOfStyle(recommend, 'recommend')
+    expect(recommend.content.cards.map((card) => card.display_name)).toEqual([
+      'First',
+      'Second',
+      'Third',
+      'Fourth',
+    ])
+    expect(recommend.content.cards[0]).toMatchObject({
+      creator: 'langgenius',
+      badges: ['verified', 'partner'],
+      auto_batch_id: '11111111-1111-4111-8111-111111111111',
+    })
 
     const blog = banners[1]
-    expect(blog?.style_type).toBe('blog')
-    if (blog?.style_type === 'blog') {
-      expect(blog.content.cover_image).toBe('/api/v1/banners/images/banners/blog-cover.png')
-    }
+    expectBannerOfStyle(blog, 'blog')
+    expect(blog.content.cover_image).toBe('/api/v1/banners/images/banners/blog-cover.png')
 
     const event = banners[2]
-    expect(event?.style_type).toBe('event')
-    if (event?.style_type === 'event') {
-      expect(event.content.images).toEqual({
-        desktop: '/api/v1/banners/images/banners/event.png',
-        mobile: '/api/v1/banners/images/banners/event-mobile.png',
-      })
-    }
+    expectBannerOfStyle(event, 'event')
+    expect(event.content.images).toEqual({
+      desktop: '/api/v1/banners/images/banners/event.png',
+      mobile: '/api/v1/banners/images/banners/event-mobile.png',
+    })
   })
 
   it('keeps a blog banner when cover_image is missing or blank', async () => {
@@ -206,8 +210,8 @@ describe('fetchPluginBanners', () => {
 
     expect(banners.map((banner) => banner.id)).toEqual(['blog-blank-cover', 'blog-no-cover'])
     for (const banner of banners) {
-      expect(banner.style_type).toBe('blog')
-      if (banner.style_type === 'blog') expect(banner.content.cover_image).toBeUndefined()
+      expectBannerOfStyle(banner, 'blog')
+      expect(banner.content.cover_image).toBeUndefined()
     }
   })
 

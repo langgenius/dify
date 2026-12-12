@@ -77,7 +77,8 @@ func setupModeTestService(t *testing.T, mode jobmode.Mode, status JobStatusName)
 	service := NewService(config)
 	service.db = db
 
-	const jobID = "mode-test-job"
+	// Use a valid 16-character lowercase hex ID so HTTP handler tests pass route validation.
+	const jobID = "0123456789abcdef"
 	jobDir := filepath.Join(config.JobsDir(), jobID)
 	if err := os.MkdirAll(jobDir, 0700); err != nil {
 		t.Fatal(err)
@@ -87,8 +88,8 @@ func setupModeTestService(t *testing.T, mode jobmode.Mode, status JobStatusName)
 	}
 	row := &JobRow{
 		JobID:        jobID,
-		ScriptPath:   "jobs/mode-test-job/script",
-		OutputPath:   "jobs/mode-test-job/output.log",
+		ScriptPath:   "jobs/" + jobID + "/script",
+		OutputPath:   "jobs/" + jobID + "/output.log",
 		Mode:         mode,
 		Cwd:          "/tmp",
 		TerminalCols: 80,

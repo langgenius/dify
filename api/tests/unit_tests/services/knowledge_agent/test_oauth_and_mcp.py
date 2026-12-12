@@ -7,9 +7,7 @@ import hashlib
 from collections.abc import Iterable
 from typing import TypedDict
 
-from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
-from services.knowledge_agent.mcp_server import TOOLS, KnowledgeAgentMcpServer
-from services.knowledge_agent.oauth import (
+from services.authorization_server.oauth import (
     is_client_metadata_url,
     parse_requested_scopes,
     redirect_uri_matches,
@@ -17,9 +15,21 @@ from services.knowledge_agent.oauth import (
     validate_redirect_uri,
     verify_pkce,
 )
-from services.knowledge_fs.product_dto import KnowledgeFSLogicalDocumentListResponse
+from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
+from services.knowledge_agent.mcp_server import TOOLS, KnowledgeAgentMcpServer
+from services.knowledge_agent.oauth import DEFAULT_KNOWLEDGE_AGENT_SCOPE, KNOWLEDGE_AGENT_SCOPES
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
-from tests.helpers.unit.knowledge_agent import FakeKnowledgeFacade, SpaceListing, SpaceRow, SpaceSummary, json_rows
+from tests.helpers.unit.knowledge_agent import (
+    FakeKnowledgeDocumentDetail,
+    FakeKnowledgeDocuments,
+    FakeKnowledgeFacade,
+    FakeKnowledgeTidy,
+    SpaceListing,
+    SpaceRow,
+    SpaceSummary,
+    json_rows,
+)
+from tests.helpers.unit.knowledge_fs_documents import logical_document_page
 
 
 def test_pkce_s256_only() -> None:
@@ -45,8 +55,10 @@ def test_redirect_uris_are_https_or_loopback_and_loopback_ports_may_vary() -> No
 
 
 def test_scopes_resources_and_metadata_urls() -> None:
-    assert parse_requested_scopes("knowledge:read workspace:write") == ["knowledge:read"]
-    assert parse_requested_scopes(None) == ["knowledge:read"]
+    assert parse_requested_scopes(
+        "knowledge:read workspace:write", KNOWLEDGE_AGENT_SCOPES, DEFAULT_KNOWLEDGE_AGENT_SCOPE
+    ) == ["knowledge:read"]
+    assert parse_requested_scopes(None, KNOWLEDGE_AGENT_SCOPES, DEFAULT_KNOWLEDGE_AGENT_SCOPE) == ["knowledge:read"]
     assert same_resource("https://dify.test/mcp/knowledge/", "https://dify.test/mcp/knowledge")
     assert is_client_metadata_url("https://claude.ai/oauth/client.json")
     assert not is_client_metadata_url("https://claude.ai/")
@@ -90,7 +102,7 @@ EVIDENCE = KnowledgeFSRetrievalTestResponse.model_validate(
         "traceId": "trace-1",
     }
 )
-DOCUMENTS = KnowledgeFSLogicalDocumentListResponse.model_validate(
+DOCUMENTS = logical_document_page(
     {
         "data": [
             {
@@ -182,6 +194,9 @@ def _wired(
     names = StubNames()
     server = KnowledgeAgentMcpServer(
         facade=facade,
+        document_detail=FakeKnowledgeDocumentDetail(facade),
+        documents=FakeKnowledgeDocuments(facade),
+        tidy=FakeKnowledgeTidy(facade),
         spaces=spaces,
         names=names,
         console_url="https://cloud.dify.test/",
@@ -253,9 +268,7 @@ def test_search_acts_as_the_member_and_bounds_its_output() -> None:
     assert kwargs["tenant_id"] == "tenant"
     assert kwargs["account_id"] == "acct"
     assert kwargs["control_space_id"] == "kb-1"
-    payload = kwargs["payload"]
-    assert isinstance(payload, KnowledgeFSRetrievalTestPayload)
-    assert payload.include_text is True
+    assert kwargs["payload"] == KnowledgeFSRetrievalTestPayload(query="refunds", include_text=True)
     assert events[-1]["ok"]
     assert events[-1]["tool"] == "search"
     assert events[-1]["grant_id"] == "grant"

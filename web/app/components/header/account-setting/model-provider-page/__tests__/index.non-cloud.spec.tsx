@@ -68,12 +68,7 @@ vi.mock('@/service/use-plugins', () => ({
   useInstalledPluginList: () => ({
     data: { plugins: [] },
   }),
-  useInvalidateInstalledPluginList: () => vi.fn(),
   useInvalidateCheckInstalled: () => vi.fn(),
-  useMutationPluginAutoUpgradeSettings: () => ({
-    mutate: vi.fn(),
-    isPending: false,
-  }),
 }))
 
 vi.mock('@/app/components/plugins/reference-setting-modal', () => ({

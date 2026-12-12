@@ -3,7 +3,7 @@ import type {
   DatasetDocMetadataResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
-import type { ComparisonOperator, MetadataFilteringCondition } from '../types'
+import type { MetadataFilteringCondition } from '../types'
 import type { consoleClient } from '@/service/console'
 import { zDatasetListResponse } from '@dify/contracts/api/console/datasets/zod.gen'
 import { render as renderComponent, screen, waitFor, within } from '@testing-library/react'
@@ -14,7 +14,6 @@ import { ModelTypeEnum } from '@/app/components/header/account-setting/model-pro
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { updateDatasetSetting } from '@/service/datasets'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import {
   createCatalogModelFixture,
@@ -123,19 +122,19 @@ const createCondition = (
   ...overrides,
 })
 
+const updateDatasetSetting = vi.fn()
 const getDatasets = vi.hoisted(() => vi.fn<typeof consoleClient.datasets.get>())
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, { 'datasets.get': getDatasets }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.get': getDatasets,
+      'datasets.byDatasetId.patch': (input) => updateDatasetSetting(input),
+    }),
   }
 })
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  updateDatasetSetting: vi.fn(),
-}))
 
 describe('knowledge-retrieval path', () => {
   beforeEach(() => {
@@ -148,9 +147,7 @@ describe('knowledge-retrieval path', () => {
         total: 1,
       }),
     )
-    vi.mocked(updateDatasetSetting)
-      .mockReset()
-      .mockResolvedValue(createDataset({ name: 'Updated Dataset' }))
+    updateDatasetSetting.mockReset().mockResolvedValue(createDataset({ name: 'Updated Dataset' }))
   })
 
   describe('Dataset controls', () => {
@@ -202,7 +199,7 @@ describe('knowledge-retrieval path', () => {
       })
       expect(updateDatasetSetting).toHaveBeenCalledWith(
         expect.objectContaining({
-          datasetId: TEST_DATASET_ID,
+          params: { dataset_id: TEST_DATASET_ID },
           body: expect.objectContaining({ name: 'Updated Dataset' }),
         }),
       )
@@ -387,6 +384,13 @@ describe('knowledge-retrieval path', () => {
       ).toBeInTheDocument()
       expect(screen.getByDisplayValue('agent')).toBeInTheDocument()
       expect(screen.queryByDisplayValue('stale-value')).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+      await waitFor(() =>
+        expect(
+          screen.queryByText('workflowModels.nodes.knowledgeRetrieval.metadata.panel.title'),
+        ).not.toBeInTheDocument(),
+      )
     })
 
     it('should call handleAddCondition with the chosen metadata item', async () => {
@@ -436,14 +440,21 @@ describe('knowledge-retrieval path', () => {
         <ConditionValueMethod valueMethod="variable" onValueMethodChange={onValueMethodChange} />,
       )
 
-      await user.click(screen.getByRole('button', { name: /variable/i }))
-      const choices = within(screen.getByRole('dialog'))
-      await user.click(choices.getByText('Variable'))
+      const trigger = screen.getByRole('button', { name: /variable/i })
+      await user.click(trigger)
+      const menu = within(screen.getByRole('menu'))
+      await user.click(menu.getByRole('menuitemradio', { name: 'Variable' }))
       expect(onValueMethodChange).not.toHaveBeenCalled()
-      await user.click(choices.getByText('Constant'))
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+
+      await user.click(trigger)
+      await user.click(
+        within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'Constant' }),
+      )
 
       expect(onValueMethodChange).toHaveBeenCalledTimes(1)
       expect(onValueMethodChange).toHaveBeenCalledWith('constant')
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
     })
 
     it('should select workflow and common variables', async () => {
@@ -542,7 +553,7 @@ describe('knowledge-retrieval path', () => {
       await user.type(screen.getByRole('textbox'), 'updated-agent')
       await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
 
-      expect(onSelect).toHaveBeenCalledWith(MetadataComparisonOperator.is as ComparisonOperator)
+      expect(onSelect).toHaveBeenCalledWith(MetadataComparisonOperator.is)
       expect(onDateChange).toHaveBeenCalledWith(undefined)
       expect(onUpdateCondition).toHaveBeenCalledWith(
         'condition-1',

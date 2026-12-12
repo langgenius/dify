@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models import Dataset
 from models.agent import Agent, AgentHomeSnapshot, AgentScope, AgentSource, AgentStatus, AgentWorkingResourceStatus
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.workspace.resource_cleanup_repository import WorkspaceResourceCleanupRepository
@@ -278,7 +279,7 @@ def test_direct_cleanup_does_not_resolve_a_console_login(
     monkeypatch.setattr(app_service, "build_resource_access_token_cleanup_service", Mock())
     monkeypatch.setattr(app_service, "remove_app_and_related_data_task", Mock())
     retirement = Mock()
-    monkeypatch.setattr(app_service, "WorkflowAgentRetirementService", retirement)
+    monkeypatch.setattr(app_service, "retire_unowned_workflow_agents", retirement)
     monkeypatch.setattr(app_service, "enqueue_agent_resource_collection", Mock())
     features = Mock()
     features.is_webapp_auth_enabled.return_value = False
@@ -289,14 +290,12 @@ def test_direct_cleanup_does_not_resolve_a_console_login(
         _service(sqlite_session_factory).cleanup("target")
     sqlite_session.expire_all()
     assert sqlite_session.get(App, "app") is None
-    assert retirement.retire_unowned.call_args.kwargs["account_id"] is None
+    assert retirement.call_args.kwargs["account_id"] is None
     user.__bool__.assert_not_called()
 
 
 def test_tenant_home_snapshot_retirement_is_tenant_scoped_and_idempotent(sqlite_session: Session) -> None:
     from datetime import datetime
-
-    from services.agent.home_snapshot_service import AgentHomeSnapshotService
 
     retired_at = datetime(2026, 1, 1)
     sqlite_session.add_all(
@@ -314,7 +313,7 @@ def test_tenant_home_snapshot_retirement_is_tenant_scoped_and_idempotent(sqlite_
         ]
     )
     sqlite_session.commit()
-    ids = AgentHomeSnapshotService.retire_all_for_tenant(session=sqlite_session, tenant_id="target")
+    ids = AgentWorkspaceRepository(session=sqlite_session).retire_home_snapshots_for_tenant(tenant_id="target")
     sqlite_session.commit()
     assert set(ids) == {"active", "retired"}
     active = sqlite_session.get(AgentHomeSnapshot, "active")

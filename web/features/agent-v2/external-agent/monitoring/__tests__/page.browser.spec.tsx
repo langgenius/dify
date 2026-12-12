@@ -42,26 +42,43 @@ function api() {
   }
 }
 
-async function setup({
-  waitForHeading = true,
-  ...options
-}: {
-  role?: 'owner' | 'normal'
-  timezone?: string
-  seedWorkspace?: boolean
-  waitForHeading?: boolean
-} = {}) {
+async function mountMonitoring(
+  options: {
+    role?: 'owner' | 'normal'
+    timezone?: string
+    seedWorkspace?: boolean
+  } = {},
+) {
   const { queryClient, router, unmount } = await renderMonitoring(options)
   onTestFinished(async () => {
     await unmount()
     queryClient.clear()
   })
-  if (waitForHeading)
-    await expect
-      .element(page.getByRole('heading', { name: 'Monitoring', exact: true }))
-      .toBeVisible()
   return router
 }
+
+async function setup(
+  options: {
+    role?: 'owner' | 'normal'
+    timezone?: string
+    seedWorkspace?: boolean
+  } = {},
+) {
+  const router = await mountMonitoring(options)
+  await expect.element(page.getByRole('heading', { name: 'Monitoring', exact: true })).toBeVisible()
+  return router
+}
+
+it('links directly to External Agent metrics', async () => {
+  await setup()
+  await expect
+    .element(page.getByRole('link', { name: /^Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/en/self-host/use-dify/monitor/analysis#external-agents',
+    )
+})
+
 function metric(name: RegExp) {
   return page.getByRole('article', { name })
 }
@@ -79,7 +96,7 @@ it('shows a loading indicator until the workspace is ready', async () => {
   fakeApi.use({
     console: { workspaces: { current: { summary: { get: () => workspace.promise } } } },
   })
-  await setup({ seedWorkspace: false, waitForHeading: false })
+  await mountMonitoring({ seedWorkspace: false })
 
   const loadingLabel = agentRoster['external.api.loading']
   const indicator = page.getByRole('progressbar', { name: loadingLabel, exact: true })
@@ -99,7 +116,7 @@ it('shows a loading indicator until the workspace is ready', async () => {
 
 it.each([404, 410])('returns to the external roster when monitoring answers %i', async (status) => {
   api().monitoring.mockRejectedValue(apiError({ status, message: 'Agent unavailable' }))
-  const router = await setup({ waitForHeading: false })
+  const router = await mountMonitoring()
   await expect.poll(() => router.replace.mock.calls).toEqual([['/agents?agent_type=external']])
   await expect
     .element(page.getByRole('heading', { name: 'Monitoring', exact: true }))

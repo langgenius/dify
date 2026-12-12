@@ -160,4 +160,52 @@ describe('ConnectionSelector connection status', () => {
     await user.click(screen.getByRole('button', { name: /Personal Gmail/ }))
     expect(screen.queryByText(warning)).not.toBeInTheDocument()
   })
+
+  it('opens the borrowed-connection infotip by click and keyboard without selecting the connection', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const borrowed: Credential = {
+      ...personal,
+      id: 'borrowed',
+      name: 'Teammate Gmail',
+      from_other_member: true,
+    }
+    render(
+      <ConnectionSelector
+        dataSource={createDataSource({
+          credentials: [workspace, borrowed],
+          selectedCredential: workspace,
+          fallbackName: workspace.name,
+          select: onSelect,
+        })}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /Workspace Gmail/ }))
+    const otherMembersGroup = screen.getByRole('group', {
+      name: 'plugin.auth.connection.otherMembers',
+    })
+    const infoTrigger = within(otherMembersGroup).getByRole('button', {
+      name: 'plugin.auth.connection.otherMembers',
+    })
+
+    await user.click(infoTrigger)
+    const infoDialog = await screen.findByRole('dialog', {
+      name: 'plugin.auth.connection.otherMembers',
+    })
+    expect(infoDialog).toHaveTextContent('plugin.auth.onlyAtCreationHintTooltip')
+    expect(onSelect).not.toHaveBeenCalled()
+
+    await user.keyboard('{Escape}')
+    expect(
+      screen.queryByRole('dialog', { name: 'plugin.auth.connection.otherMembers' }),
+    ).not.toBeInTheDocument()
+
+    infoTrigger.focus()
+    await user.keyboard('{Enter}')
+    expect(
+      await screen.findByRole('dialog', { name: 'plugin.auth.connection.otherMembers' }),
+    ).toHaveTextContent('plugin.auth.onlyAtCreationHintTooltip')
+    expect(onSelect).not.toHaveBeenCalled()
+  })
 })

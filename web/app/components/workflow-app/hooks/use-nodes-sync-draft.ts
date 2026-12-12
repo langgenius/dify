@@ -3,7 +3,7 @@ import type {
   SyncDraftCallback,
   SyncDraftOptions,
   SyncDraftResult,
-} from '@/app/components/workflow/hooks-store'
+} from '@/app/components/workflow/hooks-store/store'
 import { safe } from '@orpc/client'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
@@ -26,7 +26,7 @@ import {
   isAgentV2NodeData,
   needsInlineAgentBindingCreation,
 } from '@/app/components/workflow/nodes/agent-v2/types'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { normalizeWorkflowNodes } from '@/app/components/workflow/utils/normalize-workflow-nodes'
 import { reportRequestError } from '@/app/query-error-toast'

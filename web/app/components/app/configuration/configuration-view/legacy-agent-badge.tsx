@@ -2,6 +2,7 @@
 
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import Link from '@/next/link'
 
 export function LegacyAgentBadge() {
@@ -26,15 +27,13 @@ export function LegacyAgentBadge() {
         className="max-w-75 px-3 py-2 system-xs-regular text-text-tertiary"
       >
         <div>{description}</div>
-        <Link
-          href="/agents"
+        <TextLink
           target="_blank"
-          rel="noopener noreferrer"
-          className="mt-1 inline-flex items-center gap-0.5 rounded-md system-xs-medium text-text-accent outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          render={<Link href="/agents" />}
+          className="mt-1 inline-block system-xs-medium"
         >
-          <span>{t(($) => $['legacyAgentBadge.action'], { ns: 'appDebug' })}</span>
-          <span aria-hidden className="i-ri-arrow-right-up-line size-3.5" />
-        </Link>
+          {t(($) => $['legacyAgentBadge.action'], { ns: 'appDebug' })}
+        </TextLink>
       </PopoverContent>
     </Popover>
   )

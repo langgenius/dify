@@ -69,6 +69,11 @@ The helper cancels those fetches before invalidating, so the refetch starts afte
 the write. Observed queries with data are left to `invalidateQueries`, which
 restarts them without showing earlier data.
 
+Policies with optimistic updates await `cancelQueries` on matching reads before writing
+and guard or serialize concurrent writes on the same entity (for example via
+`../optimistic-sequence.ts`) so stale results never supersede newer intent. On error,
+roll back only the field(s) owned by the failed action so unrelated flags stay intact.
+
 ## Cache updates after writes
 
 Every successful console mutation refreshes the active queries of its own domain in

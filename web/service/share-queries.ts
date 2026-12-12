@@ -3,8 +3,7 @@ import type { LegacyHumanInputFormData as HumanInputFormData } from '@/features/
 import type { AccessMode } from '@/models/access-control'
 import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
 import { ORPCError } from '@orpc/client'
-import { mutationOptions, queryOptions, skipToken, useQuery } from '@tanstack/react-query'
-import { useSyncExternalStore } from 'react'
+import { mutationOptions, queryOptions, skipToken } from '@tanstack/react-query'
 import {
   AppSourceType,
   fetchChatList,
@@ -14,7 +13,7 @@ import {
 } from './share'
 import { webAppQuery } from './webapp'
 import { resolveWebAppAddress } from './webapp-address'
-import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from './webapp-auth'
+import { getWebAppAuthSessionSnapshot } from './webapp-auth'
 import { selectWebAppParameters } from './webapp-parameters'
 
 const NAME_SPACE = 'webapp'
@@ -90,46 +89,29 @@ export const webAppInfoQueryOptions = () =>
     select: (data) => data as unknown as AppData,
   })
 
-export const useGetWebAppParams = (address: WebAppAddress) => {
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
-  return useQuery(
-    webAppQuery.parameters.get.queryOptions({
-      context: { address, authSession },
-      select: selectWebAppParameters,
-      staleTime: 0,
-      gcTime: 0,
-    }),
-  )
-}
+export const webAppParamsQueryOptions = (address: WebAppAddress, authSession: number) =>
+  webAppQuery.parameters.get.queryOptions({
+    context: { address, authSession },
+    select: selectWebAppParameters,
+    staleTime: 0,
+    gcTime: 0,
+  })
 
 /** Account identity is independent of the legacy public-App access check in Splash. */
-export const useGetWebAppAccountStatus = (address: WebAppAddress) => {
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
-  const input = {
-    query: {
-      mode: 'end_user' as const,
-      ...(address.kind === 'default' ? { app_code: address.code } : {}),
+export const webAppAccountStatusQueryOptions = (address: WebAppAddress, authSession: number) =>
+  webAppQuery.login.status.get.queryOptions({
+    input: {
+      query: {
+        mode: 'end_user' as const,
+        ...(address.kind === 'default' ? { app_code: address.code } : {}),
+      },
     },
-  }
-  return useQuery(
-    webAppQuery.login.status.get.queryOptions({
-      input,
-      context: { address, authSession },
-      meta: { errorToast: false },
-      staleTime: 0,
-      gcTime: 0,
-      retry: false,
-    }),
-  )
-}
+    context: { address, authSession },
+    meta: { errorToast: false },
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
 
 export const webAppMetaQueryOptions = () =>
   webAppQuery.meta.get.queryOptions({
@@ -144,9 +126,9 @@ export const shareConversationsQueryOptions = (
   options: ShareQueryOptions = {},
 ) => {
   const { enabled = true, refetchOnReconnect, refetchOnWindowFocus } = options
-  return queryOptions<AppConversationData>({
+  return queryOptions({
     queryKey: shareQueryKeys.conversationList(resolveWebAppAddress(), params),
-    queryFn: () =>
+    queryFn: (): Promise<AppConversationData> =>
       fetchConversations(
         params.appSourceType,
         params.appId,
@@ -201,9 +183,9 @@ export const shareConversationNameQueryOptions = (
   options: ShareQueryOptions = {},
 ) => {
   const { enabled = true, refetchOnReconnect, refetchOnWindowFocus } = options
-  return queryOptions<ConversationItem>({
+  return queryOptions({
     queryKey: shareQueryKeys.conversationName(resolveWebAppAddress(), params),
-    queryFn: () =>
+    queryFn: (): Promise<ConversationItem> =>
       generationConversationName(params.appSourceType, params.appId, params.conversationId),
     enabled:
       enabled &&

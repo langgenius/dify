@@ -1,20 +1,18 @@
 'use client'
-import type { FC } from 'react'
-import type { FileDropRejection } from '@/app/components/base/file-drop'
+import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { formatFileSize } from '@/utils/format'
 
-type Props = Readonly<{
+type Props = {
   file: File | undefined
   updateFile: (file?: File) => void
   className?: string
-}>
-const Uploader: FC<Props> = ({ file, updateFile, className }) => {
+}
+const Uploader = ({ file, updateFile, className }: Props) => {
   const { t } = useTranslation(['app', 'common', 'datasetCreation'])
   const errorId = useId()
   const [error, setError] = useState<string | null>(null)
@@ -46,7 +44,7 @@ const Uploader: FC<Props> = ({ file, updateFile, className }) => {
                 {t(($) => $['dslUploader.button'], { ns: 'app' })}
                 <FileDropTrigger
                   aria-describedby={error ? errorId : undefined}
-                  className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent"
                 >
                   {t(($) => $['dslUploader.browse'], { ns: 'app' })}
                 </FileDropTrigger>
@@ -94,4 +92,4 @@ const Uploader: FC<Props> = ({ file, updateFile, className }) => {
     </div>
   )
 }
-export default React.memo(Uploader)
+export default memo(Uploader)

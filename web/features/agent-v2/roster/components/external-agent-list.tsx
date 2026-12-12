@@ -114,7 +114,7 @@ function ExternalAgentCard({
         }
         aria-labelledby={nameId}
         aria-describedby={`${descriptionId}${agent.enabled ? '' : ` ${statusId}`}`}
-        className="flex min-h-0 flex-1 flex-col rounded-t-xl text-start outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+        className="flex min-h-0 flex-1 flex-col rounded-t-xl text-start outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <div className="flex w-full items-center gap-3 ps-3.5 pe-4 pt-3.5 pb-2">
           <AppIcon
@@ -287,7 +287,7 @@ function ExternalAgentReferencesContent({ agentId }: { agentId: string }) {
               <li key={app.app_id}>
                 <Link
                   href={`/app/${encodeURIComponent(app.app_id)}/workflow`}
-                  className="flex min-w-0 items-center gap-2 rounded-md px-3 py-2 system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="flex min-w-0 items-center gap-2 rounded-md px-3 py-2 system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   <span
                     aria-hidden
