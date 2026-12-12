@@ -1,25 +1,45 @@
+import type { AgentV2NodeType } from '@/app/components/workflow/nodes/agent-v2/types'
 import type { IterationNodeType } from '@/app/components/workflow/nodes/iteration/types'
 import type { ListFilterNodeType } from '@/app/components/workflow/nodes/list-operator/types'
 import type { Node } from '@/app/components/workflow/types'
+import type { VarInInspect } from '@/types/workflow'
 import { act } from '@testing-library/react'
 import { useStoreApi } from 'reactflow'
-import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
+import {
+  createEdge,
+  createNode,
+  createStartNode,
+} from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { buildSubmitData } from '@/app/components/workflow/nodes/_base/components/before-run-form/helpers'
 import {
   BlockEnum,
   ErrorHandleMode,
+  InputVarType,
   NodeRunningStatus,
   VarType,
 } from '@/app/components/workflow/types'
+import { consoleQuery } from '@/service/console'
+import { createTestQueryClient } from '@/test/query-client'
 import useLastRun from '../use-last-run'
 
-const request = vi.hoisted(() => vi.fn())
+const { request, runAgent } = vi.hoisted(() => ({
+  request: vi.fn(),
+  runAgent: vi.fn(),
+}))
+// boundary: the container run starts an SSE stream outside the test.
 vi.mock('@/service/base', () => ({ ssePost: request }))
+// boundary: replace HTTP calls with controlled Console responses.
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.workflows.draft.nodes.byNodeId.run.post': runAgent,
+      'apps.byAppId.workflows.draft.nodes.byNodeId.variables.get': async () => ({ items: [] }),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'spec.schemaDefinitions.get': async () => [],
       'workspaces.current.tools.builtin.get': async () => [],
@@ -30,7 +50,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-// Checklist validation owns its own suite; this test follows container submission.
+// boundary: isolate checklist validation, which is covered by its own suite.
 vi.mock('../../../../../../hooks/use-checklist', () => ({
   useWorkflowRunValidation: () => ({
     warningNodes: [],
@@ -38,6 +58,342 @@ vi.mock('../../../../../../hooks/use-checklist', () => ({
 }))
 
 describe('useLastRun', () => {
+  const agentResource = {
+    kind: 'app',
+    appId: 'agent-debug-app',
+    mode: 'workflow',
+    collaborationEnabled: false,
+  } as const
+  const sourceId = '1794973025371'
+  const agentData: AgentV2NodeType = {
+    type: BlockEnum.Agent,
+    title: 'Agent',
+    desc: '',
+    agent_node_kind: 'dify_agent',
+    version: '2',
+    agent_binding: { binding_type: 'roster_agent', agent_id: 'agent-1' },
+  }
+
+  it.each([BlockEnum.Agent, BlockEnum.AgentV2])(
+    'submits a paragraph and an empty optional file list for a built-in %s node',
+    async (type) => {
+      const withRoutes = type === BlockEnum.AgentV2
+      const data: AgentV2NodeType = {
+        ...agentData,
+        type,
+        agent_task: `{{#${sourceId}.context_json#}} {{#${sourceId}.files#}} {{#${sourceId}.context_json#}}`,
+        agent_output_routes: {
+          enabled: withRoutes,
+          routes: [
+            { id: 'one', name: 'Check {{#another.eligible#}} using {{#another.context_json#}}' },
+            { id: 'two', name: `Use {{#${sourceId}.context_json#}}` },
+          ],
+        },
+      }
+      runAgent.mockReset().mockResolvedValue({
+        id: 'agent-run',
+        status: 'succeeded',
+        node_id: 'agent',
+      })
+      const { result } = renderWorkflowCanvasHook(
+        () => ({
+          ...useLastRun({
+            id: 'agent',
+            resource: agentResource,
+            data,
+            defaultRunInputData: {},
+            isPaused: false,
+          }),
+          flow: useStoreApi(),
+        }),
+        {
+          resource: agentResource,
+          nodes: [
+            createStartNode({
+              id: sourceId,
+              data: {
+                variables: [
+                  {
+                    variable: 'context_json',
+                    label: 'Context',
+                    type: InputVarType.paragraph,
+                    required: true,
+                  },
+                  {
+                    variable: 'files',
+                    label: 'Files',
+                    type: InputVarType.multiFiles,
+                    required: false,
+                  },
+                ],
+              },
+            }),
+            createNode({
+              id: 'another',
+              data: {
+                outputs: {
+                  context_json: { type: VarType.object },
+                  eligible: { type: VarType.boolean },
+                },
+              },
+            }),
+            createNode({ id: 'agent', data }),
+          ],
+          edges: [
+            createEdge({ source: sourceId, target: 'another' }),
+            createEdge({ source: 'another', target: 'agent' }),
+          ],
+          hooksStoreProps: {
+            doSyncWorkflowDraft: async (_skip, callbacks) => callbacks?.onSuccess?.(),
+          },
+        },
+      )
+
+      await act(async () => result.current.handleSingleRun())
+      expect(runAgent).not.toHaveBeenCalled()
+      expect(
+        result.current.flow
+          .getState()
+          .getNodes()
+          .find(({ id }) => id === 'agent')?.data._isSingleRun,
+      ).toBe(true)
+      expect(
+        result.current.getFilteredExistVarForms(result.current.singleRunParams.forms)[0]?.inputs,
+      ).toMatchObject([
+        {
+          variable: `#${sourceId}.context_json#`,
+          label: { nodeName: 'Start', variable: 'context_json' },
+          type: InputVarType.paragraph,
+          required: true,
+        },
+        { variable: `#${sourceId}.files#`, type: InputVarType.multiFiles, required: false },
+        ...(withRoutes
+          ? [
+              {
+                variable: '#another.eligible#',
+                label: { nodeName: 'Node another', variable: 'eligible' },
+                type: InputVarType.checkbox,
+                required: true,
+              },
+              {
+                variable: '#another.context_json#',
+                label: { nodeName: 'Node another', variable: 'context_json' },
+                type: InputVarType.json,
+                required: true,
+              },
+            ]
+          : []),
+      ])
+
+      await act(async () => {
+        result.current.setRunInputData({
+          [`#${sourceId}.context_json#`]: '{"example": true}',
+          ...(withRoutes
+            ? { '#another.context_json#': '{"example": false}', '#another.eligible#': false }
+            : {}),
+        })
+      })
+      const { submitData, parseErrorJsonField } = buildSubmitData(
+        result.current.singleRunParams.forms,
+      )
+      expect(parseErrorJsonField).toBe('')
+      await act(async () => result.current.handleRunWithParams(submitData))
+
+      expect(runAgent).toHaveBeenCalledExactlyOnceWith({
+        params: { app_id: agentResource.appId, node_id: 'agent' },
+        body: {
+          inputs: {
+            [`#${sourceId}.context_json#`]: '{"example": true}',
+            [`#${sourceId}.files#`]: [],
+            ...(withRoutes
+              ? { '#another.context_json#': { example: false }, '#another.eligible#': false }
+              : {}),
+          },
+        },
+      })
+    },
+  )
+
+  it.each<{
+    draft: string
+    value?: VarInInspect['value']
+    isTruncated?: boolean
+    isValueFetched?: boolean
+    shouldRun: boolean
+  }>([
+    { draft: 'complete object containing the field', value: { score: 0 }, shouldRun: true },
+    { draft: 'complete object missing the field', value: { other: 0 }, shouldRun: false },
+    { draft: 'summary without a value field', shouldRun: true },
+    {
+      draft: 'unfetched summary with a placeholder',
+      value: { other: 0 },
+      isValueFetched: false,
+      shouldRun: true,
+    },
+    { draft: 'truncated preview', value: { other: 0 }, isTruncated: true, shouldRun: true },
+  ])(
+    'checks a nested selector against the draft cache with $draft',
+    async ({ value, isTruncated = false, isValueFetched = value !== undefined, shouldRun }) => {
+      const data: AgentV2NodeType = { ...agentData, agent_task: '{{#producer.result.score#}}' }
+      const inspectorVar: VarInInspect = {
+        id: 'result',
+        name: 'result',
+        description: '',
+        edited: false,
+        is_truncated: isTruncated,
+        selector: ['producer', 'result'],
+        type: 'node',
+        value_type: 'object',
+        ...(value === undefined ? {} : { value }),
+        visible: true,
+      }
+      const producer = createNode({
+        id: 'producer',
+        data: { outputs: { result: { type: VarType.object } } },
+      })
+      runAgent.mockReset().mockResolvedValue({
+        id: 'agent-run',
+        status: 'succeeded',
+        node_id: 'agent',
+      })
+      const { result } = renderWorkflowCanvasHook(
+        () =>
+          useLastRun({
+            id: 'agent',
+            resource: agentResource,
+            data,
+            defaultRunInputData: {},
+            isPaused: false,
+          }),
+        {
+          resource: agentResource,
+          nodes: [producer, createNode({ id: 'agent', data })],
+          edges: [createEdge({ source: 'producer', target: 'agent' })],
+          initialStoreState: {
+            nodesWithInspectVars: [
+              {
+                nodeId: producer.id,
+                nodeType: producer.data.type,
+                title: producer.data.title,
+                nodePayload: producer.data,
+                isValueFetched,
+                vars: [inspectorVar],
+              },
+            ],
+          },
+          hooksStoreProps: {
+            doSyncWorkflowDraft: async (_skip, callbacks) => callbacks?.onSuccess?.(),
+          },
+        },
+      )
+
+      await act(async () => result.current.handleSingleRun())
+      const filtered = result.current.getFilteredExistVarForms(result.current.singleRunParams.forms)
+      expect(filtered.flatMap(({ inputs }) => inputs.map(({ variable }) => variable))).toEqual(
+        shouldRun ? [] : ['#producer.result.score#'],
+      )
+      const expectedCalls = shouldRun
+        ? [[{ params: { app_id: agentResource.appId, node_id: 'agent' }, body: { inputs: {} } }]]
+        : []
+      expect(runAgent.mock.calls).toEqual(expectedCalls)
+    },
+  )
+
+  it.each(['result', 'sys.result'])(
+    'matches a nested system selector cached as %s',
+    async (name) => {
+      const data: AgentV2NodeType = {
+        ...agentData,
+        agent_output_routes: {
+          enabled: true,
+          routes: [
+            { id: 'one', name: 'Use {{#sys.result.score#}}' },
+            { id: 'two', name: 'Other' },
+          ],
+        },
+      }
+      const queryClient = createTestQueryClient()
+      queryClient.setQueryData(
+        consoleQuery.apps.byAppId.workflows.draft.systemVariables.get.queryKey({
+          input: { params: { app_id: agentResource.appId } },
+        }),
+        {
+          items: [
+            {
+              id: 'result',
+              name: 'result',
+              description: '',
+              selector: ['sys', name],
+              type: 'sys',
+              value_type: 'object',
+              value: { score: 0 },
+              visible: true,
+              edited: false,
+              is_truncated: false,
+              full_content: null,
+            },
+          ],
+        },
+      )
+      runAgent.mockReset().mockResolvedValue({
+        id: 'agent-run',
+        status: 'succeeded',
+        node_id: 'agent',
+      })
+      const { result } = renderWorkflowCanvasHook(
+        () =>
+          useLastRun({
+            id: 'agent',
+            resource: agentResource,
+            data,
+            defaultRunInputData: {},
+            isPaused: false,
+          }),
+        {
+          resource: agentResource,
+          queryClient,
+          nodes: [createNode({ id: 'agent', data })],
+          hooksStoreProps: {
+            doSyncWorkflowDraft: async (_skip, callbacks) => callbacks?.onSuccess?.(),
+          },
+        },
+      )
+
+      await act(async () => result.current.handleSingleRun())
+
+      expect(result.current.getExistVarValuesInForms(result.current.singleRunParams.forms)).toEqual(
+        [{ '#sys.result.score#': true }],
+      )
+      expect(runAgent).toHaveBeenCalledExactlyOnceWith({
+        params: { app_id: agentResource.appId, node_id: 'agent' },
+        body: { inputs: {} },
+      })
+    },
+  )
+
+  it('leaves classic Agent tool parameters outside the built-in form', () => {
+    const data = {
+      type: BlockEnum.Agent,
+      title: 'Classic',
+      desc: '',
+      version: '2',
+      agent_task: '{{#producer.context_json#}}',
+    }
+    const { result } = renderWorkflowCanvasHook(
+      () =>
+        useLastRun({
+          id: 'classic',
+          resource: agentResource,
+          data,
+          defaultRunInputData: {},
+          isPaused: false,
+        }),
+      { resource: agentResource, nodes: [createNode({ id: 'classic', data })] },
+    )
+
+    expect(result.current.singleRunParams.forms).toBeUndefined()
+  })
+
   it('submits list inputs from the real container form using selector keys', async () => {
     const child: Node<ListFilterNodeType> = {
       id: 'list',

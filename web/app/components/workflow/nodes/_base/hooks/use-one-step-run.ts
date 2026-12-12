@@ -1119,7 +1119,7 @@ const useOneStepRun = <T>({
     workflowStore,
   ])
 
-  const toVarInputs = (variables: Variable[]): InputVar[] => {
+  const toVarInputs = (variables: Variable[], useSourceMetadata = false): InputVar[] => {
     if (!variables) return []
 
     const varInputs = variables
@@ -1142,15 +1142,18 @@ const useOneStepRun = <T>({
             options: item.options,
           }
         }
+        const label = item.label || item.variable
         return {
           label:
-            (typeof item.label === 'object' ? item.label.variable : item.label) || item.variable,
+            !useSourceMetadata && typeof label === 'object'
+              ? label.variable || item.variable
+              : label,
           variable: item.variable,
           type: varTypeToInputVarType(originalVar.type, {
             isSelect: !!originalVar.isSelect,
             isParagraph: !!originalVar.isParagraph,
           }),
-          required: item.required !== false,
+          required: item.required ?? (useSourceMetadata ? originalVar.required : undefined) ?? true,
           options: originalVar.options,
         }
       })
@@ -1158,12 +1161,10 @@ const useOneStepRun = <T>({
     return varInputs
   }
 
-  const getInputVars = (textList: string[]) => {
-    const valueSelectors: ValueSelector[] = []
-    textList.forEach((text) => {
-      valueSelectors.push(...doGetInputVars(text))
-    })
-
+  const getInputVarsFromSelectors = (
+    valueSelectors: ValueSelector[],
+    useSourceMetadata = false,
+  ) => {
     const variables = unionBy(valueSelectors, (item) => item.join('.')).map((item) => {
       const varInfo = getNodeInfoById(availableNodesIncludeParent, item[0]!)?.data
 
@@ -1179,8 +1180,11 @@ const useOneStepRun = <T>({
       }
     })
 
-    const varInputs = toVarInputs(variables)
-    return varInputs
+    return toVarInputs(variables, useSourceMetadata)
+  }
+
+  const getInputVars = (textList: string[]) => {
+    return getInputVarsFromSelectors(textList.flatMap(doGetInputVars))
   }
 
   const varSelectorsToVarInputs = (valueSelectors: ValueSelector[] | string[]): InputVar[] => {
@@ -1202,6 +1206,7 @@ const useOneStepRun = <T>({
     toVarInputs,
     varSelectorsToVarInputs,
     getInputVars,
+    getInputVarsFromSelectors,
     runningStatus,
     isCompleted,
     handleRun,

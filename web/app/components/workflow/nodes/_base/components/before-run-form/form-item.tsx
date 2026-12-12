@@ -239,7 +239,7 @@ const FormItem: FC<Props> = ({
 
         {isBooleanType && (
           <BoolInput
-            name={payload.label as string}
+            name={typeof payload.label === 'object' ? nodeKey : payload.label}
             value={!!value}
             required={payload.required}
             onChange={onChange}

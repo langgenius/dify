@@ -1,12 +1,12 @@
 'use client'
-import type { FC } from 'react'
+import type { FC, ReactNode } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
-  name: string
+  name: ReactNode
   value: boolean
   required?: boolean
   onChange: (value: boolean) => void

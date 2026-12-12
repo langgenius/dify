@@ -3,10 +3,12 @@ from collections import UserString
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch, sentinel
+from uuid import uuid4
 
 import pytest
 from pytest_mock import MockerFixture
 from sqlalchemy import select
+from sqlalchemy.engine import Engine as SQLAlchemyEngine
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
@@ -19,6 +21,9 @@ from core.repositories.human_input_repository import (
     HumanInputFormRepositoryImpl,
 )
 from core.workflow import workflow_entry
+from core.workflow.nodes.agent.agent_node import AgentNode
+from core.workflow.nodes.agent_v2.agent_node import DifyAgentNode
+from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeRequestBuilder
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
@@ -59,14 +64,19 @@ from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.utils.condition.entities import Condition
+from graphon.variables.factory import build_segment
 from graphon.variables.variables import StringVariable
 from libs.datetime_utils import naive_utc_now
+from models.agent import WorkflowAgentBindingType
+from models.agent_config_entities import AgentSoulConfig, WorkflowPreviousNodeOutputRef
 from models.human_input import HumanInputForm
-from models.workflow import Workflow, WorkflowType
-from tests.helpers.unit.config_override import config_overrides_context
+from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
+from services.workflow_draft_variable_service import DraftVarLoader
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 from tests.helpers.unit.model_factories import make_workflow
 from tests.helpers.workflow.mock_config import MockConfig, MockConfigBuilder
 from tests.helpers.workflow.table_runner import WorkflowRunner
+from tests.unit_tests.core.workflow.nodes.agent_v2.test_binding_resolver import _agent, _binding, _snapshot
 from tests.unit_tests.core.workflow.test_workflow_tool_container_handler import (
     _workflow_tool_container_outer_graph as _outer_graph,
 )
@@ -79,6 +89,304 @@ from tests.unit_tests.core.workflow.test_workflow_tool_container_handler import 
 from tests.workflow_test_utils import build_test_graph_init_params
 
 """Unit coverage for Dify's in-memory ResponseStreamFilter boundary behavior."""
+
+
+@pytest.fixture(params=["agent"])
+def draft_agent_workflow(
+    sqlite_session: Session, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Workflow:
+    apply_config_overrides(
+        monkeypatch, AGENT_BACKEND_BASE_URL="http://agent-backend.invalid", AGENT_BACKEND_USE_FAKE=False
+    )
+    tenant_id, app_id, workflow_id = (str(uuid4()) for _ in range(3))
+    workflow = make_workflow(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        workflow_id=workflow_id,
+        graph={
+            "nodes": [
+                {
+                    "id": "1794973025371",
+                    "data": {
+                        "type": "start",
+                        "title": "Start",
+                        "variables": [
+                            {"variable": "context_json", "label": "Context", "type": "paragraph", "required": True},
+                            {"variable": "files", "label": "Files", "type": "file-list", "required": False},
+                        ],
+                    },
+                },
+                {
+                    "id": "agent",
+                    "data": {
+                        "type": request.param,
+                        "title": "Agent",
+                        "version": "2",
+                        "agent_node_kind": "dify_agent",
+                        "agent_task": (
+                            "Use {{#1794973025371.context_json#}} and {{#1794973025371.files#}} "
+                            "with {{#producer.result.label#}}"
+                        ),
+                    },
+                },
+            ],
+            "edges": [],
+        },
+    )
+    agent = _agent(tenant_id=tenant_id)
+    sqlite_session.add(agent)
+    sqlite_session.flush()
+    snapshot = _snapshot(tenant_id=tenant_id, agent_id=agent.id)
+    data = snapshot.config_snapshot_dict
+    data["knowledge"] = {
+        "sets": [
+            {
+                "id": "set",
+                "name": "Knowledge",
+                "datasets": [{"id": "dataset-1"}],
+                "query": {"mode": "generated_query"},
+                "retrieval": {"mode": "multiple", "top_k": 4},
+                "metadata_filtering": {
+                    "mode": "manual",
+                    "conditions": {
+                        "logical_operator": "and",
+                        "conditions": [
+                            {
+                                "name": "context",
+                                "comparison_operator": "=",
+                                "value": "{{#1794973025371.context_json#}}",
+                            },
+                            {"name": "category", "comparison_operator": "=", "value": "{{#producer.category#}}"},
+                            {"name": "unused", "comparison_operator": "empty", "value": "{{#missing.value#}}"},
+                        ],
+                    },
+                },
+            }
+        ]
+    }
+    snapshot.config_snapshot = AgentSoulConfig.model_validate(data)
+    sqlite_session.add(snapshot)
+    sqlite_session.flush()
+    sqlite_session.add(
+        _binding(
+            ids={"tenant_id": tenant_id, "app_id": app_id, "workflow_id": workflow_id, "node_id": "agent"},
+            agent_id=agent.id,
+            snapshot_id=snapshot.id,
+            binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+        )
+    )
+    sqlite_session.commit()
+    return workflow
+
+
+@pytest.mark.parametrize(
+    ("draft_agent_workflow", "context_key", "category_key"),
+    [
+        ("agent", "#1794973025371.context_json#", "agent.#producer.category#"),
+        ("agent-v2", "agent.#1794973025371.context_json#", "#producer.category#"),
+        ("agent", "1794973025371.context_json", "agent.metadata_filter.producer.category"),
+        ("agent", "agent.1794973025371.context_json", "metadata_filter.producer.category"),
+    ],
+    indirect=["draft_agent_workflow"],
+)
+def test_single_step_agent_accepts_selector_inputs_and_empty_file_list(
+    draft_agent_workflow: Workflow, context_key: str, category_key: str
+) -> None:
+    node, _ = WorkflowEntry.single_step_run(
+        workflow=draft_agent_workflow,
+        node_id="agent",
+        user_id=str(uuid4()),
+        user_inputs={
+            context_key: '{"example": true}',
+            "#1794973025371.files#": [],
+            "#producer.result.label#": "nested",
+            category_key: "guide",
+        },
+        variable_pool=VariablePool(),
+        execution_driver=None,
+    )
+    assert isinstance(node, DifyAgentNode)
+    pool = node.runtime_state.variable_pool
+    assert pool.flatten()["1794973025371.context_json"] == '{"example": true}'
+    assert pool.flatten()["producer.result"] == {"label": "nested"}
+    assert pool.flatten()["producer.category"] == "guide"
+    assert WorkflowAgentRuntimeRequestBuilder._resolve_previous_node_output(
+        pool, WorkflowPreviousNodeOutputRef(selector=["1794973025371", "files"])
+    ) == ("1794973025371.files", [])
+
+
+@pytest.mark.parametrize("value", ["", [], 0, False, None])
+def test_single_step_agent_standard_key_overrides_legacy_keys(draft_agent_workflow: Workflow, value: object) -> None:
+    pool = VariablePool()
+    WorkflowEntry.single_step_run(
+        workflow=draft_agent_workflow,
+        node_id="agent",
+        user_id=str(uuid4()),
+        user_inputs={
+            "agent.#1794973025371.context_json#": value,
+            "#1794973025371.context_json#": "short canonical",
+            "#1794973025371.files#": [],
+            "1794973025371.context_json": "legacy",
+            "agent.1794973025371.context_json": "full legacy",
+            "#producer.result.label#": "nested",
+            "#producer.category#": value,
+            "agent.metadata_filter.producer.category": "legacy metadata",
+        },
+        variable_pool=pool,
+        execution_driver=None,
+    )
+    for selector in (("1794973025371", "context_json"), ("producer", "category")):
+        segment = pool.get(selector)
+        assert segment is not None
+        assert type(segment.value) is type(value)
+        assert segment.value == value
+
+
+def test_single_step_agent_reads_draft_values_and_rejects_missing_dependencies(
+    draft_agent_workflow: Workflow, sqlite_session: Session
+) -> None:
+    user_id = str(uuid4())
+    for node_id, name, value in [
+        ("1794973025371", "context_json", "saved context"),
+        ("1794973025371", "files", []),
+        ("producer", "result", {"label": "saved draft leaf"}),
+        ("producer", "category", "saved category"),
+    ]:
+        sqlite_session.add(
+            WorkflowDraftVariable.new_node_variable(
+                app_id=draft_agent_workflow.app_id,
+                user_id=user_id,
+                node_id=node_id,
+                name=name,
+                value=build_segment(value),
+                node_execution_id=str(uuid4()),
+            )
+        )
+    sqlite_session.commit()
+    bind = sqlite_session.get_bind()
+    assert isinstance(bind, SQLAlchemyEngine)
+    pool = VariablePool()
+    WorkflowEntry.single_step_run(
+        workflow=draft_agent_workflow,
+        node_id="agent",
+        user_id=user_id,
+        user_inputs={},
+        variable_pool=pool,
+        variable_loader=DraftVarLoader(bind, draft_agent_workflow.app_id, draft_agent_workflow.tenant_id, user_id),
+        execution_driver=None,
+    )
+    assert pool.flatten()["producer.result"] == {"label": "saved draft leaf"}
+    assert pool.flatten()["1794973025371.context_json"] == "saved context"
+    assert pool.flatten()["1794973025371.files"] == []
+
+    other_user = str(uuid4())
+    for name, inputs in [
+        ("context_json", {"context_json": "bare name"}),
+        ("files", {"#1794973025371.context_json#": "context supplied"}),
+    ]:
+        with pytest.raises(ValueError, match=rf"agent\.#1794973025371\.{name}# not found in user inputs"):
+            WorkflowEntry.single_step_run(
+                workflow=draft_agent_workflow,
+                node_id="agent",
+                user_id=other_user,
+                user_inputs=inputs,
+                variable_pool=VariablePool(),
+                variable_loader=DraftVarLoader(
+                    bind, draft_agent_workflow.app_id, draft_agent_workflow.tenant_id, other_user
+                ),
+                execution_driver=None,
+            )
+
+
+@pytest.mark.parametrize("value", ["explicit context", None])
+def test_single_step_agent_legacy_input_overrides_saved_draft(
+    draft_agent_workflow: Workflow, sqlite_session: Session, value: str | None
+) -> None:
+    user_id = str(uuid4())
+    producer = "1794973025371"
+    for node_id, name, draft_value in [
+        (producer, "context_json", "saved context"),
+        ("producer", "result", {"label": "saved label", "sibling": "retained"}),
+    ]:
+        sqlite_session.add(
+            WorkflowDraftVariable.new_node_variable(
+                app_id=draft_agent_workflow.app_id,
+                user_id=user_id,
+                node_id=node_id,
+                name=name,
+                value=build_segment(draft_value),
+                node_execution_id=str(uuid4()),
+            )
+        )
+    sqlite_session.commit()
+    bind = sqlite_session.get_bind()
+    assert isinstance(bind, SQLAlchemyEngine)
+
+    pool = VariablePool()
+    loader = DraftVarLoader(bind, draft_agent_workflow.app_id, draft_agent_workflow.tenant_id, user_id)
+    # A pool can already hold draft variables when another selector needed the same root.
+    workflow_entry.load_into_variable_pool(
+        loader,
+        pool,
+        {
+            "agent.#1794973025371.context_json#": [producer, "context_json"],
+            "agent.#producer.result#": ["producer", "result"],
+        },
+        {},
+    )
+    assert pool.flatten()[f"{producer}.context_json"] == "saved context"
+    WorkflowEntry.single_step_run(
+        workflow=draft_agent_workflow,
+        node_id="agent",
+        user_id=user_id,
+        user_inputs={
+            f"{producer}.context_json": value,
+            "#1794973025371.files#": [],
+            "#producer.result.label#": "nested",
+            "#producer.category#": "category",
+        },
+        variable_pool=pool,
+        variable_loader=loader,
+        execution_driver=None,
+    )
+
+    assert pool.flatten()[f"{producer}.context_json"] == value
+    assert pool.flatten()["producer.result"] == {"label": "nested", "sibling": "retained"}
+
+
+def test_single_step_legacy_agent_keeps_its_parameter_keys_and_ignores_null_override() -> None:
+    workflow = make_workflow(
+        graph={
+            "nodes": [
+                {
+                    "id": "legacy",
+                    "data": {
+                        "type": "agent",
+                        "version": "2",
+                        "title": "Legacy Agent",
+                        "agent_parameters": {
+                            "question": {"type": "variable", "value": ["producer", "question"]},
+                        },
+                    },
+                }
+            ],
+            "edges": [],
+        }
+    )
+    pool = VariablePool()
+    pool.add(("producer", "question"), "retained draft")
+
+    node, _ = WorkflowEntry.single_step_run(
+        workflow=workflow,
+        node_id="legacy",
+        user_id=str(uuid4()),
+        user_inputs={"question": None},
+        variable_pool=pool,
+        execution_driver=None,
+    )
+
+    assert isinstance(node, AgentNode)
+    assert pool.flatten()["producer.question"] == "retained draft"
 
 
 def _build_issue_170_mock_config() -> tuple[WorkflowRunner, MockConfig]:
@@ -1307,6 +1615,7 @@ class TestWorkflowEntryHelpersCases:
                 user_inputs={"question": "hello"},
                 variable_pool=sentinel.variable_pool,
                 tenant_id="tenant-id",
+                preserve_null_inputs=False,
             )
 
         def test_skips_user_input_mapping_for_datasource_nodes(self):

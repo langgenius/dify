@@ -901,11 +901,12 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         node_id: str,
         node_data: DifyAgentNodeData,
     ) -> Mapping[str, Sequence[str]]:
-        """Reuse frontend workflow-marker parsing for graph variable loading.
+        """Map each task or enabled route dependency to one debug input key.
 
         Task mentions use the publish parser. Enabled route conditions use
         Graphon template selectors, including environment and system variables;
-        disabled jobs do not load their saved conditions.
+        disabled jobs do not load their saved conditions. Both parsers produce
+        selectors without loading or modifying the referenced values.
         """
         del graph_config
 
@@ -922,4 +923,4 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     tuple(selector.value_selector)
                     for selector in VariableTemplateParser(template=route.name).extract_variable_selectors()
                 )
-        return {f"{node_id}.{'.'.join(selector)}": list(selector) for selector in selectors}
+        return {f"{node_id}.#{'.'.join(selector)}#": list(selector) for selector in dict.fromkeys(selectors)}
