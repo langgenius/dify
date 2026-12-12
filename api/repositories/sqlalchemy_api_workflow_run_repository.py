@@ -31,7 +31,7 @@ import sqlalchemy as sa
 from pydantic import ValidationError
 from sqlalchemy import and_, delete, func, null, or_, select, tuple_, update
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.orm import Session, load_only, selectinload, sessionmaker
+from sqlalchemy.orm import Session, defer, load_only, selectinload, sessionmaker
 
 from core.workflow.human_input_forms import load_form_tokens_by_form_id
 from core.workflow.human_input_policy import HumanInputSurface
@@ -268,7 +268,8 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
 
         Implements cursor-based pagination using created_at timestamps for
         efficient handling of large datasets. Filters by tenant, app, and
-        trigger source for proper data isolation.
+        trigger source for proper data isolation. Page rows keep the graph for
+        draft release checks, but inputs and outputs are loaded only by detail reads.
         """
         with self._session_maker() as session:
             # Build base query with filters
@@ -288,21 +289,21 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
                 base_stmt = base_stmt.where(WorkflowRun.status == status)
 
             if last_id:
-                # Get the last workflow run for cursor-based pagination
-                last_run_stmt = base_stmt.where(WorkflowRun.id == last_id)
-                last_workflow_run = session.scalar(last_run_stmt)
-
-                if not last_workflow_run:
+                last_run_stmt = base_stmt.with_only_columns(WorkflowRun.created_at).where(WorkflowRun.id == last_id)
+                last_created_at = session.scalar(last_run_stmt)
+                if last_created_at is None:
                     raise ValueError("Last workflow run not exists")
+                base_stmt = base_stmt.where(WorkflowRun.created_at < last_created_at, WorkflowRun.id != last_id)
 
-                # Get records created before the last run's timestamp
-                base_stmt = base_stmt.where(
-                    WorkflowRun.created_at < last_workflow_run.created_at,
-                    WorkflowRun.id != last_workflow_run.id,
+            page_stmt = (
+                base_stmt.options(
+                    defer(WorkflowRun.inputs, raiseload=True),
+                    defer(WorkflowRun.outputs, raiseload=True),
                 )
-
-            # First page - get most recent records
-            workflow_runs = session.scalars(base_stmt.order_by(WorkflowRun.created_at.desc()).limit(limit + 1)).all()
+                .order_by(WorkflowRun.created_at.desc())
+                .limit(limit + 1)
+            )
+            workflow_runs = session.scalars(page_stmt).all()
 
             # Check if there are more records for pagination
             has_more = len(workflow_runs) > limit
