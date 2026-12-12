@@ -1,6 +1,7 @@
+import logging
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from threading import Event, Lock, Thread
 
 import pytest
@@ -10,9 +11,9 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.sql import Select
 
 from core.rag.datasource.keyword.jieba import jieba as jieba_module
-from core.rag.datasource.keyword.jieba.jieba import Jieba
+from core.rag.datasource.keyword.jieba.jieba import Jieba, KeywordSearchDiagnostics
 from core.rag.models.document import Document
-from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
+from models.dataset import ChildChunk, Dataset, DatasetKeywordTable, DocumentSegment
 from repositories.knowledge.dataset_read_repository import get_dataset_keyword_table
 from repositories.knowledge.keyword_table_repository import load_dataset_keyword_table, load_keyword_table
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -135,6 +136,21 @@ def segment(node_id: str, *, tenant_id: str = "tenant-1") -> DocumentSegment:
         tokens=0,
         created_by="author",
         index_node_id=node_id,
+    )
+
+
+def child(node_id: str, parent: DocumentSegment, *, content: str) -> ChildChunk:
+    return ChildChunk(
+        tenant_id=parent.tenant_id,
+        dataset_id=parent.dataset_id,
+        document_id=parent.document_id,
+        segment_id=parent.id,
+        position=1,
+        content=content,
+        word_count=len(content),
+        created_by="author",
+        index_node_id=node_id,
+        index_node_hash=f"hash-{node_id}",
     )
 
 
@@ -315,11 +331,12 @@ def test_filtered_search_projects_candidates_and_materializes_only_scoped_top_k_
         event.remove(runtime.session, "do_orm_execute", capture_segment_reads)
         event.remove(runtime.session, "loaded_as_persistent", capture_loaded_segments)
 
-    assert len(segment_reads) == 2
-    candidate_read, matched_segment_read = segment_reads
+    assert len(segment_reads) == (2 if expects_match else 1)
+    candidate_read = segment_reads[0]
     assert len(candidate_read.column_descriptions) == 1
     assert candidate_read.column_descriptions[0]["expr"] is DocumentSegment.index_node_id
-    assert matched_segment_read.column_descriptions[0]["expr"] is DocumentSegment
+    if expects_match:
+        assert segment_reads[1].column_descriptions[0]["expr"] is DocumentSegment
     assert [document.metadata["doc_id"] for document in documents] == (["node-2"] if expects_match else [])
     assert [loaded_segment.id for loaded_segment in loaded_segments] == ([owned_match_id] if expects_match else [])
 
@@ -370,6 +387,137 @@ def test_keyword_decoder_handles_missing_and_invalid_payloads(storage_type: str,
             data="invalid json",
             decode_sets=decode_sets,
         )
+
+
+def test_search_materializes_ranked_child_hits_and_applies_document_filter(runtime: KeywordRuntime) -> None:
+    first_parent, second_parent = segment("parent-1"), segment("parent-2")
+    second_parent.document_id = "document-2"
+    runtime.session.add_all([first_parent, second_parent])
+    runtime.session.flush()
+    runtime.session.add_all(
+        [
+            child("child-1", first_parent, content="alpha beta"),
+            child("child-2", second_parent, content="alpha"),
+        ]
+    )
+    keyword = Jieba(runtime.dataset)
+    keyword.add_texts(
+        [
+            Document(page_content="alpha beta", metadata={"doc_id": "child-1"}),
+            Document(page_content="alpha", metadata={"doc_id": "child-2"}),
+        ],
+        runtime.session,
+    )
+    runtime.session.commit()
+
+    documents = keyword.search("alpha beta", session=runtime.session, top_k=2)
+    assert [document.metadata["doc_id"] for document in documents] == ["child-1", "child-2"]
+    assert [document.page_content for document in documents] == ["alpha beta", "alpha"]
+    filtered = keyword.search("alpha beta", session=runtime.session, top_k=1, document_ids_filter=["document-2"])
+    assert [document.metadata["doc_id"] for document in filtered] == ["child-2"]
+    assert keyword.search("alpha beta", session=runtime.session, top_k=2, document_ids_filter=[]) == []
+    assert first_parent.keywords is None
+    assert second_parent.keywords is None
+
+
+@pytest.mark.parametrize(
+    ("keyword_hits", "materialized", "filter_applied", "status", "filtered_out", "unresolved"),
+    [
+        (0, 0, False, "empty_valid", 0, 0),
+        (0, 0, True, "empty_valid", 0, 0),
+        (2, 2, False, "ok", 0, 0),
+        (2, 2, True, "ok", 0, 0),
+        (2, 1, False, "partial", 0, 1),
+        (2, 0, False, "broken_empty", 0, 2),
+        (2, 1, True, "filter_indeterminate", None, None),
+        (2, 0, True, "filter_indeterminate", None, None),
+    ],
+)
+def test_keyword_search_diagnostics_classify_known_and_ambiguous_outcomes(
+    keyword_hits: int,
+    materialized: int,
+    filter_applied: bool,
+    status: str,
+    filtered_out: int | None,
+    unresolved: int | None,
+) -> None:
+    """Distinguish empty matches and known missing rows from concurrent filtered misses."""
+    diagnostics = KeywordSearchDiagnostics.from_counts(
+        keyword_hits=keyword_hits, materialized=materialized, filter_applied=filter_applied
+    )
+    assert asdict(diagnostics) == {
+        "keyword_hits": keyword_hits,
+        "materialized": materialized,
+        "filtered_out": filtered_out,
+        "unresolved": unresolved,
+        "filter_applied": filter_applied,
+        "status": status,
+    }
+
+
+@pytest.mark.parametrize("filtered", [False, True])
+def test_search_keeps_partial_results_and_logs_accurate_diagnostics(
+    runtime: KeywordRuntime, caplog: pytest.LogCaptureFixture, filtered: bool
+) -> None:
+    runtime.session.add(segment("present-node"))
+    keyword = Jieba(runtime.dataset)
+    keyword.add_texts(
+        [
+            Document(page_content="shared", metadata={"doc_id": "present-node"}),
+            Document(page_content="shared", metadata={"doc_id": "missing-node"}),
+        ],
+        runtime.session,
+    )
+    runtime.session.commit()
+    caplog.set_level(logging.DEBUG, logger=jieba_module.__name__)
+
+    documents = keyword.search(
+        "shared", session=runtime.session, top_k=2, **({"document_ids_filter": ["document-1"]} if filtered else {})
+    )
+
+    assert [document.metadata["doc_id"] for document in documents] == ["present-node"]
+    records = [record for record in caplog.records if record.name == jieba_module.__name__]
+    if filtered:
+        assert not records
+        return
+    assert len(records) == 1
+    assert records[0].levelno == logging.WARNING
+    diagnostics = vars(records[0])["keyword_search_diagnostics"]
+    assert diagnostics == {
+        "keyword_hits": 2,
+        "materialized": 1,
+        "filtered_out": 0,
+        "unresolved": 1,
+        "filter_applied": False,
+        "status": "partial",
+    }
+
+
+def test_empty_keyword_hits_skip_materialization_queries(runtime: KeywordRuntime, sqlite_engine: Engine) -> None:
+    statements: list[str] = []
+
+    def record_sql(
+        _conn: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        """Record the statement emitted by the SQLAlchemy cursor without changing it."""
+        statements.append(statement)
+
+    event.listen(sqlite_engine, "before_cursor_execute", record_sql)
+    try:
+        result = Jieba(runtime.dataset)._search_with_diagnostics("unmatched", session=runtime.session)
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", record_sql)
+
+    assert result.results == []
+    assert result.diagnostics.status == "empty_valid"
+    assert not any(
+        "FROM child_chunks" in statement or "FROM document_segments" in statement for statement in statements
+    )
 
 
 def test_delete_removes_the_database_record_and_file(runtime: KeywordRuntime) -> None:
