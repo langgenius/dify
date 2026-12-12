@@ -169,11 +169,11 @@ class BaseSession[
         self._receiver_future = self._executor.submit(self._receive_loop)
         return self
 
-    def check_receiver_status(self):
-        """`check_receiver_status` ensures that any exceptions raised during the
-        execution of `_receive_loop` are retrieved and propagated."""
+    def check_receiver_status(self) -> None:
+        """Propagate a receiver failure or report EOF before sending or waiting again."""
         if self._receiver_future and self._receiver_future.done():
             self._receiver_future.result()
+            raise MCPConnectionError("MCP receive stream closed.")
 
     def __exit__(
         self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None

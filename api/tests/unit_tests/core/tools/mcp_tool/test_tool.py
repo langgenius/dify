@@ -349,11 +349,10 @@ class TestMcpToolCases:
         # The fail-closed branch must NOT fire (no enterprise → no forwarding).
         # The function will still try the legacy DB-load path; we patch that
         # to keep the test unit-scoped.
-        with patch("core.tools.mcp_tool.tool.MCPClientWithAuthRetry") as client_cls:
-            client_cls.return_value.__enter__.return_value.invoke_tool.return_value = CallToolResult(
-                content=[],
-                _meta=None,
-            )
+        with patch(
+            "core.mcp.client_manager.MCPClientManager.invoke_tool",
+            return_value=CallToolResult(content=[], _meta=None),
+        ):
             with patch.object(tool, "_inject_forwarded_identity") as inject:
                 with patch("services.tools.mcp_tools_manage_service.MCPToolManageService"):
                     with patch("core.entities.mcp_provider.MCPProviderEntity.decrypt_server_url", return_value="u"):
@@ -393,6 +392,21 @@ class TestMcpToolCasesTools:
             yield session
 
     class TestMCPToolInvoke:
+        def test_invoke_passes_application_and_conversation(self, orm_session: Session) -> None:
+            tool = _make_mcp_tool()
+            with patch.object(tool, "invoke_remote_mcp_tool", return_value=CallToolResult(content=[])) as invoke:
+                list(
+                    tool._invoke(
+                        session=orm_session,
+                        user_id="user-1",
+                        tool_parameters={},
+                        app_id="app-1",
+                        conversation_id="conversation-1",
+                    )
+                )
+
+            invoke.assert_called_once_with({}, user_id="user-1", app_id="app-1", conversation_id="conversation-1")
+
         @pytest.mark.parametrize(
             ("content_factory", "mime_type"),
             [
