@@ -448,12 +448,11 @@ def test_tts_tool_get_available_models_and_runtime_parameters(monkeypatch: pytes
 
 
 def test_provider_classes_and_builtin_sort(monkeypatch: pytest.MonkeyPatch):
-    # Use object.__new__ to avoid YAML-loading __init__; only pass-through validation is exercised.
-    # Ensure pass-through _validate_credentials methods are executed.
-    AudioToolProvider._validate_credentials(object.__new__(AudioToolProvider), "u", {})
-    CodeToolProvider._validate_credentials(object.__new__(CodeToolProvider), "u", {})
-    WikiPediaProvider._validate_credentials(object.__new__(WikiPediaProvider), "u", {})
-    WebscraperProvider._validate_credentials(object.__new__(WebscraperProvider), "u", {})
+    # Each provider loads its bundled YAML in __init__; their _validate_credentials are pass-through.
+    AudioToolProvider()._validate_credentials("u", {})
+    CodeToolProvider()._validate_credentials("u", {})
+    WikiPediaProvider()._validate_credentials("u", {})
+    WebscraperProvider()._validate_credentials("u", {})
 
     providers = [SimpleNamespace(name="b"), SimpleNamespace(name="a")]
     monkeypatch.setattr(BuiltinToolProviderSort, "_position", {})
