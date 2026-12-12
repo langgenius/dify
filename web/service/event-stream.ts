@@ -283,21 +283,48 @@ const consumeFrames = async (
     callbacks.onData?.(message, first, moreInfo)
   }
 
-  const fail = (moreInfo: IOnDataMoreInfo & { errorMessage: string }) => {
-    onData('', false, moreInfo)
-    void onCompleted?.(true, moreInfo.errorMessage)
+  const iterator = (Array.isArray(frames) ? frames.values() : frames[Symbol.asyncIterator]()) as
+    | AsyncIterator<unknown>
+    | Iterator<unknown>
+  const closeIterator = () => {
+    // Cleanup must not delay error completion or replace the original stream error.
+    try {
+      void Promise.resolve(iterator.return?.()).catch(() => {})
+    } catch {
+      // An iterator may also throw synchronously from return().
+    }
+  }
+
+  const fail = (moreInfo: IOnDataMoreInfo & { errorMessage: string }, first = false) => {
+    try {
+      onData('', first, moreInfo)
+    } catch (error) {
+      console.error('Stream error callback failed', error)
+    }
+    const reportCompletionError = (error: unknown) => {
+      console.error('Stream completion callback failed', error)
+    }
+    try {
+      void Promise.resolve(onCompleted?.(true, moreInfo.errorMessage)).catch(reportCompletionError)
+    } catch (error) {
+      reportCompletionError(error)
+    } finally {
+      closeIterator()
+    }
   }
 
   /** Returns false when the frame ends the stream with an error. */
   const dispatch = (frame: unknown): boolean => {
     if (!isRecord(frame)) {
-      onData('', isFirstMessage, {
-        conversationId: undefined,
-        messageId: '',
-        errorMessage: 'Invalid response data',
-        errorCode: CLIENT_STREAM_ERROR_CODES.invalidData,
-      })
-      void onCompleted?.(true, 'Invalid response data')
+      fail(
+        {
+          conversationId: undefined,
+          messageId: '',
+          errorMessage: 'Invalid response data',
+          errorCode: CLIENT_STREAM_ERROR_CODES.invalidData,
+        },
+        isFirstMessage,
+      )
       return false
     }
     lastFrame = frame
@@ -359,9 +386,6 @@ const consumeFrames = async (
     return true
   }
 
-  const iterator = (Array.isArray(frames) ? frames.values() : frames[Symbol.asyncIterator]()) as
-    | AsyncIterator<unknown>
-    | Iterator<unknown>
   const retireStream = () => {
     abortController.abort()
     void iterator.return?.()
@@ -399,10 +423,7 @@ const consumeFrames = async (
       fail({ conversationId: undefined, messageId: '', errorMessage: String(error) })
       shouldContinue = false
     }
-    if (!shouldContinue) {
-      // Stop reading; the request stays open until the caller aborts it, as before.
-      return
-    }
+    if (!shouldContinue) return
   }
   if (!isRequestCurrent()) return
   await onCompleted?.()

@@ -374,6 +374,75 @@ describe('streamEvents', () => {
     )
     expect(toast.error).not.toHaveBeenCalled()
   })
+
+  it('closes the iterator after reporting a stream read failure', async () => {
+    const returnSpy = vi.fn(() => Promise.resolve({ done: true as const, value: undefined }))
+    const iterator: AsyncIterator<unknown> = {
+      next: vi
+        .fn<() => Promise<IteratorResult<unknown>>>()
+        .mockRejectedValueOnce(new TypeError('read failed')),
+      return: returnSpy,
+    }
+    const iterable: AsyncIterable<unknown> = {
+      [Symbol.asyncIterator]: () => iterator,
+    }
+    const onError = vi.fn()
+    const onCompleted = run(() => Promise.resolve(iterable), {
+      onError,
+      onNotifyError: vi.fn(),
+    })
+
+    await vi.waitFor(() =>
+      expect(onCompleted).toHaveBeenCalledExactlyOnceWith(true, 'TypeError: read failed'),
+    )
+    expect(returnSpy).toHaveBeenCalledOnce()
+    expect(onError).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores synchronous iterator.return throws and reports the terminal error once', async () => {
+    const returnSpy = vi.fn(() => {
+      throw new Error('sync return failure')
+    })
+    const iterator: AsyncIterator<unknown> = {
+      next: vi.fn<() => Promise<IteratorResult<unknown>>>().mockResolvedValueOnce({
+        done: false,
+        value: { event: 'error', message: 'Run failed', code: 'run_failed' },
+      }),
+      return: returnSpy,
+    }
+    const iterable: AsyncIterable<unknown> = {
+      [Symbol.asyncIterator]: () => iterator,
+    }
+    const onError = vi.fn()
+    const onCompleted = run(() => Promise.resolve(iterable), {
+      onError,
+      onNotifyError: vi.fn(),
+    })
+
+    await vi.waitFor(() => expect(onCompleted).toHaveBeenCalledExactlyOnceWith(true, 'Run failed'))
+    expect(returnSpy).toHaveBeenCalledOnce()
+    expect(onError).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not call iterator.return on normal stream completion', async () => {
+    const returnSpy = vi.fn(() => Promise.resolve({ done: true as const, value: undefined }))
+    const iterator: AsyncIterator<unknown> = {
+      next: vi
+        .fn<() => Promise<IteratorResult<unknown>>>()
+        .mockResolvedValueOnce({ done: false, value: { event: 'message_end', id: 'm-1' } })
+        .mockResolvedValueOnce({ done: true, value: undefined }),
+      return: returnSpy,
+    }
+    const iterable: AsyncIterable<unknown> = {
+      [Symbol.asyncIterator]: () => iterator,
+    }
+    const onMessageEnd = vi.fn()
+    const onCompleted = run(() => Promise.resolve(iterable), { onMessageEnd })
+
+    await vi.waitFor(() => expect(onCompleted).toHaveBeenCalledExactlyOnceWith())
+    expect(onMessageEnd).toHaveBeenCalledOnce()
+    expect(returnSpy).not.toHaveBeenCalled()
+  })
 })
 
 describe('streamGeneratorEvents', () => {
@@ -811,5 +880,148 @@ describe('generated client streams', () => {
     expect(onCompleted).not.toHaveBeenCalled()
     localStorage.clear()
     window.history.replaceState({}, '', '/')
+  })
+
+  const startOpenStream = (chunk: string, cancel: () => void, callbacks: StreamCallbacks) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encode(chunk))
+            },
+            cancel,
+          }),
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        ),
+      ),
+    )
+    streamEvents(
+      (options) =>
+        consoleClient.apps.byAppId.completionMessages.post(
+          { params: { app_id: 'app-1' }, body: { inputs: {}, response_mode: 'streaming' } },
+          options,
+        ),
+      callbacks,
+    )
+  }
+
+  const errorFrame = frame({ event: 'error', message: 'Run failed', code: 'run_failed' })
+
+  it.each([
+    {
+      label: 'an error frame',
+      chunk: errorFrame,
+      message: 'Run failed',
+      code: 'run_failed',
+      callbacks: {},
+    },
+    {
+      label: 'an invalid null frame',
+      chunk: 'data: null\n\n',
+      message: 'Invalid response data',
+      code: 'invalid_data',
+      callbacks: {},
+    },
+    {
+      label: 'an error from onUnhandledEvent',
+      chunk: frame({ event: 'custom' }),
+      message: 'Unsupported',
+      code: 'unsupported',
+      callbacks: {
+        onUnhandledEvent: () => ({ errorMessage: 'Unsupported', errorCode: 'unsupported' }),
+      },
+    },
+    {
+      label: 'a dispatch callback exception',
+      chunk: frame({ event: 'node_started' }),
+      message: 'Error: Callback exploded',
+      code: undefined,
+      callbacks: {
+        onNodeStarted: () => {
+          throw new Error('Callback exploded')
+        },
+      },
+    },
+  ])('cancels the open SSE response after $label', async ({ chunk, message, code, callbacks }) => {
+    const cancel = vi.fn()
+    const onError = vi.fn()
+    const onCompleted = vi.fn()
+    const onMessageEnd = vi.fn()
+
+    startOpenStream(chunk + frame({ event: 'message_end', id: 'm-1' }), cancel, {
+      ...callbacks,
+      onError,
+      onCompleted,
+      onMessageEnd,
+      onNotifyError: vi.fn(),
+    })
+
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
+      message,
+      code,
+      expect.objectContaining({ errorMessage: message }),
+    )
+    expect(onCompleted).toHaveBeenCalledExactlyOnceWith(true, message)
+    expect(onMessageEnd).not.toHaveBeenCalled()
+  })
+
+  it('does not replace the original error when stream cancellation rejects', async () => {
+    const cancel = vi.fn().mockRejectedValue(new Error('cancel failed'))
+    const onError = vi.fn()
+    const onCompleted = vi.fn()
+
+    startOpenStream(errorFrame, cancel, { onError, onCompleted, onNotifyError: vi.fn() })
+
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+    expect(onError).toHaveBeenCalledExactlyOnceWith('Run failed', 'run_failed', expect.anything())
+    expect(onCompleted).toHaveBeenCalledExactlyOnceWith(true, 'Run failed')
+  })
+
+  it('closes the iterator and completes with the original error when callbacks fail', async () => {
+    const errorCallbackFailure = new Error('onError boom')
+    const completionFailure = new Error('onCompleted boom')
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const returnSpy = vi.fn(() => Promise.resolve({ done: true as const, value: undefined }))
+      const iterator: AsyncIterator<unknown> = {
+        next: vi.fn<() => Promise<IteratorResult<unknown>>>().mockResolvedValueOnce({
+          done: false,
+          value: { event: 'error', message: 'Run failed', code: 'run_failed' },
+        }),
+        return: returnSpy,
+      }
+      const iterable: AsyncIterable<unknown> = {
+        [Symbol.asyncIterator]: () => iterator,
+      }
+      const onError = vi.fn(() => {
+        throw errorCallbackFailure
+      })
+      const onCompleted = vi.fn().mockRejectedValue(completionFailure)
+
+      streamEvents(() => Promise.resolve(iterable), {
+        onError,
+        onCompleted,
+        onNotifyError: vi.fn(),
+      })
+
+      await vi.waitFor(() =>
+        expect(consoleError).toHaveBeenCalledWith(
+          'Stream completion callback failed',
+          completionFailure,
+        ),
+      )
+      expect(consoleError).toHaveBeenCalledWith(
+        'Stream error callback failed',
+        errorCallbackFailure,
+      )
+      expect(onCompleted).toHaveBeenCalledExactlyOnceWith(true, 'Run failed')
+      expect(onError).toHaveBeenCalledOnce()
+      expect(returnSpy).toHaveBeenCalledOnce()
+    } finally {
+      consoleError.mockRestore()
+    }
   })
 })
