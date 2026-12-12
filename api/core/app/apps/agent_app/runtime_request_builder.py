@@ -63,7 +63,11 @@ from core.workflow.nodes.agent_v2.tool_snapshot import (
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
-from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AgentSoulToolsConfig
+from models.agent_config_entities import (
+    AgentKnowledgeSpaceConfig,
+    AgentSoulConfig,
+    AgentSoulToolsConfig,
+)
 from models.provider_ids import ModelProviderID
 from services.agent.knowledge_runtime_config import build_knowledge_fs_layer_config
 from services.agent.prompt_mentions import expand_prompt_mentions
@@ -246,6 +250,7 @@ class AgentAppRuntimeRequestBuilder:
                 config_layer_config=config_layer_config,
                 include_shell=dify_config.AGENT_SHELL_ENABLED,
                 shell_config=shell_config,
+                harness=agent_soul.harness,
                 session_snapshot=context.session_snapshot,
                 idempotency_key=context.idempotency_key,
                 metadata=metadata,

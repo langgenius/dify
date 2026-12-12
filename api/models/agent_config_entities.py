@@ -42,6 +42,20 @@ class DeclaredOutputType(StrEnum):
     FILE = "file"
 
 
+class AgentHarnessProfile(StrEnum):
+    """Decision budget of the harness around the model for Agent App runs."""
+
+    STANDARD = "standard"
+    MINIMAL = "minimal"
+
+
+class AgentHarnessCompactionMode(StrEnum):
+    """Owner of context compaction when a run approaches its context window."""
+
+    AUTO = "auto"
+    OFF = "off"
+
+
 _DECLARED_OUTPUT_CHILDREN_JSON_SCHEMA = {
     "type": "array",
     "items": {
@@ -875,10 +889,49 @@ class AppVariableConfig(BaseModel):
     default: Any = Field(default=None)
 
 
+DEFAULT_SHELL_TIMEOUT_CEILING_SECONDS = 3600
+MAX_SHELL_TIMEOUT_CEILING_SECONDS = 86400
+SOUL_SCHEMA_VERSION = 2
+SUPPORTED_AGENT_SOUL_SCHEMA_VERSIONS = frozenset({1, SOUL_SCHEMA_VERSION})
+# Agent-maintained config_note is injected into every run's config layer, so cap it
+# to keep a single self-written note from bloating the snapshot or context window.
+MAX_CONFIG_NOTE_CHARS = 4096
+
+
+class AgentSoulHarnessConfig(BaseModel):
+    """Per-app harness profile for Agent App runs.
+
+    Invariant: only the ``minimal`` profile may override the runtime defaults for
+    compaction ownership and the shell timeout ceiling. ``standard`` keeps the
+    layered harness behavior unchanged so existing Agent Apps are unaffected.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    profile: AgentHarnessProfile = AgentHarnessProfile.STANDARD
+    compaction: AgentHarnessCompactionMode = AgentHarnessCompactionMode.AUTO
+    shell_timeout_ceiling_seconds: int = Field(
+        default=DEFAULT_SHELL_TIMEOUT_CEILING_SECONDS,
+        strict=True,
+        gt=0,
+        le=MAX_SHELL_TIMEOUT_CEILING_SECONDS,
+    )
+
+    @model_validator(mode="after")
+    def _standard_profile_keeps_runtime_defaults(self) -> AgentSoulHarnessConfig:
+        if self.profile is AgentHarnessProfile.STANDARD and (
+            self.compaction is not AgentHarnessCompactionMode.AUTO
+            or self.shell_timeout_ceiling_seconds != DEFAULT_SHELL_TIMEOUT_CEILING_SECONDS
+        ):
+            raise ValueError("standard profile only accepts compaction='auto' and the default shell timeout ceiling")
+        return self
+
+
 class AgentSoulConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: int = 1
+    schema_version: int = SOUL_SCHEMA_VERSION
+    harness: AgentSoulHarnessConfig = Field(default_factory=AgentSoulHarnessConfig)
     prompt: AgentSoulPromptConfig = Field(default_factory=AgentSoulPromptConfig)
     tools: AgentSoulToolsConfig = Field(default_factory=AgentSoulToolsConfig)
     knowledge: AgentSoulKnowledgeConfig = Field(default_factory=AgentSoulKnowledgeConfig)
@@ -886,7 +939,7 @@ class AgentSoulConfig(BaseModel):
     env: AgentSoulEnvConfig = Field(default_factory=AgentSoulEnvConfig)
     config_skills: list[AgentConfigSkillRefConfig] = Field(default_factory=list)
     config_files: list[AgentConfigFileRefConfig] = Field(default_factory=list)
-    config_note: str = ""
+    config_note: str = Field(default="", max_length=MAX_CONFIG_NOTE_CHARS)
     sandbox: AgentSoulSandboxConfig = Field(default_factory=AgentSoulSandboxConfig)
     memory: AgentSoulMemoryConfig = Field(default_factory=AgentSoulMemoryConfig)
     model: AgentSoulModelConfig | None = None

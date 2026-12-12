@@ -3027,6 +3027,7 @@ export type AgentSoulConfig = {
   config_note?: string
   config_skills?: Array<AgentConfigSkillRefConfig>
   env?: AgentSoulEnvConfig
+  harness?: AgentSoulHarnessConfig
   human?: AgentSoulHumanConfig
   knowledge?: AgentSoulKnowledgeConfig
   memory?: AgentSoulMemoryConfig
@@ -3973,6 +3974,12 @@ export type AgentSoulEnvConfig = {
   variables?: Array<AgentEnvVariableConfig>
 }
 
+export type AgentSoulHarnessConfig = {
+  compaction?: AgentHarnessCompactionMode
+  profile?: AgentHarnessProfile
+  shell_timeout_ceiling_seconds?: number
+}
+
 export type AgentSoulHumanConfig = {
   contacts?: Array<AgentHumanContactConfig>
   tools?: Array<AgentHumanToolConfig>
@@ -4671,6 +4678,10 @@ export type AgentEnvVariableConfig = {
   variable?: string | null
   [key: string]: unknown
 }
+
+export type AgentHarnessCompactionMode = 'auto' | 'off'
+
+export type AgentHarnessProfile = 'minimal' | 'standard'
 
 export type AgentHumanToolConfig = {
   description?: string | null

@@ -891,6 +891,12 @@ def build_shell_layer_config(
     ``difyctl_pat_encrypted`` across both Agent App and Workflow Agent run paths,
     keeping plaintext PATs in memory on the wire request rather than in
     ``AgentSoulConfig``, shell ``env``, or ``secret_refs``.
+
+    Note: the per-agent timeout ceiling is a run-time limit that applies on both
+    the Agent App and workflow paths, but the minimal-profile layer trimming is
+    Agent-App-only (the workflow node keeps its full layer set). A minimal agent
+    used inside a workflow therefore keeps its normal layers; only this ceiling
+    is honored here.
     """
     difyctl_token: str | None = None
     if tenant_id and difyctl_pat_encrypted:
@@ -906,6 +912,7 @@ def build_shell_layer_config(
             secret for secret in (_shell_secret_ref(item) for item in agent_soul.env.secret_refs) if secret is not None
         ],
         difyctl_token=difyctl_token,
+        timeout_ceiling_seconds=float(agent_soul.harness.shell_timeout_ceiling_seconds),
     )
 
 

@@ -5,6 +5,7 @@ from typing import Any, cast
 import httpx
 import pytest
 from dify_agent.adapters.llm.model import _get_stop_sequences, _map_model_settings_to_parameters
+from dify_agent.layers.config import DifyConfigLayerConfig
 from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolsLayerConfig
 from dify_agent.layers.dify_plugin import DifyPluginLLMLayerConfig, DifyPluginToolConfig, DifyPluginToolsLayerConfig
 from dify_agent.layers.execution_context import ApplicationTracingContext, DifyExecutionContextLayerConfig
@@ -30,6 +31,7 @@ from clients.agent_backend import (
     DIFY_EXECUTION_CONTEXT_LAYER_ID,
     DIFY_KNOWLEDGE_BASE_LAYER_ID,
     DIFY_PLUGIN_TOOLS_LAYER_ID,
+    DIFY_TRANSCRIPT_LAYER_ID,
     WORKFLOW_NODE_JOB_PROMPT_LAYER_ID,
     WORKFLOW_USER_PROMPT_LAYER_ID,
     AgentBackendAgentAppRunInput,
@@ -39,8 +41,20 @@ from clients.agent_backend import (
     AgentBackendWorkflowNodeRunInput,
     redact_for_agent_backend_log,
 )
-from clients.agent_backend.request_builder import DIFY_SHELL_LAYER_ID, _agent_model_settings
-from models.agent_config_entities import AgentSoulModelSettings
+from clients.agent_backend.request_builder import (
+    AGENT_APP_USER_PROMPT_LAYER_ID,
+    DIFY_CONFIG_LAYER_ID,
+    DIFY_READ_MEDIA_LAYER_ID,
+    DIFY_RUNTIME_LAYER_ID,
+    DIFY_SHELL_LAYER_ID,
+    _agent_model_settings,
+)
+from models.agent_config_entities import (
+    AgentHarnessCompactionMode,
+    AgentHarnessProfile,
+    AgentSoulHarnessConfig,
+    AgentSoulModelSettings,
+)
 
 
 def _run_input() -> AgentBackendWorkflowNodeRunInput:
@@ -930,3 +944,168 @@ def test_agent_model_settings_rejects_invalid_value_types() -> None:
     assert _agent_model_settings({"stop": []}) is None
     assert _agent_model_settings({"stop": "END"}) is None
     assert _agent_model_settings({"stop": [1]}) is None
+
+
+"""Minimal harness profile trimming contract (harness-profile module)."""
+
+_MINIMAL_CORE_LAYERS = frozenset(
+    {
+        AGENT_SOUL_PROMPT_LAYER_ID,
+        AGENT_APP_USER_PROMPT_LAYER_ID,
+        DIFY_EXECUTION_CONTEXT_LAYER_ID,
+        DIFY_RUNTIME_LAYER_ID,
+        DIFY_SHELL_LAYER_ID,
+        DIFY_CONFIG_LAYER_ID,
+        DIFY_AGENT_HISTORY_LAYER_ID,
+        DIFY_AGENT_MODEL_LAYER_ID,
+    }
+)
+
+
+def _fully_loaded_agent_app_input(*, harness: AgentSoulHarnessConfig | None = None) -> AgentBackendAgentAppRunInput:
+    run_input = _agent_app_input(include_shell=True)
+    run_input.tools = DifyPluginToolsLayerConfig(
+        tools=[
+            DifyPluginToolConfig(
+                plugin_id="langgenius/search",
+                provider="search",
+                tool_name="web_search",
+                credential_type="unauthorized",
+                parameters_json_schema={"type": "object", "properties": {}},
+            )
+        ]
+    )
+    run_input.core_tools = DifyCoreToolsLayerConfig(
+        tools=[
+            DifyCoreToolConfig(
+                provider_type="api",
+                provider_id="api-provider-1",
+                tool_name="company_lookup",
+                parameters_json_schema={"type": "object", "properties": {}},
+            )
+        ]
+    )
+    run_input.knowledge = DifyKnowledgeBaseLayerConfig.model_validate(
+        {
+            "sets": [
+                {
+                    "id": "support",
+                    "name": "Support KB",
+                    "datasets": [{"id": "dataset-1"}],
+                    "query": {"mode": "generated_query"},
+                    "retrieval": {"mode": "multiple", "top_k": 2},
+                }
+            ],
+        }
+    )
+    run_input.knowledge_fs = DifyKnowledgeFsLayerConfig.model_validate(
+        {"spaces": [{"id": "docs", "name": "Docs", "control_space_id": "00000000-0000-4000-8000-000000000001"}]}
+    )
+    run_input.config_layer_config = DifyConfigLayerConfig(note="a note")
+    run_input.output = AgentBackendOutputConfig(json_schema={"type": "object"})
+    if harness is not None:
+        run_input.harness = harness
+    return run_input
+
+
+def test_minimal_profile_keeps_the_standard_capability_layers() -> None:
+    run_input = _fully_loaded_agent_app_input(harness=AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL))
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layer_names = frozenset(layer.name for layer in request.composition.layers)
+
+    assert layer_names == _MINIMAL_CORE_LAYERS | {
+        DIFY_PLUGIN_TOOLS_LAYER_ID,
+        DIFY_CORE_TOOLS_LAYER_ID,
+        DIFY_KNOWLEDGE_BASE_LAYER_ID,
+        "knowledge_fs",
+        DIFY_READ_MEDIA_LAYER_ID,
+        DIFY_AGENT_OUTPUT_LAYER_ID,
+        DIFY_TRANSCRIPT_LAYER_ID,
+    }
+
+
+def test_standard_profile_keeps_every_configured_layer() -> None:
+    run_input = _fully_loaded_agent_app_input()
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layer_names = {layer.name for layer in request.composition.layers}
+
+    assert layer_names == _MINIMAL_CORE_LAYERS | {
+        DIFY_PLUGIN_TOOLS_LAYER_ID,
+        DIFY_CORE_TOOLS_LAYER_ID,
+        DIFY_KNOWLEDGE_BASE_LAYER_ID,
+        "knowledge_fs",
+        DIFY_READ_MEDIA_LAYER_ID,
+        DIFY_AGENT_OUTPUT_LAYER_ID,
+    }
+    assert DIFY_TRANSCRIPT_LAYER_ID not in layer_names
+
+
+def test_default_harness_is_standard_and_trims_nothing() -> None:
+    run_input = _fully_loaded_agent_app_input()
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layer_names = {layer.name for layer in request.composition.layers}
+
+    assert run_input.harness.profile is AgentHarnessProfile.STANDARD
+    assert DIFY_PLUGIN_TOOLS_LAYER_ID in layer_names
+
+
+def test_minimal_profile_sets_shell_and_config_layer_instruction_flags() -> None:
+    """Minimal harness trims the model surface: single shell tool, no CLI help."""
+    run_input = _fully_loaded_agent_app_input(harness=AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL))
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layers = {layer.name: layer for layer in request.composition.layers}
+
+    assert layers[DIFY_SHELL_LAYER_ID].config["expose_shell_run_only"] is True
+    assert layers[DIFY_CONFIG_LAYER_ID].config["expose_cli_help"] is False
+
+
+def test_standard_profile_keeps_shell_and_config_layer_instruction_defaults() -> None:
+    run_input = _fully_loaded_agent_app_input()
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layers = {layer.name: layer for layer in request.composition.layers}
+
+    assert layers[DIFY_SHELL_LAYER_ID].config["expose_shell_run_only"] is False
+    assert layers[DIFY_CONFIG_LAYER_ID].config["expose_cli_help"] is True
+
+
+def test_minimal_profile_threads_compaction_mode_to_llm_layer() -> None:
+    """The compaction mode travels with the llm layer; off selects the warn-and-truncate fallback."""
+    harness = AgentSoulHarnessConfig(
+        profile=AgentHarnessProfile.MINIMAL,
+        compaction=AgentHarnessCompactionMode.OFF,
+    )
+    run_input = _fully_loaded_agent_app_input(harness=harness)
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layers = {layer.name: layer for layer in request.composition.layers}
+
+    model_config = DifyPluginLLMLayerConfig.model_validate(layers[DIFY_AGENT_MODEL_LAYER_ID].config)
+    assert model_config.compaction == "off"
+    assert model_config.enable_receipt is True
+
+
+def test_minimal_profile_forces_compaction_off_without_an_explicit_mode() -> None:
+    """A minimal soul saved without an explicit compaction still disables the auto compactor."""
+    run_input = _fully_loaded_agent_app_input(harness=AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL))
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layers = {layer.name: layer for layer in request.composition.layers}
+
+    model_config = DifyPluginLLMLayerConfig.model_validate(layers[DIFY_AGENT_MODEL_LAYER_ID].config)
+    assert model_config.compaction == "off"
+
+
+def test_standard_profile_keeps_automatic_compaction_on_llm_layer() -> None:
+    run_input = _fully_loaded_agent_app_input()
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layers = {layer.name: layer for layer in request.composition.layers}
+
+    model_config = DifyPluginLLMLayerConfig.model_validate(layers[DIFY_AGENT_MODEL_LAYER_ID].config)
+    assert model_config.compaction == "auto"
+    assert model_config.enable_receipt is False

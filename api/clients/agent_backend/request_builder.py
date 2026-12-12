@@ -31,6 +31,7 @@ from dify_agent.layers.prompt import Config as PromptConfig
 from dify_agent.layers.read_media import DifyReadMediaLayerConfig
 from dify_agent.layers.runtime import DifyRuntimeLayerConfig
 from dify_agent.layers.shell import DifyShellLayerConfig
+from dify_agent.layers.transcript import DifyTranscriptLayerConfig
 from dify_agent.layers.user_prompt import (
     DifyUserPromptFileConfig,
     DifyUserPromptImageConfig,
@@ -49,6 +50,8 @@ from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 from pydantic_ai.settings import ModelSettings
 
+from models.agent_config_entities import AgentHarnessCompactionMode, AgentHarnessProfile, AgentSoulHarnessConfig
+
 AGENT_SOUL_PROMPT_LAYER_ID = "agent_soul_prompt"
 WORKFLOW_NODE_JOB_PROMPT_LAYER_ID = "workflow_node_job_prompt"
 WORKFLOW_USER_PROMPT_LAYER_ID = "workflow_user_prompt"
@@ -62,6 +65,7 @@ DIFY_KNOWLEDGE_BASE_LAYER_ID = "knowledge"
 DIFY_KNOWLEDGE_FS_LAYER_ID = "knowledge_fs"
 DIFY_SHELL_LAYER_ID = "shell"
 DIFY_READ_MEDIA_LAYER_ID = "read_media"
+DIFY_TRANSCRIPT_LAYER_ID = "transcript"
 type AgentConfigVersionKind = Literal["snapshot", "draft", "build_draft"]
 
 
@@ -275,6 +279,7 @@ class AgentBackendAgentAppRunInput(BaseModel):
     config_layer_config: DifyConfigLayerConfig | None = None
     include_shell: bool = False
     shell_config: DifyShellLayerConfig | None = None
+    harness: AgentSoulHarnessConfig = Field(default_factory=AgentSoulHarnessConfig)
     session_snapshot: SessionSnapshot | None = None
     include_history: bool = True
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
@@ -317,6 +322,10 @@ class AgentBackendRunRequestBuilder:
         prompt.
         """
         layers: list[RunLayerSpec] = []
+        # The minimal harness profile keeps the same capability layers as the
+        # standard profile; it only changes shell/config instruction exposure,
+        # compaction, and the per-turn receipt.
+        minimal = run_input.harness.profile is AgentHarnessProfile.MINIMAL
         agent_soul_prompt = _agent_soul_prompt_for_layer(
             run_input.agent_soul_prompt,
             config_version_kind=run_input.agent_config_version_kind,
@@ -346,7 +355,16 @@ class AgentBackendRunRequestBuilder:
             ]
         )
 
-        include_shell = run_input.include_shell or run_input.config_layer_config is not None
+        shell_config = run_input.shell_config or DifyShellLayerConfig()
+        config_layer_config = run_input.config_layer_config
+        if minimal:
+            # Minimal harness: single shell tool without the tool guide; the
+            # config layer keeps only its manifest, no CLI help or skill tool.
+            shell_config = shell_config.model_copy(update={"expose_shell_run_only": True})
+            if config_layer_config is not None:
+                config_layer_config = config_layer_config.model_copy(update={"expose_cli_help": False})
+
+        include_shell = run_input.include_shell or config_layer_config is not None
         if include_shell:
             layers.extend(
                 [
@@ -358,15 +376,15 @@ class AgentBackendRunRequestBuilder:
                     ),
                     # Sandboxed bash workspace (dify.shell). It enters before config so
                     # eager pulls materialize content in the same filesystem used by model commands.
-                    _shell_layer_spec(run_input.shell_config),
+                    _shell_layer_spec(shell_config),
                 ]
             )
 
-        if run_input.config_layer_config is not None:
+        if config_layer_config is not None:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_CONFIG_LAYER_ID,
-                    config=(run_input.config_layer_config).model_dump(mode="json"),
+                    config=config_layer_config.model_dump(mode="json"),
                 )
             )
 
@@ -374,6 +392,14 @@ class AgentBackendRunRequestBuilder:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_AGENT_HISTORY_LAYER_ID,
+                )
+            )
+
+        if minimal and include_shell:
+            layers.append(
+                RunLayerSpec(
+                    name=DIFY_TRANSCRIPT_LAYER_ID,
+                    config=DifyTranscriptLayerConfig(shell=DIFY_SHELL_LAYER_ID).model_dump(mode="json"),
                 )
             )
 
@@ -387,16 +413,27 @@ class AgentBackendRunRequestBuilder:
                         model=run_input.model.model,
                         model_settings=_agent_model_settings(run_input.model.model_settings),
                         context_window_tokens=run_input.model.context_window_tokens,
+                        # The minimal harness owns compaction itself (warn at 90%,
+                        # then hard-truncate), so it never runs the auto compactor.
+                        # Derive it here too so legacy souls saved as {profile: minimal}
+                        # without an explicit compaction value still get the fallback.
+                        compaction=(
+                            AgentHarnessCompactionMode.OFF.value if minimal else run_input.harness.compaction.value
+                        ),
+                        enable_receipt=minimal,
                         supported_modalities=run_input.model.supported_modalities,
                     ).model_dump(mode="json"),
                 ),
-                RunLayerSpec(
-                    name=DIFY_READ_MEDIA_LAYER_ID,
-                    config=DifyReadMediaLayerConfig(shell=DIFY_SHELL_LAYER_ID if include_shell else None).model_dump(
-                        mode="json"
-                    ),
-                ),
             ]
+        )
+
+        layers.append(
+            RunLayerSpec(
+                name=DIFY_READ_MEDIA_LAYER_ID,
+                config=DifyReadMediaLayerConfig(shell=DIFY_SHELL_LAYER_ID if include_shell else None).model_dump(
+                    mode="json"
+                ),
+            )
         )
 
         if run_input.tools is not None and run_input.tools.tools:
