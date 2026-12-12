@@ -1,6 +1,6 @@
 from typing import override
 
-from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
+from core.app.apps.base_app_queue_manager import DEFAULT_QUEUE_MAXSIZE, AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -21,9 +21,17 @@ from models.model import AppMode
 
 class MessageBasedAppQueueManager(AppQueueManager):
     def __init__(
-        self, task_id: str, user_id: str, invoke_from: InvokeFrom, conversation_id: str, app_mode: str, message_id: str
+        self,
+        task_id: str,
+        user_id: str,
+        invoke_from: InvokeFrom,
+        conversation_id: str,
+        app_mode: str,
+        message_id: str,
+        *,
+        maxsize: int = DEFAULT_QUEUE_MAXSIZE,
     ):
-        super().__init__(task_id, user_id, invoke_from)
+        super().__init__(task_id, user_id, invoke_from, maxsize=maxsize)
 
         self._conversation_id = str(conversation_id)
         self._app_mode = app_mode
@@ -45,7 +53,7 @@ class MessageBasedAppQueueManager(AppQueueManager):
             event=event,
         )
 
-        self._q.put(message)
+        self._put_queue_message(message)
 
         if isinstance(event, QueueWorkflowPausedEvent):
             self.stop_listen(execution_state=AppExecutionState.PAUSED)

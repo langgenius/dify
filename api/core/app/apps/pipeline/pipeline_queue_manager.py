@@ -1,6 +1,6 @@
 from typing import override
 
-from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
+from core.app.apps.base_app_queue_manager import DEFAULT_QUEUE_MAXSIZE, AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -17,8 +17,16 @@ from core.app.entities.queue_entities import (
 
 
 class PipelineQueueManager(AppQueueManager):
-    def __init__(self, task_id: str, user_id: str, invoke_from: InvokeFrom, app_mode: str) -> None:
-        super().__init__(task_id, user_id, invoke_from)
+    def __init__(
+        self,
+        task_id: str,
+        user_id: str,
+        invoke_from: InvokeFrom,
+        app_mode: str,
+        *,
+        maxsize: int = DEFAULT_QUEUE_MAXSIZE,
+    ) -> None:
+        super().__init__(task_id, user_id, invoke_from, maxsize=maxsize)
 
         self._app_mode = app_mode
 
@@ -32,7 +40,7 @@ class PipelineQueueManager(AppQueueManager):
         """
         message = WorkflowQueueMessage(task_id=self._task_id, app_mode=self._app_mode, event=event)
 
-        self._q.put(message)
+        self._put_queue_message(message)
 
         if isinstance(
             event,
