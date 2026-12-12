@@ -4,6 +4,7 @@ from contextlib import ExitStack, contextmanager
 from functools import partial
 from typing import override
 from unittest.mock import MagicMock
+from urllib.parse import quote, urlencode
 
 import gevent
 import httpcore
@@ -18,6 +19,7 @@ from redis.driver_info import DriverInfo
 from core.helper import ssrf_proxy as ssrf_module
 from extensions.application_services.moderation import build_llm_moderation_guard, build_platform_moderation_service
 from extensions.ext_redis import RedisClientWrapper
+from graphon.model_runtime.entities.message_entities import UserPromptMessage
 from libs.helper import RateLimiter
 from machinery.context import AppRequestContext
 from services.hosted_moderation_adapters import OpenAIHostedModerationClient, RedisHostedModerationVerdictCache
@@ -88,6 +90,53 @@ def test_openai_sends_one_array_request_with_ordered_verdicts(
     assert request.headers["OpenAI-Organization"] == "platform-org"
     assert request.headers["Accept-Encoding"] == "identity"
     assert json.loads(request.content) == {"model": "omni-moderation-latest", "input": ["first", "second"]}
+
+
+@pytest.mark.parametrize(
+    ("order", "encoding_layers"),
+    [
+        pytest.param(("note", "signature"), 1, id="legacy-note-first"),
+        pytest.param(("signature", "note"), 1, id="legacy-signature-first"),
+        pytest.param(("note", "signature"), 2, id="legacy-double-encoded"),
+        pytest.param(("note", "signature"), 0, id="standard-url"),
+    ],
+)
+def test_hosted_moderation_preserves_url_prose_without_sending_signature(
+    openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
+    order: tuple[str, str],
+    encoding_layers: int,
+) -> None:
+    requests, responses = openai_transport
+    responses.append(httpx.Response(200, json={"results": [{"flagged": False}]}))
+    note = "Library opens & closes"
+    values = {"note": note, "signature": "INERT_TEST_MARKER"}
+    query = urlencode([(key, values[key]) for key in order], quote_via=quote)
+    tail = "/catalog?" + query
+    for _ in range(encoding_layers):
+        tail = quote(tail, safe="")
+    model_input = json.dumps({"caption": "Catalog.", "source": "https://example.test" + tail})
+    guard = build_llm_moderation_guard(
+        AppRequestContext(tenant_id="test-tenant-id", app_id=""),
+        service=BatchedHostedModerationService(
+            client=_client(),
+            cache=None,
+            check_timeout_ms=15_000,
+            batch_max_items=32,
+            batch_max_text_bytes=8192,
+        ),
+        rule=ModerationRule(
+            type="openai_moderation", config={"inputs_config": {"enabled": True}, "outputs_config": {"enabled": False}}
+        ),
+        platform=True,
+    )
+    instance, provider = make_moderated_model(quota=False, parts=["safe"], moderation=guard)
+
+    instance.invoke_llm([UserPromptMessage(content=model_input)], stream=False)
+
+    (request,) = requests
+    assert json.loads(request.content)["input"] == [f"Catalog.\n{note}"]
+    assert provider.last_prompt_messages is not None
+    assert [message.content for message in provider.last_prompt_messages] == [model_input]
 
 
 @pytest.mark.parametrize(
