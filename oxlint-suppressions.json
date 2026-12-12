@@ -5125,9 +5125,6 @@
     }
   },
   "web/app/components/workflow/nodes/tool/components/tool-form/index.tsx": {
-    "react/no-array-index-key": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }

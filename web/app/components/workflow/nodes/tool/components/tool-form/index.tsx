@@ -3,6 +3,9 @@ import type { Tool } from '@/app/components/tools/types'
 import type { FormInputSchema } from '@/app/components/workflow/nodes/_base/components/form-input-item.helpers'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
+import { useEffect, useMemo, useRef } from 'react'
+import { isToolSettingShowOnSatisfied } from '@/app/components/plugins/plugin-detail-panel/tool-selector/utils/show-on'
+import { resetToolSettingFieldValue } from '@/app/components/tools/utils/to-form-schema'
 import { ToolFormItem } from './item'
 
 type Props = {
@@ -33,15 +36,39 @@ const ToolForm = ({
   onManageInputField,
   extraParams,
 }: Props) => {
+  const visibleSchemas = useMemo(
+    () => schema.filter((s) => isToolSettingShowOnSatisfied(s.show_on, value)),
+    [schema, value],
+  )
+
+  const schemaVarsKey = useMemo(() => schema.map((s) => s.variable).join('\0'), [schema])
+  const previousVisibilityRef = useRef<{ schemaKey: string; visible: Set<string> } | null>(null)
+
+  useEffect(() => {
+    const currentVisible = new Set(visibleSchemas.map((s) => s.variable))
+    const previous = previousVisibilityRef.current
+    previousVisibilityRef.current = { schemaKey: schemaVarsKey, visible: currentVisible }
+    if (!previous || previous.schemaKey !== schemaVarsKey) return
+    const patch: ResourceVarInputs = {}
+    for (const s of schema) {
+      const variable = s.variable
+      const wasVisible = previous.visible.has(variable)
+      const nowVisible = currentVisible.has(variable)
+      if (wasVisible && !nowVisible)
+        patch[variable] = resetToolSettingFieldValue(s as { type: string; default?: string })
+    }
+    if (Object.keys(patch).length > 0) onChange({ ...value, ...patch })
+  }, [visibleSchemas, schema, schemaVarsKey, value, onChange])
+
   return (
     <div className="space-y-1">
-      {schema.map((schema, index) => (
+      {visibleSchemas.map((formSchema) => (
         <ToolFormItem
-          key={index}
+          key={formSchema.variable}
           readOnly={readOnly}
           staticSchema={staticSchema}
           nodeId={nodeId}
-          schema={schema}
+          schema={formSchema}
           value={value}
           onChange={onChange}
           currentTool={currentTool}

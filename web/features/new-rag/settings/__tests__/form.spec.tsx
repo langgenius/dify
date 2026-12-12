@@ -2329,8 +2329,9 @@ describe('KnowledgeSettingsPage workflows', () => {
     // The save lock test waits for the settled form. The transient snapshot is tracked separately.
     // https://github.com/langgenius/dify/issues/45658
     await waitFor(() => {
-      expect(name).toBeEnabled()
-      expect(name).toHaveValue('Saving camera specs')
+      const savedName = screen.getByRole('textbox', { name: 'datasetSettings.form.name' })
+      expect(savedName).toBeEnabled()
+      expect(savedName).toHaveValue('Saving camera specs')
     })
     expect(serviceMock.patchSpace).toHaveBeenCalledOnce()
   })
