@@ -173,14 +173,20 @@ class MyScaleVector(BaseVector):
             {where_str} ORDER BY dist {order.value} LIMIT {top_k}
         """
         try:
-            return [
-                Document(
-                    page_content=r["text"],
-                    vector=r["vector"],
-                    metadata=r["metadata"],
+            docs = []
+            for r in self._client.query(sql, parameters=query_parameters).named_results():
+                metadata = dict(r.get("metadata") or {})
+                dist = r.get("dist")
+                if dist is not None:
+                    metadata["score"] = 1 - dist if order == SortOrder.ASC else dist
+                docs.append(
+                    Document(
+                        page_content=r["text"],
+                        vector=r["vector"],
+                        metadata=metadata,
+                    )
                 )
-                for r in self._client.query(sql, parameters=query_parameters).named_results()
-            ]
+            return docs
         except Exception:
             logger.exception("Vector search operation failed")
             return []

@@ -238,9 +238,12 @@ class RelytVector(BaseVector):
 
         # Organize results.
         docs = []
+        score_threshold = float(kwargs.get("score_threshold") or 0.0)
         for document, score in results:
-            score_threshold = float(kwargs.get("score_threshold") or 0.0)
-            if 1 - score >= score_threshold:
+            similarity_score = 1 - score
+            if similarity_score >= score_threshold:
+                if document.metadata is not None:
+                    document.metadata["score"] = similarity_score
                 docs.append(document)
         return docs
 
