@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Capetele",
   "detailPanel.endpointsDocLink": "Vizualizați documentul",
   "detailPanel.endpointsEmpty": "Faceți clic pe butonul \"+\" pentru a adăuga un punct final",
+  "detailPanel.endpointsLoadMore": "Încarcă mai mult",
   "detailPanel.endpointsTip": "Acest plugin oferă funcționalități specifice prin puncte finale și puteți configura mai multe seturi de puncte finale pentru spațiul de lucru curent.",
   "detailPanel.modelNum": "{{num}} MODELE INCLUSE",
   "detailPanel.operation.back": "Înapoi",

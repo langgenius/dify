@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Extremidade",
   "detailPanel.endpointsDocLink": "Veja o documento",
   "detailPanel.endpointsEmpty": "Clique no botão '+' para adicionar um endpoint",
+  "detailPanel.endpointsLoadMore": "Carregar mais",
   "detailPanel.endpointsTip": "Este plug-in fornece funcionalidades específicas por meio de endpoints e você pode configurar vários conjuntos de endpoints para o workspace atual.",
   "detailPanel.modelNum": "{{num}} MODELOS INCLUÍDOS",
   "detailPanel.operation.back": "Voltar",
