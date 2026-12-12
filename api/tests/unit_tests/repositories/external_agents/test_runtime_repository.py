@@ -582,6 +582,80 @@ def test_broker_publication_claim_deduplicates_until_its_separate_lease_expires(
     assert not repo.claim_publishable_commands(now=NOW + timedelta(seconds=240))
 
 
+@pytest.mark.parametrize(
+    ("blocked_by", "kind", "settings", "lease_seconds", "expected_delay"),
+    [
+        ("endpoint", CommandKind.POLL, RuntimeSettings(endpoint_query_concurrency=1), 120, 2),
+        ("workspace", CommandKind.CANCEL, RuntimeSettings(workspace_query_concurrency=1), 120, 2),
+        ("invocation", CommandKind.CANCEL, RuntimeSettings(), 120, 2),
+        ("foreground", CommandKind.POLL, RuntimeSettings(), 120, 2),
+        ("endpoint", CommandKind.POLL, RuntimeSettings(endpoint_query_concurrency=1, query_defer_seconds=7), 4, 4),
+    ],
+)
+def test_claimed_query_republishes_after_short_admission_deferral(
+    domain: Domain,
+    blocked_by: str,
+    kind: CommandKind,
+    settings: RuntimeSettings,
+    lease_seconds: int,
+    expected_delay: int,
+) -> None:
+    _, sessions, scope, agent, _ = domain
+    repo = ExternalRuntimeRepository(sessions, settings)
+    blocker = repo.create(scope, draft(agent), now=NOW)
+    target = blocker if blocked_by == "invocation" else repo.create(scope, draft(agent), now=NOW)
+    for owner, dispatch_id in repo.due_commands(now=NOW):
+        repo.complete_command(present(repo.lease_command(owner, dispatch_id, now=NOW, lease_seconds=120)))
+
+    blocker_id, target_id = uid(), uid()
+    with sessions.begin() as session:
+        session.add_all(
+            [
+                ExternalAgentCommand(
+                    id=blocker_id,
+                    tenant_id=scope.tenant_id,
+                    invocation_id=blocker.id,
+                    command_key=blocker_id,
+                    kind=CommandKind.POLL,
+                    next_run_at=NOW.replace(tzinfo=None),
+                ),
+                ExternalAgentCommand(
+                    id=target_id,
+                    tenant_id=scope.tenant_id,
+                    invocation_id=target.id,
+                    command_key=target_id,
+                    kind=kind,
+                    next_run_at=NOW.replace(tzinfo=None),
+                    background=blocked_by == "foreground",
+                ),
+            ]
+        )
+
+    assert set(repo.claim_publishable_commands(now=NOW)) == {(scope, blocker_id), (scope, target_id)}
+    with sessions() as session:
+        row = stored(session, ExternalAgentCommand, target_id)
+        assert row.publish_after == NOW.replace(tzinfo=None) + timedelta(seconds=120)
+    blocking_lease = (
+        None if blocked_by == "foreground" else repo.lease_command(scope, blocker_id, now=NOW, lease_seconds=120)
+    )
+    if blocked_by != "foreground":
+        assert blocking_lease is not None
+    assert repo.lease_command(scope, target_id, now=NOW, lease_seconds=lease_seconds) is None
+
+    retry_at = NOW + timedelta(seconds=expected_delay)
+    with sessions() as session:
+        row = stored(session, ExternalAgentCommand, target_id)
+        assert row.publish_after == retry_at.replace(tzinfo=None)
+        assert (row.state, row.fence, row.attempts, row.lease_token, row.lease_until) == ("ready", 0, 0, None, None)
+    assert repo.claim_publishable_commands(now=retry_at - timedelta(seconds=1)) == ()
+    assert repo.claim_publishable_commands(now=retry_at) == ((scope, target_id),)
+    if blocking_lease is None:
+        blocking_lease = present(repo.lease_command(scope, blocker_id, now=retry_at, lease_seconds=120))
+    repo.complete_command(blocking_lease)
+    lease = present(repo.lease_command(scope, target_id, now=retry_at, lease_seconds=lease_seconds))
+    assert (lease.kind, lease.fence) == (kind, 1)
+
+
 class Clock:
     value = NOW
 
