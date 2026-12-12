@@ -140,6 +140,59 @@ def _prompt_messages_to_text(prompt_messages: Sequence[PromptMessage], *, human_
     return "\n".join(string_messages)
 
 
+_MESSAGE_LIMIT_CEILING = 500
+
+
+def load_thread_history_messages(
+    *, session: Session, conversation_id: str, message_limit: int | None
+) -> Sequence[Message]:
+    """Load one conversation thread's messages oldest-first without file or provider I/O.
+
+    Preconditions: ``session`` is an open read session and ``conversation_id``
+    identifies the conversation whose own thread is wanted. Postconditions: returns
+    at most ``_MESSAGE_LIMIT_CEILING`` newest messages restricted to the thread of the
+    newest message, ordered oldest first, and without the newest message while its
+    answer is still empty. ``None``, zero, and negative limits fall back to the
+    ceiling. Loads only the columns history needs, so ``Message.message`` — which
+    repeats each turn's full prompt and earlier history — stays out of memory.
+
+    This is the single owner of thread selection: text-only history and the Agent
+    node's tool-call replay must cover the same turns, so both call this function.
+    """
+    stmt = (
+        select(Message)
+        .options(
+            load_only(
+                Message.id,
+                Message.parent_message_id,
+                Message.query,
+                Message.answer,
+                Message.answer_tokens,
+                Message.workflow_run_id,
+                Message.created_at,
+            )
+        )
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at.desc())
+    )
+
+    effective_limit = (
+        min(message_limit, _MESSAGE_LIMIT_CEILING) if message_limit and message_limit > 0 else _MESSAGE_LIMIT_CEILING
+    )
+
+    messages = session.scalars(stmt.limit(effective_limit)).all()
+
+    # instead of all messages from the conversation, we only need to extract messages
+    # that belong to the thread of last message
+    thread_messages = extract_thread_messages(messages)
+
+    # for newly created message, its answer is temporarily empty, we don't need to add it to memory
+    if thread_messages and not thread_messages[0].answer and thread_messages[0].answer_tokens == 0:
+        thread_messages.pop(0)
+
+    return list(reversed(thread_messages))
+
+
 class TokenBufferMemory:
     def __init__(
         self,
@@ -250,40 +303,11 @@ class TokenBufferMemory:
         require the app. An omitted workflow repository uses the configured factory.
         """
         # fetch limited messages, and return reversed
-        # Load only the columns used to rebuild history. Message.message stores the full prompt of each turn,
-        # earlier history included, so loading it makes memory grow quadratically with conversation length.
-        stmt = (
-            select(Message)
-            .options(
-                load_only(
-                    Message.id,
-                    Message.parent_message_id,
-                    Message.query,
-                    Message.answer,
-                    Message.answer_tokens,
-                    Message.workflow_run_id,
-                    Message.created_at,
-                )
-            )
-            .where(Message.conversation_id == conversation.id)
-            .order_by(Message.created_at.desc())
+        messages = load_thread_history_messages(
+            session=session,
+            conversation_id=conversation.id,
+            message_limit=message_limit,
         )
-
-        message_limit = min(message_limit, 500) if message_limit and message_limit > 0 else 500
-
-        msg_limit_stmt = stmt.limit(message_limit)
-
-        messages = session.scalars(msg_limit_stmt).all()
-
-        # instead of all messages from the conversation, we only need to extract messages
-        # that belong to the thread of last message
-        thread_messages = extract_thread_messages(messages)
-
-        # for newly created message, its answer is temporarily empty, we don't need to add it to memory
-        if thread_messages and not thread_messages[0].answer and thread_messages[0].answer_tokens == 0:
-            thread_messages.pop(0)
-
-        messages = list(reversed(thread_messages))
 
         # Batch-load message files for the whole thread to avoid an N+1 query pattern.
         # Previously each message issued two MessageFile queries (user + assistant),

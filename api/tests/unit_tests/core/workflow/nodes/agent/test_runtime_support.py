@@ -261,6 +261,7 @@ def _build_parameters(
         agent_parameters=declared,
         variable_pool=variable_pool,
         node_data=node_data,
+        node_id="agent-1",
         strategy=_resolved_strategy(),
         tenant_id="tenant-1",
         user_id="user-1",
