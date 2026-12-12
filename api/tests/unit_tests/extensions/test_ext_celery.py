@@ -300,8 +300,9 @@ def test_guest_connection_cleanup_schedule_and_worker_queue(
         pytest.param(False, True, 5, id="drain-only"),
     ],
 )
+@pytest.mark.parametrize("configured_control_queue", ["", " external-agents-test-control "])
 def test_external_agent_beat_modes_and_isolated_delivery_routes(
-    enabled: bool, drain_while_disabled: bool, command_interval: int | None
+    enabled: bool, drain_while_disabled: bool, command_interval: int | None, configured_control_queue: str
 ) -> None:
     """Exercise both timers and confirm existing task routes survive any Beat mode."""
     with (
@@ -314,6 +315,7 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
             EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=drain_while_disabled,
             EXTERNAL_AGENTS_SWEEP_SECONDS=47,
             EXTERNAL_AGENTS_QUEUE="external-agents-test-runtime",
+            EXTERNAL_AGENTS_CONTROL_QUEUE=configured_control_queue,
             OPS_TRACE_QUEUE="external-agents-test-export",
         ),
     ):
@@ -321,6 +323,7 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
         try:
             schedule = app.conf.beat_schedule
             runtime_queue = "external-agents-test-runtime"
+            control_queue = configured_control_queue.strip() or runtime_queue
             export_queue = "external-agents-test-export"
             if command_interval is None:
                 assert "external_agent_commands" not in schedule
@@ -329,12 +332,12 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
                 assert schedule["external_agent_commands"] == {
                     "task": "tasks.external_agent_task.drain_external_commands",
                     "schedule": timedelta(seconds=command_interval),
-                    "options": {"queue": runtime_queue, "expires": 30},
+                    "options": {"queue": control_queue, "expires": 30},
                 }
                 assert schedule["external_agent_maintenance"] == {
                     "task": "tasks.external_agent_task.maintain_external_agents",
                     "schedule": timedelta(seconds=47),
-                    "options": {"queue": runtime_queue, "expires": 60},
+                    "options": {"queue": control_queue, "expires": 60},
                 }
             with app.connection_for_write() as connection:
                 # A real old cleanup envelope stays queued while BYOA publishes
@@ -343,12 +346,12 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
                 with SimpleQueue(connection, "retention") as legacy:
                     before = legacy.qsize()
                     retained_id = app.send_task(legacy_name, args=(), queue="retention").id
-                    runtime_names = (
+                    control_names = (
                         "tasks.external_agent_task.drain_external_commands",
                         "tasks.external_agent_task.maintain_external_agents",
-                        "tasks.external_agent_task.execute_external_command",
                     )
-                    for name in runtime_names:
+                    runtime_name = "tasks.external_agent_task.execute_external_command"
+                    for name in (*control_names, runtime_name):
                         app.send_task(name, args=())
                     export_name = "tasks.external_agent_task.execute_external_trace_delivery"
                     app.send_task(export_name, args=())
@@ -363,7 +366,9 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
                             preserved.append(message)
                     for message in reversed(preserved):
                         message.reject(requeue=True)
-                for queue, names in ((runtime_queue, runtime_names), (export_queue, (export_name,))):
+                deliveries: dict[str, tuple[str, ...]] = {runtime_queue: (runtime_name,), export_queue: (export_name,)}
+                deliveries[control_queue] = (*control_names, *deliveries.get(control_queue, ()))
+                for queue, names in deliveries.items():
                     with SimpleQueue(connection, queue) as inbox:
                         for name in names:
                             message = inbox.get(block=False)
@@ -622,6 +627,7 @@ class TestCelerySslCases:
             mock_config.EXTERNAL_AGENTS_ENABLED = False
             mock_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED = False
             mock_config.EXTERNAL_AGENTS_QUEUE = "external_agents"
+            mock_config.external_agents_control_queue = "external_agents"
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
             mock_config.ENABLE_DIFY_BUILDER_RECONCILER = False
@@ -685,6 +691,7 @@ class TestCelerySslCases:
             mock_config.EXTERNAL_AGENTS_ENABLED = False
             mock_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED = False
             mock_config.EXTERNAL_AGENTS_QUEUE = "external_agents"
+            mock_config.external_agents_control_queue = "external_agents"
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
             mock_config.ENABLE_EVALUATION_RUN_RECONCILER = True
