@@ -3,17 +3,23 @@ package server
 import (
 	"fmt"
 	"os"
+	"strings"
 	"unicode/utf8"
 )
 
-// OutputWindow represents a UTF-8-safe slice of output.log.
+// OutputWindow represents a valid-UTF-8 slice of output.log.
+// Invalid UTF-8 bytes in the underlying file are replaced with U+FFFD in Output,
+// while Offset tracks the raw byte position in the file.
 type OutputWindow struct {
 	Output    string `json:"output"`
 	Offset    int    `json:"offset"`
 	Truncated bool   `json:"truncated"`
 }
 
-// ReadOutputWindow reads a forward UTF-8-safe slice from an output file.
+// ReadOutputWindow reads a forward valid-UTF-8 slice from an output file starting
+// at raw byte offset with a raw-byte budget of limit (negative values are clamped
+// to 0). Invalid UTF-8 bytes are replaced with U+FFFD while Offset advances in
+// raw file bytes, guaranteeing strict forward Offset progress whenever offset < size.
 func ReadOutputWindow(path string, offset, limit int) (*OutputWindow, error) {
 	info, err := os.Stat(path)
 	if os.IsNotExist(err) {
@@ -41,7 +47,12 @@ func ReadOutputWindow(path string, offset, limit int) (*OutputWindow, error) {
 	}
 	defer func() { _ = f.Close() }()
 
-	// Read up to limit+4 bytes to handle UTF-8 boundary
+	if limit < 0 {
+		limit = 0
+	}
+
+	// Read up to limit+4 raw bytes so any multi-byte rune starting at offset
+	// (or within limit) is complete unless EOF is reached.
 	readSize := limit + 4
 	if offset+readSize > size {
 		readSize = size - offset
@@ -56,30 +67,25 @@ func ReadOutputWindow(path string, offset, limit int) (*OutputWindow, error) {
 	// Advance past any UTF-8 continuation bytes at the start
 	startShift := advanceToUTF8Boundary(buf, 0)
 	data := buf[startShift:]
-	budget := limit - startShift
-	if budget < 0 {
-		budget = 0
-	}
+	budget := max(0, limit-startShift)
 
-	// Find the longest valid UTF-8 prefix within budget
-	consumed := validUTF8PrefixLen(data, budget)
-	if consumed == 0 && len(data) > 0 {
-		// At least consume one complete rune
-		consumed = firstCompleteRuneLen(data)
-	}
-
-	outputBytes := data[:consumed]
+	// Decode runes within the raw-byte budget, replacing invalid UTF-8 bytes
+	// with U+FFFD and deferring an incomplete multi-byte tail when more file
+	// bytes remain.
+	output, consumed := consumeUTF8Window(data, budget, offset+readSize < size)
 	newOffset := offset + startShift + consumed
 	truncated := newOffset < size
 
 	return &OutputWindow{
-		Output:    string(outputBytes),
+		Output:    output,
 		Offset:    newOffset,
 		Truncated: truncated,
 	}, nil
 }
 
-// TailOutputWindow reads a UTF-8-safe tail snapshot from an output file.
+// TailOutputWindow reads a valid-UTF-8 tail snapshot of up to limit raw bytes
+// from the end of an output file. Invalid UTF-8 bytes are replaced with U+FFFD,
+// and Offset always equals the raw file size at EOF.
 func TailOutputWindow(path string, limit int) (*OutputWindow, error) {
 	info, err := os.Stat(path)
 	if os.IsNotExist(err) {
@@ -118,12 +124,11 @@ func TailOutputWindow(path string, limit int) (*OutputWindow, error) {
 
 	relativeStart := advanceToUTF8Boundary(buf, start-paddedStart)
 	payload := buf[relativeStart:]
-	consumed := validUTF8PrefixLen(payload, len(payload))
-	outputBytes := payload[:consumed]
+	output, _ := consumeUTF8Window(payload, len(payload), false)
 
 	return &OutputWindow{
-		Output:    string(outputBytes),
-		Offset:    paddedStart + relativeStart + consumed,
+		Output:    output,
+		Offset:    size,
 		Truncated: false,
 	}, nil
 }
@@ -141,27 +146,32 @@ func isUTF8Continuation(b byte) bool {
 	return (b & 0xC0) == 0x80
 }
 
-// validUTF8PrefixLen returns the length of the longest valid UTF-8 prefix up to maxLen.
-func validUTF8PrefixLen(data []byte, maxLen int) int {
-	if maxLen > len(data) {
-		maxLen = len(data)
-	}
-	end := maxLen
-	for end > 0 {
-		if utf8.Valid(data[:end]) {
-			return end
-		}
-		end--
-	}
-	return 0
-}
+// consumeUTF8Window decodes valid UTF-8 from data and returns (output, rawBytesConsumed).
+// Invalid UTF-8 bytes are replaced with utf8.RuneError (U+FFFD). budget caps the
+// number of raw input bytes consumed, while always consuming at least one rune or
+// invalid byte unless data is empty or hasMore && !utf8.FullRune(data) defers an
+// incomplete multi-byte prefix at buffer end. Callers rely on startShift > 0 or
+// len(data) >= utf8.UTFMax when hasMore is true to guarantee forward progress.
+func consumeUTF8Window(data []byte, budget int, hasMore bool) (string, int) {
+	var out strings.Builder
+	out.Grow(min(len(data), max(budget, 0)))
 
-// firstCompleteRuneLen returns the byte length of the first complete rune in data.
-func firstCompleteRuneLen(data []byte) int {
-	for end := 1; end <= len(data) && end <= 4; end++ {
-		if utf8.Valid(data[:end]) {
-			return end
+	i := 0
+	for i < len(data) {
+		rem := data[i:]
+		if hasMore && !utf8.FullRune(rem) {
+			break
+		}
+		r, size := utf8.DecodeRune(rem)
+		if i > 0 && i+size > budget {
+			break
+		}
+		out.WriteRune(r)
+		i += size
+		if i >= budget {
+			break
 		}
 	}
-	return 0
+
+	return out.String(), i
 }
