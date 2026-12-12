@@ -12,6 +12,38 @@ from graphon.model_runtime.model_providers.base.large_language_model import LLMR
 _ACTION_NAME_KEYS = ("action", "action_name", "tool", "tool_name", "name")
 
 
+def _fence_json_ends_inside_string(code_block: str) -> bool:
+    """Whether the buffered fence content ends inside a JSON string value.
+
+    Preconditions: ``code_block`` is the accumulated fence buffer, starting with
+    the opening fence.
+    Postconditions: returns True only when the first JSON payload (starting at
+    the first ``{`` or ``[``) ends inside an unterminated string, i.e. a closing
+    ``` candidate sits inside a string value and must not close the fence.
+    Returns False when there is no JSON payload or every string is closed.
+    """
+    start = -1
+    for index, char in enumerate(code_block):
+        if char in "{[":
+            start = index
+            break
+    if start < 0:
+        return False
+    in_string = False
+    escape = False
+    for char in code_block[start:]:
+        if escape:
+            escape = False
+        elif in_string:
+            if char == "\\":
+                escape = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+    return in_string
+
+
 class CotAgentOutputParser:
     @classmethod
     def handle_react_stream_output(
@@ -75,8 +107,12 @@ class CotAgentOutputParser:
             try:
                 json_blocks = []
                 for block in blocks:
-                    json_text = re.sub(r"^[a-zA-Z]+\n", "", block.strip(), flags=re.MULTILINE)
-                    json_blocks.append(json.loads(json_text, strict=False))
+                    # No line stripping here: a captured block starts at "{" or
+                    # "[", so a pure-letter line inside it can only sit inside a
+                    # multiline string value, and stripping it would corrupt the
+                    # payload (issue #47832). strict=False already allows literal
+                    # newlines inside strings.
+                    json_blocks.append(json.loads(block.strip(), strict=False))
                 return json_blocks
             except Exception:
                 return []
@@ -115,7 +151,18 @@ class CotAgentOutputParser:
                 delta = response_content[index : index + steps]
                 yield_delta = False
 
-                if not in_json and delta == "`":
+                if delta == "`" and (not in_json or not in_json_string):
+                    if in_json:
+                        # A backtick is not valid JSON outside a string, so the
+                        # in-progress payload started from a stray "{" in prose.
+                        # Flush it as text so the fence can open.
+                        if json_cache:
+                            yield json_cache
+                        in_json = False
+                        json_cache = ""
+                        json_depth = 0
+                        in_json_string = False
+                        json_escape = False
                     last_character = delta
                     code_block_cache += delta
                     code_block_delimiter_count += 1
@@ -201,12 +248,19 @@ class CotAgentOutputParser:
                             for action_json in action_json_list:
                                 yield parse_action(action_json)
                             code_block_cache = ""
-                        else:
-                            index += steps
-                            continue
-
-                    in_code_block = not in_code_block
-                    code_block_delimiter_count = 0
+                            in_code_block = False
+                        elif not _fence_json_ends_inside_string(code_block_cache):
+                            # Not a JSON fence: emit the buffered block verbatim
+                            # and leave the fence so streaming resumes at once.
+                            # (When the scan ends inside a string, the backticks
+                            # sit inside a JSON string value: keep buffering.)
+                            yield code_block_cache
+                            code_block_cache = ""
+                            in_code_block = False
+                        code_block_delimiter_count = 0
+                    else:
+                        in_code_block = True
+                        code_block_delimiter_count = 0
 
                 if not in_code_block:
                     # handle single json
