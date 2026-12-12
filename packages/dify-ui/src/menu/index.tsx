@@ -89,7 +89,7 @@ function MenuInputGroup({ className, ...props }: MenuInputGroupProps) {
   return (
     <InputGroup
       className={cn(
-        'mx-1 mb-1 w-auto min-w-48 gap-0.5 px-2 has-[>input:focus:not([data-highlighted])]:outline-none',
+        'mx-1 mb-1 w-auto min-w-48 gap-0.5 px-2 has-[>input:focus]:not-has-[>input[data-highlighted]]:outline-none',
         className,
       )}
       {...props}
