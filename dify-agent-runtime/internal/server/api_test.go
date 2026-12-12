@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -150,6 +152,52 @@ func TestHealthzHandler(t *testing.T) {
 	body := w.Body.String()
 	if !strings.Contains(body, "ok") {
 		t.Errorf("expected body to contain 'ok', got %s", body)
+	}
+}
+
+func TestListJobsReturnsArray(t *testing.T) {
+	cfg := mustDefaultConfig(t)
+	cfg.AuthToken = ""
+	cfg.StateDir = t.TempDir()
+	cfg.RuntimeDir = t.TempDir()
+	svc := NewService(cfg)
+	svc.db = setupTestDB(t, cfg.StateDir)
+	t.Cleanup(svc.Shutdown)
+	handler := Handler(svc, cfg)
+
+	list := func(path string) []JobInfo {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: HTTP %d: %s", path, w.Code, w.Body)
+		}
+		var result ListJobsResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if result.Jobs == nil {
+			t.Errorf("GET %s: expected jobs to be a JSON array, got %s", path, w.Body)
+		}
+		return result.Jobs
+	}
+
+	if jobs := list("/v1/jobs"); len(jobs) != 0 {
+		t.Errorf("empty database: got %v", jobs)
+	}
+
+	// The exited job has no live tmux session.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	insertTestJob(t, svc.db, "finished", StatusExited)
+	if jobs := list("/v1/jobs?status=running"); len(jobs) != 0 {
+		t.Errorf("expected no running jobs, got %v", jobs)
+	}
+	if jobs := list("/v1/jobs?status=exited"); len(jobs) != 1 || jobs[0].JobID != "finished" {
+		t.Errorf("expected the exited job, got %v", jobs)
 	}
 }
 

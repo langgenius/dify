@@ -540,7 +540,7 @@ func (s *Service) ListJobs(status *JobStatusName, limit int) (*ListJobsResponse,
 		return nil, err
 	}
 
-	var items []JobInfo
+	items := []JobInfo{}
 	for _, row := range rows {
 		view, err := s.GetJobStatus(row.JobID)
 		if err != nil {
