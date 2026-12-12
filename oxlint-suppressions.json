@@ -678,11 +678,6 @@
       "count": 2
     }
   },
-  "web/app/components/app/overview/app-chart-utils.ts": {
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
   "web/app/components/app/overview/embedded/index.tsx": {
     "react/refs": {
       "count": 1
@@ -5719,11 +5714,6 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/agent-detail/monitoring/chart-utils.ts": {
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-detail/sidebar-actions.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -5841,11 +5831,6 @@
   },
   "web/features/agent-v2/external-agent/invocation-trace.tsx": {
     "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/external-agent/monitoring/chart.tsx": {
-    "typescript/no-deprecated": {
       "count": 1
     }
   },
