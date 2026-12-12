@@ -148,6 +148,10 @@ class TestCleanProcessor:
         expected = "Email: , link: [Click](https://site.com)"
         assert CleanProcessor.clean(text, process_rule) == expected
 
+        # Test image nested inside a link preservation
+        text = "[![alt](https://img.example/a.png)](https://example.com/page)"
+        assert CleanProcessor.clean(text, process_rule) == text
+
     def test_clean_remove_urls_emails_keeps_email_like_text_in_markdown_urls(self) -> None:
         """Email-like text inside protected Markdown link/image URLs must not be stripped."""
         process_rule = {"rules": {"pre_processing_rules": [{"id": "remove_urls_emails", "enabled": True}]}}
