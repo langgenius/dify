@@ -195,6 +195,54 @@ describe('Combobox wrappers', () => {
       await screen.getByRole('option', { name: 'Dataset' }).click()
       await expect.element(trigger).toHaveTextContent('workflow')
     })
+
+    it('should render ComboboxIcon with default chevron, support custom children, and react to open trigger state', async () => {
+      const screen = await renderWithSafeViewport(
+        <React.Fragment>
+          <Combobox defaultValue="workflow" items={['workflow', 'dataset']}>
+            <ComboboxTrigger aria-label="Default icon combobox">
+              <ComboboxValue />
+              <ComboboxIcon />
+            </ComboboxTrigger>
+            <ComboboxPortal>
+              <ComboboxPositioner>
+                <ComboboxPopup aria-label="Choose resource">
+                  <ComboboxInput aria-label="Filter resources" />
+                  <ComboboxList>
+                    <ComboboxItem value="workflow">Workflow</ComboboxItem>
+                  </ComboboxList>
+                </ComboboxPopup>
+              </ComboboxPositioner>
+            </ComboboxPortal>
+          </Combobox>
+          <Combobox defaultValue="workflow" items={['workflow']}>
+            <ComboboxTrigger aria-label="Custom icon combobox">
+              <ComboboxValue />
+              <ComboboxIcon>
+                <span data-testid="custom-combobox-icon">+</span>
+              </ComboboxIcon>
+            </ComboboxTrigger>
+          </Combobox>
+        </React.Fragment>,
+      )
+
+      const trigger = screen.getByRole('combobox', { name: 'Default icon combobox' })
+      const triggerElement = trigger.element()
+      const icon = triggerElement.querySelector('[data-dify-combobox-icon]') as HTMLElement | null
+
+      expect(icon).not.toBeNull()
+      expect(icon).toHaveAttribute('aria-hidden', 'true')
+      expect(icon?.querySelector('.i-dify-ui-ri-arrow-down-s-line')).not.toBeNull()
+
+      const restingColor = getComputedStyle(icon!).color
+      await trigger.click()
+      await expect.element(trigger).toHaveAttribute('data-popup-open')
+      await expect.poll(() => getComputedStyle(icon!).color).not.toBe(restingColor)
+
+      const customTrigger = screen.getByRole('combobox', { name: 'Custom icon combobox' }).element()
+      expect(customTrigger.querySelector('.i-dify-ui-ri-arrow-down-s-line')).toBeNull()
+      await expect.element(screen.getByTestId('custom-combobox-icon')).toBeVisible()
+    })
   })
 
   describe('Input group and controls', () => {

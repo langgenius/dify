@@ -93,6 +93,7 @@
   "code.invitation_account_mismatch": "Bu davet başka bir hesaba gönderildi. Davet edilen hesapla oturum açın.",
   "code.knowledge_fs_space_not_found": "Agent bilgi tabanı bulunamadı.",
   "code.limit_exceeded": "Bu işlem, planınızın veya lisansınızın üye, koltuk ya da çalışma alanı sınırını aşar.",
+  "code.log_export_result_not_found": "Bu başarısız günlük dışa aktarma artık kullanılamıyor.",
   "code.malformed_upload_token": "Yükleme bağlantısı hatalı biçimlendirilmiş.",
   "code.member_not_in_tenant": "Üye bu çalışma alanında değil.",
   "code.message_cursor_not_found": "Mesaj listesi değişti. Yenileyip tekrar deneyin.",

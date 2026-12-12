@@ -88,6 +88,8 @@
   "export.noIdentities": "没有匹配的结果。",
   "export.noMatches": "无匹配记录",
   "export.noMatchesDescription": "试试其他时间范围或调整筛选条件。至少有一条匹配记录时才可导出。",
+  "export.notificationFailed": "日志导出失败",
+  "export.notificationReady": "日志导出完成",
   "export.previewAgentDescription": "每组 WebApp 问答或每次 Workflow Agent 节点执行占一行，包含来源、相关 ID、身份、时间、状态及反馈。",
   "export.previewChatflowDescription": "每组问答占一行，包含问题、回答、身份、会话和消息 ID、时间、会话状态及反馈。",
   "export.previewCompletionDescription": "每条生成记录占一行，包含输入、输出、身份、消息 ID、时间及反馈。",

@@ -3,6 +3,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
+  logExportResultDismissHandlers,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
@@ -53,6 +54,7 @@ const fake = setupFakeApi(() => {
   let nextTaskId = taskId
   return {
     console: {
+      workspaces: { current: { logExports: logExportResultDismissHandlers } },
       apps: {
         byAppId: {
           annotations: { count: { get: () => ({ count: 2 }) } },

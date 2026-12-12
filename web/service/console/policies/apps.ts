@@ -43,6 +43,7 @@ function appLogExportPolicies(
   resource: 'conversationLogExports' | 'workflowLogExports',
 ) {
   return logExportMutationPolicies<{ app_id: string }>(
+    consoleQuery,
     ({ app_id }) =>
       consoleQuery.apps.byAppId[resource].latest.get.queryKey({ input: { params: { app_id } } }),
     (params) => consoleQuery.apps.byAppId[resource].byTaskId.get.queryKey({ input: { params } }),
@@ -428,7 +429,7 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
       },
       delete: {
         mutationOptions: {
-          meta: { alsoInvalidate: ['features'] },
+          meta: { alsoInvalidate: ['features', 'workspaces.current.logExports'] },
           onMutate: ({ params }) => markAppDeletionStarted(params.app_id),
           onError: (_error, { params }) => markAppDeletionFailed(params.app_id),
           onSuccess: (_data, { params }, _onMutateResult, context) => {

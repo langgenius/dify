@@ -137,6 +137,10 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # Opt in to post-disable scheduling only while the dedicated worker is running.
 # EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=false
 # EXTERNAL_AGENTS_QUEUE=external_agents
+# Dedicated prefork recycling only: overrides generic MAX_TASKS_PER_CHILD.
+# EXTERNAL_AGENTS_MAX_TASKS_PER_CHILD=2000
+# KiB of child RSS, checked after each task; 0 disables memory-based recycling.
+# EXTERNAL_AGENTS_MAX_MEMORY_PER_CHILD=1048576
 # EXTERNAL_AGENTS_HTTP_CONNECT_SECONDS=5
 # EXTERNAL_AGENTS_HTTP_TIMEOUT_SECONDS=30
 # EXTERNAL_AGENTS_LOGICAL_BUDGET_SECONDS=3600
@@ -475,6 +479,10 @@ OPENDAL_FS_ROOT=${OPENDAL_FS_ROOT-storage}
 # S3_SECRET_KEY=
 # S3_ADDRESS_STYLE=auto
 # S3_USE_AWS_MANAGED_IAM=false
+# Connection and per-socket-read timeouts in seconds; keepalive for pooled connections.
+# S3_CONNECT_TIMEOUT=10
+# S3_READ_TIMEOUT=15
+# S3_TCP_KEEPALIVE=true
 # ARCHIVE_STORAGE_ENABLED=false
 # ARCHIVE_STORAGE_ENDPOINT=
 # ARCHIVE_STORAGE_ARCHIVE_BUCKET=

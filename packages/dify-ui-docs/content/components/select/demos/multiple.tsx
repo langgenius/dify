@@ -1,6 +1,7 @@
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -38,6 +39,7 @@ export function SelectMultipleDemo() {
         <SelectLabel>Allowed file types</SelectLabel>
         <SelectTrigger>
           <SelectValue<FileType, true>>{renderSelected}</SelectValue>
+          <SelectIcon />
         </SelectTrigger>
       </div>
       <SelectContent>

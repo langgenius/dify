@@ -46,21 +46,17 @@ it('keeps help and creation available when the custom evaluator limit disables a
   expect(onClick).not.toHaveBeenCalled()
 })
 
-it('links the custom evaluator guide from its explanation', async () => {
+it('links the doc page from its explanation', async () => {
   const user = userEvent.setup()
   render(
-    <SelectorFooter
-      {...props}
-      infoDocPath="/use-dify/evaluate/custom-evaluators"
-      onClick={vi.fn()}
-    />,
+    <SelectorFooter {...props} infoDocPath="/use-dify/build/workflow-chatflow" onClick={vi.fn()} />,
   )
 
   await user.click(screen.getByRole('button', { name: 'Custom Evaluator' }))
   const docLink = await screen.findByRole('link', { name: /operation\.learnMore/ })
   expect(docLink).toHaveAttribute(
     'href',
-    'https://docs.example.com/use-dify/evaluate/custom-evaluators',
+    'https://docs.example.com/use-dify/build/workflow-chatflow',
   )
   expect(docLink).toHaveAttribute('target', '_blank')
 })

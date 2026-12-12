@@ -13,10 +13,12 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import { KindSection } from './card-parts'
@@ -185,7 +187,8 @@ export function FindingsList({
           }}
         >
           <SelectTrigger aria-label={t(($) => $['tidy.statusFilter'])} className="w-auto min-w-36">
-            {t(($) => $[FINDING_STATUSES[queue.status].label])}
+            <SelectValue>{t(($) => $[FINDING_STATUSES[queue.status].label])}</SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {FILTERABLE_STATUSES.map((status) => (
