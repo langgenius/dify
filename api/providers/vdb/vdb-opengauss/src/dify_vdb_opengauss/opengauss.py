@@ -1,7 +1,7 @@
 import json
 import uuid
 from contextlib import contextmanager
-from typing import Any, override
+from typing import Any, Protocol, override
 
 import psycopg2.extras
 import psycopg2.pool
@@ -70,10 +70,18 @@ USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);
 """
 
 
+class ConnectionPool(Protocol):
+    """The part of a psycopg2 connection pool that ``OpenGauss`` uses."""
+
+    def getconn(self) -> Any: ...
+
+    def putconn(self, conn: Any, /) -> None: ...
+
+
 class OpenGauss(BaseVector):
-    def __init__(self, collection_name: str, config: OpenGaussConfig):
+    def __init__(self, collection_name: str, config: OpenGaussConfig, *, pool: ConnectionPool | None = None):
         super().__init__(collection_name)
-        self.pool = self._create_connection_pool(config)
+        self.pool: ConnectionPool = pool if pool is not None else self._create_connection_pool(config)
         self.table_name = f"embedding_{collection_name}"
         self.pq_enabled = config.enable_pq
 

@@ -18,9 +18,8 @@ if TYPE_CHECKING:
     from dify_vdb_opengauss.opengauss import OpenGauss, OpenGaussConfig
 
 
-def _unpatched_execute_values(*args: object, **kwargs: object) -> None:
-    del args, kwargs
-    raise AssertionError("tests that insert rows must patch psycopg2.extras.execute_values")
+def _execute_values(cur: "_RecordingCursor", sql: str, argslist: Sequence[tuple[object, ...]]) -> None:
+    cur.execute(sql, argslist)
 
 
 def _build_fake_psycopg2_modules() -> dict[str, FakeModule]:
@@ -35,7 +34,7 @@ def _build_fake_psycopg2_modules() -> dict[str, FakeModule]:
             self.kwargs = kwargs
 
     psycopg2_pool.SimpleConnectionPool = SimpleConnectionPool
-    psycopg2_extras.execute_values = _unpatched_execute_values
+    psycopg2_extras.execute_values = _execute_values
 
     psycopg2.pool = psycopg2_pool
     psycopg2.extras = psycopg2_extras
@@ -96,12 +95,10 @@ class _RecordingConnection:
 
 
 class _RecordingPool:
-    """Stands in for ``SimpleConnectionPool``: records its arguments and every connection handed back."""
+    """In-memory ``ConnectionPool`` that counts checkouts and records every connection handed back."""
 
     def __init__(self, connection: _RecordingConnection) -> None:
         self.connection = connection
-        self.args: tuple[object, ...] = ()
-        self.kwargs: dict[str, object] = {}
         self.checkouts = 0
         self.returned: list[_RecordingConnection] = []
 
@@ -109,8 +106,8 @@ class _RecordingPool:
         self.checkouts += 1
         return self.connection
 
-    def putconn(self, connection: _RecordingConnection) -> None:
-        self.returned.append(connection)
+    def putconn(self, conn: _RecordingConnection, /) -> None:
+        self.returned.append(conn)
 
 
 class _RedisCache:
@@ -192,30 +189,22 @@ def _build_vector(
     enable_pq: bool = False,
     cache: _RedisCache | None = None,
 ) -> tuple["OpenGauss", _RecordingPool]:
-    """Construct ``OpenGauss`` normally, with its connection pool and Redis cache served from memory."""
+    """Construct ``OpenGauss`` with an in-memory connection pool and, if given, an in-memory Redis cache."""
     pool = _RecordingPool(_RecordingConnection(cursor))
 
-    def _create_pool(*args: object, **kwargs: object) -> _RecordingPool:
-        pool.args = args
-        pool.kwargs = kwargs
-        return pool
-
-    monkeypatch.setattr(module.psycopg2.pool, "SimpleConnectionPool", _create_pool)
     if cache is not None:
         monkeypatch.setattr(module, "redis_client", cache)
-    return module.OpenGauss("collection_1", _config(module, enable_pq=enable_pq)), pool
+    return module.OpenGauss("collection_1", _config(module, enable_pq=enable_pq), pool=pool), pool
 
 
-def test_init_builds_pool_from_config_and_sets_table_name(
-    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    vector, pool = _build_vector(opengauss_module, monkeypatch, _RecordingCursor())
+def test_init_builds_pool_from_config_and_sets_table_name(opengauss_module: ModuleType) -> None:
+    vector = opengauss_module.OpenGauss("collection_1", _config(opengauss_module))
 
     assert vector.table_name == "embedding_collection_1"
     assert vector.get_type() == "opengauss"
-    assert vector.pool is pool
-    assert pool.args == (1, 5)
-    assert pool.kwargs == {
+    assert isinstance(vector.pool, opengauss_module.psycopg2.pool.SimpleConnectionPool)
+    assert vector.pool.args == (1, 5)
+    assert vector.pool.kwargs == {
         "host": "localhost",
         "port": 6600,
         "user": "postgres",
@@ -300,13 +289,6 @@ def test_create_builds_collection_inserts_then_indexes(
     cursor = _RecordingCursor()
     cache = _RedisCache()
     vector, pool = _build_vector(opengauss_module, monkeypatch, cursor, cache=cache)
-    inserted: list[tuple[str, list[tuple[object, ...]]]] = []
-
-    def _record_values(cur: _RecordingCursor, sql: str, values: list[tuple[object, ...]]) -> None:
-        cur.executed_sql.append(sql)
-        inserted.append((sql, values))
-
-    monkeypatch.setattr(opengauss_module.psycopg2.extras, "execute_values", _record_values)
 
     vector.create([Document(page_content="text", metadata={"doc_id": "seg-1"})], [[0.1, 0.2]])
 
@@ -314,7 +296,7 @@ def test_create_builds_collection_inserts_then_indexes(
     assert "vector(2)" in cursor.executed_sql[0]
     assert cursor.executed_sql[1].startswith("INSERT INTO embedding_collection_1")
     assert "embedding_cosine_embedding_collection_1_idx" in cursor.executed_sql[2]
-    assert inserted[0][1] == [("seg-1", "text", json.dumps({"doc_id": "seg-1"}), [0.1, 0.2])]
+    assert cursor.executed_params[1] == [("seg-1", "text", json.dumps({"doc_id": "seg-1"}), [0.1, 0.2])]
     assert cache.values == {
         "vector_indexing_collection_1": (1, 3600),
         "vector_index_collection_1": (1, 3600),
@@ -325,13 +307,8 @@ def test_create_builds_collection_inserts_then_indexes(
 def test_add_texts_skips_documents_without_metadata(
     opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    vector, _ = _build_vector(opengauss_module, monkeypatch, _RecordingCursor())
-    inserted: list[tuple[str, list[tuple[object, ...]]]] = []
-    monkeypatch.setattr(
-        opengauss_module.psycopg2.extras,
-        "execute_values",
-        lambda cur, sql, values: inserted.append((sql, values)),
-    )
+    cursor = _RecordingCursor()
+    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor)
     # Document.metadata cannot be None, so a plain record stands in for the metadata-less input add_texts skips.
     docs: list[Any] = [
         Document(page_content="text-1", metadata={"doc_id": "seg-1", "document_id": "d-1"}),
@@ -341,11 +318,9 @@ def test_add_texts_skips_documents_without_metadata(
     ids = vector.add_texts(docs, [[0.1], [0.2]])
 
     assert ids == ["seg-1"]
-    assert inserted == [
-        (
-            "INSERT INTO embedding_collection_1 (id, text, meta, embedding) VALUES %s",
-            [("seg-1", "text-1", json.dumps({"doc_id": "seg-1", "document_id": "d-1"}), [0.1])],
-        )
+    assert cursor.executed_sql == ["INSERT INTO embedding_collection_1 (id, text, meta, embedding) VALUES %s"]
+    assert cursor.executed_params == [
+        [("seg-1", "text-1", json.dumps({"doc_id": "seg-1", "document_id": "d-1"}), [0.1])]
     ]
 
 
@@ -442,15 +417,13 @@ def test_search_by_vector_and_full_text(opengauss_module: ModuleType, monkeypatc
     assert cursor.executed_params == [("'hello world'", "'hello world'")]
 
 
-@pytest.mark.parametrize("method", ["search_by_vector", "search_by_full_text"])
-def test_search_validates_top_k_before_querying(
-    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch, method: str
-) -> None:
+def test_search_validates_top_k_before_querying(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     vector, pool = _build_vector(opengauss_module, monkeypatch, _RecordingCursor())
-    query: object = [0.1, 0.2] if method == "search_by_vector" else "query"
 
     with pytest.raises(ValueError, match="top_k must be a positive integer"):
-        getattr(vector, method)(query, top_k=0)
+        vector.search_by_vector([0.1, 0.2], top_k=0)
+    with pytest.raises(ValueError, match="top_k must be a positive integer"):
+        vector.search_by_full_text("query", top_k=0)
 
     assert pool.checkouts == 0
 
