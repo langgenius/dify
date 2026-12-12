@@ -12,7 +12,7 @@ PostgreSQL only. MySQL-compatible backends do not use postgresql_where and keep
 the generated column and its unique constraint unchanged.
 
 Revision ID: c2abd6db86fe
-Revises: 3cf8b601ae72
+Revises: b7e4c9a21f58
 Create Date: 2026-12-09 10:00:00.000000
 
 """
@@ -22,7 +22,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "c2abd6db86fe"
-down_revision = "3cf8b601ae72"
+down_revision = "b7e4c9a21f58"
 branch_labels = None
 depends_on = None
 
