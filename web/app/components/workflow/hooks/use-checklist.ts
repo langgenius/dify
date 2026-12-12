@@ -64,12 +64,12 @@ import { getToolAuthorizationTab } from '../nodes/tool/authorization-config'
 import { useStore, useWorkflowStore } from '../store/workflow'
 import { BlockEnum, isTriggerNode } from '../types'
 import { getDataSourceCheckParams } from '../utils/data-source'
+import { getEndOutputConflicts } from '../utils/end-output-conflicts'
 import { getNodeCatalogType } from '../utils/node'
 import { extractPluginId } from '../utils/plugin'
 import { isNodePluginMissing } from '../utils/plugin-install-check'
 import { getToolCheckParams } from '../utils/tool'
 import { getTriggerCheckParams } from '../utils/trigger'
-import { normalizeWorkflowOutputName } from '../utils/variable'
 import { getValidTreeNodes, getWorkflowPathDepthIssue } from '../utils/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import useNodesAvailableVarList, {
@@ -187,33 +187,28 @@ const getEndUserAuthTriggerConflictNodeIds = (nodes: Node[]) => {
 
 const getDuplicateEndOutputMessages = (
   nodes: Node[],
+  edges: readonly (Pick<Edge, 'source' | 'target'> &
+    Partial<Pick<Edge, 'sourceHandle' | 'data'>>)[],
   t: ReturnType<typeof useTranslation>['t'],
 ) => {
-  const variableOccurrences = new Map<string, string[]>()
-
-  nodes.forEach((node) => {
-    if (node.type !== CUSTOM_NODE || node.data.type !== BlockEnum.End) return
-
-    const outputs = (node.data as { outputs?: Array<{ variable?: string }> }).outputs || []
-    outputs.forEach((output) => {
-      const variable = normalizeWorkflowOutputName(output.variable)
-      if (!variable) return
-
-      const occurrences = variableOccurrences.get(variable) || []
-      occurrences.push(node.id)
-      variableOccurrences.set(variable, occurrences)
-    })
-  })
-
   const nodeMessages = new Map<string, string[]>()
-  variableOccurrences.forEach((nodeIds, variable) => {
-    if (nodeIds.length <= 1) return
 
-    Array.from(new Set(nodeIds)).forEach((nodeId) => {
-      const messages = nodeMessages.get(nodeId) || []
-      messages.push(t(($) => $['errorMsg.duplicateOutputVariable'], { ns: 'workflow', variable }))
-      nodeMessages.set(nodeId, messages)
-    })
+  getEndOutputConflicts(
+    nodes.filter((node) => node.type === CUSTOM_NODE),
+    edges,
+  ).forEach((conflicts, nodeId) => {
+    nodeMessages.set(
+      nodeId,
+      conflicts.map(({ variable, kind, types }) =>
+        kind === 'conflictingTypes'
+          ? t(($) => $['errorMsg.conflictingOutputVariableTypes'], {
+              ns: 'workflow',
+              variable,
+              types: (types ?? []).join(', '),
+            })
+          : t(($) => $['errorMsg.duplicateOutputVariable'], { ns: 'workflow', variable }),
+      ),
+    )
   })
 
   return nodeMessages
@@ -222,13 +217,16 @@ const getDuplicateEndOutputMessages = (
 // Hover and selection update edge objects without changing which nodes are connected.
 export const useWorkflowConnections = () =>
   useReactFlowStore(
-    (state): readonly Pick<Edge, 'source' | 'target'>[] => state.edges,
+    (state): readonly Pick<Edge, 'source' | 'target' | 'sourceHandle' | 'data'>[] => state.edges,
     (previous, current) =>
       previous === current ||
       (previous.length === current.length &&
         previous.every(
           (edge, index) =>
-            edge.source === current[index]!.source && edge.target === current[index]!.target,
+            edge.source === current[index]!.source &&
+            edge.target === current[index]!.target &&
+            edge.sourceHandle === current[index]!.sourceHandle &&
+            Boolean(edge.data?._isTemp) === Boolean(current[index]!.data?._isTemp),
         )),
   )
 
@@ -512,7 +510,7 @@ export const useChecklist = (
 
   const needWarningNodes = useMemo<ChecklistItem[]>(() => {
     const list: ChecklistItem[] = []
-    const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
+    const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, connections, t)
     const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
     const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
 
@@ -785,6 +783,7 @@ export const useChecklist = (
   }, [
     nodes,
     filteredNodes,
+    connections,
     validNodeIds,
     shouldCheckStartNode,
     nodesExtraData,
@@ -962,7 +961,7 @@ export const useChecklistBeforePublish = ({
     }
 
     const { dataSourceList, environmentVariables = [] } = workflowStore.getState()
-    const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
+    const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, edges, t)
     const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
     const knowledgeBaseEmbeddingProviders = [
       ...new Set(
