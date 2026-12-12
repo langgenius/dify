@@ -20,7 +20,7 @@ from core.workflow import node_factory
 from core.workflow import template_rendering as workflow_template_rendering
 from core.workflow.llm_node import DifyLLMNode
 from core.workflow.node_factory import DifyNodeFactory, get_node_type_classes_mapping
-from core.workflow.node_runtime import DifyPreparedLLM
+from core.workflow.node_runtime import DifyPreparedLLM, DifyToolFileManager
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType
@@ -84,6 +84,36 @@ class DummyDocumentExtractorNode(DummyNode):
 
 def _knowledge_index_files() -> UploadFileCreator:
     return create_autospec(UploadFileCreator, instance=True)
+
+
+def _build_node_factory(
+    *,
+    tenant_id: str = "tenant-id",
+    app_id: str = "app-id",
+    user_id: str = "user-id",
+    user_from: UserFrom = UserFrom.ACCOUNT,
+    invoke_from: InvokeFrom = InvokeFrom.DEBUGGER,
+    runtime_state: RuntimeState | None = None,
+    use_workflow_tool_containers: bool = True,
+) -> DifyNodeFactory:
+    resolved_runtime_state = (
+        RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow-id")
+        if runtime_state is None
+        else runtime_state
+    )
+    return DifyNodeFactory(
+        init_params=build_test_graph_init_params(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            user_id=user_id,
+            user_from=user_from,
+            invoke_from=invoke_from,
+        ),
+        runtime_state=resolved_runtime_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=_knowledge_index_files(),
+        use_workflow_tool_containers=use_workflow_tool_containers,
+    )
 
 
 class TestNodeFactoryCases:
@@ -668,36 +698,9 @@ class TestNodeFactoryCasesWorkflow:
 
     class TestDifyNodeFactoryCreateNode:
         @pytest.fixture
-        def factory(self):
-            factory = object.__new__(node_factory.DifyNodeFactory)
-            factory.init_params = build_test_graph_init_params(
-                tenant_id="tenant-id", app_id="app-id", user_id="user-id"
-            )
-            factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
-            factory._dify_context = factory._resolve_dify_context(factory.init_params.run_context)
-            factory._use_workflow_tool_containers = True
-            factory._knowledge_retrieval = make_knowledge_retriever()
-            factory._knowledge_index_files = _knowledge_index_files()
-            factory._code_executor = sentinel.code_executor
-            factory._code_limits = sentinel.code_limits
-            factory._jinja2_template_renderer = sentinel.jinja2_template_renderer
-            factory._template_transform_max_output_length = 2048
-            factory._http_request_http_client = sentinel.http_client
-            factory._remote_file_http_client = sentinel.remote_file_http_client
-            factory._bound_tool_file_manager_factory = MagicMock(return_value=sentinel.tool_file_manager)
-            factory._file_reference_factory = sentinel.file_reference_factory
-            factory._prompt_message_serializer = sentinel.prompt_message_serializer
-            factory._retriever_attachment_loader = sentinel.retriever_attachment_loader
-            factory._llm_file_saver = sentinel.llm_file_saver
-            factory._human_input_runtime = sentinel.human_input_runtime
-            factory._tool_runtime = sentinel.tool_runtime
-            factory._http_request_file_manager = sentinel.file_manager
-            factory._document_extractor_unstructured_api_config = sentinel.unstructured_api_config
-            factory._http_request_config = sentinel.http_request_config
-            factory._llm_credentials_provider = sentinel.credentials_provider
-            factory._llm_model_factory = sentinel.model_factory
-            factory._build_retriever_attachment_loader = MagicMock(return_value=sentinel.retriever_attachment_loader)
-            return factory
+        def factory(self, config_overrides: Callable[..., None]) -> DifyNodeFactory:
+            config_overrides(TEMPLATE_TRANSFORM_MAX_LENGTH=2048)
+            return _build_node_factory()
 
         def test_rejects_unknown_node_type(self, factory):
             with pytest.raises(ValueError, match="No class mapping found for node type: missing"):
@@ -853,28 +856,26 @@ class TestNodeFactoryCasesWorkflow:
             assert kwargs["runtime_state"] is factory.runtime_state
 
             if constructor_name == "CodeNode":
-                assert kwargs["code_executor"] is sentinel.code_executor
-                assert kwargs["code_limits"] is sentinel.code_limits
+                assert kwargs["code_executor"] is factory._code_executor
+                assert kwargs["code_limits"] is factory._code_limits
             elif constructor_name == "TemplateTransformNode":
-                assert kwargs["jinja2_template_renderer"] is sentinel.jinja2_template_renderer
+                assert kwargs["jinja2_template_renderer"] is factory._jinja2_template_renderer
                 assert kwargs["max_output_length"] == 2048
             elif constructor_name == "HttpRequestNode":
-                assert kwargs["http_request_config"] is sentinel.http_request_config
-                assert kwargs["http_client"] is sentinel.http_client
+                assert kwargs["http_request_config"] is factory._http_request_config
+                assert kwargs["http_client"] is factory._http_request_http_client
                 assert kwargs["tool_file_manager_factory"] is factory._bound_tool_file_manager_factory
-                assert kwargs["file_manager"] is sentinel.file_manager
-                assert kwargs["file_reference_factory"] is sentinel.file_reference_factory
-                factory._bound_tool_file_manager_factory.assert_not_called()
+                assert kwargs["file_manager"] is factory._http_request_file_manager
+                assert kwargs["file_reference_factory"] is factory._file_reference_factory
             elif constructor_name == "HumanInputNode":
                 assert kwargs["hitl_callback"] is sentinel.hitl_callback
                 factory._build_human_input_callback.assert_called_once()
             elif constructor_name == "ToolNode":
-                assert kwargs["tool_file_manager"] is sentinel.tool_file_manager
-                assert kwargs["runtime"] is sentinel.tool_runtime
-                factory._bound_tool_file_manager_factory.assert_called_once_with()
+                assert isinstance(kwargs["tool_file_manager"], DifyToolFileManager)
+                assert kwargs["runtime"] is factory._tool_runtime
             elif constructor_name == "DocumentExtractorNode":
-                assert kwargs["unstructured_api_config"] is sentinel.unstructured_api_config
-                assert kwargs["http_client"] is sentinel.remote_file_http_client
+                assert kwargs["unstructured_api_config"] is factory._document_extractor_unstructured_api_config
+                assert kwargs["http_client"] is factory._remote_file_http_client
 
         def test_human_input_node_receives_built_hitl_callback(
             self,
@@ -912,7 +913,7 @@ class TestNodeFactoryCasesWorkflow:
             assert result is created_node
             kwargs = constructor.call_args.kwargs
             assert kwargs["tool_file_manager"] is sentinel.tool_file_manager
-            assert kwargs["runtime"] is sentinel.tool_runtime
+            assert kwargs["runtime"] is factory._tool_runtime
             assert "tool_file_manager_factory" not in kwargs
             factory._bound_tool_file_manager_factory.assert_called_once_with()
 
@@ -985,13 +986,16 @@ class TestNodeFactoryCasesWorkflow:
                     "vision": {"enabled": False},
                 }
             )
-            factory.runtime_state.variable_pool.get.return_value = ObjectSegment(
-                value={
-                    "provider": "new-provider",
-                    "name": "new-model",
-                    "mode": "chat",
-                    "completion_params": {"temperature": 0.8},
-                }
+            factory.runtime_state.variable_pool.add(
+                ("env", "for_summarize"),
+                ObjectSegment(
+                    value={
+                        "provider": "new-provider",
+                        "name": "new-model",
+                        "mode": "chat",
+                        "completion_params": {"temperature": 0.8},
+                    }
+                ),
             )
 
             result = factory._resolve_llm_model_reference(node_data)
@@ -1000,7 +1004,6 @@ class TestNodeFactoryCasesWorkflow:
             assert result.model.name == "new-model"
             assert result.model.mode == node_data.model.mode
             assert result.model.completion_params == {"temperature": 0.8}
-            factory.runtime_state.variable_pool.get.assert_called_once_with(("env", "for_summarize"))
 
         def test_resolve_llm_model_reference_keeps_node_parameters_for_legacy_variable(self, factory):
             node_data = LLMNodeData.model_validate(
@@ -1019,8 +1022,9 @@ class TestNodeFactoryCasesWorkflow:
                     "vision": {"enabled": False},
                 }
             )
-            factory.runtime_state.variable_pool.get.return_value = ObjectSegment(
-                value={"provider": "new-provider", "name": "new-model", "mode": "chat"}
+            factory.runtime_state.variable_pool.add(
+                ("env", "for_summarize"),
+                ObjectSegment(value={"provider": "new-provider", "name": "new-model", "mode": "chat"}),
             )
 
             result = factory._resolve_llm_model_reference(node_data)
@@ -1039,8 +1043,9 @@ class TestNodeFactoryCasesWorkflow:
                     "vision": {"enabled": False},
                 }
             )
-            factory.runtime_state.variable_pool.get.return_value = ObjectSegment(
-                value={"provider": "provider", "name": "model", "mode": "completion"}
+            factory.runtime_state.variable_pool.add(
+                ("env", "shared_model"),
+                ObjectSegment(value={"provider": "provider", "name": "model", "mode": "completion"}),
             )
 
             with pytest.raises(ValueError, match="uses mode 'completion'.*uses mode 'chat'"):
@@ -1058,8 +1063,6 @@ class TestNodeFactoryCasesWorkflow:
                     "vision": {"enabled": False},
                 }
             )
-            factory.runtime_state.variable_pool.get.return_value = None
-
             with pytest.raises(ValueError, match="shared_model.*not found"):
                 factory._resolve_llm_model_reference(node_data)
 
@@ -1076,10 +1079,14 @@ class TestNodeFactoryCasesWorkflow:
                 }
             )
 
+            factory.runtime_state.variable_pool.add(
+                ("conversation", "shared_model"),
+                ObjectSegment(value={"provider": "other-provider", "name": "other-model", "mode": "chat"}),
+            )
+
             result = factory._resolve_llm_model_reference(node_data)
 
             assert result is node_data
-            factory.runtime_state.variable_pool.get.assert_not_called()
 
         def test_build_llm_compatible_node_init_kwargs_uses_polling_wrapper_for_polling_llm_node(self, factory):
             node_data = LLMNodeData.model_validate(
@@ -1384,15 +1391,13 @@ class TestNodeFactoryCasesWorkflow:
             )
 
             assert "retriever_attachment_loader" not in kwargs
-            assert kwargs["prompt_message_serializer"] is sentinel.prompt_message_serializer
+            assert kwargs["prompt_message_serializer"] is factory._prompt_message_serializer
             factory._build_retriever_attachment_loader.assert_not_called()
 
     class TestDifyNodeFactoryRetrieverAttachmentAccess:
         @pytest.fixture
-        def factory(self):
-            factory = object.__new__(node_factory.DifyNodeFactory)
-            factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
-            return factory
+        def factory(self) -> DifyNodeFactory:
+            return _build_node_factory()
 
         def test_retriever_attachment_loader_is_typed_for_llm_node_data_only(self):
             annotations = node_factory.DifyNodeFactory._build_retriever_attachment_loader.__annotations__
@@ -1401,15 +1406,18 @@ class TestNodeFactoryCasesWorkflow:
 
         def test_build_retriever_attachment_loader_uses_llm_context_selector(self, factory):
             factory._file_reference_factory = sentinel.file_reference_factory
-            factory.runtime_state.variable_pool.get.return_value = ArrayObjectSegment(
-                value=[
-                    {
-                        "metadata": {
-                            "_source": "knowledge",
-                            "segment_id": "allowed-segment",
+            factory.runtime_state.variable_pool.add(
+                ["knowledge-node", "result"],
+                ArrayObjectSegment(
+                    value=[
+                        {
+                            "metadata": {
+                                "_source": "knowledge",
+                                "segment_id": "allowed-segment",
+                            }
                         }
-                    }
-                ]
+                    ]
+                ),
             )
             node_data = LLMNodeData.model_validate(
                 {
@@ -1426,20 +1434,35 @@ class TestNodeFactoryCasesWorkflow:
 
             assert loader._segment_access_checker is not None
             assert loader._segment_access_checker("allowed-segment") is True
-            factory.runtime_state.variable_pool.get.assert_called_once_with(["knowledge-node", "result"])
+            assert loader._segment_access_checker("other-segment") is False
 
         def test_checker_rejects_missing_context_selector_without_reading_variable_pool(self, factory):
+            factory.runtime_state.variable_pool.add(
+                ["knowledge-node", "result"],
+                ArrayObjectSegment(
+                    value=[
+                        {
+                            "metadata": {
+                                "_source": "knowledge",
+                                "segment_id": "segment-id",
+                            }
+                        }
+                    ]
+                ),
+            )
+
             checker = factory._build_retriever_segment_access_checker(None)
 
             assert checker("segment-id") is False
-            factory.runtime_state.variable_pool.get.assert_not_called()
 
         def test_checker_rejects_non_knowledge_context_items(self, factory):
-            factory.runtime_state.variable_pool.get.return_value = ArrayObjectSegment.model_construct(
-                value=[
-                    "plain-text",
-                    {"metadata": "not-a-mapping"},
-                ]
+            factory.runtime_state.variable_pool.variable_dictionary["knowledge-node"]["result"] = (
+                ArrayObjectSegment.model_construct(
+                    value=[
+                        "plain-text",
+                        {"metadata": "not-a-mapping"},
+                    ]
+                )
             )
 
             checker = factory._build_retriever_segment_access_checker(["knowledge-node", "result"])
@@ -1447,46 +1470,58 @@ class TestNodeFactoryCasesWorkflow:
             assert checker("segment-id") is False
 
         def test_checker_rejects_non_array_context_value(self, factory):
-            factory.runtime_state.variable_pool.get.return_value = StringSegment(value="not knowledge context")
+            factory.runtime_state.variable_pool.add(
+                ["knowledge-node", "result"],
+                StringSegment(value="not knowledge context"),
+            )
 
             checker = factory._build_retriever_segment_access_checker(["knowledge-node", "result"])
 
             assert checker("segment-id") is False
 
         def test_checker_allows_only_segments_from_selected_knowledge_context(self, factory):
-            factory.runtime_state.variable_pool.get.return_value = ArrayObjectSegment(
-                value=[
-                    {
-                        "metadata": {
-                            "_source": "knowledge",
-                            "segment_id": "allowed-segment",
+            factory.runtime_state.variable_pool.add(
+                ["knowledge-node", "result"],
+                ArrayObjectSegment(
+                    value=[
+                        {
+                            "metadata": {
+                                "_source": "knowledge",
+                                "segment_id": "allowed-segment",
+                            }
                         }
-                    }
-                ]
+                    ]
+                ),
             )
 
             checker = factory._build_retriever_segment_access_checker(["knowledge-node", "result"])
 
             assert checker("allowed-segment") is True
             assert checker("other-segment") is False
-            factory.runtime_state.variable_pool.get.assert_any_call(["knowledge-node", "result"])
 
     class TestDifyNodeFactoryModelInstance:
         @pytest.fixture
-        def factory(self):
-            factory = object.__new__(node_factory.DifyNodeFactory)
-            factory._llm_credentials_provider = sentinel.credentials_provider
-            factory._llm_model_factory = sentinel.model_factory
-            return factory
+        def factory(self) -> DifyNodeFactory:
+            return _build_node_factory()
 
-        def test_delegates_to_fetch_model_config(self, monkeypatch: pytest.MonkeyPatch, factory):
-            node_data_model = SimpleNamespace(
-                provider="provider",
-                name="model",
-                mode="chat",
-                completion_params={"temperature": 0.3, "stop": ["Human:"]},
+        def test_delegates_to_fetch_model_config(
+            self, monkeypatch: pytest.MonkeyPatch, factory: DifyNodeFactory
+        ) -> None:
+            node_data = LLMNodeData.model_validate(
+                {
+                    "type": BuiltinNodeTypes.LLM,
+                    "title": "LLM",
+                    "model": {
+                        "provider": "provider",
+                        "name": "model",
+                        "mode": "chat",
+                        "completion_params": {"temperature": 0.3, "stop": ["Human:"]},
+                    },
+                    "prompt_template": [{"role": "system", "text": "x"}],
+                    "context": {"enabled": False, "variable_selector": []},
+                    "vision": {"enabled": False},
+                }
             )
-            node_data = SimpleNamespace(model=node_data_model)
             model_type_instance = MagicMock()
             model_instance = SimpleNamespace(
                 model_type_instance=model_type_instance,
@@ -1503,9 +1538,9 @@ class TestNodeFactoryCasesWorkflow:
             assert result.stop == ("Human:",)
             assert result.model_type_instance is model_type_instance
             fetch_model_config.assert_called_once_with(
-                node_data_model=node_data_model,
-                credentials_provider=sentinel.credentials_provider,
-                model_factory=sentinel.model_factory,
+                node_data_model=node_data.model,
+                credentials_provider=factory._llm_credentials_provider,
+                model_factory=factory._llm_model_factory,
             )
 
         def test_propagates_fetch_model_config_errors(self, monkeypatch: pytest.MonkeyPatch, factory):
@@ -1517,24 +1552,28 @@ class TestNodeFactoryCasesWorkflow:
 
     class TestDifyNodeFactoryMemory:
         @pytest.fixture
-        def factory(self):
-            factory = object.__new__(node_factory.DifyNodeFactory)
-            factory._dify_context = SimpleNamespace(app_id="app-id")
-            factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
-            return factory
+        def factory(self) -> DifyNodeFactory:
+            return _build_node_factory()
 
         def test_returns_none_when_memory_is_not_configured(self, factory):
+            factory.runtime_state.variable_pool.add(
+                ("sys", "conversation_id"),
+                StringSegment(value="conversation-id"),
+            )
+
             result = factory._build_memory_for_llm_node(
                 node_data=SimpleNamespace(memory=None),
                 model_instance=sentinel.model_instance,
             )
 
             assert result is None
-            factory.runtime_state.variable_pool.get.assert_not_called()
 
         def test_uses_string_segment_conversation_id(self, monkeypatch: pytest.MonkeyPatch, factory):
             memory_config = sentinel.memory_config
-            factory.runtime_state.variable_pool.get.return_value = StringSegment(value="conversation-id")
+            factory.runtime_state.variable_pool.add(
+                ("sys", "conversation_id"),
+                StringSegment(value="conversation-id"),
+            )
             fetch_memory = MagicMock(return_value=sentinel.memory)
             monkeypatch.setattr(node_factory, "fetch_memory", fetch_memory)
 
@@ -1544,7 +1583,6 @@ class TestNodeFactoryCasesWorkflow:
             )
 
             assert result is sentinel.memory
-            factory.runtime_state.variable_pool.get.assert_called_once_with(("sys", "conversation_id"))
             fetch_memory.assert_called_once_with(
                 conversation_id="conversation-id",
                 app_id="app-id",
@@ -1554,7 +1592,7 @@ class TestNodeFactoryCasesWorkflow:
 
         def test_ignores_non_string_segment_conversation_ids(self, monkeypatch: pytest.MonkeyPatch, factory):
             memory_config = sentinel.memory_config
-            factory.runtime_state.variable_pool.get.return_value = sentinel.segment
+            factory.runtime_state.variable_pool.variable_dictionary["sys"]["conversation_id"] = sentinel.segment
             fetch_memory = MagicMock(return_value=sentinel.memory)
             monkeypatch.setattr(node_factory, "fetch_memory", fetch_memory)
 
