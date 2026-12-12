@@ -30,10 +30,11 @@ describe('usePipelineConfig', () => {
     createElement(
       QueryClientProvider,
       { client },
-      createElement(EditorResourceScope, {
-        resource: { kind: 'knowledge-pipeline', pipelineId },
-        children: createElement(WorkflowContext.Provider, { value: store }, children),
-      }),
+      createElement(
+        EditorResourceScope,
+        { resource: { kind: 'knowledge-pipeline', pipelineId } },
+        createElement(WorkflowContext.Provider, { value: store }, children),
+      ),
     )
 
   beforeEach(() => {

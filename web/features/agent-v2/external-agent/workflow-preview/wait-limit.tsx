@@ -10,6 +10,7 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -121,6 +122,7 @@ export function ExternalAgentWaitLimit({
               </SelectLabel>
               <SelectTrigger aria-describedby={helpId} className="w-50 shrink-0">
                 <SelectValue />
+                <SelectIcon />
               </SelectTrigger>
             </div>
             <SelectContent className="bg-components-panel-bg-blur backdrop-blur-sm">

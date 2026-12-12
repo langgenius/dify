@@ -19,6 +19,7 @@ from dify_agent.layers.shell.layer import (
     DEFAULT_TERMINATE_GRACE_SECONDS,
     ShellSession,
     State,
+    render_prompt_observation_from_result,
 )
 from dify_agent.adapters.shell.protocols import (
     ShellCommandResult,
@@ -197,7 +198,7 @@ def test_shell_layer_uses_sandbox_layout_for_home_and_workspace_cwd() -> None:
         del timeout
         if script == "pwd":
             assert cwd == expected_workspace_cwd
-            assert env == {"HOME": expected_home}
+            assert env == {"HOME": expected_home, "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
             return _command_result("user-job", status="exited", done=True, exit_code=0, output=expected_home, offset=13)
         raise AssertionError(f"Unexpected script: {script!r}")
 
@@ -221,7 +222,7 @@ def test_shell_layer_tools_map_inputs_and_maintain_offsets_with_tail_end() -> No
     def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
         assert script == "pwd"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "user-job",
             status="running",
@@ -314,7 +315,7 @@ def test_shell_run_keeps_original_offset_when_tail_lookup_fails_for_truncated_ou
     def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
         assert script == "pwd"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "user-job",
             status="running",
@@ -378,6 +379,99 @@ def test_shell_run_formats_large_non_truncated_output_without_tail_lookup() -> N
         assert "-tail" in output
 
     asyncio.run(scenario())
+    assert commands.tail_calls == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "edge_bytes"),
+    [
+        pytest.param("A" * 4096, 4096, id="exact-edge-4096"),
+        pytest.param("A" * 4097, 4096, id="edge-plus-one-4097"),
+        pytest.param("A" * 3000 + "MIDDLE_MARKER" + "Z" * 3000, 4096, id="mid-range-6013"),
+        pytest.param("A" * 4090 + "MIDDLE_MARKER" + "Z" * 4089, 4096, id="exact-budget-8192"),
+        pytest.param("a" * 4095 + "中" * 100, 4096, id="utf8-straddling-edge"),
+        pytest.param("B" * 32, 16, id="custom-edge-exact-budget-32"),
+    ],
+)
+def test_render_prompt_observation_preserves_non_truncated_output_within_budget(
+    payload: str,
+    edge_bytes: int,
+) -> None:
+    expected_offset = len(payload.encode("utf-8"))
+    result = _command_result(
+        "job-within-budget",
+        status="exited",
+        done=True,
+        exit_code=0,
+        output=payload,
+        offset=expected_offset,
+        truncated=False,
+        output_path="/tmp/output.log",
+    )
+    commands = FakeCommands()
+
+    observation = asyncio.run(render_prompt_observation_from_result(commands, result, edge_bytes=edge_bytes))
+
+    assert observation.text == payload
+    assert observation.output_path == "/tmp/output.log"
+    assert observation.offset == expected_offset
+    assert commands.tail_calls == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "edge_bytes", "omitted_marker", "chars_within_budget"),
+    [
+        pytest.param("A" * 4096 + "!" + "Z" * 4096, 4096, "!", False, id="budget-plus-one-8193"),
+        pytest.param(
+            "H" * 11 + "中" * 1400 + "MIDDLE_MARKER" + "中" * 1400 + "T" * 11,
+            4096,
+            "MIDDLE_MARKER",
+            True,
+            id="utf8-bytes-over-budget",
+        ),
+        pytest.param("A" * 16 + "!" + "Z" * 16, 16, "!", False, id="custom-edge-budget-plus-one-33"),
+    ],
+)
+def test_render_prompt_observation_truncates_non_truncated_output_over_budget(
+    payload: str,
+    edge_bytes: int,
+    omitted_marker: str,
+    chars_within_budget: bool,
+) -> None:
+    max_output_size_bytes = 2 * edge_bytes
+    payload_bytes = len(payload.encode("utf-8"))
+    assert payload_bytes > max_output_size_bytes
+    if chars_within_budget:
+        assert len(payload) <= max_output_size_bytes
+
+    result = _command_result(
+        "job-over-budget",
+        status="exited",
+        done=True,
+        exit_code=0,
+        output=payload,
+        offset=payload_bytes,
+        truncated=False,
+        output_path="/tmp/output.log",
+    )
+    commands = FakeCommands()
+
+    observation = asyncio.run(render_prompt_observation_from_result(commands, result, edge_bytes=edge_bytes))
+
+    head, marker, tail, path_hint = observation.text.splitlines()
+    assert len(head.encode("utf-8")) <= edge_bytes
+    assert len(tail.encode("utf-8")) <= edge_bytes
+    assert payload.startswith(head)
+    assert payload.endswith(tail)
+    assert len(head.encode("utf-8")) + len(tail.encode("utf-8")) < payload_bytes
+    assert omitted_marker not in observation.text
+    assert (
+        marker
+        == f"... (truncated in middle because the max output size is limited to {max_output_size_bytes} bytes) ..."
+    )
+    assert path_hint == "(check the /tmp/output.log for full output)"
+    assert observation.output_path == "/tmp/output.log"
+    assert observation.offset == payload_bytes
     assert commands.tail_calls == []
 
 
@@ -671,7 +765,7 @@ def test_run_remote_script_complete_uses_read_output_before_wait_and_deletes_job
         events.append("run")
         assert script == "printf 'abcdefghi'"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result("remote-job", status="running", done=False, output="abc", offset=3, truncated=True)
 
     def wait_handler(job_id: str, offset: int, timeout: float) -> ShellCommandResult:
@@ -709,7 +803,7 @@ def test_run_remote_script_complete_uses_agent_specific_home_and_workspace_cwd()
         del timeout
         assert script == "pwd"
         assert cwd == expected_workspace_cwd
-        assert env == {"HOME": expected_home}
+        assert env == {"HOME": expected_home, "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "remote-job",
             status="exited",
@@ -738,7 +832,11 @@ def test_run_remote_script_complete_passes_config_env_values_to_shellctl_env() -
         del timeout
         assert script == "printenv API_TOKEN"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1", "API_TOKEN": "inline-secret-value"}
+        assert env == {
+            "HOME": "/home/agent-1",
+            "API_TOKEN": "inline-secret-value",
+            "DIFY_AGENT_WORKSPACE_ID": "tenant-1",
+        }
         return _command_result(
             "remote-job",
             status="exited",
@@ -773,7 +871,7 @@ def test_run_remote_script_uses_agent_specific_home_and_workspace_cwd() -> None:
         del timeout
         assert script == "pwd"
         assert cwd == expected_workspace_cwd
-        assert env == {"HOME": expected_home}
+        assert env == {"HOME": expected_home, "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "remote-job",
             status="exited",
@@ -801,7 +899,7 @@ def test_run_remote_script_complete_returns_incomplete_reason_for_output_limit()
     def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
         del script, timeout
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "remote-job",
             status="running",
@@ -847,7 +945,7 @@ def test_run_remote_script_complete_returns_incomplete_reason_for_timeout(
         nonlocal now
         assert script == "sleep 10"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         assert timeout == pytest.approx(60.0, rel=0, abs=0.01)
         now = 161.0
         return _command_result("remote-job", status="running", done=False, output="hello", offset=5)

@@ -3,6 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -39,6 +40,7 @@ const LanguageSelect = ({ currentLanguage, onSelect, disabled }: ILanguageSelect
         )}
       >
         <SelectValue placeholder={<span>&nbsp;</span>} />
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent className="w-max">
         {supportedLanguages.map(({ prompt_name }) => (

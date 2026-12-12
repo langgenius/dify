@@ -1,6 +1,73 @@
 import { BaseError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 
+export type UnixServer = Readonly<{
+  socketPath: string
+  basePath: string
+}>
+
+const UNIX_SCHEME = 'http+unix:'
+
+/**
+ * Parse and validate an `http+unix://<percent-encoded-socket-path>[/<base-path>]` server URL.
+ *
+ * Returns `undefined` when `server` does not use the `http+unix:` scheme.
+ * Throws `BaseError(UsageInvalidFlag)` when an `http+unix:` URL has an empty/invalid
+ * percent-encoded socket path, a relative or NUL-containing path, or forbidden URL parts
+ * (`username`, `password`, `port`, `search`, `hash`).
+ */
+export function parseUnixServer(server: string): UnixServer | undefined {
+  let url: URL
+  try {
+    url = new URL(server)
+  } catch (cause) {
+    if (/^http\+unix:/i.test(server)) {
+      throw new BaseError({
+        code: ErrorCode.UsageInvalidFlag,
+        message: `invalid http+unix server URL: "${server}"`,
+        cause,
+      })
+    }
+    return undefined
+  }
+  if (url.protocol !== UNIX_SCHEME) return undefined
+
+  if (
+    url.host === '' ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.port !== '' ||
+    url.search !== '' ||
+    url.hash !== ''
+  ) {
+    throw new BaseError({
+      code: ErrorCode.UsageInvalidFlag,
+      message: `invalid http+unix server URL: "${server}"`,
+    })
+  }
+
+  let socketPath: string
+  try {
+    socketPath = decodeURIComponent(url.host)
+  } catch (cause) {
+    throw new BaseError({
+      code: ErrorCode.UsageInvalidFlag,
+      message: `invalid percent-encoded socket path in "${server}"`,
+      cause,
+    })
+  }
+
+  if (!socketPath.startsWith('/') || socketPath.length <= 1 || socketPath.includes('\0')) {
+    throw new BaseError({
+      code: ErrorCode.UsageInvalidFlag,
+      message: `http+unix socket path must be an absolute path without NUL bytes: "${server}"`,
+    })
+  }
+
+  const basePath = url.pathname.replace(/\/+$/, '')
+  return { socketPath, basePath }
+}
+
 export function openAPIBase(host: string): string {
   return `${host.replace(/\/+$/, '')}/openapi/v1/`
 }

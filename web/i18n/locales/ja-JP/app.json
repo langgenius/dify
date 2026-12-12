@@ -236,6 +236,8 @@
   "newApp.foundResult": "{{count}}件の結果",
   "newApp.foundResults": "{{count}}件の結果",
   "newApp.import": "輸入",
+  "newApp.importBelongsInAgents": "このファイルはエージェントです。エージェントからインポートしてください。",
+  "newApp.importBelongsInStudio": "このアプリはスタジオ用です。スタジオからインポートしてください。",
   "newApp.menu.agentDescription": "モデルが使うツールを判断するチャットです。調査、データ検索、複数手順のタスクに適しています。",
   "newApp.menu.chatbotDescription": "キャンバスを使わず、プロンプトで作るチャットアプリです。顧客対応、執筆支援、ロールプレイに適しています。",
   "newApp.menu.chatflowDescription": "会話を続けられます。サポートボット、文書のQ&A、導入支援に適しています。",

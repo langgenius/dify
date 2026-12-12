@@ -4,11 +4,12 @@ import type { ConversationVariable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { capitalize } from 'es-toolkit/string'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
@@ -58,17 +59,15 @@ function ConversationVariableModalContent({ conversationID, onHide }: Omit<Props
     : undefined
   const currentValue = latestVariable?.value ?? currentVar?.value ?? ''
   const updatedAt = latestVariable?.updated_at
-  const copyResetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(copyResetTimer.current), [])
+  const copyResetTimeout = useTimeout()
   const [isCopied, setIsCopied] = useState(false)
   const handleCopy = useCallback(() => {
     copy(currentValue)
     setIsCopied(true)
-    clearTimeout(copyResetTimer.current)
-    copyResetTimer.current = setTimeout(() => {
+    copyResetTimeout.start(2000, () => {
       setIsCopied(false)
-    }, 2000)
-  }, [currentValue])
+    })
+  }, [copyResetTimeout, currentValue])
 
   if (!currentVar) return null
 
@@ -98,7 +97,7 @@ function ConversationVariableModalContent({ conversationID, onHide }: Omit<Props
                   currentVar.id === chatVar.id && 'bg-state-base-hover',
                 )}
                 onClick={() => {
-                  clearTimeout(copyResetTimer.current)
+                  copyResetTimeout.clear()
                   setIsCopied(false)
                   setCurrentVar(chatVar)
                 }}

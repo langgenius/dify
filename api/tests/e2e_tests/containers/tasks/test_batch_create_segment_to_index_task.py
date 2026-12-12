@@ -656,20 +656,24 @@ class TestBatchCreateSegmentToIndexTask:
 
         mock_storage.download.side_effect = mock_download
 
-        # Execute the task - should raise ValueError for empty CSV
-        job_id = str(uuid.uuid4())
-        with pytest.raises(ValueError, match="The CSV file is empty"):
-            batch_create_segment_to_index_task(
-                job_id=job_id,
-                upload_file_id=upload_file.id,
-                dataset_id=dataset.id,
-                document_id=document.id,
-                tenant_id=tenant.id,
-                user_id=account.id,
-            )
+        from extensions.ext_redis import redis_client
+        from services.knowledge.segments.contracts import SegmentImportResult
 
-        # Verify error handling
-        # Since exception was raised, no segments should be created
+        job_id = str(uuid.uuid4())
+        batch_create_segment_to_index_task(
+            job_id=job_id,
+            upload_file_id=upload_file.id,
+            dataset_id=dataset.id,
+            document_id=document.id,
+            tenant_id=tenant.id,
+            user_id=account.id,
+        )
+        cache_key = f"segment_batch_import_{job_id}"
+        assert redis_client.get(cache_key) == b"error"
+        raw = redis_client.get(f"{cache_key}_result")
+        assert isinstance(raw, bytes)
+        report = SegmentImportResult.model_validate_json(raw)
+        assert (report.success_count, report.failed_count, report.errors[0].row) == (0, 0, 1)
 
         segments = db_session_with_containers.scalars(select(DocumentSegment)).all()
         assert len(segments) == 0

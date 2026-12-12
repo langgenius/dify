@@ -3,6 +3,7 @@
 import type { DifyBuilderAgentMessageEventData } from '@dify/contracts/api/console/dify-builder/types.gen'
 import type { DifyBuilderStreamingTurn } from '../types'
 import type { ScheduledFrame } from './streaming-text'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useSetAtom, useStore } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import {
@@ -66,18 +67,15 @@ export const useDifyBuilderStreamingTurnBuffer = () => {
   const finishedTurnRef = useRef<DifyBuilderStreamingTurn | null>(null)
   const finishWaiterRef = useRef<FinishWaiter | null>(null)
   const scheduledFrameRef = useRef<ScheduledFrame | null>(null)
-  const cooldownTimeoutRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null)
+  const cooldownTimeout = useTimeout()
 
   const cancelPendingFrame = useCallback(() => {
     if (scheduledFrameRef.current) {
       cancelFrame(scheduledFrameRef.current)
       scheduledFrameRef.current = null
     }
-    if (cooldownTimeoutRef.current !== null) {
-      globalThis.clearTimeout(cooldownTimeoutRef.current)
-      cooldownTimeoutRef.current = null
-    }
-  }, [])
+    cooldownTimeout.clear()
+  }, [cooldownTimeout])
 
   const completeTurn = useCallback(
     (turn: DifyBuilderStreamingTurn) => {
@@ -155,11 +153,10 @@ export const useDifyBuilderStreamingTurnBuffer = () => {
       if (!accumulated) return
 
       const scheduleCooldown = () => {
-        cooldownTimeoutRef.current = globalThis.setTimeout(() => {
-          cooldownTimeoutRef.current = null
+        cooldownTimeout.start(STREAM_UPDATE_INTERVAL_MS, () => {
           if (pendingLengthRef.current && !scheduledFrameRef.current)
             scheduledFrameRef.current = scheduleFrame(flushPendingText)
-        }, STREAM_UPDATE_INTERVAL_MS)
+        })
       }
 
       const view = store.get(difyBuilderSessionViewAtom)
@@ -245,7 +242,7 @@ export const useDifyBuilderStreamingTurnBuffer = () => {
       }
       if (revealedText) scheduleCooldown()
     },
-    [completeTurn, discardTurn, setStreamingTurn, store],
+    [completeTurn, cooldownTimeout, discardTurn, setStreamingTurn, store],
   )
 
   const clear = useCallback(() => {
@@ -286,17 +283,15 @@ export const useDifyBuilderStreamingTurnBuffer = () => {
       if (!accumulate(message)) return
 
       if (
-        cooldownTimeoutRef.current !== null &&
+        cooldownTimeout.isStarted() &&
         (pendingLengthRef.current > STREAM_MAX_PENDING_CHARACTERS ||
           (typeof document !== 'undefined' && document.visibilityState === 'hidden'))
-      ) {
-        globalThis.clearTimeout(cooldownTimeoutRef.current)
-        cooldownTimeoutRef.current = null
-      }
-      if (!scheduledFrameRef.current && cooldownTimeoutRef.current === null)
+      )
+        cooldownTimeout.clear()
+      if (!scheduledFrameRef.current && !cooldownTimeout.isStarted())
         scheduledFrameRef.current = scheduleFrame(flush)
     },
-    [accumulate, flush, store],
+    [accumulate, cooldownTimeout, flush, store],
   )
 
   const finish = useCallback(
@@ -331,14 +326,11 @@ export const useDifyBuilderStreamingTurnBuffer = () => {
           completeTurn(completedTurn)
           return
         }
-        if (cooldownTimeoutRef.current !== null) {
-          globalThis.clearTimeout(cooldownTimeoutRef.current)
-          cooldownTimeoutRef.current = null
-        }
+        cooldownTimeout.clear()
         if (!scheduledFrameRef.current) scheduledFrameRef.current = scheduleFrame(flush)
       })
     },
-    [accumulate, cancelPendingFrame, completeTurn, discardTurn, flush, store],
+    [accumulate, cancelPendingFrame, completeTurn, cooldownTimeout, discardTurn, flush, store],
   )
 
   useEffect(() => clear, [clear])

@@ -4,13 +4,14 @@ import type { ChatItem } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
-import { CssTransform } from '../embedded-chatbot/theme/utils'
+import { cssTransform } from '../embedded-chatbot/theme/utils'
 import ContentSwitch from './content-switch'
 import { useChatContextSelector } from './context'
 import { areMessagePropsEqual } from './utils'
@@ -45,7 +46,7 @@ const Question = ({
   const contentRef = useRef<HTMLDivElement>(null)
   const editInputRef = useRef<HTMLTextAreaElement>(null)
   const isComposingRef = useRef(false)
-  const compositionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const compositionEndTimeout = useTimeout()
 
   useEffect(() => {
     if (isEditing) editInputRef.current?.focus()
@@ -57,24 +58,18 @@ const Question = ({
   }, [content])
 
   const handleResend = useCallback(() => {
-    if (compositionEndTimerRef.current) {
-      clearTimeout(compositionEndTimerRef.current)
-      compositionEndTimerRef.current = null
-    }
+    compositionEndTimeout.clear()
     isComposingRef.current = false
     setIsEditing(false)
     onRegenerate?.(item, { message: editedContent, files: message_files })
-  }, [editedContent, message_files, item, onRegenerate])
+  }, [compositionEndTimeout, editedContent, message_files, item, onRegenerate])
 
   const handleCancelEditing = useCallback(() => {
-    if (compositionEndTimerRef.current) {
-      clearTimeout(compositionEndTimerRef.current)
-      compositionEndTimerRef.current = null
-    }
+    compositionEndTimeout.clear()
     isComposingRef.current = false
     setIsEditing(false)
     setEditedContent(content)
-  }, [content])
+  }, [compositionEndTimeout, content])
 
   const handleEditInputKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -93,25 +88,16 @@ const Question = ({
     [handleResend],
   )
 
-  const clearCompositionEndTimer = useCallback(() => {
-    if (!compositionEndTimerRef.current) return
-
-    clearTimeout(compositionEndTimerRef.current)
-    compositionEndTimerRef.current = null
-  }, [])
-
   const handleCompositionStart = useCallback(() => {
-    clearCompositionEndTimer()
+    compositionEndTimeout.clear()
     isComposingRef.current = true
-  }, [clearCompositionEndTimer])
+  }, [compositionEndTimeout])
 
   const handleCompositionEnd = useCallback(() => {
-    clearCompositionEndTimer()
-    compositionEndTimerRef.current = setTimeout(() => {
+    compositionEndTimeout.start(50, () => {
       isComposingRef.current = false
-      compositionEndTimerRef.current = null
-    }, 50)
-  }, [clearCompositionEndTimer])
+    })
+  }, [compositionEndTimeout])
 
   const handleSwitchSibling = useCallback(
     (direction: 'prev' | 'next') => {
@@ -140,12 +126,6 @@ const Question = ({
       resizeObserver.disconnect()
     }
   }, [])
-
-  useEffect(() => {
-    return () => {
-      clearCompositionEndTimer()
-    }
-  }, [clearCompositionEndTimer])
 
   return (
     <div className="mb-2 flex justify-end last:mb-0">
@@ -181,7 +161,7 @@ const Question = ({
           )}
           style={
             !isEditing && theme?.chatBubbleColorStyle
-              ? CssTransform(theme.chatBubbleColorStyle)
+              ? cssTransform(theme.chatBubbleColorStyle)
               : {}
           }
         >

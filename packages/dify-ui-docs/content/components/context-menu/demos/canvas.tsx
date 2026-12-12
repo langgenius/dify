@@ -102,7 +102,7 @@ export function ContextMenuCanvasDemo() {
               aria-label="Canvas actions"
               size="lg"
               variant="secondary"
-              className="absolute end-3 top-3 active:bg-components-button-secondary-bg-hover data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover"
+              className="absolute inset-e-3 top-3 active:bg-components-button-secondary-bg-hover data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover"
             >
               <span aria-hidden="true" className="i-ri-more-fill size-4" />
             </IconButton>

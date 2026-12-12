@@ -1,7 +1,7 @@
 """add dataset_keyword_indexes table for row-based economy keyword index
 
 Revision ID: 7c2e4a8b1d03
-Revises: 6b1d2f4e8a90
+Revises: b7e4c9a21f58
 Create Date: 2026-12-09 16:00:00.000000
 
 Replaces single-JSON-blob keyword index reads and rewrites with normalized
@@ -15,7 +15,7 @@ from alembic import op
 import models
 
 revision = "7c2e4a8b1d03"
-down_revision = "3cf8b601ae72"
+down_revision = "b7e4c9a21f58"
 branch_labels = None
 depends_on = None
 

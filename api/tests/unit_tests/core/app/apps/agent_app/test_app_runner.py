@@ -1697,6 +1697,41 @@ def test_run_forwards_inputs_to_runtime_context(monkeypatch: pytest.MonkeyPatch)
     assert contexts[0].user_query == "hello"
 
 
+def test_run_forwards_difyctl_pat_encrypted_to_runtime_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    contexts: list[AgentAppRuntimeBuildContext] = []
+    build = AgentAppRuntimeRequestBuilder.build
+
+    def record_build(
+        self: AgentAppRuntimeRequestBuilder,
+        context: AgentAppRuntimeBuildContext,
+    ) -> AgentAppRuntimeRequest:
+        contexts.append(context)
+        return build(self, context)
+
+    monkeypatch.setattr(AgentAppRuntimeRequestBuilder, "build", record_build)
+    monkeypatch.setattr(
+        "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
+        lambda tenant_id, ciphertext: f"decrypted:{tenant_id}:{ciphertext}",
+    )
+    runner = _runner(FakeAgentBackendRunClient(), _FakeSessionStore())
+    runner.run(
+        dify_context=_dify_ctx(),
+        agent_id="agent-1",
+        agent_config_snapshot_id="snap-1",
+        agent_soul=_soul(),
+        home_snapshot_id="home-1",
+        conversation_id="conv-1",
+        query="hello",
+        inputs={},
+        message_id="msg-1",
+        model_name="gpt-4o-mini",
+        queue_manager=_FakeQueueManager(),
+        difyctl_pat_encrypted="enc:runner-pat",
+    )
+    assert len(contexts) == 1
+    assert contexts[0].difyctl_pat_encrypted == "enc:runner-pat"
+
+
 @pytest.fixture
 def activity_message(sqlite_session: Session) -> None:
     """Persist the real owning message before recording or replaying its tool calls."""

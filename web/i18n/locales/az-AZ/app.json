@@ -236,6 +236,8 @@
   "newApp.foundResult": "{{count}} nəticə",
   "newApp.foundResults": "{{count}} nəticə",
   "newApp.import": "İdxal et",
+  "newApp.importBelongsInAgents": "Bu fayl agentdir. Onu Agentlər bölməsindən idxal edin.",
+  "newApp.importBelongsInStudio": "Bu tətbiq Studiyaya aiddir. Onu Studiya bölməsindən idxal edin.",
   "newApp.menu.agentDescription": "Modelin alətləri seçdiyi söhbət; araşdırma, məlumat axtarışı və çoxmərhələli tapşırıqlar üçün uyğundur.",
   "newApp.menu.chatbotDescription": "Kanvas olmadan göstərişlə yaradılan söhbət tətbiqi; müştəri dəstəyi, yazı yardımı və rol oyunları üçün uyğundur.",
   "newApp.menu.chatflowDescription": "Söhbəti davam etdirir; dəstək botu, sənədlər üzrə sual-cavab və ya tanışlıq köməkçisi üçün uyğundur.",
