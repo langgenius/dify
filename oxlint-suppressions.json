@@ -4024,9 +4024,6 @@
     }
   },
   "web/app/components/workflow/comment/mention-input.tsx": {
-    "react/refs": {
-      "count": 3
-    },
     "typescript/no-floating-promises": {
       "count": 2
     },

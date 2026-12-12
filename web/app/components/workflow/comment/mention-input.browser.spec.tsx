@@ -123,3 +123,33 @@ it('keeps the mention list anchored when the input moves and flips it above near
     )
     .toBe(true)
 })
+
+it('reopens the list for the @ query before the caret instead of inserting another @', async () => {
+  // Browser-owned: the caret stays in the textarea while focus moves to the button.
+  const { screen, textarea } = await renderDraft()
+  const mention = screen.getByRole('button', { name: 'workflowAgent.nodes.agent.task.mention' })
+  await userEvent.keyboard('hi @Bo')
+  await expect.element(screen.getByRole('listbox')).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
+  await expect.element(mention).toBeEnabled()
+
+  await mention.click()
+  await expect.element(screen.getByRole('option', { name: /Bob/ })).toBeVisible()
+  await expect.element(screen.getByRole('option', { name: /Carol/ })).not.toBeInTheDocument()
+  await expect.element(textarea).toHaveValue('hi @Bo')
+  await expect.element(textarea).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(textarea).toHaveValue('hi @Bob ')
+})
+
+it('inserts an @ at the caret and opens the list when no query precedes it', async () => {
+  const { screen, textarea } = await renderDraft()
+  const mention = screen.getByRole('button', { name: 'workflowAgent.nodes.agent.task.mention' })
+  await userEvent.keyboard('hi {Home}')
+
+  await mention.click()
+  await expect.element(textarea).toHaveValue('@hi ')
+  await expect.element(screen.getByRole('listbox')).toBeVisible()
+  await expect.element(textarea).toHaveFocus()
+})
