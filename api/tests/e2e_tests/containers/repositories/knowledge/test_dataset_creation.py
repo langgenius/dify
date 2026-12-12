@@ -95,6 +95,10 @@ class _CreatorAccessFailureOperations:
         del workspace_id
         return _unexpected_dependency_call("embedding model listing")
 
+    def reranking_models(self, workspace_id: str) -> set[str]:
+        del workspace_id
+        return _unexpected_dependency_call("reranking model listing")
+
     def get_dataset(self, context: RequestContext, ref: DatasetRef) -> DatasetDetailRecord:
         del context, ref
         return _unexpected_dependency_call("dataset projection")

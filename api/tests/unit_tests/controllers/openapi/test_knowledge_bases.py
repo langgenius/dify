@@ -49,6 +49,7 @@ def _page() -> DatasetPage:
         embedding_model=None,
         embedding_model_provider=None,
         embedding_available=True,
+        reranking_available=True,
         retrieval_model_dict={},
         summary_index_setting=None,
         tags=[],
