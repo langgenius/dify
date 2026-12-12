@@ -2,207 +2,181 @@
 
 ## Purpose
 
-Define the observable behavior of per-application asynchronous hard deletion of live logs in Dify across Service API and Console surfaces: supported application modes, explicit Service API safety toggle and Cloud paid-plan gating, strict filter validation without implicit defaults, preview counting, asynchronous task lifecycle and concurrency control, durable audit retention, and GDPR-compliant permanent removal with shared-resource preservation.
+Let operators clean up historical conversations and workflow runs for one application through the Service API. History here means logs in the live application log store within a caller-selected time range. Cleanup uses recorded timestamps and visible execution state. It provides no guarantee of erasure across other systems or of isolation from concurrent writers.
 
 ## ADDED Requirements
 
-### Requirement: Support all six user-facing application modes for live log deletion
+### Requirement: Limit cleanup to the authorized application's live logs
 
-Dify SHALL support per-application asynchronous hard deletion of live logs for all six user-facing application modes: completion, chat, legacy agent chat, chatflow, workflow, and new Agent. Dify SHALL reject log-deletion requests targeting internal or unsupported application modes (such as RAG pipelines or channels). Log deletion SHALL operate exclusively on live application logs and SHALL leave archived workflow logs untouched.
+Dify SHALL support cleanup for completion, chat, legacy agent chat, chatflow, workflow, and new Agent. It SHALL restrict preview, deletion, and task access to the authorized workspace, application, and log kind. Archived workflow bundles, unsupported modes, and executions owned by another application are outside the scope.
 
-#### Scenario: Supported application modes are accepted by matching log-deletion entry points
+#### Scenario: Reject an unsupported mode or mismatched log kind
 
-- **GIVEN** an admitted application whose mode is completion, chat, legacy agent chat, chatflow, workflow, or new Agent
-- **WHEN** an authorized caller previews or creates a log-deletion task using the entry point matching that application's log kind
-- **THEN** Dify accepts the request for that application
+- **WHEN** a caller requests conversation cleanup for a workflow application, RAG pipeline, or channel
+- **THEN** Dify rejects the request without changing any logs
 
-#### Scenario: Mode mismatch or unsupported application mode is rejected
+#### Scenario: Keep overlapping history in other scopes
 
-- **GIVEN** an application whose mode is workflow, RAG pipeline, or channel
-- **WHEN** a caller invokes conversation log deletion for that application
-- **THEN** Dify rejects the request with a mode-mismatch or unsupported-application failure without modifying any logs
+- **GIVEN** two applications with live logs in the same period and an archived workflow bundle covering that period
+- **WHEN** a caller cleans up the first application's workflow logs
+- **THEN** the other application's logs and the archived bundle remain intact
 
-#### Scenario: Archived workflow logs remain untouched
+#### Scenario: Keep new Agent cleanup separate from host workflows
 
-- **GIVEN** a workflow application that has both live logs and archived workflow bundles covering an overlapping time range
-- **WHEN** an authorized caller hard-deletes live workflow logs for that time range
-- **THEN** only the live workflow logs are deleted and existing archived workflow bundles remain intact
+- **GIVEN** a new Agent with direct conversations, Studio debug sessions, and executions inside a host workflow
+- **WHEN** a caller previews or cleans up the Agent's logs
+- **THEN** only the Agent's own matching live conversations are eligible
+- **AND** the debug sessions, Agent configuration, and host workflow runs and node executions remain intact
 
-### Requirement: Gate Service API log deletion behind an explicit per-application toggle and Cloud paid-plan entitlement
+### Requirement: Require explicit Service API access
 
-Every application SHALL have a per-application setting controlling whether Service API log deletion is allowed, defaulting to disabled (`false`). Enabling or disabling this setting SHALL require privileged workspace access. On Cloud deployments, enabling this setting and invoking any Service API log-deletion operation SHALL require an active paid subscription plan; downgrading to a free plan SHALL immediately block Service API log deletion even if the setting remains enabled. Outside Cloud deployments, the setting SHALL still default to disabled and require explicit enablement without a Cloud billing check. When an application's Service API is disabled, Service API log deletion SHALL be rejected regardless of the log-deletion setting.
+Service API log deletion SHALL be disabled by default. All operations SHALL require both the application's Service API and its log-deletion setting to be enabled. Only a workspace Owner or Admin with the applicable permissions SHALL be allowed to change the setting in Console.
 
-#### Scenario: Service API log deletion is blocked by default on a newly created application
+#### Scenario: A valid credential alone cannot authorize cleanup
 
-- **GIVEN** a newly created application with Service API enabled and default settings
-- **WHEN** a caller invokes Service API log deletion preview or task creation using a valid application API credential
-- **THEN** Dify rejects the request as forbidden and creates no deletion task
+- **GIVEN** a valid application credential and either the default log-deletion setting or a disabled application Service API
+- **WHEN** the caller requests a preview or submits a task
+- **THEN** Dify denies the request and creates no task
 
-#### Scenario: Cloud free workspace cannot enable the Service API log-deletion toggle
+#### Scenario: EE - Application permissions restrict the setting
 
-- **GIVEN** a Cloud workspace on a free plan and a privileged workspace member
-- **WHEN** the member attempts to enable Service API log deletion for an application
-- **THEN** Dify rejects the change with a paid-plan entitlement error and leaves the setting disabled
+- **GIVEN** a workspace Admin without the required application or Agent log permission
+- **WHEN** the Admin tries to enable log deletion
+- **THEN** Dify denies the change and leaves the setting unchanged
 
-#### Scenario: Cloud plan downgrade revokes runtime Service API log deletion
+### Requirement: Check the Cloud entitlement when enabling and using cleanup
 
-- **GIVEN** a Cloud workspace that previously enabled Service API log deletion for an application while on a paid plan and has since downgraded to a free plan
-- **WHEN** a caller invokes Service API log deletion using a valid application API credential
-- **THEN** Dify rejects the request with a paid-plan entitlement error and creates no deletion task
+On Cloud, Dify SHALL require an active paid plan to enable the setting or invoke any Service API log-deletion operation. Authorized members SHALL be able to disable it after a downgrade. Other deployments SHALL use the same access controls without a Cloud billing check.
 
-#### Scenario: Disabling the application Service API also blocks Service API log deletion
+#### Scenario: Free and downgraded workspaces cannot use cleanup
 
-- **GIVEN** an application where Service API log deletion is enabled but the application's Service API is disabled
-- **WHEN** a caller invokes Service API log deletion using a valid application API credential
-- **THEN** Dify rejects the request because the application's Service API is disabled
+- **GIVEN** a Cloud workspace on a free plan
+- **WHEN** an Owner attempts to enable cleanup or a caller uses a setting enabled before a downgrade
+- **THEN** Dify rejects the operation with a paid-plan error
+- **AND** the Owner can still turn off a previously enabled setting
 
-#### Scenario: EE - Role-based permission check denies unauthorized member changing the toggle
+### Requirement: Require explicit filters for preview and submission
 
-- **GIVEN** an Enterprise deployment with RBAC enabled and a member lacking permission to manage the application's API or logs
-- **WHEN** the member attempts to change the Service API log-deletion toggle
-- **THEN** Dify denies the request and leaves the setting unchanged
+Dify SHALL require inclusive UTC start and end times, external end-user session IDs, workspace account IDs, and the applicable annotation or workflow status filter. Callers SHALL explicitly specify unrestricted dimensions. Dify SHALL reject missing or undeclared fields, invalid time ranges, and explicit non-terminal workflow statuses.
 
-### Requirement: Enforce explicit, non-defaulted Service API filters
+#### Scenario: Reject an ambiguous scope
 
-Service API log-deletion preview and task creation SHALL require callers to supply every filter key defined for the target log kind (time bounds, end-user session identifiers, account identifiers, and log-kind-specific dimensions such as workflow status or conversation annotation status) with no implicit server defaults for omitted keys, and SHALL reject undeclared fields. Service API requests SHALL require non-null UTC time bounds (start and end, with start less than or equal to end). For filter dimensions that the caller intentionally leaves unrestricted, the caller SHALL explicitly pass empty, null, or explicit-all values as defined by the log kind's schema rather than omitting those keys. Service API SHALL filter end users by external session identifier rather than requiring internal user identifiers. For workflow log deletion on Service API, explicit non-terminal statuses (`running` or `paused`) SHALL be rejected at submission time.
+- **WHEN** a caller omits a filter, adds an unknown field, supplies a timestamp without a timezone, or places the start after the end
+- **THEN** Dify rejects the request without applying defaults or creating a task
 
-#### Scenario: Omitting a required filter key on Service API is rejected
+#### Scenario: Select historical workflow runs
 
-- **GIVEN** an application with Service API log deletion enabled and valid paid entitlement
-- **WHEN** a Service API caller submits a log-deletion request that omits any required filter key (such as omitting the end-user session list or time bounds)
-- **THEN** Dify rejects the request with a validation error without applying an implicit default
+- **WHEN** a caller provides valid UTC bounds, empty identity lists, and an explicit null workflow status
+- **THEN** terminal runs in the time range are eligible regardless of identity or terminal status
+- **AND** explicitly requesting a running or paused status is rejected
 
-#### Scenario: Undeclared filter fields are rejected
+### Requirement: Bound the historical period and skip visible activity
 
-- **GIVEN** an authorized Service API or Console caller
-- **WHEN** the caller includes a field outside the log kind's declared filter schema in a log-deletion preview or creation request
-- **THEN** Dify rejects the request with a validation error
+Dify SHALL fix the task's filters and use a cutoff no later than the earlier of the requested end and submission time. It SHALL use recorded timestamps to select conversations or live workflow logs. When processing a candidate, Dify SHALL skip the whole conversation if a newer message is visible beyond the cutoff and skip logs with a recorded non-terminal execution, open pause, or pending human input.
 
-#### Scenario: Inverted or missing UTC time bounds on Service API are rejected
+#### Scenario: A future end time does not extend a running task
 
-- **GIVEN** an authorized Service API caller
-- **WHEN** the caller submits a log-deletion request with a missing start or end bound, a naive timestamp lacking timezone offset, or a start time later than the end time
-- **THEN** Dify rejects the request with a validation error
+- **GIVEN** a task submitted before the requested end time
+- **WHEN** a conversation with a recorded creation time after submission becomes visible during the scan
+- **THEN** that conversation remains intact even if the worker processes the period later
 
-#### Scenario: Non-terminal workflow status filter on Service API is rejected
+#### Scenario: A conversation started long ago but has newer messages
 
-- **GIVEN** a workflow application with Service API log deletion enabled
-- **WHEN** a Service API caller submits a workflow log-deletion request with status `running` or `paused`
-- **THEN** Dify rejects the request with a validation error
+- **GIVEN** a conversation created within the requested period with a message recorded after the cutoff
+- **WHEN** the worker checks that conversation
+- **THEN** it keeps the conversation and all its messages and counts one skipped conversation
 
-#### Scenario: Explicit unrestricted dimensions with valid UTC range are accepted
+#### Scenario: A paused workflow is skipped
 
-- **GIVEN** a workflow application with Service API log deletion enabled
-- **WHEN** a Service API caller explicitly provides valid UTC start and end timestamps, a terminal status or explicit `null`, and empty lists for end-user session identifiers and account identifiers
-- **THEN** Dify accepts the request and evaluates matches within the bounded time window
+- **GIVEN** three eligible completed runs and one paused run matching the time and identity filters with no status restriction
+- **WHEN** cleanup finishes
+- **THEN** the task reports three deleted and one skipped, and the paused run remains intact
 
-### Requirement: Enforce Console authorization and Cloud paid-plan entitlement for manual log deletion
+### Requirement: Preview the current scope without reserving it
 
-Console log-deletion preview, task creation, status inspection, latest-task lookup, and cancellation SHALL require an authenticated workspace member holding a privileged workspace role (Owner or Admin, enforced via a single centralized policy) and, on Cloud deployments, an active paid subscription plan. Console filters SHALL accept the declared filter dimensions for the target log kind, reject undeclared fields, and normalize time ranges from the caller's workspace timezone to UTC.
+Preview SHALL apply the same authorization, filter validation, and eligibility rules as submission and execution, using the preview time in place of submission time. It SHALL return unpaginated counts of currently eligible logs and their messages or runs without deleting logs or creating a task. Counts SHALL be null if counting times out.
 
-#### Scenario: Non-privileged workspace member cannot delete logs in Console
+#### Scenario: Activity after preview changes the result
 
-- **GIVEN** an authenticated workspace member with a standard editor or normal role
-- **WHEN** the member attempts to preview or create a log-deletion task in Console
-- **THEN** Dify denies the request as forbidden
+- **GIVEN** a preview reports ten eligible conversations for a historical period
+- **WHEN** one conversation receives a message dated after that period before the task processes it
+- **THEN** the task skips that conversation and deletes the other nine if they remain eligible
 
-#### Scenario: Cloud free workspace cannot use Console log deletion
+#### Scenario: A timeout is distinguishable from an empty period
 
-- **GIVEN** a Cloud workspace on a free plan and a privileged workspace member
-- **WHEN** the member attempts to preview or create a log-deletion task in Console
-- **THEN** Dify rejects the request with a paid-plan entitlement error
+- **WHEN** counting eligible logs exceeds the preview time limit
+- **THEN** the caller receives null counts and no deletion task is created
 
-#### Scenario: EE - Role-based permission check gates Console log deletion
+### Requirement: Delete eligible log data and preserve shared records
 
-- **GIVEN** an Enterprise deployment with RBAC enabled and a privileged workspace member who lacks log-management permission for the target application or Agent
-- **WHEN** the member attempts to preview or create a log-deletion task in Console
-- **THEN** Dify denies the request without inspecting or deleting logs
+Dify SHALL delete eligible conversations with their messages and directly owned log data, or eligible workflow runs with their live logs and node execution records. It SHALL keep shared workflow runs, end-user directory entries, and application annotations. Deleted logs SHALL no longer be available in live history. Committed deletions cannot be undone through Dify.
 
-### Requirement: Preview matching log counts before permanent deletion
+#### Scenario: Delete a chatflow conversation with an exclusive run
 
-Dify SHALL provide a preview capability on both Service API and Console that returns the unpaginated count of logs matching the validated filters without modifying any stored data. When the count query exceeds its bounded execution budget, Dify SHALL return a null count result rather than failing unpredictably or stalling request workers. Preview SHALL enforce the same admission, toggle, entitlement, and filter validation rules as task creation.
+- **GIVEN** a matching conversation with messages, feedback, and an exclusively linked workflow run
+- **WHEN** cleanup deletes the conversation
+- **THEN** its messages, feedback, linked run, and node execution records are deleted
 
-#### Scenario: Preview returns exact matched count without side effects
+#### Scenario: Preserve a workflow run used by an evaluation
 
-- **GIVEN** an application with ten live logs matching the caller's filters and five outside them
-- **WHEN** an authorized caller requests a log-deletion preview with those filters
-- **THEN** Dify reports ten matching logs and deletes zero records
+- **GIVEN** a workflow run also referenced by an evaluation
+- **WHEN** a workflow cleanup task encounters the run
+- **THEN** the task counts it as skipped and keeps the run available to the evaluation
 
-#### Scenario: Preview returns null counts when count query times out
+#### Scenario: Keep reusable annotations
 
-- **GIVEN** a large application where counting matched logs exceeds the read query timeout
-- **WHEN** an authorized caller requests a log-deletion preview
-- **THEN** Dify returns a successful response with a null count indicator instead of failing the request
+- **WHEN** cleanup deletes a conversation with an application annotation and annotation hit history
+- **THEN** the annotation remains available with its conversation and message links cleared
+- **AND** the deleted messages' annotation hit history is removed
 
-### Requirement: Manage asynchronous deletion task lifecycle, snapshot cutoff, concurrency, and durable audit history
+### Requirement: Reclaim files conservatively on a best-effort basis
 
-When a deletion task is created, Dify SHALL persist a durable task record in `pending` state, freeze the validated filter snapshot and an upper creation-time cutoff no later than the submission timestamp, and return the task identifier immediately. Logs created after the submission cutoff SHALL never be deleted by that task. At most one active (`pending` or `processing`) deletion task SHALL exist per application across both Service API and Console callers; concurrent creation requests for the same application SHALL be rejected with a conflict error. Deletion work within a workspace SHALL be queued or bounded to protect multi-tenant stability. Callers SHALL be able to query a task's status, progress, deleted counts, skipped counts, and failure summary, as well as list durable historical deletion tasks for the application. Cancelling a `pending` task SHALL transition it to `canceled` with zero deletions; cancelling a `processing` task SHALL request early stop before subsequent batches and finish in `canceled` while preserving counts of records already permanently deleted; cancelling a terminal task (`completed`, `failed`, `canceled`) SHALL be rejected. Durable task records SHALL remain queryable after completion for compliance auditing.
+Dify SHALL preserve files with known references outside the deletion scope or uncertain ownership. After deleting a log, Dify SHOULD reclaim files identified as exclusive to it. A failure to reclaim a file SHALL leave the committed log result and counts unchanged.
 
-#### Scenario: Submission cutoff prevents deletion of newly arriving logs
+#### Scenario: Keep a file used elsewhere
 
-- **GIVEN** an authorized caller creates a deletion task at time T1
-- **WHEN** new logs are created for the same application at time T2 after T1 before the background worker finishes
-- **THEN** the task deletes only matching logs created on or before its frozen cutoff and leaves the logs created at T2 intact
+- **GIVEN** an upload or tool file is also referenced by a retained conversation, knowledge base, or skill
+- **WHEN** cleanup removes the matching conversation and its file links
+- **THEN** the shared file stays available to its other users
 
-#### Scenario: Concurrent deletion task for the same application is rejected
+#### Scenario: File cleanup fails after log deletion
 
-- **GIVEN** an application already has a `pending` or `processing` log-deletion task created via Console or Service API
-- **WHEN** any caller attempts to create another log-deletion task for the same application
-- **THEN** Dify rejects the second request with an active-task conflict error and leaves the first task unaffected
+- **GIVEN** an eligible conversation was deleted but its exclusive file could not be removed
+- **WHEN** the remaining log cleanup succeeds
+- **THEN** the task completes with that conversation counted as deleted even though the file may remain
 
-#### Scenario: Cancelling a pending deletion task prevents all deletions
+### Requirement: Track one active task per application
 
-- **GIVEN** a deletion task in `pending` state not yet claimed by a worker
-- **WHEN** an authorized caller cancels the task
-- **THEN** the task transitions to `canceled`, no worker executes it, and zero logs are deleted
+Dify SHALL return a task identifier on submission and allow at most one pending or processing deletion task per application. Authorized callers SHALL be able to list tasks and inspect the recorded request context, filters, cutoff, status, progress, deleted and skipped counts, and any failure summary after processing ends as well as during execution.
 
-#### Scenario: Cancelling a processing deletion task stops remaining batches without claiming rollback
+#### Scenario: A second submission conflicts with active work
 
-- **GIVEN** a deletion task in `processing` state that has already permanently deleted its first batch
-- **WHEN** an authorized caller cancels the task before the next batch starts
-- **THEN** the worker halts before processing remaining batches, transitions the task to `canceled`, and records the counts of logs already permanently deleted
+- **GIVEN** a pending or processing task for an application
+- **WHEN** another caller submits a cleanup task for that application
+- **THEN** Dify rejects the second submission and leaves the first task unchanged
 
-#### Scenario: Terminal deletion tasks retain durable audit history
+### Requirement: Report committed progress through interruption and failure
 
-- **GIVEN** a deletion task that reaches `completed`, `failed`, or `canceled`
-- **WHEN** an authorized caller inspects the task or lists the application's deletion tasks later
-- **THEN** Dify returns the persisted audit metadata including initiator attribution, normalized filter scope, frozen cutoff, terminal status, and deleted/skipped counts
+Dify SHALL count each committed deletion once, including after recovery. A task SHALL reach `completed` only after finishing its scan of eligible live logs. Skipped logs may remain. If log processing cannot continue after applicable retries, Dify SHALL report `failed` with a failure summary and retain the counts from successful batches.
 
-### Requirement: Permanently hard-delete log-owned data while preserving active executions and shared resources
+#### Scenario: Resume after interruption
 
-When executing a deletion task, Dify SHALL permanently hard-delete matched live logs and all exclusively owned dependent records and stored file objects (including chatflow-linked workflow runs, node executions, offloaded payloads, pause state objects, human-input forms and deliveries, feedbacks, annotation hit histories, retriever resources, conversation variables, and tool-generated files). Dify SHALL skip any matched log that is currently active (`running` or `paused`, or a conversation containing an active execution) and report the number of skipped logs in `skipped_count`. Dify SHALL preserve resources that are still referenced outside the deleted logs:
+- **GIVEN** a worker stops after deleting a batch
+- **WHEN** another worker resumes the task
+- **THEN** it continues from the saved progress without double-counting the prior batch
 
-- Uploaded files and tool files still referenced by remaining logs, knowledge bases, workflow drafts, evaluations, skills, or other workspace resources SHALL NOT be deleted; unreferenced files SHALL have their external binary objects removed before deleting metadata rows so retries remain safe and leak-free.
-- Workflow runs still referenced by remaining records outside the deletion target SHALL NOT be deleted.
-- Application-level annotations SHALL NOT be deleted when conversations are deleted; their references to deleted conversations and messages SHALL be cleared so hard deletion succeeds cleanly, while per-message annotation hit history logs SHALL be hard-deleted.
-- For new Agent applications, external workflow runs owned by host workflow applications that invoked the Agent SHALL NOT be deleted when deleting the Agent's logs.
+#### Scenario: Log deletion fails partway through
 
-#### Scenario: Chatflow conversation hard deletion removes linked exclusive workflow runs and unreferenced files
+- **GIVEN** a task deleted ten conversations before a later batch failed
+- **WHEN** the failure cannot be recovered
+- **THEN** task history shows `failed`, the failure summary, and ten deleted conversations
 
-- **GIVEN** a chatflow conversation containing completed messages linked to an exclusive workflow run and an uploaded file referenced nowhere else
-- **WHEN** a deletion task matching that conversation executes to completion
-- **THEN** the conversation, its messages and dependent records, the linked workflow run and its node executions, and the unreferenced uploaded file object and metadata are all permanently removed
+### Requirement: Cancel remaining work without undoing prior deletions
 
-#### Scenario: Active running or paused logs are skipped without failing the task
+Dify SHALL cancel a pending task with zero deletions. For a processing task, Dify SHALL honor cancellation between batches and retain committed progress. Dify SHALL reject cancellation of a completed, failed, or canceled task.
 
-- **GIVEN** a deletion task whose filter matches three completed workflow runs and one currently paused workflow run
-- **WHEN** the deletion task executes
-- **THEN** the three completed runs are permanently deleted, the paused run remains intact, and the completed task reports three deleted and one skipped
+#### Scenario: Cancel while cleanup is in progress
 
-#### Scenario: Shared uploaded file referenced by a knowledge base or remaining conversation is preserved
-
-- **GIVEN** a conversation matched for deletion that references an uploaded file also used by another conversation or a knowledge base document
-- **WHEN** the deletion task executes
-- **THEN** the matched conversation and its message-file link are deleted, while the underlying uploaded file metadata and stored binary object remain intact
-
-#### Scenario: Application annotation is preserved and detached while hit history is hard-deleted
-
-- **GIVEN** a conversation matched for deletion that originated an application annotation and also produced annotation hit history rows
-- **WHEN** the deletion task executes
-- **THEN** the conversation and its annotation hit history rows are permanently deleted, and the application annotation remains intact with its conversation and message links cleared
-
-#### Scenario: New Agent log deletion preserves host workflow runs owned by another workflow application
-
-- **GIVEN** a new Agent that has both its own direct conversations and executions triggered as a node inside a separate host workflow application
-- **WHEN** a deletion task runs for the new Agent
-- **THEN** the Agent's own matching conversations and dependent data are permanently deleted, while the external host workflow application's workflow runs and node executions remain intact
+- **GIVEN** a processing task has deleted its first batch
+- **WHEN** the worker observes cancellation before starting the next batch
+- **THEN** it stops with status `canceled`, retaining the first batch's counts and leaving later batches untouched

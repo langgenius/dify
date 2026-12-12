@@ -1,11 +1,17 @@
 # Tasks
 
-Each section corresponds to one independently reviewable incremental delivery step.
+The current milestone covers the Service API and its Console access setting. Steps 7 and 8.2 are deferred. Checked items record work on the listed paths and test cases.
+
+## Acceptance criteria for historical cleanup
+
+- Use the same bounded period and filters for preview and execution. Check newer messages, visible pauses, shared references, and application ownership in the deleter tests.
+- Verify committed counts after cancellation, retry, and terminal failure in the task service and repository tests. A failed log batch cannot count as a successful deletion.
+- Exercise a failed file removal after a successful log batch. The log stays deleted and the task can complete. No check requires proof that every stored copy was removed.
 
 ## 0. OpenSpec Review & Alignment
 
 - [x] 0.1 Sync latest `myori/main`, create isolated worktree, and author `proposal.md`, `specs/app-log-deletion/spec.md`, `design.md`, and `tasks.md`.
-- [x] 0.2 Review and lock down two minor open choices before Step 1/Step 6: (a) Console role gate (`Owner/Admin` via centralized policy) and (b) Service API route style (mode-specific `/v1/{conversation|workflow|agent}-log-deletions`).
+- [x] 0.2 Confirm the Console setting is managed by an Owner or Admin and use mode-specific Service API routes (`/v1/{conversation|workflow|agent}-log-deletions`).
 
 ## 1. Data Model, Migration & Per-App Toggle (Step 1)
 
@@ -21,20 +27,20 @@ Each section corresponds to one independently reviewable incremental delivery st
 - [x] 2.2 Implement `api/repositories/log_deletion/task_repository.py`, Redis workspace FIFO queue/lease adapter, and Celery execution/recovery sweep tasks for `pending`/`processing` tasks with stale leases.
   - Verification: Targeted unit & SQLite repository tests (`test_task_repository.py`, `test_task_service.py`) covering per-app active exclusivity, workspace FIFO queueing, `pending` cancel, `processing` cancel between chunks, terminal cancel rejection, retryable/fatal failure handling, and stale-lease recovery.
 
-## 3. Hard-Deletion Executor A — Workflow Logs (Step 3)
+## 3. Workflow Log Cleanup (Step 3)
 
-- [x] 3.1 Implement `WorkflowLogDeleter` with chunked hard deletion, `cutoff_at` enforcement, active (`running`/`paused`) skipping, shared `workflow_run` exclusion, storage-before-DB cleanup (`WorkflowPause.state_object_key`), and `UploadFileReclaimer(scan_full_chat_history=True)`.
-  - Verification: Targeted unit & repository tests (`test_workflow_deleter.py`) verifying full cascade removal across all dependent tables, active run skipping (`skipped_count`), shared run & shared file preservation, tied-timestamp keyset pagination, mid-run cancel, lease-loss rollback, preview timeout handling, and retry idempotency.
+- [x] 3.1 Delete eligible live workflow runs and directly owned execution records in batches. Skip active or shared runs. Attempt storage and upload reclamation after committing the batch.
+  - Verify with `test_workflow_deleter.py` covering filters, cutoff, active and shared runs, shared uploads, tied timestamps, preview timeout, cancellation, lease loss, and post-commit cleanup errors.
 
-## 4. Hard-Deletion Executor B — Conversation, Chatflow & Completion Logs (Step 4)
+## 4. Conversation, Chatflow & Completion Log Cleanup (Step 4)
 
-- [x] 4.1 Implement `ConversationLogDeleter` covering `completion`, `chat`, `agent-chat`, and `advanced-chat`: FK-safe `message_annotations` detachment (`conversation_id = NULL, message_id = NULL`), hard deletion of `app_annotation_hit_histories` and all conversation/message dependent tables, Chatflow exclusive `workflow_run` cascade deletion, active execution skipping, and shared `ToolFile`/`UploadFile` reclamation.
-  - Verification: Targeted tests (`test_conversation_deleter.py`) covering annotation preservation/detachment, hit history deletion, Chatflow linked run deletion vs shared run retention, active conversation skipping, shared `ToolFile`/`UploadFile` preservation, all 4 app modes (`completion`, `chat`, `agent-chat`, `advanced-chat`), keyset pagination with tied timestamps, mid-run cancel, lease-loss protection, preview timeout, and MySQL same-second cutoff.
+- [x] 4.1 Delete eligible conversations and their messages for `completion`, `chat`, `agent-chat`, and `advanced-chat`. Detach annotations, remove hit history, and clean up exclusive linked workflow runs. Check for newer messages, recorded activity, and shared files.
+  - Verify with `test_conversation_deleter.py` covering annotation detachment, shared and exclusive runs, active or paused conversations, newer messages, shared uploads and tool files, pagination, cancellation, lease loss, preview timeout, and storage errors.
 
-## 5. Hard-Deletion Executor C — New Agent Logs (Step 5)
+## 5. New Agent Log Cleanup (Step 5)
 
-- [x] 5.1 Implement `AgentLogDeleter` for `AppMode.AGENT` reusing `ConversationLogDeleter` for Agent-owned `webapp` logs while guaranteeing external host workflow runs are never deleted.
-  - Verification: Targeted tests (`test_agent_deleter.py`) confirming Agent-owned webapp conversations, messages, exclusive uploads/tool files, and retired AgentWorkspaces are hard-deleted while Studio debug conversations, Agent config/bindings, active/post-cutoff conversations, and external host workflow runs/node executions remain completely untouched.
+- [x] 5.1 Reuse conversation cleanup for new Agent conversations owned by the runtime application. Exclude Studio debug sessions and executions owned by host workflows.
+  - Verify with `test_agent_deleter.py` covering Agent conversations, identity filters, cutoff, preview timeout, workspace retirement, and preservation of debug sessions, Agent configuration, and host workflow runs.
 
 ## 6. Service API Surface (Step 6)
 
