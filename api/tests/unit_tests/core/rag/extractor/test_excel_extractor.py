@@ -104,6 +104,32 @@ def _fail_on_second_row_scan(worksheet: Worksheet, monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(worksheet, "iter_rows", iter_rows)
 
 
+def _set_cell_xml(path: Path, cell_ref: str, replacement: str) -> None:
+    """Replace one cell element in the first worksheet XML of the saved file.
+
+    Used to stage cached formula values (``<v>``) and string-typed formula
+    caches (``t="str"``) that openpyxl alone cannot write.
+    """
+    import re
+    import zipfile
+
+    with zipfile.ZipFile(path, "r") as archive:
+        others = {name: archive.read(name) for name in archive.namelist() if name != "xl/worksheets/sheet1.xml"}
+        sheet_xml = archive.read("xl/worksheets/sheet1.xml").decode()
+    new_xml, count = re.subn(
+        r'<c r="' + cell_ref + r'"[^>]*>(?:.*?)</c>',
+        replacement,
+        sheet_xml,
+        count=1,
+        flags=re.DOTALL,
+    )
+    assert count == 1, f"cell {cell_ref} not found in {path}"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in others.items():
+            archive.writestr(name, data)
+        archive.writestr("xl/worksheets/sheet1.xml", new_xml)
+
+
 class TestExcelExtractor:
     def test_extract_xlsx_with_hyperlinks_and_sheet_skip(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         workbook, sheet = _workbook_with_rows([("Name", "Link"), ("Alice", "Doc"), (None, 123)])
@@ -115,7 +141,15 @@ class TestExcelExtractor:
         loaded = load_workbook(path, data_only=True)
         closed: list[bool] = []
         monkeypatch.setattr(loaded, "close", lambda: closed.append(True))
-        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: loaded)
+
+        def _load_workbook(file_path: str, **kwargs: object) -> Workbook:
+            # The formula view opens a second read-only load; give it a fresh
+            # workbook so closing it does not close the cached `loaded` twice.
+            if kwargs.get("data_only") is False:
+                return load_workbook(file_path, data_only=False, read_only=True)
+            return loaded
+
+        monkeypatch.setattr(excel_module, "load_workbook", _load_workbook)
 
         docs = ExcelExtractor(str(path)).extract()
 
@@ -140,7 +174,16 @@ class TestExcelExtractor:
         loaded = load_workbook(path, data_only=True)
         closed: list[bool] = []
         monkeypatch.setattr(loaded, "close", lambda: closed.append(True))
-        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: loaded)
+
+        def _load_workbook(file_path: str, **kwargs: object) -> Workbook:
+            # The formula view opens a second read-only load for the image-only
+            # cell; give it a fresh workbook so closing it does not close the
+            # cached `loaded` twice.
+            if kwargs.get("data_only") is False:
+                return load_workbook(file_path, data_only=False, read_only=True)
+            return loaded
+
+        monkeypatch.setattr(excel_module, "load_workbook", _load_workbook)
         writer = _RecordingImageWriter()
 
         extractor = ExcelExtractor(str(path), image_writer=writer)
@@ -236,7 +279,16 @@ class TestExcelExtractor:
         loaded = load_workbook(path, data_only=True)
         _pin_image_bytes(loaded, image_bytes, monkeypatch)
         _fail_on_second_row_scan(loaded["Data"], monkeypatch)
-        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: loaded)
+
+        def _load_workbook(file_path: str, **kwargs: object) -> Workbook:
+            # The formula view opens a second read-only load; give it a fresh
+            # workbook so the patched second-scan failure stays on the cached
+            # sheet only.
+            if kwargs.get("data_only") is False:
+                return load_workbook(file_path, data_only=False, read_only=True)
+            return loaded
+
+        monkeypatch.setattr(excel_module, "load_workbook", _load_workbook)
         writer = _RecordingImageWriter()
 
         extractor = ExcelExtractor(str(path), image_writer=writer)
@@ -263,6 +315,110 @@ class TestExcelExtractor:
         documents = extractor.extract()
 
         assert documents[0].page_content == '"Question":"Q1";"Image":""'
+
+    def test_extract_xlsx_formula_only_rows_real_file(self, tmp_path: Path) -> None:
+        workbook, sheet = _workbook_with_rows([("Item", "Value")])
+        sheet["B2"] = "=1+2"
+        sheet.append(["control", 3])
+        path = tmp_path / "formulas.xlsx"
+        workbook.save(path)
+        workbook.close()
+
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert len(docs) == 2
+        assert docs[0].page_content == '"Item":"";"Value":"[Uncalculated formula: =1+2]"'
+        assert docs[1].page_content == '"Item":"control";"Value":"3"'
+
+    def test_extract_xlsx_keeps_cached_formula_values(self, tmp_path: Path) -> None:
+        workbook, sheet = _workbook_with_rows([("Item", "Value")])
+        sheet["B2"] = "=1+2"
+        sheet["A3"] = "cached"
+        sheet["B3"] = "=1+2"
+        path = tmp_path / "cached-formulas.xlsx"
+        workbook.save(path)
+        workbook.close()
+        _set_cell_xml(path, "B3", '<c r="B3"><f>1+2</f><v>3</v></c>')
+
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert len(docs) == 2
+        assert docs[0].page_content == '"Item":"";"Value":"[Uncalculated formula: =1+2]"'
+        assert docs[1].page_content == '"Item":"cached";"Value":"3"'
+
+    def test_extract_xlsx_empty_string_formula_cache_stays_empty(self, tmp_path: Path) -> None:
+        workbook, sheet = _workbook_with_rows([("Item", "Value")])
+        sheet["A2"] = "only-str"
+        sheet["B2"] = "=1+2"
+        path = tmp_path / "empty-string-formula.xlsx"
+        workbook.save(path)
+        workbook.close()
+        _set_cell_xml(path, "B2", '<c r="B2" t="str"><f>1+2</f></c>')
+
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert len(docs) == 1
+        assert docs[0].page_content == '"Item":"only-str";"Value":""'
+
+    def test_extract_xlsx_shared_and_array_formulas_real_file(self, tmp_path: Path) -> None:
+        import re
+        import zipfile
+
+        path = tmp_path / "shared-array.xlsx"
+        book = Workbook()
+        sheet = book.active
+        assert sheet is not None
+        sheet.append(["Item", "Value"])
+        sheet["A2"] = "shared"
+        sheet["A3"] = "shared2"
+        sheet["A4"] = "array"
+        sheet["A5"] = "array2"
+        book.save(path)
+        book.close()
+
+        def _inline(text: str) -> str:
+            return f"<is><t>{text}</t></is>"
+
+        new_rows = (
+            '<row r="1" spans="1:2"><c r="A1" t="inlineStr">'
+            + _inline("Item")
+            + '</c><c r="B1" t="inlineStr">'
+            + _inline("Value")
+            + "</c></row>"
+            '<row r="2" spans="1:2"><c r="A2" t="inlineStr">'
+            + _inline("shared")
+            + '</c><c r="B2"><f t="shared" ref="B2:B3" si="0">A2*2</f></c></row>'
+            '<row r="3" spans="1:2"><c r="A3" t="inlineStr">'
+            + _inline("shared2")
+            + '</c><c r="B3"><f t="shared" si="0"/></c></row>'
+            '<row r="4" spans="1:2"><c r="A4" t="inlineStr">'
+            + _inline("array")
+            + '</c><c r="B4"><f t="array" ref="B4:B5">SUM(A4:A5)</f></c></row>'
+            '<row r="5" spans="1:2"><c r="A5" t="inlineStr">'
+            + _inline("array2")
+            + '</c><c r="B5"><f t="array" ref="B4:B5">SUM(A4:A5)</f></c></row>'
+        )
+        with zipfile.ZipFile(path, "r") as archive:
+            others = {name: archive.read(name) for name in archive.namelist() if name != "xl/worksheets/sheet1.xml"}
+            sheet_xml = archive.read("xl/worksheets/sheet1.xml").decode()
+        sheet_xml = re.sub(
+            r"<sheetData>.*?</sheetData>",
+            f"<sheetData>{new_rows}</sheetData>",
+            sheet_xml,
+            flags=re.DOTALL,
+        )
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, data in others.items():
+                archive.writestr(name, data)
+            archive.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert len(docs) == 4
+        assert docs[0].page_content == '"Item":"shared";"Value":"[Uncalculated formula: =A2*2]"'
+        assert docs[1].page_content == '"Item":"shared2";"Value":"[Uncalculated formula: =A3*2]"'
+        assert docs[2].page_content == '"Item":"array";"Value":"[Uncalculated formula: =SUM(A4:A5)]"'
+        assert docs[3].page_content == '"Item":"array2";"Value":"[Uncalculated formula: =SUM(A4:A5)]"'
 
     def test_extract_xls_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
         class FakeExcelFile:
