@@ -7,16 +7,35 @@ from uuid import UUID
 
 from flask import request
 from flask_restx import Resource
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 
 from configs import dify_config
 from controllers.common.errors import InvalidArgumentError, NotFoundError
-from controllers.common.fields import ApiBaseUrlResponse, SimpleResultResponse, UsageCheckResponse
+from controllers.common.fields import (
+    ApiBaseUrlResponse,
+    SimpleResultResponse,
+    UsageCheckResponse,
+)
 from controllers.common.rbac import DatasetId, RBACCheck, Workspace, enforce_rbac_checks
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import (
+    query_params_from_model,
+    register_response_schema_models,
+    register_schema_models,
+)
 from controllers.console import console_ns
-from controllers.console.apikey import API_KEY_DELETE_ROLES, api_key_create_errors, api_key_errors
+from controllers.console.apikey import (
+    API_KEY_DELETE_ROLES,
+    api_key_create_errors,
+    api_key_errors,
+)
 from controllers.console.app.error import ProviderNotInitializeError
 from controllers.console.datasets.error import (
     DatasetAccessDeniedRequestError,
@@ -59,13 +78,19 @@ from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeNotFoundError,
     upgrade_job_response,
 )
-from services.errors.dataset import DatasetNameDuplicateError as DatasetNameDuplicateFailure
-from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
+from services.errors.dataset import (
+    DatasetNameDuplicateError as DatasetNameDuplicateFailure,
+)
+from services.knowledge.dataset_access import (
+    DatasetAccessDeniedError,
+    DatasetNotFoundError,
+)
 from services.knowledge.datasets.contracts import (
     DatasetConcurrentUpdateError as DatasetConcurrentUpdateFailure,
 )
 from services.knowledge.datasets.contracts import DatasetListFilter
 from services.knowledge.datasets.upgrades import KnowledgeFSUpgradeUnavailableError
+from services.knowledge.entities.datasets import DatasetAvailabilityFilter
 from services.knowledge.entities.indexing_estimate import (
     NewEstimateSource,
     NewSourcesEstimateCommand,
@@ -296,6 +321,10 @@ class ConsoleDatasetListQuery(BaseModel):
         default_factory=list,
         max_length=100,
         description="Filter by creator account IDs",
+    )
+    availability: DatasetAvailabilityFilter = Field(
+        default=DatasetAvailabilityFilter.ALL,
+        description="Filter by knowledge base availability status",
     )
 
 

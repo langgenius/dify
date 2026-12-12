@@ -6,6 +6,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
+from services.knowledge.entities.datasets import DatasetAvailabilityFilter
+
 
 class DatasetConcurrentUpdateError(RuntimeError):
     """The dataset changed after model settings were prepared."""
@@ -135,6 +137,7 @@ class DatasetListFilter:
     ids: Sequence[str] = ()
     tag_ids: Sequence[str] = ()
     creator_ids: Sequence[str] = ()
+    availability: DatasetAvailabilityFilter = DatasetAvailabilityFilter.ALL
     for_selection: bool = False
 
 

@@ -12,6 +12,7 @@ from services.knowledge.dataset_access import (
     DatasetNotFoundError,
     validate_permission_change,
 )
+from services.knowledge.datasets.availability import is_embedding_available
 from services.knowledge.datasets.contracts import (
     DatasetConcurrentUpdateError,
     DatasetCreateMutation,
@@ -28,7 +29,12 @@ from services.knowledge.datasets.contracts import (
     RagPipelineDatasetSettings,
 )
 from services.knowledge.datasets.retrieval import retrieval_methods
-from services.knowledge.entities.datasets import DatasetCleanupRecord, DatasetDetailRecord, DatasetPage
+from services.knowledge.entities.datasets import (
+    DatasetAvailabilityFilter,
+    DatasetCleanupRecord,
+    DatasetDetailRecord,
+    DatasetPage,
+)
 from services.knowledge.entities.model_configuration import EmbeddingModelConfiguration
 from services.knowledge.entities.resource_scope import DatasetRef
 
@@ -43,12 +49,16 @@ class DatasetOperations(Protocol):
         query: DatasetListFilter,
         accessible_ids: list[str] | None,
         include_own: bool,
+        *,
+        embedding_models: set[str] | None = None,
     ) -> DatasetPage: ...
     def list_workspace_datasets(
         self,
         context: RequestContext,
         query: DatasetListFilter,
         resource_ids: list[str] | None,
+        *,
+        embedding_models: set[str] | None = None,
     ) -> DatasetPage:
         """List workspace datasets bounded only by tenant and ``resource_ids``; no account ACL."""
         ...
@@ -219,12 +229,13 @@ class DatasetApplicationService:
         return self._dataset(context, dataset_id)
 
     @staticmethod
-    def _embedding_available(item: DatasetDetailRecord, models: set[str], *, listing: bool) -> None:
-        high_quality = item["indexing_technique"] == "high_quality"
-        item["embedding_available"] = (
-            not high_quality
-            or (listing and not item["embedding_model_provider"])
-            or f"{item['embedding_model']}:{item['embedding_model_provider']}" in models
+    def _embedding_available(item: DatasetDetailRecord, embedding_models: set[str], *, listing: bool) -> None:
+        item["embedding_available"] = is_embedding_available(
+            indexing_technique=item["indexing_technique"],
+            embedding_model=item["embedding_model"],
+            embedding_model_provider=item["embedding_model_provider"],
+            embedding_models=embedding_models,
+            listing=listing,
         )
 
     def _list_datasets(
@@ -248,14 +259,18 @@ class DatasetApplicationService:
                 resource_ids if accessible_ids is None else resource_ids.intersection(accessible_ids)
             )
             include_own = False
+        models = (
+            set()
+            if query.for_selection and query.availability is DatasetAvailabilityFilter.ALL
+            else self._operations.embedding_models(context.active_workspace_id)
+        )
         result = (
-            self._operations.list_datasets(context, query, accessible_ids, include_own)
+            self._operations.list_datasets(context, query, accessible_ids, include_own, embedding_models=models)
             if account_visibility
-            else self._operations.list_workspace_datasets(context, query, accessible_ids)
+            else self._operations.list_workspace_datasets(context, query, accessible_ids, embedding_models=models)
         )
         if query.for_selection:
             return result
-        models = self._operations.embedding_models(context.active_workspace_id)
         for item in result["data"]:
             self._embedding_available(item, models, listing=True)
         return result

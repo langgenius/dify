@@ -49,14 +49,21 @@ from controllers.console.datasets.error import (
     KnowledgeFSUpgradeModelsUnavailableHTTPError,
 )
 from machinery.context import RequestContext
-from models.knowledge_fs import KnowledgeFSUpgradeJob, KnowledgeFSUpgradeJobStatus, KnowledgeFSUpgradeStage
+from models.knowledge_fs import (
+    KnowledgeFSUpgradeJob,
+    KnowledgeFSUpgradeJobStatus,
+    KnowledgeFSUpgradeStage,
+)
 from services.data_source.entities.notion_import import NotionPageType
 from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeConflictError,
     KnowledgeFSUpgradeModelsUnavailableError,
     KnowledgeFSUpgradeNotFoundError,
 )
-from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
+from services.knowledge.dataset_access import (
+    DatasetAccessDeniedError,
+    DatasetNotFoundError,
+)
 from services.knowledge.datasets.application import DatasetApplicationService
 from services.knowledge.datasets.contracts import (
     DatasetConcurrentUpdateError as DatasetConcurrentUpdateFailure,
@@ -66,6 +73,7 @@ from services.knowledge.datasets.upgrades import (
     KnowledgeFSUpgradeUnavailableError,
     KnowledgeUpgradeApplicationService,
 )
+from services.knowledge.entities.datasets import DatasetAvailabilityFilter
 from services.knowledge.entities.indexing_estimate import (
     NotionEstimateSource,
     UploadFileEstimateSource,
@@ -175,7 +183,8 @@ def test_list_parses_repeated_filters_and_serializes_page(app: Flask, datasets: 
         "has_more": False,
     }
     with app.test_request_context(
-        "/?page=2&limit=3&ids=a&ids=b&tag_ids=x&tag_ids=y&creator_ids=c&include_all=true&keyword=term"
+        "/?page=2&limit=3&ids=a&ids=b&tag_ids=x&tag_ids=y&creator_ids=c"
+        "&include_all=true&keyword=term&availability=unavailable"
     ):
         result, status = unwrap(DatasetListApi.get)(DatasetListApi(), CONTEXT)
     datasets.list_accessible_datasets.assert_called_once_with(
@@ -188,6 +197,7 @@ def test_list_parses_repeated_filters_and_serializes_page(app: Flask, datasets: 
             creator_ids=["c"],
             include_all=True,
             keyword="term",
+            availability=DatasetAvailabilityFilter.UNAVAILABLE,
         ),
     )
     assert status == 200

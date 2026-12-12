@@ -1,14 +1,16 @@
 """Session-owning dataset administration adapters."""
 
 import datetime
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import NotFound
 
 from configs import dify_config
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
+from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from enums import CloudPlan
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.pagination import clamp_pagination
@@ -40,13 +42,25 @@ from services.dataset_knowledge_fs_upgrade_service import (
 )
 from services.enterprise import rbac_service
 from services.feature_service import FeatureService
-from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
-from services.knowledge.dataset_read_service import get_dataset_queries, load_dataset_detail, load_dataset_details
+from services.knowledge.dataset_access import (
+    DatasetAccessDeniedError,
+    DatasetNotFoundError,
+)
+from services.knowledge.dataset_read_service import (
+    get_dataset_queries,
+    load_dataset_detail,
+    load_dataset_details,
+)
+from services.knowledge.datasets.availability import is_embedding_available
 from services.knowledge.datasets.contracts import (
     DatasetListFilter,
     DatasetVisibility,
 )
-from services.knowledge.entities.datasets import DatasetDetailRecord, DatasetPage
+from services.knowledge.entities.datasets import (
+    DatasetAvailabilityFilter,
+    DatasetDetailRecord,
+    DatasetPage,
+)
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_dto import KnowledgeFSUpgradeModelChoice
@@ -63,9 +77,64 @@ def require_dataset(session: Session, ref: DatasetRef) -> Dataset:
 
 
 def _normalize_provider(item: DatasetDetailRecord) -> DatasetDetailRecord:
-    if item["indexing_technique"] == "high_quality" and item["embedding_model_provider"]:
-        item["embedding_model_provider"] = str(ModelProviderID(item["embedding_model_provider"]))
+    item["embedding_model_provider"] = _canonical_embedding_provider(
+        item["indexing_technique"], item["embedding_model_provider"]
+    )
     return item
+
+
+def _canonical_embedding_provider(indexing_technique: str | None, embedding_model_provider: str | None) -> str | None:
+    """Return a stored provider id in the canonical form used by list responses.
+
+    Preconditions: both values come from the same dataset row.
+    Postconditions: an empty value is preserved and a value the plugin identifier
+    rejects is returned unchanged so one malformed legacy row cannot fail a whole
+    filtered list request. No state is mutated.
+    """
+    if indexing_technique != IndexTechniqueType.HIGH_QUALITY or not embedding_model_provider:
+        return embedding_model_provider
+    try:
+        return str(ModelProviderID(embedding_model_provider))
+    except (ValueError, NotFound):
+        return embedding_model_provider
+
+
+def _unavailable_dataset_ids(
+    session: Session,
+    *,
+    tenant_id: str,
+    embedding_models: set[str],
+    dataset_ids: Sequence[str] | None = None,
+) -> set[str]:
+    """Return the tenant's dataset ids whose embedding configuration is unusable.
+
+    Preconditions: ``session`` is a read session, ``embedding_models`` holds the
+    workspace's active ``"<model>:<provider>"`` keys, and ``dataset_ids`` limits
+    the scan to a requested id set (``None`` scans every dataset of the tenant).
+    Postconditions: returns the ids for which the shared list availability rule
+    is false. The scan reads configuration columns only and never mutates state.
+    """
+    stmt = select(
+        Dataset.id,
+        Dataset.indexing_technique,
+        Dataset.embedding_model,
+        Dataset.embedding_model_provider,
+    ).where(Dataset.tenant_id == tenant_id)
+    if dataset_ids is not None:
+        stmt = stmt.where(Dataset.id.in_(dataset_ids))
+    return {
+        row.id
+        for row in session.execute(stmt)
+        if not is_embedding_available(
+            indexing_technique=row.indexing_technique,
+            embedding_model=row.embedding_model,
+            embedding_model_provider=_canonical_embedding_provider(
+                row.indexing_technique, row.embedding_model_provider
+            ),
+            embedding_models=embedding_models,
+            listing=True,
+        )
+    }
 
 
 def _upgrade_model_choice(provider: object, model: object) -> KnowledgeFSUpgradeModelChoice | None:
@@ -168,19 +237,25 @@ class SQLAlchemyDatasetOperations:
         query: DatasetListFilter,
         accessible_ids: list[str] | None,
         include_own: bool,
+        *,
+        embedding_models: set[str] | None = None,
     ) -> DatasetPage:
         """List datasets visible to the account actor within its resolved scope.
 
         Fails with ``DatasetAccessDeniedError`` when the actor is not a member
         of the active workspace.
         """
-        return self._list_datasets(context, query, accessible_ids, include_own, account_visibility=True)
+        return self._list_datasets(
+            context, query, accessible_ids, include_own, account_visibility=True, embedding_models=embedding_models
+        )
 
     def list_workspace_datasets(
         self,
         context: RequestContext,
         query: DatasetListFilter,
         resource_ids: list[str] | None,
+        *,
+        embedding_models: set[str] | None = None,
     ) -> DatasetPage:
         """List workspace datasets without applying any account's dataset ACL.
 
@@ -190,7 +265,9 @@ class SQLAlchemyDatasetOperations:
         account's role, legacy permissions and ``query.include_all`` do not
         affect it.
         """
-        return self._list_datasets(context, query, resource_ids, False, account_visibility=False)
+        return self._list_datasets(
+            context, query, resource_ids, False, account_visibility=False, embedding_models=embedding_models
+        )
 
     def _list_datasets(
         self,
@@ -200,7 +277,16 @@ class SQLAlchemyDatasetOperations:
         include_own: bool,
         *,
         account_visibility: bool,
+        embedding_models: set[str] | None,
     ) -> DatasetPage:
+        """Return one filtered, paginated page of datasets for the active workspace.
+
+        Preconditions: ``embedding_models`` holds the workspace's active
+        ``"<model>:<provider>"`` keys. The availability filter is resolved before
+        pagination so page contents and ``total`` describe the same rows.
+        Postconditions: the page, ``total`` and ``has_more`` reflect the keyword,
+        tag, creator, permission and availability filters together.
+        """
         page, limit = clamp_pagination(query.page, query.limit, 100)
         tag_target_ids = (
             self._tags.find_target_ids(
@@ -226,6 +312,18 @@ class SQLAlchemyDatasetOperations:
             )
             if account_visibility and actor_role is None:
                 raise DatasetAccessDeniedError()
+            unavailable_dataset_ids = (
+                None
+                if query.availability is DatasetAvailabilityFilter.ALL
+                else _unavailable_dataset_ids(
+                    session,
+                    tenant_id=context.active_workspace_id,
+                    embedding_models=embedding_models
+                    if embedding_models is not None
+                    else self.embedding_models(context.active_workspace_id),
+                    dataset_ids=list(query.ids) if query.ids else None,
+                )
+            )
             if query.ids and not query.for_selection:
                 datasets, total = list_visible_datasets_by_ids(
                     session,
@@ -239,6 +337,8 @@ class SQLAlchemyDatasetOperations:
                     include_own_datasets=include_own,
                     account_visibility=account_visibility,
                     creator_ids=query.creator_ids,
+                    only_unavailable=query.availability is DatasetAvailabilityFilter.UNAVAILABLE,
+                    unavailable_dataset_ids=unavailable_dataset_ids,
                 )
             else:
                 datasets, total = list_visible_datasets(
@@ -258,6 +358,8 @@ class SQLAlchemyDatasetOperations:
                     creator_ids=query.creator_ids,
                     for_selection=query.for_selection,
                     dataset_ids=query.ids or None,
+                    only_unavailable=query.availability is DatasetAvailabilityFilter.UNAVAILABLE,
+                    unavailable_dataset_ids=unavailable_dataset_ids,
                 )
             data = load_dataset_details(datasets, session=session)
             partial_ids = [item["id"] for item in data if item["permission"] == "partial_members"]
