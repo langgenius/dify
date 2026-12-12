@@ -80,7 +80,7 @@ exclude = ["providers/vdb/__pycache__", "providers/trace/__pycache__"]
 dify-agent = { path = "../dify-agent", editable = true }
 flask-restx = { git = "https://github.com/asukaminato0721/flask-restx", rev = "e44a2861b854" }
 # Integration pin until Graphon releases the legacy pause and container reply fixes.
-graphon = { url = "https://github.com/langgenius/graphon/archive/6e5b27f2f4a680f90feffa14f61409726ea283a8.tar.gz" }
+graphon = { url = "https://github.com/langgenius/graphon/archive/50e4ef8dd1dfac19c1b4c5cbad3ebcfc60271f8a.tar.gz" }
 dify-vdb-alibabacloud-mysql = { workspace = true }
 dify-vdb-analyticdb = { workspace = true }
 dify-vdb-baidu = { workspace = true }
