@@ -568,13 +568,42 @@ def test_get_tool_runtime_builtin_maps_oauth_refresh_failure_to_credential_error
             )
 
 
+def _plugin_controller_for_credential_test(plugin_name: str, tool_name: str) -> PluginToolProviderController:
+    """Build a credential-requiring plugin controller containing the named tool."""
+    tenant_id = "00000000-0000-0000-0000-000000000001"
+    return PluginToolProviderController(
+        entity=ToolProviderEntityWithPlugin.model_validate(
+            {
+                "identity": {
+                    "author": "langgenius",
+                    "name": plugin_name,
+                    "description": {"en_US": plugin_name},
+                    "icon": "icon.svg",
+                    "label": {"en_US": plugin_name},
+                },
+                "credentials_schema": [{"name": "api_key", "type": "secret-input", "label": {"en_US": "API key"}}],
+                "tools": [
+                    {
+                        "identity": {
+                            "author": "langgenius",
+                            "name": tool_name,
+                            "label": {"en_US": tool_name},
+                            "provider": plugin_name,
+                        }
+                    }
+                ],
+            }
+        ),
+        plugin_id=f"langgenius/{plugin_name}",
+        plugin_unique_identifier=f"langgenius/{plugin_name}:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        tenant_id=tenant_id,
+    )
+
+
 def test_get_tool_runtime_builtin_plugin_credential_deleted_raises(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
 ):
-    plugin_controller = object.__new__(PluginToolProviderController)
-    plugin_controller.entity = SimpleNamespace(credentials_schema=[{"name": "k"}], oauth_schema=None)
-    plugin_controller.get_tool = Mock(return_value=Mock())
-    plugin_controller.get_credentials_schema_by_type = Mock(return_value=[])
+    plugin_controller = _plugin_controller_for_credential_test("time", "weekday")
 
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch.object(ToolManager, "get_builtin_provider", return_value=plugin_controller):
@@ -591,10 +620,7 @@ def test_get_tool_runtime_builtin_plugin_credential_deleted_raises(
 def test_get_tool_runtime_builtin_plugin_without_workspace_credential_raises(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
 ):
-    plugin_controller = object.__new__(PluginToolProviderController)
-    plugin_controller.entity = SimpleNamespace(credentials_schema=[{"name": "k"}], oauth_schema=None)
-    plugin_controller.get_tool = Mock(return_value=Mock())
-    plugin_controller.get_credentials_schema_by_type = Mock(return_value=[])
+    plugin_controller = _plugin_controller_for_credential_test("dify-gmail", "send_draft")
 
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch.object(ToolManager, "get_builtin_provider", return_value=plugin_controller):
