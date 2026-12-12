@@ -41466,7 +41466,7 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | data | [ [ResourceUserAccessPolicies](#resourceuseraccesspolicies) ] |  | No |
-| pagination | [Pagination](#pagination) |  | No |
+| pagination | [Pagination](#pagination) |  | Yes |
 
 #### ResourceWhitelist
 
@@ -46380,7 +46380,7 @@ Workflow tool configuration
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | items | [ [AccessMatrixItem](#accessmatrixitem) ] |  | No |
-| pagination | [Pagination](#pagination) |  | No |
+| pagination | [Pagination](#pagination) |  | Yes |
 
 #### WorkspaceActivationPayload
 
@@ -46513,7 +46513,7 @@ The workspace has reached its member limit, so this invitation cannot be accepte
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | data | [ [AccessPolicy](#accesspolicy) ] |  | No |
-| pagination | [Pagination](#pagination) |  | No |
+| pagination | [Pagination](#pagination) |  | Yes |
 
 #### _AccessPolicyUpdateRequest
 
@@ -46545,7 +46545,7 @@ The workspace has reached its member limit, so this invitation cannot be accepte
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | data | [ [MembersInRole](#membersinrole) ] |  | No |
-| pagination | [Pagination](#pagination) |  | No |
+| pagination | [Pagination](#pagination) |  | Yes |
 
 #### _OptionalSecret
 
@@ -46558,7 +46558,7 @@ The workspace has reached its member limit, so this invitation cannot be accepte
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | data | [ [RBACRole](#rbacrole) ] |  | No |
-| pagination | [Pagination](#pagination) |  | No |
+| pagination | [Pagination](#pagination) |  | Yes |
 
 #### _ReplaceBindingsRequest
 

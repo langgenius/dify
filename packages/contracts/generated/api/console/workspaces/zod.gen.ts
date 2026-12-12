@@ -2342,7 +2342,7 @@ export const zPagination = z.object({
  */
 export const zAccessPolicyList = z.object({
   data: z.array(zAccessPolicy).optional(),
-  pagination: zPagination.nullish(),
+  pagination: zPagination,
 })
 
 /**
@@ -2350,7 +2350,7 @@ export const zAccessPolicyList = z.object({
  */
 export const zRbacRoleList = z.object({
   data: z.array(zRbacRole).optional(),
-  pagination: zPagination.nullish(),
+  pagination: zPagination,
 })
 
 /**
@@ -2432,7 +2432,7 @@ export const zMembersInRole = z.object({
  */
 export const zMembersInRoleList = z.object({
   data: z.array(zMembersInRole).optional(),
-  pagination: zPagination.nullish(),
+  pagination: zPagination,
 })
 
 /**
@@ -2496,7 +2496,7 @@ export const zDatasetAccessMatrix = z.object({
  */
 export const zWorkspaceAccessMatrix = z.object({
   items: z.array(zAccessMatrixItem).optional(),
-  pagination: zPagination.nullish(),
+  pagination: zPagination,
 })
 
 /**
@@ -4327,7 +4327,7 @@ export const zResourceUserAccessPolicies = z.object({
  */
 export const zResourceUserAccessPoliciesResponse = z.object({
   data: z.array(zResourceUserAccessPolicies).optional(),
-  pagination: zPagination.nullish(),
+  pagination: zPagination,
 })
 
 /**

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from unittest.mock import MagicMock
 
@@ -299,6 +300,37 @@ class TestCatalog:
         transport.response = {"groups": []}
         svc.RBACService.Catalog.dataset("tenant-1")
         assert transport.only_request.endpoint == "/rbac/role-permissions/catalog/dataset"
+
+
+class TestPaginatedListPagination:
+    @pytest.mark.parametrize(
+        "list_pagination",
+        [
+            lambda: svc.RBACService.Roles.list("tenant-1", options=rbac_contracts.ListOption(page_number=2)).pagination,
+            lambda: (
+                svc.RBACService.Roles.list_members_by_role(
+                    "tenant-1", "role-1", options=rbac_contracts.ListOption(page_number=2)
+                ).pagination
+            ),
+            lambda: (
+                svc.RBACService.Roles.members(
+                    "tenant-1", "acct-1", "role-1", options=rbac_contracts.ListOption(page_number=2)
+                ).pagination
+            ),
+            lambda: (
+                svc.RBACService.AccessPolicies.list(
+                    "tenant-1", options=rbac_contracts.ListOption(page_number=2)
+                ).pagination
+            ),
+        ],
+        ids=["roles", "members by role", "role members", "access policies"],
+    )
+    def test_fills_pagination_enterprise_left_out(
+        self, transport: RBACTransport, list_pagination: Callable[[], rbac_contracts.Pagination]
+    ) -> None:
+        transport.response = None
+
+        assert list_pagination() == rbac_contracts.Pagination(total_count=0, per_page=0, current_page=2, total_pages=0)
 
 
 class TestRoles:
@@ -659,8 +691,97 @@ class TestResourceAccess:
             "reverse": "true",
             "dataset_id": "dataset-1",
         }
-        assert out.pagination
         assert out.pagination.per_page == 20
+
+    @pytest.mark.parametrize("response", [None, {"data": []}, {"data": [], "pagination": None}])
+    def test_user_access_policies_fills_empty_pagination_from_options(
+        self, transport: RBACTransport, response: JsonValue
+    ) -> None:
+        transport.response = response
+
+        out = svc._APP_ACCESS.user_access_policies(
+            "tenant-1",
+            "acct-1",
+            "app-1",
+            options=rbac_contracts.ListOption(page_number=3, results_per_page=25),
+        )
+
+        assert out.data == []
+        assert out.pagination == rbac_contracts.Pagination(total_count=50, per_page=25, current_page=3, total_pages=2)
+
+    def test_user_access_policies_derives_pagination_from_returned_rows(self, transport: RBACTransport) -> None:
+        rows: list[JsonValue] = [{"account": {"account_id": f"acct-{i}"}} for i in range(4)]
+        transport.response = {"data": rows}
+
+        out = svc._DATASET_ACCESS.user_access_policies(
+            "tenant-1",
+            "acct-1",
+            "dataset-1",
+            options=rbac_contracts.ListOption(page_number=3, results_per_page=25),
+        )
+
+        assert len(out.data) == 4
+        assert out.pagination == rbac_contracts.Pagination(total_count=54, per_page=25, current_page=3, total_pages=3)
+
+    def test_user_access_policies_keeps_the_pagination_enterprise_sent(self, transport: RBACTransport) -> None:
+        sent: dict[str, JsonValue] = {"total_count": 45, "per_page": 20, "current_page": 1, "total_pages": 3}
+        transport.response = {"data": [{"account": {"account_id": "acct-1"}}], "pagination": sent}
+
+        out = svc._APP_ACCESS.user_access_policies(
+            "tenant-1", "acct-1", "app-1", options=rbac_contracts.ListOption(page_number=1, results_per_page=20)
+        )
+
+        assert out.pagination == rbac_contracts.Pagination.model_validate(sent)
+
+    def test_user_access_policies_keeps_the_next_page_reachable_after_a_full_page(
+        self, transport: RBACTransport
+    ) -> None:
+        rows: list[JsonValue] = [{"account": {"account_id": f"acct-{i}"}} for i in range(20)]
+        transport.response = {"data": rows}
+
+        out = svc._APP_ACCESS.user_access_policies(
+            "tenant-1", "acct-1", "app-1", options=rbac_contracts.ListOption(page_number=1, results_per_page=20)
+        )
+
+        assert out.pagination == rbac_contracts.Pagination(total_count=20, per_page=20, current_page=1, total_pages=2)
+
+    def test_user_access_policies_past_the_last_page_keeps_the_earlier_pages(self, transport: RBACTransport) -> None:
+        transport.response = {"data": []}
+
+        out = svc._APP_ACCESS.user_access_policies(
+            "tenant-1", "acct-1", "app-1", options=rbac_contracts.ListOption(page_number=2, results_per_page=20)
+        )
+
+        assert out.pagination == rbac_contracts.Pagination(total_count=20, per_page=20, current_page=2, total_pages=1)
+
+    def test_user_access_policies_ends_when_enterprise_returns_more_rows_than_requested(
+        self, transport: RBACTransport
+    ) -> None:
+        rows: list[JsonValue] = [{"account": {"account_id": f"acct-{i}"}} for i in range(45)]
+        transport.response = {"data": rows}
+
+        out = svc._APP_ACCESS.user_access_policies(
+            "tenant-1", "acct-1", "app-1", options=rbac_contracts.ListOption(page_number=1, results_per_page=20)
+        )
+
+        assert out.pagination == rbac_contracts.Pagination(total_count=45, per_page=45, current_page=1, total_pages=1)
+
+    def test_user_access_policies_logs_rows_without_pagination(
+        self, transport: RBACTransport, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        transport.response = {"data": [{"account": {"account_id": "acct-1"}}]}
+
+        with caplog.at_level(logging.WARNING, logger=svc.__name__):
+            svc._APP_ACCESS.user_access_policies("tenant-1", "acct-1", "app-1")
+
+        assert "1 rows but no pagination" in caplog.text
+
+    def test_user_access_policies_without_options_starts_at_first_page(self, transport: RBACTransport) -> None:
+        transport.response = None
+
+        out = svc._AGENT_ACCESS.user_access_policies("tenant-1", "acct-1", resource_id="agent-1")
+
+        assert out.pagination == rbac_contracts.Pagination(total_count=0, per_page=0, current_page=1, total_pages=0)
 
     def test_dataset_replace_user_access_policies(self, transport: RBACTransport) -> None:
         transport.response = {"access_policies": [{"id": "policy-1", "resource_type": "dataset", "name": "Can edit"}]}
@@ -901,6 +1022,27 @@ class TestWorkspaceAccess:
 
         assert out.items[0].roles == []
         assert out.items[0].accounts == []
+
+    @pytest.mark.parametrize("response", [None, {"items": []}, {"items": [], "pagination": None}])
+    def test_workspace_matrix_fills_empty_pagination_from_options(
+        self, transport: RBACTransport, response: JsonValue
+    ) -> None:
+        transport.response = response
+
+        out = svc._WORKSPACE_APP_ACCESS.matrix(
+            "tenant-1", options=rbac_contracts.ListOption(page_number=2, results_per_page=50)
+        )
+
+        assert out.items == []
+        assert out.pagination == rbac_contracts.Pagination(total_count=50, per_page=50, current_page=2, total_pages=1)
+
+    def test_workspace_matrix_derives_pagination_from_returned_rows(self, transport: RBACTransport) -> None:
+        transport.response = {"items": [{"roles": [], "accounts": []}, {"roles": [], "accounts": []}]}
+
+        out = svc._WORKSPACE_APP_ACCESS.matrix("tenant-1")
+
+        assert len(out.items) == 2
+        assert out.pagination == rbac_contracts.Pagination(total_count=2, per_page=2, current_page=1, total_pages=1)
 
     def test_workspace_app_replace_bindings(self, transport: RBACTransport) -> None:
         transport.response = {"data": []}

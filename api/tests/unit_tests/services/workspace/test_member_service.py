@@ -55,7 +55,7 @@ from services.errors.workspace import (
     WorkspaceNotFoundError,
 )
 from services.feature_service import FeatureService
-from services.rbac.contracts import MemberRolesResponse, Paginated, RBACRole
+from services.rbac.contracts import MemberRolesResponse, Paginated, Pagination, RBACRole
 from services.system_feature_service import SystemFeatureService
 from services.workspace import gateways
 from services.workspace.contracts import (
@@ -997,7 +997,11 @@ class TestMemberServiceCases:
             tag = "owner" if member_account_id == owner_id else "normal"
             return MemberRolesResponse(account_id=member_account_id, roles=[roles_by_tag[tag]])
 
-        monkeypatch.setattr(RBACService.Roles, "list", lambda *_args, **_kwargs: Paginated[RBACRole](data=roles))
+        monkeypatch.setattr(
+            RBACService.Roles,
+            "list",
+            lambda *_args, **_kwargs: Paginated[RBACRole](data=roles, pagination=Pagination()),
+        )
         monkeypatch.setattr(RBACService.MemberRoles, "get", get_roles)
         monkeypatch.setattr(gateway, "permission_keys", lambda _workspace_id, _actor_id: {"workspace.role.manage"})
         replace = RecordedRoleAssignments()
@@ -1916,7 +1920,9 @@ def rbac_access(
         tag = "owner" if member_account_id == owner_id else "normal"
         return MemberRolesResponse(account_id=member_account_id, roles=[roles_by_tag[tag]])
 
-    monkeypatch.setattr(RBACService.Roles, "list", lambda *_args, **_kwargs: Paginated[RBACRole](data=roles))
+    monkeypatch.setattr(
+        RBACService.Roles, "list", lambda *_args, **_kwargs: Paginated[RBACRole](data=roles, pagination=Pagination())
+    )
     monkeypatch.setattr(RBACService.MemberRoles, "get", get_roles)
     monkeypatch.setattr(gateway, "permission_keys", lambda _workspace_id, _actor_id: {"workspace.role.manage"})
     replace = RecordedRoleAssignments()
