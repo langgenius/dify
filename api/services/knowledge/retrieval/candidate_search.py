@@ -494,6 +494,7 @@ class CandidateSearch:
             documents: list[Document] = []
             filter_scope: dict[str, tuple[str, ...] | None] = {}
             threads: list[threading.Thread] = []
+            skipped_exceptions: list[Exception] = []
             for dataset in datasets:
                 if cancel_event.is_set():
                     break
@@ -513,11 +514,19 @@ class CandidateSearch:
                         "metadata_condition": metadata_condition,
                         "attachment_ids": [attachment_id] if attachment_id else None,
                         "all_documents": documents,
+                        "skipped_exceptions": skipped_exceptions,
                     },
                 )
                 threads.append(thread)
                 thread.start()
             self._join_threads(threads, cancel_event, [])
+
+            # If every dataset that was actually attempted failed, surface the first error instead of
+            # returning an empty result: callers treat an empty result as a successful retrieval, so a
+            # total failure would otherwise be reported as success. Partial failures keep the successful
+            # results, and datasets that succeed but return no documents still return [].
+            if threads and len(skipped_exceptions) == len(threads) and not cancel_event.is_set():
+                raise skipped_exceptions[0]
 
             reranked = False
             if len(datasets) > 1 and self._has_effective_reranker(
@@ -559,7 +568,15 @@ class CandidateSearch:
         metadata_condition: MetadataFilteringCondition | None,
         attachment_ids: list[str] | None,
         all_documents: list[Document],
+        skipped_exceptions: list[Exception] | None = None,
     ) -> None:
+        """Retrieve one dataset, swallowing its failure as a skip.
+
+        Preconditions: ``skipped_exceptions`` is a caller-owned list that outlives this call when provided.
+        Postconditions: on success the retrieved documents are appended to ``all_documents``. On failure the
+        error is logged and recorded as a span event, appended to ``skipped_exceptions`` when provided, and
+        never raised.
+        """
         try:
             with flask_app.app_context():
                 all_documents.extend(
@@ -585,6 +602,8 @@ class CandidateSearch:
                     "dataset_retrieval.skipped",
                     attributes={"dataset_id": dataset.id, "error.type": type(exc).__name__, "error.message": str(exc)},
                 )
+            if skipped_exceptions is not None:
+                skipped_exceptions.append(exc)
 
     def _retrieve_dataset(
         self,
