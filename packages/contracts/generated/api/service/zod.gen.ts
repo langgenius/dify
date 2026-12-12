@@ -5006,25 +5006,29 @@ export const zProcessRule = z.object({
  *
  * Strict no-default filter payload for New Agent webapp log deletion.
  */
-export const zServiceAgentLogDeletionRequest = z.object({
-  account_ids: z.array(z.uuid()),
-  end: z.iso.datetime(),
-  end_user_session_ids: z.array(z.string()),
-  start: z.iso.datetime(),
-})
+export const zServiceAgentLogDeletionRequest = z
+  .object({
+    account_ids: z.array(z.uuid()),
+    end: z.iso.datetime(),
+    end_user_session_ids: z.array(z.string()),
+    start: z.iso.datetime(),
+  })
+  .strict()
 
 /**
  * ServiceConversationLogDeletionRequest
  *
  * Strict no-default filter payload for conversation/chatflow/completion log deletion.
  */
-export const zServiceConversationLogDeletionRequest = z.object({
-  account_ids: z.array(z.uuid()),
-  annotation_status: zConversationAnnotationFilter,
-  end: z.iso.datetime(),
-  end_user_session_ids: z.array(z.string()),
-  start: z.iso.datetime(),
-})
+export const zServiceConversationLogDeletionRequest = z
+  .object({
+    account_ids: z.array(z.uuid()),
+    annotation_status: zConversationAnnotationFilter,
+    end: z.iso.datetime(),
+    end_user_session_ids: z.array(z.string()),
+    start: z.iso.datetime(),
+  })
+  .strict()
 
 /**
  * ServiceLogDeletionPreviewResponse
@@ -6387,13 +6391,15 @@ export const zWorkflowTerminalStatus = z.enum([
  *
  * Strict no-default filter payload for workflow log deletion.
  */
-export const zServiceWorkflowLogDeletionRequest = z.object({
-  account_ids: z.array(z.uuid()),
-  created_at__after: z.iso.datetime(),
-  created_at__before: z.iso.datetime(),
-  end_user_session_ids: z.array(z.string()),
-  status: zWorkflowTerminalStatus.nullable(),
-})
+export const zServiceWorkflowLogDeletionRequest = z
+  .object({
+    account_ids: z.array(z.uuid()),
+    created_at__after: z.iso.datetime(),
+    created_at__before: z.iso.datetime(),
+    end_user_session_ids: z.array(z.string()),
+    status: zWorkflowTerminalStatus.nullable(),
+  })
+  .strict()
 
 /**
  * WorkflowVersionExecutionNotAllowedError
