@@ -731,13 +731,17 @@ def test_extract_variable_selector_to_variable_mapping_uses_frontend_agent_task_
         node_data={
             "agent_task": (
                 "Review {{#previous-node.report#}}, ignore {{#sys.query#}}, "
-                "ignore [§node_output:legacy-node.output:LEGACY§], then use {{#previous-node.report#}} again."
+                "ignore {{#env.token#}} {{#conversation.state#}} {{#rag.result#}} {{#current.value#}} "
+                "{{#last_run.value#}} {{#error_message.text#}} {{#$output.text#}} "
+                "ignore [§node_output:legacy-node.output:LEGACY§], then use {{#previous-node.report#}} again "
+                "and {{#other-node.report#}}."
             )
         },
     )
 
     assert mapping == {
-        "agent-node.previous-node.report": ["previous-node", "report"],
+        "agent-node.#previous-node.report#": ["previous-node", "report"],
+        "agent-node.#other-node.report#": ["other-node", "report"],
     }
 
 
@@ -2063,13 +2067,14 @@ def test_agent_node_rejects_invalid_route_selection_without_custom_outputs(outpu
 @pytest.mark.parametrize(
     ("enabled", "count", "expected"),
     [
-        (False, 2, {}),
+        (False, 2, {"agent-node.#previous.report#": ["previous", "report"]}),
         (
             True,
             2,
             {
-                "agent-node.previous.report": ["previous", "report"],
-                "agent-node.env.threshold": ["env", "threshold"],
+                "agent-node.#previous.report#": ["previous", "report"],
+                "agent-node.#env.threshold#": ["env", "threshold"],
+                "agent-node.#sys.query#": ["sys", "query"],
             },
         ),
     ],
@@ -2079,10 +2084,14 @@ def test_agent_route_conditions_load_variables_only_when_routing_is_enabled(enab
         graph_config={},
         node_id="agent-node",
         node_data={
+            "agent_task": "{{#previous.report#}}",
             "agent_output_routes": {
                 "enabled": enabled,
-                "routes": [{"id": str(i), "name": "{{#previous.report#}} {{#env.threshold#}}"} for i in range(count)],
-            }
+                "routes": [
+                    {"id": str(i), "name": "{{#previous.report#}} {{#env.threshold#}} {{#sys.query#}} {{# space.x #}}"}
+                    for i in range(count)
+                ],
+            },
         },
     )
     assert mapping == expected
