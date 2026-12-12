@@ -2338,7 +2338,6 @@ source_modules =
     repositories.agent.agent_skill_bindings
 forbidden_modules =
     services.agent.invite_options
-    services.agent.dsl_service
     services.agent.roster_package
     services.agent.package_resource
     services.agent.package_soul
@@ -2352,9 +2351,13 @@ source_modules =
     services.agent.package_soul
     services.agent.package_resource
     services.agent.roster_package
+    services.workflow.agent_package_contracts
+    services.workflow.agent_package_export
+    services.workflow.agent_package_import
 forbidden_modules =
     controllers
     core.db.session_factory
+    core.workflow.nodes.agent_v2.validators
     extensions.ext_storage
     flask
     models.account
@@ -2363,9 +2366,9 @@ forbidden_modules =
     models.model
     models.skill
     models.tools
+    models.workflow
     repositories
     sqlalchemy
-    services.agent.dsl_service
     services.app_service
     services.app_dsl_service
 allow_indirect_imports = True
@@ -2378,10 +2381,39 @@ source_modules =
     services.agent.package_soul
     services.agent.package_resource
     services.agent.roster_package
+    services.workflow.agent_package_contracts
+    services.workflow.agent_package_export
+    services.workflow.agent_package_import
 forbidden_modules =
     models
 as_packages = False
 allow_indirect_imports = True
+
+[importlinter:contract:workflow-agent-package-repository-boundary]
+name = Workflow Agent package persistence depends on detached contracts rather than application services
+type = forbidden
+source_modules =
+    repositories.workflow.agent_package_export
+    repositories.workflow.agent_package_import
+forbidden_modules =
+    celery
+    clients
+    configs
+    controllers
+    extensions
+    flask
+    services.agent
+    services.workflow
+    tasks
+    werkzeug
+allow_indirect_imports = True
+ignore_imports =
+    repositories.workflow.agent_package_export -> services.agent.dsl_entities
+    repositories.workflow.agent_package_export -> services.agent.package_store
+    repositories.workflow.agent_package_export -> services.workflow.agent_package_contracts
+    repositories.workflow.agent_package_import -> services.agent.dsl_entities
+    repositories.workflow.agent_package_import -> services.agent.package_store
+    repositories.workflow.agent_package_import -> services.workflow.agent_package_contracts
 
 [importlinter:contract:agent-invite-options-service-boundary]
 name = Agent invite options use case and contracts are framework and persistence neutral

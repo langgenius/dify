@@ -1,5 +1,7 @@
 """Resolve portable Agent package references using facts from the target workspace."""
 
+from collections.abc import Sequence
+
 from models.agent_config_entities import AgentSoulConfig
 from services.agent.dsl_entities import AgentPackage, portable_ref
 from services.agent.package_store import PackageSoulFacts
@@ -126,3 +128,20 @@ def _mark_missing_package_assets(
                         )
                     )
     return warnings
+
+
+def workspace_skill_import_warnings(missing_names: Sequence[str]) -> list[DslImportWarning]:
+    """Build unresolved workspace Skill warnings in the exact import order.
+
+    Preconditions: ``missing_names`` lists Skill names absent from the target tenant.
+    Postconditions: returns detached ``DslImportWarning`` items without performing I/O.
+    """
+    return [
+        DslImportWarning(
+            code="agent_workspace_skill_unresolved",
+            path="agent.workspace_skills",
+            message=f"Workspace Skill {name!r} is unavailable in the target workspace.",
+            details={"name": name},
+        )
+        for name in missing_names
+    ]
