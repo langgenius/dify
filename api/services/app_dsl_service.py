@@ -1411,15 +1411,25 @@ class AppDslService:
 
             # reranking model
             dataset_configs = model_config.get("dataset_configs", {})
-            if dataset_configs:
-                for dataset_config in dataset_configs.get("datasets", {}).get("datasets", []):
-                    if dataset_config.get("reranking_model"):
+            if isinstance(dataset_configs, Mapping):
+                reranking_models: list[Mapping] = []
+                top_reranking = dataset_configs.get("reranking_model")
+                if isinstance(top_reranking, Mapping):
+                    reranking_models.append(top_reranking)
+                datasets_container = dataset_configs.get("datasets", {})
+                if isinstance(datasets_container, Mapping):
+                    for dataset_config in datasets_container.get("datasets", []):
+                        if isinstance(dataset_config, Mapping) and isinstance(
+                            dataset_config.get("reranking_model"), Mapping
+                        ):
+                            reranking_models.append(dataset_config["reranking_model"])
+                for reranking_model in reranking_models:
+                    provider_name = reranking_model.get("reranking_provider_name")
+                    if isinstance(provider_name, Mapping):
+                        provider_name = provider_name.get("provider")
+                    if isinstance(provider_name, str) and provider_name:
                         dependencies.append(
-                            DependenciesAnalysisService.analyze_model_provider_dependency(
-                                dataset_config.get("reranking_model", {})
-                                .get("reranking_provider_name", {})
-                                .get("provider")
-                            )
+                            DependenciesAnalysisService.analyze_model_provider_dependency(provider_name)
                         )
 
             # tools
