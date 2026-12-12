@@ -9,9 +9,9 @@ class InvalidProviderIdError(ValueError):
 
 def normalize_provider_id(value: str) -> str:
     """Expand shorthand provider IDs; return canonical IDs or raise ValueError without I/O."""
-    if re.match(r"^[a-z0-9_-]+\/[a-z0-9_-]+\/[a-z0-9_-]+$", value):
+    if re.match(r"^[a-z0-9_-]+\/[a-z0-9_-]+\/[a-z0-9_-]+\Z", value):
         return value
-    if re.match(r"^[a-z0-9_-]+$", value):
+    if re.match(r"^[a-z0-9_-]+\Z", value):
         return f"langgenius/{value}/{value}"
     raise InvalidProviderIdError(f"Invalid plugin id {value}")
 
