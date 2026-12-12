@@ -12,6 +12,7 @@ from core.rag.extractor.extractor_base import BaseExtractor
 from core.rag.extractor.html_extractor import HtmlExtractor
 from core.rag.extractor.markdown_extractor import MarkdownExtractor
 from core.rag.extractor.notion_extractor import NotionExtractor
+from core.rag.extractor.odt_extractor import OdtExtractor
 from core.rag.extractor.pdf_extractor import PdfExtractor
 from core.rag.extractor.text_extractor import TextExtractor
 from core.rag.extractor.unstructured.unstructured_doc_extractor import UnstructuredWordExtractor
@@ -144,6 +145,8 @@ class ExtractProcessor:
                         )
                     elif file_extension == ".doc":
                         extractor = UnstructuredWordExtractor(file_path, unstructured_api_url, unstructured_api_key)
+                    elif file_extension == ".odt":
+                        extractor = OdtExtractor(file_path)
                     elif file_extension == ".csv":
                         extractor = CSVExtractor(file_path, autodetect_encoding=True)
                     elif file_extension == ".msg":
@@ -187,6 +190,8 @@ class ExtractProcessor:
                         )
                     elif file_extension == ".csv":
                         extractor = CSVExtractor(file_path, autodetect_encoding=True)
+                    elif file_extension == ".odt":
+                        extractor = OdtExtractor(file_path)
                     elif file_extension == ".epub":
                         extractor = UnstructuredEpubExtractor(file_path)
                     else:
