@@ -8,8 +8,8 @@ Run backend checks from the repository root:
 
 - Format and lint: `make lint`
 - Type check: `make type-check`
-- Unit tests: `make test`
-- Targeted tests: `make test TARGET_TESTS=./api/tests/<path>`
+- Targeted tests (preferred locally): `make test TARGET_TESTS=./api/tests/<path>`
+- Full backend unit tests (heavy; get approval or cap workers per root `AGENTS.md`): `PYTEST_XDIST_AUTO_NUM_WORKERS=2 make test`
 
 Run direct Python commands through `uv run --project api`. Docker-backed integration suites are normally CI-owned. Do not start long-running services as part of routine agent work.
 
