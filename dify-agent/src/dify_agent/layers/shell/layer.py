@@ -453,31 +453,7 @@ class ShellSession:
         try:
             offset = self._tracked_offset(job_id)
             result = await self._require_resource().commands.wait(job_id, offset=offset, timeout=timeout)
-            observation = await render_prompt_observation_from_result(
-                self._require_resource().commands,
-                result,
-                edge_bytes=_SHELL_OUTPUT_PROMPT_EDGE_BYTES,
-            )
-            self._remember_job_id(result.job_id)
-            self._remember_job_offset(result.job_id, observation.offset)
-            redacted_output = self._redact_output(
-                observation.text,
-                sensitive_values=(self._job_agent_stub_tokens.get(job_id),),
-            )
-            if result.done:
-                self._job_agent_stub_tokens.pop(job_id, None)
-            return await self._observe_knowledge(
-                _tagged_shell_observation(
-                    _metadata_dict(
-                        job_id=result.job_id,
-                        status=result.status,
-                        done=result.done,
-                        exit_code=result.exit_code,
-                        output_path=observation.output_path,
-                    ),
-                    redacted_output,
-                )
-            )
+            return await self._observe_tracked_job_result(job_id, result)
         except (RuntimeError, ValueError) as exc:
             return await self._known_tool_error(exc, job_id=job_id)
         except Exception as exc:
@@ -489,35 +465,52 @@ class ShellSession:
         try:
             offset = self._tracked_offset(job_id)
             result = await self._require_resource().commands.input(job_id, text, offset=offset, timeout=timeout)
-            observation = await render_prompt_observation_from_result(
-                self._require_resource().commands,
-                result,
-                edge_bytes=_SHELL_OUTPUT_PROMPT_EDGE_BYTES,
-            )
-            self._remember_job_id(result.job_id)
-            self._remember_job_offset(result.job_id, observation.offset)
-            redacted_output = self._redact_output(
-                observation.text,
-                sensitive_values=(self._job_agent_stub_tokens.get(job_id),),
-            )
-            if result.done:
-                self._job_agent_stub_tokens.pop(job_id, None)
-            return await self._observe_knowledge(
-                _tagged_shell_observation(
-                    _metadata_dict(
-                        job_id=result.job_id,
-                        status=result.status,
-                        done=result.done,
-                        exit_code=result.exit_code,
-                        output_path=observation.output_path,
-                    ),
-                    redacted_output,
-                )
-            )
+            return await self._observe_tracked_job_result(job_id, result)
         except (RuntimeError, ValueError) as exc:
             return await self._known_tool_error(exc, job_id=job_id)
         except Exception as exc:
             return _tool_unexpected_error("shell_input", exc, job_id=job_id)
+
+    async def _observe_tracked_job_result(self, job_id: str, result: ShellCommandResult) -> str | ToolReturn:
+        """Render a follow-up result for an already tracked shell job.
+
+        Shared by ``shell_wait`` and ``shell_input``, which observe a running job
+        the same way once its provider call returns.
+
+        Preconditions: ``job_id`` names a job this layer already tracks, and
+        ``result`` is the provider's answer to a wait or input call for it.
+        Postconditions: the job's tracked offset advances to the rendered
+        observation's offset, its agent stub token is dropped once the job is
+        done, and the returned observation has that token redacted. Provider and
+        rendering errors propagate unchanged so each tool keeps its own error
+        handling.
+        """
+
+        observation = await render_prompt_observation_from_result(
+            self._require_resource().commands,
+            result,
+            edge_bytes=_SHELL_OUTPUT_PROMPT_EDGE_BYTES,
+        )
+        self._remember_job_id(result.job_id)
+        self._remember_job_offset(result.job_id, observation.offset)
+        redacted_output = self._redact_output(
+            observation.text,
+            sensitive_values=(self._job_agent_stub_tokens.get(job_id),),
+        )
+        if result.done:
+            self._job_agent_stub_tokens.pop(job_id, None)
+        return await self._observe_knowledge(
+            _tagged_shell_observation(
+                _metadata_dict(
+                    job_id=result.job_id,
+                    status=result.status,
+                    done=result.done,
+                    exit_code=result.exit_code,
+                    output_path=observation.output_path,
+                ),
+                redacted_output,
+            )
+        )
 
     async def _tool_interrupt(
         self,
