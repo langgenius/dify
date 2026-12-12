@@ -118,6 +118,41 @@ def test_web_tests_reference_scenarios_with_a_line_comment(tmp_path: Path) -> No
     assert coverage.check(notes_repo(tmp_path, web_test=web_test)).errors == []
 
 
+def test_gherkin_features_reference_scenarios_with_a_hash_comment(tmp_path: Path) -> None:
+    repo = notes_repo(tmp_path)
+    write(
+        repo,
+        "e2e/features/notes/notes.feature",
+        """
+            @notes @core
+            Feature: Notes
+
+              # spec: notes/save-succeeds
+              @smoke
+              Scenario: Save a note
+                When I save a note
+                Then the note is stored
+
+              # spec: notes/save-is-refused-too-long
+              Scenario Outline: Refuse an oversized note
+                When I save a note of <length> characters
+                Then the note is refused
+
+                Examples:
+                  | length |
+                  | 1001   |
+        """,
+    )
+
+    result = coverage.check(repo)
+
+    assert result.errors == []
+    assert [reference.reference for reference in result.references] == [
+        "notes/save-succeeds",
+        "notes/save-is-refused-too-long",
+    ]
+
+
 def test_a_scenario_without_a_test_or_a_gap_entry_fails(tmp_path: Path) -> None:
     python_test = """
         # spec: notes/save-succeeds

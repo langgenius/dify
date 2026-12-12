@@ -64,11 +64,13 @@ PRUNED_DIRS = frozenset(
 # The check's own tests contain example references inside string fixtures.
 EXCLUDED_FILES = frozenset({"api/tests/e2e_tests/contracts/commands/test_check_openspec_coverage.py"})
 
-_TEST_FILE = re.compile(r"(^test_.*\.py$)|(_test\.py$)|(\.(spec|test)\.(ts|tsx|js|jsx|mts)$)|(\.steps\.ts$)")
+_TEST_FILE = re.compile(
+    r"(^test_.*\.py$)|(_test\.py$)|(\.(spec|test)\.(ts|tsx|js|jsx|mts)$)|(\.steps\.ts$)|(\.feature$)"
+)
 _MARKER = re.compile(r"^\s*(?://|#)\s*spec:\s*(\S+)\s*$")
 _REFERENCE = re.compile(r"^([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)$")
 _TEST_DECLARATION = re.compile(
-    r"^\s*(?:(?:async\s+)?def\s+test\w*\s*\(|class\s+Test\w*|(?:it|test|describe|Scenario)\b[\w.]*\s*[(`])"
+    r"^\s*(?:(?:async\s+)?def\s+test\w*\s*\(|class\s+Test\w*|(?:it|test|describe|Scenario)\b[\w.]*\s*[(`]|Scenario(?:\s+Outline)?\s*:)"
 )
 _SKIPPABLE = re.compile(r"^\s*(?:$|//|#|@|/\*|\*)")
 _SCENARIO = re.compile(r"^####\s+Scenario:\s*(.+?)\s*$")

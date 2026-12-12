@@ -29,8 +29,8 @@ Follow [`.agents/skills/dify-openspec/SKILL.md`](../.agents/skills/dify-openspec
 5. Before the implementation lands, every new or changed scenario is referenced by the test that
    verifies it, or listed in `coverage-gaps.md` with a reason. A spec pull request that precedes
    its implementation lists its new scenarios as `untested`; the implementation removes those
-   entries as it adds the tests. Executable end-to-end scenarios are added with the
-   implementation, not at proposal time.
+   entries as it adds the tests. End-to-end tests live under `e2e/features/` and are added with
+   the implementation, not at proposal time.
 
 ## Which repository owns a requirement
 
@@ -70,10 +70,10 @@ def test_conflict_detection_requires_cost_acknowledgment(): ...
   It sits in a comment directly above the test (above its decorators, or above `it.each`). A test
   that verifies several scenarios carries several lines.
 - **Unit, API and browser tests** verify most scenarios this way.
-- **End-to-end tests** are reserved for the few journeys that cross the whole stack. They are
-  written as a fenced `gherkin` block under `#### Executable Scenario` inside the requirement they
-  verify, and Cucumber runs them straight from the spec (see `e2e/AGENTS.md`). Do not repeat an
-  executable scenario as a Markdown `#### Scenario:`.
+- **End-to-end tests** are reserved for the few journeys that cross the whole stack. They live
+  as `.feature` files under `e2e/features/` (see `e2e/AGENTS.md`) and link back to the Markdown
+  scenarios they verify with `# spec: <capability>/<scenario-slug>` directly above `Scenario:`
+  or `Scenario Outline:` (and any `@tag` lines).
 - **`coverage-gaps.md`** is the only hand-written list, and it holds only what is _not_ verified:
   `untested` (no test) and `partial` (a test references the scenario but does not assert the
   part named in the note).

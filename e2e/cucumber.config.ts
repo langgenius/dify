@@ -1,5 +1,4 @@
 import type { IConfiguration } from '@cucumber/cucumber'
-import { generateOpenSpecFeatures } from './scripts/openspec-feature.ts'
 import './scripts/env-register.ts'
 
 const hasCliTags = process.argv.some((arg) => arg === '--tags' || arg.startsWith('--tags='))
@@ -17,7 +16,7 @@ const config = {
     'message:./cucumber-report/report.ndjson',
   ],
   import: ['features/**/*.ts'],
-  paths: ['features/**/*.feature', ...generateOpenSpecFeatures()],
+  paths: ['features/**/*.feature'],
   tags,
   timeout: 60_000,
 } satisfies Partial<IConfiguration> & {

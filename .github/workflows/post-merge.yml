@@ -26,7 +26,6 @@ jobs:
           filters: |
             external_e2e:
               - 'e2e/features/agent-v2/**'
-              - 'openspec/specs/*/spec.md'
               - 'e2e/features/step-definitions/agent-v2/**'
               - 'e2e/features/step-definitions/common/**'
               - 'e2e/features/support/**'
