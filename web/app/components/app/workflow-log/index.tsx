@@ -2,8 +2,8 @@
 
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { WorkflowLogQuery } from './log-filters'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -56,11 +56,12 @@ const Logs = ({ appDetail }: ILogsProps) => {
   const filterOptions = useWorkflowLogFilterOptions(cloudSandboxPlanState)
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
   const effectivePeriod = resolveLogTimePeriod(queryParams.period, cloudSandboxPlanState)
+  const [appliedQueryParams, setAppliedQueryParams] = useState<WorkflowLogQuery>(queryParams)
+  const applyQueryParamsTimeout = useTimeout()
   const effectiveQueryParams = { ...queryParams, period: effectivePeriod }
-  const debouncedQueryParams = useDebouncedValue(queryParams, 500)
   const requestQueryParams = {
-    ...debouncedQueryParams,
-    period: resolveLogTimePeriod(debouncedQueryParams.period, cloudSandboxPlanState),
+    ...appliedQueryParams,
+    period: resolveLogTimePeriod(appliedQueryParams.period, cloudSandboxPlanState),
   }
   const [limit, setLimit] = useState<number>(APP_PAGE_LIMIT)
 
@@ -112,8 +113,17 @@ const Logs = ({ appDetail }: ILogsProps) => {
 
   function handleQueryParamsChange(next: WorkflowLogQuery) {
     captureSnapshotIfUnfiltered(Boolean(next.identities?.length))
-    setCurrPage(0)
     setQueryParams(next)
+    applyQueryParamsTimeout.start(500, () => {
+      setAppliedQueryParams(next)
+      setCurrPage(0)
+    })
+  }
+
+  function handleLimitChange(nextLimit: number) {
+    if (nextLimit === limit) return
+    setCurrPage(0)
+    setLimit(nextLimit)
   }
 
   return (
@@ -177,7 +187,11 @@ const Logs = ({ appDetail }: ILogsProps) => {
                 <PaginationNext />
               </PaginationNavigation>
               <PaginationPageList />
-              <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
+              <PaginationPageSize
+                value={limit}
+                options={[10, 25, 50]}
+                onValueChange={handleLimitChange}
+              />
             </PaginationContent>
           </Pagination>
         ) : null}
