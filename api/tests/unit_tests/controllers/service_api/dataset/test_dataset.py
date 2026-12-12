@@ -42,6 +42,7 @@ from services.knowledge.dataset_access import (
 )
 from services.knowledge.datasets.application import (
     DatasetApplicationService,
+    DatasetMemberAccessGateway,
     DatasetMutationStore,
     DatasetOperations,
 )
@@ -319,6 +320,7 @@ def test_create_with_retrieval_model_reaches_application_service(
         mutations=mutations,
         models=KnowledgeModelConfigurationGateway(),
         cleanup_dataset=lambda _cleanup: None,
+        member_access=create_autospec(DatasetMemberAccessGateway, instance=True, spec_set=True),
         rbac_enabled=False,
         service_api_url="",
         vector_store="milvus",
@@ -497,6 +499,7 @@ def test_explicit_embedding_provider_failure_remains_invalid_param_at_http_bound
         mutations=mutation_store,
         models=KnowledgeModelConfigurationGateway(),
         cleanup_dataset=lambda _cleanup: None,
+        member_access=create_autospec(DatasetMemberAccessGateway, instance=True, spec_set=True),
         rbac_enabled=False,
         service_api_url="",
         vector_store="milvus",

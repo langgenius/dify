@@ -1,13 +1,15 @@
 from collections.abc import Callable
 from datetime import datetime
-from unittest.mock import Mock, create_autospec
+from unittest.mock import Mock, call, create_autospec
 
 import pytest
 
+from enums.credentials import PermissionEnum
 from machinery.context import RequestContext
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccess, DatasetAccessDeniedError
 from services.knowledge.datasets.application import (
     DatasetApplicationService,
+    DatasetMemberAccessGateway,
     DatasetModelConfigurationGateway,
     DatasetMutationStore,
     DatasetOperations,
@@ -18,9 +20,16 @@ from services.knowledge.datasets.contracts import (
     DatasetUpdateSnapshot,
     DatasetVisibility,
 )
+from services.knowledge.datasets.member_access import (
+    DatasetMemberAccess,
+    DatasetMemberAccessRequiresRBACError,
+    DatasetMemberAccessUnavailableError,
+    DatasetWhitelist,
+)
 from services.knowledge.datasets.retrieval import retrieval_methods
 from services.knowledge.entities.datasets import DatasetCleanupRecord, DatasetPage
 from services.knowledge.entities.resource_scope import DatasetRef
+from tests.helpers.unit.services.dataset_records import make_dataset_record
 
 CONTEXT = RequestContext("request", None, "actor", "tenant")
 
@@ -82,12 +91,18 @@ def cleanup_records() -> list[DatasetCleanupRecord]:
 
 
 @pytest.fixture
+def member_access() -> Mock:
+    return create_autospec(DatasetMemberAccessGateway, instance=True, spec_set=True)
+
+
+@pytest.fixture
 def service(
     operations: Mock,
     mutations: Mock,
     models: Mock,
     access: Mock,
     cleanup_records: list[DatasetCleanupRecord],
+    member_access: Mock,
 ) -> DatasetApplicationService:
     return DatasetApplicationService(
         dataset_access=access,
@@ -95,6 +110,7 @@ def service(
         mutations=mutations,
         models=models,
         cleanup_dataset=cleanup_records.append,
+        member_access=member_access,
         rbac_enabled=True,
         service_api_url="",
         vector_store="milvus",
@@ -354,6 +370,7 @@ def test_creation_uses_requested_permission_when_rbac_is_disabled(
         mutations=mutations,
         models=models,
         cleanup_dataset=lambda _cleanup: None,
+        member_access=create_autospec(DatasetMemberAccessGateway, instance=True, spec_set=True),
         rbac_enabled=False,
         service_api_url="",
         vector_store="milvus",
@@ -387,6 +404,7 @@ def test_update_normalizes_console_partial_member_objects(
         mutations=mutations,
         models=models,
         cleanup_dataset=lambda _cleanup: None,
+        member_access=create_autospec(DatasetMemberAccessGateway, instance=True, spec_set=True),
         rbac_enabled=False,
         service_api_url="",
         vector_store="milvus",
@@ -425,6 +443,7 @@ def test_update_reloads_permission_fence_after_concurrent_change(
         mutations=mutations,
         models=models,
         cleanup_dataset=lambda _cleanup: None,
+        member_access=create_autospec(DatasetMemberAccessGateway, instance=True, spec_set=True),
         rbac_enabled=False,
         service_api_url="",
         vector_store="milvus",
@@ -464,3 +483,120 @@ def test_invalid_vector_store(store: str | None) -> None:
         ValueError, match=("(?:Unsupported vector db type unsupported\\.|Vector store type is not configured\\.)")
     ):
         retrieval_methods(store)
+
+
+def _owned_dataset(operations: Mock) -> None:
+    operations.get_dataset.return_value = {"id": "dataset", "created_by": "creator", "maintainer": "maintainer"}
+
+
+def test_replace_member_access_applies_the_plan_in_order(
+    service: DatasetApplicationService, operations: Mock, access: Mock, member_access: Mock
+) -> None:
+    _owned_dataset(operations)
+    member_access.whitelists.side_effect = [
+        {"dataset": DatasetWhitelist(True, ("creator", "maintainer", "a", "b"), ())},
+        {"dataset": DatasetWhitelist(False, ("creator", "maintainer", "b", "c"), ())},
+    ]
+
+    result = service.replace_member_access(
+        CONTEXT, dataset_id="dataset", access=DatasetMemberAccess(PermissionEnum.PARTIAL_TEAM, ("b", "c"))
+    )
+
+    access.require_accessible.assert_called_once_with(CONTEXT, "dataset")
+    assert member_access.mock_calls == [
+        call.whitelists(CONTEXT, ["dataset"]),
+        call.include_workspace_members(CONTEXT, "dataset", enabled=False),
+        call.remove_member(CONTEXT, "dataset", "a"),
+        call.add_member(CONTEXT, "dataset", "c"),
+        call.whitelists(CONTEXT, ["dataset"]),
+    ]
+    assert result == DatasetMemberAccess(PermissionEnum.PARTIAL_TEAM, ("creator", "maintainer", "b", "c"))
+
+
+def test_replace_member_access_keeps_owners_when_restricting_to_only_me(
+    service: DatasetApplicationService, operations: Mock, member_access: Mock
+) -> None:
+    _owned_dataset(operations)
+    member_access.whitelists.return_value = {"dataset": DatasetWhitelist(True, ("creator", "maintainer", "a"), ())}
+
+    service.replace_member_access(CONTEXT, dataset_id="dataset", access=DatasetMemberAccess(PermissionEnum.ONLY_ME, ()))
+
+    member_access.remove_member.assert_called_once_with(CONTEXT, "dataset", "a")
+    member_access.add_member.assert_not_called()
+
+
+def test_replace_member_access_stops_at_an_inaccessible_dataset(
+    service: DatasetApplicationService, access: Mock, member_access: Mock
+) -> None:
+    access.require_accessible.side_effect = DatasetAccessDeniedError()
+
+    with pytest.raises(DatasetAccessDeniedError):
+        service.replace_member_access(
+            CONTEXT, dataset_id="dataset", access=DatasetMemberAccess(PermissionEnum.ALL_TEAM, ())
+        )
+
+    assert member_access.mock_calls == []
+
+
+def test_member_access_use_cases_require_rbac(
+    operations: Mock, mutations: Mock, models: Mock, access: Mock, member_access: Mock
+) -> None:
+    service = DatasetApplicationService(
+        dataset_access=access,
+        operations=operations,
+        mutations=mutations,
+        models=models,
+        cleanup_dataset=lambda _cleanup: None,
+        member_access=member_access,
+        rbac_enabled=False,
+        service_api_url="",
+        vector_store="milvus",
+        tidb_fulltext=False,
+    )
+    records = [make_dataset_record("dataset", permission="only_me")]
+
+    with pytest.raises(DatasetMemberAccessRequiresRBACError):
+        service.replace_member_access(
+            CONTEXT, dataset_id="dataset", access=DatasetMemberAccess(PermissionEnum.ALL_TEAM, ())
+        )
+    service.attach_member_access(CONTEXT, records)
+
+    assert records == [make_dataset_record("dataset", permission="only_me")]
+    assert member_access.mock_calls == []
+    access.require_accessible.assert_not_called()
+
+
+def test_attach_member_access_replaces_the_legacy_permission(
+    service: DatasetApplicationService, member_access: Mock
+) -> None:
+    records = [
+        make_dataset_record("a", permission="all_team_members", created_by="creator"),
+        make_dataset_record("b", permission="all_team_members", created_by="creator"),
+    ]
+    member_access.whitelists.return_value = {
+        "a": DatasetWhitelist(False, ("creator",), ()),
+        "b": DatasetWhitelist(False, ("creator", "x"), ()),
+    }
+
+    service.attach_member_access(CONTEXT, records)
+
+    member_access.whitelists.assert_called_once_with(CONTEXT, ["a", "b"])
+    assert [record["permission"] for record in records] == ["only_me", "partial_members"]
+    assert [record.get("partial_member_list") for record in records] == [None, ["creator", "x"]]
+
+
+def test_attach_member_access_fails_when_rbac_omits_a_dataset(
+    service: DatasetApplicationService, member_access: Mock
+) -> None:
+    member_access.whitelists.return_value = dict[str, DatasetWhitelist]()
+
+    with pytest.raises(DatasetMemberAccessUnavailableError):
+        service.attach_member_access(CONTEXT, [make_dataset_record("a", created_by="creator")])
+
+
+def test_attach_member_access_skips_rbac_for_an_empty_page(
+    service: DatasetApplicationService, member_access: Mock
+) -> None:
+    service.attach_member_access(CONTEXT, [])
+
+    member_access.whitelists.assert_not_called()

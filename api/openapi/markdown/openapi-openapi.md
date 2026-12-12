@@ -1941,6 +1941,30 @@ whole index and is not exposed here.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [PUT] /workspaces/{workspace_id}/datasets/{dataset_id}/access
+**Replace who may reach a knowledge base, as the console's access settings do**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| dataset_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [DatasetAccessPayload](#datasetaccesspayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Access after the change | **application/json**: [DatasetAccessResponse](#datasetaccessresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /workspaces/{workspace_id}/datasets/{dataset_id}/document-batches/{batch}
 **Aggregate indexing status for a batch: `error` if any document failed,**
 
@@ -3845,6 +3869,24 @@ Button styles for user actions.
 | model | string |  | Yes |
 | model_type | string |  | Yes |
 
+#### DatasetAccessPayload
+
+Who may reach a knowledge base under RBAC. The whole setting is replaced.
+
+Workspace owners and admins reach every knowledge base, and its creator always keeps access.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| partial_member_list | [ [DatasetPartialMemberPayload](#datasetpartialmemberpayload) ] | Members who may reach the knowledge base; required exactly when `permission` is `partial_members`. Members already listed keep their access policies; new ones get the default policy. | No |
+| permission | [DatasetPermission](#datasetpermission) |  | Yes |
+
+#### DatasetAccessResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| partial_member_list | [ string ] | Every member who may reach the knowledge base, its creator and the workspace admins included, when `permission` is `partial_members`; otherwise empty. | Yes |
+| permission | [DatasetPermission](#datasetpermission) |  | Yes |
+
 #### DatasetCreatePayload
 
 | Name | Type | Description | Required |
@@ -3856,7 +3898,7 @@ Button styles for user actions.
 | external_knowledge_id | string | External knowledge base id (required when `provider` is `external`). | No |
 | indexing_technique | [DatasetIndexingTechnique](#datasetindexingtechnique) | `high_quality` uses embedding models; `economy` uses keyword indexing. | No |
 | name | string | Knowledge base name | Yes |
-| permission | [DatasetPermission](#datasetpermission) | Legacy dataset permission. Only `only_me` and `all_team_members` are supported when RBAC is disabled. Ignored when RBAC is enabled. | No |
+| permission | [DatasetPermission](#datasetpermission) | Who may reach the knowledge base; defaults to `only_me`. `partial_members` is not accepted here. With RBAC on, only `only_me` is accepted: widen access afterwards with set.dataset_access. | No |
 | provider | [DatasetProvider](#datasetprovider) | `vendor` for internal knowledge bases, `external` for external ones. | No |
 | retrieval_model | object | Retrieval model configuration as a JSON object. | No |
 
@@ -3873,7 +3915,7 @@ Button styles for user actions.
 | id | string |  | Yes |
 | indexing_technique | string |  | Yes |
 | name | string |  | Yes |
-| partial_member_list | [ string ] | Member IDs for a legacy partial-members knowledge base; null when not applicable. | No |
+| partial_member_list | [ string ] | Member IDs when `permission` is `partial_members`; null otherwise. | No |
 | permission | string |  | Yes |
 | provider | string |  | Yes |
 | retrieval_model | object |  | Yes |
@@ -3962,8 +4004,8 @@ they are absent here and rejected as unknown fields.
 | external_retrieval_model | object | Retrieval model configuration for external knowledge bases as a JSON object. | No |
 | icon_info | object | Icon metadata as a JSON object. | No |
 | name | string | Knowledge base name. Omit to keep the current name. | No |
-| partial_member_list | [ [DatasetPartialMemberPayload](#datasetpartialmemberpayload) ] | Member ids granted access when `permission` is `partial_members`. | No |
-| permission | [DatasetPermission](#datasetpermission) |  | No |
+| partial_member_list | [ [DatasetPartialMemberPayload](#datasetpartialmemberpayload) ] | Member ids granted access when `permission` is `partial_members`. Rejected with RBAC on: use set.dataset_access. | No |
+| permission | [DatasetPermission](#datasetpermission) | Who may reach the knowledge base. Rejected with RBAC on: use set.dataset_access. | No |
 | retrieval_model | object | Retrieval model configuration as a JSON object. | No |
 | summary_index_setting | object | Summary index settings as a JSON object. | No |
 

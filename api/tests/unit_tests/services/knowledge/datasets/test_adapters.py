@@ -1,7 +1,7 @@
 import json
 from collections.abc import Callable
 from datetime import datetime
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 
 import pytest
 from sqlalchemy import event, func, select
@@ -58,18 +58,20 @@ from services.knowledge.dataset_access import (
     DatasetAccessSnapshot,
     DatasetNotFoundError,
 )
-from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
+from services.knowledge.datasets.adapters import RBACDatasetMemberAccess, SQLAlchemyDatasetOperations
 from services.knowledge.datasets.application import DatasetApplicationService, prepare_rag_pipeline_dataset_update
 from services.knowledge.datasets.contracts import (
     DatasetIndexAction,
     DatasetListFilter,
     RagPipelineDatasetSettings,
 )
+from services.knowledge.datasets.member_access import DatasetWhitelist
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.model_configuration import EmbeddingModelConfiguration
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge_fs.product_dto import KnowledgeFSUpgradeModelChoice
 from services.rbac import contracts as rbac_contracts
+from services.rbac.resources import ResourceAccessService
 from services.tag_application_service import CreateTagInput, TagApplicationService, TagBindingInput, TagKind
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.rbac_fakes import RBACDomain
@@ -325,6 +327,7 @@ def service(
         mutations=mutations,
         models=model_configuration,
         cleanup_dataset=cleanup_dataset,
+        member_access=RBACDatasetMemberAccess(create_autospec(ResourceAccessService, instance=True)),
         rbac_enabled=False,
         service_api_url="",
         vector_store="milvus",
@@ -1736,3 +1739,50 @@ def test_query_history_pagination_preserves_invalid_image_records(
     assert second.data[0].queries[0].content == "legacy text"
     with sqlite_session_factory() as session:
         assert list(session.scalars(select(DatasetQuery.content).order_by(DatasetQuery.created_at))) == contents
+
+
+def test_rbac_member_access_reads_dataset_whitelists(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[rbac_contracts.ResourceWhitelistConfigResource]] = []
+
+    def batch_get(
+        _tenant_id: str, _account_id: str | None, resources: list[rbac_contracts.ResourceWhitelistConfigResource]
+    ) -> rbac_contracts.ResourceWhitelistConfigsResponse:
+        calls.append(resources)
+        return rbac_contracts.ResourceWhitelistConfigsResponse.model_validate(
+            {
+                "data": [
+                    {
+                        "resource_type": "dataset",
+                        "resource_id": "ds-1",
+                        "automatic_include_workspace_members": False,
+                        "account_ids": ["creator", "a"],
+                        "locked_account_ids": None,
+                    },
+                    {"resource_type": "app", "resource_id": "ds-2", "automatic_include_workspace_members": True},
+                ]
+            }
+        )
+
+    monkeypatch.setattr(rbac_service.RBACService.ResourceWhitelistConfigs, "batch_get", batch_get)
+    context = RequestContext("request", None, "actor", "tenant")
+
+    result = RBACDatasetMemberAccess.whitelists(context, ["ds-1", "ds-2"])
+
+    assert [resource.resource_id for resource in calls[0]] == ["ds-1", "ds-2"]
+    assert result == {"ds-1": DatasetWhitelist(False, ("creator", "a"), ())}
+
+
+def test_rbac_member_access_adds_with_the_default_policy_and_removes_with_none() -> None:
+    resources = create_autospec(ResourceAccessService, instance=True)
+    context = RequestContext("request", None, "actor", "tenant")
+    gateway = RBACDatasetMemberAccess(resources)
+
+    gateway.add_member(context, "ds-1", "a")
+    gateway.remove_member(context, "ds-1", "b")
+    gateway.include_workspace_members(context, "ds-1", enabled=True)
+
+    added, removed = (call.args[4] for call in resources.replace_user_access_policies.call_args_list)
+    assert added.model_dump(exclude_unset=True) == {"access_policy_ids": ["default"]}
+    assert removed.model_dump(exclude_unset=True) == {"access_policy_ids": []}
+    [toggle] = resources.replace_whitelist.call_args_list
+    assert toggle.args[3].automatic_include_workspace_members is True

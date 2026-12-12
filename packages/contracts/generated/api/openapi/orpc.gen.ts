@@ -405,6 +405,9 @@ import {
   zPutWorkspacesByWorkspaceIdApiToolProvidersByProviderNameBody,
   zPutWorkspacesByWorkspaceIdApiToolProvidersByProviderNamePath,
   zPutWorkspacesByWorkspaceIdApiToolProvidersByProviderNameResponse,
+  zPutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessBody,
+  zPutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessPath,
+  zPutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessResponse,
   zPutWorkspacesByWorkspaceIdDefaultModelsByModelTypeBody,
   zPutWorkspacesByWorkspaceIdDefaultModelsByModelTypePath,
   zPutWorkspacesByWorkspaceIdDefaultModelsByModelTypeResponse,
@@ -2391,6 +2394,30 @@ export const apps2 = {
 }
 
 /**
+ * Replace who may reach a knowledge base, as the console's access settings do
+ */
+export const put5 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putWorkspacesByWorkspaceIdDatasetsByDatasetIdAccess',
+    path: '/workspaces/{workspace_id}/datasets/{dataset_id}/access',
+    summary: "Replace who may reach a knowledge base, as the console's access settings do",
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      body: zPutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessBody,
+      params: zPutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessPath,
+    }),
+  )
+  .output(zPutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessResponse)
+
+export const access = {
+  put: put5,
+}
+
+/**
  * Aggregate indexing status for a batch: `error` if any document failed,
  *
  * `available` once all complete, even if some are disabled or archived.
@@ -2605,6 +2632,7 @@ export const byDatasetId = {
   delete: delete8,
   get: get47,
   patch: patch15,
+  access,
   documentBatches,
   documents,
 }
@@ -2686,7 +2714,7 @@ export const get49 = oc
  *
  * An unknown `model_type` answers 422.
  */
-export const put5 = oc
+export const put6 = oc
   .route({
     description: 'An unknown `model_type` answers 422.',
     inputStructure: 'detailed',
@@ -2706,7 +2734,7 @@ export const put5 = oc
 
 export const byModelType = {
   get: get49,
-  put: put5,
+  put: put6,
 }
 
 export const defaultModels = {
@@ -3050,7 +3078,7 @@ export const get58 = oc
  * Answers 404 when `provider_id` names no provider and 400 for an
  * invalid URL or conflicting name, identifier, or server URL.
  */
-export const put6 = oc
+export const put7 = oc
   .route({
     description:
       "The request's URL is validated against the server before anything is\nstored; the provider keeps its existing identity-forwarding mode.\nAnswers 404 when `provider_id` names no provider and 400 for an\ninvalid URL or conflicting name, identifier, or server URL.",
@@ -3072,7 +3100,7 @@ export const put6 = oc
 export const byProviderId = {
   delete: delete9,
   get: get58,
-  put: put6,
+  put: put7,
   refresh,
 }
 
@@ -3427,7 +3455,7 @@ export const get60 = oc
  * reference saved credentials — inline credential values are not
  * accepted.
  */
-export const put7 = oc
+export const put8 = oc
   .route({
     description:
       'The list is declarative: load-balancing entries the workspace has but\nthe request omits are deleted. An entry with a null `credential_id`\nreuses the active credential; at most one such entry is allowed, and\nduplicate credential ids answer 422. Load-balancing entries always\nreference saved credentials — inline credential values are not\naccepted.',
@@ -3448,7 +3476,7 @@ export const put7 = oc
 
 export const settings = {
   get: get60,
-  put: put7,
+  put: put8,
 }
 
 /**
@@ -3888,7 +3916,7 @@ export const get71 = oc
  * and 400 for a duplicate name or an app whose published workflow is
  * gone.
  */
-export const put8 = oc
+export const put9 = oc
   .route({
     description:
       "Full replace: name, label, icon, description, parameters, privacy\npolicy, and labels become the request's. The tool keeps backing the\nsame workflow app. Answers 404 when `workflow_tool_id` names no tool\nand 400 for a duplicate name or an app whose published workflow is\ngone.",
@@ -3910,7 +3938,7 @@ export const put8 = oc
 export const byWorkflowToolId = {
   delete: delete16,
   get: get71,
-  put: put8,
+  put: put9,
 }
 
 /**

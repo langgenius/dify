@@ -758,6 +758,7 @@ def build_application_services(
         redis=redis,
         tags=tags,
         rbac_members=rbac.members,
+        rbac_resources=rbac.resources,
         workspaces=workspace_repository,
         subscription_limits=FeatureService.has_knowledge_subscription_limits(deployment_edition=deployment_edition),
         retire_workflow_agents=workflow_agent_retirement.retire_unowned,

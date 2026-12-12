@@ -46,12 +46,14 @@ from services.knowledge.datasets.contracts import (
     DatasetListFilter,
     DatasetVisibility,
 )
+from services.knowledge.datasets.member_access import DatasetWhitelist
 from services.knowledge.entities.datasets import DatasetDetailRecord, DatasetPage
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_dto import KnowledgeFSUpgradeModelChoice
 from services.rbac import contracts as rbac_contracts
 from services.rbac.members import MemberService
+from services.rbac.resources import ResourceAccessService
 from services.tag_application_service import TagTargetQuery
 
 
@@ -392,3 +394,60 @@ class SQLAlchemyDatasetOperations:
                 created_after=datetime.datetime.now() - datetime.timedelta(days=30),
             )
             return {"document_ids": document_ids, "count": len(document_ids)}
+
+
+class RBACDatasetMemberAccess:
+    """Dataset whitelists in the RBAC service, written through the console's resource-access service."""
+
+    def __init__(self, resources: ResourceAccessService) -> None:
+        self._resources = resources
+
+    @staticmethod
+    def whitelists(context: RequestContext, dataset_ids: list[str]) -> Mapping[str, DatasetWhitelist]:
+        response = rbac_service.RBACService.ResourceWhitelistConfigs.batch_get(
+            context.active_workspace_id,
+            context.account_id,
+            [
+                rbac_contracts.ResourceWhitelistConfigResource(
+                    resource_type=rbac_contracts.RBACResourceType.DATASET, resource_id=dataset_id
+                )
+                for dataset_id in dataset_ids
+            ],
+        )
+        return {
+            item.resource_id: DatasetWhitelist(
+                includes_workspace_members=item.automatic_include_workspace_members,
+                account_ids=tuple(item.account_ids),
+                locked_account_ids=tuple(item.locked_account_ids),
+            )
+            for item in response.data
+            if item.resource_type == rbac_contracts.RBACResourceType.DATASET
+        }
+
+    def include_workspace_members(self, context: RequestContext, dataset_id: str, *, enabled: bool) -> None:
+        self._resources.replace_whitelist(
+            context,
+            rbac_contracts.RBACResourceType.DATASET,
+            dataset_id,
+            rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=enabled),
+            language=None,
+        )
+
+    def add_member(self, context: RequestContext, dataset_id: str, account_id: str) -> None:
+        self._replace_policies(context, dataset_id, account_id, [rbac_contracts.DEFAULT_ACCESS_POLICY_ID])
+
+    def remove_member(self, context: RequestContext, dataset_id: str, account_id: str) -> None:
+        self._replace_policies(context, dataset_id, account_id, [])
+
+    def _replace_policies(
+        self, context: RequestContext, dataset_id: str, account_id: str, policy_ids: list[str]
+    ) -> None:
+        """RBAC deletes the member's whitelist row when ``policy_ids`` is empty and creates it otherwise."""
+        self._resources.replace_user_access_policies(
+            context,
+            rbac_contracts.RBACResourceType.DATASET,
+            dataset_id,
+            account_id,
+            rbac_contracts.ReplaceUserAccessPolicies(access_policy_ids=policy_ids),
+            language=None,
+        )

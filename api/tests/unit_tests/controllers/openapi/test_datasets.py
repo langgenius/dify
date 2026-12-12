@@ -12,8 +12,12 @@ from werkzeug.exceptions import BadRequest
 from constants.oauth_bearer import TokenType
 from controllers.openapi import datasets as datasets_module
 from controllers.openapi._models import (
+    DatasetAccessPayload,
+    DatasetAccessResponse,
     DatasetCreatePayload,
     DatasetDetailResponse,
+    DatasetListQuery,
+    DatasetListResponse,
     DatasetResponse,
     DatasetUpdatePayload,
     DocumentCreateByTextPayload,
@@ -25,6 +29,7 @@ from controllers.openapi._models import (
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.datasets import (
+    DatasetAccessApi,
     DatasetApi,
     DatasetsApi,
     DocumentBatchIndexingStatusApi,
@@ -34,7 +39,9 @@ from controllers.openapi.datasets import (
     _display_status,
     _document_row,
 )
+from enums.credentials import PermissionEnum
 from libs.oauth_bearer import AuthContext
+from services.knowledge.datasets.member_access import DatasetMemberAccess, DatasetMemberAccessRequiresRBACError
 from services.knowledge.documents.application import DocumentTextUpload
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
@@ -75,6 +82,9 @@ class _FakeDatasets:
         self.created_values: list[Mapping[str, object]] = []
         self.updated_values: list[tuple[str, Mapping[str, object]]] = []
         self.queried_dataset_ids: list[str] = []
+        self.attached: list[list[str]] = []
+        self.replaced: list[tuple[str, DatasetMemberAccess]] = []
+        self.replace_error: Exception | None = None
 
     def get_dataset(self, _request_context: object, *, dataset_id: str) -> Mapping[str, object]:
         self.queried_dataset_ids.append(dataset_id)
@@ -89,6 +99,24 @@ class _FakeDatasets:
     ) -> Mapping[str, object]:
         self.updated_values.append((dataset_id, values))
         return self.row
+
+    def list_accessible_datasets(self, _request_context: object, _query: object) -> Mapping[str, object]:
+        return {"data": [self.row], "page": 1, "limit": 20, "total": 1}
+
+    def attach_member_access(self, _request_context: object, records: list[dict[str, object]]) -> None:
+        """Stand in for the RBAC read-back: every record reads as restricted to its owners."""
+        self.attached.append([str(record["id"]) for record in records])
+        for record in records:
+            record["permission"] = "only_me"
+            record["partial_member_list"] = None
+
+    def replace_member_access(
+        self, _request_context: object, *, dataset_id: str, access: DatasetMemberAccess
+    ) -> DatasetMemberAccess:
+        if self.replace_error is not None:
+            raise self.replace_error
+        self.replaced.append((dataset_id, access))
+        return access
 
 
 class _FakeDocuments:
@@ -427,12 +455,10 @@ def test_update_document_response_carries_only_the_document(
     assert not hasattr(response, "batch")
 
 
-@pytest.mark.parametrize("rbac_enabled", [False, True])
-def test_dataset_detail_row_members_follow_rbac_mode(rbac_enabled: bool, config_overrides: Callable[..., None]) -> None:
-    config_overrides(RBAC_ENABLED=rbac_enabled)
+def test_dataset_detail_row_carries_the_record_members() -> None:
     row = _dataset_detail_row(_dataset(permission="partial_members", partial_member_list=["acct-1"]))
     assert isinstance(row, DatasetDetailResponse)
-    assert row.partial_member_list == (None if rbac_enabled else ["acct-1"])
+    assert row.partial_member_list == ["acct-1"]
 
 
 def test_create_dataset_rejects_partial_members_outside_rbac(
@@ -451,15 +477,15 @@ def test_create_dataset_rejects_partial_members_outside_rbac(
     assert dataset_service.created_values == []
 
 
-@pytest.mark.parametrize("permission", ["only_me", "all_team_members", "partial_members", None])
-def test_create_dataset_ignores_legacy_permission_under_rbac(
+@pytest.mark.parametrize("permission", ["only_me", None])
+def test_create_dataset_under_rbac_reads_access_back(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     config_overrides: Callable[..., None],
     permission: str | None,
 ) -> None:
     config_overrides(RBAC_ENABLED=True)
-    dataset_service, _ = _bind_services(monkeypatch)
+    dataset_service, _ = _bind_services(monkeypatch, datasets=_FakeDatasets(_dataset(permission="all_team_members")))
     payload = {"name": "Docs", **({"permission": permission} if permission else {})}
 
     api = DatasetsApi()
@@ -468,12 +494,36 @@ def test_create_dataset_ignores_legacy_permission_under_rbac(
     )
 
     assert isinstance(result, tuple)
+    response, _status = result
     [values] = dataset_service.created_values
     assert "permission" not in values
+    assert dataset_service.attached == [["ds-1"]]
+    assert response.permission == "only_me"
+
+
+@pytest.mark.parametrize("permission", ["all_team_members", "partial_members"])
+def test_create_dataset_under_rbac_rejects_wider_access(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    config_overrides: Callable[..., None],
+    permission: str,
+) -> None:
+    config_overrides(RBAC_ENABLED=True)
+    dataset_service, _ = _bind_services(monkeypatch)
+
+    api = DatasetsApi()
+    with pytest.raises(BadRequest, match="set.dataset_access"):
+        _endpoint_handler(api.post)(
+            api,
+            _ctx(sqlite_session),
+            workspace_id="ws-1",
+            body=DatasetCreatePayload.model_validate({"name": "Docs", "permission": permission}),
+        )
+    assert dataset_service.created_values == []
 
 
 @pytest.mark.parametrize("body", [{"permission": "only_me"}, {"partial_member_list": [{"user_id": str(uuid.uuid4())}]}])
-def test_update_dataset_strips_legacy_access_fields_under_rbac(
+def test_update_dataset_under_rbac_rejects_access_fields(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     config_overrides: Callable[..., None],
@@ -483,18 +533,98 @@ def test_update_dataset_strips_legacy_access_fields_under_rbac(
     dataset_service, _ = _bind_services(monkeypatch)
 
     api = DatasetApi()
+    with pytest.raises(BadRequest, match="set.dataset_access"):
+        _endpoint_handler(api.patch)(
+            api,
+            _ctx(sqlite_session),
+            workspace_id="ws-1",
+            dataset_id="ds-1",
+            body=DatasetUpdatePayload.model_validate(body),
+        )
+    assert dataset_service.updated_values == []
+
+
+def test_update_dataset_reads_access_back(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    dataset_service, _ = _bind_services(monkeypatch)
+
+    api = DatasetApi()
     response = _endpoint_handler(api.patch)(
         api,
         _ctx(sqlite_session),
         workspace_id="ws-1",
         dataset_id="ds-1",
-        body=DatasetUpdatePayload.model_validate(body),
+        body=DatasetUpdatePayload.model_validate({"name": "Renamed"}),
     )
 
     assert isinstance(response, DatasetDetailResponse)
-    [(_dataset_id, values)] = dataset_service.updated_values
-    assert "permission" not in values
-    assert "partial_member_list" not in values
+    assert dataset_service.attached == [["ds-1"]]
+
+
+def test_describe_and_list_read_access_back(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    dataset_service, _ = _bind_services(monkeypatch, datasets=_FakeDatasets(_dataset(permission="all_team_members")))
+
+    item_api = DatasetApi()
+    detail = _endpoint_handler(item_api.get)(item_api, _ctx(sqlite_session), workspace_id="ws-1", dataset_id="ds-1")
+    collection_api = DatasetsApi()
+    page = _endpoint_handler(collection_api.get)(
+        collection_api, _ctx(sqlite_session), workspace_id="ws-1", query=DatasetListQuery()
+    )
+
+    assert dataset_service.attached == [["ds-1"], ["ds-1"]]
+    assert isinstance(detail, DatasetDetailResponse)
+    assert detail.permission == "only_me"
+    assert isinstance(page, DatasetListResponse)
+    assert [item.permission for item in page.data] == ["only_me"]
+
+
+def test_set_dataset_access_replaces_rbac_access(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    dataset_service, _ = _bind_services(monkeypatch)
+    member_id = str(uuid.uuid4())
+
+    api = DatasetAccessApi()
+    response = _endpoint_handler(api.put)(
+        api,
+        _ctx(sqlite_session),
+        workspace_id="ws-1",
+        dataset_id="ds-1",
+        body=DatasetAccessPayload.model_validate(
+            {"permission": "partial_members", "partial_member_list": [{"user_id": member_id}]}
+        ),
+    )
+
+    assert dataset_service.replaced == [("ds-1", DatasetMemberAccess(PermissionEnum.PARTIAL_TEAM, (member_id,)))]
+    assert response == DatasetAccessResponse(permission="partial_members", partial_member_list=[member_id])
+
+
+def test_set_dataset_access_needs_rbac(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    dataset_service = _FakeDatasets()
+    dataset_service.replace_error = DatasetMemberAccessRequiresRBACError()
+    _bind_services(monkeypatch, datasets=dataset_service)
+
+    api = DatasetAccessApi()
+    with pytest.raises(BadRequest, match="set.dataset"):
+        _endpoint_handler(api.put)(
+            api,
+            _ctx(sqlite_session),
+            workspace_id="ws-1",
+            dataset_id="ds-1",
+            body=DatasetAccessPayload.model_validate({"permission": "only_me"}),
+        )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"permission": "partial_members"},
+        {"permission": "partial_members", "partial_member_list": []},
+        {"permission": "only_me", "partial_member_list": [{"user_id": str(uuid.uuid4())}]},
+        {"permission": "nobody"},
+        {"permission": "only_me", "extra": True},
+    ],
+)
+def test_dataset_access_payload_rejects_mismatched_members(body: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        DatasetAccessPayload.model_validate(body)
 
 
 @pytest.mark.parametrize(
