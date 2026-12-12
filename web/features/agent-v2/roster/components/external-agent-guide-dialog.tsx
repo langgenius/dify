@@ -97,9 +97,10 @@ function GuideSession({
     track({ action: 'opened', entry_point: entryPoint })
     track({ action: 'step_viewed', step: 1 })
   })
-  const onSessionEnd = useEffectEvent(() =>
-    track(step === lastStep ? { action: 'completed' } : { action: 'skipped', step: step + 1 }),
-  )
+  const completedRef = useRef(false)
+  const onSessionEnd = useEffectEvent(() => {
+    if (!completedRef.current) track({ action: 'skipped', step: step + 1 })
+  })
   const atLastStep = step === lastStep
 
   useEffect(() => {
@@ -119,13 +120,11 @@ function GuideSession({
       goTo(step + 1)
       return
     }
-    if (connection === 'available') {
-      track({ action: 'cta_clicked', cta: 'connect' })
-      onConnect()
-    } else {
-      track({ action: 'cta_clicked', cta: 'dismiss' })
-      onClose()
-    }
+    track({ action: 'cta_clicked', cta: connection === 'available' ? 'connect' : 'dismiss' })
+    track({ action: 'completed' })
+    completedRef.current = true
+    if (connection === 'available') onConnect()
+    else onClose()
   }
 
   return (

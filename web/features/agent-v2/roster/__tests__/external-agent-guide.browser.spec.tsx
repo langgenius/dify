@@ -86,6 +86,37 @@ it('walks the steps from the header entry and returns focus when skipped', async
   ])
 })
 
+it('records a close on the last step as skipped rather than completed', async () => {
+  await setup({ pageOwner: true, searchParams: '?agent_type=external&guide=true' })
+  await next().click()
+  await next().click()
+  await expect
+    .element(guide().getByRole('button', { name: 'Connect external agent' }))
+    .toBeVisible()
+
+  await guide().getByRole('button', { name: 'Close', exact: true }).click()
+
+  await expect.element(guide()).not.toBeInTheDocument()
+  expect(guideEvents().at(-1)).toEqual({ action: 'skipped', step: 3 })
+  expect(guideEvents()).not.toContainEqual({ action: 'completed' })
+})
+
+it('records the step left from after going back from the last step', async () => {
+  await setup({ pageOwner: true, searchParams: '?agent_type=external&guide=true' })
+  await next().click()
+  await next().click()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect
+    .element(guide().getByRole('heading', { name: 'Test before using in apps' }))
+    .toBeVisible()
+
+  await userEvent.keyboard('{Escape}')
+
+  await expect.element(guide()).not.toBeInTheDocument()
+  expect(guideEvents().at(-1)).toEqual({ action: 'skipped', step: 2 })
+  expect(guideEvents()).not.toContainEqual({ action: 'completed' })
+})
+
 it('clears a guide parameter that is not true without opening the guide', async () => {
   const { onUrlUpdate } = await setup({
     pageOwner: true,
