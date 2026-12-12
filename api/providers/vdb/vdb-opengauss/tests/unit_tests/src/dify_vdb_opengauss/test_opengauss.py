@@ -3,9 +3,10 @@ import json
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from types import ModuleType, SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from types import ModuleType
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
@@ -300,21 +301,24 @@ def test_create_builds_collection_inserts_then_indexes(opengauss_module: ModuleT
     assert len(pool.returned) == 3
 
 
-def test_add_texts_skips_documents_without_metadata(opengauss_module: ModuleType) -> None:
+def test_add_texts_inserts_documents_and_generates_missing_ids(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor()
     vector, _ = _build_vector(opengauss_module, cursor)
-    # Document.metadata cannot be None, so a plain record stands in for the metadata-less input add_texts skips.
-    docs: list[Any] = [
+    docs = [
         Document(page_content="text-1", metadata={"doc_id": "seg-1", "document_id": "d-1"}),
-        SimpleNamespace(page_content="text-2", metadata=None),
+        Document(page_content="text-2"),
     ]
 
     ids = vector.add_texts(docs, [[0.1], [0.2]])
 
-    assert ids == ["seg-1"]
+    assert ids[0] == "seg-1"
+    assert str(UUID(ids[1])) == ids[1]
     assert cursor.executed_sql == ["INSERT INTO embedding_collection_1 (id, text, meta, embedding) VALUES %s"]
     assert cursor.executed_params == [
-        [("seg-1", "text-1", json.dumps({"doc_id": "seg-1", "document_id": "d-1"}), [0.1])]
+        [
+            ("seg-1", "text-1", json.dumps({"doc_id": "seg-1", "document_id": "d-1"}), [0.1]),
+            (ids[1], "text-2", "{}", [0.2]),
+        ]
     ]
 
 
