@@ -1,11 +1,12 @@
 import json
 import uuid
-from contextlib import contextmanager
-from typing import Any, Protocol, override
+from contextlib import AbstractContextManager, contextmanager
+from typing import TYPE_CHECKING, Any, Protocol, override
 
 import psycopg2.extras
 import psycopg2.pool
 from pydantic import BaseModel, model_validator
+from redis.lock import Lock
 from sqlalchemy.orm import Session
 
 from configs import dify_config
@@ -16,6 +17,9 @@ from core.rag.embedding.embedding_base import Embeddings
 from core.rag.models.document import Document
 from extensions.ext_redis import redis_client
 from models.dataset import Dataset
+
+if TYPE_CHECKING:
+    from psycopg2.extensions import connection
 
 
 class OpenGaussConfig(BaseModel):
@@ -73,15 +77,33 @@ USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);
 class ConnectionPool(Protocol):
     """The part of a psycopg2 connection pool that ``OpenGauss`` uses."""
 
-    def getconn(self) -> Any: ...
+    def getconn(self) -> "connection": ...
 
-    def putconn(self, conn: Any, /) -> None: ...
+    def putconn(self, conn: "connection", /) -> None: ...
+
+
+class CollectionCache(Protocol):
+    """The Redis commands that guard table and index creation."""
+
+    def lock(self, name: str, timeout: float) -> AbstractContextManager[Lock | None]: ...
+
+    def get(self, name: str) -> bytes | str | None: ...
+
+    def set(self, name: str, value: int, ex: int) -> bool | None: ...
 
 
 class OpenGauss(BaseVector):
-    def __init__(self, collection_name: str, config: OpenGaussConfig, *, pool: ConnectionPool | None = None):
+    def __init__(
+        self,
+        collection_name: str,
+        config: OpenGaussConfig,
+        *,
+        pool: ConnectionPool | None = None,
+        cache: CollectionCache | None = None,
+    ):
         super().__init__(collection_name)
         self.pool: ConnectionPool = pool if pool is not None else self._create_connection_pool(config)
+        self._cache: CollectionCache = cache if cache is not None else redis_client
         self.table_name = f"embedding_{collection_name}"
         self.pq_enabled = config.enable_pq
 
@@ -121,9 +143,9 @@ class OpenGauss(BaseVector):
     def _create_index(self, dimension: int):
         index_cache_key = f"vector_index_{self._collection_name}"
         lock_name = f"{index_cache_key}_lock"
-        with redis_client.lock(lock_name, timeout=60):
+        with self._cache.lock(lock_name, timeout=60):
             index_exist_cache_key = f"vector_index_{self._collection_name}"
-            if redis_client.get(index_exist_cache_key):
+            if self._cache.get(index_exist_cache_key):
                 return
 
             with self._get_cursor() as cur:
@@ -134,7 +156,7 @@ class OpenGauss(BaseVector):
 
                     if not self.pq_enabled:
                         cur.execute(SQL_CREATE_INDEX.format(table_name=self.table_name))
-            redis_client.set(index_exist_cache_key, 1, ex=3600)
+            self._cache.set(index_exist_cache_key, 1, ex=3600)
 
     @override
     def add_texts(self, documents: list[Document], embeddings: list[list[float]], **kwargs):
@@ -247,14 +269,14 @@ class OpenGauss(BaseVector):
     def _create_collection(self, dimension: int):
         cache_key = f"vector_indexing_{self._collection_name}"
         lock_name = f"{cache_key}_lock"
-        with redis_client.lock(lock_name, timeout=20):
+        with self._cache.lock(lock_name, timeout=20):
             collection_exist_cache_key = f"vector_indexing_{self._collection_name}"
-            if redis_client.get(collection_exist_cache_key):
+            if self._cache.get(collection_exist_cache_key):
                 return
 
             with self._get_cursor() as cur:
                 cur.execute(SQL_CREATE_TABLE.format(table_name=self.table_name, dimension=dimension))
-            redis_client.set(collection_exist_cache_key, 1, ex=3600)
+            self._cache.set(collection_exist_cache_key, 1, ex=3600)
 
 
 class OpenGaussFactory(AbstractVectorFactory):

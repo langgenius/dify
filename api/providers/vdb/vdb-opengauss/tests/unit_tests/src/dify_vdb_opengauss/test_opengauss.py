@@ -17,8 +17,12 @@ from models.dataset import Dataset
 if TYPE_CHECKING:
     from dify_vdb_opengauss.opengauss import OpenGauss, OpenGaussConfig
 
+type _MetaRow = tuple[dict[str, str], str] | tuple[dict[str, str], str, float]
+type _InsertRow = tuple[str, str, str, list[float]]
+type _SqlParams = tuple[str | tuple[str, ...], ...] | Sequence[_InsertRow] | None
 
-def _execute_values(cur: "_RecordingCursor", sql: str, argslist: Sequence[tuple[object, ...]]) -> None:
+
+def _execute_values(cur: "_RecordingCursor", sql: str, argslist: Sequence[_InsertRow]) -> None:
     cur.execute(sql, argslist)
 
 
@@ -50,33 +54,33 @@ class _RecordingCursor:
 
     def __init__(
         self,
-        rows: Sequence[tuple[object, ...]] = (),
+        rows: Sequence[_MetaRow] = (),
         *,
-        fetchone_result: tuple[object, ...] | None = None,
+        fetchone_result: tuple[str] | None = None,
     ) -> None:
         self._rows = list(rows)
         self.fetchone_result = fetchone_result
         self.execute_error: Exception | None = None
         self.executed_sql: list[str] = []
-        self.executed_params: list[object] = []
+        self.executed_params: list[_SqlParams] = []
         self.closed = False
 
-    def __iter__(self) -> Iterator[tuple[object, ...]]:
+    def __iter__(self) -> Iterator[_MetaRow]:
         return iter(self._rows)
 
-    def execute(self, query: str, parameters: object = None) -> None:
+    def execute(self, query: str, parameters: _SqlParams = None) -> None:
         self.executed_sql.append(query)
         self.executed_params.append(parameters)
         if self.execute_error is not None:
             raise self.execute_error
 
-    def fetchone(self) -> tuple[object, ...] | None:
+    def fetchone(self) -> tuple[str] | None:
         return self.fetchone_result
 
     def close(self) -> None:
         self.closed = True
 
-    def replace_rows(self, rows: Sequence[tuple[object, ...]]) -> None:
+    def replace_rows(self, rows: Sequence[_MetaRow]) -> None:
         self._rows = list(rows)
         self.executed_sql.clear()
         self.executed_params.clear()
@@ -111,22 +115,23 @@ class _RecordingPool:
 
 
 class _RedisCache:
-    """Serves the ``lock``/``get``/``set`` calls the collection and index setup make on the Redis client."""
+    """In-memory ``CollectionCache`` that records locks and the values set with their TTLs."""
 
     def __init__(self, preset: Sequence[str] = ()) -> None:
-        self.values: dict[str, tuple[object, int | None]] = dict.fromkeys(preset, (1, None))
-        self.locks: list[tuple[str, int]] = []
+        self.values: dict[str, tuple[int, int | None]] = dict.fromkeys(preset, (1, None))
+        self.locks: list[tuple[str, float]] = []
 
-    def lock(self, name: str, timeout: int) -> AbstractContextManager[None]:
+    def lock(self, name: str, timeout: float) -> AbstractContextManager[None]:
         self.locks.append((name, timeout))
         return nullcontext()
 
-    def get(self, key: str) -> object:
-        cached = self.values.get(key)
-        return cached[0] if cached else None
+    def get(self, name: str) -> bytes | None:
+        cached = self.values.get(name)
+        return str(cached[0]).encode() if cached else None
 
-    def set(self, key: str, value: object, ex: int | None = None) -> None:
-        self.values[key] = (value, ex)
+    def set(self, name: str, value: int, ex: int) -> bool:
+        self.values[name] = (value, ex)
+        return True
 
 
 @pytest.fixture
@@ -183,25 +188,22 @@ def test_opengauss_config_validation_rejects_min_greater_than_max(opengauss_modu
 
 def _build_vector(
     module: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
     cursor: _RecordingCursor,
     *,
     enable_pq: bool = False,
     cache: _RedisCache | None = None,
 ) -> tuple["OpenGauss", _RecordingPool]:
-    """Construct ``OpenGauss`` with an in-memory connection pool and, if given, an in-memory Redis cache."""
+    """Construct ``OpenGauss`` with an in-memory connection pool and, if given, an in-memory cache."""
     pool = _RecordingPool(_RecordingConnection(cursor))
-
-    if cache is not None:
-        monkeypatch.setattr(module, "redis_client", cache)
-    return module.OpenGauss("collection_1", _config(module, enable_pq=enable_pq), pool=pool), pool
+    return module.OpenGauss("collection_1", _config(module, enable_pq=enable_pq), pool=pool, cache=cache), pool
 
 
-def test_init_builds_pool_from_config_and_sets_table_name(opengauss_module: ModuleType) -> None:
+def test_init_defaults_to_configured_pool_and_shared_redis_client(opengauss_module: ModuleType) -> None:
     vector = opengauss_module.OpenGauss("collection_1", _config(opengauss_module))
 
     assert vector.table_name == "embedding_collection_1"
     assert vector.get_type() == "opengauss"
+    assert vector._cache is opengauss_module.redis_client
     assert isinstance(vector.pool, opengauss_module.psycopg2.pool.SimpleConnectionPool)
     assert vector.pool.args == (1, 5)
     assert vector.pool.kwargs == {
@@ -213,10 +215,10 @@ def test_init_builds_pool_from_config_and_sets_table_name(opengauss_module: Modu
     }
 
 
-def test_create_index_with_pq_executes_pq_sql(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_create_index_with_pq_executes_pq_sql(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor()
     cache = _RedisCache()
-    vector, pool = _build_vector(opengauss_module, monkeypatch, cursor, enable_pq=True, cache=cache)
+    vector, pool = _build_vector(opengauss_module, cursor, enable_pq=True, cache=cache)
 
     vector._create_index(1536)
 
@@ -228,11 +230,9 @@ def test_create_index_with_pq_executes_pq_sql(opengauss_module: ModuleType, monk
     assert pool.returned == [pool.connection]
 
 
-def test_create_index_without_pq_executes_standard_index_sql(
-    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_create_index_without_pq_executes_standard_index_sql(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor()
-    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor, cache=_RedisCache())
+    vector, _ = _build_vector(opengauss_module, cursor, cache=_RedisCache())
 
     vector._create_index(1536)
 
@@ -241,12 +241,10 @@ def test_create_index_without_pq_executes_standard_index_sql(
     assert "enable_pq" not in cursor.executed_sql[0]
 
 
-def test_create_index_skips_index_sql_for_large_dimension(
-    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_create_index_skips_index_sql_for_large_dimension(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor()
     cache = _RedisCache()
-    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor, cache=cache)
+    vector, _ = _build_vector(opengauss_module, cursor, cache=cache)
 
     vector._create_index(3072)
 
@@ -254,10 +252,10 @@ def test_create_index_skips_index_sql_for_large_dimension(
     assert cache.values == {"vector_index_collection_1": (1, 3600)}
 
 
-def test_create_index_returns_early_on_cache_hit(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_create_index_returns_early_on_cache_hit(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor()
     cache = _RedisCache(preset=["vector_index_collection_1"])
-    vector, pool = _build_vector(opengauss_module, monkeypatch, cursor, cache=cache)
+    vector, pool = _build_vector(opengauss_module, cursor, cache=cache)
 
     vector._create_index(1536)
 
@@ -265,10 +263,10 @@ def test_create_index_returns_early_on_cache_hit(opengauss_module: ModuleType, m
     assert cache.values == {"vector_index_collection_1": (1, None)}
 
 
-def test_create_collection_cache_and_create_path(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_create_collection_cache_and_create_path(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor()
     cache = _RedisCache(preset=["vector_indexing_collection_1"])
-    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor, cache=cache)
+    vector, _ = _build_vector(opengauss_module, cursor, cache=cache)
 
     vector._create_collection(1536)
     assert cursor.executed_sql == []
@@ -283,12 +281,10 @@ def test_create_collection_cache_and_create_path(opengauss_module: ModuleType, m
     assert cache.locks == [("vector_indexing_collection_1_lock", 20)] * 2
 
 
-def test_create_builds_collection_inserts_then_indexes(
-    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_create_builds_collection_inserts_then_indexes(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor()
     cache = _RedisCache()
-    vector, pool = _build_vector(opengauss_module, monkeypatch, cursor, cache=cache)
+    vector, pool = _build_vector(opengauss_module, cursor, cache=cache)
 
     vector.create([Document(page_content="text", metadata={"doc_id": "seg-1"})], [[0.1, 0.2]])
 
@@ -304,11 +300,9 @@ def test_create_builds_collection_inserts_then_indexes(
     assert len(pool.returned) == 3
 
 
-def test_add_texts_skips_documents_without_metadata(
-    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_add_texts_skips_documents_without_metadata(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor()
-    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor)
+    vector, _ = _build_vector(opengauss_module, cursor)
     # Document.metadata cannot be None, so a plain record stands in for the metadata-less input add_texts skips.
     docs: list[Any] = [
         Document(page_content="text-1", metadata={"doc_id": "seg-1", "document_id": "d-1"}),
@@ -324,11 +318,9 @@ def test_add_texts_skips_documents_without_metadata(
     ]
 
 
-def test_get_cursor_closes_commits_and_returns_connection(
-    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_get_cursor_closes_commits_and_returns_connection(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor(fetchone_result=("seg-1",))
-    vector, pool = _build_vector(opengauss_module, monkeypatch, cursor)
+    vector, pool = _build_vector(opengauss_module, cursor)
 
     assert vector.text_exists("seg-1") is True
 
@@ -337,12 +329,10 @@ def test_get_cursor_closes_commits_and_returns_connection(
     assert pool.returned == [pool.connection]
 
 
-def test_get_cursor_returns_connection_when_query_fails(
-    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_get_cursor_returns_connection_when_query_fails(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor()
     cursor.execute_error = RuntimeError("connection lost")
-    vector, pool = _build_vector(opengauss_module, monkeypatch, cursor)
+    vector, pool = _build_vector(opengauss_module, cursor)
 
     with pytest.raises(RuntimeError, match="connection lost"):
         vector.text_exists("seg-1")
@@ -351,9 +341,9 @@ def test_get_cursor_returns_connection_when_query_fails(
     assert pool.returned == [pool.connection]
 
 
-def test_text_exists_and_get_by_ids(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_text_exists_and_get_by_ids(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor(fetchone_result=None)
-    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor)
+    vector, _ = _build_vector(opengauss_module, cursor)
 
     assert vector.text_exists("seg-1") is False
     assert cursor.executed_params == [("seg-1",)]
@@ -366,19 +356,17 @@ def test_text_exists_and_get_by_ids(opengauss_module: ModuleType, monkeypatch: p
     assert cursor.executed_params == [(("seg-1", "seg-2"),)]
 
 
-def test_delete_by_ids_short_circuits_with_empty_input(
-    opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    vector, pool = _build_vector(opengauss_module, monkeypatch, _RecordingCursor())
+def test_delete_by_ids_short_circuits_with_empty_input(opengauss_module: ModuleType) -> None:
+    vector, pool = _build_vector(opengauss_module, _RecordingCursor())
 
     vector.delete_by_ids([])
 
     assert pool.checkouts == 0
 
 
-def test_delete_and_metadata_field_queries(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_delete_and_metadata_field_queries(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor()
-    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor)
+    vector, _ = _build_vector(opengauss_module, cursor)
 
     vector.delete_by_ids(["seg-1", "seg-2"])
     vector.delete_by_metadata_field("document_id", "doc-1")
@@ -392,14 +380,14 @@ def test_delete_and_metadata_field_queries(opengauss_module: ModuleType, monkeyp
     assert cursor.executed_params == [(("seg-1", "seg-2"),), ("document_id", "doc-1"), None]
 
 
-def test_search_by_vector_and_full_text(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_search_by_vector_and_full_text(opengauss_module: ModuleType) -> None:
     cursor = _RecordingCursor(
         [
             ({"doc_id": "1"}, "text-1", 0.1),
             ({"doc_id": "2"}, "text-2", 0.6),
         ]
     )
-    vector, _ = _build_vector(opengauss_module, monkeypatch, cursor)
+    vector, _ = _build_vector(opengauss_module, cursor)
 
     docs = vector.search_by_vector([0.1, 0.2], top_k=2, score_threshold=0.5)
 
@@ -417,8 +405,8 @@ def test_search_by_vector_and_full_text(opengauss_module: ModuleType, monkeypatc
     assert cursor.executed_params == [("'hello world'", "'hello world'")]
 
 
-def test_search_validates_top_k_before_querying(opengauss_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    vector, pool = _build_vector(opengauss_module, monkeypatch, _RecordingCursor())
+def test_search_validates_top_k_before_querying(opengauss_module: ModuleType) -> None:
+    vector, pool = _build_vector(opengauss_module, _RecordingCursor())
 
     with pytest.raises(ValueError, match="top_k must be a positive integer"):
         vector.search_by_vector([0.1, 0.2], top_k=0)
