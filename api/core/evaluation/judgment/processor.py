@@ -11,6 +11,8 @@ anywhere that already has per-item metric results.
 """
 
 import logging
+import math
+from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any
 
 from core.evaluation.entities.judgment_entity import (
@@ -25,6 +27,52 @@ from graphon.utils.condition.processor import _evaluate_condition  # pyright: ig
 logger = logging.getLogger(__name__)
 
 _UNARY_OPERATORS = frozenset({"null", "not null", "empty", "not empty"})
+_EQUALITY_OPERATORS = frozenset({"=", "≠"})
+
+
+def _compare_int_to_decimal_threshold(operator: str, actual_value: object, expected: object) -> bool | None:
+    """Return the exact ``=``/``≠`` result for an int metric and a non-integer decimal threshold.
+
+    The workflow engine's equality parses such thresholds with ``int()`` and raises.
+
+    Precondition: none.
+    Postcondition: returns a ``bool`` only when ``operator`` is ``=`` or ``≠``,
+    ``actual_value`` is an ``int`` (not ``bool``), and ``expected`` is a string
+    that ``int()`` rejects but ``float()`` (the engine's numeric threshold parser)
+    accepts as finite and ``Decimal`` parses to the same number; the result is
+    computed exactly with ``Decimal``. Returns ``None`` in every other case,
+    leaving the comparison and any error to the workflow engine. Never raises;
+    the ``Decimal`` parse runs in a local context, so the caller's context is
+    unchanged.
+    """
+    if (
+        operator not in _EQUALITY_OPERATORS
+        or not isinstance(actual_value, int)
+        or isinstance(actual_value, bool)
+        or not isinstance(expected, str)
+    ):
+        return None
+    try:
+        int(expected)
+    except ValueError:
+        pass
+    else:
+        return None
+    try:
+        approximate = float(expected)
+    except ValueError:
+        return None
+    if not math.isfinite(approximate):
+        return None
+    with localcontext() as context:
+        context.traps[InvalidOperation] = False
+        threshold = Decimal(expected.strip())
+    # Decimal also accepts strings float() rejects (e.g. "__3.5__"); requiring
+    # both parsers to agree keeps those on the engine's error path.
+    if not threshold.is_finite() or float(threshold) != approximate:
+        return None
+    equal = actual_value == threshold
+    return equal if operator == "=" else not equal
 
 
 class JudgmentProcessor:
@@ -91,7 +139,9 @@ class JudgmentProcessor:
         Steps:
           1. Extract ``(node_id, metric_name)`` from ``variable_selector``.
           2. Look up the metric value from ``metric_values``.
-          3. Delegate comparison to the workflow condition engine.
+          3. Delegate comparison to the workflow condition engine, except
+             ``=``/``≠`` of an int metric against a non-integer decimal
+             threshold, which ``_compare_int_to_decimal_threshold`` decides.
 
         Precondition: condition has a validated selector and comparison operator.
         Postcondition: the result captures pass/fail with only public error text;
@@ -133,11 +183,13 @@ class JudgmentProcessor:
             ):
                 coerced_actual = float(actual_value)
 
-            passed = _evaluate_condition(
-                operator=condition.comparison_operator,
-                value=coerced_actual,
-                expected=expected,
-            )
+            passed = _compare_int_to_decimal_threshold(condition.comparison_operator, actual_value, expected)
+            if passed is None:
+                passed = _evaluate_condition(
+                    operator=condition.comparison_operator,
+                    value=coerced_actual,
+                    expected=expected,
+                )
 
             return JudgmentConditionResult(
                 variable_selector=selector,
