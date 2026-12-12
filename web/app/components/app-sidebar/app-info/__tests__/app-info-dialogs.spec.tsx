@@ -6,6 +6,7 @@ import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { mockEmojiData } from '@/test/emoji-picker'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createAppInfoDialogHandles } from '../app-info-dialog-handles'
@@ -35,6 +36,18 @@ vi.mock('@/app/components/app/use-export-app-dsl', () => ({
   useExportAppDsl: () => ({ exportAppDsl: service.exportApp, isExporting: false, reset: vi.fn() }),
 }))
 vi.mock('@/service/base', () => ({ request: (...args: unknown[]) => service.request(...args) }))
+// boundary: bootstrap configuration may refetch while a dialog is closing.
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'systemFeatures.get': async () =>
+        createSystemFeaturesFixture({ deployment_edition: 'COMMUNITY', rbac_enabled: false }),
+    }),
+  }
+})
 vi.mock('@/app/components/workflow/collaboration/core/websocket-manager', () => ({
   webSocketClient: { getSocket: () => ({ emit: service.emit }) },
 }))
@@ -366,7 +379,9 @@ async function submitEditMaxActiveRequests(limit: number | null) {
   await waitFor(() => {
     if (service.request.mock.calls.length !== 1) throw new Error('Expected save request')
   })
-  return service.request.mock.calls[0]?.[2]?.request
+  const request = service.request.mock.calls[0]?.[2]?.request
+  expect(request?.method).toBe('PUT')
+  return request
 }
 
 it.each([0, 12])('submits the number field as a numeric value: %s', async (limit) => {
