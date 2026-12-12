@@ -1915,8 +1915,56 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 lambda mode, prompt_messages: "serialized-prompt",
             )
             monkeypatch.setattr(
-                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.PromptTemplateParser.remove_template_variables",
-                lambda text: text.replace("{{name}}", "").strip(),
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.naive_utc_now",
+                lambda: datetime(2024, 1, 1, tzinfo=UTC),
+            )
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.time.perf_counter", lambda: 15.0
+            )
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.message_was_created.send",
+                lambda *args, **kwargs: sent_payloads.append((args, kwargs)),
+            )
+
+            pipeline._save_message(session=session)
+
+            assert message_obj.message == "serialized-prompt"
+            assert message_obj.answer == "{{name}} hello"
+            assert message_obj.provider_response_latency == 5.0
+            assert len(sent_payloads) == 1
+            # The caller reports the message only after it commits this session.
+            assert recorder.events == []
+
+        def test_save_message_preserves_literal_template_text_in_answer(
+            self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+        ) -> None:
+            """A streamed answer with literal {{...}} template text is stored exactly as generated."""
+            pipeline = EasyUIBasedGenerateTaskPipeline(
+                application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
+                queue_manager=_FakeQueueManager(),
+                conversation=_make_conversation(AppMode.CHAT),
+                message=_make_message(),
+                stream=False,
+            )
+            pipeline.start_at = 10.0
+            _set_method(pipeline, "_model_config", _ModelConfigMode(mode="chat"))
+            raw_answer = "Call me at {{baseUrl}}/api or see <h1>{{title}}</h1>"
+            pipeline._task_state.llm_result.prompt_messages = [AssistantPromptMessage(content="prompt")]
+            pipeline._task_state.llm_result.message = AssistantPromptMessage(content=raw_answer)
+            pipeline._task_state.llm_result.usage = LLMUsage.from_metadata(
+                {"prompt_tokens": 3, "completion_tokens": 5, "total_price": "1.23"}
+            )
+
+            message_obj = _make_message()
+            conversation_obj = _make_conversation(AppMode.CHAT)
+            session = sqlite_session
+            session.add_all([conversation_obj, message_obj])
+            session.flush()
+            sent_payloads: list[tuple[tuple[object, ...], dict[str, object]]] = []
+
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.PromptMessageUtil.prompt_messages_to_prompt_for_saving",
+                lambda mode, prompt_messages: "serialized-prompt",
             )
             monkeypatch.setattr(
                 "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.naive_utc_now",
@@ -1932,12 +1980,9 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
 
             pipeline._save_message(session=session)
 
-            assert message_obj.message == "serialized-prompt"
-            assert message_obj.answer == "hello"
-            assert message_obj.provider_response_latency == 5.0
+            # The stored answer must byte-match the streamed text, double braces included.
+            assert message_obj.answer == raw_answer
             assert len(sent_payloads) == 1
-            # The caller reports the message only after it commits this session.
-            assert recorder.events == []
 
         @pytest.mark.parametrize(
             ("app_mode", "expected_timeline", "expected_payloads"),
