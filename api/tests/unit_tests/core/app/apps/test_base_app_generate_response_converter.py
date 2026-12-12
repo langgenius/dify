@@ -110,3 +110,63 @@ def test_convert_routes_stream_response_by_invoke_from() -> None:
     assert simple_result == [{"kind": "stream-simple"}]
     assert len(_DummyConverter.stream_full_calls) == 1
     assert len(_DummyConverter.stream_simple_calls) == 1
+
+
+def test_plugin_runtime_failure_preserves_details_through_pipeline_and_stream() -> None:
+    """A plugin invocation failure keeps the same detail in execution records and API events."""
+    from core.app.entities.queue_entities import QueueErrorEvent
+    from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
+    from core.plugin.impl.exc import PluginRuntimeError
+
+    error = PluginRuntimeError("Provider request failed: account credits exhausted")
+    pipeline = object.__new__(BasedGenerateTaskPipeline)
+    propagated = pipeline.handle_error(event=QueueErrorEvent(error=error))
+
+    assert propagated is error
+    detail = pipeline._error_to_desc(propagated)
+    assert detail == error.description
+    assert AppGenerateResponseConverter._error_to_stream_response(propagated) == {
+        "code": "internal_server_error",
+        "message": detail,
+        "status": 500,
+    }
+
+
+def test_unexpected_failure_still_hides_internal_details() -> None:
+    """Unclassified internal failures remain generic instead of exposing arbitrary diagnostics."""
+    assert AppGenerateResponseConverter._error_to_stream_response(RuntimeError("database secret")) == {
+        "code": "internal_server_error",
+        "message": "Internal Server Error, please contact support.",
+        "status": 500,
+    }
+
+
+def test_plugin_runtime_details_match_debugger_and_service_api_events() -> None:
+    """Both full-response callers receive the plugin diagnostic in their serialized error event."""
+    from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
+    from core.app.entities.task_entities import ErrorStreamResponse
+    from core.plugin.impl.exc import PluginRuntimeError
+
+    detail = "Provider invocation failed: insufficient account balance"
+
+    def stream() -> Generator[WorkflowAppStreamResponse]:
+        yield WorkflowAppStreamResponse(
+            workflow_run_id="run-1",
+            stream_response=ErrorStreamResponse(task_id="task-1", err=PluginRuntimeError(detail)),
+        )
+
+    debugger = list(WorkflowAppGenerateResponseConverter.convert(stream(), InvokeFrom.DEBUGGER))
+    service_api = list(WorkflowAppGenerateResponseConverter.convert(stream(), InvokeFrom.SERVICE_API))
+    assert (
+        debugger
+        == service_api
+        == [
+            {
+                "event": "error",
+                "workflow_run_id": "run-1",
+                "code": "internal_server_error",
+                "message": detail,
+                "status": 500,
+            }
+        ]
+    )

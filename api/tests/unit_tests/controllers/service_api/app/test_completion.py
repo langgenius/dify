@@ -37,14 +37,14 @@ from controllers.service_api.app.completion import (
 from controllers.service_api.app.error import (
     AgentNotPublishedError,
     AppUnavailableError,
-    CompletionRequestError,
     ConversationCompletedError,
     NotChatAppError,
+    ProviderQuotaExceededError,
     WorkflowVersionExecutionNotAllowedError,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.apps.agent_app.errors import AgentAppNotPublishedError
-from core.errors.error import QuotaExceededError
+from core.errors.error import InsufficientHostedCreditsError, QuotaExceededError
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeError
@@ -575,6 +575,75 @@ class TestCompletionApiController:
             with pytest.raises(NotFound):
                 handler(api, session=orm_session, app_model=app_model, end_user=end_user)
 
+    @pytest.mark.parametrize(
+        "source_error",
+        [
+            pytest.param(InvokeRateLimitError, id="cloud-quota"),
+            pytest.param(ProviderInvokeRateLimitError, id="provider"),
+        ],
+    )
+    def test_maps_rate_limits_by_source(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        orm_session: Session,
+        source_error: type[InvokeRateLimitError | ProviderInvokeRateLimitError],
+        app_generation: AppGenerateService,
+    ) -> None:
+        """Map cloud quota and upstream provider throttles to the same HTTP 429 contract."""
+        generate = Mock(side_effect=source_error("rate limit reached"))
+        monkeypatch.setattr(app_generation, "generate", generate)
+        app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.COMPLETION)
+
+        api = CompletionApi()
+        handler = unwrap(api.post)
+
+        with app.test_request_context(
+            "/completion-messages", method="POST", json={"inputs": {}, "response_mode": "blocking"}
+        ):
+            with pytest.raises(InvokeRateLimitHttpError) as exc_info:
+                handler(api, session=orm_session, app_model=app_model, end_user=end_user)
+
+        generate.assert_called_once()
+        assert exc_info.value.code == 429
+        assert exc_info.value.error_code == "rate_limit_error"
+        assert exc_info.value.description == "rate limit reached"
+
+    @pytest.mark.parametrize(
+        "source_error",
+        [
+            pytest.param(QuotaExceededError, id="quota"),
+            pytest.param(InsufficientHostedCreditsError, id="hosted-credits"),
+        ],
+    )
+    def test_maps_hosted_quota_exceeded(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        orm_session: Session,
+        source_error: type[QuotaExceededError],
+        app_generation: AppGenerateService,
+    ) -> None:
+        """Map hosted quota/credits exhaustion to a diagnosable provider_quota_exceeded contract."""
+        generate = Mock(side_effect=source_error())
+        monkeypatch.setattr(app_generation, "generate", generate)
+        app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.COMPLETION)
+
+        api = CompletionApi()
+        handler = unwrap(api.post)
+
+        with app.test_request_context(
+            "/completion-messages", method="POST", json={"inputs": {}, "response_mode": "blocking"}
+        ):
+            with pytest.raises(ProviderQuotaExceededError) as exc_info:
+                handler(api, session=orm_session, app_model=app_model, end_user=end_user)
+
+        generate.assert_called_once()
+        assert exc_info.value.code == 400
+        assert exc_info.value.error_code == "provider_quota_exceeded"
+        assert "Hosted Model Provider" in exc_info.value.description
+        assert "OpenAI" not in exc_info.value.description
+
 
 class TestCompletionStopApiController:
     def test_wrong_mode(self, app: Flask, orm_session: Session) -> None:
@@ -603,12 +672,10 @@ class TestCompletionStopApiController:
 
 class TestChatApiController:
     @pytest.mark.parametrize(
-        ("source_error", "http_error", "status_code", "error_code"),
+        "source_error",
         [
-            pytest.param(InvokeRateLimitError, InvokeRateLimitHttpError, 429, "rate_limit_error", id="cloud-quota"),
-            pytest.param(
-                ProviderInvokeRateLimitError, CompletionRequestError, 400, "completion_request_error", id="provider"
-            ),
+            pytest.param(InvokeRateLimitError, id="cloud-quota"),
+            pytest.param(ProviderInvokeRateLimitError, id="provider"),
         ],
     )
     def test_maps_rate_limits_by_source(
@@ -617,12 +684,9 @@ class TestChatApiController:
         monkeypatch: pytest.MonkeyPatch,
         orm_session: Session,
         source_error: type[InvokeRateLimitError | ProviderInvokeRateLimitError],
-        http_error: type[InvokeRateLimitHttpError | CompletionRequestError],
-        status_code: int,
-        error_code: str,
         app_generation: AppGenerateService,
     ) -> None:
-        """Map injected provider/cloud throttles while retaining their distinct HTTP contracts."""
+        """Map cloud quota and upstream provider throttles to the same HTTP 429 contract."""
         generate = Mock(side_effect=source_error("rate limit reached"))
         monkeypatch.setattr(app_generation, "generate", generate)
         app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.ADVANCED_CHAT)
@@ -633,13 +697,48 @@ class TestChatApiController:
         with app.test_request_context(
             "/chat-messages", method="POST", json={"inputs": {}, "query": "hi", "response_mode": "blocking"}
         ):
-            with pytest.raises(http_error) as exc_info:
+            with pytest.raises(InvokeRateLimitHttpError) as exc_info:
                 handler(api, session=orm_session, app_model=app_model, end_user=end_user)
 
         generate.assert_called_once()
-        assert exc_info.value.code == status_code
-        assert exc_info.value.error_code == error_code
+        assert exc_info.value.code == 429
+        assert exc_info.value.error_code == "rate_limit_error"
         assert exc_info.value.description == "rate limit reached"
+
+    @pytest.mark.parametrize(
+        "source_error",
+        [
+            pytest.param(QuotaExceededError, id="quota"),
+            pytest.param(InsufficientHostedCreditsError, id="hosted-credits"),
+        ],
+    )
+    def test_maps_hosted_quota_exceeded(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        orm_session: Session,
+        source_error: type[QuotaExceededError],
+        app_generation: AppGenerateService,
+    ) -> None:
+        """Map hosted quota/credits exhaustion to a diagnosable provider_quota_exceeded contract."""
+        generate = Mock(side_effect=source_error())
+        monkeypatch.setattr(app_generation, "generate", generate)
+        app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.ADVANCED_CHAT)
+
+        api = ChatApi()
+        handler = unwrap(api.post)
+
+        with app.test_request_context(
+            "/chat-messages", method="POST", json={"inputs": {}, "query": "hi", "response_mode": "blocking"}
+        ):
+            with pytest.raises(ProviderQuotaExceededError) as exc_info:
+                handler(api, session=orm_session, app_model=app_model, end_user=end_user)
+
+        generate.assert_called_once()
+        assert exc_info.value.code == 400
+        assert exc_info.value.error_code == "provider_quota_exceeded"
+        assert "Hosted Model Provider" in exc_info.value.description
+        assert "OpenAI" not in exc_info.value.description
 
     def test_rejects_sandbox_plan_workflow_version(
         self,
@@ -845,3 +944,46 @@ class TestChatStopApiController:
         with app.test_request_context("/chat-messages/1/stop", method="POST"):
             with pytest.raises(NotChatAppError):
                 handler(api, app_model=app_model, end_user=end_user, task_id="t1")
+
+
+@pytest.mark.parametrize("mode", [AppMode.COMPLETION, AppMode.ADVANCED_CHAT])
+def test_plugin_runtime_failure_preserves_blocking_description(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    orm_session: Session,
+    app_generation: AppGenerateService,
+    mode: AppMode,
+) -> None:
+    """Blocking callers receive the same plugin diagnostic as execution records and SSE consumers."""
+    from flask_restx import Resource
+    from werkzeug.exceptions import InternalServerError
+
+    from core.plugin.impl.exc import PluginRuntimeError
+    from libs.external_api import ExternalApi
+
+    detail = "Provider invocation failed: insufficient account balance"
+    monkeypatch.setattr(app_generation, "generate", Mock(side_effect=PluginRuntimeError(detail)))
+    app_model, end_user, _, _ = _persist_completion_state(orm_session, mode)
+    api = CompletionApi() if mode == AppMode.COMPLETION else ChatApi()
+    payload = {"inputs": {}, "response_mode": "blocking"}
+    if mode == AppMode.ADVANCED_CHAT:
+        payload["query"] = "hi"
+    with app.test_request_context("/", method="POST", json=payload):
+        with pytest.raises(InternalServerError) as exc_info:
+            unwrap(api.post)(api, session=orm_session, app_model=app_model, end_user=end_user)
+
+    assert exc_info.value.code == 500
+    assert exc_info.value.description == detail
+
+    response_app = Flask(__name__)
+    response_api = ExternalApi(response_app)
+    controller_error = exc_info.value
+
+    @response_api.route("/runtime-error")
+    class RuntimeFailure(Resource):
+        def get(self) -> None:
+            raise controller_error
+
+    response = response_app.test_client().get("/runtime-error")
+    assert response.status_code == 500
+    assert response.get_json() == {"code": "internal_server_error", "message": detail, "status": 500}
