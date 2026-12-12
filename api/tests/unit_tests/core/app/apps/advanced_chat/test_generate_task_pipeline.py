@@ -151,20 +151,8 @@ def _build_message_pipeline(
     )
 
 
-def _build_pipeline() -> pipeline_module.AdvancedChatAppGenerateTaskPipeline:
-    pipeline = pipeline_module.AdvancedChatAppGenerateTaskPipeline.__new__(
-        pipeline_module.AdvancedChatAppGenerateTaskPipeline
-    )
-    pipeline._workflow_run_id = "run-1"
-    pipeline._message_id = "message-1"
-    pipeline._workflow_tenant_id = "tenant-1"
-    return pipeline
-
-
 def test_process_passes_message_id_to_conversation_name_generation() -> None:
-    pipeline = _build_pipeline()
-    pipeline._conversation_id = "conversation-1"
-    pipeline._application_generate_entity = _build_generate_entity()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
     pipeline._message_cycle_manager = mock.Mock()
     pipeline._base_task_pipeline = SimpleNamespace(stream=True)
     pipeline._wrapper_process_stream_response = mock.Mock(return_value=iter(()))
@@ -189,7 +177,8 @@ def _message(*, status: MessageStatus, answer: str = "") -> Message:
 
 
 def test_persist_human_input_extra_content_adds_record(sqlite_session: Session) -> None:
-    pipeline = _build_pipeline()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
+    pipeline._workflow_run_id = "run-1"
 
     pipeline._persist_human_input_extra_content(form_id="form-1")
 
@@ -201,7 +190,8 @@ def test_persist_human_input_extra_content_adds_record(sqlite_session: Session) 
 
 
 def test_persist_human_input_extra_content_skips_when_existing(sqlite_session: Session) -> None:
-    pipeline = _build_pipeline()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
+    pipeline._workflow_run_id = "run-1"
     existing = HumanInputContent.new(workflow_run_id="run-1", message_id="message-1", form_id="form-1")
     sqlite_session.add(existing)
     sqlite_session.commit()
@@ -234,8 +224,8 @@ def test_handle_workflow_paused_event_does_not_overwrite_a_concurrent_stop(
     )
     sqlite_session.add(run)
     sqlite_session.commit()
-    pipeline = _build_pipeline()
-    pipeline._application_generate_entity = _build_generate_entity()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
+    pipeline._workflow_run_id = "run-1"
     pipeline._workflow_response_converter = mock.Mock()
     pipeline._workflow_response_converter.workflow_pause_to_stream_response.return_value = ["pause"]
     pipeline._ensure_graph_runtime_initialized = mock.Mock(
@@ -336,9 +326,7 @@ def test_emit_message_trace_skips_without_trace_scope() -> None:
 
 
 def test_workflow_succeeded_emits_message_end_before_workflow_finished() -> None:
-    pipeline = _build_pipeline()
-    pipeline._application_generate_entity = SimpleNamespace(task_id="task-1")
-    pipeline._workflow_id = "workflow-1"
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
     pipeline._ensure_workflow_initialized = mock.Mock()
     runtime_state = SimpleNamespace()
     pipeline._ensure_graph_runtime_initialized = mock.Mock(return_value=runtime_state)
@@ -358,9 +346,7 @@ def test_workflow_succeeded_emits_message_end_before_workflow_finished() -> None
 
 
 def test_workflow_partial_success_emits_message_end_before_workflow_finished() -> None:
-    pipeline = _build_pipeline()
-    pipeline._application_generate_entity = SimpleNamespace(task_id="task-1")
-    pipeline._workflow_id = "workflow-1"
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
     pipeline._ensure_workflow_initialized = mock.Mock()
     runtime_state = SimpleNamespace()
     pipeline._ensure_graph_runtime_initialized = mock.Mock(return_value=runtime_state)
@@ -380,7 +366,7 @@ def test_workflow_partial_success_emits_message_end_before_workflow_finished() -
 
 
 def test_process_stream_response_breaks_after_workflow_succeeded() -> None:
-    pipeline = _build_pipeline()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
     succeeded_event = QueueWorkflowSucceededEvent(outputs={})
     ping_event = QueuePingEvent()
     queue_messages = [
@@ -407,7 +393,7 @@ def test_process_stream_response_breaks_after_workflow_succeeded() -> None:
 
 
 def test_process_stream_response_breaks_after_workflow_partial_success() -> None:
-    pipeline = _build_pipeline()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
     partial_event = QueueWorkflowPartialSuccessEvent(exceptions_count=1, outputs={})
     ping_event = QueuePingEvent()
     queue_messages = [

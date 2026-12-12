@@ -1,6 +1,7 @@
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -29,6 +30,7 @@ export function SelectHeroDemo() {
           <SelectValue<LanguageCode>
             render={(props, state) => <span {...props} lang={state.value ?? undefined} />}
           />
+          <SelectIcon />
         </SelectTrigger>
       </div>
       <SelectContent>

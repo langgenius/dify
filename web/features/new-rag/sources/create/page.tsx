@@ -13,11 +13,13 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
@@ -202,11 +204,14 @@ function ProviderFieldControl({
             {field.required && <span className="ms-0.5 text-text-destructive">*</span>}
           </SelectLabel>
           <SelectTrigger aria-describedby={descriptionId} size="large">
-            {value === 'true'
-              ? t(($) => $.booleanTrue, { ns: 'knowledgeSources' })
-              : value === 'false'
-                ? t(($) => $.booleanFalse, { ns: 'knowledgeSources' })
-                : '—'}
+            <SelectValue>
+              {value === 'true'
+                ? t(($) => $.booleanTrue, { ns: 'knowledgeSources' })
+                : value === 'false'
+                  ? t(($) => $.booleanFalse, { ns: 'knowledgeSources' })
+                  : '—'}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={null}>

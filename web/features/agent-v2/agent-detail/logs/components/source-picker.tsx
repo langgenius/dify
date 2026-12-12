@@ -110,7 +110,7 @@ export function AgentLogSourcePicker({
             ref={triggerRef}
             aria-label={showLabel ? undefined : label}
             className={cn(
-              'group/source-trigger flex h-8 max-w-full min-w-22 items-center gap-0.5 rounded-lg bg-components-input-bg-normal px-3 py-2 text-start system-sm-regular text-components-input-text-filled transition-colors hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:text-components-input-text-disabled data-placeholder:text-components-input-text-placeholder data-popup-open:bg-state-base-hover-alt motion-reduce:transition-none',
+              'flex h-8 max-w-full min-w-22 items-center gap-0.5 rounded-lg bg-components-input-bg-normal px-3 py-2 text-start system-sm-regular text-components-input-text-filled transition-colors hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:text-components-input-text-disabled data-placeholder:text-components-input-text-placeholder data-popup-open:bg-state-base-hover-alt motion-reduce:transition-none',
               showLabel
                 ? 'w-full group-hover/source-field:bg-state-base-hover-alt disabled:group-hover/source-field:bg-components-input-bg-disabled'
                 : 'w-fit',
@@ -133,9 +133,7 @@ export function AgentLogSourcePicker({
                 }}
               </ComboboxValue>
             </span>
-            {!canClear && (
-              <ComboboxIcon className="block text-text-quaternary transition-colors group-hover/source-trigger:text-text-secondary group-data-popup-open/source-trigger:text-text-secondary" />
-            )}
+            {!canClear && <ComboboxIcon />}
           </ComboboxTrigger>
           {canClear && (
             <ComboboxClear

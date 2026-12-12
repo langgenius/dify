@@ -204,7 +204,7 @@ export function UpdateSettingDialogForm({
                 </div>
                 <TimePickerTrigger className="w-full px-2">
                   <span aria-hidden="true" className="i-ri-time-line size-4 text-text-tertiary" />
-                  <TimePickerValue className="flex min-w-0 flex-1 items-center justify-between gap-1">
+                  <TimePickerValue className="flex items-center justify-between gap-1">
                     {(displayValue) => (
                       <>
                         <span>{displayValue}</span>

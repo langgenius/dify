@@ -16,7 +16,6 @@ import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { LogSelectField } from '@/features/logs/filters/log-select-field'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
-import { defaultWorkflowLogQueryParams } from './list-query'
 import { toWorkflowLogFilters } from './log-filters'
 
 const exportsApi = consoleQuery.apps.byAppId.workflowLogExports
@@ -103,7 +102,6 @@ function WorkflowLogExportSession({
             variant="field"
             value={selection}
             options={filterOptions.periods}
-            clearedPeriod={defaultWorkflowLogQueryParams.period}
             timezone={timezone}
             onChange={({ period: nextPeriod, customRange: nextRange }) =>
               setSelection((previous) => ({
@@ -118,7 +116,6 @@ function WorkflowLogExportSession({
           <LogSelectField
             label={t(($) => $['table.header.status'], { ns: 'appLog' })}
             value={status ?? 'all'}
-            clearedValue="all"
             items={filterOptions.statuses}
             onChange={(nextStatus) =>
               setSelection((previous) => ({ ...previous, status: nextStatus }))

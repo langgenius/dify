@@ -2,26 +2,36 @@ import assert from 'node:assert/strict'
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
+type SearchIndexPayload = {
+  internalDocumentIDStore?: {
+    internalIdToId?: unknown
+  }
+}
+
 const root = path.resolve(import.meta.dirname, '..')
 const content = path.join(root, 'content')
 const dist = path.join(root, 'dist/client')
-const read = (file) => readFileSync(path.join(dist, file), 'utf8')
+const read = (file: string): string => readFileSync(path.join(dist, file), 'utf8')
 const pages = globSync('*/**/index.mdx', { cwd: content }).map((file) =>
   file.replace(/\/index\.mdx$/, ''),
 )
 assert.ok(pages.length > 0, 'No documentation pages found')
-const sections = new Set(pages.map((page) => page.split('/')[0]))
+const sections = new Set(
+  pages.map((page) => {
+    const [section] = page.split('/')
+    assert.ok(section, `${page}: missing section`)
+    return section
+  }),
+)
 
 const llms = read('llms.txt')
 const full = read('llms-full.txt')
 assert.match(llms, /^# Dify UI\s*$/m, 'Invalid llms.txt heading')
-const search = JSON.parse(read('search-index.json'))
+const search: unknown = JSON.parse(read('search-index.json'))
 assert.ok(search && typeof search === 'object' && !Array.isArray(search), 'Invalid search index')
-assert.ok(
-  Array.isArray(search.internalDocumentIDStore?.internalIdToId),
-  'Missing search document IDs',
-)
-const searchIds = new Set(search.internalDocumentIDStore.internalIdToId)
+const internalIdToId = (search as SearchIndexPayload).internalDocumentIDStore?.internalIdToId
+assert.ok(Array.isArray(internalIdToId), 'Missing search document IDs')
+const searchIds = new Set<unknown>(internalIdToId)
 
 for (const page of pages) {
   const html = read(`${page}.html`)
@@ -46,12 +56,13 @@ for (const page of pages) {
   assert.ok(searchIds.has(`/${page}`), `${page}: missing search entry`)
 }
 
-const redirects = new Map(
+const redirects = new Map<string, string>(
   read('_redirects')
     .trim()
     .split('\n')
-    .map((line) => {
+    .map((line): [string, string] => {
       const [from, to, status] = line.split(' ')
+      assert.ok(from && to, `Invalid redirect line: ${line}`)
       assert.equal(status, '302', `${from}: redirect must be 302`)
       return [from, to]
     }),

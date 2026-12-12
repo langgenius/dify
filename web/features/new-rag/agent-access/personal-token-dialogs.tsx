@@ -40,10 +40,12 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useMutation } from '@tanstack/react-query'
 import { useClipboard } from 'foxact/use-clipboard'
@@ -259,7 +261,10 @@ function CreateTokenForm({
               : t(($) => $['agents.expiresInDays'], { count: days })}
           </span>
           <Select value={choice} onValueChange={(value) => value && setChoice(value)}>
-            <SelectTrigger aria-labelledby={expiryLabelId}>{choiceLabel(choice)}</SelectTrigger>
+            <SelectTrigger aria-labelledby={expiryLabelId}>
+              <SelectValue>{choiceLabel(choice)}</SelectValue>
+              <SelectIcon />
+            </SelectTrigger>
             <SelectContent>
               {PERSONAL_TOKEN_EXPIRY_OPTIONS.map((option) => {
                 const value = expiryChoice(option)

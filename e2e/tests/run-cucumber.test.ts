@@ -6,6 +6,7 @@ import { runCommand } from '../scripts/common.ts'
 import { runCucumber } from '../scripts/run-cucumber.ts'
 import {
   captureMiddlewareLogs,
+  getManagedAgentBackendEnvironment,
   getManagedSandboxEnvironment,
   resetState,
   startMiddleware,
@@ -25,6 +26,7 @@ vi.mock('../scripts/common.ts', () => ({
 }))
 vi.mock('../scripts/setup.ts', () => ({
   captureMiddlewareLogs: vi.fn(),
+  getManagedAgentBackendEnvironment: vi.fn(),
   getManagedSandboxEnvironment: vi.fn(),
   resetState: vi.fn(),
   startMiddleware: vi.fn(),
@@ -53,6 +55,8 @@ const managedProcess = () =>
 describe('core E2E preparation', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.stubEnv('AGENT_BACKEND_API_TOKEN', '')
+    vi.stubEnv('DIFY_AGENT_API_TOKEN', '')
     vi.stubEnv('E2E_START_AGENT_BACKEND', '')
     vi.stubEnv('E2E_AGENT_BACKEND_URL', '')
     vi.stubEnv('AGENT_BACKEND_BASE_URL', '')
@@ -161,6 +165,19 @@ describe('core E2E preparation', () => {
     expect(captureMiddlewareLogs).toHaveBeenCalledOnce()
   })
 
+  it('does not resolve or forward managed agent backend tokens when managed agent backend is disabled', async () => {
+    await runCucumber(['--full'])
+
+    expect(getManagedAgentBackendEnvironment).not.toHaveBeenCalled()
+    for (const command of ['api', 'celery']) {
+      const call = vi
+        .mocked(startLoggedProcess)
+        .mock.calls.find(([options]) => options.args?.[1] === command)
+      expect(call).toBeDefined()
+      expect(call?.[0].env).toBeUndefined()
+    }
+  })
+
   it('preserves Cucumber failure and empty-selection gates after preparation', async () => {
     vi.mocked(startWebBuildDownload).mockResolvedValue({
       process: managedProcess(),
@@ -182,6 +199,10 @@ describe('core E2E preparation', () => {
       DIFY_AGENT_SHELLCTL_AUTH_TOKEN: 'one-lifecycle-token',
     }
     vi.mocked(getManagedSandboxEnvironment).mockReturnValue(environment)
+    vi.mocked(getManagedAgentBackendEnvironment).mockReturnValue({
+      AGENT_BACKEND_API_TOKEN: 'control-plane-token',
+      DIFY_AGENT_API_TOKEN: 'control-plane-token',
+    })
 
     await runCucumber([])
 
@@ -200,6 +221,56 @@ describe('core E2E preparation', () => {
     expect(captureMiddlewareLogs).not.toHaveBeenCalled()
   })
 
+  it('resolves one control-plane API token and forwards it to agent-backend, api, and celery only', async () => {
+    vi.stubEnv('E2E_START_AGENT_BACKEND', '1')
+    const sandboxEnvironment = {
+      E2E_SHELLCTL_AUTH_TOKEN: 'one-sandbox-token',
+      DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN: 'one-sandbox-token',
+      DIFY_AGENT_SHELLCTL_AUTH_TOKEN: 'one-sandbox-token',
+    }
+    const agentBackendEnvironment = {
+      AGENT_BACKEND_API_TOKEN: 'one-control-plane-token',
+      DIFY_AGENT_API_TOKEN: 'one-control-plane-token',
+    }
+    vi.mocked(getManagedSandboxEnvironment).mockReturnValue(sandboxEnvironment)
+    vi.mocked(getManagedAgentBackendEnvironment).mockReturnValue(agentBackendEnvironment)
+
+    await runCucumber([])
+
+    expect(getManagedAgentBackendEnvironment).toHaveBeenCalledOnce()
+    expect(startLoggedProcess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        args: ['./scripts/setup.ts', 'agent-backend'],
+        env: expect.objectContaining({
+          ...sandboxEnvironment,
+          ...agentBackendEnvironment,
+          E2E_START_AGENT_BACKEND: '1',
+        }),
+      }),
+    )
+    for (const command of ['api', 'celery']) {
+      expect(startLoggedProcess).toHaveBeenCalledWith(
+        expect.objectContaining({
+          args: ['./scripts/setup.ts', command],
+          env: {
+            ...agentBackendEnvironment,
+            E2E_START_AGENT_BACKEND: '1',
+          },
+        }),
+      )
+    }
+
+    const shellctlCall = vi
+      .mocked(startLoggedProcess)
+      .mock.calls.find(([options]) => options.args?.[1] === 'shellctl-sandbox')
+    expect(shellctlCall?.[0].env).not.toHaveProperty('AGENT_BACKEND_API_TOKEN')
+    expect(shellctlCall?.[0].env).not.toHaveProperty('DIFY_AGENT_API_TOKEN')
+
+    const cucumberCall = vi.mocked(runCommand).mock.calls[0]?.[0]
+    expect(cucumberCall?.env?.AGENT_BACKEND_API_TOKEN).toBe('')
+    expect(cucumberCall?.env?.DIFY_AGENT_API_TOKEN).toBe('')
+  })
+
   it('does not start or stop an independently managed sandbox', async () => {
     vi.stubEnv('E2E_START_AGENT_BACKEND', '1')
     vi.stubEnv('E2E_SHELLCTL_URL', 'http://existing.example.test')
@@ -207,6 +278,10 @@ describe('core E2E preparation', () => {
       E2E_SHELLCTL_AUTH_TOKEN: 'existing-token',
       DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN: 'existing-token',
       DIFY_AGENT_SHELLCTL_AUTH_TOKEN: 'existing-token',
+    })
+    vi.mocked(getManagedAgentBackendEnvironment).mockReturnValue({
+      AGENT_BACKEND_API_TOKEN: 'control-plane-token',
+      DIFY_AGENT_API_TOKEN: 'control-plane-token',
     })
 
     await runCucumber([])
@@ -229,6 +304,22 @@ describe('core E2E preparation', () => {
     })
 
     await expect(runCucumber(['--full'])).rejects.toThrow('sandbox credentials required')
+    expect(resetState).not.toHaveBeenCalled()
+    expect(startLoggedProcess).not.toHaveBeenCalled()
+  })
+
+  it('fails before resetting or starting services when agent backend API token is invalid', async () => {
+    vi.stubEnv('E2E_START_AGENT_BACKEND', '1')
+    vi.mocked(getManagedSandboxEnvironment).mockReturnValue({
+      E2E_SHELLCTL_AUTH_TOKEN: 'one-sandbox-token',
+      DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN: 'one-sandbox-token',
+      DIFY_AGENT_SHELLCTL_AUTH_TOKEN: 'one-sandbox-token',
+    })
+    vi.mocked(getManagedAgentBackendEnvironment).mockImplementation(() => {
+      throw new Error('agent backend API token invalid')
+    })
+
+    await expect(runCucumber(['--full'])).rejects.toThrow('agent backend API token invalid')
     expect(resetState).not.toHaveBeenCalled()
     expect(startLoggedProcess).not.toHaveBeenCalled()
   })
