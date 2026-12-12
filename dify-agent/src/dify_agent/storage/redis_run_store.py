@@ -529,22 +529,66 @@ class RedisRunStore(RunEventSink):
         return RunEventsResponse(run_id=run_id, events=events, next_cursor=next_cursor)
 
     async def iter_events(self, run_id: str, *, after: str = "0-0") -> AsyncIterator[RunEvent]:
-        """Yield replayed and future events through the first terminal event."""
-        await self.get_run(run_id)
+        """Yield replayed and future events through the first terminal event.
+
+        Raises ``RunNotFoundError`` if the run does not exist when iteration
+        starts. Once the durable run record leaves ``running``, drains any
+        remaining events strictly after the current cursor and returns without
+        entering or continuing blocking ``XREAD`` calls. Also returns cleanly
+        if the run record expires after streaming has started.
+        """
+        record = await self.get_run(run_id)
         cursor = after
-        while True:
-            page = await self.get_events(run_id, after=cursor, limit=100)
-            for event in page.events:
-                if event.id is not None:
-                    cursor = event.id
+        events_key = run_events_key(self.prefix, run_id)
+
+        async def _replay_remaining() -> AsyncIterator[RunEvent]:
+            nonlocal cursor
+            while True:
+                try:
+                    page = await self.get_events(run_id, after=cursor, limit=100)
+                except RunNotFoundError:
+                    return
+                for event in page.events:
+                    if event.id is not None:
+                        cursor = event.id
+                    yield event
+                    if event.type in _TERMINAL_RUN_EVENT_TYPES:
+                        return
+                if not page.events:
+                    return
+
+        async for event in _replay_remaining():
+            yield event
+            if event.type in _TERMINAL_RUN_EVENT_TYPES:
+                return
+
+        if record.status != "running":
+            return
+
+        try:
+            record = await self.get_run(run_id)
+        except RunNotFoundError:
+            return
+        if record.status != "running":
+            async for event in _replay_remaining():
                 yield event
                 if event.type in _TERMINAL_RUN_EVENT_TYPES:
                     return
-            if not page.events:
-                break
+            return
+
         while True:
-            response = await self.redis.xread({run_events_key(self.prefix, run_id): cursor}, block=30_000, count=100)
+            response = await self.redis.xread({events_key: cursor}, block=30_000, count=100)
             if not response:
+                try:
+                    record = await self.get_run(run_id)
+                except RunNotFoundError:
+                    return
+                if record.status != "running":
+                    async for event in _replay_remaining():
+                        yield event
+                        if event.type in _TERMINAL_RUN_EVENT_TYPES:
+                            return
+                    return
                 continue
             for _stream_name, entries in response:
                 for raw_id, fields in entries:
