@@ -144,8 +144,15 @@ def search_choices(
 
 
 def classic_reranker(tenant_id: str, datasets: Sequence[ResourceRef]) -> dict[str, str] | None:
-    """Native retrieval requires a model to compare scores across different indexing techniques."""
-    if len({ref.binding.get("indexing_technique") for ref in datasets}) <= 1:
+    """Return a reranker for selected classic datasets with different indexing methods.
+
+    Matching methods need no reranker. Mixed methods require the tenant's default
+    reranker and raise KnowledgeSelectionError when one is unavailable.
+    """
+    if not datasets:
+        return None
+    first_technique = datasets[0].binding.get("indexing_technique")
+    if all(ref.binding.get("indexing_technique") == first_technique for ref in datasets[1:]):
         return None
     from graphon.model_runtime.entities.model_entities import ModelType
     from services.model_provider.service import ModelProviderService
