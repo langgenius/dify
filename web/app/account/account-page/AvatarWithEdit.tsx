@@ -79,7 +79,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
       if (imageFile.progress === 100 && imageFile.fileId) {
         setUploading(false)
         setInputImageInfo(null)
-        handleSaveAvatar(imageFile.fileId)
+        void handleSaveAvatar(imageFile.fileId)
       }
 
       // Error
@@ -94,13 +94,20 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
       handleLocalFileUpload(inputImageInfo.file)
       return
     }
-    const blob = await createCroppedAvatarImage(
-      inputImageInfo.url,
-      inputImageInfo.area,
-      inputImageInfo.fileName,
-    )
-    const file = createAvatarImageFile(blob, inputImageInfo.fileName)
-    handleLocalFileUpload(file)
+    try {
+      const blob = await createCroppedAvatarImage(
+        inputImageInfo.url,
+        inputImageInfo.area,
+        inputImageInfo.fileName,
+      )
+      const file = createAvatarImageFile(blob, inputImageInfo.fileName)
+      handleLocalFileUpload(file)
+    } catch (e) {
+      // Cropping rejects when the bitmap cannot be decoded or canvas.toBlob yields
+      // nothing. Without this the picker stays in its loading state for good.
+      setUploading(false)
+      toast.error((e as Error).message)
+    }
   }, [handleLocalFileUpload, inputImageInfo])
 
   if (DISABLE_UPLOAD_IMAGE_AS_ICON) {
@@ -160,7 +167,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
               className="min-w-0 flex-1"
               disabled={!inputImageInfo}
               loading={uploading}
-              onClick={handleSelect}
+              onClick={() => void handleSelect()}
             >
               {t(($) => $['iconPicker.ok'], { ns: 'app' })}
             </Button>
@@ -190,7 +197,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
               variant="primary"
               tone="destructive"
               className="w-full"
-              onClick={handleDeleteAvatar}
+              onClick={() => void handleDeleteAvatar()}
             >
               {t(($) => $['operation.delete'], { ns: 'common' })}
             </Button>
