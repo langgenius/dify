@@ -33,9 +33,12 @@ export default function McpServerConnect() {
             {enabled ? t(($) => $['mcpServer.statusOn']) : t(($) => $['mcpServer.statusOff'])}
           </Badge>
         </div>
-        <p className="mt-1 mb-4 body-xs-regular text-text-tertiary">
+        <p className="mt-1 mb-5 body-xs-regular text-text-tertiary">
           {t(($) => $['mcpServer.description'])}
         </p>
+        <h3 className="mb-2.5 system-xs-semibold text-text-primary">
+          {t(($) => $['mcpServer.connectTitle'])}
+        </h3>
         {enabled ? (
           <ConnectAgentCard
             mcpUrl={data.mcp_url}
