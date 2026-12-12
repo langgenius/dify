@@ -1,10 +1,10 @@
 from pathlib import Path
-from types import SimpleNamespace
 from typing import NoReturn
 
 import pytest
 
 import core.rag.extractor.markdown_extractor as markdown_module
+from core.rag.extractor.helpers import FileEncoding
 from core.rag.extractor.markdown_extractor import MarkdownExtractor
 
 
@@ -124,13 +124,32 @@ after
         monkeypatch.setattr(
             markdown_module,
             "detect_file_encodings",
-            lambda _: [SimpleNamespace(encoding="bad-encoding"), SimpleNamespace(encoding="utf-8")],
+            lambda _: [
+                FileEncoding(encoding="bad-encoding", confidence=1.0, language=None),
+                FileEncoding(encoding="utf-8", confidence=1.0, language=None),
+            ],
         )
 
         tups = extractor.parse_tups("dummy_path")
 
         assert len(tups) == 2
         assert calls == [None, "bad-encoding", "utf-8"]
+
+    def test_parse_tups_autodetect_encoding_all_attempts_fail_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        extractor = MarkdownExtractor(file_path="dummy_path", autodetect_encoding=True)
+
+        def always_raise(_self, encoding: str | None = None) -> NoReturn:
+            raise UnicodeDecodeError("utf-8", b"x", 0, 1, "fail")
+
+        monkeypatch.setattr(Path, "read_text", always_raise, raising=True)
+        monkeypatch.setattr(
+            markdown_module,
+            "detect_file_encodings",
+            lambda _: [FileEncoding(encoding="bad-encoding", confidence=1.0, language=None)],
+        )
+
+        with pytest.raises(RuntimeError, match="all detected encodings failed"):
+            extractor.parse_tups("dummy_path")
 
     def test_parse_tups_decode_error_with_autodetect_disabled_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         extractor = MarkdownExtractor(file_path="dummy_path", autodetect_encoding=False)
