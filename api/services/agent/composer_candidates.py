@@ -1,9 +1,8 @@
 """Slash-menu candidates assembly (ENG-615).
 
 Pure assembly over injected loaders so the upstream-graph computation and the
-per-source mapping are unit-testable without a database. IO wiring (draft
-workflow / bindings / draft variables / datasets / workspace tools) lives in
-``AgentComposerService.get_*_candidates``.
+per-source mapping can use detached workflow, binding, variable, and dataset
+metadata together with workspace tools.
 
 ``previous_node_outputs`` entries are emitted in the stored
 ``WorkflowPreviousNodeOutputRef`` shape (``selector``/``node_id``/``output``/
@@ -48,9 +47,9 @@ def previous_node_output_candidates(
     system_variables_loader: SystemVariablesLoader,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Enumerate upstream node outputs for ``node_id`` as writable ref candidates."""
-    from core.workflow.graph_topology import WorkflowGraphTopology
+    from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 
-    topology = WorkflowGraphTopology.from_graph(graph)
+    topology = WorkflowGraphTopology.from_graph(parse_workflow_graph(graph))
     upstream = topology.upstream_node_ids(node_id)
 
     entries: list[dict[str, Any]] = []

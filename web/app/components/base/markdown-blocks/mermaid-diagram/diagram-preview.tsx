@@ -2,7 +2,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { DialogBackdrop, DialogClose, DialogPopup } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useEffect, useRef, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadBlob } from '@/utils/download'
 import { diagramTheme } from './diagram-theme'
@@ -56,11 +57,7 @@ function DiagramPreviewActions({ ready, zoomBy, reset, exportSvg }: DiagramPrevi
   const { t } = useTranslation(['common'])
   const [copyState, setCopyState] = useState<'idle' | 'success' | 'error'>('idle')
   const copyingRef = useRef(false)
-  useEffect(() => {
-    if (copyState !== 'success') return
-    const timeout = setTimeout(() => setCopyState('idle'), 2000)
-    return () => clearTimeout(timeout)
-  }, [copyState])
+  const copyResetTimeout = useTimeout()
   const status =
     copyState === 'success'
       ? t(($) => $['operation.imageCopied'])
@@ -72,6 +69,7 @@ function DiagramPreviewActions({ ready, zoomBy, reset, exportSvg }: DiagramPrevi
     const svg = exportSvg()
     if (!svg || copyingRef.current) return
     copyingRef.current = true
+    copyResetTimeout.clear()
     setCopyState('idle')
     try {
       const png = diagramPng(svg)
@@ -79,6 +77,7 @@ function DiagramPreviewActions({ ready, zoomBy, reset, exportSvg }: DiagramPrevi
       void png.catch(() => {})
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
       setCopyState('success')
+      copyResetTimeout.start(2000, () => setCopyState('idle'))
     } catch {
       setCopyState('error')
     } finally {

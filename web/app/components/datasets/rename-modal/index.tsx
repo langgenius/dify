@@ -14,6 +14,7 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
+import { useMutation } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -23,7 +24,7 @@ import {
   IconPickerTrigger,
 } from '@/app/components/base/icon-picker'
 import { toast } from '@/app/notifications'
-import { updateDatasetSetting } from '@/service/datasets'
+import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 
 type RenameDatasetModalProps = {
@@ -107,6 +108,10 @@ function RenameDatasetForm({
           background: dataset.icon_info?.icon_background || '',
         },
   )
+  // The handler reports the failure itself.
+  const { mutateAsync: updateDataset } = useMutation(
+    consoleQuery.datasets.byDatasetId.patch.mutationOptions({ meta: { errorToast: false } }),
+  )
   const handleSelectAppIcon = useCallback((icon: IconPickerValue) => {
     setAppIcon(icon)
   }, [])
@@ -132,10 +137,7 @@ function RenameDatasetForm({
         body.external_knowledge_id = externalKnowledgeId
         body.external_knowledge_api_id = externalKnowledgeApiId
       }
-      await updateDatasetSetting({
-        datasetId: dataset.id,
-        body,
-      })
+      await updateDataset({ params: { dataset_id: dataset.id }, body })
       if (onSuccess) onSuccess()
       onClose()
     } catch (error) {
@@ -157,6 +159,7 @@ function RenameDatasetForm({
     onClose,
     onSuccess,
     t,
+    updateDataset,
   ])
   return (
     <form
@@ -182,7 +185,7 @@ function RenameDatasetForm({
             <div className="flex items-center gap-x-2">
               <IconPickerTrigger
                 aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $['form.nameAndIcon'], { ns: 'datasetSettings' })}`}
-                className="group/edit-icon relative shrink-0 cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
+                className="group/edit-icon relative shrink-0 rounded-[10px] border-0 bg-transparent p-0"
               >
                 <IconPickerIcon size="medium" />
                 <span

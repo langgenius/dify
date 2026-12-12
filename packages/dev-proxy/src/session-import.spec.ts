@@ -26,7 +26,7 @@ const createApp = (fetchImpl: typeof fetch, requestHeaders?: DevProxyRoute['requ
   })
 
 const postInput = (input: string, headers: Record<string, string> = {}) =>
-  new Request('http://localhost:5001/', {
+  new Request('http://localhost:5001/__session-import', {
     method: 'POST',
     headers,
     body: new URLSearchParams({ input }),
@@ -82,7 +82,8 @@ describe('session import', () => {
     // Assert
     const [url, init] = fetchImpl.mock.calls[0]!
     const upstreamHeaders = new Headers(init?.headers)
-    expect(String(url)).toBe('https://cloud.example.com/console/api/refresh-token')
+    const requestUrl = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+    expect(requestUrl).toBe('https://cloud.example.com/console/api/refresh-token')
     expect(init?.method).toBe('POST')
     expect(upstreamHeaders.get('cookie')).toBe('__Host-refresh_token=old-refresh')
     expect(upstreamHeaders.get('user-agent')).toBe('test-browser')
@@ -162,13 +163,28 @@ describe('session import', () => {
   })
 
   // Scenario: the import page should link to the upstream that the refresh route targets.
-  it('should serve the import page at the proxy root', async () => {
+  it('should serve the import page at the session import path', async () => {
     // Act
-    const response = await createApp(vi.fn<typeof fetch>()).request('http://localhost:5001/')
+    const response = await createApp(vi.fn<typeof fetch>()).request(
+      'http://localhost:5001/__session-import',
+    )
 
     // Assert
     expect(response.status).toBe(200)
     expect(await response.text()).toContain('href="https://cloud.example.com"')
+  })
+
+  // Scenario: opening the proxy port should explain its role instead of presenting the import form.
+  it('should answer the proxy root with a plain-text pointer to the import page', async () => {
+    // Act
+    const response = await createApp(vi.fn<typeof fetch>()).request('http://localhost:5001/')
+    const body = await response.text()
+
+    // Assert
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(body).toContain('import a session at /__session-import')
+    expect(body).not.toContain('<form')
   })
 
   // Scenario: a refresh path outside every route is a config error.

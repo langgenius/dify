@@ -2,9 +2,9 @@ import type { MutationFunctionContext, QueryKey } from '@tanstack/react-query'
 import { MutationCache, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { createDeferred } from '@/test/deferred'
 import { createMutationInvalidation } from '../mutation-invalidation'
-import { invalidateQueryKeys } from '../policies/shared'
 
 type List = { data: string[] }
 
@@ -105,6 +105,128 @@ describe('invalidation during a first load', () => {
     expect(queryFn).toHaveBeenCalledTimes(2)
     expect(seen.every((data) => data !== undefined)).toBe(true)
     expect(observer.getCurrentResult().data).toEqual({ data: ['after write'] })
+  })
+
+  it('scopes first-load cancellation and invalidation to exact matches when exact is true', async () => {
+    const exactKey = consoleQuery.apps.byAppId.get.queryKey({
+      input: { params: { app_id: 'app-1' } },
+    })
+    const prefixKey: QueryKey = exactKey.slice(0, -1)
+    const { observer, queryFn, responses, client } = mountList(prefixKey)
+    const childResponses: Array<ReturnType<typeof createDeferred<List>>> = []
+    const childFn = vi.fn(() => {
+      const response = createDeferred<List>()
+      childResponses.push(response)
+      return response.promise
+    })
+    const childObserver = new QueryObserver<List>(client, { queryKey: exactKey, queryFn: childFn })
+    unsubscribers.push(childObserver.subscribe(() => undefined))
+    await settle()
+
+    const invalidation = invalidateQueryKeys(client, [prefixKey], { exact: true })
+    await settle()
+    expect(queryFn).toHaveBeenCalledTimes(2)
+    expect(childFn).toHaveBeenCalledTimes(1)
+
+    responses[1]!.resolve({ data: ['prefix after write'] })
+    responses[0]!.resolve({ data: ['prefix before write'] })
+    childResponses[0]!.resolve({ data: ['child initial'] })
+    await invalidation
+    await settle()
+
+    expect(observer.getCurrentResult().data).toEqual({ data: ['prefix after write'] })
+    expect(childObserver.getCurrentResult().data).toEqual({ data: ['child initial'] })
+    expect(client.getQueryState(exactKey)?.isInvalidated).toBe(false)
+  })
+
+  it('marks queries stale without cancelling an in-flight first load when refetchType is none', async () => {
+    const { observer, queryFn, responses, client } = mountList(annotationListKey())
+    const cancelSpy = vi.spyOn(client, 'cancelQueries')
+
+    await invalidateQueryKeys(client, [annotationListKey()], { refetchType: 'none' })
+
+    expect(cancelSpy).not.toHaveBeenCalled()
+    expect(queryFn).toHaveBeenCalledTimes(1)
+    expect(client.getQueryState(annotationListKey())?.isInvalidated).toBe(true)
+
+    responses[0]!.resolve({ data: ['first load'] })
+    await settle()
+    expect(observer.getCurrentResult().data).toEqual({ data: ['first load'] })
+  })
+
+  it('preserves an in-flight first load without cancelling when cancelRefetch is false', async () => {
+    const { observer, queryFn, responses, client } = mountList(annotationListKey())
+    const cancelSpy = vi.spyOn(client, 'cancelQueries')
+
+    const invalidation = invalidateQueryKeys(client, [annotationListKey()], {
+      cancelRefetch: false,
+    })
+
+    expect(cancelSpy).not.toHaveBeenCalled()
+    expect(queryFn).toHaveBeenCalledTimes(1)
+    expect(client.getQueryState(annotationListKey())?.isInvalidated).toBe(true)
+
+    responses[0]!.resolve({ data: ['first load'] })
+    await invalidation
+    await settle()
+    expect(observer.getCurrentResult().data).toEqual({ data: ['first load'] })
+  })
+
+  it('scopes first-load cancellation and invalidation with predicate', async () => {
+    const matchingKey = consoleQuery.apps.byAppId.annotations.get.queryKey({
+      input: { params: { app_id: 'app-1' }, query: { page: 1, limit: 10 } },
+    })
+    const otherKey = consoleQuery.apps.byAppId.annotations.get.queryKey({
+      input: { params: { app_id: 'app-2' }, query: { page: 1, limit: 10 } },
+    })
+    const prefixKey = consoleQuery.apps.byAppId.annotations.get.key()
+    const { observer, queryFn, responses, client } = mountList(matchingKey)
+    const otherResponses: Array<ReturnType<typeof createDeferred<List>>> = []
+    const otherFn = vi.fn(() => {
+      const response = createDeferred<List>()
+      otherResponses.push(response)
+      return response.promise
+    })
+    const otherObserver = new QueryObserver<List>(client, { queryKey: otherKey, queryFn: otherFn })
+    unsubscribers.push(otherObserver.subscribe(() => undefined))
+    await settle()
+
+    const invalidation = invalidateQueryKeys(client, [prefixKey], {
+      predicate: (query) =>
+        (query.queryKey[1] as { input?: { params?: { app_id?: string } } } | undefined)?.input
+          ?.params?.app_id === 'app-1',
+    })
+    await settle()
+    expect(queryFn).toHaveBeenCalledTimes(2)
+    expect(otherFn).toHaveBeenCalledTimes(1)
+
+    responses[1]!.resolve({ data: ['app-1 after write'] })
+    responses[0]!.resolve({ data: ['app-1 before write'] })
+    otherResponses[0]!.resolve({ data: ['app-2 initial'] })
+    await invalidation
+    await settle()
+
+    expect(observer.getCurrentResult().data).toEqual({ data: ['app-1 after write'] })
+    expect(otherObserver.getCurrentResult().data).toEqual({ data: ['app-2 initial'] })
+    expect(client.getQueryState(otherKey)?.isInvalidated).toBe(false)
+  })
+
+  it('forwards throwOnError to invalidateQueries when a refetch rejects', async () => {
+    const failure = new Error('refresh failed')
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    clients.push(client)
+    const queryKey = annotationListKey()
+    client.setQueryData(queryKey, { data: ['initial'] })
+    const observer = new QueryObserver<List>(client, {
+      queryKey,
+      queryFn: vi.fn().mockRejectedValue(failure),
+      staleTime: Infinity,
+    })
+    unsubscribers.push(observer.subscribe(() => undefined))
+
+    await expect(invalidateQueryKeys(client, [queryKey], { throwOnError: true })).rejects.toBe(
+      failure,
+    )
   })
 })
 
@@ -216,14 +338,12 @@ describe('annotation policies', () => {
     const mutation = new MutationObserver(
       client,
       consoleQuery.apps.byAppId.annotations.post.mutationOptions({
-        mutationFn: async () => ({ id: 'annotation-1' }) as never,
+        mutationFn: async () => ({ id: 'annotation-1' }),
       }),
     )
-    const adding = mutation
-      .mutate({ params, body: { question: 'q', answer: 'a' } } as never)
-      .then(() => {
-        added = true
-      })
+    const adding = mutation.mutate({ params, body: { question: 'q', answer: 'a' } }).then(() => {
+      added = true
+    })
     await settle()
     expect(queryFn).toHaveBeenCalledTimes(2)
     expect(added).toBe(false)

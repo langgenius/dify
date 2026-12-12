@@ -14,16 +14,13 @@ import Authorized from '../index'
 const requests = vi.hoisted(() => ({ activate: vi.fn(), remove: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.switch.post':
         requests.activate,
       'workspaces.current.modelProviders.byProvider.credentials.delete': requests.remove,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
         credentials: { api_key: 'saved-secret' },
         available_credentials: [credential],
@@ -124,32 +121,38 @@ it('opens model credential creation with the fixed model fields', async () => {
   expect(await screen.findByLabelText(/API key/)).toHaveValue('')
   expect(screen.getByRole('dialog')).toHaveTextContent('gpt-4')
 })
-it.each([
-  {
-    name: 'explicitly hidden',
-    props: { hideAddAction: true },
-    permissions: ['credential.use', 'credential.manage'],
-  },
-  { name: 'use-only', props: {}, permissions: ['credential.use'] },
-])(
-  'keeps selection available but hides creation for $name users',
-  async ({ props, permissions }) => {
-    const user = userEvent.setup()
-    renderMenu(props, permissions)
-    await openMenu(user)
-    expect(screen.queryByRole('button', { name: /addApiKey/ })).not.toBeInTheDocument()
-    if (permissions.length === 1) {
-      expect(
-        screen.queryByRole('button', { name: 'common.operation.edit' }),
-      ).not.toBeInTheDocument()
-      expect(
-        screen.queryByRole('button', { name: 'common.operation.delete' }),
-      ).not.toBeInTheDocument()
-    }
-    await user.click(screen.getByRole('button', { name: 'Key 1' }))
-    await waitFor(() => expect(requests.activate).toHaveBeenCalledOnce())
-  },
-)
+async function openMenuWithoutCreation(
+  props: Partial<ComponentProps<typeof Authorized>>,
+  permissions: string[],
+) {
+  const user = userEvent.setup()
+  renderMenu(props, permissions)
+  await openMenu(user)
+  expect(screen.queryByRole('button', { name: /addApiKey/ })).not.toBeInTheDocument()
+  return user
+}
+
+async function activateFirstKey(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Key 1' }))
+  await waitFor(() => expect(requests.activate).toHaveBeenCalledOnce())
+}
+
+it('keeps selection and management available when creation is explicitly hidden', async () => {
+  const user = await openMenuWithoutCreation({ hideAddAction: true }, [
+    'credential.use',
+    'credential.manage',
+  ])
+  expect(screen.getByRole('button', { name: 'common.operation.edit' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'common.operation.delete' })).toBeInTheDocument()
+  await activateFirstKey(user)
+})
+
+it('keeps selection available while hiding creation and management for use-only users', async () => {
+  const user = await openMenuWithoutCreation({}, ['credential.use'])
+  expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'common.operation.delete' })).not.toBeInTheDocument()
+  await activateFirstKey(user)
+})
 it('allows create-only users to open creation without using or managing existing keys', async () => {
   const user = userEvent.setup()
   renderMenu({}, ['credential.create'])

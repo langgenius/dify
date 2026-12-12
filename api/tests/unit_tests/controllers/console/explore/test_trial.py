@@ -8,6 +8,7 @@ from datetime import datetime
 from io import BytesIO
 from types import SimpleNamespace
 from typing import Literal, cast, override
+from unittest.mock import create_autospec
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
@@ -33,7 +34,7 @@ import controllers.console.remote_files as remote_module
 import controllers.console.wraps as console_wraps
 import libs.login as login_module
 import services.app_service as app_module
-import services.file_service as file_module
+import services.file_adapters as file_adapters_module
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.common.errors import UnauthorizedError
 from controllers.console import api as console_api
@@ -53,6 +54,7 @@ from core.errors.error import (
 )
 from core.file import remote_fetcher
 from core.helper import encrypter
+from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
 from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import ToolParameter
@@ -106,12 +108,14 @@ from repositories.app_definition_query_repository import AppDefinitionQueryRepos
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
 from repositories.trial_app_repository import TrialAppRepository
 from services.account_errors import AccountNotFoundError
+from services.agent.app_composer import redact_published_agent_composer
 from services.agent.errors import AgentVersionNotFoundError
 from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_query_service import AppPreviewQueryService
 from services.app_service import AppResponseView
 from services.audio_types import AudioAppRef, AudioOutput, AudioUpload
+from services.end_user_connections.revision import ConnectionRevisions
 from services.entities.feature_entities import FeatureModel
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.audio import (
@@ -125,6 +129,7 @@ from services.errors.audio import (
 from services.errors.conversation import ConversationCompletedError, ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
 from services.feature_service import FeatureService
+from services.file_adapters import build_file_service
 from services.file_service import FileService
 from services.recommended_app_query_service import (
     RecommendedAppCatalogPage,
@@ -1166,7 +1171,9 @@ class TestTrialFileUploadCases:
             sessions.append(session)
 
         io = _TrialFileUploadExternalio(sessions)
-        files = FileService(session_factory=sqlite_session_factory)
+        monkeypatch.setattr(file_adapters_module.storage, "save", io.save)
+        monkeypatch.setattr(file_adapters_module, "naive_utc_now", lambda: _TRIAL_FILE_UPLOAD_CREATED_AT)
+        files = build_file_service(session_factory=sqlite_session_factory)
         services = _TrialFileUploadApplicationservices(
             trial_apps=_TrialFileUploadTrialappservices(
                 access=TrialAppAccessService(apps=TrialAppRepository(session_factory=repository_factory))
@@ -1189,8 +1196,6 @@ class TestTrialFileUploadCases:
         monkeypatch.setattr(console_wraps, "_is_setup_completed", setup_completed)
         monkeypatch.setattr(login_module, "current_user", account)
         monkeypatch.setattr(login_module, "check_csrf_token", csrf)
-        monkeypatch.setattr(file_module.storage, "save", io.save)
-        monkeypatch.setattr(file_module, "naive_utc_now", lambda: _TRIAL_FILE_UPLOAD_CREATED_AT)
         monkeypatch.setattr(remote_fetcher, "make_request", io.request)
 
         app = Flask(__name__)
@@ -1282,8 +1287,19 @@ class TestTrialFileUploadCases:
         assert file.created_by_role == CreatorUserRole.ACCOUNT
         assert harness.io.saved == {file.key: _CONTENT}
         assert harness.io.requests == [
-            ("HEAD", _REMOTE_URL, {}),
-            ("GET", _REMOTE_URL, {} if head_status == 200 else {"timeout": 3, "follow_redirects": True}),
+            ("HEAD", _REMOTE_URL, {"headers": IDENTITY_ENCODING_HEADERS}),
+            (
+                "GET",
+                _REMOTE_URL,
+                {"headers": IDENTITY_ENCODING_HEADERS, "follow_redirects": True, "stream_response": True}
+                if head_status == 200
+                else {
+                    "headers": IDENTITY_ENCODING_HEADERS,
+                    "timeout": 3,
+                    "follow_redirects": True,
+                    "stream_response": True,
+                },
+            ),
         ]
         assert harness.usage() is None
 
@@ -2402,10 +2418,17 @@ class TestTrialPreviewCases:
         )
         services = _TrialPreviewApplicationservices(
             app_previews=AppPreviewQueryService(
-                apps=AppPreviewQueryRepository(session_factory=factory), is_previewable=recommendations.is_previewable
+                apps=AppPreviewQueryRepository(session_factory=factory),
+                is_previewable=recommendations.is_previewable,
+                redact_agent_composer=redact_published_agent_composer,
             ),
             app_definitions=AppDefinitionQueryService(
-                definitions=AppDefinitionQueryRepository(session_factory=factory), builtin_icon_url_prefix="/tools/"
+                definitions=AppDefinitionQueryRepository(session_factory=factory),
+                plugin_verified=lambda *_args: False,
+                plugin_readme=lambda *_args: "",
+                plugin_asset=lambda *_args: b"",
+                builtin_icon_url_prefix="/tools/",
+                connection_revisions=create_autospec(ConnectionRevisions, instance=True, spec_set=True),
             ),
             recommended_app_queries=recommendations,
         )
@@ -2938,7 +2961,9 @@ class TestTrialPreviewDetailsCases:
         )
         services = _TrialPreviewDetailsApplicationservices(
             app_previews=AppPreviewQueryService(
-                apps=AppPreviewQueryRepository(session_factory=factory), is_previewable=recommendations.is_previewable
+                apps=AppPreviewQueryRepository(session_factory=factory),
+                is_previewable=recommendations.is_previewable,
+                redact_agent_composer=redact_published_agent_composer,
             ),
             app_preview_details=AppPreviewDetailsRuntime(details=AppPreviewQueryRepository(session_factory=factory)),
             recommended_app_queries=recommendations,

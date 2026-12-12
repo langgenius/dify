@@ -1,13 +1,36 @@
 import type {
-  AgentAppComposerResponse,
   AgentAppPagination,
+  AgentDifyctlPatResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
-import type { InfiniteData } from '@tanstack/react-query'
+import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { getHttpErrorStatus, isNotFoundError } from '@/service/http-error'
-import { addCreatedKeyToLists, invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { addCreatedKeyToLists, logExportMutationPolicies } from './shared'
 
 export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agent'] {
+  const difyctlPatMutationOptions = {
+    mutationOptions: {
+      onSuccess: async (
+        status: AgentDifyctlPatResponse,
+        variables: { params: { agent_id: string } },
+        _result: unknown,
+        context: { client: QueryClient },
+      ) => {
+        const queryKey = consoleQuery.agent.byAgentId.difyctlPat.get.queryKey({
+          input: { params: variables.params },
+        })
+        if (context.client.isFetching({ queryKey, exact: true }))
+          await context.client.cancelQueries({ queryKey, exact: true })
+        context.client.setQueryData(queryKey, status)
+        // Keep the user's /account PAT management list fresh after issuing, rotating, or revoking an agent PAT.
+        void invalidateQueryKeys(context.client, [
+          consoleQuery.account.personalAccessTokens.get.key(),
+        ])
+      },
+    },
+  }
+
   return {
     post: {
       mutationOptions: {
@@ -17,6 +40,29 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
       },
     },
     byAgentId: {
+      logExports: logExportMutationPolicies<{ agent_id: string }>(
+        consoleQuery,
+        ({ agent_id }) =>
+          consoleQuery.agent.byAgentId.logExports.latest.get.queryKey({
+            input: { params: { agent_id } },
+          }),
+        (params) =>
+          consoleQuery.agent.byAgentId.logExports.byTaskId.get.queryKey({ input: { params } }),
+      ),
+      difyctlPat: {
+        get: {
+          queryOptions: {
+            // Skip retries on 404 so rolling upgrades against older API servers degrade silently without delay.
+            retry: (failureCount, error) => {
+              if (isNotFoundError(error)) return false
+
+              return failureCount < 3
+            },
+          },
+        },
+        post: difyctlPatMutationOptions,
+        delete: difyctlPatMutationOptions,
+      },
       // Tracing reloads run in the background: a saved status is written into the cache, and
       // the provider dialog closes without waiting for the configs to reload.
       trace: {
@@ -363,14 +409,10 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
               if (context.client.isFetching({ queryKey: composerKey, exact: true }))
                 await context.client.cancelQueries({ queryKey: composerKey, exact: true })
               context.client.setQueryData(composerKey, composerState)
-              context.client.invalidateQueries({
-                queryKey: consoleQuery.agent.get.key(),
-              })
+              void invalidateQueryKeys(context.client, [consoleQuery.agent.get.key()])
               if (variables.body.save_strategy !== 'save_as_new_version') return
 
-              context.client.invalidateQueries({
-                queryKey: consoleQuery.agent.inviteOptions.get.key(),
-              })
+              void invalidateQueryKeys(context.client, [consoleQuery.agent.inviteOptions.get.key()])
               context.client.removeQueries({
                 queryKey: consoleQuery.agent.inviteOptions.get.key(),
               })
@@ -387,27 +429,22 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
               })
               if (context.client.isFetching({ queryKey: composerKey, exact: true }))
                 await context.client.cancelQueries({ queryKey: composerKey, exact: true })
-              context.client.setQueryData<AgentAppComposerResponse>(
-                composerKey,
-                (composerState) => {
-                  if (!composerState) return composerState
+              context.client.setQueryData(composerKey, (composerState) => {
+                if (!composerState) return composerState
 
-                  return {
-                    ...composerState,
-                    active_config_is_published: true,
-                    active_config_snapshot: publishResult.active_config_snapshot,
-                    agent: {
-                      ...composerState.agent,
-                      active_config_snapshot_id: publishResult.active_config_snapshot_id,
-                    },
-                    draft:
-                      publishResult.draft === undefined ? composerState.draft : publishResult.draft,
-                  }
-                },
-              )
-              context.client.invalidateQueries({
-                queryKey: consoleQuery.agent.inviteOptions.get.key(),
+                return {
+                  ...composerState,
+                  active_config_is_published: true,
+                  active_config_snapshot: publishResult.active_config_snapshot,
+                  agent: {
+                    ...composerState.agent,
+                    active_config_snapshot_id: publishResult.active_config_snapshot_id,
+                  },
+                  draft:
+                    publishResult.draft === undefined ? composerState.draft : publishResult.draft,
+                }
               })
+              void invalidateQueryKeys(context.client, [consoleQuery.agent.inviteOptions.get.key()])
               context.client.removeQueries({
                 queryKey: consoleQuery.agent.inviteOptions.get.key(),
               })
@@ -423,7 +460,7 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
       delete: {
         mutationOptions: {
           // The agent's tags lose their usage.
-          meta: { alsoInvalidate: ['tags'] },
+          meta: { alsoInvalidate: ['tags', 'workspaces.current.logExports'] },
           onSuccess: async (_data, variables, _onMutateResult, context) => {
             context.client.removeQueries({
               queryKey: consoleQuery.agent.byAgentId.key({
@@ -494,9 +531,7 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
               },
             )
             // The lists are written above; a background read confirms them.
-            context.client.invalidateQueries({
-              queryKey: consoleQuery.agent.get.key(),
-            })
+            void invalidateQueryKeys(context.client, [consoleQuery.agent.get.key()])
           },
         },
       },

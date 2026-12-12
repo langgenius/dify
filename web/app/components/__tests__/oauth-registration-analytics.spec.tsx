@@ -2,11 +2,11 @@ import { render, waitFor } from '@testing-library/react'
 import Cookies from 'js-cookie'
 import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
 import { useSearchParams } from '@/next/navigation'
-import { OAuthRegistrationAnalytics } from '../oauth-registration-analytics'
 
 const { mockConsent, mockRememberRegistrationSuccess, mockSendGAEvent } = vi.hoisted(() => ({
-  mockConsent: { value: 'granted' as 'unknown' | 'denied' | 'granted' | 'disabled' },
+  mockConsent: { value: 'granted' },
   mockRememberRegistrationSuccess: vi.fn(),
   mockSendGAEvent: vi.fn(),
 }))
@@ -125,6 +125,7 @@ describe('OAuthRegistrationAnalytics', () => {
     })
     expect(mockSendGAEvent).toHaveBeenCalledWith('user_registration_success_with_utm', {
       method: 'oauth',
+      entry_mode: 'console',
       utm_source: 'linkedin',
       slug: 'agent-launch',
     })
@@ -145,6 +146,7 @@ describe('OAuthRegistrationAnalytics', () => {
     })
     expect(mockSendGAEvent).toHaveBeenCalledWith('user_registration_success_with_utm', {
       method: 'oauth',
+      entry_mode: 'console',
       utm_source: 'dify_marketplace',
     })
     expect(window.location.search).toBe('?utm_source=dify_marketplace&client_id=marketplace')
@@ -178,6 +180,7 @@ describe('OAuthRegistrationAnalytics', () => {
     })
     expect(mockSendGAEvent).toHaveBeenCalledWith('user_registration_success', {
       method: 'oauth',
+      entry_mode: 'console',
     })
     expect(console.error).toHaveBeenCalled()
     expect(Cookies.get('utm_info')).toBeUndefined()

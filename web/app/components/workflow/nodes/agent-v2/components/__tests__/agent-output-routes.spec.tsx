@@ -178,32 +178,47 @@ it('removes the chosen route and connection, keeps switch references, and restor
   expect(edges()).toEqual(['start-agent', 'agent-end'])
 })
 
-it.each([false, true])(
-  'disables routes and restores them with one undo, with an outgoing connection: %s',
-  async (connected) => {
-    const { user, nodeData, endData, edges, store } = setup({ connected })
-    await user.click(toggle())
-    expect(toggle()).not.toBeChecked()
-    expect(edges()).toEqual(['start-agent'])
-    if (connected)
-      expect(endData().outputs).not.toContainEqual({
-        variable: 'route',
-        value_selector: ['agent', 'switch'],
-      })
-    await waitFor(() => expect(store.temporal.getState().pastStates).toHaveLength(1))
-    await user.click(screen.getByRole('button', { name: 'Undo' }))
-    expect(toggle()).toBeChecked()
-    expect(nodeData().agent_output_routes?.routes).toEqual([accepted, rejected])
-    expect(route('Accepted').getByRole('textbox')).toHaveTextContent('Accept')
-    if (connected) {
-      expect(edges()).toEqual(['start-agent', 'agent-end'])
-      expect(endData().outputs).toContainEqual({
-        variable: 'route',
-        value_selector: ['agent', 'switch'],
-      })
-    }
-  },
-)
+async function disableRoutesAndUndo(connected: boolean) {
+  const { user, nodeData, endData, edges, store } = setup({ connected })
+  await user.click(toggle())
+  expect(toggle()).not.toBeChecked()
+  expect(edges()).toEqual(['start-agent'])
+  return {
+    nodeData,
+    endData,
+    edges,
+    undo: async () => {
+      await waitFor(() => expect(store.temporal.getState().pastStates).toHaveLength(1))
+      await user.click(screen.getByRole('button', { name: 'Undo' }))
+    },
+  }
+}
+
+it('disables routes and restores them with one undo without an outgoing connection', async () => {
+  const { nodeData, edges, undo } = await disableRoutesAndUndo(false)
+  await undo()
+  expect(toggle()).toBeChecked()
+  expect(nodeData().agent_output_routes?.routes).toEqual([accepted, rejected])
+  expect(route('Accepted').getByRole('textbox')).toHaveTextContent('Accept')
+  expect(edges()).toEqual(['start-agent'])
+})
+
+it('disables routes and restores outgoing connection and end outputs with one undo', async () => {
+  const { nodeData, endData, edges, undo } = await disableRoutesAndUndo(true)
+  expect(endData().outputs).not.toContainEqual({
+    variable: 'route',
+    value_selector: ['agent', 'switch'],
+  })
+  await undo()
+  expect(toggle()).toBeChecked()
+  expect(nodeData().agent_output_routes?.routes).toEqual([accepted, rejected])
+  expect(route('Accepted').getByRole('textbox')).toHaveTextContent('Accept')
+  expect(edges()).toEqual(['start-agent', 'agent-end'])
+  expect(endData().outputs).toContainEqual({
+    variable: 'route',
+    value_selector: ['agent', 'switch'],
+  })
+})
 
 it('collapses the route editor without disabling routes or losing the condition', async () => {
   const { user, nodeData } = setup()

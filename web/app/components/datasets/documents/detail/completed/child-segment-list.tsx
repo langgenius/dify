@@ -1,8 +1,6 @@
 import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -11,7 +9,7 @@ import { EditSlice } from '../../../formatted-text/flavours/edit-slice'
 import { FormattedText } from '../../../formatted-text/formatted'
 import { useDocumentContext } from '../context'
 import Empty from './common/empty'
-import { useSegmentListContext } from './index'
+import { useSegmentListContext } from './segment-list-context'
 import FullDocListSkeleton from './skeleton/full-doc-list-skeleton'
 
 type IChildSegmentCardProps = {
@@ -26,6 +24,7 @@ type IChildSegmentCardProps = {
   inputValue?: string
   onClearFilter?: () => void
   isLoading?: boolean
+  isPlaceholderData?: boolean
   focused?: boolean
 }
 
@@ -64,7 +63,76 @@ function computeTotalInfo(
   }
 }
 
-const ChildSegmentList: FC<IChildSegmentCardProps> = ({
+type CollapseIconProps = {
+  isParagraphMode: boolean
+  collapsed: boolean
+}
+
+const CollapseIcon = ({ isParagraphMode, collapsed }: CollapseIconProps) => {
+  if (!isParagraphMode) return null
+
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'me-0.5 size-4 text-text-secondary',
+        collapsed ? 'i-ri-arrow-right-s-line opacity-50' : 'i-ri-arrow-down-s-line',
+      )}
+    />
+  )
+}
+
+type ChildChunkItemProps = {
+  childChunk: ChildChunkResponse
+  isFocused: boolean
+  isFullDocMode: boolean
+  canEdit?: boolean
+  onDelete?: (segId: string, childChunkId: string) => Promise<void>
+  onClickSlice?: (childChunk: ChildChunkResponse) => void
+}
+
+const ChildChunkItem = ({
+  childChunk,
+  isFocused,
+  isFullDocMode,
+  canEdit,
+  onDelete,
+  onClickSlice,
+}: ChildChunkItemProps) => {
+  const { t } = useTranslation(['common', 'datasetDocuments'])
+
+  const isEdited = childChunk.updated_at !== childChunk.created_at
+  const label = isEdited
+    ? `C-${childChunk.position} · ${t(($) => $['segment.edited'], { ns: 'datasetDocuments' })}`
+    : `C-${childChunk.position}`
+
+  return (
+    <EditSlice
+      label={label}
+      text={childChunk.content}
+      onDelete={() => onDelete?.(childChunk.segment_id, childChunk.id)}
+      deleteDisabled={!canEdit}
+      className="child-chunk"
+      labelClassName={isFocused ? 'bg-state-accent-solid text-text-primary-on-surface' : ''}
+      labelInnerClassName="text-[10px] font-semibold align-bottom leading-6"
+      contentClassName={cn(
+        'leading-6!',
+        isFocused ? 'bg-state-accent-hover-alt text-text-primary' : 'text-text-secondary',
+      )}
+      showDivider={false}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClickSlice?.(childChunk)
+      }}
+      offsetOptions={({ rects }) => ({
+        mainAxis: isFullDocMode ? -rects.floating.width : 12 - rects.floating.width,
+        crossAxis: (20 - rects.floating.height) / 2,
+      })}
+    />
+  )
+}
+
+const ChildSegmentList = ({
   childChunks,
   parentChunkId,
   handleInputChange,
@@ -76,8 +144,9 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
   inputValue,
   onClearFilter,
   isLoading,
+  isPlaceholderData,
   focused = false,
-}) => {
+}: IChildSegmentCardProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const parentMode = useDocumentContext((s) => s.parentMode)
   const canEdit = useDocumentContext((s) => s.canEdit)
@@ -101,57 +170,28 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
   const showContent = (isFullDocMode && !isLoading) || !collapsed
   const hoverVisibleClass = isParagraphMode ? 'hidden group-hover/card:inline-block' : ''
 
-  const renderCollapseIcon = () => {
-    if (!isParagraphMode) return null
-    const Icon = collapsed ? RiArrowRightSLine : RiArrowDownSLine
-    return <Icon className={cn('me-0.5 size-4 text-text-secondary', collapsed && 'opacity-50')} />
-  }
-
-  const renderChildChunkItem = (childChunk: ChildChunkResponse) => {
-    const isEdited = childChunk.updated_at !== childChunk.created_at
-    const isFocused = currChildChunk?.childChunkInfo?.id === childChunk.id
-    const label = isEdited
-      ? `C-${childChunk.position} · ${t(($) => $['segment.edited'], { ns: 'datasetDocuments' })}`
-      : `C-${childChunk.position}`
-
-    return (
-      <EditSlice
-        key={childChunk.id}
-        label={label}
-        text={childChunk.content}
-        onDelete={() => onDelete?.(childChunk.segment_id, childChunk.id)}
-        deleteDisabled={!canEdit}
-        className="child-chunk"
-        labelClassName={isFocused ? 'bg-state-accent-solid text-text-primary-on-surface' : ''}
-        labelInnerClassName="text-[10px] font-semibold align-bottom leading-6"
-        contentClassName={cn(
-          'leading-6!',
-          isFocused ? 'bg-state-accent-hover-alt text-text-primary' : 'text-text-secondary',
-        )}
-        showDivider={false}
-        onClick={(e) => {
-          e.stopPropagation()
-          onClickSlice?.(childChunk)
-        }}
-        offsetOptions={({ rects }) => ({
-          mainAxis: isFullDocMode ? -rects.floating.width : 12 - rects.floating.width,
-          crossAxis: (20 - rects.floating.height) / 2,
-        })}
-      />
-    )
-  }
-
   const renderContent = () => {
     if (childChunks.length > 0) {
       return (
         <FormattedText
           className={cn('flex w-full flex-col leading-6!', isParagraphMode ? 'gap-y-2' : 'gap-y-3')}
         >
-          {childChunks.map(renderChildChunkItem)}
+          {childChunks.map((childChunk) => (
+            <ChildChunkItem
+              key={childChunk.id}
+              childChunk={childChunk}
+              isFocused={currChildChunk?.childChunkInfo?.id === childChunk.id}
+              isFullDocMode={isFullDocMode}
+              canEdit={canEdit}
+              onDelete={onDelete}
+              onClickSlice={onClickSlice}
+            />
+          ))}
         </FormattedText>
       )
     }
-    if (inputValue !== '') {
+    // An empty result kept from the previous search says nothing about the next one.
+    if (inputValue !== '' && !isPlaceholderData) {
       return (
         <div className="size-full">
           <Empty onClearFilter={onClearFilter!} />
@@ -180,17 +220,29 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
         <div
           className={cn(
             'flex h-7 items-center rounded-lg ps-1 pe-3',
-            isParagraphMode && 'cursor-pointer',
             isParagraphMode && collapsed && 'bg-dataset-child-chunk-expand-btn-bg',
             isFullDocMode && 'ps-0',
           )}
-          onClick={(event) => {
-            event.stopPropagation()
-            toggleCollapse()
-          }}
         >
-          {renderCollapseIcon()}
-          <span className="system-sm-semibold-uppercase text-text-secondary">{totalText}</span>
+          {isParagraphMode ? (
+            <button
+              type="button"
+              aria-expanded={!collapsed}
+              className="flex items-center rounded-md border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              onClick={(event) => {
+                event.stopPropagation()
+                toggleCollapse()
+              }}
+            >
+              <CollapseIcon isParagraphMode={isParagraphMode} collapsed={collapsed} />
+              <span className="system-sm-semibold-uppercase text-text-secondary">{totalText}</span>
+            </button>
+          ) : (
+            <div className="flex items-center">
+              <CollapseIcon isParagraphMode={isParagraphMode} collapsed={collapsed} />
+              <span className="system-sm-semibold-uppercase text-text-secondary">{totalText}</span>
+            </div>
+          )}
           <span
             className={cn('ps-1.5 text-xs font-medium text-text-quaternary', hoverVisibleClass)}
           >
@@ -224,7 +276,14 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
       </div>
       {isLoading && <FullDocListSkeleton />}
       {showContent && (
-        <div className={cn('flex gap-x-0.5', isFullDocMode ? 'mb-6 grow' : 'items-center')}>
+        <div
+          aria-busy={isPlaceholderData || undefined}
+          className={cn(
+            'flex gap-x-0.5',
+            isFullDocMode ? 'mb-6 grow' : 'items-center',
+            isPlaceholderData && 'opacity-60 transition-opacity',
+          )}
+        >
           {isParagraphMode && (
             <div className="self-stretch">
               <Separator

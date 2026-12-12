@@ -5,10 +5,12 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -177,7 +179,8 @@ export function KnowledgeAgentAuthorizePage() {
               aria-label={t(($) => $['agents.workspace'])}
               disabled={switchWorkspace.isPending}
             >
-              {described.workspace.name}
+              <SelectValue>{described.workspace.name}</SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {workspaceList.map((workspace) => (

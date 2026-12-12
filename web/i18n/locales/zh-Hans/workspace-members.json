@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "我们将向该邮箱发送临时验证码以完成身份验证。",
   "members.transferModal.verifyEmail": "验证您当前的邮箱",
   "members.transferModal.warning": "您即将转移 “{{workspace}}”的所有权。该操作将立即生效，且无法撤销。",
-  "members.transferModal.warningTip": "您将成为管理员成员，新所有者将拥有完全控制权。",
+  "members.transferModal.warningTip": "转让完成后，您将失去此工作空间的所有者权限，接收转让的成员将成为新的所有者。",
   "members.transferOwnership": "转移所有权",
   "members.you": "（你）"
 }

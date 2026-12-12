@@ -322,36 +322,37 @@ describe('useWorkflowRefreshDraft', () => {
     })
   })
 
-  it.each(['workflow', 'advanced-chat'] as const)(
-    'restores the appropriate empty canvas for %s',
-    async (mode) => {
-      fetchDraft.mockResolvedValue({ ...draftResponse, graph: { nodes: [], edges: [] } })
-      const { flow, refresh, store } = setup(mode)
-
-      await act(async () => {
-        await refresh.current!.handleRefreshWorkflowDraft()
-      })
-
-      await waitFor(() => {
-        const nodes = flow.current!.getNodes()
-        if (mode === 'workflow') {
-          expect(nodes).toEqual([
-            expect.objectContaining({
-              data: expect.objectContaining({
-                type: BlockEnum.StartPlaceholder,
-                selected: true,
-              }),
-            }),
-          ])
-        } else {
-          expect(nodes).toEqual([])
-        }
-        expect(flow.current!.getEdges()).toEqual([])
-        expect(flow.current!.getViewport()).toEqual({ x: 0, y: 0, zoom: 1 })
-      })
-      expect(store.getState().syncWorkflowDraftIsEmpty).toBe(true)
+  it.each([
+    {
+      mode: 'workflow' as const,
+      expectedNodes: [
+        expect.objectContaining({
+          data: expect.objectContaining({
+            type: BlockEnum.StartPlaceholder,
+            selected: true,
+          }),
+        }),
+      ],
     },
-  )
+    {
+      mode: 'advanced-chat' as const,
+      expectedNodes: [],
+    },
+  ])('restores the appropriate empty canvas for $mode', async ({ mode, expectedNodes }) => {
+    fetchDraft.mockResolvedValue({ ...draftResponse, graph: { nodes: [], edges: [] } })
+    const { flow, refresh, store } = setup(mode)
+
+    await act(async () => {
+      await refresh.current!.handleRefreshWorkflowDraft()
+    })
+
+    await waitFor(() => {
+      expect(flow.current!.getNodes()).toEqual(expectedNodes)
+      expect(flow.current!.getEdges()).toEqual([])
+      expect(flow.current!.getViewport()).toEqual({ x: 0, y: 0, zoom: 1 })
+    })
+    expect(store.getState().syncWorkflowDraftIsEmpty).toBe(true)
+  })
 
   it('restores the previously loaded state and releases the sync guard after failure', async () => {
     const deferred = createDeferred<FetchWorkflowDraftResponse>()

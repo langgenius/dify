@@ -4,6 +4,7 @@ import type { ImBinding, ImIdentity } from '@dify/contracts/api/console/workspac
 import type { Ref } from 'react'
 import type { ContactView } from './types'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -37,6 +38,7 @@ import { ORPCError } from '@orpc/client'
 import { skipToken, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { ContactChannelIcon } from './channel-icon'
@@ -98,26 +100,25 @@ function IMIdentityAvatar({
   size?: 'xs' | 'sm'
 }) {
   const name = identity.display_name || identity.email || identity.provider_user_id
-  const colorIndex = [...identity.id].reduce(
+  const colorIndex = Array.from(identity.id).reduce(
     (hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0,
     0,
   )
   return (
-    <Avatar
-      size={size}
-      className={cn(
-        'border border-divider-regular',
-        imIdentityAvatarColors[colorIndex % imIdentityAvatarColors.length],
-      )}
-    >
+    <Avatar size={size} className="border border-divider-regular">
       <AvatarFallback
         aria-hidden
         className={cn(
-          'bg-linear-to-br from-components-avatar-bg-mask-stop-0 to-components-avatar-bg-mask-stop-100 leading-[1.2] font-semibold',
-          size === 'sm' ? 'text-[13px]' : 'text-xs',
+          imIdentityAvatarColors[colorIndex % imIdentityAvatarColors.length],
+          'bg-linear-to-br from-components-avatar-bg-mask-stop-0 to-components-avatar-bg-mask-stop-100',
         )}
       >
-        <span className="bg-linear-to-b from-components-avatar-shape-fill-stop-0 to-components-avatar-shape-fill-stop-100 bg-clip-text text-transparent opacity-90 text-shadow-[0_0.25px_0.5px_rgb(0_0_0/0.2)]">
+        <span
+          className={cn(
+            'bg-linear-to-b from-components-avatar-shape-fill-stop-0 to-components-avatar-shape-fill-stop-100 bg-clip-text leading-[1.2] font-semibold text-transparent opacity-90 text-shadow-[0_0.25px_0.5px_rgb(0_0_0/0.2)]',
+            size === 'sm' ? 'text-[13px]' : 'text-xs',
+          )}
+        >
           {name[0]?.toLocaleUpperCase()}
         </span>
       </AvatarFallback>
@@ -333,7 +334,7 @@ function ImBindingEditor({
                       : t(($) => $['imBinding.select'])}
                   </span>
                 )}
-                <ComboboxIcon className="text-text-quaternary" />
+                <ComboboxIcon />
               </ComboboxTrigger>
               <ComboboxPortal>
                 <ComboboxPositioner>
@@ -578,9 +579,7 @@ function ContactIMChannels({
                         : t(($) => $['imBinding.identityUnavailable'])}
                     </span>
                     {context.imCentrallyManaged && binding?.scope === 'workspace' && (
-                      <span className="shrink-0 rounded-[5px] px-1 system-2xs-medium-uppercase text-text-tertiary inset-ring-1 inset-ring-divider-deep">
-                        {t(($) => $['imBinding.customized'])}
-                      </span>
+                      <Badge size="xs">{t(($) => $['imBinding.customized'])}</Badge>
                     )}
                   </>
                 )}
@@ -711,90 +710,59 @@ function ContactIMChannels({
   )
 }
 
-export function ContactDetailsPanel({
+function ContactProfile({
   contact,
-  canManage = true,
-  removing = false,
-  onEdit,
-  onClose,
-  onRemove,
-  id,
+  headingId,
   headingRef,
 }: {
-  id?: string
+  contact: ContactView | undefined
+  headingId: string
   headingRef?: Ref<HTMLHeadingElement>
-  contact: ContactView
-  canManage?: boolean
-  removing?: boolean
-  onEdit: () => void
-  onClose: () => void
-  onRemove: () => void
 }) {
-  const { i18n, t } = useTranslation(['contacts'])
-  const headingId = useId()
+  const { t } = useTranslation(['contacts'])
 
   return (
-    <section
-      id={id}
-      aria-labelledby={headingId}
-      className="relative z-20 flex h-full w-80 max-w-full shrink-0 flex-col overflow-hidden rounded-lg bg-components-panel-bg"
+    <div
+      aria-busy={!contact || undefined}
+      className="relative flex flex-col items-center gap-2 px-4 pt-10 pb-4 text-center"
     >
-      <div className="absolute inset-e-2 top-2 z-10 flex items-center gap-1">
-        {canManage && contact.type !== 'workspace' && (
-          <Menu>
-            <MenuTrigger
-              render={
-                <IconButton
-                  aria-label={t(($) => $['details.more'])}
-                  className="data-popup-open:bg-state-base-hover"
-                  size="lg"
-                  disabled={removing}
-                >
-                  <span aria-hidden className="i-ri-more-fill size-4" />
-                </IconButton>
-              }
-            />
-            <MenuContent className="min-w-32">
-              {contact.type === 'external' && (
-                <MenuItem className="gap-2" onClick={onEdit}>
-                  <span aria-hidden className="i-ri-edit-line size-4 text-text-tertiary" />
-                  {t(($) => $['details.edit'])}
-                </MenuItem>
-              )}
-              <MenuItem variant="destructive" className="gap-2" onClick={onRemove}>
-                <span aria-hidden className="i-ri-delete-bin-line size-4" />
-                {t(($) => $['details.remove'])}
-              </MenuItem>
-            </MenuContent>
-          </Menu>
+      <div
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-x-1 top-1 h-25 overflow-hidden rounded-lg',
+          !contact && 'bg-background-section-burn',
         )}
-        <IconButton aria-label={t(($) => $['action.close'])} size="lg" onClick={onClose}>
-          <span aria-hidden className="i-ri-close-line size-4" />
-        </IconButton>
+      >
+        {contact && (
+          <div className="absolute -top-19 left-1/2 size-80 -translate-x-1/2 opacity-20 blur-[80px]">
+            <ContactAvatar
+              avatar={contact.avatar_url}
+              className="size-full"
+              name={contact.name}
+              size="3xl"
+            />
+          </div>
+        )}
+        <span className="absolute top-5.5 left-1/2 size-31 -translate-x-1/2 rounded-full border border-divider-subtle opacity-60" />
+        <span className="absolute top-1.5 left-1/2 size-39 -translate-x-1/2 rounded-full border border-divider-subtle opacity-40" />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="relative flex flex-col items-center gap-2 px-4 pt-10 pb-4 text-center">
+      <div className="relative size-24 shrink-0 rounded-full border-2 border-components-panel-bg bg-components-panel-bg">
+        {contact ? (
+          <ContactAvatar
+            avatar={contact.avatar_url}
+            className="size-full inset-ring-[0.5px] inset-ring-divider-regular"
+            name={contact.name}
+            size="3xl"
+          />
+        ) : (
           <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-1 top-1 h-25 overflow-hidden rounded-lg"
-          >
-            <ContactAvatar
-              avatar={contact.avatar_url}
-              className="absolute -top-19 left-1/2 size-80 -translate-x-1/2 opacity-20 blur-[80px]"
-              name={contact.name}
-              size="3xl"
-            />
-            <span className="absolute top-5.5 left-1/2 size-31 -translate-x-1/2 rounded-full border border-divider-subtle opacity-60" />
-            <span className="absolute top-1.5 left-1/2 size-39 -translate-x-1/2 rounded-full border border-divider-subtle opacity-40" />
-          </div>
-          <div className="relative size-24 shrink-0 rounded-full border-2 border-components-panel-bg">
-            <ContactAvatar
-              avatar={contact.avatar_url}
-              className="size-full inset-ring-[0.5px] inset-ring-divider-regular"
-              name={contact.name}
-              size="3xl"
-            />
-          </div>
+            aria-hidden
+            className="size-full rounded-full bg-text-quaternary/40 motion-safe:animate-pulse"
+          />
+        )}
+      </div>
+      {contact ? (
+        <>
           <div className="relative flex w-full flex-col items-center gap-0.5">
             <h2
               id={headingId}
@@ -810,24 +778,134 @@ export function ContactDetailsPanel({
               </p>
             )}
           </div>
-          <span className="relative inline-flex min-w-4 items-center justify-center rounded-[5px] bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary inset-ring-1 inset-ring-divider-deep">
+          <Badge size="xs" className="relative">
             {t(($) => $[`type.${contact.type}`])}
-          </span>
-        </div>
-        <div aria-hidden="true" className="flex h-4 items-center">
-          <div className="h-px w-full bg-divider-subtle" />
-        </div>
-        <ContactIMChannels
-          key={contact.id}
-          contact={contact}
-          canManage={canManage}
-          removing={removing}
-        />
+          </Badge>
+        </>
+      ) : (
+        <>
+          <div
+            aria-hidden
+            className="relative flex w-full flex-col items-center gap-0.5 motion-safe:animate-pulse"
+          >
+            <SkeletonRectangle className="h-4 w-24 rounded-full opacity-35" />
+            <SkeletonRectangle className="w-36 max-w-full rounded-full opacity-30" />
+          </div>
+          <div
+            aria-hidden
+            className="relative h-4 w-16 rounded-[5px] bg-text-quaternary/30 motion-safe:animate-pulse"
+          />
+        </>
+      )}
+    </div>
+  )
+}
+
+type ContactDetailsPanelState =
+  | { status: 'ready'; contact: ContactView }
+  | { status: 'loading' }
+  | { status: 'not-found' }
+  | { status: 'error'; message: string; onRetry: () => void }
+
+export function ContactDetailsPanel({
+  state,
+  canManage = true,
+  removing = false,
+  onEdit,
+  onClose,
+  onRemove,
+  id,
+  headingRef,
+}: {
+  id?: string
+  headingRef?: Ref<HTMLHeadingElement>
+  state: ContactDetailsPanelState
+  canManage?: boolean
+  removing?: boolean
+  onEdit: (contact: ContactView) => void
+  onClose: () => void
+  onRemove: (contact: ContactView) => void
+}) {
+  const { i18n, t } = useTranslation(['contacts', 'common'])
+  const headingId = useId()
+  const contact = state.status === 'ready' ? state.contact : undefined
+
+  return (
+    <section
+      id={id}
+      aria-label={contact ? undefined : t(($) => $['details.title'])}
+      aria-labelledby={contact ? headingId : undefined}
+      className="relative z-20 flex h-full w-80 max-w-full shrink-0 flex-col overflow-hidden rounded-lg bg-components-panel-bg"
+    >
+      <div className="absolute inset-e-2 top-2 z-10 flex items-center gap-1">
+        {contact && canManage && contact.type !== 'workspace' && (
+          <Menu>
+            <MenuTrigger
+              render={
+                <IconButton
+                  aria-label={t(($) => $['details.more'])}
+                  className="data-popup-open:bg-state-base-hover"
+                  size="lg"
+                  disabled={removing}
+                >
+                  <span aria-hidden className="i-ri-more-fill size-4" />
+                </IconButton>
+              }
+            />
+            <MenuContent className="min-w-32">
+              {contact.type === 'external' && (
+                <MenuItem className="gap-2" onClick={() => onEdit(contact)}>
+                  <span aria-hidden className="i-ri-edit-line size-4 text-text-tertiary" />
+                  {t(($) => $['details.edit'])}
+                </MenuItem>
+              )}
+              <MenuItem variant="destructive" className="gap-2" onClick={() => onRemove(contact)}>
+                <span aria-hidden className="i-ri-delete-bin-line size-4" />
+                {t(($) => $['details.remove'])}
+              </MenuItem>
+            </MenuContent>
+          </Menu>
+        )}
+        <IconButton aria-label={t(($) => $['action.close'])} size="lg" onClick={onClose}>
+          <span aria-hidden className="i-ri-close-line size-4" />
+        </IconButton>
       </div>
-      <p className="shrink-0 px-4 py-4 system-xs-regular text-text-tertiary">
-        {t(($) => $['details.joined'])}{' '}
-        {formatContactRelativeTime(contact.created_at, i18n.resolvedLanguage ?? 'en')}
-      </p>
+      {state.status === 'loading' && (
+        <p role="status" className="sr-only">
+          {t(($) => $.loading, { ns: 'common' })}
+        </p>
+      )}
+      {state.status === 'error' || state.status === 'not-found' ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+          <p role="alert" className="my-auto text-center system-sm-regular text-text-tertiary">
+            {state.status === 'error' ? state.message : t(($) => $['details.notFound'])}
+          </p>
+          {state.status === 'error' && (
+            <Button onClick={state.onRetry}>{t(($) => $['action.retry'])}</Button>
+          )}
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <ContactProfile contact={contact} headingId={headingId} headingRef={headingRef} />
+          <div aria-hidden="true" className="flex h-4 items-center">
+            <div className="h-px w-full bg-divider-subtle" />
+          </div>
+          {contact && (
+            <ContactIMChannels
+              key={contact.id}
+              contact={contact}
+              canManage={canManage}
+              removing={removing}
+            />
+          )}
+        </div>
+      )}
+      {contact && (
+        <p className="shrink-0 px-4 py-4 system-xs-regular text-text-tertiary">
+          {t(($) => $['details.joined'])}{' '}
+          {formatContactRelativeTime(contact.created_at, i18n.resolvedLanguage ?? 'en')}
+        </p>
+      )}
     </section>
   )
 }

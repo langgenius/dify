@@ -11,6 +11,7 @@ import gifDataUrl from '@/test/fixtures/media/preview.gif?url&inline'
 import { createIconPickerEnvironment, defaultIcon } from '@/test/icon-picker'
 import { IconPicker, IconPickerContent, IconPickerIcon, IconPickerTrigger } from '..'
 import { IconPickerCaller } from './icon-picker-caller'
+import { uploadImage } from './upload-image'
 
 // The contract requires UUID file ids; derive a stable one from each readable key.
 const fileId = (key: string) =>
@@ -55,7 +56,7 @@ async function selectImage(initialValue?: IconPickerInputValue) {
   if (initialValue?.type === 'image')
     await page.getByRole('button', { name: 'common.operation.change' }).click()
   const file = createGifFile()
-  await page.getByTestId('image-input').upload(file)
+  await uploadImage(file)
   const image = dialog().getByRole('img', { name: 'app.iconPicker.image' })
   await expect.element(image).toBeVisible()
   await expect.poll(() => (image.element() as HTMLImageElement).naturalWidth).toBe(1)
@@ -144,12 +145,10 @@ it('keeps an existing image when browsing produces no valid replacement', async 
   await setup(value)
   const change = page.getByRole('button', { name: 'common.operation.change' })
   await expect.element(change).toHaveFocus()
-  const input = page.getByTestId('image-input')
-  await expect.element(input).toBeInTheDocument()
   await expect
     .element(dialog().getByRole('img', { name: 'app.iconPicker.image' }))
     .toHaveAttribute('src', value.url)
-  await input.upload(new File(['text'], 'invalid.txt', { type: 'text/plain' }))
+  await uploadImage(new File(['text'], 'invalid.txt', { type: 'text/plain' }))
   await expect
     .element(page.getByRole('alert'))
     .toHaveTextContent('common.imageInput.supportedFormats')
@@ -265,7 +264,7 @@ it.each(['upload', 'preview'] as const)(
     restoreRead?.()
     await page.getByRole('button', { name: 'common.operation.change' }).click()
     const replacement = createGifFile('replacement.gif')
-    await page.getByTestId('image-input').upload(replacement)
+    await uploadImage(replacement)
     await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
     fake.console.files.upload.post.mockResolvedValueOnce({
       id: fileId('replacement'),
@@ -288,7 +287,6 @@ it('blocks replacement during upload and restores the original draft after failu
   await save().click()
   const change = page.getByRole('button', { name: 'common.operation.change' })
   await expect.element(change).toBeDisabled()
-  await expect.element(page.getByTestId('image-input')).toBeDisabled()
   const cancel = page.getByRole('button', { name: 'app.iconPicker.cancel' })
   await expect.element(cancel).toBeEnabled()
   // Native Tab skips the disabled picker controls, without forcing a disabled upload/click.
@@ -355,7 +353,7 @@ it('keeps emoji-only callers out of image upload', async () => {
   await expect
     .element(page.getByRole('tab', { name: 'app.iconPicker.image' }))
     .not.toBeInTheDocument()
-  await expect.element(page.getByTestId('image-input')).not.toBeInTheDocument()
+  await expect.element(page.getByTestId('image-drop')).not.toBeInTheDocument()
   await save().click()
   await expect.element(dialog()).not.toBeInTheDocument()
   await expect.element(saved()).toHaveTextContent(JSON.stringify(defaultIcon))

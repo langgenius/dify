@@ -23,16 +23,20 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SecretInput } from '@/app/components/base/secret-input'
+import { TextLink } from '@/app/components/base/text-link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { ProviderTypeIcon } from './provider-type-icon'
@@ -192,7 +196,7 @@ export function FileScanProviderDialog({
                       key={candidate}
                       aria-pressed={type === candidate}
                       className={cn(
-                        'flex min-h-17 flex-col items-start justify-center gap-1.5 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg px-3 py-2 text-start text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                        'flex min-h-17 flex-col items-start justify-center gap-1.5 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg px-3 py-2 text-start text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                         type === candidate
                           ? 'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg shadow-xs'
                           : 'hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
@@ -273,9 +277,7 @@ export function FileScanProviderDialog({
               return (
                 <Field key={`${type}-${field}`} name={field}>
                   <FieldLabel>{credentialLabel(field)}</FieldLabel>
-                  <Input
-                    type="password"
-                    autoComplete="off"
+                  <SecretInput
                     required={!stored}
                     value={credentials[field] ?? ''}
                     placeholder={stored ? t(($) => $['dialog.savedSecretPlaceholder']) : undefined}
@@ -319,7 +321,10 @@ export function FileScanProviderDialog({
                   }}
                 >
                   <SelectLabel>{t(($) => $['dialog.regionLabel'])}</SelectLabel>
-                  <SelectTrigger>{t(($) => $[`dialog.region.${region}`])}</SelectTrigger>
+                  <SelectTrigger>
+                    <SelectValue>{t(($) => $[`dialog.region.${region}`])}</SelectValue>
+                    <SelectIcon />
+                  </SelectTrigger>
                   <SelectContent>
                     {SCANII_REGIONS.map((option) => (
                       <SelectItem key={option} value={option}>
@@ -367,18 +372,13 @@ export function FileScanProviderDialog({
           </DialogBody>
           <DialogFooter>
             {type && apiKeyUrl && (
-              <a
+              <TextLink
                 href={apiKeyUrl}
                 target="_blank"
-                rel="noopener noreferrer"
-                className="me-auto inline-block align-middle system-xs-regular text-text-accent"
+                className="me-auto inline-block align-middle system-xs-regular"
               >
                 {t(($) => $['dialog.getApiKey'], { vendor: typeLabel(type) })}
-                <span
-                  aria-hidden
-                  className="ms-1 -mt-0.5 i-custom-vender-line-general-link-external-02 inline-block h-3 w-3 align-middle rtl:-scale-x-100"
-                />
-              </a>
+              </TextLink>
             )}
             <Button type="button" onClick={() => onOpenChange(false)}>
               {tCommon(($) => $['operation.cancel'])}

@@ -8,7 +8,8 @@ import { route, setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import { TransferMethod } from '@/types/app'
 import { FileItem } from '../../file-uploader-in-chat-input/file-item'
-import { FileContextProvider, useStore } from '../../store'
+import { FileContextProvider } from '../../provider'
+import { useStore } from '../../store'
 import FileFromLinkOrLocal from '../index'
 
 function Files() {
@@ -39,7 +40,9 @@ async function setup(props: Partial<ComponentProps<typeof FileFromLinkOrLocal>> 
               number_limits: 1,
             }}
             trigger={(triggerProps, state) => (
-              <button {...triggerProps}>{state.open ? 'Close uploads' : 'Open uploads'}</button>
+              <button type="button" {...triggerProps}>
+                {state.open ? 'Close uploads' : 'Open uploads'}
+              </button>
             )}
             {...props}
           />
@@ -74,18 +77,26 @@ const fake = setupFakeApi(() => ({
   routes: [route('POST', 'console', '/files/upload', () => ({ id: 'uploaded-file' }))],
 }))
 
-it.each([
-  { showFromLink: true, showFromLocal: false },
-  { showFromLink: false, showFromLocal: true },
-  { showFromLink: true, showFromLocal: true },
-])('offers configured upload methods: %o', async (props) => {
-  await setup(props)
-  const input = page.getByPlaceholder(/pasteFileLinkInputPlaceholder/)
-  const local = page.getByRole('button', { name: /uploadFromComputer/ })
-  if (props.showFromLink) await expect.element(input).toBeVisible()
-  else await expect.element(input).not.toBeInTheDocument()
-  if (props.showFromLocal) await expect.element(local).toBeVisible()
-  else await expect.element(local).not.toBeInTheDocument()
+it('offers only link upload when showFromLink is enabled', async () => {
+  await setup({ showFromLink: true, showFromLocal: false })
+  await expect.element(page.getByPlaceholder(/pasteFileLinkInputPlaceholder/)).toBeVisible()
+  await expect
+    .element(page.getByRole('button', { name: /uploadFromComputer/ }))
+    .not.toBeInTheDocument()
+})
+
+it('offers only local upload when showFromLocal is enabled', async () => {
+  await setup({ showFromLink: false, showFromLocal: true })
+  await expect
+    .element(page.getByPlaceholder(/pasteFileLinkInputPlaceholder/))
+    .not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: /uploadFromComputer/ })).toBeVisible()
+})
+
+it('offers both link and local upload when both are enabled', async () => {
+  await setup({ showFromLink: true, showFromLocal: true })
+  await expect.element(page.getByPlaceholder(/pasteFileLinkInputPlaceholder/)).toBeVisible()
+  await expect.element(page.getByRole('button', { name: /uploadFromComputer/ })).toBeVisible()
 })
 
 it('corrects an invalid link and renders the uploaded result while enforcing the limit', async () => {

@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValueRawSync } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
 import { useHydrateAtoms } from 'jotai/utils'
@@ -30,7 +30,7 @@ function DocumentsInputs({
 }) {
   const spaceContext = useKnowledgeSpace()
   const search = useAtomValueRawSync(documentSearchAtom).trim()
-  const debouncedSearch = useDebounce(search, { wait: 300 })
+  const debouncedSearch = useDebouncedValue(search, 300)
   const permissionKeys = useAtomValueRawSync(datasetDefaultPermissionKeysAtom)
   const permissionsLoading = useAtomValueRawSync(workspacePermissionKeysLoadingAtom)
   const permissionsError = useAtomValueRawSync(workspacePermissionKeysErrorAtom)

@@ -36,6 +36,8 @@ PLUGIN_DAEMON_TIMEOUT=${PLUGIN_DAEMON_TIMEOUT:-600.0}
 # KNOWLEDGE_FS_COMMUNITY_DEV_ENABLED=${KNOWLEDGE_FS_COMMUNITY_DEV_ENABLED:-false}
 # Production deployments require HTTPS; plain HTTP is limited to non-production or loopback.
 # KNOWLEDGE_FS_BASE_URL=
+# Accept plain HTTP in production. Only for a KnowledgeFS reachable solely over a trusted private network.
+# KNOWLEDGE_FS_ALLOW_INSECURE_HTTP=false
 # Optional trusted direct origin for KnowledgeFS internal requests.
 # KNOWLEDGE_FS_DIRECT_ORIGIN=
 # KNOWLEDGE_FS_LIFECYCLE_WORKER_ENABLED=false
@@ -90,7 +92,7 @@ CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://:${REDIS_PASSWORD:-difyai123456}@
 # OPENAPI_ENABLED=true
 # OPENAPI_CORS_ALLOW_ORIGINS=
 # OPENAPI_KNOWN_CLIENT_IDS=difyctl
-# OPENAPI_RATE_LIMIT_PER_TOKEN=60
+# OPENAPI_RATE_LIMIT_PER_TOKEN=500
 # DEVICE_FLOW_APPROVE_RATE_LIMIT_PER_HOUR=10
 # ENABLE_OAUTH_BEARER=true
 # Personal agents (Claude Code, Codex) reading Agent Knowledge Bases over MCP at /mcp/knowledge.

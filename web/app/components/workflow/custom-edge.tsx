@@ -3,15 +3,15 @@ import type { Edge, OnSelectBlock } from './types'
 import { intersection } from 'es-toolkit/array'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, Position } from 'reactflow'
-import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import BlockSelector from './block-selector'
 import { NESTED_ELEMENT_Z_INDEX } from './constants'
 import CustomEdgeLinearGradientRender from './custom-edge-linear-gradient-render'
 import { useAvailableBlocks } from './hooks/use-available-blocks'
 import { useEdgeAccessibleLabel } from './hooks/use-edge-accessible-label'
 import { useNodesInteractions } from './hooks/use-nodes-interactions'
+import { ErrorHandleTypeEnum } from './nodes/_base/components/error-handle/types'
 import { NodeRunningStatus } from './types'
-import { getEdgeColor } from './utils'
+import { getEdgeColor } from './utils/edge'
 
 const CustomEdge = ({
   id,

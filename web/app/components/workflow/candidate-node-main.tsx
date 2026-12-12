@@ -1,9 +1,9 @@
-import type { ComponentProps, FC } from 'react'
-import type { Node } from '@/app/components/workflow/types'
-import { useEventListener } from 'ahooks'
+import type { ComponentProps } from 'react'
+import type { Node } from './types'
 import { produce } from 'immer'
-import { memo } from 'react'
+import { memo, useEffect, useEffectEvent } from 'react'
 import { useReactFlow, useViewport } from 'reactflow'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { CUSTOM_NODE } from './constants'
 import { useAutoGenerateWebhookUrl } from './hooks/use-auto-generate-webhook-url'
 import { useCollaborativeWorkflow } from './hooks/use-collaborative-workflow'
@@ -15,14 +15,14 @@ import { useCreateInlineAgentBinding } from './nodes/agent-v2/hooks'
 import { isAgentV2NodeData, needsInlineAgentBindingCreation } from './nodes/agent-v2/types'
 import CustomNoteNode from './note-node'
 import { CUSTOM_NOTE_NODE } from './note-node/constants'
-import { useStore, useWorkflowStore } from './store'
+import { useStore, useWorkflowStore } from './store/workflow'
 import { BlockEnum } from './types'
-import { getIterationStartNode, getLoopStartNode } from './utils'
+import { getIterationStartNode, getLoopStartNode } from './utils/node'
 
-type Props = Readonly<{
+type Props = {
   candidateNode: Node
-}>
-const CandidateNodeMain: FC<Props> = ({ candidateNode }) => {
+}
+const CandidateNodeMain = ({ candidateNode }: Props) => {
   const reactflow = useReactFlow()
   const workflowStore = useWorkflowStore()
   const mousePosition = useStore((s) => s.mousePosition)
@@ -34,7 +34,7 @@ const CandidateNodeMain: FC<Props> = ({ candidateNode }) => {
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const { createInlineAgentBinding } = useCreateInlineAgentBinding()
 
-  useEventListener('click', (e) => {
+  const handleClick = useEffectEvent((e: MouseEvent) => {
     e.preventDefault()
     const { screenToFlowPosition } = reactflow
     const { nodes, setNodes } = collaborativeWorkflow.getState()
@@ -107,13 +107,28 @@ const CandidateNodeMain: FC<Props> = ({ candidateNode }) => {
       return
     }
 
-    if (isAgentV2NodeData(candidateNode.data)) handleSyncWorkflowDraft(true, true)
+    if (
+      isAgentV2NodeData(candidateNode.data) ||
+      isExternalAgentWorkflowPreviewData(candidateNode.data)
+    )
+      handleSyncWorkflowDraft(true, true)
   })
 
-  useEventListener('contextmenu', (e) => {
+  const handleContextMenu = useEffectEvent((e: MouseEvent) => {
     e.preventDefault()
     workflowStore.setState({ candidateNode: undefined })
   })
+
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => handleClick(e)
+    const onContextMenu = (e: MouseEvent) => handleContextMenu(e)
+    window.addEventListener('click', onClick)
+    window.addEventListener('contextmenu', onContextMenu)
+    return () => {
+      window.removeEventListener('click', onClick)
+      window.removeEventListener('contextmenu', onContextMenu)
+    }
+  }, [])
 
   return (
     <div

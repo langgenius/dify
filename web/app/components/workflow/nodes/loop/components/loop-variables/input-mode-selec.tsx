@@ -1,10 +1,12 @@
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import { ValueType } from '@/app/components/workflow/types'
@@ -32,8 +34,11 @@ const InputModeSelect = ({ value, onChange }: InputModeSelectProps) => {
       value={selectedOption?.value ?? null}
       onValueChange={(nextValue) => nextValue && onChange(nextValue)}
     >
-      <SelectTrigger className="w-full">
-        {selectedOption?.label ?? t(($) => $['nodes.loop.inputMode'], { ns: 'workflowLogic' })}
+      <SelectTrigger>
+        <SelectValue>
+          {selectedOption?.label ?? t(($) => $['nodes.loop.inputMode'], { ns: 'workflowLogic' })}
+        </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => (

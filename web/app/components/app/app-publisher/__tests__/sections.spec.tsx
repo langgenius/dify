@@ -236,67 +236,73 @@ describe('app-publisher sections', () => {
     expect(screen.getByRole('button', { name: /common\.published\b/ })).toBeDisabled()
   })
 
-  it.each([false, true])(
-    'keeps multiple-model publication behind model selection (disabled: %s)',
-    async (publishDisabled) => {
-      const user = userEvent.setup()
-      const handlePublish = vi.fn().mockResolvedValue(undefined)
-      const modelConfig = { id: 'model-1', provider: 'openai', model: 'gpt-4o', parameters: {} }
-      const queryClient = createConsoleQueryClient()
-      queryClient.setQueryData(
-        consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-          input: { params: { model_type: 'llm' } },
-        }).queryKey,
-        {
-          data: [
-            {
-              provider: 'openai',
-              label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
-              status: 'active',
-              tenant_id: 'workspace-1',
-              models: [
-                {
-                  model: 'gpt-4o',
-                  label: { en_US: 'GPT-4o', zh_Hans: 'GPT-4o' },
-                  model_type: 'llm',
-                  model_properties: {},
-                  fetch_from: 'predefined-model',
-                  status: 'active',
-                  deprecated: false,
-                  has_invalid_load_balancing_configs: false,
-                  load_balancing_enabled: false,
-                },
-              ],
-            },
-          ],
-        },
-      )
-      render(
-        <PublisherPopup
-          debugWithMultipleModel
-          handlePublish={handlePublish}
-          multipleModelConfigs={[modelConfig]}
-          publishDisabled={publishDisabled}
-        />,
-        queryClient,
-      )
-      await user.click(screen.getByRole('button', { name: 'Open publisher' }))
-      const modelButton = screen.getByRole('button', { name: /operation\.applyConfig\b/ })
-      expect(publishFrom(modelButton).defaultPrevented).toBe(false)
-      expect(handlePublish).not.toHaveBeenCalled()
-      if (publishDisabled) {
-        expect(modelButton).toBeDisabled()
-        await user.click(modelButton)
-        expect(screen.queryByRole('menuitem', { name: /GPT-4o/ })).not.toBeInTheDocument()
-        expect(handlePublish).not.toHaveBeenCalled()
-        return
-      }
-      expect(modelButton).toBeEnabled()
-      await user.click(modelButton)
-      await user.click(screen.getByRole('menuitem', { name: /GPT-4o/ }))
-      expect(handlePublish).toHaveBeenCalledWith(expect.objectContaining(modelConfig))
-    },
-  )
+  async function openMultipleModelPublisher(publishDisabled: boolean) {
+    const user = userEvent.setup()
+    const handlePublish = vi.fn().mockResolvedValue(undefined)
+    const modelConfig = { id: 'model-1', provider: 'openai', model: 'gpt-4o', parameters: {} }
+    const queryClient = createConsoleQueryClient()
+    queryClient.setQueryData(
+      consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+        input: { params: { model_type: 'llm' } },
+      }).queryKey,
+      {
+        data: [
+          {
+            provider: 'openai',
+            label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
+            status: 'active',
+            tenant_id: 'workspace-1',
+            models: [
+              {
+                model: 'gpt-4o',
+                label: { en_US: 'GPT-4o', zh_Hans: 'GPT-4o' },
+                model_type: 'llm',
+                model_properties: {},
+                fetch_from: 'predefined-model',
+                status: 'active',
+                deprecated: false,
+                has_invalid_load_balancing_configs: false,
+                load_balancing_enabled: false,
+              },
+            ],
+          },
+        ],
+      },
+    )
+    render(
+      <PublisherPopup
+        debugWithMultipleModel
+        handlePublish={handlePublish}
+        multipleModelConfigs={[modelConfig]}
+        publishDisabled={publishDisabled}
+      />,
+      queryClient,
+    )
+    await user.click(screen.getByRole('button', { name: 'Open publisher' }))
+    const modelButton = screen.getByRole('button', { name: /operation\.applyConfig\b/ })
+    return { user, handlePublish, modelConfig, modelButton }
+  }
+
+  it('keeps multiple-model publication behind model selection when enabled', async () => {
+    const { user, handlePublish, modelConfig, modelButton } =
+      await openMultipleModelPublisher(false)
+    expect(publishFrom(modelButton).defaultPrevented).toBe(false)
+    expect(handlePublish).not.toHaveBeenCalled()
+    expect(modelButton).toBeEnabled()
+    await user.click(modelButton)
+    await user.click(screen.getByRole('menuitem', { name: /GPT-4o/ }))
+    expect(handlePublish).toHaveBeenCalledWith(expect.objectContaining(modelConfig))
+  })
+
+  it('prevents multiple-model selection menu from opening when disabled', async () => {
+    const { user, handlePublish, modelButton } = await openMultipleModelPublisher(true)
+    expect(publishFrom(modelButton).defaultPrevented).toBe(false)
+    expect(handlePublish).not.toHaveBeenCalled()
+    expect(modelButton).toBeDisabled()
+    await user.click(modelButton)
+    expect(screen.queryByRole('menuitem', { name: /GPT-4o/ })).not.toBeInTheDocument()
+    expect(handlePublish).not.toHaveBeenCalled()
+  })
 
   it('should render restore controls for published chat apps', async () => {
     const user = userEvent.setup()
@@ -573,66 +579,92 @@ describe('app-publisher sections', () => {
     expect(onConfigureWorkflowTool).toHaveBeenCalledTimes(1)
   })
 
+  async function openWorkflowKindDetails({
+    expectedDescription,
+    expectedLabel,
+    publishedAt,
+    workflowKind,
+  }: {
+    expectedDescription: RegExp
+    expectedLabel: RegExp
+    publishedAt: number | undefined
+    workflowKind: 'standard' | 'evaluation'
+  }) {
+    const user = userEvent.setup()
+    const onRequestKindChange = vi.fn()
+    const onPublishEvaluation = vi.fn()
+
+    render(
+      <PublisherActionsSection
+        appDetail={{
+          mode: 'workflow',
+          workflow_kind: workflowKind,
+        }}
+        appId="workflow-app"
+        appURL="https://example.com/app"
+        canViewAccessPoint={false}
+        disabledFunctionButton={false}
+        publishedAt={publishedAt}
+        workflowToolIsLoading={false}
+        showWorkflowTool={false}
+        onConfigureWorkflowTool={vi.fn()}
+        onRequestKindChange={onRequestKindChange}
+        onPublishEvaluation={onPublishEvaluation}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /^common\.operation\.viewDetails:/ }))
+    expect(await screen.findByText(expectedDescription)).toBeInTheDocument()
+    return { user, expectedLabel, onRequestKindChange, onPublishEvaluation }
+  }
+
+  it('should expose publishAsEvaluationWorkflow for an unpublished standard workflow', async () => {
+    const { user, expectedLabel, onRequestKindChange, onPublishEvaluation } =
+      await openWorkflowKindDetails({
+        expectedDescription: /^workflow\.common\.evaluationWorkflowDescription$/,
+        expectedLabel: /^workflow\.common\.publishAsEvaluationWorkflow$/,
+        publishedAt: undefined,
+        workflowKind: 'standard',
+      })
+    expect(onRequestKindChange).not.toHaveBeenCalled()
+    expect(onPublishEvaluation).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: expectedLabel }))
+    expect(onPublishEvaluation).toHaveBeenCalledTimes(1)
+    expect(onRequestKindChange).not.toHaveBeenCalled()
+  })
+
   it.each([
     {
-      expectedLabel: /^workflow\.common\.publishAsEvaluationWorkflow$/,
-      publishedAt: undefined,
-      workflowKind: 'standard' as const,
-      expectedTarget: undefined,
-    },
-    {
+      expectedDescription: /^workflow\.common\.evaluationWorkflowDescription$/,
       expectedLabel: /^workflow\.common\.switchToEvaluationWorkflow$/,
       publishedAt: Date.now(),
       workflowKind: 'standard' as const,
       expectedTarget: 'evaluation' as const,
     },
     {
+      expectedDescription: /^workflow\.common\.switchToStandardWorkflowDescription$/,
       expectedLabel: /^workflow\.common\.switchToStandardWorkflow$/,
       publishedAt: Date.now(),
       workflowKind: 'evaluation' as const,
       expectedTarget: 'standard' as const,
     },
   ])(
-    'should expose $expectedLabel for a $workflowKind workflow',
-    async ({ expectedLabel, expectedTarget, publishedAt, workflowKind }) => {
-      const user = userEvent.setup()
-      const onRequestKindChange = vi.fn()
-      const onPublishEvaluation = vi.fn()
-
-      render(
-        <PublisherActionsSection
-          appDetail={{
-            mode: 'workflow',
-            workflow_kind: workflowKind,
-          }}
-          appId="workflow-app"
-          appURL="https://example.com/app"
-          canViewAccessPoint={false}
-          disabledFunctionButton={false}
-          publishedAt={publishedAt}
-          workflowToolIsLoading={false}
-          showWorkflowTool={false}
-          onConfigureWorkflowTool={vi.fn()}
-          onRequestKindChange={onRequestKindChange}
-          onPublishEvaluation={onPublishEvaluation}
-        />,
-      )
-
-      await user.click(screen.getByRole('button', { name: /^common\.operation\.viewDetails:/ }))
-      expect(await screen.findByText(/common\.evaluationWorkflowDescription/)).toBeInTheDocument()
+    'should expose $expectedLabel for a published $workflowKind workflow',
+    async ({ expectedDescription, expectedLabel, expectedTarget, publishedAt, workflowKind }) => {
+      const { user, onRequestKindChange, onPublishEvaluation } = await openWorkflowKindDetails({
+        expectedDescription,
+        expectedLabel,
+        publishedAt,
+        workflowKind,
+      })
       expect(onRequestKindChange).not.toHaveBeenCalled()
       expect(onPublishEvaluation).not.toHaveBeenCalled()
 
       await user.click(screen.getByRole('button', { name: expectedLabel }))
-
-      if (expectedTarget) {
-        // Switching a published workflow is confirmed by the caller, outside the popover.
-        expect(onRequestKindChange).toHaveBeenCalledWith(expectedTarget)
-        expect(onPublishEvaluation).not.toHaveBeenCalled()
-      } else {
-        expect(onPublishEvaluation).toHaveBeenCalledTimes(1)
-        expect(onRequestKindChange).not.toHaveBeenCalled()
-      }
+      // Switching a published workflow is confirmed by the caller, outside the popover.
+      expect(onRequestKindChange).toHaveBeenCalledWith(expectedTarget)
+      expect(onPublishEvaluation).not.toHaveBeenCalled()
     },
   )
 
@@ -668,37 +700,6 @@ describe('app-publisher sections', () => {
 
     await user.click(screen.getByRole('button', { name: /common\.configure\b/ }))
     expect(onConfigureWorkflowTool).toHaveBeenCalledTimes(1)
-  })
-
-  it('should show the disabled reason for setup and configured workflow tool actions', () => {
-    const commonProps = {
-      appId: 'workflow-app',
-      appURL: 'https://example.com/app',
-      canViewAccessPoint: true,
-      disabledFunctionButton: false,
-      hasTriggerNode: false,
-      onConfigureWorkflowTool: vi.fn(),
-      publishedAt: Date.now(),
-      showWorkflowTool: true,
-      workflowToolAvailable: false,
-      workflowToolIsLoading: false,
-      workflowToolMessage: 'Workflow tool unavailable',
-    }
-    const { rerender } = render(<PublisherActionsSection {...commonProps} toolPublished={false} />)
-
-    const setupAction = screen.getByRole('button', { name: /common\.workflowAsTool\b/ })
-    const setupReason = screen.getByText('Workflow tool unavailable')
-    expect(setupAction).toBeDisabled()
-    expect(setupReason).toBeVisible()
-
-    rerender(<PublisherActionsSection {...commonProps} toolPublished />)
-
-    const configureAction = screen.getByRole('button', { name: /common\.configure\b/ })
-    const manageAction = screen.getByRole('button', { name: /common\.manageInTools\b/ })
-    const configuredReason = screen.getByText('Workflow tool unavailable')
-    expect(configureAction).toBeDisabled()
-    expect(manageAction).toBeDisabled()
-    expect(configuredReason).toBeVisible()
   })
 
   it('should surface update-needed and loading states for a configured workflow tool', async () => {

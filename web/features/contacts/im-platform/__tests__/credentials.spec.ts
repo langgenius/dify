@@ -60,8 +60,11 @@ it.each<ContactImProvider>([
   'we_com',
 ])('retains redacted %s credentials with the generated unchanged sentinel', (provider) => {
   const result = updateCredentialsFor({ provider, values: {} })
-  for (const [key, value] of Object.entries(result))
-    if (key !== 'provider') expect(value).toEqual({ type: 'unchanged' })
+  const credentialValues = Object.entries(result)
+    .filter(([key]) => key !== 'provider')
+    .map(([, value]) => value)
+  expect(credentialValues.length).toBeGreaterThan(0)
+  for (const value of credentialValues) expect(value).toEqual({ type: 'unchanged' })
 })
 
 it('clears only explicitly selected optional credentials', () => {
