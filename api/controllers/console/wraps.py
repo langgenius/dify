@@ -16,6 +16,7 @@ from controllers.common.wraps import rbac_permission_required
 from controllers.console.auth.error import AuthenticationFailedError, EmailCodeError
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.workspace.error import AccountNotInitializedError
+from core.db.session_factory import session_factory
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
@@ -27,7 +28,6 @@ from models import Account
 from models.account import AccountStatus
 from models.dataset import RateLimitLog
 from models.model import DifySetup
-from services.billing_service import BillingService
 from services.entities.feature_entities import LicenseStatus
 from services.errors.billing import BillingError
 from services.feature_service import FeatureService
@@ -99,8 +99,12 @@ def _is_setup_completed() -> bool:
     """Check whether setup exists, caching only successful observations.
 
     Use `once_true` instead of `@cache` because a pre-setup False result must not be memoized.
+    The read uses its own short session, closed before returning, so this check
+    never leaves a request-scoped transaction open for the wrappers and view
+    that follow (nor touches one the request already holds).
     """
-    return db.session.scalar(select(DifySetup).limit(1)) is not None
+    with session_factory.create_session() as session:
+        return session.scalar(select(DifySetup).limit(1)) is not None
 
 
 @overload
@@ -170,12 +174,15 @@ def is_cloud_edition_billing_paid_plan(tenant_id: str) -> bool:
     """
 
     try:
-        return BillingService.is_cloud_paid_plan(tenant_id)
+        plan = FeatureService.get_workspace_plan(tenant_id)
     except BillingError as exc:
         raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+    return plan is not None and plan.is_paid
 
 
 def evaluation_edition_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Run the view only when Evaluation is available on this deployment, or return 404."""
+
     @wraps(view)
     def decorated(*args: P.args, **kwargs: P.kwargs):
         if not FeatureService.is_evaluation_supported():
@@ -274,8 +281,7 @@ def cloud_edition_billing_knowledge_limit_check[**P, R](
             if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD or resource != "add_segment":
                 return view(*args, **kwargs)
 
-            features = FeatureService.get_features(current_tenant_id, exclude_vector_space=True)
-            if features.billing.subscription.plan == CloudPlan.SANDBOX:
+            if FeatureService.get_workspace_plan(current_tenant_id) == CloudPlan.SANDBOX:
                 abort(
                     403,
                     "To unlock this feature and elevate your Dify experience, please upgrade to a paid plan.",
@@ -382,16 +388,22 @@ def enterprise_license_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     return decorated
 
 
-def email_password_login_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+def _login_method_required[**P, R](view: Callable[P, R], is_enabled: Callable[[], bool]) -> Callable[P, R]:
     @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs):
-        if SystemFeatureService.is_email_password_login_enabled():
-            return view(*args, **kwargs)
-
-        # otherwise, return 403
-        abort(403)
+    def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
+        if not is_enabled():
+            abort(403)
+        return view(*args, **kwargs)
 
     return decorated
+
+
+def email_password_login_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    return _login_method_required(view, lambda: SystemFeatureService.is_email_password_login_enabled())
+
+
+def email_code_login_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    return _login_method_required(view, lambda: SystemFeatureService.is_email_code_login_enabled())
 
 
 def social_oauth_login_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:

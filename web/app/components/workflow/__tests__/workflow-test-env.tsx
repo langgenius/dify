@@ -41,9 +41,10 @@ import type {
   RenderOptions,
   RenderResult,
 } from '@testing-library/react'
+import type { ComponentProps, ComponentType, CSSProperties, ReactElement, ReactNode } from 'react'
 import type { Edge, Node, WorkflowRunningData } from '../types'
 import type { StoreInstances, WorkflowProviderOptions } from './workflow-test-providers'
-import * as React from 'react'
+import { createElement, useState } from 'react'
 import ReactFlow, { ReactFlowProvider, useStoreApi } from 'reactflow'
 import { render, renderHook } from '@/test/console/render'
 import { WorkflowRunningStatus } from '../types'
@@ -60,7 +61,6 @@ export function createTestWorkflowStore(...args: Parameters<typeof createProvide
 // Re-exports are in a separate non-JSX file to avoid react-refresh warnings.
 // Import directly from the individual modules:
 //   reactflow-mock-state.ts  → rfState, resetReactFlowMockState, createReactFlowModuleMock
-//   service-mock-factory.ts  → createToolServiceMock, createTriggerServiceMock, ...
 //   fixtures.ts              → createNode, createEdge, createLinearGraph, ...
 
 // ---------------------------------------------------------------------------
@@ -136,7 +136,7 @@ type WorkflowComponentTestResult = RenderResult & StoreInstances
  * - **historyStore**: workflow history zundo store on `WorkflowContext`
  */
 export function renderWorkflowComponent(
-  ui: React.ReactElement,
+  ui: ReactElement,
   options?: WorkflowComponentTestOptions,
 ): WorkflowComponentTestResult {
   const {
@@ -167,8 +167,8 @@ export function renderWorkflowComponent(
 type WorkflowFlowOptions = WorkflowProviderOptions & {
   nodes?: Node[]
   edges?: Edge[]
-  reactFlowProps?: Omit<React.ComponentProps<typeof ReactFlow>, 'children' | 'nodes' | 'edges'>
-  canvasStyle?: React.CSSProperties
+  reactFlowProps?: Omit<ComponentProps<typeof ReactFlow>, 'children' | 'nodes' | 'edges'>
+  canvasStyle?: CSSProperties
 }
 
 type WorkflowFlowComponentTestOptions = Omit<RenderOptions, 'wrapper'> & WorkflowFlowOptions
@@ -188,17 +188,17 @@ function createWorkflowFlowWrapper(
 ) {
   const workflowWrapper = createWorkflowWrapper(stores, historyConfig, queryClient, resource)
 
-  return ({ children }: { children: React.ReactNode }) =>
-    React.createElement(
+  return ({ children }: { children: ReactNode }) =>
+    createElement(
       workflowWrapper,
       null,
-      React.createElement(
+      createElement(
         'div',
         { style: { width: 800, height: 600, ...canvasStyle } },
-        React.createElement(
+        createElement(
           ReactFlowProvider,
           null,
-          React.createElement(ReactFlow, { fitView: true, ...reactFlowProps, nodes, edges }),
+          createElement(ReactFlow, { fitView: true, ...reactFlowProps, nodes, edges }),
           children,
         ),
       ),
@@ -206,7 +206,7 @@ function createWorkflowFlowWrapper(
 }
 
 export function renderWorkflowFlowComponent(
-  ui: React.ReactElement,
+  ui: ReactElement,
   options?: WorkflowFlowComponentTestOptions,
 ): WorkflowComponentTestResult {
   const {
@@ -293,7 +293,7 @@ type WorkflowCanvasHookTestOptions<P> = Omit<RenderHookOptions<P>, 'wrapper'> &
   WorkflowProviderOptions &
   WorkflowCanvasState & {
     /** Extra providers rendered inside the workflow and ReactFlow providers. */
-    wrapper?: React.ComponentType<{ children: React.ReactNode }>
+    wrapper?: ComponentType<{ children: ReactNode }>
   }
 
 type WorkflowCanvasHookTestResult<R, P> = WorkflowHookTestResult<R, P> & {
@@ -340,9 +340,9 @@ export function renderWorkflowCanvasHook<R, P = undefined>(
     if (canvas.transform) flowStore.setState({ transform: canvas.transform })
   }
 
-  function CanvasSeed({ children }: { children: React.ReactNode }) {
+  function CanvasSeed({ children }: { children: ReactNode }) {
     const store = useStoreApi()
-    const [seeded] = React.useState(() => {
+    const [seeded] = useState(() => {
       flowStore = store
       setCanvas({ nodes, edges, transform })
       return true
@@ -350,17 +350,17 @@ export function renderWorkflowCanvasHook<R, P = undefined>(
     return seeded ? children : null
   }
 
-  const wrapper = ({ children }: { children: React.ReactNode }) =>
-    React.createElement(
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(
       workflowWrapper,
       null,
-      React.createElement(
+      createElement(
         ReactFlowProvider,
         null,
-        React.createElement(
+        createElement(
           CanvasSeed,
           null,
-          ExtraWrapper ? React.createElement(ExtraWrapper, null, children) : children,
+          ExtraWrapper ? createElement(ExtraWrapper, null, children) : children,
         ),
       ),
     )
@@ -391,13 +391,10 @@ type NodeTestOptions = WorkflowComponentTestOptions & {
  * ReactFlow would normally inject into custom node components.
  */
 export function renderNodeComponent<T extends Record<string, unknown>>(
-  Component: React.ComponentType<NodeComponentProps<T>>,
+  Component: ComponentType<NodeComponentProps<T>>,
   data: T,
   options?: NodeTestOptions,
 ): WorkflowComponentTestResult {
   const { nodeId = 'test-node-1', selected = false, ...rest } = options ?? {}
-  return renderWorkflowComponent(
-    React.createElement(Component, { id: nodeId, data, selected }),
-    rest,
-  )
+  return renderWorkflowComponent(createElement(Component, { id: nodeId, data, selected }), rest)
 }

@@ -1,11 +1,9 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Exercise generated descriptors through the real command cache. */
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { generateCompatibilitySources } from '../../contracts/scripts/generate-compatibility-sources.ts'
 import { inspectSource, resolveDocument } from '../dist/tooling/source.js'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 test('generated Community sources refresh cached types after sibling Python dependency changes', async (t) => {
   const repo = mkdtempSync(resolve(import.meta.dirname, '.compatibility-sources-'))

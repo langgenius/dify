@@ -1,8 +1,24 @@
-import type { EChartsOption } from 'echarts'
+import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import type { EChartsOption, LineSeriesOption } from 'echarts'
 import dayjs from 'dayjs'
 import Decimal from 'decimal.js'
 import { get } from 'es-toolkit/compat'
 import { formatNumber } from '@/utils/format'
+
+export const OVERVIEW_QUERY_DATE_FORMAT = 'YYYY-MM-DD HH:mm'
+
+export function getInitialOverviewPeriodQuery(deploymentEdition?: DeploymentEdition) {
+  const today = dayjs()
+  return deploymentEdition === 'CLOUD'
+    ? {
+        start: today.startOf('day').format(OVERVIEW_QUERY_DATE_FORMAT),
+        end: today.endOf('day').format(OVERVIEW_QUERY_DATE_FORMAT),
+      }
+    : {
+        start: today.subtract(7, 'day').startOf('day').format(OVERVIEW_QUERY_DATE_FORMAT),
+        end: today.endOf('day').format(OVERVIEW_QUERY_DATE_FORMAT),
+      }
+}
 
 type ColorType = 'green' | 'orange' | 'blue'
 
@@ -272,7 +288,7 @@ export const buildChartOptions = ({
             return getTooltipContent(chartType, yField, params as unknown as TooltipParams)
           },
         },
-      },
+      } satisfies LineSeriesOption,
     ],
   }
 }

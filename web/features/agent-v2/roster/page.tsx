@@ -1,122 +1,75 @@
 'use client'
 
-import type { AgentPublicationCountsResponse } from '@dify/contracts/api/console/agent/types.gen'
-import type { AgentRosterListState } from './components/agent-roster-list'
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
-import { useQueryState } from 'nuqs'
+import { Badge } from '@langgenius/dify-ui/badge'
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
+import { defaultRateLimit, useQueryStates } from 'nuqs'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDocLink } from '@/context/i18n'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { consoleQuery } from '@/service/console'
-import { AgentRosterList } from './components/agent-roster-list'
-import { RosterToolbar } from './components/roster-toolbar'
-import {
-  rosterCreatedByMeQueryParser,
-  rosterFilterQueryParser,
-  rosterKeywordQueryParser,
-  rosterQueryParamNames,
-  rosterSortByQueryParser,
-} from './query-params'
-
-const ROSTER_PAGE_SIZE = 30
-const EMPTY_PUBLICATION_COUNTS: AgentPublicationCountsResponse = {
-  drafts: 0,
-  published: 0,
-}
+import { DifyRoster } from './dify-roster'
+import { ExternalRoster } from './external-roster'
+import { rosterTabQueryParsers } from './query-params'
 
 export default function RosterPage() {
-  const { t } = useTranslation(['agentRoster'])
+  const { t } = useTranslation(['agentRoster', 'navigation'])
   const docLink = useDocLink()
-  const [keyword] = useQueryState(rosterQueryParamNames.keyword, rosterKeywordQueryParser)
-  const [rosterFilter] = useQueryState(rosterQueryParamNames.filter, rosterFilterQueryParser)
-  const [createdByMe] = useQueryState(
-    rosterQueryParamNames.createdByMe,
-    rosterCreatedByMeQueryParser,
-  )
-  const [sortBy] = useQueryState(rosterQueryParamNames.sortBy, rosterSortByQueryParser)
-  const debouncedKeyword = useDebounce(keyword.trim(), { wait: 300 })
-  const rosterQueryInput = {
-    limit: ROSTER_PAGE_SIZE,
-    sort_by: sortBy,
-    ...(debouncedKeyword ? { name: debouncedKeyword } : {}),
-    ...(createdByMe ? { is_created_by_me: true } : {}),
-    ...(rosterFilter !== 'all' ? { publication_status: rosterFilter } : {}),
+  const externalDocLink = useDocLink({ product: 'self-host' })
+  const [tabQuery, setTabQuery] = useQueryStates(rosterTabQueryParsers)
+  const type = tabQuery.agent_type
+  const titleId = useId()
+  const title = t(($) => $['roster.title'])
+  useDocumentTitle(title)
+
+  function handleTabChange(value: unknown) {
+    if (value === type || (value !== 'dify' && value !== 'external')) return
+
+    const clearedFilters =
+      type === 'dify'
+        ? { keyword: null, filter: null, tag_ids: null, created_by_me: null, sort_by: null }
+        : {
+            external_keyword: null,
+            external_tag_ids: null,
+            external_status: null,
+            external_connected_by_me: null,
+            external_sort_by: null,
+          }
+    // Cancel any pending Dify keyword write when clearing it during the switch.
+    void setTabQuery(
+      { agent_type: value, ...clearedFilters },
+      { limitUrlUpdates: defaultRateLimit },
+    )
   }
 
-  const {
-    data: rosterPages,
-    isPending,
-    isFetching,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    fetchNextPage,
-    hasNextPage,
-    isLoadingError,
-    isRefetchError,
-    refetch,
-  } = useInfiniteQuery({
-    ...consoleQuery.agent.get.infiniteOptions({
-      input: (pageParam) => ({
-        query: {
-          ...rosterQueryInput,
-          page: Number(pageParam),
-        },
-      }),
-      getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
-      initialPageParam: 1,
-    }),
-    placeholderData: keepPreviousData,
-  })
-
-  const rosterItems = rosterPages?.pages.flatMap((page) => page.data) ?? []
-  const publicationCounts = rosterPages?.pages[0]?.publication_counts ?? EMPTY_PUBLICATION_COUNTS
-  const pageTitle = t(($) => $['roster.title'], { ns: 'agentRoster' })
-  const pageTitleId = useId()
-  const listState: AgentRosterListState = isLoadingError
-    ? { status: 'error', onRetry: () => void refetch() }
-    : isPending
-      ? { status: 'pending' }
-      : {
-          status: 'ready',
-          agents: rosterItems,
-          emptyState:
-            debouncedKeyword || rosterFilter !== 'all' || createdByMe ? 'filtered' : 'roster',
-          footer: isFetchNextPageError
-            ? { status: 'error', onRetry: () => void fetchNextPage() }
-            : isRefetchError
-              ? { status: 'error', onRetry: () => void refetch() }
-              : hasNextPage
-                ? {
-                    status: 'load-more',
-                    isLoading: isFetchingNextPage,
-                    onLoadMore: () => void fetchNextPage(),
-                  }
-                : { status: 'none' },
-          isFetching,
-        }
-  useDocumentTitle(pageTitle)
-
   return (
-    <div className="flex h-0 min-w-0 grow flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-background-body">
-      <div className="sticky top-0 z-10 shrink-0 bg-background-body px-2 pt-4 pb-2 sm:px-8">
+    <Tabs
+      value={type}
+      onValueChange={handleTabChange}
+      className="flex h-0 min-w-0 grow flex-col overflow-hidden bg-background-body max-md:overflow-y-auto"
+    >
+      <div className="shrink-0 px-2 pt-4 sm:px-8">
         <div className="flex h-6 min-w-0 items-center justify-between gap-2 sm:gap-4">
           <h1
-            id={pageTitleId}
+            id={titleId}
+            title={title}
             className="min-w-0 flex-1 truncate text-[18px]/[21.6px] font-semibold text-text-primary"
-            title={pageTitle}
           >
-            {pageTitle}
+            {title}
           </h1>
           <a
-            href={docLink('/use-dify/build/new-agent/overview')}
+            href={
+              type === 'external'
+                ? externalDocLink('/use-dify/build/new-agent/external-agents#before-you-connect')
+                : docLink('/use-dify/build/new-agent/overview')
+            }
             target="_blank"
             rel="noreferrer"
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md system-xs-regular text-text-tertiary hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden sm:size-auto sm:gap-0.5"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md system-xs-regular text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid sm:size-auto sm:gap-0.5"
           >
             <span className="sr-only sm:not-sr-only">
-              {t(($) => $['roster.learnMore'], { ns: 'agentRoster' })}
+              {type === 'external'
+                ? t(($) => $['roster.learnMoreExternal'])
+                : t(($) => $['roster.learnMore'])}
             </span>
             <span aria-hidden className="i-ri-book-open-line size-4 sm:hidden" />
             <span
@@ -125,12 +78,26 @@ export default function RosterPage() {
             />
           </a>
         </div>
-        <div className="mt-3.5">
-          <RosterToolbar publicationCounts={publicationCounts} />
-        </div>
+        <TabsList
+          aria-label={t(($) => $['roster.tabs.label'])}
+          className="mt-3.5 border-b border-components-panel-border-subtle"
+        >
+          <TabsTab value="dify" className="py-2 text-[13px]/4 uppercase">
+            {t(($) => $['roster.tabs.dify'])}
+          </TabsTab>
+          <TabsTab value="external" className="gap-1 py-2 text-[13px]/4 uppercase">
+            {t(($) => $['roster.tabs.external'])}
+            <Badge size="xs">{t(($) => $['menus.status'], { ns: 'navigation' })}</Badge>
+          </TabsTab>
+          <TabsIndicator />
+        </TabsList>
       </div>
-
-      <AgentRosterList aria-labelledby={pageTitleId} state={listState} />
-    </div>
+      <TabsPanel value="dify" className="flex min-h-0 flex-1 flex-col">
+        {type === 'dify' && <DifyRoster labelledBy={titleId} />}
+      </TabsPanel>
+      <TabsPanel value="external" className="flex min-h-0 flex-1 flex-col">
+        {type === 'external' && <ExternalRoster />}
+      </TabsPanel>
+    </Tabs>
   )
 }

@@ -2,20 +2,19 @@ import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { ModerationConfig } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiEqualizer2Line } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
-import { codeBasedExtensionsQueryOptions } from '@/features/code-based-extension/query'
+import { codeBasedExtensionsQueryOptions } from '@/service/console/code-based-extension-query'
 import { ModerationDialogContent } from './dialog-content'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onChange?: OnFeaturesChange
-}>
+}
 
 const Moderation = ({ disabled, onChange }: Props) => {
   const { t } = useTranslation(['appDebug', 'common'])
@@ -117,7 +116,7 @@ const Moderation = ({ disabled, onChange }: Props) => {
                   />
                 }
               >
-                <RiEqualizer2Line className="size-4" />
+                <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
                 {t(($) => $['operation.settings'], { ns: 'common' })}
               </DialogTrigger>
             </div>

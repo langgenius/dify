@@ -31,7 +31,7 @@ import ModelIcon from '../model-icon'
 import ModelName from '../model-name'
 import DropdownContent from '../provider-added-card/model-auth-dropdown/dropdown-content'
 import { useChangeProviderPriority } from '../provider-added-card/use-change-provider-priority'
-import { useCredentialPanelState as useCredentialPanelInfo } from '../provider-added-card/use-credential-panel-state'
+import { useCredentialPanel } from '../provider-added-card/use-credential-panel-state'
 
 export type ModelSelectorPreviewPayload = {
   provider: ModelSelectorProvider
@@ -75,7 +75,7 @@ function PopupItem({
   const { providerDetail, loadProviderDetail } = useLazyModelProviderDetail(model.provider)
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
   const canOpenCredentialDropdown = canUseCredential || canCreateCredential || canManageCredential
-  const state = useCredentialPanelInfo(currentProvider)
+  const state = useCredentialPanel(currentProvider)
   const { isChangingPriority, handleChangePriority } = useChangeProviderPriority(currentProvider)
   const isUsingCredits = state.priority === 'credits'
   const hasCredits = !state.isCreditsExhausted
@@ -218,7 +218,7 @@ function PopupItem({
             const rowClassName = cn(
               'group relative mx-1 flex h-8 min-w-0 items-center gap-1 rounded-lg px-3 py-1.5 text-start',
               isSelectable
-                ? 'cursor-pointer hover:bg-state-base-hover'
+                ? 'hover:bg-state-base-hover'
                 : 'cursor-not-allowed hover:bg-state-base-hover-alt',
             )
             const rowContent = (

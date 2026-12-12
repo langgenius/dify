@@ -1,5 +1,4 @@
-import type { DatasetDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { DatasetCardItem } from './types'
 
-export const isDatasetAvailable = (
-  dataset: Pick<DatasetDetailResponse, 'embedding_available' | 'reranking_available'>,
-) => !!dataset.embedding_available && dataset.reranking_available !== false
+export const isDatasetAvailable = (dataset: DatasetCardItem) =>
+  !!dataset.embedding_available && dataset.reranking_available !== false

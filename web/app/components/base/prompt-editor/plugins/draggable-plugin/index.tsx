@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import type { ReactElement } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { DraggableBlockPlugin_EXPERIMENTAL } from '@lexical/react/LexicalDraggableBlockPlugin'
@@ -25,7 +25,7 @@ export default function DraggableBlockPlugin({
   anchorElem = document.body,
 }: {
   anchorElem?: HTMLElement
-}): JSX.Element {
+}): ReactElement {
   const menuRef = useRef<HTMLDivElement>(null)
   const targetLineRef = useRef<HTMLDivElement>(null)
   const [, setDraggableElement] = useState<HTMLElement | null>(null)
@@ -37,14 +37,16 @@ export default function DraggableBlockPlugin({
     const onMove = (event: MouseEvent) => {
       setIsSupportDrag(checkSupportDrag(event.target instanceof Element ? event.target : null))
     }
+    let currentRoot: HTMLElement | null = null
     const unregister = editor.registerRootListener((root, previousRoot) => {
       previousRoot?.removeEventListener('mousemove', onMove)
       setIsSupportDrag(false)
-      root?.addEventListener('mousemove', onMove)
+      currentRoot = root
+      currentRoot?.addEventListener('mousemove', onMove)
     })
     return () => {
       unregister()
-      editor.getRootElement()?.removeEventListener('mousemove', onMove)
+      currentRoot?.removeEventListener('mousemove', onMove)
     }
   }, [editor])
 
@@ -59,7 +61,7 @@ export default function DraggableBlockPlugin({
             ref={menuRef}
             className={cn(
               DRAGGABLE_BLOCK_MENU_CLASSNAME,
-              'absolute top-4 right-2.5 cursor-grab opacity-0 will-change-transform active:cursor-move',
+              'absolute inset-e-2.5 top-4 cursor-grab opacity-0 will-change-transform active:cursor-move',
             )}
             data-testid="draggable-menu"
           >
@@ -73,11 +75,11 @@ export default function DraggableBlockPlugin({
       targetLineComponent={
         <div
           ref={targetLineRef}
-          className="pointer-events-none absolute top-0 -left-5.25 opacity-0 will-change-transform"
+          className="pointer-events-none absolute -inset-s-5.25 top-0 opacity-0 will-change-transform"
           data-testid="draggable-target-line"
           // style={{ width: 500 }} // width not worked here
         >
-          <div className="absolute top-0 -right-10 left-0 h-0.5 bg-text-accent-secondary"></div>
+          <div className="absolute inset-s-0 -inset-e-10 top-0 h-0.5 bg-text-accent-secondary"></div>
         </div>
       }
       isOnMenu={isOnMenu}

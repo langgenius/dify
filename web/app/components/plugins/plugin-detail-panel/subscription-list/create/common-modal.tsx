@@ -21,12 +21,12 @@ import {
   useCommonModalState,
 } from './hooks/use-common-modal-state'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   onClose: () => void
   createType: SupportedCreationMethods
   builder?: TriggerSubscriptionBuilder
-}>
+}
 
 export const CommonCreateModal = ({ open = true, onClose, createType, builder }: Props) => {
   return (

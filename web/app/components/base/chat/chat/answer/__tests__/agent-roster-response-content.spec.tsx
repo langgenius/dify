@@ -7,7 +7,7 @@ import { AgentRosterResponseContent } from '../agent-roster-response-content'
 
 vi.mock('react-i18next', async () => {
   const actual = await vi.importActual<typeof import('react-i18next')>('react-i18next')
-  const { createReactI18nextMock } = await import('../../../../../../../test/i18n-mock')
+  const { createReactI18nextMock } = await import('@/test/i18n-mock')
   return {
     ...actual,
     ...createReactI18nextMock({

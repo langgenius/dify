@@ -1,15 +1,14 @@
 import type { ExportSecretEnvironmentVariable } from '@/app/components/workflow/export-secret-env-event'
 import { memo, useState } from 'react'
 import { isExportSecretEnvironmentEvent } from '@/app/components/workflow/export-secret-env-event'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useDSL } from '@/app/components/workflow/hooks/use-DSL'
 import { usePanelInteractions } from '@/app/components/workflow/hooks/use-panel-interactions'
 import PluginDependency from '@/app/components/workflow/plugin-dependency'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { useRagPipelineSearch } from '../hooks/use-rag-pipeline-search'
 import PipelineExportConfirmModal from './export-confirm-modal'
-import RagPipelinePanel from './panel'
 import PublishToast from './publish-toast'
 import RagPipelineHeader from './rag-pipeline-header'
 import UpdateDSLModal from './update-dsl-modal'
@@ -49,7 +48,6 @@ const RagPipelineChildren = () => {
         />
       )}
       <RagPipelineHeader />
-      <RagPipelinePanel />
       <PublishToast />
     </>
   )

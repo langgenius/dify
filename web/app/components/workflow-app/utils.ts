@@ -63,7 +63,8 @@ export const coerceReplayUserInputs = (
     try {
       userInputs[key] = JSON.stringify(value)
     } catch {
-      userInputs[key] = String(value)
+      userInputs[key] =
+        typeof value === 'bigint' || typeof value === 'symbol' ? String(value) : '[unserializable]'
     }
   })
 

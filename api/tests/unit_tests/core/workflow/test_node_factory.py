@@ -1,7 +1,7 @@
 import types
 from collections.abc import Callable, Mapping
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch, sentinel
+from unittest.mock import MagicMock, create_autospec, patch, sentinel
 
 import pytest
 from sqlalchemy import Engine
@@ -12,7 +12,6 @@ from core.app.entities.app_invoke_entities import (
     DifyRunContext,
     InvokeFrom,
     UserFrom,
-    build_dify_run_context,
 )
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
@@ -46,7 +45,9 @@ from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment, StringSegment
 from models.base import TypeBase
 from models.model import AppMode, Conversation, ConversationFromSource
+from services.file_service import UploadFileCreator
 from tests.helpers.unit.core.model_fixtures import make_model_instance
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
@@ -81,6 +82,10 @@ class DummyDocumentExtractorNode(DummyNode):
     pass
 
 
+def _knowledge_index_files() -> UploadFileCreator:
+    return create_autospec(UploadFileCreator, instance=True)
+
+
 class TestNodeFactoryCases:
     class TestDifyNodeFactory:
         @pytest.fixture(autouse=True)
@@ -107,17 +112,17 @@ class TestNodeFactoryCases:
             )
 
         def _factory(self):
-            run_context = build_dify_run_context(
-                tenant_id="tenant",
-                app_id="app",
-                user_id="user",
-                user_from=UserFrom.END_USER,
-                invoke_from=InvokeFrom.WEB_APP,
-            )
-
             return DifyNodeFactory(
-                init_params=SimpleNamespace(run_context=run_context),
+                init_params=build_test_graph_init_params(
+                    tenant_id="tenant",
+                    app_id="app",
+                    user_id="user",
+                    user_from=UserFrom.END_USER,
+                    invoke_from=InvokeFrom.WEB_APP,
+                ),
                 runtime_state=SimpleNamespace(),
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=_knowledge_index_files(),
             )
 
         def test_create_node_unknown_type(self):
@@ -125,6 +130,19 @@ class TestNodeFactoryCases:
 
             with pytest.raises(ValueError, match="No class mapping found for node type: unknown"):
                 factory.create_node({"id": "node-1", "data": {"type": "unknown"}})
+
+        def test_child_factories_keep_root_container_ledger_for_agent_sessions(self) -> None:
+            factory = self._factory()
+            child_state = RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow-1")
+            child = factory.with_runtime_state(child_state)
+            grandchild_state = RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow-1")
+            grandchild = child.with_runtime_state(grandchild_state)
+            assert child.runtime_state is child_state
+            assert child._root_runtime_state is factory.runtime_state
+            assert grandchild._root_runtime_state is factory.runtime_state
+            scoped = child.with_graph_config({"nodes": [{"id": "only-child"}], "edges": []})
+            assert scoped._root_graph_config is factory.init_params.graph_config
+            assert scoped.with_runtime_state(grandchild_state)._root_graph_config is factory.init_params.graph_config
 
         def test_create_node_missing_mapping(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
@@ -197,7 +215,7 @@ class TestNodeFactoryCases:
             node = factory.create_node({"id": "node-1", "data": {"type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL}})
 
             assert isinstance(node, DummyKnowledgeRetrievalNode)
-            assert node.kwargs == {}
+            assert node.kwargs == {"retrieval": factory.knowledge_retrieval}
 
         def test_create_node_document_extractor_branch(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
@@ -489,6 +507,8 @@ class TestNodeFactoryCasesWorkflow:
                 graph_config=graph_config,
                 run_context=run_context,
                 call_depth=2,
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=_knowledge_index_files(),
             )
 
             result = graph_init_context.to_graph_init_params()
@@ -536,6 +556,8 @@ class TestNodeFactoryCasesWorkflow:
         factory = node_factory.DifyNodeFactory(
             build_test_graph_init_params(graph_config=graph_config),
             RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow"),
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=_knowledge_index_files(),
         )
         if invalid_kind is None:
             graph = Graph.init(graph_config=graph_config, node_factory=factory, root_node_id="start")
@@ -648,17 +670,14 @@ class TestNodeFactoryCasesWorkflow:
         @pytest.fixture
         def factory(self):
             factory = object.__new__(node_factory.DifyNodeFactory)
-            factory.init_params = sentinel.init_params
-            factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
-            factory._dify_context = SimpleNamespace(
-                tenant_id="tenant-id",
-                app_id="app-id",
-                user_id="user-id",
-                invoke_from=InvokeFrom.DEBUGGER,
-                app_type=None,
-                created_by=None,
+            factory.init_params = build_test_graph_init_params(
+                tenant_id="tenant-id", app_id="app-id", user_id="user-id"
             )
+            factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
+            factory._dify_context = factory._resolve_dify_context(factory.init_params.run_context)
             factory._use_workflow_tool_containers = True
+            factory._knowledge_retrieval = make_knowledge_retriever()
+            factory._knowledge_index_files = _knowledge_index_files()
             factory._code_executor = sentinel.code_executor
             factory._code_limits = sentinel.code_limits
             factory._jinja2_template_renderer = sentinel.jinja2_template_renderer
@@ -769,7 +788,7 @@ class TestNodeFactoryCasesWorkflow:
             _assert_constructor_node_data(
                 kwargs["data"], node_id="node-id", node_type=BuiltinNodeTypes.START, version="9"
             )
-            assert kwargs["init_params"] is sentinel.init_params
+            assert kwargs["init_params"] is factory.init_params
             assert kwargs["runtime_state"] is factory.runtime_state
             latest_node_class.assert_not_called()
 
@@ -793,7 +812,7 @@ class TestNodeFactoryCasesWorkflow:
             _assert_constructor_node_data(
                 kwargs["data"], node_id="node-id", node_type=BuiltinNodeTypes.START, version="9"
             )
-            assert kwargs["init_params"] is sentinel.init_params
+            assert kwargs["init_params"] is factory.init_params
             assert kwargs["runtime_state"] is factory.runtime_state
 
         @pytest.mark.parametrize(
@@ -830,7 +849,7 @@ class TestNodeFactoryCasesWorkflow:
             kwargs = constructor.call_args.kwargs
             assert kwargs["node_id"] == "node-id"
             _assert_constructor_node_data(kwargs["data"], node_id="node-id", node_type=node_type)
-            assert kwargs["init_params"] is sentinel.init_params
+            assert kwargs["init_params"] is factory.init_params
             assert kwargs["runtime_state"] is factory.runtime_state
 
             if constructor_name == "CodeNode":
@@ -1320,7 +1339,7 @@ class TestNodeFactoryCasesWorkflow:
             constructor_kwargs = constructor.call_args.kwargs
             assert constructor_kwargs["node_id"] == "node-id"
             _assert_constructor_node_data(constructor_kwargs["data"], node_id="node-id", node_type=node_type)
-            assert constructor_kwargs["init_params"] is sentinel.init_params
+            assert constructor_kwargs["init_params"] is factory.init_params
             assert constructor_kwargs["runtime_state"] is factory.runtime_state
             assert constructor_kwargs["credentials_provider"] is sentinel.credentials_provider
             assert constructor_kwargs["model_factory"] is sentinel.model_factory
@@ -1551,3 +1570,116 @@ class TestNodeFactoryCasesWorkflow:
                 node_data_memory=memory_config,
                 model_instance=sentinel.model_instance,
             )
+
+
+def test_real_scoped_child_graph_keeps_root_agent_parallel_session_lineage(
+    config_overrides: Callable[..., None],
+) -> None:
+    """Given real child graph construction, sibling Agent nodes retain root policy and distinct branches."""
+    from datetime import datetime
+    from uuid import uuid4
+
+    from core.workflow.nodes.agent_v2.agent_node import DifyAgentNode
+    from graphon.engine.frame import FrameRegistry
+    from graphon.enums import ErrorHandleMode
+    from graphon.runtime.container_state import IterationFrameState, IterationRunState
+
+    config_overrides(AGENT_BACKEND_USE_FAKE=True)
+    variables: list[dict[str, object]] = []
+    outputs: list[dict[str, object]] = []
+    graph_config = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "Start", "variables": variables}},
+            {
+                "id": "parallel",
+                "data": {
+                    "type": "iteration",
+                    "title": "Parallel research",
+                    "start_node_id": "iteration-start",
+                    "iterator_selector": ["start", "items"],
+                    "output_selector": ["agent-node", "text"],
+                    "is_parallel": True,
+                    "parallel_nums": 1,
+                },
+            },
+            {
+                "id": "iteration-start",
+                "data": {"type": "iteration-start", "title": "Each company", "container_id": "parallel"},
+            },
+            {
+                "id": "agent-node",
+                "data": {
+                    "type": "agent",
+                    "version": "2",
+                    "agent_node_kind": "dify_agent",
+                    "title": "Research",
+                    "container_id": "parallel",
+                    "continue_agent_session": False,
+                },
+            },
+            {"id": "end", "data": {"type": "end", "title": "End", "outputs": outputs}},
+        ],
+        "edges": [
+            {"id": "start-parallel", "source": "start", "target": "parallel"},
+            {"id": "parallel-end", "source": "parallel", "target": "end"},
+            {"id": "iteration-agent", "source": "iteration-start", "target": "agent-node"},
+        ],
+    }
+    root_state = RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow")
+    factory = DifyNodeFactory(
+        build_test_graph_init_params(graph_config=graph_config),
+        root_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=_knowledge_index_files(),
+    )
+    root_graph = Graph.init(graph_config=graph_config, node_factory=factory, root_node_id="start")
+    registry = FrameRegistry()
+    registry.create(frame_id="root", container_id="", graph=root_graph, state=root_state)
+    invocation_id = str(uuid4())
+    root_state.put_container_run(
+        IterationRunState(
+            invocation_id=invocation_id,
+            frame_id="root",
+            node_id="parallel",
+            started_at=datetime(2026, 1, 1),
+            items=(),
+            root_node_id="iteration-start",
+            output_selector=("agent-node", "text"),
+            error_handle_mode=ErrorHandleMode.TERMINATED,
+            flatten_output=False,
+            parallel_nums=1,
+        )
+    )
+    branch_ids: list[str] = []
+    for index in (0, 1):
+        frame_id = f"opaque-child-{index}"
+        child = registry.create_child(
+            frame_id=frame_id,
+            parent_frame_id="root",
+            container_id="parallel",
+            root_node_id="iteration-start",
+            variable_pool=VariablePool(),
+        )
+        root_state.put_container_frame(
+            IterationFrameState(
+                frame_id=frame_id,
+                parent_invocation_id=invocation_id,
+                root_node_id="iteration-start",
+                index=index,
+                started_at=datetime(2026, 1, 1),
+                runtime_data=child.state.snapshot_frame(copy_variable_pool=False),
+            )
+        )
+        agent = child.graph.nodes["agent-node"]
+        assert isinstance(agent, DifyAgentNode)
+        execution = child.state.graph_execution.get_or_create_node_execution(frame_id=frame_id, node_id=agent.id)
+        agent.bind_execution_id(execution.execution_id)
+
+        assert {node["id"] for node in agent.init_params.graph_config["nodes"]} == {"iteration-start", "agent-node"}
+        assert agent._root_runtime_state is root_state
+        assert any(node["id"] == "parallel" for node in agent._root_graph_config["nodes"])
+        assert agent.node_data.continue_agent_session is False
+        branch_ids.append(agent._session_branch_id())
+
+    assert all(len(branch_id) == 64 for branch_id in branch_ids)
+    assert branch_ids[0] != branch_ids[1]

@@ -1,8 +1,6 @@
 'use client'
-import type { FC } from 'react'
 import type { Collection } from '@/app/components/tools/types'
-import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow/block-selector/types'
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { ToolDefaultValue } from '@/app/components/workflow/block-selector/types'
 import type { AgentTool } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -11,16 +9,13 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiDeleteBinLine, RiEqualizer2Line } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import Panel from '@/app/components/app/configuration/base/feature-panel'
 import { OperationButton } from '@/app/components/app/configuration/base/operation-button'
-import AppIcon from '@/app/components/base/app-icon'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { parseToolProviderType } from '@/app/components/tools/provider-type'
 import { CollectionType } from '@/app/components/tools/types'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
@@ -30,7 +25,7 @@ import {
 } from '@/app/components/tools/utils/to-form-schema'
 import ToolPicker from '@/app/components/workflow/block-selector/tool-picker'
 import { MAX_TOOLS_NUM } from '@/config'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { consoleQuery } from '@/service/console'
 import { writeTextToClipboard } from '@/utils/clipboard'
 import { matchesProviderReference } from '@/utils/provider-reference'
@@ -38,13 +33,13 @@ import { useFormattingChangedDispatcher } from '../../../debug/hooks'
 import SettingBuiltInTool from './setting-built-in-tool'
 
 type AgentToolWithMoreInfo = (AgentTool & { icon: any; collection?: Collection }) | null
-const AgentTools: FC = () => {
-  const toolNameLabelId = React.useId()
-  const toolsLabelId = React.useId()
+const AgentTools = () => {
+  const toolNameLabelId = useId()
+  const toolsLabelId = useId()
 
   const { t } = useTranslation(['appDebug', 'common', 'tools'])
   const [isShowChooseTool, setIsShowChooseTool] = useState(false)
-  const { readonly, modelConfig, setModelConfig } = useContext(ConfigContext)
+  const { readonly, modelConfig, setModelConfig } = useDebugConfigurationContext()
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
       select: selectToolsWithProvider,
@@ -172,7 +167,7 @@ const AgentTools: FC = () => {
         noBodySpacing={tools.length === 0}
         title={
           <div className="flex items-center">
-            <h2 id={toolsLabelId} className="mr-1">
+            <h2 id={toolsLabelId} className="me-1">
               {t(($) => $['agent.tools.name'], { ns: 'appDebug' })}
             </h2>
             <Infotip>
@@ -192,7 +187,7 @@ const AgentTools: FC = () => {
             </div>
             {tools.length < MAX_TOOLS_NUM && !readonly && (
               <>
-                <div className="mr-1 ml-3 h-3.5 w-px bg-divider-regular"></div>
+                <div className="ms-3 me-1 h-3.5 w-px bg-divider-regular"></div>
                 <ToolPicker
                   trigger={<OperationButton operation="add" />}
                   isShow={isShowChooseTool}
@@ -201,7 +196,7 @@ const AgentTools: FC = () => {
                   supportAddCustomTool
                   onSelect={handleSelectTool}
                   onSelectMultiple={handleSelectMultipleTool}
-                  selectedTools={tools as ToolValue[]}
+                  selectedTools={tools}
                 />
               </>
             )}
@@ -218,7 +213,7 @@ const AgentTools: FC = () => {
             <div
               key={index}
               className={cn(
-                'cursor group relative flex w-full items-center justify-between rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg p-1.5 pr-2 shadow-xs last-of-type:mb-0 hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-sm',
+                'cursor group relative flex w-full items-center justify-between rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg p-1.5 pe-2 shadow-xs last-of-type:mb-0 hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-sm',
                 isDeleting === index &&
                   'border-state-destructive-border hover:bg-state-destructive-hover',
               )}
@@ -228,33 +223,24 @@ const AgentTools: FC = () => {
                   <span aria-hidden className="i-custom-public-other-default-tool-icon size-5" />
                 )}
                 {!item.isDeleted && (
-                  <div className={cn((item.notAuthor || !item.enabled) && 'shrink-0 opacity-50')}>
-                    {typeof item.icon === 'string' && (
-                      <div
-                        className="size-5 rounded-md bg-cover bg-center"
-                        style={{ backgroundImage: `url(${item.icon})` }}
-                      />
-                    )}
-                    {typeof item.icon !== 'string' && (
-                      <AppIcon
-                        className="rounded-md"
-                        size="xs"
-                        icon={{
-                          icon_type: 'emoji',
-                          icon: item.icon?.content,
-                          icon_background: item.icon?.background,
-                        }}
-                      />
-                    )}
-                  </div>
+                  <PluginIdentityIcon
+                    size={20}
+                    emojiSize={16}
+                    src={item.icon}
+                    darkSrc={item.collection?.icon_dark}
+                    category={
+                      (item.collection?.type ?? item.provider_type) === 'mcp' ? 'mcp' : 'tool'
+                    }
+                    className={cn((item.notAuthor || !item.enabled) && 'opacity-50')}
+                  />
                 )}
                 <div
                   className={cn(
-                    'ml-1.5 flex w-0 grow items-center truncate system-xs-regular',
+                    'ms-1.5 flex w-0 grow items-center truncate system-xs-regular',
                     item.isDeleted || item.notAuthor || !item.enabled ? 'opacity-50' : '',
                   )}
                 >
-                  <span className="pr-1.5 system-xs-medium text-text-secondary">
+                  <span className="pe-1.5 system-xs-medium text-text-secondary">
                     {getProviderShowName(item)}
                   </span>
                   <span className="text-text-tertiary">{item.tool_label}</span>
@@ -262,7 +248,7 @@ const AgentTools: FC = () => {
                     <Infotip>
                       <InfotipTrigger
                         aria-label={item.tool_name}
-                        className="ml-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                        className="ms-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                       />
                       <InfotipContent
                         aria-labelledby={`${toolNameLabelId}-${index}`}
@@ -276,7 +262,7 @@ const AgentTools: FC = () => {
                         </div>
                         <button
                           type="button"
-                          className="cursor-pointer rounded-sm border-none bg-transparent p-0 text-left text-text-accent outline-hidden hover:underline focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                          className="rounded-sm border-none bg-transparent p-0 text-start text-text-accent outline-hidden hover:underline focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
                           onClick={() => void writeTextToClipboard(item.tool_name)}
                         >
                           {t(($) => $.copyToolName, { ns: 'tools' })}
@@ -286,18 +272,15 @@ const AgentTools: FC = () => {
                   )}
                 </div>
               </div>
-              <div className="ml-1 flex shrink-0 items-center">
+              <div className="ms-1 flex shrink-0 items-center">
                 {item.isDeleted && (
-                  <div className="mr-2 flex items-center">
+                  <div className="me-2 flex items-center">
                     <Popover>
                       <PopoverTrigger
                         openOnHover
                         aria-label={t(($) => $.toolRemoved, { ns: 'tools' })}
                         render={
-                          <button
-                            type="button"
-                            className="mr-1 cursor-pointer rounded-md p-1 hover:bg-black/5"
-                          >
+                          <button type="button" className="me-1 rounded-md p-1 hover:bg-black/5">
                             <span
                               aria-hidden
                               className="i-custom-vender-solid-alertsAndFeedback-alert-triangle h-4 w-4 text-[#F79009]"
@@ -312,7 +295,7 @@ const AgentTools: FC = () => {
                     <button
                       type="button"
                       aria-label={getDeleteToolLabel(item)}
-                      className="cursor-pointer rounded-md border-none bg-transparent p-1 text-text-tertiary outline-hidden hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                      className="rounded-md border-none bg-transparent p-1 text-text-tertiary outline-hidden hover:text-text-destructive focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
                       onClick={() => {
                         const newModelConfig = produce(modelConfig, (draft) => {
                           draft.agentConfig.tools.splice(index, 1)
@@ -321,21 +304,23 @@ const AgentTools: FC = () => {
                         formattingChangedDispatcher()
                       }}
                       onMouseOver={() => setIsDeleting(index)}
+                      onFocus={() => setIsDeleting(index)}
                       onMouseLeave={() => setIsDeleting(-1)}
+                      onBlur={() => setIsDeleting(-1)}
                     >
-                      <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                      <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                     </button>
                   </div>
                 )}
                 {!item.isDeleted && !readonly && (
-                  <div className="mr-2 hidden items-center gap-1 group-hover:flex">
+                  <div className="me-2 hidden items-center gap-1 group-focus-within:flex group-hover:flex">
                     {!item.notAuthor && (
                       <Tooltip>
                         <TooltipTrigger
                           render={
                             <button
                               type="button"
-                              className="cursor-pointer rounded-md p-1 outline-hidden hover:bg-black/5 focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                              className="rounded-md p-1 outline-hidden hover:bg-black/5 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
                               aria-label={t(($) => $['setBuiltInTools.infoAndSetting'], {
                                 ns: 'tools',
                               })}
@@ -344,7 +329,10 @@ const AgentTools: FC = () => {
                                 setIsShowSettingTool(true)
                               }}
                             >
-                              <RiEqualizer2Line className="size-4 text-text-tertiary" />
+                              <span
+                                aria-hidden="true"
+                                className="i-ri-equalizer-2-line size-4 text-text-tertiary"
+                              />
                             </button>
                           }
                         />
@@ -356,7 +344,7 @@ const AgentTools: FC = () => {
                     <button
                       type="button"
                       aria-label={getDeleteToolLabel(item)}
-                      className="cursor-pointer rounded-md border-none bg-transparent p-1 text-text-tertiary outline-hidden hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                      className="rounded-md border-none bg-transparent p-1 text-text-tertiary outline-hidden hover:text-text-destructive focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
                       onClick={() => {
                         const newModelConfig = produce(modelConfig, (draft) => {
                           draft.agentConfig.tools.splice(index, 1)
@@ -365,9 +353,11 @@ const AgentTools: FC = () => {
                         formattingChangedDispatcher()
                       }}
                       onMouseOver={() => setIsDeleting(index)}
+                      onFocus={() => setIsDeleting(index)}
                       onMouseLeave={() => setIsDeleting(-1)}
+                      onBlur={() => setIsDeleting(-1)}
                     >
-                      <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                      <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                     </button>
                   </div>
                 )}
@@ -406,18 +396,17 @@ const AgentTools: FC = () => {
           ))}
         </div>
       </Panel>
-      {isShowSettingTool && (
-        <SettingBuiltInTool
-          toolName={currentTool?.tool_name as string}
-          setting={currentTool?.tool_parameters}
-          collection={currentTool?.collection as ToolWithProvider}
-          onSave={handleToolSettingChange}
-          onHide={() => setIsShowSettingTool(false)}
-          credentialId={currentTool?.credential_id}
-          onAuthorizationItemClick={handleAuthorizationItemClick}
-        />
-      )}
+      <SettingBuiltInTool
+        open={isShowSettingTool}
+        toolName={currentTool?.tool_name}
+        setting={currentTool?.tool_parameters}
+        collection={currentTool?.collection}
+        onSave={handleToolSettingChange}
+        onHide={() => setIsShowSettingTool(false)}
+        credentialId={currentTool?.credential_id}
+        onAuthorizationItemClick={handleAuthorizationItemClick}
+      />
     </>
   )
 }
-export default React.memo(AgentTools)
+export default memo(AgentTools)

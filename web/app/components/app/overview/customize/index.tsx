@@ -2,6 +2,7 @@
 
 import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -27,7 +28,7 @@ type CustomizeDialogProps = {
 }
 
 const StepNum = ({ children }: { children: ReactNode }) => (
-  <div className="mr-3 flex size-7 shrink-0 items-center justify-center rounded-2xl bg-util-colors-blue-blue-50 text-text-accent">
+  <div className="me-3 flex size-7 shrink-0 items-center justify-center rounded-2xl bg-util-colors-blue-blue-50 text-text-accent">
     {children}
   </div>
 )
@@ -89,9 +90,9 @@ export function CustomizeDialog({
         </DialogHeader>
         <DialogBody>
           <div className="w-full rounded-lg border-[0.5px] border-components-panel-border px-6 py-5">
-            <span className="inline-flex shrink-0 rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
+            <Badge tone="accent" size="xs">
               {t(($) => $[`${prefixCustomize}.way`], { ns: 'appOverview' })} 1
-            </span>
+            </Badge>
             <p className="my-2 system-sm-medium text-text-secondary">
               {t(($) => $[`${prefixCustomize}.way1.name`], { ns: 'appOverview' })}
             </p>
@@ -130,7 +131,7 @@ export function CustomizeDialog({
                   rel="noopener noreferrer"
                   className={buttonVariants()}
                 >
-                  <div className="border-t-0 border-r-[7px] border-b-12 border-l-[7px] border-solid border-text-primary border-t-transparent border-r-transparent border-l-transparent"></div>
+                  <div className="border-s-[7px] border-e-[7px] border-t-0 border-b-12 border-solid border-text-primary border-s-transparent border-e-transparent border-t-transparent"></div>
                   <span>
                     {t(($) => $[`${prefixCustomize}.way1.step2Operation`], { ns: 'appOverview' })}
                   </span>
@@ -158,9 +159,9 @@ export function CustomizeDialog({
             </div>
           </div>
           <div className="mt-4 w-full rounded-lg border-[0.5px] border-components-panel-border px-6 py-5">
-            <span className="inline-flex shrink-0 rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
+            <Badge tone="accent" size="xs">
               {t(($) => $[`${prefixCustomize}.way`], { ns: 'appOverview' })} 2
-            </span>
+            </Badge>
             <p className="my-2 system-sm-medium text-text-secondary">
               {t(($) => $[`${prefixCustomize}.way2.name`], { ns: 'appOverview' })}
             </p>
@@ -175,7 +176,7 @@ export function CustomizeDialog({
               </span>
               <span
                 aria-hidden="true"
-                className="i-heroicons-arrow-top-right-on-square size-4 shrink-0 text-text-secondary"
+                className="i-ri-external-link-line size-4 shrink-0 text-text-secondary"
               />
             </a>
           </div>

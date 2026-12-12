@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from configs import dify_config
 from enums import DeploymentEdition
+from extensions.storage.storage_type import StorageType
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities import feature_entities
 
@@ -22,6 +23,21 @@ class _EnterprisePluginInstallationPermission(BaseModel):
 
 class SystemFeatureService:
     """Resolve deployment-wide policies without exposing the public response DTO internally."""
+
+    @staticmethod
+    def uses_subscription_task_queues() -> bool:
+        """Route work through isolated, subscription-tier queues on Cloud."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+
+    @staticmethod
+    def serves_direct_icon_urls() -> bool:
+        """Use the backing S3 URL for Cloud icon uploads."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.STORAGE_TYPE == StorageType.S3
+
+    @staticmethod
+    def limits_workspace_count() -> bool:
+        """Enterprise licenses cap the number of workspaces that can be created."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
 
     @classmethod
     def get_public_system_features(cls) -> feature_entities.SystemFeatureModel:
@@ -48,25 +64,28 @@ class SystemFeatureService:
 
         return system_features
 
+    @staticmethod
+    def _resolve_enterprise_policy(enterprise_key: str, configured: bool) -> bool:
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
+            return configured
+
+        enterprise_info = EnterpriseService.get_info()
+        return bool(enterprise_info.get(enterprise_key, configured))
+
     @classmethod
     def is_registration_allowed(cls) -> bool:
         """Return the effective registration policy, including the Enterprise override."""
-        is_allowed = dify_config.ALLOW_REGISTER
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
-            return is_allowed
-
-        enterprise_info = EnterpriseService.get_info()
-        return bool(enterprise_info.get("IsAllowRegister", is_allowed))
+        return cls._resolve_enterprise_policy("IsAllowRegister", dify_config.ALLOW_REGISTER)
 
     @classmethod
     def is_email_password_login_enabled(cls) -> bool:
         """Return the effective password-login policy, including the Enterprise override."""
-        is_enabled = dify_config.ENABLE_EMAIL_PASSWORD_LOGIN
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
-            return is_enabled
+        return cls._resolve_enterprise_policy("EnableEmailPasswordLogin", dify_config.ENABLE_EMAIL_PASSWORD_LOGIN)
 
-        enterprise_info = EnterpriseService.get_info()
-        return bool(enterprise_info.get("EnableEmailPasswordLogin", is_enabled))
+    @classmethod
+    def is_email_code_login_enabled(cls) -> bool:
+        """Return the effective email-code-login policy, including the Enterprise override."""
+        return cls._resolve_enterprise_policy("EnableEmailCodeLogin", dify_config.ENABLE_EMAIL_CODE_LOGIN)
 
     @staticmethod
     def is_change_email_enabled() -> bool:
@@ -80,6 +99,21 @@ class SystemFeatureService:
         """Return whether deployment-level WebApp authentication integration is enabled."""
         edition = deployment_edition if deployment_edition is not None else dify_config.DEPLOYMENT_EDITION
         return edition == DeploymentEdition.ENTERPRISE
+
+    @staticmethod
+    def has_account_billing(*, deployment_edition: DeploymentEdition) -> bool:
+        """Return whether account and workspace lifecycle operations use hosted billing."""
+        return deployment_edition == DeploymentEdition.CLOUD
+
+    @staticmethod
+    def requires_first_workspace_activation(*, deployment_edition: DeploymentEdition) -> bool:
+        """Return whether Builder workspace creation is deferred until explicit activation."""
+        return deployment_edition == DeploymentEdition.CLOUD
+
+    @staticmethod
+    def uses_console_signin_turnstile(*, deployment_edition: DeploymentEdition) -> bool:
+        """Return whether Console sign-in uses the hosted Turnstile integration."""
+        return deployment_edition == DeploymentEdition.CLOUD
 
     @classmethod
     def get_license_status(cls) -> feature_entities.LicenseStatus:
@@ -135,6 +169,15 @@ class SystemFeatureService:
         license_model.license_expiry_notice_enabled = dify_config.ENABLE_LICENSE_EXPIRY_NOTICE
         return license_model
 
+    @classmethod
+    def get_uncached_license(cls) -> feature_entities.LicenseModel:
+        """Return current license counters without the Enterprise info cache."""
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
+            return feature_entities.LicenseModel()
+        license_model = cls._build_license(EnterpriseService.get_uncached_info())
+        license_model.license_expiry_notice_enabled = dify_config.ENABLE_LICENSE_EXPIRY_NOTICE
+        return license_model
+
     @staticmethod
     def is_explore_banner_enabled() -> bool:
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.ENABLE_EXPLORE_BANNER
@@ -142,6 +185,11 @@ class SystemFeatureService:
     @staticmethod
     def is_trial_app_enabled() -> bool:
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.ENABLE_TRIAL_APP
+
+    @staticmethod
+    def use_archive_storage_for_log_export() -> bool:
+        """Use the archive export bucket for Console CSVs on Cloud."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
 
     @classmethod
     def _fulfill_system_params_from_env(cls, system_features: feature_entities.SystemFeatureModel) -> None:

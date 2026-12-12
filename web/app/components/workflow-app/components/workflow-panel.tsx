@@ -1,15 +1,21 @@
 import type { PanelProps } from '@/app/components/workflow/panel'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import dynamic from 'next/dynamic'
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useState } from 'react'
+import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
 import {
   isChatflowAtom,
   workflowAppIdentityAtom,
 } from '@/app/components/workflow/editor-resource/state'
 import Panel from '@/app/components/workflow/panel'
 import CommentsPanel from '@/app/components/workflow/panel/comments-panel'
-import { useStore } from '@/app/components/workflow/store'
+import BuilderFixButton from '@/features/dify-builder/fix-button'
+import {
+  difyBuilderAvailableAtom,
+  difyBuilderCanStartFixAtom,
+  difyBuilderStartRunFixAtom,
+} from '@/features/dify-builder/state'
 import { consoleQuery } from '@/service/console'
 
 const MessageLogModal = dynamic(() => import('@/app/components/base/message-log-modal'), {
@@ -43,21 +49,25 @@ const GlobalVariablePanel = dynamic(
 const WorkflowPanelOnLeft = ({ appId }: { appId: string }) => {
   const messageLogItem = useStore((state) => state.messageLogItem)
   const setMessageLogItem = useStore((state) => state.setMessageLogItem)
-  return (
-    <>
-      {messageLogItem && (
-        <MessageLogModal
-          appId={appId}
-          fixedWidth
-          width={400}
-          currentLogItem={messageLogItem}
-          onCancel={() => setMessageLogItem(undefined)}
-        />
-      )}
-    </>
-  )
+  const [hasOpenedMessageLog, setHasOpenedMessageLog] = useState(() => Boolean(messageLogItem))
+
+  if (messageLogItem && !hasOpenedMessageLog) setHasOpenedMessageLog(true)
+
+  return hasOpenedMessageLog ? (
+    <MessageLogModal
+      open={Boolean(messageLogItem)}
+      appId={appId}
+      fixedWidth
+      width={400}
+      currentLogItem={messageLogItem}
+      onCancel={() => setMessageLogItem(undefined)}
+    />
+  ) : null
 }
 const WorkflowPanelOnRight = () => {
+  const difyBuilderAvailable = useAtomValue(difyBuilderAvailableAtom)
+  const canStartFix = useAtomValue(difyBuilderCanStartFixAtom)
+  const startRunFix = useSetAtom(difyBuilderStartRunFixAtom)
   const isChatflow = useAtomValue(isChatflowAtom)
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
   const showDebugAndPreviewPanel = useStore((s) => s.showDebugAndPreviewPanel)
@@ -70,7 +80,20 @@ const WorkflowPanelOnRight = () => {
       {historyWorkflowData && !isChatflow && <Record />}
       {historyWorkflowData && isChatflow && <ChatRecord />}
       {showDebugAndPreviewPanel && isChatflow && <DebugAndPreview />}
-      {showDebugAndPreviewPanel && !isChatflow && <WorkflowPreview />}
+      {showDebugAndPreviewPanel && !isChatflow && (
+        <WorkflowPreview
+          renderFailureActions={
+            difyBuilderAvailable && !historyWorkflowData
+              ? (runId) => (
+                  <BuilderFixButton
+                    disabled={!canStartFix}
+                    onClick={() => void startRunFix(runId)}
+                  />
+                )
+              : undefined
+          }
+        />
+      )}
       {showChatVariablePanel && isChatflow && <ChatVariablePanel />}
       {showGlobalVariablePanel && <GlobalVariablePanel />}
       {controlMode === 'comment' && <CommentsPanel />}
@@ -84,10 +107,9 @@ const WorkflowPanel = () => {
   )
   const versionHistoryPanelProps = useMemo(() => {
     return {
-      getVersionListUrl: `/apps/${appId}/workflows`,
       latestVersionId: appDetail.workflow?.id,
     }
-  }, [appId, appDetail.workflow?.id])
+  }, [appDetail.workflow?.id])
 
   const panelProps: PanelProps = useMemo(() => {
     return {
