@@ -27,6 +27,7 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.errors import ToolInvokeError, ToolParameterValidationError, ToolProviderCredentialValidationError
 from core.tools.utils.parser import ApiBasedToolSchemaParser
+from graphon.file import File, FileTransferMethod, FileType
 
 pytest_plugins = ("tests.helpers.unit.core.tools.custom_tool.api_tool_http_fixture",)
 
@@ -122,6 +123,124 @@ class TestApiToolRequestAssemblyCases:
         expected_fields = [("tags", tag) for tag in tags]
         expected_fields.extend([("count", "2"), ("note", "x+y &中"), ("address", "{'city': 'Paris'}")])
         assert sent_fields == [expected_fields]
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("operation", "tool_parameters", "content_type", "expected_body"),
+        [
+            (
+                {
+                    "parameters": [{"name": "body", "in": "body", "schema": {"$ref": "#/definitions/Pet"}}],
+                },
+                {"name": "Rex", "age": "3"},
+                "application/json",
+                b'{"name": "Rex", "age": 3}',
+            ),
+            (
+                {
+                    "consumes": ["application/x-www-form-urlencoded"],
+                    "parameters": [
+                        {"name": "username", "in": "formData", "type": "string", "required": True},
+                        {"name": "password", "in": "formData", "type": "string", "required": True},
+                    ],
+                },
+                {"username": "u", "password": "p&q"},
+                "application/x-www-form-urlencoded",
+                b"username=u&password=p%26q",
+            ),
+        ],
+    )
+    def test_imported_swagger_2_payload_is_sent(
+        monkeypatch: pytest.MonkeyPatch,
+        operation: dict[str, Any],
+        tool_parameters: dict[str, str],
+        content_type: str,
+        expected_body: bytes,
+    ) -> None:
+        swagger = {
+            "swagger": "2.0",
+            "info": {"title": "Pets", "version": "1.0.0"},
+            "host": "api.example.com",
+            "consumes": ["application/json"],
+            "paths": {"/items": {"post": {"operationId": "add_item", "summary": "Add an item", **operation}}},
+            "definitions": {
+                "Pet": {"type": "object", "properties": {"name": {"type": "string"}, "age": {"type": "integer"}}}
+            },
+        }
+        bundle = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(
+            ApiBasedToolSchemaParser.parse_swagger_to_openapi(swagger)
+        )[0]
+        tool = _build_tool()
+        tool.api_bundle = bundle
+        assert bundle.parameters is not None
+        tool.entity.parameters = bundle.parameters
+        sent_requests: list[httpx.Request] = []
+
+        def capture_request(request: httpx.Request) -> httpx.Response:
+            sent_requests.append(request)
+            return httpx.Response(200, json={"ok": True})
+
+        with Session() as session, httpx.Client(transport=httpx.MockTransport(capture_request)) as client:
+            monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda ssl_verify_enabled: client)
+            list(tool.invoke(session=session, user_id="user-1", tool_parameters=tool_parameters))
+
+        assert [(r.headers.get("content-type"), r.content) for r in sent_requests] == [(content_type, expected_body)]
+
+    @staticmethod
+    def test_imported_swagger_2_file_upload_is_sent_as_multipart(monkeypatch: pytest.MonkeyPatch) -> None:
+        swagger = {
+            "swagger": "2.0",
+            "info": {"title": "Pets", "version": "1.0.0"},
+            "host": "api.example.com",
+            "paths": {
+                "/pets/{petId}/image": {
+                    "post": {
+                        "operationId": "upload_image",
+                        "summary": "Upload an image",
+                        "consumes": ["multipart/form-data"],
+                        "parameters": [
+                            {"name": "petId", "in": "path", "required": True, "type": "integer"},
+                            {"name": "file", "in": "formData", "required": True, "type": "file"},
+                        ],
+                    }
+                }
+            },
+        }
+        bundle = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(
+            ApiBasedToolSchemaParser.parse_swagger_to_openapi(swagger)
+        )[0]
+        tool = _build_tool()
+        tool.api_bundle = bundle
+        sent_requests: list[httpx.Request] = []
+
+        def capture_request(request: httpx.Request) -> httpx.Response:
+            sent_requests.append(request)
+            return httpx.Response(200)
+
+        monkeypatch.setattr("core.tools.custom_tool.tool.download", lambda _: b"image-bytes")
+        with httpx.Client(transport=httpx.MockTransport(capture_request)) as client:
+            monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda ssl_verify_enabled: client)
+            tool.do_http_request(
+                bundle.server_url,
+                bundle.method,
+                {},
+                {
+                    "petId": 7,
+                    "file": File(
+                        type=FileType.IMAGE,
+                        transfer_method=FileTransferMethod.REMOTE_URL,
+                        remote_url="https://example.com/rex.png",
+                        filename="rex.png",
+                        mime_type="image/png",
+                    ),
+                },
+            )
+
+        [request] = sent_requests
+        assert request.url.path == "/pets/7/image"
+        assert request.headers["content-type"].startswith("multipart/form-data; boundary=")
+        assert b'name="file"; filename="rex.png"' in request.content
+        assert b"image-bytes" in request.content
 
     @staticmethod
     @pytest.mark.parametrize("schema", [{"type": "number"}, {"anyOf": [{"type": "number"}, {"type": "null"}]}])
