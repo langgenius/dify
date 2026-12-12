@@ -41,7 +41,8 @@ it.each([
     process.chdir(workDir)
     expect(await (await w.ctx.get(commands)).run()).toBe(0)
     const body = JSON.parse(w.io.outBuf()) as { wrote: string[] }
-    const skillPath = join(w.dir, root, subpath, 'difyctl', 'SKILL.md')
+    const destinationRoot = root === 'home' ? homeDir : process.cwd()
+    const skillPath = join(destinationRoot, subpath, 'difyctl', 'SKILL.md')
     expect(body.wrote).toContain(skillPath)
     expect(await readFile(skillPath, 'utf8')).toContain('name: difyctl')
   } finally {
