@@ -1,8 +1,10 @@
 'use client'
 
-import type { DocumentDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type {
+  DocumentDetailResponse,
+  SegmentBatchImportStatusResponse,
+} from '@dify/contracts/api/console/datasets/types.gen'
 import type { FileItem } from '@/models/datasets'
-import type { SegmentImportStatus } from '@/types/dataset'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -25,12 +27,14 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import FloatRightContainer from '@/app/components/base/float-right-container'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import Metadata from '@/app/components/datasets/metadata/metadata-document'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
@@ -41,7 +45,6 @@ import useDocumentTitle from '@/hooks/use-document-title'
 import { ChunkingMode, DisplayStatusList, isDocumentDisplayStatus } from '@/models/datasets'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { documentRenameFilter } from '@/service/datasets'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { isSegmentImportStatus, segmentImportStatus } from '@/types/dataset'
@@ -102,12 +105,16 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
   const setShowMetadata = isBelowSm ? setIsMetadataDrawerOpen : setIsMetadataPanelOpen
   const [newSegmentModalVisible, setNewSegmentModalVisible] = useState(false)
   const [batchModalVisible, setBatchModalVisible] = useState(false)
-  const [importStatus, setImportStatus] = useState<SegmentImportStatus>()
+  const [importJob, setImportJob] = useState<SegmentBatchImportStatusResponse>()
+  const importStatus =
+    importJob && isSegmentImportStatus(importJob.job_status) ? importJob.job_status : undefined
   const showNewSegmentModal = () => setNewSegmentModalVisible(true)
   const showBatchModal = () => setBatchModalVisible(true)
   const hideBatchModal = () => setBatchModalVisible(false)
-  const resetImportStatus = () => setImportStatus(undefined)
+  const resetImportStatus = () => setImportJob(undefined)
 
+  const pollTimeout = useTimeout()
+  const refreshSegmentsTimeout = useTimeout()
   const { mutateAsync: checkSegmentBatchImportProgress } = useMutation(
     consoleQuery.datasets.batchImportStatus.byJobId.get.mutationOptions({
       meta: { errorToast: false },
@@ -119,10 +126,13 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
       {
         onSuccess: (res) => {
           const status = isSegmentImportStatus(res.job_status) ? res.job_status : undefined
-          setImportStatus(status)
-          if (status === segmentImportStatus.waiting || status === segmentImportStatus.processing)
-            setTimeout(() => checkProcess(res.job_id), 2500)
-          if (status === segmentImportStatus.error)
+          setImportJob(res)
+          if (status === segmentImportStatus.waiting || status === segmentImportStatus.processing) {
+            pollTimeout.start(2500, () => {
+              void checkProcess(res.job_id)
+            })
+          }
+          if (status === segmentImportStatus.error && !res.result)
             toast.error(`${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}`)
         },
         onError: (e) => {
@@ -148,7 +158,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
       },
       {
         onSuccess: (res) => {
-          setImportStatus(isSegmentImportStatus(res.job_status) ? res.job_status : undefined)
+          setImportJob(res)
           checkProcess(res.job_id)
         },
         onError: (e) => {
@@ -228,7 +238,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
         detailMutate()
         // If operation is not rename, refresh the chunk list after 5 seconds
         if (operateName) {
-          setTimeout(() => {
+          refreshSegmentsTimeout.start(5000, () => {
             const params = { dataset_id: datasetId, document_id: documentId }
             void invalidateQueryKeys(queryClient, [
               consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
@@ -238,11 +248,19 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
                 { input: { params } },
               ),
             ])
-          }, 5000)
+          })
         }
       }
     },
-    [invalidDocumentList, backToPrev, detailMutate, queryClient, datasetId, documentId],
+    [
+      invalidDocumentList,
+      backToPrev,
+      detailMutate,
+      queryClient,
+      datasetId,
+      documentId,
+      refreshSegmentsTimeout,
+    ],
   )
 
   const parentMode = useMemo(() => {
@@ -359,6 +377,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
                 <>
                   <SegmentAdd
                     importStatus={importStatus}
+                    result={importJob?.result}
                     clearImportStatus={resetImportStatus}
                     showNewSegmentModal={showNewSegmentModal}
                     showBatchModal={showBatchModal}
@@ -433,6 +452,23 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
             </IconButton>
           </div>
         </div>
+        {!!importJob?.result?.errors.length && (
+          <ul
+            aria-live="polite"
+            className="max-h-32 shrink-0 overflow-y-auto border-b border-divider-subtle px-4 py-2 system-sm-regular text-text-secondary"
+          >
+            {importJob.result.errors.map(({ row, message }) => (
+              <li key={`${row}-${message}`}>
+                {row != null && (
+                  <span className="me-1 font-medium">
+                    {t(($) => $['list.batchModal.line'], { ns: 'datasetDocuments', row })}
+                  </span>
+                )}
+                {message}
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="flex flex-1 flex-row" style={{ height: 'calc(100% - 4rem)' }}>
           {isDetailLoading ? (
             <LoadingPlaceholder className="h-full" />

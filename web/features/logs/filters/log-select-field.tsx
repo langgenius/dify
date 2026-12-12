@@ -1,6 +1,7 @@
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -29,10 +30,11 @@ export function LogSelectField<T extends string>({
       onValueChange={(nextValue) => nextValue && onChange(nextValue)}
       disabled={disabled}
     >
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1">
         <SelectLabel>{label}</SelectLabel>
         <SelectTrigger>
           <SelectValue />
+          <SelectIcon />
         </SelectTrigger>
       </div>
       <SelectContent>

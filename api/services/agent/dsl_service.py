@@ -12,7 +12,6 @@ import copy
 import json
 from collections.abc import Mapping
 from typing import Any, cast
-from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, update
@@ -41,9 +40,10 @@ from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.agent_soul_state import agent_soul_has_model
 from models.model import App, AppModelConfig, UploadFile
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
-from models.tools import ToolFile
 from models.workflow import Workflow
-from repositories.agent.agent_package_resources import read_agent_package_source
+from repositories.agent.agent_package_resources import load_package_soul_facts, read_agent_package_source
+from repositories.agent.agent_roster_queries import unique_roster_name
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app, create_hidden_backing_app
 from repositories.agent.agent_skill_bindings import read_package_workspace_skills
 from repositories.external_agents.workflow_bindings import project_external_bindings
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
@@ -51,14 +51,14 @@ from services.agent.dependency_service import extract_agent_soul_dependencies
 from services.agent.dsl_entities import (
     AGENT_NODE_JOB_DSL_KEY,
     AGENT_PACKAGE_REF_KEY,
+    AgentNodeBindingDict,
+    AgentNodeGraphDict,
     AgentPackage,
     AgentPackageMetadata,
     make_portable_agent_package,
-    portable_ref,
 )
-from services.agent.knowledge_datasets import get_tenant_knowledge_dataset_rows
-from services.agent.package_resource_exporter import AgentPackageResourceExporter
-from services.agent.roster_service import AgentRosterService
+from services.agent.package_resource import AgentPackageResourceExporter
+from services.agent.package_soul import resolve_package_soul
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
     merge_workflow_agent_session_policy,
@@ -87,7 +87,7 @@ class AgentDslService:
         self,
         *,
         workflow: Workflow,
-        graph: Mapping[str, Any],
+        graph: AgentNodeGraphDict,
         resource_exporter: AgentPackageResourceExporter | None = None,
     ) -> tuple[dict[str, Any], dict[str, AgentPackage]]:
         """Replace owned bindings with portable packages and their saved node policies.
@@ -156,10 +156,11 @@ class AgentDslService:
                             include_draft=False,
                         ),
                     )
-            node_data["agent_binding"] = {
+            portable_binding: AgentNodeBindingDict = {
                 "binding_type": binding.binding_type.value,
                 AGENT_PACKAGE_REF_KEY: package_ref,
             }
+            node_data["agent_binding"] = portable_binding
             node_job = WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
             node_data[AGENT_NODE_JOB_DSL_KEY] = node_job.model_dump(mode="json")
             apply_workflow_agent_session_policy_to_node_data(node_data=node_data, node_job=node_job)
@@ -200,11 +201,12 @@ class AgentDslService:
             app.app_model_config_id = model_config.id
 
         metadata = package.metadata
-        agent = AgentRosterService(self.session).create_backing_agent_for_app(
+        agent = create_backing_agent_for_app(
+            self.session,
             tenant_id=app.tenant_id,
             account_id=account.id,
             app_id=app.id,
-            name=self.unique_roster_name(tenant_id=app.tenant_id, requested=app.name or metadata.name),
+            name=unique_roster_name(self.session, tenant_id=app.tenant_id, requested=app.name or metadata.name),
             description=app.description or metadata.description,
             role=metadata.role,
             icon_type=self._agent_icon_type(app.icon_type),
@@ -339,11 +341,12 @@ class AgentDslService:
                     tenant_id=workflow.tenant_id,
                     upload_file_ids=tuple(node_job_file_ids),
                 )
-            node_data["agent_binding"] = {
+            inline_binding: AgentNodeBindingDict = {
                 "binding_type": WorkflowAgentBindingType.INLINE_AGENT.value,
                 "agent_id": imported.agent.id,
                 "current_snapshot_id": imported.snapshot.id,
             }
+            node_data["agent_binding"] = inline_binding
             node_data.pop(AGENT_NODE_JOB_DSL_KEY, None)
             warnings.extend(imported.warnings)
 
@@ -485,7 +488,8 @@ class AgentDslService:
         source: AgentSource,
         operation: AgentConfigRevisionOperation,
     ) -> tuple[Agent, AgentConfigSnapshot]:
-        backing_app = AgentRosterService(self.session).create_hidden_backing_app_for_workflow_agent(
+        backing_app = create_hidden_backing_app(
+            self.session,
             tenant_id=workflow.tenant_id,
             account_id=account_id,
             name=metadata.name,
@@ -535,139 +539,13 @@ class AgentDslService:
         package: AgentPackage,
         package_path: str,
     ) -> tuple[AgentSoulConfig, list[DslImportWarning]]:
-        soul_data = package.soul.model_dump(mode="json")
-        dataset_ids = [
-            dataset["id"]
-            for knowledge_set in soul_data.get("knowledge", {}).get("sets", [])
-            for dataset in knowledge_set.get("datasets", [])
-            if dataset.get("id")
-        ]
-        existing = get_tenant_knowledge_dataset_rows(
-            session=self.session,
-            tenant_id=tenant_id,
-            dataset_ids=dataset_ids,
-        )
-        warnings = [
-            DslImportWarning(
-                code=f"agent_{asset.kind}_omitted",
-                path=f"{package_path}.omitted_assets",
-                message=f"Agent {asset.kind} {asset.name!r} was not included in the portable package.",
-                details={"kind": asset.kind, "name": asset.name},
-            )
-            for asset in package.omitted_assets
-        ]
-        warnings.extend(
-            self._mark_missing_package_assets(tenant_id=tenant_id, soul_data=soul_data, package_path=package_path)
-        )
-        for tool_index, tool in enumerate(package.soul.tools.dify_tools):
-            tool_label = tool.tool_name or tool.provider or tool.provider_id
-            warnings.append(
-                DslImportWarning(
-                    code="agent_tool_authorization_required",
-                    path=f"{package_path}.soul.tools.dify_tools.{tool_index}",
-                    message=f"Agent tool {tool_label!r} requires authorization.",
-                    details={
-                        "provider": tool.provider or tool.provider_id,
-                        "tool_name": tool.tool_name,
-                    },
-                )
-            )
-        secret_refs = list(package.soul.env.secret_refs)
-        for cli_tool in package.soul.tools.cli_tools:
-            secret_refs.extend(cli_tool.env.secret_refs)
-        for secret_ref in secret_refs:
-            secret_name = secret_ref.name or secret_ref.env_name or secret_ref.key
-            warnings.append(
-                DslImportWarning(
-                    code="agent_secret_required",
-                    path=f"{package_path}.soul.env.secret_refs",
-                    message=f"Agent secret {secret_name!r} must be configured.",
-                    details={"name": secret_name},
-                )
-            )
-        for contact_index, contact in enumerate(package.soul.human.contacts):
-            warnings.append(
-                DslImportWarning(
-                    code="agent_human_contact_unresolved",
-                    path=f"{package_path}.soul.human.contacts.{contact_index}",
-                    message=f"Human contact {contact.name or contact.email or 'contact'!r} must be reselected.",
-                    details={"name": contact.name, "email": contact.email},
-                )
-            )
-        for set_index, knowledge_set in enumerate(soul_data.get("knowledge", {}).get("sets", [])):
-            for dataset_index, dataset in enumerate(knowledge_set.get("datasets", [])):
-                dataset_id = dataset.get("id")
-                if dataset_id in existing:
-                    continue
-                dataset_name = dataset.get("name") or "Knowledge"
-                dataset["id"] = portable_ref("missing-dataset", f"{dataset_id}:{dataset_name}")
-                warnings.append(
-                    DslImportWarning(
-                        code="agent_knowledge_unresolved",
-                        path=(f"{package_path}.soul.knowledge.sets.{set_index}.datasets.{dataset_index}"),
-                        message=f"Knowledge Base {dataset_name!r} is unavailable in the target workspace.",
-                        details={"name": dataset_name},
-                    )
-                )
-        # A portable configuration carries references, not the source app's
-        # access grants. Require explicit reselection even for a same-tenant
-        # import so import cannot silently publish new knowledge access.
-        for index, space in enumerate(soul_data.get("knowledge", {}).get("spaces", [])):
-            space["is_missing"] = True
-            warnings.append(
-                DslImportWarning(
-                    code="agent_knowledge_fs_rebind_required",
-                    path=f"{package_path}.soul.knowledge.spaces.{index}",
-                    message=f"Agent Knowledge Base {space['name']!r} must be reselected in the target workspace.",
-                    details={"name": space["name"]},
-                )
-            )
-        return AgentSoulConfig.model_validate(soul_data), warnings
+        """Resolve package references against this caller-owned DSL transaction.
 
-    def _mark_missing_package_assets(
-        self,
-        *,
-        tenant_id: str,
-        soul_data: dict[str, Any],
-        package_path: str,
-    ) -> list[DslImportWarning]:
-        """Mark unavailable asset references in place and return import warnings."""
-        warnings: list[DslImportWarning] = []
-        # Legacy DSLs can retain source-workspace ids without an is_missing flag.
-        # Check local records so resources materialized from archives remain usable.
-        asset_refs = [
-            (kind, index, item)
-            for kind, field in (("skill", "config_skills"), ("file", "config_files"))
-            for index, item in enumerate(soul_data[field])
-            if not item["is_missing"]
-        ]
-        for file_kind, model in (("tool_file", ToolFile), ("upload_file", UploadFile)):
-            refs = [(kind, index, item) for kind, index, item in asset_refs if item["file_kind"] == file_kind]
-            valid_ids: set[str] = set()
-            for _, _, item in refs:
-                try:
-                    valid_ids.add(str(UUID(item["file_id"])))
-                except ValueError:
-                    continue
-            existing_ids = (
-                set(self.session.scalars(select(model.id).where(model.tenant_id == tenant_id, model.id.in_(valid_ids))))
-                if valid_ids
-                else set()
-            )
-            for kind, index, item in refs:
-                if item["file_id"] in existing_ids:
-                    continue
-                item["file_id"] = ""
-                item["is_missing"] = True
-                warnings.append(
-                    DslImportWarning(
-                        code=f"agent_{kind}_missing",
-                        path=f"{package_path}.soul.config_{'skills' if kind == 'skill' else 'files'}.{index}",
-                        message=f"Agent {kind} {item['name']!r} is unavailable in the target workspace.",
-                        details={"kind": kind, "name": item["name"]},
-                    )
-                )
-        return warnings
+        Preserve the legacy DSL's transaction participation until that write
+        path is migrated. The shared package policy consumes only detached facts.
+        """
+        facts = load_package_soul_facts(self.session, tenant_id=tenant_id, soul=package.soul)
+        return resolve_package_soul(package=package, package_path=package_path, facts=facts)
 
     def _create_snapshot(
         self,
@@ -715,23 +593,6 @@ class AgentDslService:
         self.session.add(revision)
         self.session.flush()
         return snapshot
-
-    def unique_roster_name(self, *, tenant_id: str, requested: str) -> str:
-        candidates = [requested]
-        for index in range(1, 100):
-            suffix = " import" if index == 1 else f" import {index}"
-            candidates.append(f"{requested[: 255 - len(suffix)]}{suffix}")
-        existing = set(
-            self.session.scalars(
-                select(Agent.name).where(
-                    Agent.tenant_id == tenant_id,
-                    Agent.scope == AgentScope.ROSTER,
-                    Agent.status == AgentStatus.ACTIVE,
-                    Agent.name.in_(candidates),
-                )
-            ).all()
-        )
-        return next(candidate for candidate in candidates if candidate not in existing)
 
     def _require_agent(self, *, tenant_id: str, agent_id: str) -> Agent:
         agent = self.session.scalar(select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).limit(1))

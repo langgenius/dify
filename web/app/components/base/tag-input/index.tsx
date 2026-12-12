@@ -1,5 +1,6 @@
 import type { ChangeEvent, InputHTMLAttributes, KeyboardEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
@@ -37,6 +38,7 @@ const TagInput = ({
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const [value, setValue] = useState('')
   const [focused, setFocused] = useState(false)
+  const clearInputTimeout = useTimeout()
   const isSpecialMode = customizedConfirmKey === 'Tab'
   const inputPlaceholder =
     placeholder ||
@@ -64,11 +66,11 @@ const TagInput = ({
         return
       }
       onChange([...items, valueTrimmed])
-      setTimeout(() => {
+      clearInputTimeout.start(0, () => {
         setValue('')
       })
     },
-    [items, onChange, t, required],
+    [clearInputTimeout, items, onChange, t, required],
   )
   const handleKeyDown = (e: KeyboardEvent) => {
     if (isSpecialMode && e.key === 'Enter') setValue(`${value}↵`)

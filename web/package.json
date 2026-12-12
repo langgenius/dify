@@ -1,6 +1,6 @@
 {
   "name": "dify-web",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "private": true,
   "type": "module",
   "imports": {
@@ -50,6 +50,7 @@
     "@dify/openapi-content-mapper": "workspace:*",
     "@floating-ui/react": "catalog:",
     "@formatjs/intl-localematcher": "catalog:",
+    "@langgenius/dify-ui": "workspace:*",
     "@lexical/code-core": "catalog:",
     "@lexical/link": "catalog:",
     "@lexical/list": "catalog:",
@@ -74,7 +75,6 @@
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-virtual": "catalog:",
     "abcjs": "catalog:",
-    "ahooks": "catalog:",
     "bowser": "catalog:",
     "class-variance-authority": "catalog:",
     "copy-to-clipboard": "catalog:",
@@ -155,7 +155,6 @@
     "@iconify-json/logos": "catalog:",
     "@iconify-json/ri": "catalog:",
     "@langgenius/dev-proxy": "workspace:*",
-    "@langgenius/dify-ui": "workspace:*",
     "@orpc/json-schema": "catalog:",
     "@orpc/openapi": "catalog:",
     "@orpc/server": "catalog:",

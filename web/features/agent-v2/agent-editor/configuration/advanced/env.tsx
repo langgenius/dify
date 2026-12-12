@@ -8,10 +8,12 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useAtomValue, useSetAtom } from 'jotai'
@@ -114,9 +116,12 @@ function EnvEditorScope({
     >
       <SelectTrigger
         aria-label={t(($) => $['agentDetail.configure.advancedSettings.envEditor.scopeSelector'])}
-        className="h-full w-full max-w-none rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover data-popup-open:bg-state-base-hover [&>*:last-child]:size-3.5"
+        className="h-full max-w-none rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover data-popup-open:bg-state-base-hover"
       >
-        {t(($) => $[scopeLabelKeys[scope]])}
+        <SelectValue>{t(($) => $[scopeLabelKeys[scope]])}</SelectValue>
+        <SelectIcon>
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
+        </SelectIcon>
       </SelectTrigger>
       <SelectContent className="min-w-24">
         {envScopeOptions.map((option) => (

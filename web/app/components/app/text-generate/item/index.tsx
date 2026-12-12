@@ -4,7 +4,6 @@ import type { FeedbackType, IChatItem } from '@/app/components/base/chat/chat/ty
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { SiteInfo } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean } from 'ahooks'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChatContext } from '@/app/components/base/chat/chat/context'
@@ -14,7 +13,7 @@ import { useOptionalWebAppConnections } from '@/app/components/share/connections
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useParams } from '@/next/navigation'
-import { fetchTextGenerationMessage } from '@/service/debug'
+import { consoleClient } from '@/service/console'
 import { prepareHumanInputFormSubmission } from '@/service/human-input-submission'
 import {
   AppSourceType,
@@ -120,7 +119,7 @@ const GenerationItem = ({
     setChildFeedback(childFeedback)
   }
 
-  const [isQuerying, { setTrue: startQuerying, setFalse: stopQuerying }] = useBoolean(false)
+  const [isQuerying, setIsQuerying] = useState(false)
 
   const childProps = {
     isInWebApp,
@@ -148,7 +147,7 @@ const GenerationItem = ({
       toast.warning(t(($) => $['errorMessage.waitForResponse'], { ns: 'appDebug' }))
       return
     }
-    startQuerying()
+    setIsQuerying(true)
     try {
       const res: any = await fetchMoreLikeThis(messageId, appSourceType, installedAppId)
       setCompletionRes(res.answer)
@@ -159,7 +158,7 @@ const GenerationItem = ({
     } catch (error) {
       reportRequestError(error)
     } finally {
-      stopQuerying()
+      setIsQuerying(false)
     }
   }
 
@@ -181,11 +180,10 @@ const GenerationItem = ({
 
   const handleOpenLog = async () => {
     if (!onOpenLog) return
-    let data: Awaited<ReturnType<typeof fetchTextGenerationMessage>>
+    let data: Awaited<ReturnType<typeof consoleClient.apps.byAppId.messages.byMessageId.get>>
     try {
-      data = await fetchTextGenerationMessage({
-        appId: params.appId as string,
-        messageId: messageId!,
+      data = await consoleClient.apps.byAppId.messages.byMessageId.get({
+        params: { app_id: params.appId as string, message_id: messageId! },
       })
     } catch (error) {
       reportRequestError(error)

@@ -63,26 +63,24 @@ const NoData = ({ onConfig, provider }: Props) => {
   if (!currentProvider) return null
 
   return (
-    <>
-      <div className="mt-4 max-w-160 rounded-2xl bg-workflow-process-bg p-6">
-        <div className="flex h-12 w-12 items-center justify-center rounded-[10px] border-[0.5px] border-components-card-border bg-components-card-bg shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px]">
-          {currentProvider.emoji}
-        </div>
-        <div className="mt-2 mb-1 flex flex-col gap-y-1 pt-1 pb-3">
-          <span className="system-md-semibold text-text-secondary">
-            {currentProvider.title}
-            <span
-              aria-hidden
-              className="relative -inset-s-1.5 -top-2.5 i-custom-vender-line-others-icon-3-dots inline-block h-4 w-4 align-middle"
-            />
-          </span>
-          <div className="system-sm-regular text-text-tertiary">{currentProvider.description}</div>
-        </div>
-        <Button variant="primary" onClick={onConfig}>
-          {t(($) => $[`${I18N_PREFIX}.configure`], { ns: 'datasetCreation' })}
-        </Button>
+    <div className="mt-4 max-w-160 rounded-2xl bg-workflow-process-bg p-6">
+      <div className="flex h-12 w-12 items-center justify-center rounded-[10px] border-[0.5px] border-components-card-border bg-components-card-bg shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px]">
+        {currentProvider.emoji}
       </div>
-    </>
+      <div className="mt-2 mb-1 flex flex-col gap-y-1 pt-1 pb-3">
+        <span className="system-md-semibold text-text-secondary">
+          {currentProvider.title}
+          <span
+            aria-hidden
+            className="relative -inset-s-1.5 -top-2.5 i-custom-vender-line-others-icon-3-dots inline-block h-4 w-4 align-middle"
+          />
+        </span>
+        <div className="system-sm-regular text-text-tertiary">{currentProvider.description}</div>
+      </div>
+      <Button variant="primary" onClick={onConfig}>
+        {t(($) => $[`${I18N_PREFIX}.configure`], { ns: 'datasetCreation' })}
+      </Button>
+    </div>
   )
 }
 export default memo(NoData)

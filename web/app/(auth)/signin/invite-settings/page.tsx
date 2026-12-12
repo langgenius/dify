@@ -9,6 +9,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -35,7 +36,7 @@ import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { getBrowserTimezone } from '@/utils/timezone'
 import { basePath } from '@/utils/var'
-import { resolvePostLoginRedirect } from '../utils/post-login-redirect'
+import { resolvePostLoginRedirect } from '../_utils/post-login-redirect'
 
 const languageItems = languages
   .filter((item) => item.supported)
@@ -244,6 +245,7 @@ export default function InviteSettingsPage() {
                 <SelectLabel>{t(($) => $.interfaceLanguage, { ns: 'login' })}</SelectLabel>
                 <SelectTrigger>
                   <SelectValue<Locale> />
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {languageItems.map((item) => (

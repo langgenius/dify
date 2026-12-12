@@ -17,10 +17,10 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -36,13 +36,9 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const endpointNameId = useId()
   const endpointID = data.id
-  const [isShowDisableConfirm, { setTrue: showDisableConfirm, setFalse: hideDisableConfirm }] =
-    useBoolean(false)
+  const [isShowDisableConfirm, setIsShowDisableConfirm] = useState(false)
   const deleteActionsRef = useRef<AlertDialogActions>(null)
-  const [
-    isShowEndpointModal,
-    { setTrue: showEndpointModalConfirm, setFalse: hideEndpointModalConfirm },
-  ] = useBoolean(false)
+  const [isShowEndpointModal, setIsShowEndpointModal] = useState(false)
   const showSaveError = (error: unknown) => {
     toast.error(
       getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
@@ -57,7 +53,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
   const { mutate: disableEndpoint, isPending: isDisabling } = useMutation(
     consoleQuery.workspaces.current.endpoints.disable.post.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: hideDisableConfirm,
+      onSuccess: () => setIsShowDisableConfirm(false),
       onError: showSaveError,
     }),
   )
@@ -71,31 +67,24 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
   const { mutate: updateEndpoint, isPending: isUpdating } = useMutation(
     consoleQuery.workspaces.current.endpoints.byId.patch.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: hideEndpointModalConfirm,
+      onSuccess: () => setIsShowEndpointModal(false),
       onError: showSaveError,
     }),
   )
   const handleSwitch = (enabled: boolean) => {
     if (enabled) enableEndpoint({ body: { endpoint_id: endpointID } })
-    else showDisableConfirm()
+    else setIsShowDisableConfirm(true)
   }
 
   const [isCopied, setIsCopied] = useState(false)
+  const copyResetTimeout = useTimeout()
   const handleCopy = (value: string) => {
     copy(value)
     setIsCopied(true)
+    copyResetTimeout.start(2000, () => {
+      setIsCopied(false)
+    })
   }
-
-  useEffect(() => {
-    if (isCopied) {
-      const timer = setTimeout(() => {
-        setIsCopied(false)
-      }, 2000)
-      return () => {
-        clearTimeout(timer)
-      }
-    }
-  }, [isCopied])
 
   const copyLabel = t(($) => $[`operation.${isCopied ? 'copied' : 'copy'}`], { ns: 'common' })
 
@@ -117,7 +106,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
           >
             <IconButton
               aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${data.name}`}
-              onClick={showEndpointModalConfirm}
+              onClick={() => setIsShowEndpointModal(true)}
               disabled={isUpdating}
               focusableWhenDisabled
             >
@@ -230,7 +219,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
       </div>
       <AlertDialog
         open={isShowDisableConfirm}
-        onOpenChange={(open) => !open && hideDisableConfirm()}
+        onOpenChange={(open) => !open && setIsShowDisableConfirm(false)}
       >
         <AlertDialogContent backdropProps={{ forceRender: true }}>
           <AlertDialogHeader>
@@ -259,7 +248,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
         open={isShowEndpointModal}
         settings={data.declaration?.settings ?? []}
         defaultValues={{ ...data.settings, name: data.name }}
-        onCancel={hideEndpointModalConfirm}
+        onCancel={() => setIsShowEndpointModal(false)}
         onSaved={(body) => updateEndpoint({ params: { id: endpointID }, body })}
         isPending={isUpdating}
         pluginDetail={pluginDetail}

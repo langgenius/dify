@@ -7,7 +7,7 @@ function InlineCode({ className, ...props }: React.ComponentProps<'code'>) {
   return (
     <code
       className={cn(
-        'docs-inline-code rounded-md bg-background-section-burn box-decoration-clone px-1 py-0.5 wrap-anywhere text-text-primary [a_&]:text-current',
+        'docs-inline-code rounded-md bg-background-section-burn box-decoration-clone px-1 py-0.5 wrap-anywhere text-text-primary in-[a]:text-current',
         className,
       )}
       {...props}

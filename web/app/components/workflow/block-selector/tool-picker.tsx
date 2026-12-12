@@ -7,8 +7,7 @@ import type { BlockEnum } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dynamic from 'next/dynamic'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,12 +15,12 @@ import { PluginSearchInput } from '@/app/components/plugins/plugin-search-input'
 import EditCustomToolModal from '@/app/components/tools/edit-custom-collection-modal'
 import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
+import { toCustomCollectionCreateBody } from '@/app/components/tools/utils/request-body'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
 import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { createCustomCollection } from '@/service/tools'
 
 const ToolBrowser = dynamic(() => import('./tool-browser'), {
   loading: () => <div className="h-24 animate-pulse rounded-lg bg-background-section" />,
@@ -133,24 +132,21 @@ export function ToolPickerContent({
     onSelectMultiple(tools)
   }
 
-  const [
-    isShowEditCollectionToolModal,
-    { setFalse: hideEditCustomCollectionModal, setTrue: showEditCustomCollectionModal },
-  ] = useBoolean(false)
+  const [isShowEditCollectionToolModal, setIsShowEditCollectionToolModal] = useState(false)
+  const { mutateAsync: createCustomCollection } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.api.add.post.mutationOptions(),
+  )
 
   const doCreateCustomToolCollection = async (data: CustomCollectionBackend) => {
     if (!canManageTools) return
 
     try {
-      await createCustomCollection(data)
+      await createCustomCollection({ body: toCustomCollectionCreateBody(data) })
     } catch (error) {
       reportRequestError(error)
       return
     }
-    hideEditCustomCollectionModal()
-    void invalidateQueryKeys(queryClient, [
-      consoleQuery.workspaces.current.tools.api.get.queryKey(),
-    ])
+    setIsShowEditCollectionToolModal(false)
   }
 
   return (
@@ -160,7 +156,7 @@ export function ToolPickerContent({
           open={isShowEditCollectionToolModal}
           dialogClassName="bg-background-overlay"
           payload={null}
-          onHide={hideEditCustomCollectionModal}
+          onHide={() => setIsShowEditCollectionToolModal(false)}
           onAdd={doCreateCustomToolCollection}
         />
       )}
@@ -189,7 +185,7 @@ export function ToolPickerContent({
               size="md"
               aria-label={t(($) => $['addToolModal.custom.tip'], { ns: 'tools' })}
               className="shrink-0 rounded-full"
-              onClick={showEditCustomCollectionModal}
+              onClick={() => setIsShowEditCollectionToolModal(true)}
             >
               <span className="i-ri-add-line size-4" aria-hidden />
             </IconButton>

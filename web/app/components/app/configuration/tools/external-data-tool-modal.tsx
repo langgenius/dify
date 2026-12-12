@@ -4,6 +4,7 @@ import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialo
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -137,11 +138,9 @@ const ExternalDataToolModal = ({
             defaultValue={localeData.type}
             onValueChange={(value) => value && handleDataTypeChange(value)}
           >
-            <SelectTrigger
-              className="w-full"
-              aria-label={t(($) => $['apiBasedExtension.type'], { ns: 'common' })}
-            >
+            <SelectTrigger aria-label={t(($) => $['apiBasedExtension.type'], { ns: 'common' })}>
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent className="w-88.5">
               {providers.map((option) => (
@@ -188,8 +187,8 @@ const ExternalDataToolModal = ({
                 className="shrink-0 rounded-lg"
               >
                 <IconPickerIcon
-                  size="large"
-                  className="h-9! w-9! rounded-lg border-[0.5px] border-components-panel-border"
+                  size="medium"
+                  className="rounded-lg border-[0.5px] border-components-panel-border"
                 />
               </IconPickerTrigger>
               <IconPickerContent enableImageUpload={false} />

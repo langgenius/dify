@@ -6,15 +6,14 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useHover } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop } from 'es-toolkit/function'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import PickerStructurePanel from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/picker'
-import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
 import { VarType } from '@/app/components/workflow/types'
 import { Type } from '../../../llm/types'
 import ManageInputField from './manage-input-field'
+import PickerStructurePanel from './object-child-tree-panel/picker'
 import { varTypeToStructType } from './utils'
 import {
   filterReferenceVars,
@@ -22,7 +21,9 @@ import {
   getVariableCategory,
   getVariableDisplayName,
   normalizeSpecialVariableSelector,
+  resolveSelectedChildVar,
 } from './var-reference-vars.helpers'
+import VariableIconWithColor from './variable-label/variable-icon-with-color'
 
 const VAR_SEARCH_INPUT_CLASS_NAME = 'var-search-input'
 export const VAR_REFERENCE_CHILD_POPUP_CLASS_NAME = 'var-reference-vars-child-popup'
@@ -176,23 +177,25 @@ const Item = ({
     return objStructuredOutput
   })()
 
-  const itemRef = useRef<HTMLButtonElement>(null)
+  const leaveTimeout = useTimeout()
   const [isItemHovering, setIsItemHovering] = useState(false)
-  useHover(itemRef, {
-    onChange: (hovering) => {
-      if (hovering) {
-        setIsItemHovering(true)
-      } else {
-        if (isObj || isStructureOutput) {
-          setTimeout(() => {
-            setIsItemHovering(false)
-          }, 100)
-        } else {
-          setIsItemHovering(false)
-        }
-      }
-    },
-  })
+
+  const handleMouseEnter = () => {
+    leaveTimeout.clear()
+    setIsItemHovering(true)
+    onActivate?.()
+  }
+
+  const handleMouseLeave = () => {
+    if (isObj || isStructureOutput) {
+      leaveTimeout.start(100, () => {
+        setIsItemHovering(false)
+      })
+    } else {
+      leaveTimeout.clear()
+      setIsItemHovering(false)
+    }
+  }
   const [isChildrenHovering, setIsChildrenHovering] = useState(false)
   const isHovering = isItemHovering || isChildrenHovering
   const open = (isObj || isStructureOutput) && isHovering
@@ -221,7 +224,6 @@ const Item = ({
   const itemTrigger = (
     <button
       type="button"
-      ref={itemRef}
       className={cn(
         isObj || isStructureOutput ? 'pe-1' : 'pe-4.5',
         isHovering || isSelected
@@ -234,7 +236,8 @@ const Item = ({
       )}
       data-selected={isSelected ? 'true' : 'false'}
       onClick={handleChosen}
-      onMouseEnter={onActivate}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
       onMouseDown={(e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -321,12 +324,13 @@ const Item = ({
             }}
             payload={structuredOutput!}
             onHovering={setIsChildrenHovering}
-            onSelect={(valueSelector) => {
+            onSelect={(valueSelector, field) => {
               const selector = filterVar
                 ? normalizeSpecialVariableSelector(valueSelector)
                 : valueSelector
-              if (filterVar && !filterVar(itemData, selector)) return
-              onChange(selector, itemData)
+              const selectedItem = resolveSelectedChildVar(itemData, valueSelector, field)
+              if (filterVar && !filterVar(selectedItem, selector)) return
+              onChange(selector, selectedItem)
             }}
           />
         )}

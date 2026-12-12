@@ -8,6 +8,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node-data-update'
 import useOneStepRun from '@/app/components/workflow/nodes/_base/hooks/use-one-step-run'
+import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
+import getAgentV2SingleRunFormParams, {
+  getAgentV2SingleRunInputs,
+} from '@/app/components/workflow/nodes/agent-v2/use-single-run-form-params'
 import useVariableAssignerSingleRunFormParams from '@/app/components/workflow/nodes/assigner/use-single-run-form-params'
 import useCodeSingleRunFormParams from '@/app/components/workflow/nodes/code/use-single-run-form-params'
 import useDocExtractorSingleRunFormParams from '@/app/components/workflow/nodes/document-extractor/use-single-run-form-params'
@@ -139,7 +143,8 @@ const createGetDataForCheckMoreHook = <T>(nodeType: BlockEnum) => {
 
 type Params<T> = Omit<OneStepRunParams<T>, 'isRunAfterSingleRun'>
 const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
-  const { conversationVars, systemVars, hasSetInspectVar } = useInspectVarsCrud()
+  const { conversationVars, systemVars, hasSetInspectVar, nodesWithInspectVars } =
+    useInspectVarsCrud()
   const blockType = isHumanInputV2NodeData(oneStepRunParams.data)
     ? BlockEnum.HumanInputV2
     : oneStepRunParams.data.type
@@ -162,6 +167,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   const { handleNodeDataUpdate } = useNodeDataUpdate()
   const externalSubmissionRef = useRef<string | undefined>(undefined)
   const externalScope = getExternalAgentSingleRunScope(resource, id, data)
+  const isNativeAgent = !externalScope && isAgentV2NodeData(data)
   const currentSingleRunScope = externalScope ?? null
   const [singleRunTabScope, setSingleRunTabScope] = useState<string | null>()
   const isRunAfterSingleRun = singleRunTabScope === currentSingleRunScope
@@ -224,6 +230,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
     hideSingleRun,
     handleRun: doCallRunApi,
     getInputVars,
+    getInputVarsFromSelectors,
     toVarInputs,
     varSelectorsToVarInputs,
     runInputData,
@@ -240,13 +247,16 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   const nodeInfo = runResult
   const useSingleRunFormParams = externalScope
     ? getExternalAgentSingleRunFormParams
-    : createSingleRunFormParamsHook(blockType)
+    : isNativeAgent
+      ? getAgentV2SingleRunFormParams
+      : createSingleRunFormParamsHook(blockType)
   const { ...singleRunParams } = useSingleRunFormParams({
     id,
     payload: data,
     runInputData,
     runInputDataRef,
     getInputVars,
+    getInputVarsFromSelectors,
     setRunInputData,
     toVarInputs,
     varSelectorsToVarInputs,
@@ -325,24 +335,38 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
     [queryClient, id, resource],
   )
 
-  const handleRunWithParams = async (data: Record<string, any>) => {
-    if (singleRunDisabledReason || externalIsBusy()) return
-    if (blockIfChecklistFailed()) return
-    const { isValid } = checkValid()
-    if (!isValid) return
-    setNodeRunning()
-    setIsRunAfterSingleRun(true)
-    setTabType(TabType.lastRun)
-    callRunApi(data, () => {
-      invalidLastRun()
-    })
-    hideSingleRun()
-  }
-
   const handleTabClicked = useCallback((type: TabType) => {
     setSingleRunTabScope(undefined)
     setTabType(type)
   }, [])
+
+  const hasDraftValue = ([nodeId, name, ...path]: ValueSelector) => {
+    if (!nodeId || !name) return false
+    if (!isNativeAgent) return hasSetInspectVar(nodeId, name, systemVars, conversationVars)
+
+    const vars =
+      nodeId === 'conversation'
+        ? conversationVars
+        : nodeId === 'sys'
+          ? systemVars
+          : nodesWithInspectVars.find((node) => node.nodeId === nodeId)?.vars
+    const targetVar = vars?.find(({ selector }) => {
+      const draftName = selector[1]
+      return (nodeId === 'sys' ? draftName?.replace('sys.', '') : draftName) === name
+    })
+    if (!targetVar) return false
+    if (path.length === 0) return true
+    // The server loads full draft values when the inspector only has a summary or preview.
+    if (!Object.hasOwn(targetVar, 'value') || targetVar.is_truncated) return true
+
+    let value = targetVar.value
+    for (const key of path) {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, key))
+        return false
+      value = value[key]
+    }
+    return value !== undefined
+  }
 
   const getExistVarValuesInForms = (forms: FormProps[]) => {
     if (!forms || forms.length === 0) return []
@@ -357,14 +381,12 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
           ? singleRunParams?.getDependentVar(variable) || []
           : variable.slice(1, -1).split('.')
         if (!selector || selector.length === 0) return
-        const [nodeId, varName] = selector.slice(0, 2)
-        if (!isStartNode && nodeId === id) {
+        if (!isStartNode && selector[0] === id) {
           // inner vars like loop vars
           values[variable] = true
           return
         }
-        const inspectVarValue = hasSetInspectVar(nodeId, varName, systemVars, conversationVars) // also detect system var , env and  conversation var
-        if (inspectVarValue) values[variable] = true
+        if (hasDraftValue(selector)) values[variable] = true
       })
       return values
     })
@@ -373,11 +395,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
 
   const isAllVarsHasValue = (vars?: ValueSelector[]) => {
     if (!vars || vars.length === 0) return true
-    return vars.every((varItem) => {
-      const [nodeId, varName] = varItem.slice(0, 2)
-      const inspectVarValue = hasSetInspectVar(nodeId!, varName!, systemVars, conversationVars) // also detect system var , env and  conversation var
-      return inspectVarValue
-    })
+    return vars.every(hasDraftValue)
   }
 
   const isSomeVarsHasValue = (vars?: ValueSelector[]) => {
@@ -415,6 +433,23 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
     })
   }
 
+  const handleRunWithParams = async (data: Record<string, any>) => {
+    if (singleRunDisabledReason || externalIsBusy()) return
+    if (blockIfChecklistFailed()) return
+    const { isValid } = checkValid()
+    if (!isValid) return
+    setNodeRunning()
+    setIsRunAfterSingleRun(true)
+    setTabType(TabType.lastRun)
+    const inputs = isNativeAgent
+      ? getAgentV2SingleRunInputs(getFilteredExistVarForms(singleRunParams.forms), data)
+      : data
+    callRunApi(inputs, () => {
+      void invalidLastRun()
+    })
+    hideSingleRun()
+  }
+
   const handleAfterCustomSingleRun = async () => {
     if (blockType === BlockEnum.HumanInputV2) {
       await fetchInspectVars({})
@@ -424,13 +459,13 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
       hideSingleRun()
       return
     }
-    invalidLastRun()
+    void invalidLastRun()
     setTabType(TabType.lastRun)
     hideSingleRun()
   }
 
   const showSingleRunWithDraftSync = () => {
-    handleSyncWorkflowDraft(true)
+    void handleSyncWorkflowDraft(true)
     showSingleRun()
   }
 
@@ -455,7 +490,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
       callRunApi({}, async () => {
         setIsRunAfterSingleRun(true)
         setNodeRunning()
-        invalidLastRun()
+        void invalidLastRun()
         setTabType(TabType.lastRun)
       })
     } else {

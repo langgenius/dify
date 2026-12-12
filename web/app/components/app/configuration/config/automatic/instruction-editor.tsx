@@ -26,6 +26,8 @@ type Props = {
 
 const i18nPrefix = 'generate'
 
+const defaultGetVarType = (): Type => Type.string
+
 const InstructionEditor = ({
   'aria-labelledby': ariaLabelledBy,
   editorKey,
@@ -34,7 +36,7 @@ const InstructionEditor = ({
   onChange,
   availableVars,
   availableNodes,
-  getVarType = () => Type.string,
+  getVarType = defaultGetVarType,
   isShowCurrentBlock,
   isShowLastRunBlock,
 }: Props) => {
@@ -120,7 +122,7 @@ const InstructionEditor = ({
       />
       <div className="absolute inset-s-4 bottom-0 flex h-8 items-center space-x-0.5 system-xs-regular text-components-input-text-placeholder">
         <span>{t(($) => $['generate.press'], { ns: 'appGeneration' })}</span>
-        <Kbd className="text-text-placeholder">/</Kbd>
+        <Kbd>/</Kbd>
         <span>{t(($) => $['generate.to'], { ns: 'appGeneration' })}</span>
         <button
           type="button"

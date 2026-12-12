@@ -1,6 +1,6 @@
 {
   "name": "@langgenius/dify-ui",
-  "version": "0.1.1",
+  "version": "0.3.0",
   "description": "Dify design system primitives, design tokens and Tailwind CSS v4 styles, built on Base UI.",
   "keywords": [
     "base-ui",
@@ -22,7 +22,8 @@
   },
   "files": [
     "CHANGELOG.md",
-    "dist"
+    "dist",
+    "docs"
   ],
   "type": "module",
   "sideEffects": [
@@ -33,6 +34,7 @@
     "./alert-dialog": "./src/alert-dialog/index.tsx",
     "./autocomplete": "./src/autocomplete/index.tsx",
     "./avatar": "./src/avatar/index.tsx",
+    "./badge": "./src/badge/index.tsx",
     "./breadcrumb": "./src/breadcrumb/index.tsx",
     "./button": "./src/button/index.tsx",
     "./checkbox": "./src/checkbox/index.tsx",
@@ -85,6 +87,7 @@
     "./use-merged-refs": "./src/use-merged-refs.ts",
     "./use-ref-with-init": "./src/use-ref-with-init.ts",
     "./use-render": "./src/use-render.ts",
+    "./use-timeout": "./src/use-timeout.ts",
     "./package.json": "./package.json",
     "./styles.css": "./src/styles/styles.css"
   },
@@ -94,6 +97,7 @@
       "./alert-dialog": "./dist/alert-dialog/index.js",
       "./autocomplete": "./dist/autocomplete/index.js",
       "./avatar": "./dist/avatar/index.js",
+      "./badge": "./dist/badge/index.js",
       "./breadcrumb": "./dist/breadcrumb/index.js",
       "./button": "./dist/button/index.js",
       "./checkbox": "./dist/checkbox/index.js",
@@ -146,6 +150,7 @@
       "./use-merged-refs": "./dist/use-merged-refs/index.js",
       "./use-ref-with-init": "./dist/use-ref-with-init/index.js",
       "./use-render": "./dist/use-render/index.js",
+      "./use-timeout": "./dist/use-timeout/index.js",
       "./package.json": "./package.json",
       "./styles.css": "./dist/styles/styles.css"
     },
@@ -153,7 +158,8 @@
   },
   "scripts": {
     "gen:icons": "node ./scripts/generate-icons.ts && vp fmt src/styles/icons.css",
-    "prepack": "vp pack",
+    "pack:docs": "vp run @langgenius/dify-ui-docs#build && vp run @langgenius/dify-ui-docs#export:package-docs",
+    "prepack": "vp run pack:docs && vp pack",
     "test": "vp test --project unit",
     "test:visual": "vp test run --project visual --passWithNoTests",
     "test:visual:update": "vp test run --project visual --update --passWithNoTests",

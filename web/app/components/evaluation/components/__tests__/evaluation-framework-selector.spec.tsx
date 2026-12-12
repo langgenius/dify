@@ -34,4 +34,27 @@ describe('EvaluationFrameworkSelector', () => {
     expect(trigger).toHaveTextContent('Ragas')
     expect(screen.getByText('Saved')).toBeInTheDocument()
   })
+
+  it('marks the field as required without adding the marker to its name', () => {
+    act(() => useEvaluationStore.getState().ensureResource('apps', 'app-1'))
+    render(<EvaluationFrameworkSelector resourceType="apps" resourceId="app-1" />)
+
+    expect(
+      screen.getByRole('combobox', { name: 'evaluation.judgeFramework.title' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('evaluation.judgeFramework.title').textContent).toBe(
+      'evaluation.judgeFramework.title',
+    )
+    expect(screen.getByText('*')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('explains the framework choice', async () => {
+    const user = userEvent.setup()
+    act(() => useEvaluationStore.getState().ensureResource('apps', 'app-1'))
+    render(<EvaluationFrameworkSelector resourceType="apps" resourceId="app-1" />)
+
+    await user.click(screen.getByRole('button', { name: 'evaluation.judgeFramework.title' }))
+
+    expect(await screen.findByText('evaluation.judgeFramework.description')).toBeInTheDocument()
+  })
 })

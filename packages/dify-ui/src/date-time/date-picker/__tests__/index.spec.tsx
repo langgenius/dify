@@ -4,9 +4,9 @@ import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../../test-utils/a11y-test'
 import { Button } from '../../../button'
 import { DirectionProvider } from '../../../direction-provider'
-import { expectA11yThemes } from '../../../internal/a11y-test'
 import {
   DateTimePicker,
   DateTimePickerContent,
@@ -24,8 +24,10 @@ import {
   DatePickerClear,
   DatePickerContent,
   DatePickerGroup,
+  DatePickerIcon,
   DatePickerLabel,
   DatePickerTrigger,
+  DatePickerValue,
 } from '../index'
 
 it('confirms the selected day without clearing it or emitting a duplicate change', async () => {
@@ -44,6 +46,30 @@ it('confirms the selected day without clearing it or emitting a duplicate change
   await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
   await expect.element(trigger).toHaveFocus()
   expect(changed).not.toHaveBeenCalled()
+})
+
+it('applies truncation layout styles on DatePickerValue and merges caller className', async () => {
+  const screen = await render(
+    <div style={{ width: '160px' }}>
+      <DatePicker defaultValue="2025-01-15">
+        <DatePickerLabel className="sr-only">Date</DatePickerLabel>
+        <DatePickerTrigger className="w-full">
+          <DatePickerValue data-testid="picker-value" className="text-end">
+            A very long formatted date label that should truncate
+          </DatePickerValue>
+          <DatePickerIcon />
+        </DatePickerTrigger>
+      </DatePicker>
+    </div>,
+  )
+
+  const style = getComputedStyle(screen.getByTestId('picker-value').element())
+  expect(style.minWidth).toBe('0px')
+  expect(style.flexGrow).toBe('1')
+  expect(style.overflow).toBe('hidden')
+  expect(style.textOverflow).toBe('ellipsis')
+  expect(style.whiteSpace).toBe('nowrap')
+  expect(style.textAlign).toBe('end')
 })
 
 it('preserves localized today and selection semantics in the styled day button', async () => {

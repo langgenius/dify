@@ -480,65 +480,44 @@ describe('Clear in the field group', () => {
     return { changed, trigger, clear, icon }
   }
 
-  it('takes the trailing icon place on hover and keyboard focus without leaving the accessibility tree', async () => {
+  it('shows Clear in place of the trailing icon whenever a value is set and restores the icon once cleared', async () => {
     const { trigger, clear, icon } = await renderFilled()
-    expect(getComputedStyle(clear).opacity).toBe('0')
-    expect(getComputedStyle(icon).visibility).toBe('visible')
-
-    await userEvent.hover(trigger)
     expect(getComputedStyle(clear).opacity).toBe('1')
+    expect(getComputedStyle(clear).visibility).toBe('visible')
     expect(getComputedStyle(icon).visibility).toBe('hidden')
 
-    await userEvent.unhover(trigger)
-    expect(getComputedStyle(clear).opacity).toBe('0')
     trigger.focus()
     await userEvent.tab()
     expect(clear).toHaveFocus()
-    expect(getComputedStyle(clear).opacity).toBe('1')
+    await userEvent.keyboard('{Enter}')
+
+    expect(clear).not.toBeInTheDocument()
+    expect(getComputedStyle(icon).visibility).toBe('visible')
   })
 
-  it('hides Clear after closing the popup by pointer, while keeping it visible on keyboard close', async () => {
-    const animationsFlag = globalThis as typeof globalThis & {
-      BASE_UI_ANIMATIONS_DISABLED?: boolean
-    }
-    const previousAnimationsDisabled = animationsFlag.BASE_UI_ANIMATIONS_DISABLED
-    animationsFlag.BASE_UI_ANIMATIONS_DISABLED = false
-    try {
-      const screen = await render(
-        <div>
-          <div data-testid="outside">Outside</div>
-          <DatePicker defaultValue="2025-01-15">
-            <DatePickerLabel className="sr-only">Date</DatePickerLabel>
-            <Parts />
-          </DatePicker>
-        </div>,
-      )
-      const trigger = screen.getByRole('button', { name: /^Date / })
-      const clear = screen.getByRole('button', { name: 'Clear date' }).element()
-      const icon = trigger.element().querySelector('[aria-hidden="true"]')!
-      const outside = screen.getByTestId('outside')
+  it('hides Clear and keeps the trailing icon visible when disabled or read-only', async () => {
+    const screen = await render(
+      <div>
+        <DatePicker defaultValue="2025-01-15" disabled>
+          <DatePickerLabel className="sr-only">Disabled date</DatePickerLabel>
+          <Parts />
+        </DatePicker>
+        <DatePicker defaultValue="2025-01-15" readOnly>
+          <DatePickerLabel className="sr-only">Read-only date</DatePickerLabel>
+          <Parts />
+        </DatePicker>
+      </div>,
+    )
+    const disabledTrigger = screen.getByRole('button', { name: /^Disabled date / }).element()
+    const disabledClear = screen.container.querySelector('[data-dify-picker-clear]')!
+    const disabledIcon = disabledTrigger.querySelector('[aria-hidden="true"]')!
+    expect(getComputedStyle(disabledClear).visibility).toBe('hidden')
+    expect(getComputedStyle(disabledIcon).visibility).toBe('visible')
 
-      await trigger.click()
-      await outside.click()
-      await expect.element(trigger).toHaveFocus()
-      expect(getComputedStyle(clear).opacity).toBe('0')
-      expect(getComputedStyle(icon).visibility).toBe('visible')
-
-      await trigger.click()
-      await trigger.click()
-      await userEvent.hover(outside)
-      await expect.element(trigger).toHaveFocus()
-      expect(getComputedStyle(clear).opacity).toBe('0')
-      expect(getComputedStyle(icon).visibility).toBe('visible')
-
-      await trigger.click()
-      await userEvent.keyboard('{Escape}')
-      await expect.element(trigger).toHaveFocus()
-      expect(getComputedStyle(clear).opacity).toBe('1')
-      expect(getComputedStyle(icon).visibility).toBe('hidden')
-    } finally {
-      animationsFlag.BASE_UI_ANIMATIONS_DISABLED = previousAnimationsDisabled
-    }
+    const readOnlyTrigger = screen.getByRole('button', { name: /^Read-only date / }).element()
+    const readOnlyIcon = readOnlyTrigger.querySelector('[aria-hidden="true"]')!
+    expect(getComputedStyle(readOnlyIcon).visibility).toBe('visible')
+    expect(screen.container.querySelectorAll('[data-dify-picker-clear]')).toHaveLength(1)
   })
 
   it('clears from the full field height at the trailing edge, not from the value text', async () => {

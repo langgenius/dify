@@ -3,7 +3,7 @@ import { QueryClient, QueryErrorResetBoundary } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import CommonLayoutError from '@/app/(commonLayout)/error'
+import ConsoleError from '@/app/(console)/error'
 import AppError from '@/app/error'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 
@@ -22,7 +22,7 @@ const routeErrors = [
   },
   {
     name: 'common layout error',
-    renderError: (props: ErrorRecoveryProps) => <CommonLayoutError {...props} />,
+    renderError: (props: ErrorRecoveryProps) => <ConsoleError {...props} />,
   },
 ]
 

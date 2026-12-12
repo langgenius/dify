@@ -2,12 +2,13 @@ import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Field, FieldLabel } from '../../field'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   Autocomplete,
   AutocompleteClear,
   AutocompleteEmpty,
+  AutocompleteIcon,
   AutocompleteInput,
   AutocompleteInputGroup,
   AutocompleteItem,
@@ -22,7 +23,7 @@ import {
   useAutocompleteFilteredItems,
 } from '../index'
 
-function AutocompleteTypeExamples() {
+export function AutocompleteTypeExamples() {
   const filteredItems = useAutocompleteFilteredItems<string>()
 
   // @ts-expect-error internally filtered items are read-only
@@ -30,8 +31,6 @@ function AutocompleteTypeExamples() {
 
   return null
 }
-
-void AutocompleteTypeExamples
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
@@ -202,6 +201,62 @@ describe('Autocomplete wrappers', () => {
       await expect
         .element(screen.getByRole('button', { name: 'Trigger from label' }))
         .not.toHaveAttribute('aria-label')
+    })
+
+    it('should render AutocompleteIcon with default chevron, support custom children, and react to open trigger state', async () => {
+      const screen = await renderWithSafeViewport(
+        <React.Fragment>
+          <Autocomplete items={['workflow', 'dataset']} defaultValue="">
+            <AutocompleteInputGroup>
+              <AutocompleteInput aria-label="Search suggestions" />
+              <AutocompleteTrigger aria-label="Toggle suggestions">
+                <AutocompleteIcon />
+              </AutocompleteTrigger>
+            </AutocompleteInputGroup>
+            <AutocompletePortal>
+              <AutocompletePositioner>
+                <AutocompletePopup>
+                  <AutocompleteList>
+                    <AutocompleteItem value="workflow">Workflow</AutocompleteItem>
+                  </AutocompleteList>
+                </AutocompletePopup>
+              </AutocompletePositioner>
+            </AutocompletePortal>
+          </Autocomplete>
+          <Autocomplete items={['workflow']} defaultValue="">
+            <AutocompleteInputGroup>
+              <AutocompleteInput aria-label="Custom icon search" />
+              <AutocompleteTrigger aria-label="Custom toggle">
+                <AutocompleteIcon>
+                  <span data-testid="custom-autocomplete-icon">+</span>
+                </AutocompleteIcon>
+              </AutocompleteTrigger>
+            </AutocompleteInputGroup>
+          </Autocomplete>
+        </React.Fragment>,
+      )
+
+      const trigger = screen.getByRole('button', { name: 'Toggle suggestions' })
+      const triggerElement = trigger.element()
+      const icon = triggerElement.querySelector(
+        '[data-dify-autocomplete-icon]',
+      ) as HTMLElement | null
+
+      expect(icon).not.toBeNull()
+      expect(icon).toHaveAttribute('aria-hidden', 'true')
+      expect(icon?.querySelector('.i-dify-ui-ri-arrow-down-s-line')).not.toBeNull()
+
+      const restingColor = getComputedStyle(icon!).color
+      await trigger.click()
+      await expect.poll(() => triggerElement.hasAttribute('data-popup-open')).toBe(true)
+      await expect.poll(() => getComputedStyle(icon!).color).not.toBe(restingColor)
+
+      await userEvent.keyboard('{Escape}')
+      await expect.poll(() => triggerElement.hasAttribute('data-popup-open')).toBe(false)
+
+      const customTrigger = screen.getByRole('button', { name: 'Custom toggle' }).element()
+      expect(customTrigger.querySelector('.i-dify-ui-ri-arrow-down-s-line')).toBeNull()
+      await expect.element(screen.getByTestId('custom-autocomplete-icon')).toBeVisible()
     })
   })
 

@@ -18,13 +18,11 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/d
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { cloneDeep } from 'es-toolkit/object'
 import { produce, setAutoFreeze } from 'immer'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ChatUserInput from '@/app/components/app/configuration/debug/chat-user-input'
 import PromptValuePanel from '@/app/components/app/configuration/prompt-value-panel'
 import { toast } from '@/app/components/app/configuration/toast'
 import TextGeneration from '@/app/components/app/text-generate/item'
@@ -48,6 +46,7 @@ import GroupName from '../base/group-name'
 import CannotQueryDataset from '../base/warning-mask/cannot-query-dataset'
 import FormattingChanged from '../base/warning-mask/formatting-changed'
 import HasNotSetAPIKEY from '../base/warning-mask/has-not-set-api'
+import ChatUserInput from './chat-user-input'
 import DebugWithMultipleModel from './debug-with-multiple-model'
 import DebugWithSingleModel from './debug-with-single-model'
 import { APP_CHAT_WITH_MULTIPLE_MODEL, APP_CHAT_WITH_MULTIPLE_MODEL_RESTART } from './types'
@@ -105,8 +104,7 @@ const Debug = ({
     }
   }, [])
 
-  const [isResponding, { setTrue: setRespondingTrue, setFalse: setRespondingFalse }] =
-    useBoolean(false)
+  const [isResponding, setIsResponding] = useState(false)
   const [isShowCannotQueryDataset, setShowCannotQueryDataset] = useState(false)
 
   const debugWithSingleModelRef = useRef<DebugWithSingleModelRefType>(null!)
@@ -297,7 +295,7 @@ const Debug = ({
     setMessageId('')
     let res: string[] = []
 
-    setRespondingTrue()
+    setIsResponding(true)
     sendCompletionMessage(appId, data, {
       onData: (data: string, _isFirstMessage: boolean, { messageId }) => {
         res.push(data)
@@ -309,10 +307,10 @@ const Debug = ({
         setCompletionRes(res.join(''))
       },
       onCompleted() {
-        setRespondingFalse()
+        setIsResponding(false)
       },
       onError() {
-        setRespondingFalse()
+        setIsResponding(false)
       },
       onNotifyError: (message) => toast.error(message),
     })
@@ -622,21 +620,19 @@ const Debug = ({
           )}
         </div>
       )}
-      {selectedLogItem &&
-        (selectedLogItem.agent_thoughts?.length ? (
-          <AgentLogModal
-            appId={appId}
-            width={logModalWidth}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        ) : (
-          <PromptLogModal
-            width={logModalWidth}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        ))}
+      <AgentLogModal
+        open={Boolean(selectedLogItem?.agent_thoughts?.length)}
+        appId={appId}
+        width={logModalWidth}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
+      <PromptLogModal
+        open={Boolean(selectedLogItem && !selectedLogItem.agent_thoughts?.length)}
+        width={logModalWidth}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
       {formattingChanged && <FormattingChanged onConfirm={handleConfirm} onCancel={handleCancel} />}
     </>
   )

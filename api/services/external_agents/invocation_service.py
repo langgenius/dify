@@ -37,11 +37,13 @@ from .runtime_contracts import (
     RuntimeSettings,
     SubmissionState,
     TimeoutPolicy,
+    WorkflowExecutionFence,
     WorkflowWakePort,
 )
 
 _DENIED_READ = frozenset({"authentication_failed", "permission_denied", "credential_unavailable", "invalid_credential"})
 _NO_CANCEL = frozenset({"cancellation_unsupported", "operation_unsupported", "cancel_unsupported"})
+_TERMINAL_REMOTE_STATES = frozenset({"completed", "canceled", "failed", "rejected"})
 logger = logging.getLogger(__name__)
 
 
@@ -72,6 +74,11 @@ class ExternalInvocationService:
         self._clock = clock
         self._ids = ids
         self._settings = settings
+
+    @property
+    def command_lease_seconds(self) -> int:
+        """Return the configured lease duration shared by publication and execution."""
+        return self._settings.command_lease_seconds
 
     def start(self, scope: RuntimeScope, draft: InvocationDraft) -> Invocation:
         """Persist one owned execution intent; duplicate identity cannot create another Send."""
@@ -184,9 +191,24 @@ class ExternalInvocationService:
         value = self._store.get(scope, invocation_id)
         return self._commit(value, ExternalInvocationAgg(value, self._settings).stop(self._clock.now()))
 
-    def reconcile(self, scope: RuntimeScope, *, now: datetime | None = None) -> int:
-        """Reject orphaned preparation or mark entered Send unknown, without replaying I/O."""
-        return self._store.reconcile(scope, now=self._clock.now() if now is None else now)
+    def stop_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> bool:
+        """Apply workflow stop fence immediately to owned invocations without performing HTTP I/O."""
+        woke = False
+        for value in self._store.list_workflow_run_invocations(
+            tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id
+        ):
+            updated = self._respect_execution_fence(value)
+            if updated.version != value.version or (
+                updated.cancel_trigger == CancelTrigger.WORKFLOW_STOP
+                and updated.cancel_state == CancelState.REQUESTED
+                and not updated.cancel_request_started
+            ):
+                woke = True
+        return woke
+
+    def reconcile(self, scope: RuntimeScope, *, now: datetime | None = None, limit: int = 100) -> int:
+        """Recover a bounded batch of orphaned preparations or entered Sends without replaying I/O."""
+        return self._store.reconcile(scope, now=self._clock.now() if now is None else now, limit=limit)
 
     def run_command(self, scope: RuntimeScope, command_id: str) -> None:
         """Lease and perform one bounded command; repeated delivery cannot resend business work.
@@ -196,7 +218,7 @@ class ExternalInvocationService:
         of restoring dispatch eligibility.
         """
         command = self._store.lease_command(
-            scope, command_id, now=self._clock.now(), lease_seconds=self._settings.command_lease_seconds
+            scope, command_id, now=self._clock.now(), lease_seconds=self.command_lease_seconds
         )
         if command is None:
             return
@@ -205,12 +227,15 @@ class ExternalInvocationService:
             value = self._store.get(scope, command.invocation_id)
             if value.deleted:
                 return
-            if value.local_state in {LocalState.WAITING, LocalState.RETRY_PENDING} and self._store.execution_stopped(
-                scope, value.identity
+            active = value.local_state in {LocalState.WAITING, LocalState.RETRY_PENDING}
+            value = self._respect_execution_fence(value)
+            if (
+                active
+                and value.local_state == LocalState.STOPPED
+                and not command.background
+                and command.kind not in {CommandKind.WAKE, CommandKind.CANCEL}
             ):
-                value = self._commit(value, ExternalInvocationAgg(value, self._settings).stop(self._clock.now()))
-                if not command.background and command.kind != CommandKind.WAKE:
-                    return
+                return
             if command.kind == CommandKind.WAKE:
                 self._run_wake(value)
             elif command.kind == CommandKind.DISPATCH:
@@ -233,6 +258,29 @@ class ExternalInvocationService:
             return transition.invocation
         # Losing CAS never causes a repeat of the I/O that produced this result.
         return self._store.get(previous.scope, previous.id)
+
+    def _respect_execution_fence(self, value: Invocation) -> Invocation:
+        """Observe an owned user Stop before I/O without letting other terminal reasons cancel remote work."""
+        if (
+            value.identity.workflow_run_id is None
+            or value.cancel_trigger == CancelTrigger.WORKFLOW_STOP
+            or (
+                value.local_state not in {LocalState.WAITING, LocalState.RETRY_PENDING}
+                and (
+                    value.remote_task_id is None
+                    or remote_state(value.remote_state) in _TERMINAL_REMOTE_STATES
+                    or value.cancel_request_started
+                )
+            )
+        ):
+            return value
+        fence = self._store.execution_fence(value.scope, value.identity)
+        agg = ExternalInvocationAgg(value, self._settings)
+        if fence == WorkflowExecutionFence.USER_STOPPED:
+            return self._commit(value, agg.stop_workflow(self._clock.now()))
+        if fence == WorkflowExecutionFence.INACTIVE:
+            return self._commit(value, agg.stop(self._clock.now()))
+        return value
 
     def _run_wake(self, value: Invocation) -> None:
         if not self._wake.wake(value.scope, value):
@@ -361,7 +409,15 @@ class ExternalInvocationService:
             return
         if value.queries_blocked:
             return
-        if command.background:
+        workflow_cancel = command.kind == CommandKind.CANCEL and value.cancel_trigger == CancelTrigger.WORKFLOW_STOP
+        if workflow_cancel:
+            if (
+                value.cancellation_deadline is None
+                or now >= value.cancellation_deadline
+                or remote_state(value.remote_state) in _TERMINAL_REMOTE_STATES
+            ):
+                return
+        elif command.background:
             if (
                 value.tracking_deadline is None
                 or now >= value.tracking_deadline
@@ -386,15 +442,22 @@ class ExternalInvocationService:
             value = counted
         try:
             connection = self._connection(value)
-            timeout = self._io_timeout(value, self._clock.now(), background=command.background)
-            receipt = (
-                self._gateway.cancel_task(connection, task_id, timeout_seconds=timeout)
-                if command.kind == CommandKind.CANCEL
-                else self._gateway.get_task(connection, task_id, timeout_seconds=timeout)
-            )
+            if workflow_cancel and value.cancellation_deadline is not None:
+                timeout = min(
+                    self._settings.io_timeout_seconds,
+                    (value.cancellation_deadline - now).total_seconds(),
+                )
+            else:
+                timeout = self._io_timeout(value, self._clock.now(), background=command.background)
+            if command.kind == CommandKind.CANCEL:
+                self._cancel_task(value, command, connection, task_id, timeout_seconds=timeout)
+                return
+            receipt = self._gateway.get_task(connection, task_id, timeout_seconds=timeout)
         except GatewayError as error:
             self._read_failed(value, command, error)
             return
+        except RuntimeConflictError:
+            raise
         except RuntimeError as error:
             transition = ExternalInvocationAgg(value, self._settings).expire(self._clock.now())
             if transition.invocation is value:
@@ -407,11 +470,86 @@ class ExternalInvocationService:
             return
         self._observe(value, receipt, background=command.background)
 
+    def _cancel_task(
+        self,
+        value: Invocation,
+        command: LeasedCommand,
+        connection: ConnectionSpec,
+        task_id: str,
+        *,
+        timeout_seconds: float,
+    ) -> None:
+        """Claim one Cancel POST before I/O. A response proves sending, independently of its outcome."""
+        for _ in range(3):
+            if (
+                value.cancel_request_started
+                or value.deleted
+                or value.queries_blocked
+                or value.remote_task_id != task_id
+                or remote_state(value.remote_state) in _TERMINAL_REMOTE_STATES
+                or (value.local_state != LocalState.WAITING and value.cancel_trigger != CancelTrigger.WORKFLOW_STOP)
+            ):
+                return
+            started = replace(value, version=value.version + 1, cancel_request_started=True)
+            if self._store.save(value.scope, value, started):
+                self._send_cancel(started, command, connection, task_id, timeout_seconds=timeout_seconds)
+                return
+            value = self._store.get(value.scope, value.id)
+        raise RuntimeConflictError()
+
+    def _send_cancel(
+        self,
+        started: Invocation,
+        command: LeasedCommand,
+        connection: ConnectionSpec,
+        task_id: str,
+        *,
+        timeout_seconds: float,
+    ) -> None:
+        """Send using the committed permit and record reply evidence before processing the result."""
+        try:
+            receipt = self._gateway.cancel_task(connection, task_id, timeout_seconds=timeout_seconds)
+        except GatewayError as error:
+            latest = self._record_cancel_response(started, sent=error.response_received, error=error)
+            if latest.cancel_trigger != CancelTrigger.WORKFLOW_STOP:
+                self._read_failed(latest, command, error)
+            return
+        self._observe(self._record_cancel_response(started, sent=True), receipt)
+
+    def _record_cancel_response(
+        self, value: Invocation, *, sent: bool, error: GatewayError | None = None
+    ) -> Invocation:
+        """Persist reply evidence without changing local Stop or replaying the request after a CAS race."""
+        for _ in range(3):
+            if value.cancel_trigger == CancelTrigger.WORKFLOW_STOP:
+                if error is not None and error.code in _NO_CANCEL:
+                    state = CancelState.UNSUPPORTED
+                elif error is not None and error.code == "cancellation_rejected":
+                    state = CancelState.REJECTED
+                else:
+                    state = CancelState.UNCONFIRMED
+                denied = error is not None and error.code in _DENIED_READ
+                updated = replace(
+                    value,
+                    version=value.version + 1,
+                    cancel_request_sent=value.cancel_request_sent or sent,
+                    cancel_state=state,
+                    queries_blocked=value.queries_blocked or denied,
+                    observation_error_code=error.code if error is not None else value.observation_error_code,
+                )
+            else:
+                updated = replace(
+                    value,
+                    version=value.version + 1,
+                    cancel_request_sent=value.cancel_request_sent or sent,
+                )
+            if self._store.save(value.scope, value, updated):
+                return updated
+            value = self._store.get(value.scope, value.id)
+        return value
+
     def _observe(self, value: Invocation, receipt: GatewayReceipt, *, background: bool = False) -> None:
-        if value.local_state in {LocalState.WAITING, LocalState.RETRY_PENDING} and self._store.execution_stopped(
-            value.scope, value.identity
-        ):
-            value = self._commit(value, ExternalInvocationAgg(value, self._settings).stop(self._clock.now()))
+        value = self._respect_execution_fence(value)
         agg = ExternalInvocationAgg(value, self._settings)
         now = self._clock.now()
         try:
@@ -460,10 +598,7 @@ class ExternalInvocationService:
         the latest record; a local terminal state can acquire remote history but
         cannot regain outputs or start another business dispatch.
         """
-        if value.local_state in {LocalState.WAITING, LocalState.RETRY_PENDING} and self._store.execution_stopped(
-            value.scope, value.identity
-        ):
-            value = self._commit(value, ExternalInvocationAgg(value, self._settings).stop(self._clock.now()))
+        value = self._respect_execution_fence(value)
         agg = ExternalInvocationAgg(value, self._settings)
         try:
             agg.validate_observation(receipt)

@@ -1,5 +1,5 @@
-import type { FileEntity } from '../../file-uploader/types'
 import type { ChatConfig, ChatItem, ChatItemInTree, OnSend } from '../types'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -8,7 +8,6 @@ import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
 import AnswerIcon from '@/app/components/base/answer-icon'
 import AppIcon from '@/app/components/base/app-icon'
 import SuggestedQuestions from '@/app/components/base/chat/chat/answer/suggested-questions'
-import InputsForm from '@/app/components/base/chat/embedded-chatbot/inputs-form'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import LogoAvatar from '@/app/components/base/logo/logo-embedded-chat-avatar'
 import { Markdown } from '@/app/components/base/markdown'
@@ -29,6 +28,7 @@ import { useChat } from '../chat/hooks'
 import { getChatRunConnectionFields, useChatHumanInputSubmission } from '../submission'
 import { getLastAnswer, isValidGeneratedAnswer } from '../utils'
 import { useEmbeddedChatbotContext } from './context'
+import InputsForm from './inputs-form'
 import { isDify } from './utils'
 
 const ChatWrapper = () => {
@@ -508,7 +508,10 @@ const ChatWrapper = () => {
         'mx-auto w-full max-w-full px-4',
         messageList.length && 'pt-4',
       )}
-      chatFooterClassName={cn('pb-4', !isBelowSm && 'rounded-b-2xl')}
+      chatFooterClassName={cn(
+        isBelowSm && !appData?.custom_config?.remove_webapp_brand ? 'pb-2' : 'pb-4',
+        !isBelowSm && 'rounded-b-2xl',
+      )}
       chatFooterInnerClassName={cn('mx-auto w-full max-w-full px-4', isBelowSm && 'px-2')}
       onSend={doSend}
       inputs={currentConversationId ? (currentConversationInputs as any) : newConversationInputs}

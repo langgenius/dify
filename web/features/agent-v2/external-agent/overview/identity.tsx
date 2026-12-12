@@ -1,5 +1,5 @@
 import type { ExternalAgentOverview } from '../model'
-import { cn } from '@langgenius/dify-ui/cn'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 
@@ -27,18 +27,11 @@ export function ExternalAgentIdentity({
           <Heading className="title-2xl-semi-bold font-bold wrap-break-word text-text-primary">
             {agent.name}
           </Heading>
-          <span
-            className={cn(
-              'rounded-md border px-1.25 py-0.5 system-xs-medium',
-              agent.enabled
-                ? 'border-text-success text-text-success'
-                : 'border-divider-deep text-text-tertiary',
-            )}
-          >
+          <Badge tone={agent.enabled ? 'success' : 'neutral'} size="md">
             {agent.enabled
               ? t(($) => $['external.filters.enabled'])
               : t(($) => $['external.filters.disabled'])}
-          </span>
+          </Badge>
         </div>
         <div className="flex flex-wrap items-center gap-2 system-sm-regular">
           <span className="text-text-tertiary">{t(($) => $['external.overview.type'])}</span>

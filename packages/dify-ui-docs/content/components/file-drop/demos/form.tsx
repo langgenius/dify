@@ -1,5 +1,6 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import * as React from 'react'
 
 export function FileDropFormDemo() {
@@ -7,26 +8,19 @@ export function FileDropFormDemo() {
   const [error, setError] = React.useState<string | null>(null)
   const [status, setStatus] = React.useState<'idle' | 'installing' | 'installed'>('idle')
   const errorId = React.useId()
-  const timerRef = React.useRef<number | null>(null)
-
-  React.useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-    }
-  }, [])
+  const installTimeout = useTimeout()
 
   function install(selected: File) {
     setStatus('installing')
     setError(null)
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null
+    installTimeout.start(1000, () => {
       if (selected.size === 0) {
         setError(`${selected.name} is empty or damaged.`)
         setStatus('idle')
         return
       }
       setStatus('installed')
-    }, 1000)
+    })
   }
 
   return (

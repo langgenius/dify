@@ -120,6 +120,7 @@ def harness(
     config_overrides: Callable[..., None],
     redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> Iterator[ClaimHarness]:
+    """Yield a claim harness whose readiness clock advances only during simulated polls."""
     config_overrides(
         SECRET_KEY="guest-connection-claim-test-key-with-32-bytes",
         END_USER_AUTH_ALLOW_ANONYMOUS=True,
@@ -140,11 +141,15 @@ def harness(
     monkeypatch.setattr(Pipeline, "execute", execute_pipeline)
     monkeypatch.setattr(type(app_task_service.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
     oauth = make_oauth_harness(sqlite_session_factory, monkeypatch)
+    elapsed = 0.0
 
-    def finish_cancelled_runs(_delay: float) -> None:
+    def finish_cancelled_runs(delay: float) -> None:
+        """Advance by the poll delay and finish runs with a pending stop request."""
         from graphon.enums import WorkflowExecutionStatus
         from models.workflow import WorkflowRun
 
+        nonlocal elapsed
+        elapsed += delay
         with sqlite_session_factory.begin() as session:
             session.execute(
                 sa.update(WorkflowRun)
@@ -155,6 +160,7 @@ def harness(
                 .values(status=WorkflowExecutionStatus.STOPPED, finished_at=datetime.now(UTC))
             )
 
+    monkeypatch.setattr(web_migration_service, "monotonic", lambda: elapsed)
     monkeypatch.setattr(web_migration_service, "sleep", finish_cancelled_runs)
     account = oauth.base.context
     with sqlite_session_factory.begin() as session:

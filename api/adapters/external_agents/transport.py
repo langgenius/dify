@@ -74,12 +74,14 @@ class TransportError(ValueError):
         partial_reply: HTTPReply | None = None,
         *,
         diagnostic: TransportDiagnostic | None = None,
+        response_received: bool = False,
     ) -> None:
         """Retain a safe optional cause without changing the established failure code."""
         super().__init__(code)
         self.code = code
         self.partial_reply = partial_reply
         self.diagnostic = diagnostic
+        self.response_received = response_received or partial_reply is not None
 
 
 class BoundedTransport:
@@ -167,7 +169,10 @@ class BoundedTransport:
                     if size > max_bytes:
                         raise TransportError("response_too_large")
                     with lock:
-                        chunks.append(chunk)
+                        # The caller may have captured its bounded receipt
+                        # while this thread was waiting for the lock.
+                        if not stop.is_set():
+                            chunks.append(chunk)
             except Exception as error:
                 with lock:
                     state["error"] = error.code if isinstance(error, TransportError) else "network_failure"
@@ -189,7 +194,12 @@ class BoundedTransport:
             diagnostic = state.get("diagnostic")
             status = state.get("status")
             response_headers = state.get("headers")
-            received = b"".join(chunks)
+            has_response = isinstance(status, int) and isinstance(response_headers, dict)
+            # Ordinary failed/expired JSON responses are never returned.
+            # Release the original chunks immediately, including when a
+            # timed-out daemon still holds the transport closure.
+            received = b"".join(chunks) if has_response and (streaming or (completed and not error)) else b""
+            chunks.clear()
         if isinstance(error, str):
             partial = (
                 HTTPReply(status, response_headers, received, True)
@@ -197,7 +207,10 @@ class BoundedTransport:
                 else None
             )
             raise TransportError(
-                error, partial, diagnostic=diagnostic if isinstance(diagnostic, TransportDiagnostic) else None
+                error,
+                partial,
+                diagnostic=diagnostic if isinstance(diagnostic, TransportDiagnostic) else None,
+                response_received=isinstance(status, int),
             )
         if not isinstance(status, int) or not isinstance(response_headers, dict):
             raise TransportError(
@@ -205,5 +218,5 @@ class BoundedTransport:
                 diagnostic=TransportDiagnostic.TIMEOUT if not completed else None,
             )
         if not completed and not streaming:
-            raise TransportError("deadline_exceeded", diagnostic=TransportDiagnostic.TIMEOUT)
+            raise TransportError("deadline_exceeded", diagnostic=TransportDiagnostic.TIMEOUT, response_received=True)
         return HTTPReply(status, response_headers, received, listen_window_ended=not completed)

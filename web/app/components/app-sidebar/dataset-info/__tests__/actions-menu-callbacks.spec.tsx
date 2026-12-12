@@ -119,15 +119,11 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.byDatasetId.useCheck.get': (input) => mockCheckIsUsedInApp(input),
       'datasets.byDatasetId.delete': (input) => mockDeleteDataset(input),
+      'datasets.byDatasetId.patch': (input) => mockUpdateDatasetSetting(input),
       'rag.pipelines.byPipelineId.exports.get': (input) => mockExportPipeline(input),
     }),
   }
 })
-
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  updateDatasetSetting: (...args: unknown[]) => mockUpdateDatasetSetting(...args),
-}))
 
 vi.mock('@/app/notifications', () => ({
   toast: {
@@ -160,7 +156,7 @@ describe('ActionsMenu callback coverage', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
     await waitFor(() =>
       expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({ name: 'Renamed dataset' }),
       }),
     )

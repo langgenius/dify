@@ -150,7 +150,7 @@ function setup({
               checkCanSend={checkCanSend}
             />
             <AppToaster />
-            <AppToaster manager={appConfigurationToastManager} />
+            <AppToaster toastManager={appConfigurationToastManager} />
           </EventEmitterContextProvider>
         </FeaturesProvider>
       </ContextSelectorProvider>

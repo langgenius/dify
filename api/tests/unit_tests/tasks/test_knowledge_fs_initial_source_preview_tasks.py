@@ -3,8 +3,6 @@ from dataclasses import dataclass, field
 from typing import Literal, Never
 from unittest.mock import patch
 
-from sqlalchemy import inspect
-
 from core.db.session_factory import session_factory
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from services.knowledge_fs.initial_source_preview import KnowledgeFSInitialSourcePreviewCanceledError
@@ -135,12 +133,8 @@ def test_preview_task_persists_running_and_completed_states() -> None:
     ]
     assert job_service.released == [_JOB_KEY]
     assert len(preview_service.calls) == 1
-    account = preview_service.calls[0]["account"]
-    assert isinstance(account, Account)
-    assert account.id == "account-1"
-    # The tenant was selected through the task's session before the account was detached from it.
-    assert account.current_tenant_id == "tenant-1"
-    assert inspect(account).detached
+    # The task checks the account and its membership, then hands only the account id to the preview.
+    assert preview_service.calls[0]["account_id"] == "account-1"
 
 
 def test_preview_task_does_not_start_a_canceled_job() -> None:

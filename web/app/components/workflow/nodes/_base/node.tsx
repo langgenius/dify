@@ -190,7 +190,7 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
           data._isBundled && 'shadow-lg!',
         )}
       >
-        {data._showAddVariablePopup && <AddVariablePopupWithPosition nodeId={id} nodeData={data} />}
+        {data._showAddVariablePopup && <AddVariablePopupWithPosition nodeId={id} />}
         {data.type === BlockEnum.Iteration && <NodeResizer nodeId={id} nodeData={data} />}
         {data.type === BlockEnum.Loop && <NodeResizer nodeId={id} nodeData={data} />}
         {!data._runningStatus && !nodesReadOnly && !data._isCandidate && (

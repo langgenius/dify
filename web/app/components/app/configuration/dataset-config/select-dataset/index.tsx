@@ -1,5 +1,6 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -11,12 +12,12 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
@@ -162,9 +163,9 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
                         {item.name}
                       </div>
                       {!item.embedding_available && (
-                        <span className="ms-1 shrink-0 rounded-md border border-divider-deep px-1 text-xs leading-4.5 font-normal text-text-tertiary">
+                        <Badge size="md" className="ms-1">
                           {t(($) => $.unavailable, { ns: 'dataset' })}
-                        </span>
+                        </Badge>
                       )}
                     </div>
                     {item.is_multimodal && (
@@ -173,23 +174,23 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
                       </div>
                     )}
                     {!!item.indexing_technique && (
-                      <Badge
-                        className="shrink-0"
-                        text={formatIndexingTechniqueAndMethod(
+                      <Badge>
+                        {formatIndexingTechniqueAndMethod(
                           item.indexing_technique,
                           item.retrieval_model_dict?.search_method,
                         )}
-                      />
+                      </Badge>
                     )}
                     {item.provider === 'external' && (
-                      <Badge
-                        className="shrink-0"
-                        text={t(($) => $.externalTag, { ns: 'dataset' })}
-                      />
+                      <Badge>{t(($) => $.externalTag, { ns: 'dataset' })}</Badge>
                     )}
                   </button>
                 ))}
-                {isFetchingNextPage && <LoadingPlaceholder />}
+                {isFetchingNextPage && (
+                  <div className="flex w-full items-center justify-center">
+                    <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+                  </div>
+                )}
                 {hasLoadableNextPage && (
                   <InfiniteScrollSentinel
                     canLoadMore={!isFetching}

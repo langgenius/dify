@@ -62,7 +62,7 @@ export function textareaTypeContracts(optionalSize?: TextareaProps['size']) {
   const withNativeOnChange = <Textarea onChange={() => {}} />
   const invalidOnValueChange = (
     // @ts-expect-error onValueChange always emits a string value.
-    <Textarea defaultValue="Initial" onValueChange={(value: number) => void value} />
+    <Textarea defaultValue="Initial" onValueChange={(_value: number) => {}} />
   )
 
   return {

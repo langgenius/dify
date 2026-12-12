@@ -2,8 +2,8 @@ import * as React from 'react'
 import { describe, expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Alert, AlertActions, AlertClose, AlertDescription, AlertTitle } from '../index'
 
 function DismissibleAlert() {
@@ -59,6 +59,30 @@ describe('Alert', () => {
     await expect.element(screen.getByRole('status')).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     await expect.element(screen.getByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('mirrors the background halo gradient direction in RTL', async () => {
+    const screen = await render(
+      <div>
+        <div dir="ltr">
+          <Alert type="info">
+            <AlertTitle>LTR alert</AlertTitle>
+          </Alert>
+        </div>
+        <div dir="rtl">
+          <Alert type="info">
+            <AlertTitle>RTL alert</AlertTitle>
+          </Alert>
+        </div>
+      </div>,
+    )
+
+    const [ltrAlert, rtlAlert] = screen.getByRole('status').elements()
+    const ltrHalo = ltrAlert!.querySelector<HTMLElement>('[aria-hidden="true"]')!
+    const rtlHalo = rtlAlert!.querySelector<HTMLElement>('[aria-hidden="true"]')!
+
+    expect(getComputedStyle(ltrHalo).backgroundImage).toContain('108deg')
+    expect(getComputedStyle(rtlHalo).backgroundImage).toContain('252deg')
   })
 
   describe('accessibility', () => {

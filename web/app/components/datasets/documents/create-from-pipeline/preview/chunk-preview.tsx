@@ -2,10 +2,10 @@ import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datas
 import type { NotionPage } from '@/models/common'
 import type { CrawlResultItem, CustomFile, DocumentItem } from '@/models/datasets'
 import type { OnlineDriveFile } from '@/models/pipeline'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import {
   SkeletonContainer,
   SkeletonPoint,
@@ -140,14 +140,12 @@ const ChunkPreview = ({
               />
             )}
             {currentDocForm !== ChunkingMode.qa && (
-              <Badge
-                text={
-                  t(($) => $['stepTwo.previewChunkCount'], {
-                    ns: 'datasetCreation',
-                    count: estimateData?.total_segments || 0,
-                  }) as string
-                }
-              />
+              <Badge>
+                {t(($) => $['stepTwo.previewChunkCount'], {
+                  ns: 'datasetCreation',
+                  count: estimateData?.total_segments || 0,
+                })}
+              </Badge>
             )}
           </div>
         </PreviewHeader>

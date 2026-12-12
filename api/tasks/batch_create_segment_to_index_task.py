@@ -1,22 +1,23 @@
+import csv
 import logging
 import tempfile
 import time
 from pathlib import Path
 
-import click
-import pandas as pd
 from celery import shared_task
 from sqlalchemy import select
 
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
 from core.model_context import with_credit_usage_created_by
-from core.rag.index_processor.constant.index_type import IndexStructureType
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from models.dataset import Dataset, Document
 from models.model import UploadFile
 from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.segments.adapters import publish_segment_import_result
+from services.knowledge.segments.application import SegmentImportExecutionError
+from services.knowledge.segments.contracts import SegmentImportIssue, SegmentImportResult
 
 logger = logging.getLogger(__name__)
 
@@ -31,25 +32,10 @@ def batch_create_segment_to_index_task(
     tenant_id: str,
     user_id: str,
 ):
-    """
-    Async batch create segment to index
-    :param job_id:
-    :param upload_file_id:
-    :param dataset_id:
-    :param document_id:
-    :param tenant_id:
-    :param user_id:
-
-    Usage: batch_create_segment_to_index_task.delay(job_id, upload_file_id, dataset_id, document_id, tenant_id, user_id)
-    """
-    logger.info(click.style(f"Start batch create segment jobId: {job_id}", fg="green"))
+    """Import an admitted upload and publish its row counts and diagnostics before its terminal status."""
+    logger.info("Start batch create segment jobId: %s", job_id)
     start_at = time.perf_counter()
-
-    indexing_cache_key = f"segment_batch_import_{job_id}"
-
-    # Initialize variables with default values
-    upload_file_key: str | None = None
-    document_doc_form: str | None = None
+    dataset_ref = DatasetRef(tenant_id, dataset_id)
 
     with session_factory.create_session() as session:
         try:
@@ -78,52 +64,43 @@ def batch_create_segment_to_index_task(
             if not upload_file:
                 raise ValueError("UploadFile not found.")
 
-            document_doc_form = dataset_document.doc_form
-
             upload_file_key = upload_file.key
 
         except Exception:
-            logger.exception("Segments batch created index failed")
-            redis_client.setex(indexing_cache_key, 600, "error")
+            logger.exception("Could not load resources for segment CSV job %s", job_id)
+            issue = SegmentImportIssue(row=None, message="The dataset, document or uploaded file is unavailable.")
+            publish_segment_import_result(
+                redis_client, job_id, dataset_ref, SegmentImportResult(success_count=0, failed_count=0, errors=(issue,))
+            )
             return
 
-    # Ensure required variables are set before proceeding
-    if upload_file_key is None or document_doc_form is None:
-        logger.error("Required configuration not set due to session error")
-        redis_client.setex(indexing_cache_key, 600, "error")
-        return
+    from extensions.ext_application_services import application_services
 
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
-            suffix = Path(upload_file_key).suffix
-            file_path = f"{temp_dir}/{next(tempfile._get_candidate_names())}{suffix}"  # type: ignore
-            storage.download(upload_file_key, file_path)
-
-            df = pd.read_csv(file_path, dtype=str, keep_default_na=False)
-            content = []
-            for _, row in df.iterrows():
-                if document_doc_form == IndexStructureType.QA_INDEX:
-                    data = {"content": row.iloc[0], "answer": row.iloc[1]}
-                else:
-                    data = {"content": row.iloc[0]}
-                content.append(data)
-            if len(content) == 0:
-                raise ValueError("The CSV file is empty.")
-
-        from extensions.ext_application_services import application_services
-
-        application_services().knowledge.segments.import_segments(
-            DatasetRef(tenant_id, dataset_id).document(document_id), actor_id=user_id, values=content
-        )
+            file_path = Path(temp_dir) / "segments.csv"
+            storage.download(upload_file_key, str(file_path))
+            # The upload size already bounds a field. Accept long chunks supported by the original importer.
+            csv.field_size_limit(max(csv.field_size_limit(), file_path.stat().st_size))
+            with file_path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as lines:
+                result = application_services().knowledge.segments.import_segments(
+                    dataset_ref.document(document_id), actor_id=user_id, lines=lines
+                )
+    except SegmentImportExecutionError as error:
+        publish_segment_import_result(redis_client, job_id, dataset_ref, error.result)
+        raise
     except Exception:
-        redis_client.setex(indexing_cache_key, 600, "error")
+        issue = SegmentImportIssue(row=None, message="Could not read the uploaded CSV or access the document.")
+        publish_segment_import_result(
+            redis_client, job_id, dataset_ref, SegmentImportResult(success_count=0, failed_count=0, errors=(issue,))
+        )
         raise
 
-    redis_client.setex(indexing_cache_key, 600, "completed")
-    end_at = time.perf_counter()
+    publish_segment_import_result(redis_client, job_id, dataset_ref, result)
     logger.info(
-        click.style(
-            f"Segment batch created job: {job_id} latency: {end_at - start_at}",
-            fg="green",
-        )
+        "Finished segment CSV job %s in %.3fs (%d imported, %d failed)",
+        job_id,
+        time.perf_counter() - start_at,
+        result.success_count,
+        result.failed_count,
     )

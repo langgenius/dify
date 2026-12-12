@@ -2,7 +2,9 @@ schema: behavior-driven
 
 context: |
   Write OpenSpec artifacts in English.
-  Canonical specs describe current behavior. Record proposed behavior changes as delta specs under openspec/changes/.
+  Canonical specs on the main branch describe current behavior. Always propose changes by editing the affected specs in openspec/specs/ directly on the PR branch rather than creating delta files under openspec/changes/.
+  Put the proposal summary and design in the PR description (linking to a GitHub issue or internal knowledge base if helpful).
+  Do not add executable Cucumber Gherkin scenarios during the proposal stage; add them in openspec/specs/ alongside the implementation PR.
   Follow the nearest AGENTS.md for implementation and verification guidance.
 
 rules:

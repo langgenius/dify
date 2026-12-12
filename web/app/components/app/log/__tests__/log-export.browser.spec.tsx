@@ -1,29 +1,43 @@
 import type {
-  AppDetailWithSite,
   ConversationLogExportLatestTaskResponse,
   ConversationWithSummary,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
-import appLogCopy from '@/i18n/locales/en-US/app-log.json'
+import {
+  captureLogExportDownloads,
+  clearLogExportSubmissionStorage,
+  expectedAutoLogExportDownload,
+  logExportResultDismissHandlers,
+} from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { hold, setupFakeApi } from '@/test/fake-api'
-import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import Logs from '../index'
+import { setupFakeApi } from '@/test/fake-api'
 import { logsStateCache } from '../list-query'
+import {
+  appId,
+  endUserId,
+  renderConversationLogExport as renderLogs,
+  sampleConversation,
+  taskId,
+} from './log-export-fixtures'
 
 // boundary: Use English copy for interpolated counts and descriptions while keeping semantic keys for controls.
 vi.mock('react-i18next', async (importOriginal) => {
   const original = await importOriginal<typeof import('react-i18next')>()
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
   const { default: copy } = await import('@/i18n/locales/en-US/app-log.json')
+  const interpolateCount = (message: string) => message.replace('{{count, number}}', '{{count}}')
   const createMock = (category: 'one' | 'other') =>
     createReactI18nextMock({
-      'export.previewRowCount': copy[`export.previewRowCount_${category}`],
-      'export.previewConversationCount': copy[`export.previewConversationCount_${category}`],
-      'export.previewChatflowDescription': copy['export.previewChatflowDescription'],
+      'export.previewRowCount': interpolateCount(copy[`export.previewRowCount_${category}`]),
+      'export.previewConversationCount': interpolateCount(
+        copy[`export.previewConversationCount_${category}`],
+      ),
+      'export.previewMessageCount': interpolateCount(
+        copy[`export.previewMessageCount_${category}`],
+      ),
+      'export.subtitle': copy['export.subtitle'],
+      'export.annotationStatus': copy['export.annotationStatus'],
     })
   const singular = createMock('one')
   const plural = createMock('other')
@@ -48,31 +62,14 @@ vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.test${path}`,
 }))
 
-const appId = '9c3a7d1e-26e4-4c36-8d49-5e27f8c3a901'
-const taskId = '4a89d5a0-6223-4ef6-b388-09f8d38d0e40'
-const endUserId = 'e0c627f9-78d3-4dce-86a0-a19e245f465b'
 const accountId = 'd6a3e13f-d925-445e-a0a8-6332f5074195'
 const olderEndUser = {
   id: '2f2f1e18-7d83-45ef-8840-7d7c5802595f',
   label: 'customer-42',
   source: 'end-user' as const,
 }
-const listFormat = new Intl.ListFormat('en-US', { style: 'short', type: 'conjunction' })
-
 const sampleConversations: ConversationWithSummary[] = [
-  {
-    id: 'conversation-1',
-    name: 'How do I get a refund?',
-    summary: 'How do I get a refund?',
-    from_end_user_id: endUserId,
-    from_end_user_session_id: 'user-1024',
-    from_source: 'api',
-    annotated: false,
-    status: 'normal',
-    message_count: 2,
-    created_at: 1794951000,
-    updated_at: 1794951120,
-  },
+  sampleConversation,
   {
     id: 'conversation-2',
     name: 'Change the email on my account',
@@ -145,12 +142,19 @@ const toIsoUtc = (value?: string | null) =>
   value ? new Date(`${value.replace(' ', 'T')}:00Z`).toISOString() : null
 
 let latestTask: ConversationLogExportLatestTaskResponse | null = null
+let downloadRequests: CapturedLogExportDownload[]
+
+beforeEach(() => {
+  clearLogExportSubmissionStorage(TEST_WORKSPACE_ID, 'conversation', appId)
+  downloadRequests = captureLogExportDownloads()
+})
 
 const fake = setupFakeApi(() => {
   logsStateCache.clear()
   latestTask = null
   return {
     console: {
+      workspaces: { current: { logExports: logExportResultDismissHandlers } },
       apps: {
         byAppId: {
           annotations: { count: { get: () => ({ count: 2 }) } },
@@ -211,7 +215,7 @@ const fake = setupFakeApi(() => {
                 },
               }
               return {
-                task_id: taskId,
+                task_id: latestTask.task_id,
                 status: 'pending',
                 estimated_rows: latestTask.estimated_rows,
               }
@@ -234,30 +238,9 @@ const fake = setupFakeApi(() => {
   }
 })
 
-async function renderLogs({ mode = 'chat' }: { mode?: AppDetailWithSite['mode'] } = {}) {
-  const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { timezone: 'UTC' },
-    currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
-    systemFeatures: { deployment_edition: 'COMMUNITY' },
-  })
-  const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
-  const screen = await render(
-    <ConsoleProvider>
-      <UrlState>
-        <Logs appDetail={createAppDetailFixture({ id: appId, mode, name: 'Support Assistant' })} />
-      </UrlState>
-    </ConsoleProvider>,
-  )
-  const trigger = screen.getByRole('button', { name: 'appLog.export.title' })
-  const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
-  const lastExport = dialog.getByRole('group', { name: 'appLog.export.last' })
-  await expect.element(trigger).toBeEnabled()
-  return { screen, trigger, dialog, lastExport }
-}
-
-const progressDialog = page.getByRole('dialog', { name: 'appLog.export.progressTitle' })
+const progressDialog = page.getByRole('dialog', { name: 'appLog.export.title' })
 const progressClose = progressDialog.getByRole('button', { name: 'common.operation.close' }).last()
-const progressDownload = progressDialog.getByRole('link', { name: 'common.operation.download' })
+const progressReady = progressDialog.getByText('appLog.export.progressReady', { exact: true })
 
 it.each([
   ['chat', 'previewConversationDescription'],
@@ -269,6 +252,10 @@ it.each([
     .element(screen.getByRole('combobox', { name: 'appLog.table.header.endUser' }))
     .toBeVisible()
   await trigger.click()
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription('Export logs of Support Assistant as a CSV file.')
+  await expect.element(dialog.getByRole('combobox', { name: 'Annotation status' })).toBeVisible()
   await expect
     .element(dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }))
     .toHaveTextContent('appLog.filter.period.last7days')
@@ -284,7 +271,7 @@ it('defaults the list to all identities and clears specific selections from the 
   const label = 'appLog.table.header.endUser'
   const listIdentity = screen.getByRole('combobox', { name: label })
   const clear = screen.getByRole('button', {
-    name: `appLog.export.clearIdentities:${JSON.stringify({ label })}`,
+    name: `appLog.export.clearFilter:${JSON.stringify({ label })}`,
   })
 
   await expect.element(listIdentity.getByText('appLog.status.all', { exact: true })).toBeVisible()
@@ -307,7 +294,7 @@ it('defaults the list to all identities and clears specific selections from the 
   await expect.element(clear).not.toBeInTheDocument()
 })
 
-it('previews CSV rows and submits a Completion export with the list identities', async () => {
+it('previews the message count and submits a Completion export with the list identities', async () => {
   const { screen, trigger, dialog } = await renderLogs({ mode: 'completion' })
   const { completionConversations, conversationLogExports } = fake.console.apps.byAppId
   await screen.getByRole('combobox', { name: 'appLog.table.header.endUser' }).click()
@@ -320,13 +307,16 @@ it('previews CSV rows and submits a Completion export with the list identities',
   expect(completionConversations.get.mock.lastCall?.[0].query).not.toHaveProperty('sort_by')
 
   await trigger.click()
-  await expect.element(dialog.getByRole('status')).toHaveTextContent('CSV rows 4.')
+  await expect.element(dialog.getByRole('status')).toHaveTextContent('4 messages')
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  await expect.element(progressDownload).toBeVisible()
+  await expect.element(progressReady).toBeVisible()
   await expect
-    .element(progressDownload)
-    .toHaveAttribute('href', `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`)
-  await expect.element(progressDownload).not.toHaveAttribute('download')
+    .poll(() => downloadRequests)
+    .toEqual([
+      expectedAutoLogExportDownload(
+        `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`,
+      ),
+    ])
   expect(conversationLogExports.post.mock.calls.map(([{ body }]) => body)).toEqual([
     expect.objectContaining({
       estimated_rows: 4,
@@ -345,17 +335,13 @@ it('can select identities beyond the visible Logs page and restores the last exp
   const exportIdentity = dialog.getByRole('combobox', { name: identityLabel })
   await exportIdentity.click()
   const picker = page.getByRole('dialog', { name: identityLabel })
-  await picker.getByRole('option', { name: 'user-1024' }).click()
-  await expect
-    .element(dialog.getByRole('status'))
-    .toHaveTextContent(listFormat.format(['Conversation 1', 'CSV rows 2.']))
+  await picker.getByRole('option', { name: /^user-1024 · / }).click()
+  await expect.element(dialog.getByRole('status')).toHaveTextContent('1 conversation · 2 CSV rows')
 
   const search = picker.getByRole('combobox', { name: 'common.operation.search' })
   await search.fill('42')
-  await picker.getByRole('option', { name: olderEndUser.label }).click()
-  await expect
-    .element(dialog.getByRole('status'))
-    .toHaveTextContent(listFormat.format(['Conversations 2', 'CSV rows 4.']))
+  await picker.getByRole('option', { name: /^customer-42 · / }).click()
+  await expect.element(dialog.getByRole('status')).toHaveTextContent('2 conversations · 4 CSV rows')
   await search.click()
   await userEvent.keyboard('{Enter}')
   await expect.element(picker).toBeVisible()
@@ -365,7 +351,7 @@ it('can select identities beyond the visible Logs page and restores the last exp
   await expect.element(dialog).toBeVisible()
 
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  await expect.element(progressDownload).toBeVisible()
+  await expect.element(progressReady).toBeVisible()
   await progressClose.click()
   await screen.unmount()
 
@@ -378,37 +364,7 @@ it('can select identities beyond the visible Logs page and restores the last exp
     .toBeVisible()
 })
 
-it('keeps the export dialog height stable while recounting after an identity change', async () => {
-  await page.viewport(768, 900)
-  const { trigger, dialog } = await renderLogs({ mode: 'advanced-chat' })
-  const { conversationLogExports } = fake.console.apps.byAppId
-  await trigger.click()
-  const count = dialog.getByRole('status')
-  await expect
-    .element(count)
-    .toHaveTextContent(listFormat.format(['Conversations 2', 'CSV rows 4.']))
-  await expect
-    .element(dialog.getByText(appLogCopy['export.previewChatflowDescription'], { exact: true }))
-    .toBeVisible()
-  const dialogHeight = () => (dialog.element() as HTMLElement).offsetHeight
-  const initialHeight = dialogHeight()
-
-  const recount = hold(conversationLogExports.preview.get)
-  await dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }).click()
-  await page.getByRole('option', { name: 'user-1024' }).click()
-  await recount.arrived
-  await expect.element(count).toHaveTextContent('appLog.export.loading')
-  await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeDisabled()
-  expect(dialogHeight()).toBe(initialHeight)
-
-  recount.release()
-  await expect
-    .element(count)
-    .toHaveTextContent(listFormat.format(['Conversation 1', 'CSV rows 2.']))
-  expect(dialogHeight()).toBe(initialHeight)
-})
-
-it('shares the Chatflow list filters with export while keeping a separate export draft', async () => {
+it('copies Chatflow list filters including all time into export while keeping edits isolated', async () => {
   const { screen, trigger, dialog } = await renderLogs({ mode: 'advanced-chat' })
   const { chatConversations, conversationLogExports } = fake.console.apps.byAppId
   const identityLabel = 'appLog.table.header.endUser'
@@ -421,27 +377,42 @@ it('shares the Chatflow list filters with export while keeping a separate export
     .poll(() => chatConversations.get.mock.lastCall?.[0].query)
     .toMatchObject({ end_user_ids: [endUserId] })
 
+  await screen.getByRole('combobox', { name: 'appLog.filter.period.last7days' }).click()
+  await page.getByRole('option', { name: 'appLog.filter.period.allTime' }).click()
+  await expect.poll(() => chatConversations.get.mock.lastCall?.[0].query?.start).toBeUndefined()
+
   await trigger.click()
   const exportIdentity = dialog.getByRole('combobox', { name: identityLabel })
+  const exportPeriod = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
   await expect.element(exportIdentity).toHaveTextContent('user-1024')
+  await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.allTime')
   await expect
     .poll(() => conversationLogExports.preview.get.mock.lastCall?.[0].query)
     .toMatchObject({
       end_user_ids: [endUserId],
     })
+  expect(conversationLogExports.preview.get.mock.lastCall?.[0].query).not.toHaveProperty('start')
+  expect(conversationLogExports.preview.get.mock.lastCall?.[0].query).not.toHaveProperty('end')
 
-  await dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }).click()
-  await page.getByRole('option', { name: 'appLog.filter.period.allTime' }).click()
+  await exportPeriod.click()
+  await page.getByRole('option', { name: 'appLog.filter.period.last7days' }).click()
+  await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.last7days')
   await expect
-    .poll(() => conversationLogExports.preview.get.mock.lastCall?.[0].query?.start)
-    .toBeUndefined()
-  expect(chatConversations.get.mock.lastCall?.[0].query?.start).toEqual(expect.any(String))
+    .poll(() => conversationLogExports.preview.get.mock.lastCall?.[0].query)
+    .toMatchObject({
+      end_user_ids: [endUserId],
+      start: expect.any(String),
+      end: expect.any(String),
+    })
+
+  await exportPeriod.click()
+  await page.getByRole('option', { name: 'appLog.filter.period.today' }).click()
+  await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.today')
+  expect(chatConversations.get.mock.lastCall?.[0].query?.start).toBeUndefined()
 
   await dialog.getByRole('button', { name: 'common.operation.cancel' }).click()
   await expect.element(dialog).not.toBeInTheDocument()
   await trigger.click()
-  await expect
-    .element(dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }))
-    .toHaveTextContent('appLog.filter.period.last7days')
+  await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.allTime')
   await expect.element(exportIdentity).toHaveTextContent('user-1024')
 })

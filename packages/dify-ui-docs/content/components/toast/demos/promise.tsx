@@ -1,4 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import * as React from 'react'
 import { toast } from './notifications'
 
@@ -6,25 +7,15 @@ type ExportOutcome = 'success' | 'failure'
 
 export function ToastPromiseDemo() {
   const [pending, setPending] = React.useState<ExportOutcome | null>(null)
-  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
-  const mountedRef = React.useRef(true)
-
-  React.useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      if (timerRef.current) clearTimeout(timerRef.current)
-    }
-  }, [])
+  const exportTimeout = useTimeout()
 
   const startExport = (outcome: ExportOutcome) => {
     setPending(outcome)
     const request = new Promise<string>((resolve, reject) => {
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null
+      exportTimeout.start(1500, () => {
         if (outcome === 'failure') reject(new Error('The storage service is unavailable.'))
         else resolve('customer-support.yml')
-      }, 1500)
+      })
     })
 
     toast
@@ -40,9 +31,7 @@ export function ToastPromiseDemo() {
         }),
       })
       .catch(() => undefined)
-      .finally(() => {
-        if (mountedRef.current) setPending(null)
-      })
+      .finally(() => setPending(null))
   }
 
   return (

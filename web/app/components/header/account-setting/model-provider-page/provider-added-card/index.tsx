@@ -2,6 +2,7 @@ import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/w
 import type { ModelProvider } from '../declarations'
 import type { ModelProviderPluginSummary } from '../index'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -13,8 +14,8 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
 import {
   canConfigureModelsAtom,
   useModelProviderListExpanded,
@@ -22,7 +23,6 @@ import {
 } from '../atoms'
 import { ConfigurationMethodEnum } from '../declarations'
 import { useLanguage } from '../hooks'
-import ModelBadge from '../model-badge'
 import ProviderIcon from '../provider-icon'
 import {
   MODEL_PROVIDER_QUOTA_GET_PAID,
@@ -59,7 +59,6 @@ const ProviderAddedCard = ({
   })
   const language = useLanguage()
   const queryClient = useQueryClient()
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
   const currentProviderName = provider.provider
   const expanded = useModelProviderListExpanded(currentProviderName)
   const setExpanded = useSetModelProviderListExpanded(currentProviderName)
@@ -126,9 +125,9 @@ const ProviderAddedCard = ({
         consoleQuery.workspaces.current.modelProviders.summary.get.key(),
         consoleQuery.workspaces.current.modelProviders.get.key(),
       ]),
-      invalidateInstalledPluginList(PluginCategoryEnum.model),
+      invalidateInstalledPluginList(queryClient, PluginCategoryEnum.model),
     ])
-  }, [invalidateInstalledPluginList, queryClient])
+  }, [queryClient])
 
   const handleOpenModelList = useCallback(() => {
     if (loading) return
@@ -202,7 +201,7 @@ const ProviderAddedCard = ({
           </div>
           <div className="mt-3 flex min-w-0 gap-0.5 overflow-hidden">
             {provider.supported_model_types.slice(0, 4).map((modelType) => (
-              <ModelBadge key={modelType}>{modelTypeFormat(modelType)}</ModelBadge>
+              <Badge key={modelType}>{modelTypeFormat(modelType)}</Badge>
             ))}
           </div>
         </div>
@@ -289,7 +288,7 @@ const ProviderAddedCard = ({
           </div>
           <div className="flex gap-0.5">
             {provider.supported_model_types.map((modelType) => (
-              <ModelBadge key={modelType}>{modelTypeFormat(modelType)}</ModelBadge>
+              <Badge key={modelType}>{modelTypeFormat(modelType)}</Badge>
             ))}
           </div>
         </div>

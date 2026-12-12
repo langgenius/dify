@@ -21,7 +21,6 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -57,6 +56,51 @@ const limit = 10
 
 type Props = {
   datasetId: string
+}
+
+type HitResultsProps = {
+  results: HitTestingRecord[] | ExternalHitTestingRecordResponse[]
+  isExternal: boolean
+}
+
+const HitResults = ({ results, isExternal }: HitResultsProps) => {
+  const { t } = useTranslation(['datasetHitTesting'])
+
+  return (
+    <div className="flex h-full flex-col rounded-ss-2xl bg-background-body px-4 py-3">
+      <h2 className="mb-2 shrink-0 ps-2 leading-6 font-semibold text-text-primary">
+        {t(($) => $['hit.title'], { ns: 'datasetHitTesting', num: results.length })}
+      </h2>
+      <div className="grow space-y-2 overflow-y-auto">
+        {results.map((record, idx) =>
+          isExternal ? (
+            <ResultItemExternal
+              key={idx}
+              positionId={idx + 1}
+              payload={record as ExternalHitTestingRecordResponse}
+            />
+          ) : (
+            <ResultItem key={idx} payload={record as HitTestingRecord} />
+          ),
+        )}
+      </div>
+    </div>
+  )
+}
+
+const EmptyHitResults = () => {
+  const { t } = useTranslation(['datasetHitTesting'])
+
+  return (
+    <div className="flex h-full flex-col items-center justify-center rounded-ss-2xl bg-background-body px-4 py-3">
+      <div
+        className={cn(docStyle.commonIcon, docStyle.targetIcon, 'size-14! bg-text-quaternary!')}
+      />
+      <div className="mt-3 text-[13px] text-text-quaternary">
+        {t(($) => $['hit.emptyTip'], { ns: 'datasetHitTesting' })}
+      </div>
+    </div>
+  )
 }
 
 const HitTestingPage = ({ datasetId }: Props) => {
@@ -111,8 +155,7 @@ const HitTestingPage = ({ datasetId }: Props) => {
     () => currentDataset && toRetrievalConfig(currentDataset.retrieval_model_dict),
   )
   const [isShowModifyRetrievalModal, setIsShowModifyRetrievalModal] = useState(false)
-  const [isResultDrawerOpen, { setTrue: openResultDrawer, setFalse: closeResultDrawer }] =
-    useBoolean(false)
+  const [isResultDrawerOpen, setIsResultDrawerOpen] = useState(false)
 
   // Retrieval failures are announced in the result status region instead of a toast.
   const {
@@ -167,38 +210,6 @@ const HitTestingPage = ({ datasetId }: Props) => {
         ? resultTitle
         : ''
 
-  const renderHitResults = (results: HitTestingRecord[] | ExternalHitTestingRecordResponse[]) => (
-    <div className="flex h-full flex-col rounded-ss-2xl bg-background-body px-4 py-3">
-      <h2 className="mb-2 shrink-0 ps-2 leading-6 font-semibold text-text-primary">
-        {t(($) => $['hit.title'], { ns: 'datasetHitTesting', num: results.length })}
-      </h2>
-      <div className="grow space-y-2 overflow-y-auto">
-        {results.map((record, idx) =>
-          isExternal ? (
-            <ResultItemExternal
-              key={idx}
-              positionId={idx + 1}
-              payload={record as ExternalHitTestingRecordResponse}
-            />
-          ) : (
-            <ResultItem key={idx} payload={record as HitTestingRecord} />
-          ),
-        )}
-      </div>
-    </div>
-  )
-
-  const renderEmptyState = () => (
-    <div className="flex h-full flex-col items-center justify-center rounded-ss-2xl bg-background-body px-4 py-3">
-      <div
-        className={cn(docStyle.commonIcon, docStyle.targetIcon, 'size-14! bg-text-quaternary!')}
-      />
-      <div className="mt-3 text-[13px] text-text-quaternary">
-        {t(($) => $['hit.emptyTip'], { ns: 'datasetHitTesting' })}
-      </div>
-    </div>
-  )
-
   const handleClickRecord = useCallback((record: DatasetQueryDetailResponse) => {
     setQueries(record.queries)
     setQueryInputKey((prev) => prev + 1)
@@ -226,7 +237,7 @@ const HitTestingPage = ({ datasetId }: Props) => {
             setHitResult={setHitResult}
             setExternalHitResult={setExternalHitResult}
             onSubmit={() => {
-              if (isBelowSm) openResultDrawer()
+              if (isBelowSm) setIsResultDrawerOpen(true)
             }}
             onUpdateList={recordsRefetch}
             loading={isRetrievalLoading}
@@ -281,7 +292,7 @@ const HitTestingPage = ({ datasetId }: Props) => {
         showClose
         presentation={isBelowSm ? 'drawer' : 'inline'}
         isOpen={!isBelowSm || isResultDrawerOpen}
-        onClose={closeResultDrawer}
+        onClose={() => setIsResultDrawerOpen(false)}
         title={panelTitle}
       >
         <div className="flex min-w-0 flex-1 flex-col pt-3">
@@ -293,15 +304,15 @@ const HitTestingPage = ({ datasetId }: Props) => {
             <div className="flex h-full items-center justify-center rounded-ss-2xl bg-background-body px-4 py-3 text-sm text-text-secondary">
               {retrievalErrorMessage}
             </div>
+          ) : !hitResult?.records.length && !externalHitResult?.records.length ? (
+            <EmptyHitResults />
           ) : (
-            (() => {
-              if (!hitResult?.records.length && !externalHitResult?.records.length)
-                return renderEmptyState()
-
-              if (hitResult?.records.length) return renderHitResults(hitResult.records)
-
-              return renderHitResults(externalHitResult?.records || [])
-            })()
+            <HitResults
+              results={
+                hitResult?.records.length ? hitResult.records : (externalHitResult?.records ?? [])
+              }
+              isExternal={isExternal}
+            />
           )}
         </div>
       </FloatRightContainer>

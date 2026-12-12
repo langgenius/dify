@@ -1,7 +1,7 @@
 import type { Field } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useDebounceFn } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { memo, useMemo, useState } from 'react'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import { Type } from '../../../types'
@@ -65,12 +65,7 @@ const SchemaNode = ({
   const isAddingNewField = useVisualEditorStore((state) => state.isAddingNewField)
   const advancedEditing = useVisualEditorStore((state) => state.advancedEditing)
 
-  const { run: setHoveringPropertyDebounced } = useDebounceFn(
-    (path: string | null) => {
-      setHoveringProperty(path)
-    },
-    { wait: 50 },
-  )
+  const hoverTimeout = useTimeout()
 
   const hasChildren = useMemo(() => getHasChildren(schema), [schema])
   const type = useMemo(() => getFieldType(schema), [schema])
@@ -83,13 +78,18 @@ const SchemaNode = ({
   const handleMouseEnter = () => {
     if (readOnly) return
     if (advancedEditing || isAddingNewField) return
-    setHoveringPropertyDebounced(path.join('.'))
+    const nextPath = path.join('.')
+    hoverTimeout.start(50, () => {
+      setHoveringProperty(nextPath)
+    })
   }
 
   const handleMouseLeave = () => {
     if (readOnly) return
     if (advancedEditing || isAddingNewField) return
-    setHoveringPropertyDebounced(null)
+    hoverTimeout.start(50, () => {
+      setHoveringProperty(null)
+    })
   }
 
   return (
