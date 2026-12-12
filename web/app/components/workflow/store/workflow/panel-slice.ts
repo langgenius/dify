@@ -14,6 +14,8 @@ export type PanelSliceShape = {
   setPanelWidth: (width: number) => void
   showFeaturesPanel: boolean
   setShowFeaturesPanel: (showFeaturesPanel: boolean) => void
+  checklistOpen: boolean
+  setChecklistOpen: (open: boolean) => void
   showWorkflowVersionHistoryPanel: boolean
   setShowWorkflowVersionHistoryPanel: (showWorkflowVersionHistoryPanel: boolean) => void
   showInputsPanel: boolean
@@ -52,6 +54,8 @@ export const createPanelSlice: StateCreator<PanelSliceShape> = (set) => ({
     set((state) => (state.panelWidth === width ? state : { panelWidth: width })),
   showFeaturesPanel: false,
   setShowFeaturesPanel: (showFeaturesPanel) => set(() => ({ showFeaturesPanel })),
+  checklistOpen: false,
+  setChecklistOpen: (checklistOpen) => set({ checklistOpen }),
   showWorkflowVersionHistoryPanel: false,
   setShowWorkflowVersionHistoryPanel: (showWorkflowVersionHistoryPanel) =>
     set(() => ({ showWorkflowVersionHistoryPanel })),

@@ -47,7 +47,8 @@ function assertSupportedFlags(kind: string, flags: CallFlags): void {
 async function readAll(stream: NodeJS.ReadableStream): Promise<string> {
   stream.setEncoding(FILE_ENCODING)
   let text = ''
-  for await (const chunk of stream) text += chunk
+  for await (const chunk of stream)
+    text += typeof chunk === 'string' ? chunk : chunk.toString(FILE_ENCODING)
   return text
 }
 

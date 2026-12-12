@@ -6,6 +6,7 @@ import math
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, TypedDict
 
@@ -16,7 +17,9 @@ from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
+from core.app.features.rate_limiting.rate_limit import RateLimit
 from core.db.session_factory import session_factory
+from core.errors.error import AppInvokeQuotaWaitTimeoutError
 from core.evaluation.agent.customized_workflow_adapter import (
     AGENT_CUSTOM_EVALUATOR_DATASET_COLUMNS,
     AGENT_CUSTOM_EVALUATOR_NODE_ID,
@@ -44,11 +47,14 @@ from core.evaluation.evaluation_manager import EvaluationManager
 from core.evaluation.exceptions import (
     EvaluationErrorCode,
     EvaluationWorkflowVersionNotFoundError,
+    WorkflowTargetError,
+    WorkflowTargetFailure,
     new_public_evaluation_error,
 )
 from domain.workflow.agent_node import is_dify_agent_node_data
+from enums import QuotaType
 from extensions.ext_storage import storage
-from graphon.enums import WorkflowNodeExecutionMetadataKey
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.node_events.base import NodeRunResult
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from libs.datetime_utils import naive_utc_now
@@ -65,23 +71,51 @@ from models.evaluation import (
 )
 from models.model import App, AppMode, UploadFile
 from models.snippet import CustomizedSnippet
-from models.workflow import Workflow, WorkflowKind, WorkflowType
+from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
 from services.app.access import can_run_app
+from services.app_generate_service import AppGenerateService
+from services.errors.app import QuotaExceededError
 from services.errors.base import NoPermissionError
 from services.errors.evaluation import (
     EvaluationDatasetInvalidError,
     EvaluationFrameworkNotConfiguredError,
     EvaluationMaxConcurrentRunsError,
     EvaluationNotFoundError,
+    EvaluationRunControlError,
 )
 from services.evaluation_template_i18n import EvaluationTemplateCopy, get_evaluation_template_copy
+from services.knowledge_rate_limit_service import enforce_knowledge_rate_limit
+from services.quota_service import QuotaService, unlimited
 from services.snippet_service import SnippetService
 from services.workflow_service import WorkflowService
+
+
+def _evaluation_snippets(session: Session) -> SnippetService:
+    """Use configured repositories while retaining the caller's transaction ownership."""
+    from extensions.ext_application_services import application_services
+
+    return application_services().snippets.with_session(session)
+
 
 logger = logging.getLogger(__name__)
 
 KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE = "knowledge-retrieval-v2"
+
+
+class _EvaluationTargetBatchAbortedError(Exception):
+    """Stops sibling target workers after one worker aborts the batch."""
+
+
+@dataclass(frozen=True, slots=True)
+class _FailedTargetNode:
+    """Scoped execution data used to classify a failure before exporting it."""
+
+    title: str
+    error: str | None
+
+
+type _WorkflowTargetResult = tuple[dict[str, NodeRunResult], str | None, WorkflowTargetError | None]
 
 
 class EvaluationTemplateColumn(TypedDict):
@@ -220,7 +254,11 @@ class EvaluationService:
         :param session: Database session used to resolve target inputs
         :param language: The current interface language; unsupported values use English
         :return: Tuple of (xlsx_content_bytes, filename)
-        :raises ValueError: If target type is not supported or app mode is excluded
+        :raises ValueError: If the target type, app mode, or workflow entry is unsupported
+
+        Precondition: the target belongs to the caller's permitted evaluation scope.
+        Postcondition: a template is returned for a supported entry, or no file is
+        generated for a trigger workflow.
         """
         columns = cls.get_dataset_column_names(target, target_type, data, session)
         retrieval_output_columns = frozenset(
@@ -244,6 +282,11 @@ class EvaluationService:
 
         :param app: App instance
         :return: List of input field definitions
+        :raises ValueError: If the resolved workflow starts from a trigger.
+
+        Precondition: ``app`` is the target being evaluated.
+        Postcondition: published (or draft fallback) Start inputs are returned;
+        trigger workflows are rejected without changing the target.
         """
         cls._validate_app_mode(app)
         workflow_service = WorkflowService()
@@ -254,6 +297,7 @@ class EvaluationService:
         if not workflow:
             return []
 
+        cls._require_evaluable_target_workflow(workflow)
         # Get user input form from workflow
         user_input_form = workflow.user_input_form()
         return user_input_form
@@ -263,23 +307,27 @@ class EvaluationService:
         """
         Get input fields from Snippet.
 
-        Tries to get from snippet's own input_fields first,
-        then falls back to workflow's user_input_form.
+        Checks the workflow entry before using the snippet's own input_fields,
+        then falls back to the workflow's user_input_form.
 
         :param snippet: CustomizedSnippet instance
         :return: List of input field definitions
-        """
-        # Try snippet's own input_fields first
-        input_fields = snippet.input_fields_list
-        if input_fields:
-            return input_fields
+        :raises ValueError: If the resolved workflow starts from a trigger.
 
-        # Fallback to workflow's user_input_form
-        snippet_service = SnippetService(session=session)
+        Precondition: ``snippet`` is the target being evaluated.
+        Postcondition: saved input fields or workflow Start inputs are returned;
+        trigger workflows are rejected even when saved input fields exist.
+        """
+        snippet_service = _evaluation_snippets(session)
         workflow = snippet_service.get_published_workflow(snippet=snippet)
         if not workflow:
             workflow = snippet_service.get_draft_workflow(snippet=snippet)
+        if workflow:
+            cls._require_evaluable_target_workflow(workflow)
 
+        input_fields = snippet.input_fields_list
+        if input_fields:
+            return input_fields
         if workflow:
             return workflow.user_input_form()
 
@@ -568,8 +616,8 @@ class EvaluationService:
         """Validate supported metrics, target-specific metric scopes, and the optional custom evaluator.
 
         Precondition: ``data`` is a parsed configuration for the supplied tenant and target.
-        Postcondition: selected workflow nodes exist in the published target; a missing node
-        raises ``ValueError`` with its submitted title and ID.
+        Postcondition: the published target has no trigger entry and selected workflow
+        nodes exist; an unsupported entry or missing node raises ``ValueError``.
         """
         normalized_target_type = EvaluationTargetType(target_type)
         if not data.default_metrics and data.customized_metrics is None:
@@ -635,6 +683,7 @@ class EvaluationService:
             )
             if published_workflow is None:
                 raise ValueError("The evaluation target must have a published workflow.")
+            cls._require_evaluable_target_workflow(published_workflow)
             target_input_fields = (
                 target.input_fields_list
                 if isinstance(target, CustomizedSnippet) and target.input_fields_list
@@ -759,6 +808,19 @@ class EvaluationService:
         app_mode = AppMode.value_of(app.mode)
         if app_mode not in cls.ALLOWED_APP_MODES:
             raise ValueError("Only workflow apps support evaluation.")
+
+    @staticmethod
+    def _require_evaluable_target_workflow(workflow: Workflow) -> None:
+        """Reject trigger entries in the target's resolved workflow version.
+
+        Precondition: ``workflow`` is the version used by this evaluation operation.
+        Postcondition: a trigger entry raises ``ValueError`` without side effects;
+        other entries, including a Start with zero input variables, remain valid.
+        """
+        if workflow.has_trigger_node():
+            raise ValueError(
+                "Trigger-started workflows cannot be evaluated. Publish a workflow with a User Input start node."
+            )
 
     @staticmethod
     def _validate_evaluation_model(*, tenant_id: str, provider: str, model_name: str) -> None:
@@ -964,7 +1026,13 @@ class EvaluationService:
         target_type: str,
         target_id: str,
     ) -> tuple[str | None, Workflow | None, list[Mapping[str, Any]]]:
-        """Resolve the target's immutable workflow and dataset input schema."""
+        """Resolve the target's immutable workflow and dataset input schema.
+
+        Precondition: the target is tenant-scoped; App and Snippet targets have
+        a published workflow for successful admission.
+        Postcondition: the published version and its input fields (or the knowledge
+        base query field) are returned, or a trigger entry is rejected before a run exists.
+        """
         normalized_target_type = EvaluationTargetType(target_type)
         if normalized_target_type == EvaluationTargetType.KNOWLEDGE_BASE:
             return None, None, [{"variable": "query", "type": "string"}]
@@ -993,6 +1061,7 @@ class EvaluationService:
         workflow = cls._resolve_published_workflow(target, normalized_target_type.value, session)
         if workflow is None:
             raise ValueError("The evaluation target must have a published workflow.")
+        cls._require_evaluable_target_workflow(workflow)
         if isinstance(target, CustomizedSnippet) and target.input_fields_list:
             input_fields = target.input_fields_list
         else:
@@ -1016,7 +1085,7 @@ class EvaluationService:
 
     @staticmethod
     def _extract_llm_context_node_mapping(workflow: Workflow | None) -> dict[str, list[str]]:
-        """Capture retrieval sources explicitly configured as each LLM node's context."""
+        """Keep the legacy source-node mapping for evaluation tasks already in flight."""
         if workflow is None:
             return {}
         mapping: dict[str, list[str]] = {}
@@ -1029,6 +1098,27 @@ class EvaluationService:
             selector = context_config.get("variable_selector")
             if isinstance(selector, list) and selector and isinstance(selector[0], str):
                 mapping[node_id] = [selector[0]]
+        return mapping
+
+    @staticmethod
+    def _extract_llm_context_selector_mapping(workflow: Workflow | None) -> dict[str, list[str]]:
+        """Capture enabled LLM context selectors from the pinned workflow.
+
+        A selector names the source node and output; later scoring reads that
+        exact output, including a text output from another LLM node.
+        """
+        if workflow is None:
+            return {}
+        mapping: dict[str, list[str]] = {}
+        for node_id, node_data in workflow.walk_nodes():
+            if node_data.get("type") != "llm":
+                continue
+            context_config = node_data.get("context")
+            if not isinstance(context_config, Mapping) or not context_config.get("enabled"):
+                continue
+            selector = context_config.get("variable_selector")
+            if isinstance(selector, list) and len(selector) >= 2 and all(isinstance(part, str) for part in selector):
+                mapping[node_id] = selector
         return mapping
 
     # ---- Evaluation Run Management ----
@@ -1137,7 +1227,9 @@ class EvaluationService:
         )
         max_concurrent = dify_config.EVALUATION_MAX_CONCURRENT_RUNS
         if active_runs >= max_concurrent:
-            raise EvaluationMaxConcurrentRunsError(f"Maximum concurrent runs ({max_concurrent}) reached.")
+            raise EvaluationMaxConcurrentRunsError(
+                f"Maximum concurrent runs ({max_concurrent}) reached.", limit=max_concurrent
+            )
 
         celery_task_id = str(uuid.uuid4())
         run_snapshot = EvaluationRunSnapshot.model_validate(
@@ -1181,6 +1273,7 @@ class EvaluationService:
             customized_metrics=pinned_run_request.customized_metrics,
             judgment_config=pinned_run_request.judgment_config,
             llm_context_node_mapping=cls._extract_llm_context_node_mapping(target_workflow),
+            llm_context_selector_mapping=cls._extract_llm_context_selector_mapping(target_workflow),
             input_list=items,
         )
 
@@ -1300,6 +1393,7 @@ class EvaluationService:
             customized_metrics=run_request.customized_metrics,
             judgment_config=run_request.judgment_config,
             llm_context_node_mapping=cls._extract_llm_context_node_mapping(pinned_workflow),
+            llm_context_selector_mapping=cls._extract_llm_context_selector_mapping(pinned_workflow),
             input_list=items,
         )
 
@@ -1317,7 +1411,9 @@ class EvaluationService:
         )
         max_concurrent = dify_config.EVALUATION_MAX_CONCURRENT_RUNS
         if active_runs >= max_concurrent:
-            raise EvaluationMaxConcurrentRunsError(f"Maximum concurrent runs ({max_concurrent}) reached.")
+            raise EvaluationMaxConcurrentRunsError(
+                f"Maximum concurrent runs ({max_concurrent}) reached.", limit=max_concurrent
+            )
 
         locked_run = session.scalar(
             select(EvaluationRun)
@@ -1437,7 +1533,7 @@ class EvaluationService:
             )
             if snippet is None:
                 return None
-            return SnippetService(session=session).get_published_workflow_by_id(snippet, workflow_id)
+            return _evaluation_snippets(session).get_published_workflow_by_id(snippet, workflow_id)
 
         app = session.scalar(
             select(App).where(
@@ -1700,7 +1796,7 @@ class EvaluationService:
     ) -> None:
         """Stop already-resolved Agent runs after the owning DB change commits."""
         from clients.agent_backend import create_agent_backend_run_client
-        from services.agent.workspace_service import AgentWorkspaceService
+        from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
         from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
         if not checkpoints:
@@ -1730,8 +1826,7 @@ class EvaluationService:
         for binding_id in dict.fromkeys(binding_id for _, binding_id in checkpoints if binding_id):
             try:
                 with session_factory.create_session() as session:
-                    retired_binding_id = AgentWorkspaceService.retire_binding(
-                        session=session,
+                    retired_binding_id = AgentWorkspaceRepository(session=session).retire_binding(
                         tenant_id=tenant_id,
                         binding_id=binding_id,
                     )
@@ -2420,7 +2515,7 @@ class EvaluationService:
     ) -> Workflow | None:
         """Resolve only the published workflow for the target (no draft fallback)."""
         if target_type == EvaluationTargetType.SNIPPETS.value and isinstance(target, CustomizedSnippet):
-            return SnippetService(session=session).get_published_workflow(snippet=target)
+            return _evaluation_snippets(session).get_published_workflow(snippet=target)
         if target_type == EvaluationTargetType.APPS.value and isinstance(target, App):
             return WorkflowService().get_published_workflow(app_model=target, session=session)
         return None
@@ -2434,7 +2529,7 @@ class EvaluationService:
     ) -> Workflow | None:
         """Resolve the *published* (preferred) or *draft* workflow for the target."""
         if target_type == EvaluationTargetType.SNIPPETS.value and isinstance(target, CustomizedSnippet):
-            snippet_service = SnippetService(session=session)
+            snippet_service = _evaluation_snippets(session)
             workflow = snippet_service.get_published_workflow(snippet=target)
             if not workflow:
                 workflow = snippet_service.get_draft_workflow(snippet=target)
@@ -2464,6 +2559,45 @@ class EvaluationService:
                     continue
         return EvaluationCategory.LLM
 
+    @staticmethod
+    def run_app_for_evaluation(
+        *,
+        app: App,
+        action: Callable[[], Mapping[str, object]],
+        cancellation_check: Callable[[], None] | None,
+    ) -> Mapping[str, object]:
+        """Run one evaluation workflow under normal app billing and concurrency guards.
+
+        Precondition: ``app`` belongs to the admitted evaluation tenant and
+        ``action`` starts exactly one blocking workflow execution.
+        Postcondition: each started execution consumes one workflow quota unit;
+        the app slot is released after success or failure. Cancellation and a
+        bounded slot wait propagate without becoming row-level evaluation errors.
+        """
+        rate_limit = RateLimit(app.id, AppGenerateService.get_max_active_requests(app))
+        request_id = RateLimit.gen_request_key()
+        acquired_request_id: str | None = None
+        quota_charge = unlimited()
+        try:
+            acquired_request_id = rate_limit.enter_with_wait(
+                request_id=request_id,
+                timeout_seconds=dify_config.EVALUATION_APP_CONCURRENCY_WAIT_TIMEOUT,
+                cancellation_check=cancellation_check,
+            )
+            if cancellation_check is not None:
+                cancellation_check()
+            quota_charge = QuotaService.reserve(QuotaType.WORKFLOW, app.tenant_id)
+            if cancellation_check is not None:
+                cancellation_check()
+            quota_charge.commit()
+            return action()
+        except Exception:
+            quota_charge.refund()
+            raise
+        finally:
+            if acquired_request_id is not None:
+                rate_limit.exit(acquired_request_id)
+
     @classmethod
     def execute_targets(
         cls,
@@ -2476,9 +2610,10 @@ class EvaluationService:
         max_workers: int | None = None,
         cancellation_check: Callable[[], None] | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
-        result_callback: Callable[[int, dict[str, NodeRunResult], str | None, str | None], None] | None = None,
+        result_callback: Callable[[int, dict[str, NodeRunResult], str | None, WorkflowTargetError | None], None]
+        | None = None,
         task_positions: Sequence[int] | None = None,
-    ) -> tuple[list[dict[str, NodeRunResult]], list[str | None], list[str | None]]:
+    ) -> tuple[list[dict[str, NodeRunResult]], list[str | None], list[WorkflowTargetError | None]]:
         """Execute the evaluation target for every test-data item in parallel.
 
         :param tenant_id: Workspace / tenant ID.
@@ -2488,30 +2623,41 @@ class EvaluationService:
         :param max_workers: Maximum number of parallel worker threads.
         :param result_callback: Coordinator-thread hook invoked as each target result arrives.
         :param task_positions: Original dataset positions used to keep workflow task IDs stable across retries.
-        :return: Tuple of (node_results, workflow_run_ids).
+        :return: Tuple of (node_results, workflow_run_ids, errors).
             node_results: ordered list of ``{node_id: NodeRunResult}`` mappings;
             the *i*-th element corresponds to ``input_list[i]``.
             workflow_run_ids: ordered list of workflow_run_id strings (or None)
             for each input item.
 
         Precondition: each input belongs to the scoped target and supplied tenant.
-        Postcondition: returned per-row failures contain only public diagnostics;
-        provider exception details remain in server logs.
+        Postcondition: unsuccessful workflow runs carry public diagnostics even
+        if earlier nodes succeeded. Raw errors remain in workflow run records.
         """
         from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+        from threading import Event
 
         from flask import Flask, current_app
 
         flask_app: Flask = current_app._get_current_object()  # type: ignore
+        abort_event = Event()
+
+        def _check_worker_control() -> None:
+            if abort_event.is_set():
+                raise _EvaluationTargetBatchAbortedError()
 
         resolved_task_positions = list(task_positions) if task_positions is not None else list(range(len(input_list)))
         if len(resolved_task_positions) != len(input_list):
             raise ValueError("task_positions must align with input_list.")
 
+        # The caller's cancellation probe owns its SQLAlchemy session, so keep it
+        # on the coordinator thread. Waiting workers observe the thread-safe event.
+        if cancellation_check is not None:
+            cancellation_check()
+
         def _worker(
             task_position: int,
             item: EvaluationDatasetInput,
-        ) -> tuple[dict[str, NodeRunResult], str | None, str | None]:
+        ) -> _WorkflowTargetResult:
             with flask_app.app_context():
                 with session_factory.create_session() as thread_session:
                     try:
@@ -2523,27 +2669,24 @@ class EvaluationService:
                             target_workflow_version_id=target_workflow_version_id,
                             item=item,
                             task_id=cls.workflow_task_id(evaluation_run_id, "target", task_position),
+                            cancellation_check=_check_worker_control,
                         )
 
-                        workflow_run_id = cls._extract_workflow_run_id(response)
-                        if not workflow_run_id:
-                            logger.warning(
-                                "No workflow_run_id for item %d (target=%s)",
-                                item.index,
-                                target_id,
-                            )
-                            return {}, None, "Target execution returned no workflow run ID."
-
-                        node_results = cls._query_node_run_results(
+                        return cls._collect_workflow_target_result(
                             session=thread_session,
+                            response=response,
                             tenant_id=tenant_id,
-                            app_id=target_id,
-                            workflow_run_id=workflow_run_id,
+                            target_type=target_type,
+                            target_id=target_id,
+                            item_index=item.index,
                         )
-                        if not node_results:
-                            return {}, workflow_run_id, "Target execution produced no successful node results."
-                        return node_results, workflow_run_id, None
-                    except EvaluationWorkflowVersionNotFoundError:
+                    except (
+                        AppInvokeQuotaWaitTimeoutError,
+                        EvaluationRunControlError,
+                        EvaluationWorkflowVersionNotFoundError,
+                        QuotaExceededError,
+                        _EvaluationTargetBatchAbortedError,
+                    ):
                         raise
                     except Exception:
                         failure = new_public_evaluation_error(EvaluationErrorCode.TARGET_FAILED)
@@ -2557,13 +2700,13 @@ class EvaluationService:
 
         worker_count = max_workers or dify_config.EVALUATION_MAX_PARALLEL_TARGETS
         executor = ThreadPoolExecutor(max_workers=worker_count)
-        future_positions: dict[Future[tuple[dict[str, NodeRunResult], str | None, str | None]], int] = {
+        future_positions: dict[Future[_WorkflowTargetResult], int] = {
             executor.submit(_worker, resolved_task_positions[position], item): position
             for position, item in enumerate(input_list)
         }
         ordered_results: list[dict[str, NodeRunResult]] = [{} for _ in input_list]
         ordered_workflow_run_ids: list[str | None] = [None for _ in input_list]
-        ordered_errors: list[str | None] = [None for _ in input_list]
+        ordered_errors: list[WorkflowTargetError | None] = [None for _ in input_list]
         pending = set(future_positions)
         completed = 0
         try:
@@ -2575,7 +2718,13 @@ class EvaluationService:
                     position = future_positions[future]
                     try:
                         node_result, workflow_run_id, error = future.result()
-                    except EvaluationWorkflowVersionNotFoundError:
+                    except (
+                        AppInvokeQuotaWaitTimeoutError,
+                        EvaluationRunControlError,
+                        EvaluationWorkflowVersionNotFoundError,
+                        QuotaExceededError,
+                        _EvaluationTargetBatchAbortedError,
+                    ):
                         raise
                     except Exception:
                         failure = new_public_evaluation_error(EvaluationErrorCode.TARGET_FAILED)
@@ -2592,6 +2741,7 @@ class EvaluationService:
                     if progress_callback is not None:
                         progress_callback(completed, len(input_list))
         except Exception:
+            abort_event.set()
             for future in pending:
                 future.cancel()
             cls._stop_workflow_task_positions(evaluation_run_id, resolved_task_positions)
@@ -2612,6 +2762,7 @@ class EvaluationService:
         target_workflow_version_id: str,
         item: EvaluationDatasetInput,
         task_id: str | None = None,
+        cancellation_check: Callable[[], None] | None = None,
     ) -> Mapping[str, object]:
         """Execute a single evaluation target with one test-data item.
 
@@ -2624,16 +2775,20 @@ class EvaluationService:
         :returns: The blocking response mapping from the workflow engine.
         :raises ValueError: If the target itself is invalid or missing.
         :raises EvaluationWorkflowVersionNotFoundError: If the pinned published version was deleted.
+
+        Precondition: the target and pinned workflow version belong to the
+        supplied tenant. App targets receive a cooperative cancellation probe.
+        Postcondition: App target executions obey App concurrency and workflow
+        quota guards; every acquired App slot is released on success or failure.
         """
         from core.app.apps.workflow.app_generator import WorkflowAppGenerator
         from core.app.entities.app_invoke_entities import InvokeFrom
         from core.evaluation.runners import get_service_account_for_app, get_service_account_for_snippet
+        from extensions.ext_application_services import application_services
         from services.workflow_execution_identity import build_workflow_execution_identity
         from services.workflow_run_agg import WorkflowRunAgg
 
         if target_type == EvaluationTargetType.SNIPPETS.value:
-            from services.snippet_generate_service import SnippetGenerateService
-
             snippet = session.scalar(
                 select(CustomizedSnippet).where(
                     CustomizedSnippet.id == target_id,
@@ -2645,7 +2800,7 @@ class EvaluationService:
 
             service_account = get_service_account_for_snippet(session, target_id, tenant_id)
 
-            pinned_workflow = SnippetService(session=session).get_published_workflow_by_id(
+            pinned_workflow = _evaluation_snippets(session).get_published_workflow_by_id(
                 snippet,
                 target_workflow_version_id,
             )
@@ -2655,12 +2810,11 @@ class EvaluationService:
                 )
 
             try:
-                return SnippetGenerateService.run_published(
+                return application_services().snippet_generation.run_published(
                     snippet=snippet,
                     user=service_account,
                     args={"inputs": item.inputs},
                     invoke_from=InvokeFrom.SERVICE_API,
-                    session_maker=session_factory.get_session_maker(),
                     workflow_id=target_workflow_version_id,
                     task_id=task_id,
                     capture_agent_evaluation_trace=True,
@@ -2698,20 +2852,84 @@ class EvaluationService:
                     f"Pinned workflow version {target_workflow_version_id} no longer exists for app {target_id}."
                 )
 
-            response: Mapping[str, object] = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run).generate(
-                execution_identity=build_workflow_execution_identity(service_account),
-                app_model=app,
-                workflow=workflow,
-                user=service_account,
-                args={"inputs": item.inputs},
-                invoke_from=InvokeFrom.SERVICE_API,
-                streaming=False,
-                call_depth=0,
-                task_id=task_id,
-                capture_agent_evaluation_trace=True,
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=application_services().knowledge.retrieval,
+            )
+            response = cls.run_app_for_evaluation(
+                app=app,
+                cancellation_check=cancellation_check,
+                action=lambda: generator.generate(
+                    execution_identity=build_workflow_execution_identity(service_account),
+                    app_model=app,
+                    workflow=workflow,
+                    user=service_account,
+                    args={"inputs": item.inputs},
+                    invoke_from=InvokeFrom.SERVICE_API,
+                    streaming=False,
+                    call_depth=0,
+                    task_id=task_id,
+                    capture_agent_evaluation_trace=True,
+                ),
             )
             return response
         raise ValueError(f"Unsupported evaluation target type: {target_type}")
+
+    @classmethod
+    def _collect_workflow_target_result(
+        cls,
+        session: Session,
+        response: Mapping[str, object],
+        tenant_id: str,
+        target_type: str,
+        target_id: str,
+        item_index: int,
+    ) -> _WorkflowTargetResult:
+        """Collect scoreable nodes and public diagnostics from a target response.
+
+        Precondition: the response comes from the scoped target's blocking run.
+        Postcondition: a failed run reports its failure even when nodes succeeded.
+        """
+        workflow_run_id = cls._extract_workflow_run_id(response)
+        if not workflow_run_id:
+            logger.warning("No workflow_run_id for item %d (target=%s)", item_index, target_id)
+            return {}, None, "Target execution returned no workflow run ID."
+
+        response_data = response.get("data")
+        data = response_data if isinstance(response_data, Mapping) else {}
+        workflow_failed = data.get("status") == WorkflowExecutionStatus.FAILED
+        node_results, failed_node = cls._query_node_run_results(
+            session=session,
+            tenant_id=tenant_id,
+            app_id=target_id,
+            workflow_run_id=workflow_run_id,
+            workflow_failed=workflow_failed,
+        )
+        if workflow_failed:
+            failure = new_public_evaluation_error(EvaluationErrorCode.TARGET_FAILED)
+            run_error = data.get("error")
+            node_error = failed_node.error if failed_node else None
+            logger.warning(
+                "Target workflow failed for item %d (target=%s, workflow_run_id=%s, error_id=%s)",
+                item_index,
+                target_id,
+                workflow_run_id,
+                failure.error_id,
+            )
+            return (
+                node_results,
+                workflow_run_id,
+                WorkflowTargetFailure.from_execution(
+                    error_id=failure.error_id,
+                    workflow_run_id=workflow_run_id,
+                    node_title=failed_node.title if failed_node else None,
+                    execution_error=node_error or (run_error if isinstance(run_error, str) else ""),
+                    search_app_logs=target_type == EvaluationTargetType.APPS.value,
+                ),
+            )
+        if not node_results:
+            return {}, workflow_run_id, "Target execution produced no successful node results."
+        return node_results, workflow_run_id, None
 
     @staticmethod
     def _extract_workflow_run_id(response: Mapping[str, object]) -> str | None:
@@ -2730,16 +2948,20 @@ class EvaluationService:
         tenant_id: str,
         app_id: str,
         workflow_run_id: str,
-    ) -> dict[str, NodeRunResult]:
-        """Return the latest successful execution for each selected graph node.
+        *,
+        workflow_failed: bool = False,
+    ) -> tuple[dict[str, NodeRunResult], _FailedTargetNode | None]:
+        """Return successful node results and any node associated with run failure.
 
+        Precondition: the run and its nodes belong to the supplied tenant and app.
+        Postcondition: only successful executions feed scoring. An execution
+        marked failed during terminal cleanup cannot supply the failed node.
         Loop and iteration bodies can execute the same node more than once. MVP
         evaluation deliberately scores the last successful execution, matching
         the final value visible to downstream workflow nodes.
         """
         from sqlalchemy import asc, select
 
-        from graphon.enums import WorkflowNodeExecutionStatus
         from models.workflow import WorkflowNodeExecutionModel
 
         stmt = (
@@ -2753,6 +2975,34 @@ class EvaluationService:
         )
 
         node_models: list[WorkflowNodeExecutionModel] = list(session.execute(stmt).scalars().all())
+
+        failed_node: _FailedTargetNode | None = None
+        if workflow_failed:
+            run_failure = session.execute(
+                select(WorkflowRun.finished_at, WorkflowRun.error).where(
+                    WorkflowRun.tenant_id == tenant_id,
+                    WorkflowRun.app_id == app_id,
+                    WorkflowRun.id == workflow_run_id,
+                )
+            ).one_or_none()
+            if run_failure is not None and run_failure.finished_at is not None:
+                finished_at, run_error = run_failure
+                # Workflow persistence closes in-flight nodes after setting the run's end time.
+                first_failure = min(
+                    (
+                        node
+                        for node in node_models
+                        if node.triggered_from == WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN
+                        and node.status == WorkflowNodeExecutionStatus.FAILED
+                        and node.finished_at is not None
+                        and node.finished_at < finished_at
+                        and (not run_error or node.error == run_error)
+                    ),
+                    key=lambda node: (node.finished_at or node.created_at, node.index),
+                    default=None,
+                )
+                if first_failure is not None:
+                    failed_node = _FailedTargetNode(first_failure.title, first_failure.error)
 
         result: dict[str, NodeRunResult] = {}
         for node in node_models:
@@ -2775,7 +3025,7 @@ class EvaluationService:
                 metadata=typed_metadata,
                 error=node.error or "",
             )
-        return result
+        return result, failed_node
 
     # ---- Dataset Parsing ----
 
@@ -2853,8 +3103,11 @@ class EvaluationService:
         except UnicodeDecodeError as e:
             raise EvaluationDatasetInvalidError("CSV file must be UTF-8 encoded.") from e
 
-        reader = csv.reader(io.StringIO(decoded))
-        rows = list(reader)
+        reader = csv.reader(io.StringIO(decoded, newline=""), strict=True)
+        try:
+            rows = list(reader)
+        except csv.Error as e:
+            raise EvaluationDatasetInvalidError(f"Malformed CSV near line {reader.line_num}.") from e
         if len(rows) < 2:
             raise EvaluationDatasetInvalidError("Dataset must have at least a header row and one data row.")
 
@@ -2863,6 +3116,18 @@ class EvaluationService:
             raise EvaluationDatasetInvalidError("First column header must be 'index'.")
 
         return cls._rows_to_dataset_items(rows, input_types=input_types)
+
+    @staticmethod
+    def _dataset_column_letter(column: int) -> str:
+        """Return the Excel-style label for a positive one-based dataset column.
+
+        Convert one letter at a time so wide CSV files can also report a label.
+        """
+        label = ""
+        while column > 0:
+            column, offset = divmod(column - 1, 26)
+            label = get_column_letter(offset + 1) + label
+        return label
 
     @classmethod
     def _rows_to_dataset_items(
@@ -2873,22 +3138,28 @@ class EvaluationService:
     ) -> list[EvaluationDatasetInput]:
         """Normalize rows after the caller validates the ``index`` header.
 
-        Empty trailing columns left by deleting the help row are ignored. A
-        nonempty or interior headerless column still fails; accepted rows keep
-        unique indices and the original input/reference values.
+        Report the column letters of blank headers between named columns
+        or above data. Ignore unused trailing columns. Accepted rows keep
+        unique indices and the original input and reference values.
         """
         headers = [str(h).strip() if h is not None else "" for h in rows[0]]
-        last_header_index = max((index for index, header in enumerate(headers) if header), default=-1)
-        if any(
-            row[col_idx] is not None and str(row[col_idx]).strip()
+        header_end = max((index + 1 for index, header in enumerate(headers) if header), default=0)
+        empty_header_columns = {column for column, header in enumerate(headers[:header_end], start=1) if not header}
+        empty_header_columns.update(
+            col_idx + 1
             for row in rows[1:]
-            for col_idx in range(last_header_index + 1, min(len(row), len(headers)))
-        ):
-            raise EvaluationDatasetInvalidError("Dataset headers must not be empty.")
-        headers = headers[: last_header_index + 1]
+            for col_idx in range(header_end, min(len(row), len(headers)))
+            if row[col_idx] is not None and str(row[col_idx]).strip()
+        )
+        if empty_header_columns:
+            columns = ", ".join(cls._dataset_column_letter(column) for column in sorted(empty_header_columns))
+            column_name = "column" if len(empty_header_columns) == 1 else "columns"
+            raise EvaluationDatasetInvalidError(
+                f"Dataset headers must not be empty. Check {column_name} {columns} in the header row."
+            )
+
+        headers = headers[:header_end]
         input_headers = headers[1:]
-        if any(not header for header in input_headers):
-            raise EvaluationDatasetInvalidError("Dataset headers must not be empty.")
         if len(set(input_headers)) != len(input_headers):
             raise EvaluationDatasetInvalidError("Dataset headers must be unique.")
 
@@ -3148,7 +3419,8 @@ class EvaluationService:
             remain ``None`` and are never scored as a successful empty retrieval.
 
         Precondition: the account may run hit testing for this tenant's dataset.
-        Postcondition: each failed row has a public error and no provider
+        Postcondition: every retrieval is admitted through the tenant knowledge
+        request limiter; each failed row has a public error and no provider
         exception text is returned to the evaluation task.
         """
         from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
@@ -3159,9 +3431,11 @@ class EvaluationService:
 
         def _worker(item: EvaluationDatasetInput) -> NodeRunResult:
             with flask_app.app_context():
+                from extensions.ext_application_services import application_services
+                from machinery.context import RequestContext
                 from models.account import Account, TenantAccountJoin
                 from models.dataset import Dataset
-                from services.hit_testing_service import HitTestingService
+                from services.knowledge.hit_testing.entities import HitTestingRequest
 
                 with session_factory.create_session() as thread_session:
                     dataset = thread_session.scalar(
@@ -3186,15 +3460,14 @@ class EvaluationService:
                     account.set_tenant_id_with_session(tenant_id, session=thread_session)
 
                     query = str(item.inputs.get("query", ""))
-                    response = HitTestingService.retrieve(
-                        session=thread_session,
-                        dataset=dataset,
-                        query=query,
-                        account=account,
-                        retrieval_model=None,
-                        external_retrieval_model={},
-                        limit=10,
-                    )
+                enforce_knowledge_rate_limit(tenant_id)
+                response = application_services().knowledge.hit_testing.retrieve(
+                    RequestContext("", None, account_id, tenant_id),
+                    dataset_id=dataset_id,
+                    request=HitTestingRequest(
+                        query=query, retrieval_model=None, external_retrieval_model=None, attachment_ids=None
+                    ),
+                )
 
                 records = response.get("records", [])
                 result_list: list[dict[str, Any]] = []

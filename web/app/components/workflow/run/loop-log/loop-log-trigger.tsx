@@ -1,7 +1,7 @@
 import type { LoopDurationMap, LoopVariableMap, NodeTracing } from '@/types/workflow'
-import { Button } from '@langgenius/dify-ui/button'
-import { RiArrowRightSLine } from '@remixicon/react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { useTranslation } from 'react-i18next'
+import { LogSubItemTrigger } from '../log-sub-item-trigger'
 
 type LoopLogTriggerProps = {
   nodeInfo: NodeTracing
@@ -40,25 +40,18 @@ const LoopLogTrigger = ({ nodeInfo, onShowLoopResultList }: LoopLogTriggerProps)
   const errorCount = getErrorCount(nodeInfo.details)
 
   return (
-    <Button
-      className="flex w-full cursor-pointer items-center self-stretch rounded-lg bg-components-button-tertiary-bg-hover px-3 py-2 inset-ring-0 hover:bg-components-button-tertiary-bg-hover"
+    <LogSubItemTrigger
+      icon="i-custom-vender-workflow-loop"
+      meta={
+        errorCount > 0
+          ? t(($) => $['tracing.errorCount'], { ns: 'workflow', count: errorCount })
+          : undefined
+      }
       onClick={handleOnShowLoopDetail}
     >
-      <span
-        aria-hidden
-        className="i-custom-vender-workflow-loop size-4 shrink-0 text-components-button-tertiary-text"
-      />
-      <div className="flex-1 text-left system-sm-medium text-components-button-tertiary-text">
-        {t(($) => $['nodes.loop.loop'], { ns: 'workflowLogic', count: displayLoopCount })}
-        {errorCount > 0 && (
-          <>
-            {t(($) => $['nodes.loop.comma'], { ns: 'workflowLogic' })}
-            {t(($) => $['nodes.loop.error'], { ns: 'workflowLogic', count: errorCount })}
-          </>
-        )}
-      </div>
-      <RiArrowRightSLine className="size-4 shrink-0 text-components-button-tertiary-text" />
-    </Button>
+      {t(($) => $['nodes.loop.loops'], { ns: 'workflowLogic' })}
+      <Badge size="xs">{displayLoopCount}</Badge>
+    </LogSubItemTrigger>
   )
 }
 

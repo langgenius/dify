@@ -7,7 +7,7 @@ from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.common.controller_schemas import ChildChunkCreatePayload, ChildChunkUpdatePayload
 from controllers.common.fields import ErrorMessageResponse, SimpleResultResponse
-from controllers.common.rbac import DatasetId, RBACCheck
+from controllers.common.rbac import DatasetBySegmentImport, DatasetId, RBACCheck
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
@@ -46,7 +46,6 @@ from services.knowledge.entities.segments import ChildChunkUpdateArgs
 from services.knowledge.segments.application import (
     ChildChunkDeleteIndexApplicationError,
     ChildChunkIndexingApplicationError,
-    ChildChunkListFilter,
     ChildChunkNotFoundError,
     SegmentBatchImportDispatchError,
     SegmentBatchImportNotFoundError,
@@ -56,11 +55,16 @@ from services.knowledge.segments.application import (
     SegmentDocumentNotFoundError,
     SegmentEmbeddingModelUnavailableError,
     SegmentInvalidFileTypeError,
-    SegmentListFilter,
     SegmentNotFoundError,
     SegmentPermissionDeniedError,
     SegmentStatusUpdateError,
     SegmentUploadFileNotFoundError,
+)
+from services.knowledge.segments.contracts import (
+    ChildChunkListFilter,
+    SegmentImportResult,
+    SegmentListFilter,
+    SegmentStatusAction,
 )
 
 _DATASET_EDIT_ROLES = frozenset(
@@ -115,6 +119,7 @@ class BatchImportPayload(BaseModel):
 class SegmentBatchImportStatusResponse(ResponseModel):
     job_id: str
     job_status: str
+    result: SegmentImportResult | None = None
 
 
 class ConsoleSegmentListResponse(ResponseModel):
@@ -186,6 +191,8 @@ def _raise_segment_error(error: Exception) -> Never:
         raise ValueError(str(error)) from error
     if isinstance(error, SegmentInvalidFileTypeError):
         raise ValueError(str(error)) from error
+    if isinstance(error, SegmentDocumentIndexingError):
+        raise InvalidActionError(str(error)) from error
     raise error
 
 
@@ -212,12 +219,6 @@ def _raise_child_chunk_create_error(error: Exception) -> Never:
     if isinstance(error, ChildChunkIndexingApplicationError):
         raise ChildChunkIndexingError(str(error)) from error
     _raise_segment_embedding_error(error)
-
-
-def _raise_child_chunk_delete_error(error: Exception) -> Never:
-    if isinstance(error, ChildChunkDeleteIndexApplicationError):
-        raise ChildChunkDeleteIndexError(str(error)) from error
-    _raise_segment_error(error)
 
 
 @console_ns.route("/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments")
@@ -310,7 +311,7 @@ class DatasetDocumentSegmentApi(Resource):
                 dataset_id=str(dataset_id),
                 document_id=str(document_id),
                 segment_ids=args.segment_id,
-                action=action,
+                action=SegmentStatusAction(action),
             )
         except Exception as error:
             _raise_segment_status_error(error)
@@ -356,7 +357,7 @@ class DatasetDocumentSegmentAddApi(Resource):
 
 @console_ns.route("/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/<uuid:segment_id>")
 class DatasetDocumentSegmentUpdateApi(Resource):
-    @error_responses(ProviderNotInitializeError)
+    @error_responses(InvalidActionError, ProviderNotInitializeError)
     @console_ns.doc(params=SegmentDocParams.DATASET_DOCUMENT_SEGMENT)
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
@@ -422,6 +423,7 @@ class DatasetDocumentSegmentBatchImportApi(Resource):
     @console_ns.response(200, "Batch import started", console_ns.models[SegmentBatchImportStatusResponse.__name__])
     @console_ns.response(500, "Batch import failed", console_ns.models[ErrorMessageResponse.__name__])
     @console_account_admission(
+        allowed_roles=_DATASET_EDIT_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),),
     )
     @cloud_edition_billing_resource_check("vector_space")
@@ -447,19 +449,21 @@ class DatasetDocumentSegmentBatchImportApi(Resource):
             return {"error": str(error)}, 500
         except Exception as error:
             _raise_segment_error(error)
-        return dump_response(SegmentBatchImportStatusResponse, result), 200
+        return dump_response(SegmentBatchImportStatusResponse, result, exclude_none=True), 200
 
 
 @console_ns.route("/datasets/batch_import_status/<uuid:job_id>")
 class DatasetDocumentSegmentBatchImportStatusApi(Resource):
     @console_ns.response(200, "Batch import status", console_ns.models[SegmentBatchImportStatusResponse.__name__])
-    @console_account_admission()
-    def get(self, _request_context: RequestContext, job_id: UUID):
+    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.DATASET_READONLY, DatasetBySegmentImport()),))
+    def get(self, request_context: RequestContext, job_id: UUID):
         try:
-            result = application_services().knowledge.segments.get_batch_import_status(str(job_id))
+            result = application_services().knowledge.segments.get_batch_import_status(request_context, str(job_id))
         except SegmentBatchImportNotFoundError as error:
             raise ValueError(str(error)) from error
-        return dump_response(SegmentBatchImportStatusResponse, result), 200
+        except SegmentPermissionDeniedError as error:
+            raise Forbidden(str(error)) from error
+        return dump_response(SegmentBatchImportStatusResponse, result, exclude_none=True), 200
 
 
 @console_ns.route("/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/<uuid:segment_id>/child_chunks")
@@ -587,8 +591,10 @@ class ChildChunkUpdateApi(Resource):
                 segment_id=str(segment_id),
                 child_chunk_id=str(child_chunk_id),
             )
+        except ChildChunkDeleteIndexApplicationError as error:
+            raise ChildChunkDeleteIndexError(str(error)) from error
         except Exception as error:
-            _raise_child_chunk_delete_error(error)
+            _raise_segment_error(error)
         return "", 204
 
     @error_responses(ChildChunkIndexingError)

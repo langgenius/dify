@@ -16,7 +16,7 @@ describe('asyncRunSafe', () => {
   })
 
   it('normalizes an empty rejection reason', async () => {
-    // oxlint-disable-next-line prefer-promise-reject-errors
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- Intentionally testing empty Promise.reject() normalization.
     const [error] = await asyncRunSafe(Promise.reject())
     expect(error).toEqual(new Error('unknown error'))
   })

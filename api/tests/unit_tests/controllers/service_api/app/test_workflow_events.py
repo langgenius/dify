@@ -36,7 +36,9 @@ from core.app.entities.queue_entities import QueueWorkflowPausedEvent
 from core.app.entities.task_entities import (
     AdvancedChatPausedBlockingResponse,
     HumanInputRequiredResponse,
+    StreamEvent,
     WorkflowAppPausedBlockingResponse,
+    WorkflowFinishStreamResponse,
     WorkflowPauseStreamResponse,
 )
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
@@ -46,12 +48,13 @@ from core.workflow.nodes.human_input.enums import FormInputType, HumanInputFormK
 from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType, HumanInputRequired
 from core.workflow.system_variables import build_system_variables
 from enums import DeploymentEdition
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowStartReason
 from graphon.enums import NodeType, WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
 from libs.datetime_utils import to_utc_timestamp
 from models.account import Account
-from models.enums import CreatorUserRole, EndUserType, MessageStatus, WorkflowRunTriggeredFrom
+from models.enums import EndUserType, MessageStatus, WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm
 from models.model import App, AppMode, EndUser
 from models.workflow import Workflow, WorkflowRun, WorkflowType
@@ -61,6 +64,7 @@ from repositories.entities.workflow_pause import WorkflowPauseEntity
 from services.app_generate_service import AppGenerateService
 from services.workflow_event_snapshot_service import _build_paused_snapshot_events
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 """Dedicated tests for HITL behavior exposed through the Service API."""
 
@@ -85,16 +89,15 @@ class _DummyRateLimit:
 
 
 def _hitl_service_api_mock_repo_for_run(
-    monkeypatch: pytest.MonkeyPatch, workflow_run: WorkflowRun | None, sqlite_engine: Engine
+    monkeypatch: pytest.MonkeyPatch, workflow_run: WorkflowRun | None
 ) -> ModuleType:
     workflow_events_module = sys.modules["controllers.service_api.app.workflow_events"]
     repo = SimpleNamespace(get_workflow_run_by_id_and_tenant_id=lambda **_kwargs: workflow_run)
     monkeypatch.setattr(
-        workflow_events_module.DifyAPIRepositoryFactory,
+        workflow_events_module.WorkflowRepositoryFactory,
         "create_api_workflow_run_repository",
         lambda *_args, **_kwargs: repo,
     )
-    monkeypatch.setattr(workflow_events_module, "db", SimpleNamespace(engine=sqlite_engine))
     return workflow_events_module
 
 
@@ -379,8 +382,9 @@ def _build_resumption_context(task_id: str) -> WorkflowResumptionContext:
         workflow_execution_id="run-1",
     )
     runtime_state = RuntimeState(workflow_id="test-workflow", variable_pool=VariablePool(), start_at=0.0)
-    from graphon.entities.pause_reason import HitlRequired
+    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     runtime_state.graph_execution.pause(HitlRequired(session_id="form-1", node_id="node-1", node_title="Human Input"))
     runtime_state.set_output("result", "value")
     wrapper = _WorkflowGenerateEntityWrapper(entity=generate_entity)
@@ -396,14 +400,12 @@ class TestHitlServiceApi:
         self,
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
-        sqlite_engine: Engine,
     ) -> None:
         workflow_run = _build_workflow_run(WorkflowExecutionStatus.RUNNING)
         workflow_run.created_by = "end-user-1"
         workflow_events_module = _hitl_service_api_mock_repo_for_run(
             monkeypatch,
             workflow_run=workflow_run,
-            sqlite_engine=sqlite_engine,
         )
         msg_generator = Mock()
         msg_generator.retrieve_events.return_value = [{"event": "streamed"}]
@@ -435,7 +437,6 @@ class TestHitlServiceApi:
         workflow_events_module = _hitl_service_api_mock_repo_for_run(
             monkeypatch,
             workflow_run=workflow_run,
-            sqlite_engine=sqlite_engine,
         )
         msg_generator = Mock()
         snapshot_calls: list[dict[str, object]] = []
@@ -497,7 +498,7 @@ class TestHitlServiceApi:
         user = _hitl_service_api_end_user(user_id="user-id", app_id="app-id", tenant_id="tenant-id")
 
         with sqlite_session_maker() as session:
-            result = AppGenerateService.generate(
+            result = AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
                 session=session,
                 app_model=app_model,
                 user=user,
@@ -920,17 +921,14 @@ def _workflow_run(*, created_by_role: CreatorUserRole = CreatorUserRole.END_USER
     return run
 
 
-def _workflow_events_mock_repo_for_run(
-    monkeypatch: pytest.MonkeyPatch, workflow_run: WorkflowRun | None, sqlite_engine: Engine
-) -> ModuleType:
+def _workflow_events_mock_repo_for_run(monkeypatch: pytest.MonkeyPatch, workflow_run: WorkflowRun | None) -> ModuleType:
     workflow_events_module = sys.modules["controllers.service_api.app.workflow_events"]
     repo = SimpleNamespace(get_workflow_run_by_id_and_tenant_id=lambda **_kwargs: workflow_run)
     monkeypatch.setattr(
-        workflow_events_module.DifyAPIRepositoryFactory,
+        workflow_events_module.WorkflowRepositoryFactory,
         "create_api_workflow_run_repository",
         lambda *_args, **_kwargs: repo,
     )
-    monkeypatch.setattr(workflow_events_module, "db", SimpleNamespace(engine=sqlite_engine))
     return workflow_events_module
 
 
@@ -945,8 +943,8 @@ class TestWorkflowEventsApi:
             with pytest.raises(NotWorkflowAppError):
                 handler(api, app_model=app_model, end_user=end_user, workflow_run_id="run-1")
 
-    def test_workflow_run_not_found(self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> None:
-        _workflow_events_mock_repo_for_run(monkeypatch, workflow_run=None, sqlite_engine=sqlite_engine)
+    def test_workflow_run_not_found(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+        _workflow_events_mock_repo_for_run(monkeypatch, workflow_run=None)
         api = WorkflowEventsApi()
         handler = unwrap(api.get)
         app_model = _workflow_events_app()
@@ -956,11 +954,9 @@ class TestWorkflowEventsApi:
             with pytest.raises(NotFound):
                 handler(api, app_model=app_model, end_user=end_user, workflow_run_id="run-1")
 
-    def test_workflow_run_permission_denied(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
-    ) -> None:
+    def test_workflow_run_permission_denied(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         workflow_run = _workflow_run(created_by_role=CreatorUserRole.ACCOUNT)
-        _workflow_events_mock_repo_for_run(monkeypatch, workflow_run=workflow_run, sqlite_engine=sqlite_engine)
+        _workflow_events_mock_repo_for_run(monkeypatch, workflow_run=workflow_run)
         api = WorkflowEventsApi()
         handler = unwrap(api.get)
         app_model = _workflow_events_app()
@@ -970,12 +966,10 @@ class TestWorkflowEventsApi:
             with pytest.raises(NotFound):
                 handler(api, app_model=app_model, end_user=end_user, workflow_run_id="run-1")
 
-    def test_finished_run_returns_sse(self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> None:
+    def test_finished_run_returns_sse(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         workflow_run = _workflow_run()
         workflow_run.finished_at = datetime(2099, 1, 1, tzinfo=UTC)
-        workflow_events_module = _workflow_events_mock_repo_for_run(
-            monkeypatch, workflow_run=workflow_run, sqlite_engine=sqlite_engine
-        )
+        workflow_events_module = _workflow_events_mock_repo_for_run(monkeypatch, workflow_run=workflow_run)
         monkeypatch.setattr(
             workflow_events_module.WorkflowResponseConverter,
             "workflow_run_result_to_finish_response",
@@ -1000,13 +994,9 @@ class TestWorkflowEventsApi:
         assert payload["task_id"] == "run-1"
         assert payload["event"] == "workflow_finished"
 
-    def test_running_run_streams_events(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
-    ) -> None:
+    def test_running_run_streams_events(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         workflow_run = _workflow_run()
-        workflow_events_module = _workflow_events_mock_repo_for_run(
-            monkeypatch, workflow_run=workflow_run, sqlite_engine=sqlite_engine
-        )
+        workflow_events_module = _workflow_events_mock_repo_for_run(monkeypatch, workflow_run=workflow_run)
         msg_generator = Mock()
         msg_generator.retrieve_events.return_value = [{"event": "streamed"}]
         monkeypatch.setattr(workflow_events_module, "MessageGenerator", lambda: msg_generator)
@@ -1026,13 +1016,9 @@ class TestWorkflowEventsApi:
             terminal_events=None,
         )
 
-    def test_running_run_with_snapshot(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
-    ) -> None:
+    def test_running_run_with_snapshot(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         workflow_run = _workflow_run()
-        workflow_events_module = _workflow_events_mock_repo_for_run(
-            monkeypatch, workflow_run=workflow_run, sqlite_engine=sqlite_engine
-        )
+        workflow_events_module = _workflow_events_mock_repo_for_run(monkeypatch, workflow_run=workflow_run)
         msg_generator = Mock()
         snapshot_calls: list[dict[str, object]] = []
 
@@ -1054,3 +1040,43 @@ class TestWorkflowEventsApi:
         assert response.get_data(as_text=True) == 'data: {"event":"snapshot"}\n\n'
         msg_generator.retrieve_events.assert_not_called()
         assert len(snapshot_calls) == 1
+
+    def test_finished_run_reads_real_record_via_session_factory(
+        self, app: Flask, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        workflow_run = _workflow_run()
+        workflow_run.status = WorkflowExecutionStatus.SUCCEEDED
+        workflow_run.outputs = json.dumps({"answer": "done"})
+        workflow_run.elapsed_time = 1.25
+        workflow_run.total_tokens = 15
+        workflow_run.total_steps = 2
+        workflow_run.finished_at = datetime(2026, 1, 2, tzinfo=UTC)
+
+        with sqlite_session_factory.begin() as session:
+            session.add(workflow_run)
+
+        api = WorkflowEventsApi()
+        handler = unwrap(api.get)
+        app_model = _workflow_events_app()
+        end_user = _workflow_events_end_user()
+
+        with app.test_request_context("/workflow/run-1/events?user=u1", method="GET"):
+            response = handler(api, app_model=app_model, end_user=end_user, workflow_run_id="run-1")
+
+        assert response.mimetype == "text/event-stream"
+        body = response.get_data(as_text=True).strip()
+        assert body.startswith("data: ")
+        parsed = WorkflowFinishStreamResponse.model_validate_json(body.removeprefix("data: "))
+        assert parsed.event == StreamEvent.WORKFLOW_FINISHED
+        assert parsed.workflow_run_id == "run-1"
+        assert parsed.data.outputs == {"answer": "done"}
+
+    def test_missing_run_raises_not_found_via_session_factory(self, app: Flask) -> None:
+        api = WorkflowEventsApi()
+        handler = unwrap(api.get)
+        app_model = _workflow_events_app()
+        end_user = _workflow_events_end_user()
+
+        with app.test_request_context("/workflow/missing-run/events?user=u1", method="GET"):
+            with pytest.raises(NotFound):
+                handler(api, app_model=app_model, end_user=end_user, workflow_run_id="missing-run")

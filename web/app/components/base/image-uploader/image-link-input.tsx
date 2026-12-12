@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ImageFile } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { useState } from 'react'
@@ -10,7 +9,7 @@ type ImageLinkInputProps = {
   disabled?: boolean
 }
 const regex = /^(?:https?|ftp):\/\//
-const ImageLinkInput: FC<ImageLinkInputProps> = ({ onUpload, disabled }) => {
+const ImageLinkInput = ({ onUpload, disabled }: ImageLinkInputProps) => {
   const { t } = useTranslation(['common'])
   const [imageLink, setImageLink] = useState('')
 
@@ -34,10 +33,10 @@ const ImageLinkInput: FC<ImageLinkInputProps> = ({ onUpload, disabled }) => {
   }
 
   return (
-    <div className="flex h-8 items-center rounded-lg border border-components-panel-border bg-components-panel-bg pr-1 pl-1.5 shadow-xs">
+    <div className="flex h-8 items-center rounded-lg border border-components-panel-border bg-components-panel-bg ps-1.5 pe-1 shadow-xs">
       <input
         type="text"
-        className="mr-0.5 h-4.5 grow appearance-none bg-transparent px-1 text-[13px] text-text-primary outline-hidden"
+        className="me-0.5 h-4.5 grow appearance-none bg-transparent px-1 text-[13px] text-text-primary outline-hidden"
         value={imageLink}
         onChange={(e) => setImageLink(e.target.value)}
         placeholder={safeText}

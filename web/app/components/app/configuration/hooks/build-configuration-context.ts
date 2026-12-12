@@ -1,13 +1,13 @@
-import type { useDatasetConfigurationState } from './configuration-lifecycle/use-dataset-configuration-state'
-import type { useFeatureConfigurationState } from './configuration-lifecycle/use-feature-configuration-state'
-import type { useModelConfigurationState } from './configuration-lifecycle/use-model-configuration-state'
+import type { useDatasetConfiguration } from './configuration-lifecycle/use-dataset-configuration-state'
+import type { useFeatureConfiguration } from './configuration-lifecycle/use-feature-configuration-state'
+import type { useModelConfiguration } from './configuration-lifecycle/use-model-configuration-state'
 import type { DebugConfigurationValue } from './configuration-view-model'
 import type useAdvancedPromptConfig from './use-advanced-prompt-config'
 
 type AdvancedPromptConfiguration = ReturnType<typeof useAdvancedPromptConfig>
-type DatasetConfiguration = ReturnType<typeof useDatasetConfigurationState>
-type FeatureConfiguration = ReturnType<typeof useFeatureConfigurationState>
-type ModelConfiguration = ReturnType<typeof useModelConfigurationState>
+type DatasetConfiguration = ReturnType<typeof useDatasetConfiguration>
+type FeatureConfiguration = ReturnType<typeof useFeatureConfiguration>
+type ModelConfiguration = ReturnType<typeof useModelConfiguration>
 
 type ContextBase = Pick<
   DebugConfigurationValue,

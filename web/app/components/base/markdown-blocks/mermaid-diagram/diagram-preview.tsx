@@ -2,7 +2,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { DialogBackdrop, DialogClose, DialogPopup } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useEffect, useRef, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadBlob } from '@/utils/download'
 import { diagramTheme } from './diagram-theme'
@@ -56,11 +57,7 @@ function DiagramPreviewActions({ ready, zoomBy, reset, exportSvg }: DiagramPrevi
   const { t } = useTranslation(['common'])
   const [copyState, setCopyState] = useState<'idle' | 'success' | 'error'>('idle')
   const copyingRef = useRef(false)
-  useEffect(() => {
-    if (copyState !== 'success') return
-    const timeout = setTimeout(() => setCopyState('idle'), 2000)
-    return () => clearTimeout(timeout)
-  }, [copyState])
+  const copyResetTimeout = useTimeout()
   const status =
     copyState === 'success'
       ? t(($) => $['operation.imageCopied'])
@@ -72,6 +69,7 @@ function DiagramPreviewActions({ ready, zoomBy, reset, exportSvg }: DiagramPrevi
     const svg = exportSvg()
     if (!svg || copyingRef.current) return
     copyingRef.current = true
+    copyResetTimeout.clear()
     setCopyState('idle')
     try {
       const png = diagramPng(svg)
@@ -79,6 +77,7 @@ function DiagramPreviewActions({ ready, zoomBy, reset, exportSvg }: DiagramPrevi
       void png.catch(() => {})
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
       setCopyState('success')
+      copyResetTimeout.start(2000, () => setCopyState('idle'))
     } catch {
       setCopyState('error')
     } finally {
@@ -125,10 +124,10 @@ function DiagramPreviewActions({ ready, zoomBy, reset, exportSvg }: DiagramPrevi
     <Tooltip<string>>
       {({ payload }) => (
         <>
-          <div className="absolute top-4 right-4 sm:top-8 sm:right-8">
+          <div className="absolute inset-e-4 top-4 sm:inset-e-8 sm:top-8">
             <div
               aria-hidden
-              className="pointer-events-none absolute -top-2 -right-2 -bottom-6 -left-8 bg-[radial-gradient(ellipse_at_top_right,var(--color-background-overlay-fullscreen)_45%,transparent_75%)]"
+              className="pointer-events-none absolute -inset-s-8 -inset-e-2 -top-2 -bottom-6 bg-[radial-gradient(ellipse_at_top_right,var(--color-background-overlay-fullscreen)_45%,transparent_75%)]"
             />
             <div className="relative flex items-center gap-1">
               <TooltipTrigger
@@ -169,7 +168,7 @@ function DiagramPreviewActions({ ready, zoomBy, reset, exportSvg }: DiagramPrevi
                 role="status"
                 className={
                   copyState === 'error'
-                    ? 'absolute top-full right-0 rounded-md bg-components-panel-bg px-2 py-1 system-xs-regular text-text-destructive'
+                    ? 'absolute inset-e-0 top-full rounded-md bg-components-panel-bg px-2 py-1 system-xs-regular text-text-destructive'
                     : 'sr-only'
                 }
               >

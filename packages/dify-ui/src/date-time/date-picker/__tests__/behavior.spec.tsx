@@ -8,6 +8,7 @@ import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
   DatePickerLabel,
   DatePickerTrigger,
 } from '../index'
@@ -15,8 +16,10 @@ import {
 function Parts() {
   return (
     <React.Fragment>
-      <DatePickerTrigger />
-      <DatePickerClear aria-label="Clear date" />
+      <DatePickerGroup>
+        <DatePickerTrigger />
+        <DatePickerClear aria-label="Clear date" />
+      </DatePickerGroup>
       <DatePickerContent />
     </React.Fragment>
   )
@@ -56,23 +59,33 @@ describe('DatePicker keyboard and form contract', () => {
       .toBeInTheDocument()
   })
 
-  it.each(['disabled', 'readOnly'] as const)(
-    'respects %s when activating the label',
-    async (state) => {
-      const screen = await render(
-        <DatePicker {...{ [state]: true }}>
-          <DatePickerLabel>Date</DatePickerLabel>
-          <Parts />
-        </DatePicker>,
-      )
-      await screen.getByText('Date', { exact: true }).click()
-      const trigger = screen.getByRole('button', { name: 'Date Select date', exact: true })
-      if (state === 'disabled') await expect.element(trigger).not.toHaveFocus()
-      else await expect.element(trigger).toHaveFocus()
-      await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
-      await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
-    },
-  )
+  it('keeps the trigger unfocused and closed when activating a disabled label', async () => {
+    const screen = await render(
+      <DatePicker disabled>
+        <DatePickerLabel>Date</DatePickerLabel>
+        <Parts />
+      </DatePicker>,
+    )
+    await screen.getByText('Date', { exact: true }).click()
+    const trigger = screen.getByRole('button', { name: 'Date Select date', exact: true })
+    await expect.element(trigger).not.toHaveFocus()
+    await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('focuses the trigger without opening the dialog when activating a readOnly label', async () => {
+    const screen = await render(
+      <DatePicker readOnly>
+        <DatePickerLabel>Date</DatePickerLabel>
+        <Parts />
+      </DatePicker>,
+    )
+    await screen.getByText('Date', { exact: true }).click()
+    const trigger = screen.getByRole('button', { name: 'Date Select date', exact: true })
+    await expect.element(trigger).toHaveFocus()
+    await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  })
 
   it('explains an unavailable month draft and lets the user repair it without committing a date', async () => {
     const changed = vi.fn()
@@ -239,17 +252,17 @@ describe('DatePicker keyboard and form contract', () => {
       const screen = await render(
         <DatePicker defaultValue="2025-01-15" onValueChange={changed}>
           <DatePickerLabel className="sr-only">Date</DatePickerLabel>
-          <div>
+          <span id="clear-date-text" className="sr-only">
+            Clear date
+          </span>
+          <DatePickerGroup>
             <DatePickerTrigger />
-            <span id="clear-date-text" className="sr-only">
-              Clear date
-            </span>
             <DatePickerClear
               {...(naming === 'aria-label'
                 ? { 'aria-label': 'Clear date' }
                 : { 'aria-labelledby': 'clear-date-text' })}
             />
-          </div>
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>,
       )
@@ -450,4 +463,78 @@ it('keeps Persian month labels in the Gregorian calendar used by the value', asy
     '2025-02-15',
     expect.objectContaining({ reason: 'item-press' }),
   )
+})
+
+describe('Clear in the field group', () => {
+  async function renderFilled() {
+    const changed = vi.fn()
+    const screen = await render(
+      <DatePicker defaultValue="2025-01-15" onValueChange={changed}>
+        <DatePickerLabel className="sr-only">Date</DatePickerLabel>
+        <Parts />
+      </DatePicker>,
+    )
+    const trigger = screen.getByRole('button', { name: /^Date / }).element()
+    const clear = screen.getByRole('button', { name: 'Clear date' }).element()
+    const icon = trigger.querySelector('[aria-hidden="true"]')!
+    return { changed, trigger, clear, icon }
+  }
+
+  it('shows Clear in place of the trailing icon whenever a value is set and restores the icon once cleared', async () => {
+    const { trigger, clear, icon } = await renderFilled()
+    expect(getComputedStyle(clear).opacity).toBe('1')
+    expect(getComputedStyle(clear).visibility).toBe('visible')
+    expect(getComputedStyle(icon).visibility).toBe('hidden')
+
+    trigger.focus()
+    await userEvent.tab()
+    expect(clear).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+
+    expect(clear).not.toBeInTheDocument()
+    expect(getComputedStyle(icon).visibility).toBe('visible')
+  })
+
+  it('hides Clear and keeps the trailing icon visible when disabled or read-only', async () => {
+    const screen = await render(
+      <div>
+        <DatePicker defaultValue="2025-01-15" disabled>
+          <DatePickerLabel className="sr-only">Disabled date</DatePickerLabel>
+          <Parts />
+        </DatePicker>
+        <DatePicker defaultValue="2025-01-15" readOnly>
+          <DatePickerLabel className="sr-only">Read-only date</DatePickerLabel>
+          <Parts />
+        </DatePicker>
+      </div>,
+    )
+    const disabledTrigger = screen.getByRole('button', { name: /^Disabled date / }).element()
+    const disabledClear = screen.container.querySelector('[data-dify-picker-clear]')!
+    const disabledIcon = disabledTrigger.querySelector('[aria-hidden="true"]')!
+    expect(getComputedStyle(disabledClear).visibility).toBe('hidden')
+    expect(getComputedStyle(disabledIcon).visibility).toBe('visible')
+
+    const readOnlyTrigger = screen.getByRole('button', { name: /^Read-only date / }).element()
+    const readOnlyIcon = readOnlyTrigger.querySelector('[aria-hidden="true"]')!
+    expect(getComputedStyle(readOnlyIcon).visibility).toBe('visible')
+    expect(screen.container.querySelectorAll('[data-dify-picker-clear]')).toHaveLength(1)
+  })
+
+  it('clears from the full field height at the trailing edge, not from the value text', async () => {
+    const { changed, trigger, clear } = await renderFilled()
+    const field = trigger.getBoundingClientRect()
+    const icon = clear.querySelector('span')!.getBoundingClientRect()
+    const hit = clear.getBoundingClientRect()
+    expect(hit.height).toBe(field.height)
+    expect(hit.width).toBeGreaterThanOrEqual(24)
+    expect(document.elementFromPoint(field.right - 1, field.top + 1)).toBe(clear)
+    expect(document.elementFromPoint(icon.left - 1, field.bottom - 1)).toBe(clear)
+    expect(document.elementFromPoint(icon.left - 4, icon.top + icon.height / 2)).not.toBe(clear)
+
+    await userEvent.click(clear, { position: { x: 2, y: 2 } })
+    expect(changed).toHaveBeenCalledExactlyOnceWith(
+      null,
+      expect.objectContaining({ reason: 'clear-press' }),
+    )
+  })
 })

@@ -314,7 +314,6 @@ it('exports pages of 100 without reloading latest before and after every page', 
       const params = new URL(request.url).searchParams
       const page = Number(params.get('page'))
       const result = params.get('result')
-      expect(params.get('limit')).toBe('100')
       return json({
         data:
           result === 'added'
@@ -333,7 +332,11 @@ it('exports pages of 100 without reloading latest before and after every page', 
   expect(result.items).toHaveLength(101)
   const requests = network.handle.mock.calls.map(([request]) => request)
   expect(requests.filter((request) => request.url.endsWith('/latest'))).toHaveLength(2)
-  expect(requests.filter((request) => request.url.includes('/latest/results'))).toHaveLength(6)
+  const resultRequests = requests.filter((request) => request.url.includes('/latest/results'))
+  expect(resultRequests).toHaveLength(6)
+  expect(resultRequests.map((request) => new URL(request.url).searchParams.get('limit'))).toEqual(
+    Array.from({ length: 6 }, () => '100'),
+  )
 })
 
 it('downloads the selected latest report with contact and platform columns kept distinct and formulae escaped', async () => {

@@ -2,13 +2,13 @@ import type {
   AgentStrategyProviderEntity,
   DatasourceProviderEntity,
   EndpointProviderDeclarationResponse,
+  PluginDeclarationResponse,
   PluginInstallTask,
   PluginInstallTaskPluginStatus,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FormTypeEnum } from '../base/form/types'
-import type { CredentialFormSchemaBase } from '../header/account-setting/model-provider-page/declarations'
 import type { AutoUpdateConfig } from './reference-setting-modal/auto-update-setting/types'
-import type { TypeWithI18N } from '@/app/components/base/form/types'
+import type { FormTypeEnum, TypeWithI18N } from '@/app/components/base/form/types'
+import type { CredentialFormSchemaBase } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { ToolCredential } from '@/app/components/tools/types'
 import type { Locale } from '@/i18n/locale'
 import type { PluginLanguage } from '@/i18n/metadata'
@@ -167,11 +167,12 @@ export type PluginManifestInMarket = {
   name: string
   org: string
   icon: string
-  label: Record<Locale | PluginLanguage, string>
+  icon_dark?: string
+  label: Record<string, string>
   category: PluginCategoryEnum
   version: string // combine the other place to it
   latest_version: string
-  brief: Record<Locale | PluginLanguage, string>
+  brief: Record<string, string>
   introduction: string
   verified: boolean
   install_count: number
@@ -214,6 +215,8 @@ export type PluginDetail = {
 }
 
 export type Plugin = {
+  /** Selected release when the Marketplace lookup requested a specific package. */
+  plugin_unique_identifier?: string
   type:
     | 'plugin'
     | 'bundle'
@@ -365,9 +368,12 @@ export const TaskStatus = {
 
 export type TaskStatus = (typeof TaskStatus)[keyof typeof TaskStatus]
 
+export type PluginTaskIcon = Pick<PluginDeclarationResponse, 'category' | 'icon' | 'icon_dark'>
+
 export type PluginStatus = PluginInstallTaskPluginStatus & {
   // The task the status belongs to, added when the task list is read.
   taskId: string
+  catalogIcon?: PluginTaskIcon
 }
 
 export type PluginTask = Omit<PluginInstallTask, 'plugins'> & { plugins: PluginStatus[] }

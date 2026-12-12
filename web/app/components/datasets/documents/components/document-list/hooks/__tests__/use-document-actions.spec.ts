@@ -47,6 +47,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       }) => statusMocks[input.params.action]!(input),
       'datasets.byDatasetId.documents.generateSummary.post': (input) => mockSummary(input),
       'datasets.byDatasetId.documents.delete': (input) => mockDelete(input),
+      'datasets.byDatasetId.documents.downloadZip.post': (input) => mockDownloadZip(input),
       'datasets.byDatasetId.retry.post': (input) => mockRetryIndex(input),
     }),
   }
@@ -227,13 +228,10 @@ describe('useDocumentActions', () => {
         await result.current.handleBatchDownload()
       })
 
-      expect(mockDownloadZip).toHaveBeenCalledWith(
-        {
-          datasetId: 'ds-1',
-          documentIds: ['doc-1'],
-        },
-        { silent: true },
-      )
+      expect(mockDownloadZip).toHaveBeenCalledWith({
+        params: { dataset_id: 'ds-1' },
+        body: { document_ids: ['doc-1'] },
+      })
       expect(mockDownloadBlob).toHaveBeenCalledWith(
         expect.objectContaining({
           data: blob,
@@ -254,8 +252,3 @@ describe('useDocumentActions', () => {
     })
   })
 })
-
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  downloadDocumentsZip: (...args: unknown[]) => mockDownloadZip(...args),
-}))

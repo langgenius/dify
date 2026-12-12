@@ -1,8 +1,8 @@
 import type { MetadataShape } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiFilter3Line } from '@remixicon/react'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import MetadataPanel from './metadata-panel'
 
@@ -14,11 +14,10 @@ const MetadataTrigger = ({
   ...restProps
 }: MetadataShape) => {
   const { t } = useTranslation(['workflowModels'])
-  const [open, setOpen] = useState(false)
-  const conditions = metadataFilteringConditions?.conditions || []
 
   useEffect(() => {
     if (selectedDatasetsLoaded) {
+      const conditions = metadataFilteringConditions?.conditions || []
       conditions.forEach((condition) => {
         // First try to match by metadata_id for reliable reference
         const foundById =
@@ -36,24 +35,21 @@ const MetadataTrigger = ({
   }, [metadataFilteringConditions, metadataList, handleRemoveCondition, selectedDatasetsLoaded])
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover>
       <PopoverTrigger
         render={
           <Button variant="secondary-accent" size="small">
-            <RiFilter3Line className="size-3.5" />
+            <span aria-hidden className="i-ri-filter-3-line size-3.5" />
             {t(($) => $['nodes.knowledgeRetrieval.metadata.panel.conditions'], {
               ns: 'workflowModels',
             })}
-            <div className="flex items-center rounded-[5px] border border-divider-deep px-1 system-2xs-medium-uppercase text-text-tertiary">
-              {metadataFilteringConditions?.conditions.length || 0}
-            </div>
+            <Badge size="xs">{metadataFilteringConditions?.conditions.length || 0}</Badge>
           </Button>
         }
       />
       <PopoverContent side="left" sideOffset={4} className="border-none bg-transparent shadow-none">
         <MetadataPanel
           metadataFilteringConditions={metadataFilteringConditions}
-          onCancel={() => setOpen(false)}
           metadataList={metadataList}
           handleRemoveCondition={handleRemoveCondition}
           {...restProps}

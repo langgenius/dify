@@ -1,8 +1,8 @@
 'use client'
 
-import type { ComponentRenderFn, HTMLProps } from '@base-ui/react/types'
-import type { VariantProps } from 'class-variance-authority'
+import type { BaseUIComponentProps } from '@base-ui/react/internals/types'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Select as BaseSelect } from '@base-ui/react/select'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -28,6 +28,12 @@ type SelectProps<Value, Multiple extends boolean | undefined = false> = BaseSele
 > &
   ([Multiple] extends [true] ? { multiple: true } : unknown)
 
+/**
+ * Groups all parts of a single- or multiple-value select dropdown.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Select](https://base-ui.com/react/components/select)
+ */
 function Select<Value, Multiple extends boolean | undefined = false>(
   props: SelectProps<Value, Multiple>,
 ): React.JSX.Element {
@@ -46,29 +52,32 @@ type SelectValueState<Value = unknown, Multiple extends boolean | undefined = fa
   value: SelectSelectedValue<Value, Multiple>
 }
 type SelectValueProps<Value = unknown, Multiple extends boolean | undefined = false> = Omit<
-  BaseSelect.Value.Props,
-  'children' | 'className' | 'render' | 'style'
-> & {
-  children?: React.ReactNode | ((value: SelectSelectedValue<Value, Multiple>) => React.ReactNode)
-  className?: string | ((state: SelectValueState<Value, Multiple>) => string | undefined)
-  render?:
-    | React.ReactElement
-    | ComponentRenderFn<HTMLProps<HTMLSpanElement>, SelectValueState<Value, Multiple>>
-  style?:
-    | React.CSSProperties
-    | ((state: SelectValueState<Value, Multiple>) => React.CSSProperties | undefined)
-}
+  BaseUIComponentProps<'span', SelectValueState<Value, Multiple>>,
+  'children'
+> &
+  Pick<BaseSelect.Value.Props, 'placeholder'> & {
+    /**
+     * The content to show, or a function that formats the selected value.
+     * In `multiple` mode the function receives the selected values as an array.
+     */
+    children?: React.ReactNode | ((value: SelectSelectedValue<Value, Multiple>) => React.ReactNode)
+  }
 function SelectValue<Value = unknown, Multiple extends boolean | undefined = false>(
   props: SelectValueProps<Value, Multiple>,
 ): React.JSX.Element
-function SelectValue(props: BaseSelect.Value.Props): React.JSX.Element {
-  return <BaseSelect.Value {...props} />
+function SelectValue({ className, ...props }: BaseSelect.Value.Props): React.JSX.Element {
+  return (
+    <BaseSelect.Value
+      className={(state) => cn('min-w-0 grow truncate', resolveClassName(className, state))}
+      {...props}
+    />
+  )
 }
 type SelectGroupProps = BaseSelect.Group.Props
 
 const selectTriggerVariants = cva(
   [
-    'group/select-trigger flex w-full items-center border-0 bg-components-input-bg-normal text-start text-components-input-text-filled',
+    'group/select-trigger flex w-full items-center justify-between border-0 bg-components-input-bg-normal text-start text-components-input-text-filled',
     'hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt',
     focusRingClassName,
     'data-invalid:not-data-disabled:bg-components-input-bg-destructive data-invalid:not-data-disabled:inset-ring-1 data-invalid:not-data-disabled:inset-ring-components-input-border-destructive',
@@ -92,24 +101,47 @@ const selectTriggerVariants = cva(
   },
 )
 
-type SelectSize = NonNullable<VariantProps<typeof selectTriggerVariants>['size']>
+type SelectSize = NonNullable<NonNullableVariantProps<typeof selectTriggerVariants>['size']>
 type SelectTriggerProps = BaseSelect.Trigger.Props & {
+  /**
+   * The height, padding, and type scale of the trigger.
+   * @default 'medium'
+   */
   size?: SelectSize
 }
 
-function SelectTrigger({ className, children, size, ...props }: SelectTriggerProps) {
+function SelectTrigger({ className, size, ...props }: SelectTriggerProps) {
   return (
     <BaseSelect.Trigger
       className={(state) =>
         cn(selectTriggerVariants({ size, className: resolveClassName(className, state) }))
       }
       {...props}
+    />
+  )
+}
+
+type SelectIconProps = BaseSelect.Icon.Props
+
+/**
+ * An icon that indicates the trigger button opens a select popup.
+ * Renders a `<span>` element with a default chevron-down glyph; pass `children` to replace it.
+ */
+function SelectIcon({ className, children, ...props }: SelectIconProps) {
+  return (
+    <BaseSelect.Icon
+      data-dify-select-icon=""
+      className={(state) =>
+        cn(
+          'flex shrink-0 items-center text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none group-data-disabled/select-trigger:forced-colors:text-[GrayText]',
+          'group-[:hover:not([data-disabled],[data-readonly])]/select-trigger:text-text-secondary data-popup-open:text-text-secondary',
+          resolveClassName(className, state),
+        )
+      }
+      {...props}
     >
-      <span className="min-w-0 grow truncate">{children}</span>
-      <BaseSelect.Icon className="shrink-0 text-text-quaternary group-[:hover:not([data-disabled],[data-readonly])]/select-trigger:text-text-secondary data-popup-open:text-text-secondary">
-        <span className="i-ri-arrow-down-s-line h-4 w-4" aria-hidden="true" />
-      </BaseSelect.Icon>
-    </BaseSelect.Trigger>
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+    </BaseSelect.Icon>
   )
 }
 
@@ -153,7 +185,28 @@ function SelectSeparator({ className, ...props }: SelectSeparatorProps) {
 const SelectPortal = BaseSelect.Portal
 type SelectPortalProps = BaseSelect.Portal.Props
 
-type SelectPositionerProps = BaseSelect.Positioner.Props
+type SelectPositionerProps = Omit<
+  BaseSelect.Positioner.Props,
+  'align' | 'sideOffset' | 'alignItemWithTrigger'
+> & {
+  /**
+   * How to align the popup relative to the specified side.
+   * @default 'start'
+   */
+  align?: BaseSelect.Positioner.Props['align']
+  /**
+   * Distance between the anchor and the popup in pixels.
+   * Also accepts a function that returns the distance.
+   * @default 4
+   */
+  sideOffset?: BaseSelect.Positioner.Props['sideOffset']
+  /**
+   * Whether the positioner overlaps the trigger so the selected item's text is aligned with the
+   * trigger's value text.
+   * @default false
+   */
+  alignItemWithTrigger?: BaseSelect.Positioner.Props['alignItemWithTrigger']
+}
 
 function SelectPositioner({
   align = 'start',
@@ -208,9 +261,16 @@ function SelectList({ className, ...props }: SelectListProps) {
 
 type SelectContentProps = Omit<SelectPopupProps, 'children'> &
   Pick<SelectPositionerProps, 'alignOffset' | 'side' | 'align' | 'sideOffset'> & {
+    /**
+     * The items and groups, rendered inside a scrollable list.
+     */
     children: React.ReactNode
   }
 
+/**
+ * A styled select popup bundled with a portal, positioner, and scrollable list.
+ * Renders a `<div>` element.
+ */
 function SelectContent({
   children,
   side,
@@ -232,6 +292,9 @@ function SelectContent({
 }
 
 type SelectItemProps<Value = unknown> = Omit<BaseSelect.Item.Props, 'value'> & {
+  /**
+   * A unique value that identifies this item.
+   */
   value?: Value
 }
 
@@ -269,7 +332,7 @@ function SelectItemIndicator({ className, ...props }: SelectItemIndicatorProps) 
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      <span className="i-ri-check-line h-4 w-4" aria-hidden />
+      <span className="i-dify-ui-ri-check-line size-4" aria-hidden />
     </BaseSelect.ItemIndicator>
   )
 }
@@ -279,6 +342,7 @@ export {
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -299,6 +363,7 @@ export type {
   SelectContentProps,
   SelectGroupLabelProps,
   SelectGroupProps,
+  SelectIconProps,
   SelectItemIndicatorProps,
   SelectItemProps,
   SelectItemTextProps,
