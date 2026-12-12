@@ -39,10 +39,12 @@ from controllers.inner_api.plugin.plugin import (
 )
 from core.datasource.entities.datasource_entities import DatasourceProviderType
 from core.plugin.entities.request import (
+    RequestDownloadFileMapping,
     RequestInvokeApp,
     RequestInvokeDatasource,
     RequestInvokeTextEmbedding,
     RequestListModels,
+    RequestRequestDownloadFile,
 )
 from core.workflow.file_reference import build_file_reference
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -506,7 +508,6 @@ class TestPluginDownloadFileRequestApi:
         assert hasattr(api_instance, "post")
         assert callable(api_instance.post)
 
-    @pytest.mark.parametrize("sqlite_session", [(Tenant,)], indirect=True)
     @pytest.mark.parametrize(
         ("for_external", "expected_url"),
         [
@@ -534,7 +535,6 @@ class TestPluginDownloadFileRequestApi:
         tenant.id = "49a99e46-bc2c-4885-91fa-47615f6192b5"
         sqlite_session.add(tenant)
         sqlite_session.commit()
-        monkeypatch.setattr(plugin_module.db, "session", sqlite_session)
         mock_service = mock_service_cls.return_value
         mock_service.request_download.return_value = MagicMock(
             filename="report.pdf",
@@ -560,7 +560,7 @@ class TestPluginDownloadFileRequestApi:
         }
 
         raw_post = inspect.unwrap(PluginDownloadFileRequestApi.post)
-        result = raw_post(api_instance, payload=mock_payload)
+        result = raw_post(api_instance, sqlite_session, payload=mock_payload)
 
         mock_service.request_download.assert_called_once_with(
             tenant_id=tenant.id,
@@ -575,6 +575,27 @@ class TestPluginDownloadFileRequestApi:
             "size": 123,
             "download_url": expected_url,
         }
+
+    def test_post_raises_when_tenant_not_found(
+        self,
+        api_instance: PluginDownloadFileRequestApi,
+        sqlite_session: Session,
+    ) -> None:
+        payload = RequestRequestDownloadFile(
+            tenant_id="49a99e46-bc2c-4885-91fa-47615f6192b5",
+            user_id="user-id",
+            user_from="account",
+            invoke_from="debugger",
+            for_external=True,
+            file=RequestDownloadFileMapping(
+                transfer_method="tool_file",
+                reference=build_file_reference(record_id="tool-file-1"),
+            ),
+        )
+
+        raw_post = inspect.unwrap(PluginDownloadFileRequestApi.post)
+        with pytest.raises(ValueError, match="tenant not found"):
+            raw_post(api_instance, sqlite_session, payload=payload)
 
 
 class TestPluginFetchAppInfoApi:

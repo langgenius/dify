@@ -19,15 +19,16 @@ from controllers.common.schema import (
     register_response_schema_models,
     register_schema_model,
 )
+from controllers.common.session import with_session
 from controllers.console.wraps import model_validate, setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import enterprise_inner_api_only
+from core.entities.provider_configuration import ProviderConfigurations
 from core.helper import encrypter
 from core.helper.provider_cache import ToolProviderCredentialsCache
 from core.helper.provider_encryption import create_provider_encrypter
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from core.tools.tool_manager import ToolManager
-from extensions.ext_database import db
 from fields.base import ResponseModel
 from models.provider import ProviderCredential
 from models.tools import BuiltinToolProvider
@@ -85,13 +86,14 @@ class EnterpriseRuntimeCredentialsResolve(Resource):
     )
     @inner_api_ns.response(404, "Provider or credential not found", inner_api_ns.models[SimpleMessageResponse.__name__])
     @model_validate(InnerRuntimeCredentialsResolvePayload)
-    def post(self, args: InnerRuntimeCredentialsResolvePayload):
+    @with_session(write=False)
+    def post(self, session: Session, args: InnerRuntimeCredentialsResolvePayload):
         if not args.credentials:
             return InnerRuntimeCredentialsResolveResponse(credentials=[]).model_dump(mode="json"), 200
 
         # Model resolution shares one provider configuration set; build it lazily
         # so a tool-only request never pays for the plugin daemon round trip.
-        model_configurations = None
+        model_configurations: ProviderConfigurations | None = None
 
         resolved: list[InnerRuntimeCredentialResponse] = []
         for item in args.credentials:
@@ -99,9 +101,9 @@ class EnterpriseRuntimeCredentialsResolve(Resource):
                 if model_configurations is None:
                     provider_manager = create_plugin_provider_manager(tenant_id=args.tenant_id)
                     model_configurations = provider_manager.get_configurations(args.tenant_id)
-                values, error = _resolve_model(args.tenant_id, model_configurations, item)
+                values, error = _resolve_model(session, args.tenant_id, model_configurations, item)
             elif item.kind == _KIND_TOOL:
-                values, error = _resolve_tool(args.tenant_id, item)
+                values, error = _resolve_tool(session, args.tenant_id, item)
             else:
                 return {"message": f"unsupported credential kind '{item.kind}'"}, 400
 
@@ -120,7 +122,10 @@ class EnterpriseRuntimeCredentialsResolve(Resource):
 
 
 def _resolve_model(
-    tenant_id: str, provider_configurations: Any, item: InnerRuntimeCredentialResolveItem
+    session: Session,
+    tenant_id: str,
+    provider_configurations: ProviderConfigurations,
+    item: InnerRuntimeCredentialResolveItem,
 ) -> tuple[dict[str, Any] | None, ResolveError | None]:
     provider_configuration = provider_configurations.get(item.provider)
     if provider_configuration is None:
@@ -131,13 +136,12 @@ def _resolve_model(
         provider_schema.credential_form_schemas if provider_schema else []
     )
 
-    with Session(db.engine) as session:
-        stmt = select(ProviderCredential).where(
-            ProviderCredential.id == item.credential_id,
-            ProviderCredential.tenant_id == tenant_id,
-            ProviderCredential.provider_name.in_(provider_configuration._get_provider_names()),
-        )
-        credential = session.execute(stmt).scalar_one_or_none()
+    stmt = select(ProviderCredential).where(
+        ProviderCredential.id == item.credential_id,
+        ProviderCredential.tenant_id == tenant_id,
+        ProviderCredential.provider_name.in_(provider_configuration._get_provider_names()),
+    )
+    credential = session.execute(stmt).scalar_one_or_none()
 
     if credential is None or not credential.encrypted_config:
         return None, ({"message": f"credential '{item.credential_id}' not found"}, 404)
@@ -171,7 +175,7 @@ def _resolve_model(
 
 
 def _resolve_tool(
-    tenant_id: str, item: InnerRuntimeCredentialResolveItem
+    session: Session, tenant_id: str, item: InnerRuntimeCredentialResolveItem
 ) -> tuple[dict[str, Any] | None, ResolveError | None]:
     try:
         provider_controller = ToolManager.get_builtin_provider(item.provider, tenant_id)
@@ -182,13 +186,12 @@ def _resolve_tool(
         )
         return None, ({"message": f"tool provider '{item.provider}' not found"}, 404)
 
-    with Session(db.engine) as session:
-        stmt = select(BuiltinToolProvider).where(
-            BuiltinToolProvider.id == item.credential_id,
-            BuiltinToolProvider.provider == item.provider,
-            BuiltinToolProvider.tenant_id == tenant_id,
-        )
-        builtin_provider = session.execute(stmt).scalar_one_or_none()
+    stmt = select(BuiltinToolProvider).where(
+        BuiltinToolProvider.id == item.credential_id,
+        BuiltinToolProvider.provider == item.provider,
+        BuiltinToolProvider.tenant_id == tenant_id,
+    )
+    builtin_provider = session.execute(stmt).scalar_one_or_none()
 
     if builtin_provider is None:
         return None, ({"message": f"credential '{item.credential_id}' not found"}, 404)
