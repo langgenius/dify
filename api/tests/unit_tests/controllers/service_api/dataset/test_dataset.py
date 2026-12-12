@@ -92,6 +92,7 @@ def dataset_detail_result(**overrides: object) -> dict[str, object]:
         "embedding_model": None,
         "embedding_model_provider": None,
         "embedding_available": True,
+        "reranking_available": True,
         "retrieval_model_dict": {
             "search_method": "hybrid_search",
             "reranking_enable": False,

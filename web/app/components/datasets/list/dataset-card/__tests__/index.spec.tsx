@@ -95,13 +95,16 @@ it('exposes the document entry as a named link reachable by keyboard', async () 
   expect(link).toHaveFocus()
 })
 
-it('omits the unavailable description when embedding is available', () => {
-  setup({ embedding_available: true })
+it.each([true, null, undefined])('keeps the card available for reranking state %s', (reranking) => {
+  setup({ embedding_available: true, reranking_available: reranking })
   expect(screen.getByRole('link', { name: 'Test Dataset' })).not.toHaveAccessibleDescription()
 })
 
-it('describes the entry as unavailable when embedding is unavailable', () => {
-  setup({ embedding_available: false })
+it.each([
+  { embedding_available: false, reranking_available: true },
+  { embedding_available: true, reranking_available: false },
+])('describes the entry as unavailable for %o', (availability) => {
+  setup(availability)
   expect(screen.getByRole('link', { name: 'Test Dataset' })).toHaveAccessibleDescription(
     'dataset.cornerLabel.unavailable',
   )

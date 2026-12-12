@@ -27,6 +27,7 @@ import {
   hasPermission,
 } from '@/utils/permission'
 import RenameDatasetModal from '../../rename-modal'
+import { isDatasetAvailable } from './availability'
 import DatasetCardFooter from './components/dataset-card-footer'
 import DatasetCardHeader from './components/dataset-card-header'
 import OperationsMenu from './components/operations-menu'
@@ -118,7 +119,8 @@ const DatasetCard = ({
     },
   })
 
-  const describedBy = dataset.embedding_available ? undefined : statusId
+  const available = isDatasetAvailable(dataset)
+  const describedBy = available ? undefined : statusId
 
   const href = isExternalProvider
     ? datasetACLCapabilities.canRetrievalRecall
@@ -139,12 +141,12 @@ const DatasetCard = ({
     <KnowledgeCard
       ref={itemRef}
       interactive={!isPreviewOnly}
-      dimmed={!dataset.embedding_available}
+      dimmed={!available}
       className={isPreviewOnly ? 'opacity-60' : undefined}
       data-disable-nprogress={true}
       data-step-by-step-tour-target={stepByStepTourCardTarget}
     >
-      {!dataset.embedding_available && (
+      {!available && (
         <KnowledgeCardStatus id={statusId}>
           {t(($) => $['cornerLabel.unavailable'], { ns: 'dataset' })}
         </KnowledgeCardStatus>
