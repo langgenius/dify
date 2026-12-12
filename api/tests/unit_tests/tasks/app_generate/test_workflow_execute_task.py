@@ -1458,6 +1458,7 @@ def test_resume_app_execution_keeps_cancellation_signals_when_resume_is_abandone
         "already-indexed-uppercase",
         "concurrent-index",
         "concurrent-stop",
+        "invalid-filter",
         "task_id",
         "run_id",
         "tenant_id",
@@ -1510,7 +1511,9 @@ def test_resume_recovers_legacy_task_before_claiming_pause(
     context = WorkflowResumptionContext(generate_entity=wrapper, serialized_graph_runtime_state=runtime_state.dumps())
     state = json.loads(context.dumps())
     saved_entity = state["generate_entity"]["entity"]
-    if scenario in {"canonical-task", "already-indexed-uppercase"}:
+    if scenario == "invalid-filter":
+        state["serialized_response_stream_filter_state"] = ""
+    elif scenario in {"canonical-task", "already-indexed-uppercase"}:
         saved_entity["task_id"] = task_id.upper()
     elif scenario in {"tenant_id", "app_id"}:
         saved_entity["app_config"][scenario] = "other-owner"
@@ -1567,7 +1570,11 @@ def test_resume_recovers_legacy_task_before_claiming_pause(
 
     monkeypatch.setattr(repository, "resume_workflow_pause", record_resume_pause)
 
-    _resume_app_execution({"workflow_run_id": workflow_run_id}, knowledge_retrieval=knowledge_retrieval)
+    if scenario == "invalid-filter":
+        with pytest.raises(json.JSONDecodeError):
+            _resume_app_execution({"workflow_run_id": workflow_run_id}, knowledge_retrieval=knowledge_retrieval)
+    else:
+        _resume_app_execution({"workflow_run_id": workflow_run_id}, knowledge_retrieval=knowledge_retrieval)
 
     with sqlite_session_factory() as session:
         persisted = session.get(WorkflowRun, workflow_run_id)
