@@ -30,6 +30,16 @@ def normalize_uuid(value: str | uuid.UUID) -> str:
         raise ValueError("must be a valid UUID") from exc
 
 
+def parse_uuid(value: str | None) -> str | None:
+    """Return the canonical lowercase UUID string when `value` parses as a UUID, else `None`."""
+    if not value:
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
+
+
 def _strict_uuid(value: str | uuid.UUID) -> str:
     """Normalize a non-empty UUID; reject empty or malformed input without side effects."""
     if not value:

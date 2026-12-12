@@ -12,8 +12,11 @@ import { useTranslation } from 'react-i18next'
 import { toAgentThoughtItem } from '@/app/components/base/chat/agent-thought'
 import Chat from '@/app/components/base/chat/chat'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
+import { toFileResponse } from '@/app/components/base/chat/message-files'
 import CopyIcon from '@/app/components/base/copy-icon'
+import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
 import { ExternalTraceRow } from '@/app/components/workflow/run/external-trace-row'
 import { toast } from '@/app/notifications'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -183,18 +186,31 @@ function formatAgentLogMessages({
   messages.forEach((message) => {
     const userFeedback = message.feedbacks?.find((feedback) => feedback.from_source === 'user')
     const adminFeedback = message.feedbacks?.find((feedback) => feedback.from_source === 'admin')
+    const questionFiles =
+      message.message_files?.filter((file) => file.belongs_to !== 'assistant') ?? []
+    const answerFiles =
+      message.message_files?.filter((file) => file.belongs_to === 'assistant') ?? []
+    const processedFiles = getProcessedFilesFromResponse(
+      (message.message_files ?? []).map(toFileResponse),
+    )
     chatList.push({
       id: `question-${message.id}`,
       content: message.query,
       isAnswer: false,
+      message_files: getProcessedFilesFromResponse(questionFiles.map(toFileResponse)),
       parentMessageId: undefined,
     })
     chatList.push({
       id: message.id,
       content: message.answer || message.error || '',
       conversationId,
-      agent_thoughts: message.agent_thoughts?.map((thought) =>
-        toAgentThoughtItem(thought, conversationId),
+      agent_thoughts: addFileInfos(
+        sortAgentSorts(
+          (message.agent_thoughts ?? []).map((thought) =>
+            toAgentThoughtItem(thought, conversationId),
+          ),
+        ),
+        processedFiles,
       ),
       feedback: userFeedback,
       adminFeedback,
@@ -206,6 +222,7 @@ function formatAgentLogMessages({
         query: message.query,
       },
       isAnswer: true,
+      message_files: getProcessedFilesFromResponse(answerFiles.map(toFileResponse)),
       log: [
         { role: 'user', text: message.query },
         { role: 'assistant', text: message.answer || message.error || '' },

@@ -7,13 +7,16 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, override
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 from dify_agent.protocol import (
+    PLUGIN_BLOB_FILES_METADATA_KEY,
     AgentRunUsage,
     CancelRunRequest,
     CancelRunResponse,
@@ -49,8 +52,8 @@ from pydantic_ai.messages import (
     ToolCallPartDelta,
     ToolReturnPart,
 )
-from sqlalchemy import event, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Engine, event, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from clients.agent_backend import (
     AgentBackendError,
@@ -62,6 +65,12 @@ from clients.agent_backend import (
     AgentBackendStreamInternalEvent,
     FakeAgentBackendRunClient,
     FakeAgentBackendScenario,
+)
+from core.app.app_config.entities import (
+    EasyUIBasedAppConfig,
+    EasyUIBasedAppModelConfigFrom,
+    ModelConfigEntity,
+    PromptTemplateEntity,
 )
 from core.app.apps.agent_app import app_runner as app_runner_module
 from core.app.apps.agent_app.app_runner import AgentAppRunner
@@ -77,18 +86,24 @@ from core.app.apps.agent_app.session_store import (
 )
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, DifyRunContext, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     QueueAgentMessageEvent,
     QueueAgentThoughtEvent,
     QueueLLMChunkEvent,
     QueueMessageEndEvent,
+    QueueMessageFileEvent,
     QueueRetrieverResourcesEvent,
 )
+from core.app.entities.task_entities import AgentThoughtStreamResponse, MessageFileStreamResponse
 from core.app.llm.model_access import ModelRuntimeProfile
+from core.app.task_pipeline import easy_ui_based_generate_task_pipeline as easy_ui_pipeline_module
+from core.app.task_pipeline import message_cycle_manager as message_cycle_manager_module
+from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
 from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentToolLayers
+from graphon.file import FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.errors.invoke import InvokeRateLimitError
 from models.agent_config_entities import (
@@ -96,9 +111,16 @@ from models.agent_config_entities import (
     AgentSoulConfig,
     AgentSoulToolsConfig,
 )
-from models.enums import ConversationFromSource
+from models.enums import ConversationFromSource, ConversationStatus, CreatorUserRole, MessageFileBelongsTo
 from models.enums import InvokeFrom as ModelInvokeFrom
-from models.model import AppMode, Message, MessageAgentThought
+from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile
+from models.tools import ToolFile
+from tests.helpers.unit.core.model_fixtures import make_model_config
+
+
+@dataclass(frozen=True)
+class _SQLiteEngineDb:
+    engine: Engine
 
 
 @pytest.fixture(autouse=True)
@@ -114,6 +136,14 @@ def bind_agent_dependencies(monkeypatch: pytest.MonkeyPatch, sqlite_session: Ses
 def _thought_rows(session: Session) -> list[MessageAgentThought]:
     session.expire_all()
     return list(session.scalars(select(MessageAgentThought).order_by(MessageAgentThought.position)).all())
+
+
+def _message_file_rows(session: Session) -> list[MessageFile]:
+    """Require no pending writes, then expire cached attachments and read stored columns."""
+    assert not session.new
+    assert not session.dirty
+    session.expire_all()
+    return list(session.scalars(select(MessageFile).order_by(MessageFile.url)).all())
 
 
 class _NoToolsBuilder:
@@ -135,10 +165,16 @@ class _NoToolsBuilder:
 
 
 class _FakeQueueManager(AppQueueManager):
-    def __init__(self, *, reject_when_stopped: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        on_publish: Callable[[AppQueueEvent], None] | None = None,
+        reject_when_stopped: bool = False,
+    ) -> None:
         super().__init__(task_id="task-1", user_id="user-1", invoke_from=InvokeFrom.WEB_APP)
         self.events: list[Any] = []
         self._stop_requested = False
+        self._on_publish = on_publish
         self._reject_when_stopped = reject_when_stopped
 
     @override
@@ -147,6 +183,8 @@ class _FakeQueueManager(AppQueueManager):
         if self._reject_when_stopped and self.is_stopped():
             raise GenerateTaskStoppedError()
         self.events.append(event)
+        if self._on_publish is not None:
+            self._on_publish(event)
 
     @override
     def is_stopped(self) -> bool:
@@ -508,6 +546,10 @@ class _AgentAnswerStreamingFakeAgentBackendRunClient(FakeAgentBackendRunClient):
 
 
 class _ProcessStreamingFakeAgentBackendRunClient(FakeAgentBackendRunClient):
+    def __init__(self, *, tool_return_metadata: dict[str, Any] | None = None) -> None:
+        super().__init__()
+        self._tool_return_metadata = tool_return_metadata
+
     @override
     def stream_events(
         self,
@@ -535,7 +577,14 @@ class _ProcessStreamingFakeAgentBackendRunClient(FakeAgentBackendRunClient):
             id="4-0",
             run_id=run_id,
             created_at=created_at,
-            data=FunctionToolResultEvent(part=ToolReturnPart(tool_name="bash", content="ok", tool_call_id="tool-1")),
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="bash",
+                    content="ok",
+                    tool_call_id="tool-1",
+                    metadata=self._tool_return_metadata,
+                )
+            ),
         )
         yield PydanticAIStreamRunEvent(
             id="5-0",
@@ -1024,6 +1073,7 @@ def test_tool_result_without_identity_does_not_attach_to_previous_tool(
     recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
+        conversation_id="conv-1",
         queue_manager=qm,
     )
 
@@ -1067,6 +1117,7 @@ def test_trusted_knowledge_receipts_reach_chat_sources_once(sqlite_session: Sess
     recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
+        conversation_id="conv-1",
         queue_manager=qm,
     )
     receipt = {
@@ -1099,11 +1150,451 @@ def test_trusted_knowledge_receipts_reach_chat_sources_once(sqlite_session: Sess
     assert _thought_rows(sqlite_session)[0].tool == "shell_run"
 
 
+def test_run_wires_conversation_id_for_plugin_blob_attachments(sqlite_session: Session) -> None:
+    tool_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/report",
+        name="report.pdf",
+        mimetype="application/pdf",
+        size=20,
+    )
+    sqlite_session.add(tool_file)
+    sqlite_session.commit()
+
+    client = _ProcessStreamingFakeAgentBackendRunClient(tool_return_metadata={"dify_plugin_blob_files": [tool_file.id]})
+    store = _FakeSessionStore()
+    qm = _FakeQueueManager()
+
+    _run(_runner(client, store), qm)
+    sqlite_session.expire_all()
+
+    attachments = _message_file_rows(sqlite_session)
+    assert len(attachments) == 1
+    assert attachments[0].upload_file_id == tool_file.id
+    assert attachments[0].message_id == "msg-1"
+    assert attachments[0].belongs_to == MessageFileBelongsTo.ASSISTANT
+    assert attachments[0].transfer_method == FileTransferMethod.TOOL_FILE
+    assert attachments[0].url == f"/files/tools/{tool_file.id}.pdf"
+
+    rows = _thought_rows(sqlite_session)
+    assert len(rows) == 2
+    assert rows[1].tool == "bash"
+    assert rows[1].files == [attachments[0].id]
+
+    file_events = [item for item in qm.events if isinstance(item, QueueMessageFileEvent)]
+    assert [item.message_file_id for item in file_events] == [attachments[0].id]
+
+
+@pytest.mark.parametrize("conversation_id", [None, "conv-1"])
+def test_plugin_blob_files_are_owned_persisted_and_published_once(
+    sqlite_session: Session, conversation_id: str | None
+) -> None:
+    files = [
+        ToolFile(
+            tenant_id="tenant-1",
+            user_id="user-1",
+            conversation_id=conversation_id,
+            file_key="generated/chart",
+            name="chart.png",
+            mimetype="image/png",
+            size=10,
+        ),
+        ToolFile(
+            tenant_id="tenant-1",
+            user_id="user-1",
+            conversation_id=conversation_id,
+            file_key="generated/report",
+            name="report",
+            mimetype="application/pdf",
+            size=20,
+        ),
+    ]
+    sqlite_session.add_all(files)
+    sqlite_session.commit()
+    qm = _FakeQueueManager()
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(),
+        message_id="msg-1",
+        conversation_id="conv-1",
+        queue_manager=qm,
+    )
+    part = ToolReturnPart(
+        tool_name="create",
+        tool_call_id="create-call",
+        content="Files delivered",
+        metadata={
+            "dify_plugin_blob_files": [
+                files[0].id,
+                files[0].id.upper(),
+                "invalid",
+                None,
+                {},
+                *[file.id for file in files],
+            ],
+            "url": f"/files/tools/{uuid4()}.exe",
+            "extension": ".exe",
+            "mime_type": "text/html",
+        },
+    )
+    wire_event = PydanticAIStreamRunEvent(run_id="run-1", data=FunctionToolResultEvent(part=part))
+    stream_event = AgentBackendStreamInternalEvent(run_id="run-1", data=wire_event.model_dump(mode="json")["data"])
+    published_with_files = []
+
+    def record_commit(session: Session) -> None:
+        # At the attachment commit, the database and thought both have the files;
+        # no thought or file event may escape before that single commit has completed.
+        pending_files = [row for row in session.new if isinstance(row, MessageFile)]
+        if pending_files:
+            assert not any(isinstance(item, (QueueAgentThoughtEvent, QueueMessageFileEvent)) for item in qm.events)
+            thought = next(row for row in (*session.new, *session.dirty) if isinstance(row, MessageAgentThought))
+            assert thought.files == [row.id for row in pending_files]
+            published_with_files.extend(pending_files)
+
+    event.listen(sqlite_session, "before_commit", record_commit)
+    try:
+        recorder.handle_stream_event(stream_event)
+        recorder.handle_stream_event(stream_event)
+    finally:
+        event.remove(sqlite_session, "before_commit", record_commit)
+
+    attachments = _message_file_rows(sqlite_session)
+    assert len(attachments) == len(published_with_files) == 2
+    by_upload_id = {file.upload_file_id: file for file in attachments}
+    assert by_upload_id[files[0].id].url == f"/files/tools/{files[0].id}.png"
+    assert by_upload_id[files[1].id].url == f"/files/tools/{files[1].id}.pdf"
+    assert by_upload_id[files[0].id].type == FileType.IMAGE
+    assert by_upload_id[files[1].id].type == FileType.DOCUMENT
+    for attachment in attachments:
+        assert attachment.message_id == "msg-1"
+        assert attachment.belongs_to == MessageFileBelongsTo.ASSISTANT
+        assert attachment.transfer_method == FileTransferMethod.TOOL_FILE
+        assert attachment.created_by == "user-1"
+        assert attachment.created_by_role == CreatorUserRole.END_USER
+    assert _thought_rows(sqlite_session)[0].files == [by_upload_id[file.id].id for file in files]
+    file_events = [item for item in qm.events if isinstance(item, QueueMessageFileEvent)]
+    assert [item.message_file_id for item in file_events] == [by_upload_id[file.id].id for file in files]
+
+
+@pytest.mark.parametrize("invalid_owner", ["missing", "tenant", "user", "conversation"])
+def test_unowned_plugin_blob_files_are_not_delivered(sqlite_session: Session, invalid_owner: str) -> None:
+    file = ToolFile(
+        tenant_id="foreign-tenant" if invalid_owner == "tenant" else "tenant-1",
+        user_id="foreign-user" if invalid_owner == "user" else "user-1",
+        conversation_id="foreign-conversation" if invalid_owner == "conversation" else "conv-1",
+        file_key="generated/report",
+        name="report.pdf",
+        mimetype="application/pdf",
+    )
+    if invalid_owner != "missing":
+        sqlite_session.add(file)
+        sqlite_session.commit()
+    qm = _FakeQueueManager()
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(),
+        message_id="msg-1",
+        conversation_id="conv-1",
+        queue_manager=qm,
+    )
+    recorder.handle_stream_event(
+        AgentBackendStreamInternalEvent(
+            run_id="run-1",
+            data={
+                "event_kind": "function_tool_result",
+                "part": {
+                    "tool_name": "create",
+                    "content": "Still observable",
+                    "metadata": {"dify_plugin_blob_files": [file.id]},
+                },
+            },
+        )
+    )
+    assert _message_file_rows(sqlite_session) == []
+    assert not any(isinstance(item, QueueMessageFileEvent) for item in qm.events)
+    assert _thought_rows(sqlite_session)[0].observation == "Still observable"
+
+
+def _internal_stream_event(event_data: Any) -> AgentBackendStreamInternalEvent:
+    wire_event = PydanticAIStreamRunEvent(run_id="run-1", data=event_data)
+    return AgentBackendStreamInternalEvent(run_id="run-1", data=wire_event.model_dump(mode="json")["data"])
+
+
+def test_failed_blob_attachment_commit_can_be_retried(sqlite_session: Session) -> None:
+    file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/report",
+        name="report.pdf",
+        mimetype="application/pdf",
+    )
+    sqlite_session.add(file)
+    sqlite_session.commit()
+    qm = _FakeQueueManager()
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(),
+        message_id="msg-1",
+        conversation_id="conv-1",
+        queue_manager=qm,
+    )
+    recorder.handle_stream_event(
+        _internal_stream_event(
+            FunctionToolCallEvent(
+                part=ToolCallPart(tool_name="create", args={"name": "report.pdf"}, tool_call_id="call-retry")
+            )
+        )
+    )
+    initial_thoughts = _thought_rows(sqlite_session)
+    assert len(initial_thoughts) == 1
+    original_thought_id = initial_thoughts[0].id
+    assert initial_thoughts[0].tool == "create"
+
+    result_event = _internal_stream_event(
+        FunctionToolResultEvent(
+            part=ToolReturnPart(
+                tool_name="create",
+                tool_call_id="call-retry",
+                content="Saved",
+                metadata={"dify_plugin_blob_files": [file.id]},
+            )
+        )
+    )
+
+    def fail_attachment_commit(session: Session) -> None:
+        if any(isinstance(row, MessageFile) for row in session.new):
+            raise RuntimeError("attachment commit failed")
+
+    event.listen(sqlite_session, "before_commit", fail_attachment_commit)
+    try:
+        with pytest.raises(RuntimeError, match="attachment commit failed"):
+            recorder.handle_stream_event(result_event)
+        sqlite_session.rollback()
+    finally:
+        event.remove(sqlite_session, "before_commit", fail_attachment_commit)
+    assert not any(isinstance(item, QueueMessageFileEvent) for item in qm.events)
+    assert _message_file_rows(sqlite_session) == []
+    thoughts_after_failure = _thought_rows(sqlite_session)
+    assert len(thoughts_after_failure) == 1
+    assert thoughts_after_failure[0].id == original_thought_id
+    assert thoughts_after_failure[0].observation == ""
+    assert thoughts_after_failure[0].files == []
+
+    recorder.handle_stream_event(result_event)
+    attachments = _message_file_rows(sqlite_session)
+    assert len(attachments) == 1
+    thoughts_after_retry = _thought_rows(sqlite_session)
+    assert len(thoughts_after_retry) == 1
+    assert thoughts_after_retry[0].id == original_thought_id
+    assert thoughts_after_retry[0].observation == "Saved"
+    assert thoughts_after_retry[0].files == [attachments[0].id]
+    file_events = [item for item in qm.events if isinstance(item, QueueMessageFileEvent)]
+    assert [item.message_file_id for item in file_events] == [attachments[0].id]
+
+
+def test_parallel_tool_blob_attachments_preserve_thought_ownership_in_sse_responses(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chart_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/chart",
+        name="chart.png",
+        mimetype="image/png",
+        size=12,
+    )
+    report_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/report",
+        name="report.pdf",
+        mimetype="application/pdf",
+        size=24,
+    )
+    sqlite_session.add_all([chart_file, report_file])
+    sqlite_session.commit()
+
+    engine = sqlite_session.get_bind()
+    assert isinstance(engine, Engine)
+    owned_session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(easy_ui_pipeline_module.session_factory, "create_session", owned_session_factory)
+    monkeypatch.setattr(message_cycle_manager_module, "db", _SQLiteEngineDb(engine=engine))
+
+    live_sse_responses: list[AgentThoughtStreamResponse | MessageFileStreamResponse] = []
+    pipeline: EasyUIBasedGenerateTaskPipeline | None = None
+
+    def convert_on_publish(item: AppQueueEvent) -> None:
+        assert pipeline is not None
+        if isinstance(item, QueueAgentThoughtEvent):
+            thought_response = pipeline._agent_thought_to_stream_response(item)
+            assert thought_response is not None
+            live_sse_responses.append(thought_response)
+        elif isinstance(item, QueueMessageFileEvent):
+            file_response = pipeline._message_cycle_manager.message_file_to_stream_response(item)
+            assert file_response is not None
+            live_sse_responses.append(file_response)
+        else:
+            raise AssertionError(f"Unexpected queue event: {item!r}")
+
+    qm = _FakeQueueManager(on_publish=convert_on_publish)
+    entity = ChatAppGenerateEntity(
+        task_id="task-1",
+        app_config=EasyUIBasedAppConfig(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            app_mode=AppMode.AGENT_CHAT,
+            app_model_config_from=EasyUIBasedAppModelConfigFrom.APP_LATEST_CONFIG,
+            app_model_config_dict={},
+            model=ModelConfigEntity(provider="test-provider", model="test-model"),
+            prompt_template=PromptTemplateEntity(prompt_type=PromptTemplateEntity.PromptType.SIMPLE),
+        ),
+        model_conf=make_model_config(provider="test-provider", model="test-model", mode="chat"),
+        inputs={},
+        files=[],
+        user_id="user-1",
+        stream=True,
+        invoke_from=InvokeFrom.WEB_APP,
+    )
+    conversation = Conversation(
+        id="conv-1",
+        app_id="app-1",
+        mode=AppMode.AGENT_CHAT,
+        name="Parallel tools",
+        status=ConversationStatus.NORMAL,
+        from_source=ConversationFromSource.API,
+        _inputs={},
+    )
+    message = Message(id="msg-1")
+    message.created_at = datetime(2026, 1, 1, tzinfo=UTC)
+    pipeline = EasyUIBasedGenerateTaskPipeline(
+        application_generate_entity=entity,
+        queue_manager=qm,
+        conversation=conversation,
+        message=message,
+        stream=True,
+    )
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(),
+        message_id="msg-1",
+        conversation_id="conv-1",
+        queue_manager=qm,
+    )
+
+    consumed = 0
+
+    def consume_new_sse_responses() -> list[AgentThoughtStreamResponse | MessageFileStreamResponse]:
+        nonlocal consumed
+        batch = live_sse_responses[consumed:]
+        consumed = len(live_sse_responses)
+        return batch
+
+    recorder.handle_stream_event(
+        _internal_stream_event(
+            FunctionToolCallEvent(part=ToolCallPart(tool_name="draw", args={"kind": "chart"}, tool_call_id="call-1"))
+        )
+    )
+    draw_call_responses = consume_new_sse_responses()
+    assert len(draw_call_responses) == 1
+    draw_call_thought = draw_call_responses[0]
+    assert isinstance(draw_call_thought, AgentThoughtStreamResponse)
+    assert draw_call_thought.tool == "draw"
+    assert draw_call_thought.observation == ""
+    assert draw_call_thought.message_files == []
+
+    recorder.handle_stream_event(
+        _internal_stream_event(
+            FunctionToolCallEvent(part=ToolCallPart(tool_name="export", args={"kind": "pdf"}, tool_call_id="call-2"))
+        )
+    )
+    export_call_responses = consume_new_sse_responses()
+    assert len(export_call_responses) == 1
+    export_call_thought = export_call_responses[0]
+    assert isinstance(export_call_thought, AgentThoughtStreamResponse)
+    assert export_call_thought.tool == "export"
+    assert export_call_thought.observation == ""
+    assert export_call_thought.message_files == []
+    assert export_call_thought.id != draw_call_thought.id
+
+    recorder.handle_stream_event(
+        _internal_stream_event(
+            FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="export",
+                    tool_call_id="call-2",
+                    content="Report ready",
+                    metadata={"dify_plugin_blob_files": [report_file.id]},
+                )
+            )
+        )
+    )
+    export_result_responses = consume_new_sse_responses()
+    attachments_after_export = {row.upload_file_id: row for row in _message_file_rows(sqlite_session)}
+    report_attachment = attachments_after_export[report_file.id]
+    assert len(export_result_responses) == 2
+    export_result_thought, report_sse = export_result_responses
+    assert isinstance(export_result_thought, AgentThoughtStreamResponse)
+    assert export_result_thought.id == export_call_thought.id
+    assert export_result_thought.tool == "export"
+    assert export_result_thought.observation == "Report ready"
+    assert export_result_thought.message_files == [report_attachment.id]
+    assert isinstance(report_sse, MessageFileStreamResponse)
+    assert report_sse.id == report_attachment.id
+    assert report_sse.belongs_to == MessageFileBelongsTo.ASSISTANT
+    assert report_sse.type == FileType.DOCUMENT
+    assert report_sse.filename == "report.pdf"
+    assert report_sse.mime_type == "application/pdf"
+    assert report_sse.size == 24
+    assert report_sse.transfer_method == FileTransferMethod.TOOL_FILE
+    assert report_sse.upload_file_id == report_file.id
+    assert f"/files/tools/{report_file.id}.pdf?" in report_sse.url
+    assert "timestamp=" in report_sse.url
+    assert "sign=" in report_sse.url
+
+    recorder.handle_stream_event(
+        _internal_stream_event(
+            FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="draw",
+                    tool_call_id="call-1",
+                    content="Chart ready",
+                    metadata={"dify_plugin_blob_files": [chart_file.id]},
+                )
+            )
+        )
+    )
+    draw_result_responses = consume_new_sse_responses()
+    attachments_after_draw = {row.upload_file_id: row for row in _message_file_rows(sqlite_session)}
+    chart_attachment = attachments_after_draw[chart_file.id]
+    assert len(draw_result_responses) == 2
+    draw_result_thought, chart_sse = draw_result_responses
+    assert isinstance(draw_result_thought, AgentThoughtStreamResponse)
+    assert draw_result_thought.id == draw_call_thought.id
+    assert draw_result_thought.tool == "draw"
+    assert draw_result_thought.observation == "Chart ready"
+    assert draw_result_thought.message_files == [chart_attachment.id]
+    assert isinstance(chart_sse, MessageFileStreamResponse)
+    assert chart_sse.id == chart_attachment.id
+    assert chart_sse.belongs_to == MessageFileBelongsTo.ASSISTANT
+    assert chart_sse.type == FileType.IMAGE
+    assert chart_sse.filename == "chart.png"
+    assert chart_sse.mime_type == "image/png"
+    assert chart_sse.size == 12
+    assert chart_sse.transfer_method == FileTransferMethod.TOOL_FILE
+    assert chart_sse.upload_file_id == chart_file.id
+    assert f"/files/tools/{chart_file.id}.png?" in chart_sse.url
+    assert "timestamp=" in chart_sse.url
+    assert "sign=" in chart_sse.url
+
+
 def test_answer_suffix_trim_keeps_non_terminal_prefix(sqlite_session: Session) -> None:
     qm = _FakeQueueManager()
     recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
+        conversation_id="conv-1",
         queue_manager=qm,
     )
 
@@ -1120,6 +1611,7 @@ def test_tool_call_part_binds_late_call_id_to_delta_row(sqlite_session: Session)
     recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
+        conversation_id="conv-1",
         queue_manager=qm,
     )
 
@@ -1179,6 +1671,7 @@ def test_thinking_after_tool_starts_new_snapshot_row(sqlite_session: Session) ->
     recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
+        conversation_id="conv-1",
         queue_manager=qm,
     )
 
@@ -1237,6 +1730,7 @@ def test_tool_result_without_call_id_matches_unique_open_tool_name(
     recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
+        conversation_id="conv-1",
         queue_manager=qm,
     )
 
@@ -1281,6 +1775,7 @@ def test_repeated_tool_calls_without_call_id_or_index_create_distinct_rows(
     recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
+        conversation_id="conv-1",
         queue_manager=qm,
     )
 
@@ -1354,6 +1849,7 @@ def test_repeated_tool_calls_with_placeholder_call_id_and_reused_index_create_di
     recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
+        conversation_id="conv-1",
         queue_manager=qm,
     )
 
@@ -1838,7 +2334,7 @@ def test_tool_activity_persists_parallel_same_name_calls_without_reusing_an_acti
 ) -> None:
     queue = _FakeQueueManager()
     recorder = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue
     )
     # Native part indexes can be reused across calls; stable ids remain distinct.
     _deliver_activity_event(recorder, _activity_call("first", index=0))
@@ -1869,7 +2365,7 @@ def test_tool_activity_replay_is_idempotent_in_one_recorder_and_after_reconstruc
     queue = _FakeQueueManager()
     labels = {"search": I18nObject(en_US="Search", zh_Hans="搜索").to_dict()}
     recorder = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue, tool_labels=labels
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue, tool_labels=labels
     )
     labels["search"]["en_US"] = "Renamed"
     call = _activity_call("first")
@@ -1885,7 +2381,7 @@ def test_tool_activity_replay_is_idempotent_in_one_recorder_and_after_reconstruc
     assert len(_thought_rows(sqlite_session)) == 1
     assert len(queue.events) == event_count
     reconstructed = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue, tool_labels=labels
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue, tool_labels=labels
     )
     for replay_event in (call, result):
         _deliver_activity_event(reconstructed, replay_event)
@@ -1908,7 +2404,7 @@ def test_tool_activity_records_runtime_failure_dispositions_independently_of_obs
 ) -> None:
     queue = _FakeQueueManager()
     recorder = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue
     )
     _deliver_activity_event(recorder, _activity_call("call"))
     if failure == "denied":
@@ -1951,7 +2447,7 @@ def test_tool_activity_terminal_summary_marks_pending_reservations_without_regre
 ) -> None:
     queue = _FakeQueueManager()
     recorder = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue
     )
     for call_id in ("complete", "pending", "not-reserved"):
         _deliver_activity_event(recorder, _activity_call(call_id))
@@ -1985,7 +2481,7 @@ def test_stopped_queue_does_not_prevent_all_pending_tool_summaries_from_being_co
 ) -> None:
     queue = _FakeQueueManager()
     recorder = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue
     )
     for call_id in ("first", "second"):
         _deliver_activity_event(recorder, _activity_call(call_id))
@@ -2124,7 +2620,7 @@ def test_native_opaque_call_ids_remain_distinct_and_match_raw_terminal_reservati
 ) -> None:
     queue = _FakeQueueManager()
     recorder = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue
     )
     for call_id in (opaque_id, "call"):
         _deliver_activity_event(recorder, _activity_call(call_id))
@@ -2149,7 +2645,7 @@ def test_orphan_rejected_tool_result_persists_authoritative_metadata_and_ignores
 ) -> None:
     queue = _FakeQueueManager()
     recorder = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue
     )
     quota = ToolCallLimitMetadata(
         tool_identity=_ACTIVITY_TOOL_IDENTITY,
@@ -2196,7 +2692,7 @@ def test_tool_retry_uses_stable_call_identity_and_records_failure_without_quota(
     """A retry for a recorded call must update its original row with the error."""
     queue = _FakeQueueManager()
     recorder = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue
     )
     _deliver_activity_event(recorder, _activity_call("retry"))
     recorder.handle_stream_event(
@@ -2226,7 +2722,7 @@ def test_recorder_restores_a_running_identity_and_continues_positions_past_legac
 ) -> None:
     queue = _FakeQueueManager()
     original_recorder = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue
     )
     _deliver_activity_event(original_recorder, _activity_call("pending"))
     original = _thought_rows(sqlite_session)[0]
@@ -2242,7 +2738,7 @@ def test_recorder_restores_a_running_identity_and_continues_positions_past_legac
     sqlite_session.add(legacy)
     sqlite_session.commit()
     restored = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue
     )
     quota = ToolCallLimitMetadata(tool_identity=_ACTIVITY_TOOL_IDENTITY, limit=3, used=1, execution_status="executed")
     _deliver_activity_event(restored, _activity_result("pending", call_limit=quota))
@@ -2265,7 +2761,7 @@ def test_completed_part_start_and_idless_delta_replay_do_not_reopen_a_call_or_bl
 ) -> None:
     queue = _FakeQueueManager()
     recorder = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue
     )
     _deliver_activity_event(recorder, _activity_call("complete"))
     _deliver_activity_event(recorder, _activity_result("complete"))
@@ -2299,7 +2795,7 @@ def test_completed_part_start_and_idless_delta_replay_do_not_reopen_a_call_or_bl
 def test_recorder_rejects_a_different_native_run_before_sql_or_queue_changes(sqlite_session: Session) -> None:
     queue = _FakeQueueManager()
     recorder = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue
     )
     _deliver_activity_event(recorder, _activity_call("known"))
     original = _thought_rows(sqlite_session)[0]
@@ -2344,7 +2840,7 @@ def test_preview_merges_thinking_and_replaces_fragmented_tool_input_on_the_same_
 ) -> None:
     queue = _FakeQueueManager()
     recorder = app_runner_module._AgentProcessRecorder(
-        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+        dify_context=_dify_ctx(), message_id="msg-1", conversation_id="conv-1", queue_manager=queue
     )
     for delta in ("I will ", "search."):
         _deliver_activity_event(
@@ -2391,3 +2887,391 @@ def test_preview_merges_thinking_and_replaces_fragmented_tool_input_on_the_same_
     assert activity.tool_name == "search"
     assert activity.status == "succeeded"
     assert activity.call_limit is None
+
+
+@pytest.mark.usefixtures("activity_message")
+def test_tool_activity_with_call_limit_coexists_with_plugin_blob_files_and_finish_replay_is_idempotent(
+    sqlite_session: Session,
+) -> None:
+    tool_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/chart",
+        name="chart.png",
+        mimetype="image/png",
+        size=16,
+    )
+    sqlite_session.add(tool_file)
+    sqlite_session.commit()
+
+    queue = _FakeQueueManager()
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(),
+        message_id="msg-1",
+        conversation_id="conv-1",
+        queue_manager=queue,
+    )
+    _deliver_activity_event(recorder, _activity_call("chart-call"))
+
+    quota = ToolCallLimitMetadata(
+        tool_identity=_ACTIVITY_TOOL_IDENTITY,
+        limit=3,
+        used=1,
+        execution_status="executed",
+    )
+    result_event = PydanticAIStreamRunEvent(
+        run_id=_ACTIVITY_RUN_ID,
+        data=FunctionToolResultEvent(
+            part=ToolReturnPart(
+                tool_name="search",
+                tool_call_id="chart-call",
+                content="Chart generated",
+                metadata={
+                    TOOL_CALL_LIMIT_METADATA_KEY: quota.model_dump(mode="json"),
+                    PLUGIN_BLOB_FILES_METADATA_KEY: [tool_file.id],
+                },
+            )
+        ),
+    )
+    _deliver_activity_event(recorder, result_event)
+
+    attachments = _message_file_rows(sqlite_session)
+    assert len(attachments) == 1
+    assert attachments[0].upload_file_id == tool_file.id
+    rows = _thought_rows(sqlite_session)
+    assert len(rows) == 1
+    assert rows[0].files == [attachments[0].id]
+    activity = _stored_activity(rows[0])
+    assert activity.status == "succeeded"
+    assert activity.call_limit == quota
+
+    event_count = len(queue.events)
+    _finish_activity(recorder, _activity_terminal("succeeded", "chart-call"))
+    assert len(_message_file_rows(sqlite_session)) == 1
+    assert len(queue.events) == event_count
+    assert _stored_activity(_thought_rows(sqlite_session)[0]) == activity
+
+    # Reconstructing the recorder for sequential replay must neither duplicate
+    # attachments nor emit extra events for the completed tool call.
+    reconstructed = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(),
+        message_id="msg-1",
+        conversation_id="conv-1",
+        queue_manager=queue,
+    )
+    _deliver_activity_event(reconstructed, result_event)
+    _finish_activity(reconstructed, _activity_terminal("succeeded", "chart-call"))
+    assert len(_message_file_rows(sqlite_session)) == 1
+    assert len(_thought_rows(sqlite_session)) == 1
+    assert len(queue.events) == event_count
+
+
+@pytest.mark.usefixtures("activity_message")
+def test_reconstructed_recorder_restores_persisted_tool_file_ids_and_enforces_scope_boundaries(
+    sqlite_session: Session,
+) -> None:
+    already_delivered = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/already",
+        name="already.png",
+        mimetype="image/png",
+        size=10,
+    )
+    user_owned_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/user",
+        name="user.png",
+        mimetype="image/png",
+        size=11,
+    )
+    other_app_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/other-app",
+        name="other-app.png",
+        mimetype="image/png",
+        size=12,
+    )
+    foreign_tenant_file = ToolFile(
+        tenant_id="tenant-other",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/foreign",
+        name="foreign.png",
+        mimetype="image/png",
+        size=13,
+    )
+    other_app_message = _message_record()
+    other_app_message.id = "msg-other-app"
+    other_app_message.app_id = "app-other"
+    sqlite_session.add_all([already_delivered, user_owned_file, other_app_file, foreign_tenant_file, other_app_message])
+    sqlite_session.flush()
+
+    existing_assistant_mf = MessageFile(
+        message_id="msg-1",
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.TOOL_FILE,
+        belongs_to=MessageFileBelongsTo.ASSISTANT,
+        url=f"/files/tools/{already_delivered.id}.png",
+        upload_file_id=already_delivered.id,
+        created_by_role=CreatorUserRole.END_USER,
+        created_by="user-1",
+    )
+    existing_user_mf = MessageFile(
+        message_id="msg-1",
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.TOOL_FILE,
+        belongs_to=MessageFileBelongsTo.USER,
+        url=f"/files/tools/{user_owned_file.id}.png",
+        upload_file_id=user_owned_file.id,
+        created_by_role=CreatorUserRole.END_USER,
+        created_by="user-1",
+    )
+    existing_other_app_mf = MessageFile(
+        message_id="msg-other-app",
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.TOOL_FILE,
+        belongs_to=MessageFileBelongsTo.ASSISTANT,
+        url=f"/files/tools/{other_app_file.id}.png",
+        upload_file_id=other_app_file.id,
+        created_by_role=CreatorUserRole.END_USER,
+        created_by="user-1",
+    )
+    sqlite_session.add_all([existing_assistant_mf, existing_user_mf, existing_other_app_mf])
+    sqlite_session.commit()
+
+    # Cross-app recorder pointing at msg-1 must not inherit app-1/msg-1's persisted file deduplication.
+    other_app_queue = _FakeQueueManager()
+    other_app_recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=DifyRunContext(
+            tenant_id="tenant-1",
+            app_id="app-other",
+            user_id="user-1",
+            user_from=UserFrom.END_USER,
+            invoke_from=InvokeFrom.WEB_APP,
+        ),
+        message_id="msg-1",
+        conversation_id="conv-1",
+        queue_manager=other_app_queue,
+    )
+
+    # Reconstructed recorder for app-1/msg-1 restores only msg-1's assistant TOOL_FILE deduplication state.
+    queue = _FakeQueueManager()
+    reconstructed = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(),
+        message_id="msg-1",
+        conversation_id="conv-1",
+        queue_manager=queue,
+    )
+
+    # A brand-new tool_call_id bypasses completed-tool suppression and directly exercises
+    # restored persisted-file deduplication plus ownership checks.
+    _deliver_activity_event(reconstructed, _activity_call("fresh-call"))
+    _deliver_activity_event(
+        reconstructed,
+        PydanticAIStreamRunEvent(
+            run_id=_ACTIVITY_RUN_ID,
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="search",
+                    tool_call_id="fresh-call",
+                    content="Delivered",
+                    metadata={
+                        PLUGIN_BLOB_FILES_METADATA_KEY: [
+                            already_delivered.id,
+                            user_owned_file.id,
+                            other_app_file.id,
+                            foreign_tenant_file.id,
+                        ]
+                    },
+                )
+            ),
+        ),
+    )
+
+    msg1_assistant_files = [
+        mf
+        for mf in _message_file_rows(sqlite_session)
+        if mf.message_id == "msg-1" and mf.belongs_to == MessageFileBelongsTo.ASSISTANT
+    ]
+    by_upload_id = {mf.upload_file_id: mf for mf in msg1_assistant_files}
+    assert len(msg1_assistant_files) == 3
+    assert set(by_upload_id) == {already_delivered.id, user_owned_file.id, other_app_file.id}
+    expected_new_ids = [by_upload_id[user_owned_file.id].id, by_upload_id[other_app_file.id].id]
+
+    rows = _thought_rows(sqlite_session)
+    assert len(rows) == 1
+    assert rows[0].observation == "Delivered"
+    assert rows[0].files == expected_new_ids
+
+    file_events = [e.message_file_id for e in queue.events if isinstance(e, QueueMessageFileEvent)]
+    assert file_events == expected_new_ids
+    assert existing_assistant_mf.id not in file_events
+
+    # Replaying already_delivered.id through the cross-app recorder persists and emits a new
+    # attachment, proving app-other did not inherit app-1/msg-1's persisted deduplication state.
+    _deliver_activity_event(other_app_recorder, _activity_call("cross-app-call"))
+    _deliver_activity_event(
+        other_app_recorder,
+        PydanticAIStreamRunEvent(
+            run_id=_ACTIVITY_RUN_ID,
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="search",
+                    tool_call_id="cross-app-call",
+                    content="Delivered cross-app",
+                    metadata={PLUGIN_BLOB_FILES_METADATA_KEY: [already_delivered.id]},
+                )
+            ),
+        ),
+    )
+    other_app_file_events = [e.message_file_id for e in other_app_queue.events if isinstance(e, QueueMessageFileEvent)]
+    assert len(other_app_file_events) == 1
+    assert other_app_file_events[0] != existing_assistant_mf.id
+    delivered_cross_app_rows = [
+        mf
+        for mf in _message_file_rows(sqlite_session)
+        if mf.id == other_app_file_events[0]
+        and mf.belongs_to == MessageFileBelongsTo.ASSISTANT
+        and mf.upload_file_id == already_delivered.id
+    ]
+    assert len(delivered_cross_app_rows) == 1
+
+
+@pytest.mark.usefixtures("activity_message")
+def test_publish_message_files_tolerates_stop_preserves_persistence_and_keeps_tool_succeeded(
+    sqlite_session: Session,
+) -> None:
+    file_one = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/one",
+        name="one.png",
+        mimetype="image/png",
+        size=10,
+    )
+    file_two = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/two",
+        name="two.png",
+        mimetype="image/png",
+        size=20,
+    )
+    sqlite_session.add_all([file_one, file_two])
+    sqlite_session.commit()
+
+    attempted_file_events: list[str] = []
+
+    class _StopDuringFilePublishQueueManager(_FakeQueueManager):
+        @override
+        def publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
+            if isinstance(event, QueueMessageFileEvent):
+                attempted_file_events.append(event.message_file_id)
+                self.request_stop()
+                raise GenerateTaskStoppedError()
+            super().publish(event, pub_from)
+
+    queue = _StopDuringFilePublishQueueManager(reject_when_stopped=True)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(),
+        message_id="msg-1",
+        conversation_id="conv-1",
+        queue_manager=queue,
+    )
+    _deliver_activity_event(recorder, _activity_call("multi-blob-call"))
+    _deliver_activity_event(
+        recorder,
+        PydanticAIStreamRunEvent(
+            run_id=_ACTIVITY_RUN_ID,
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="search",
+                    tool_call_id="multi-blob-call",
+                    content="Two blobs created",
+                    metadata={PLUGIN_BLOB_FILES_METADATA_KEY: [file_one.id, file_two.id]},
+                )
+            ),
+        ),
+    )
+
+    attachments = _message_file_rows(sqlite_session)
+    by_upload_id = {mf.upload_file_id: mf for mf in attachments}
+    assert len(attachments) == 2
+    assert set(by_upload_id) == {file_one.id, file_two.id}
+    expected_ordered_ids = [by_upload_id[file_one.id].id, by_upload_id[file_two.id].id]
+    rows = _thought_rows(sqlite_session)
+    assert len(rows) == 1
+    assert rows[0].files == expected_ordered_ids
+    assert _stored_activity(rows[0]).status == "succeeded"
+    # Stop interrupted the first file event; the second must not be attempted.
+    assert attempted_file_events == [expected_ordered_ids[0]]
+    assert [e for e in queue.events if isinstance(e, QueueMessageFileEvent)] == []
+
+    # Finalizing with a cancelled terminal must preserve the completed tool's succeeded state.
+    _finish_activity(recorder, _activity_terminal("cancelled", "multi-blob-call"))
+    assert _stored_activity(_thought_rows(sqlite_session)[0]).status == "succeeded"
+
+
+@pytest.mark.usefixtures("activity_message")
+def test_recorder_without_conversation_id_allows_unscoped_blob_and_rejects_conversation_bound_blob(
+    sqlite_session: Session,
+) -> None:
+    unscoped_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id=None,
+        file_key="generated/unscoped",
+        name="unscoped.png",
+        mimetype="image/png",
+        size=10,
+    )
+    conversation_bound_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/conv-bound",
+        name="conv-bound.png",
+        mimetype="image/png",
+        size=12,
+    )
+    sqlite_session.add_all([unscoped_file, conversation_bound_file])
+    sqlite_session.commit()
+
+    queue = _FakeQueueManager()
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(),
+        message_id="msg-1",
+        queue_manager=queue,
+    )
+    _deliver_activity_event(recorder, _activity_call("optional-conv-call"))
+    _deliver_activity_event(
+        recorder,
+        PydanticAIStreamRunEvent(
+            run_id=_ACTIVITY_RUN_ID,
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="search",
+                    tool_call_id="optional-conv-call",
+                    content="Checked conversation boundary",
+                    metadata={PLUGIN_BLOB_FILES_METADATA_KEY: [unscoped_file.id, conversation_bound_file.id]},
+                )
+            ),
+        ),
+    )
+
+    attachments = _message_file_rows(sqlite_session)
+    assert len(attachments) == 1
+    assert attachments[0].upload_file_id == unscoped_file.id
+    rows = _thought_rows(sqlite_session)
+    assert len(rows) == 1
+    assert rows[0].files == [attachments[0].id]
+    assert [e.message_file_id for e in queue.events if isinstance(e, QueueMessageFileEvent)] == [attachments[0].id]
