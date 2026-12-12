@@ -30,6 +30,7 @@ export const useChatLayout = ({ chatList, sidebarCollapseState }: UseChatLayoutO
   const chatFooterInnerRef = useRef<HTMLDivElement>(null)
   const userScrolledRef = useRef(false)
   const isAutoScrollingRef = useRef(false)
+  const lastScrollTopRef = useRef(0)
   const autoScrollResetFrameRef = useRef<number | null>(null)
   const prevFirstMessageIdRef = useRef<string | undefined>(undefined)
   const prevSidebarCollapseStateRef = useRef(sidebarCollapseState)
@@ -59,6 +60,7 @@ export const useChatLayout = ({ chatList, sidebarCollapseState }: UseChatLayoutO
 
     isAutoScrollingRef.current = true
     container.scrollTop = container.scrollHeight
+    lastScrollTopRef.current = container.scrollTop
 
     if (autoScrollResetFrameRef.current !== null)
       cancelAnimationFrame(autoScrollResetFrameRef.current)
@@ -104,8 +106,10 @@ export const useChatLayout = ({ chatList, sidebarCollapseState }: UseChatLayoutO
 
   // Reset the manual-scroll guard when starting or switching conversations before auto-scrolling.
   useEffect(() => {
-    if (chatLength <= 1 || (firstMessageId && prevFirstMessageIdRef.current !== firstMessageId))
+    if (chatLength <= 1 || (firstMessageId && prevFirstMessageIdRef.current !== firstMessageId)) {
       userScrolledRef.current = false
+      if (chatContainerRef.current) lastScrollTopRef.current = chatContainerRef.current.scrollTop
+    }
     prevFirstMessageIdRef.current = firstMessageId
   }, [chatLength, firstMessageId])
 
@@ -206,17 +210,27 @@ export const useChatLayout = ({ chatList, sidebarCollapseState }: UseChatLayoutO
     const setUserScrolled = () => {
       const container = chatContainerRef.current
       if (!container) return
+
+      const currentScrollTop = container.scrollTop
+      const prevScrollTop = lastScrollTopRef.current
+      lastScrollTopRef.current = currentScrollTop
+
       if (isAutoScrollingRef.current) return
 
-      const distanceToBottom = container.scrollHeight - container.clientHeight - container.scrollTop
+      const distanceToBottom = container.scrollHeight - container.clientHeight - currentScrollTop
       const scrollUpThreshold = 100
 
-      userScrolledRef.current = distanceToBottom > scrollUpThreshold
+      if (distanceToBottom <= scrollUpThreshold) {
+        userScrolledRef.current = false
+      } else if (currentScrollTop < prevScrollTop) {
+        userScrolledRef.current = true
+      }
     }
 
     const container = chatContainerRef.current
     if (!container) return
 
+    lastScrollTopRef.current = container.scrollTop
     container.addEventListener('scroll', setUserScrolled)
     return () => container.removeEventListener('scroll', setUserScrolled)
   }, [])
