@@ -75,7 +75,7 @@ class AudioApi(Resource):
                 "- `speech_to_text_disabled` : Speech-to-text is disabled for this app.\n"
                 "- `provider_not_support_speech_to_text` : Model provider does not support speech-to-text.\n"
                 "- `provider_not_initialize` : No valid model provider credentials found.\n"
-                "- `provider_quota_exceeded` : Model provider quota exhausted.\n"
+                "- `provider_quota_exceeded` : Hosted model provider quota or credits exhausted.\n"
                 "- `model_currently_not_support` : Current model does not support this operation.\n"
                 "- `completion_request_error` : Speech recognition request failed."
             ),
@@ -182,7 +182,7 @@ class TextApi(Resource):
             400: (
                 "- `app_unavailable` : App unavailable or misconfigured.\n"
                 "- `provider_not_initialize` : No valid model provider credentials found.\n"
-                "- `provider_quota_exceeded` : Model provider quota exhausted.\n"
+                "- `provider_quota_exceeded` : Hosted model provider quota or credits exhausted.\n"
                 "- `model_currently_not_support` : Current model does not support this operation.\n"
                 "- `completion_request_error` : Text-to-speech request failed."
             ),

@@ -33,11 +33,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, NotFound
 
 from controllers.service_api.app.error import (
-    CompletionRequestError,
     NotWorkflowAppError,
+    ProviderQuotaExceededError,
     TriggerWorkflowServiceModeUnavailableError,
     WorkflowVersionExecutionNotAllowedError,
 )
+from core.errors.error import InsufficientHostedCreditsError, QuotaExceededError
 from controllers.service_api.app.workflow import (
     WorkflowAppLogApi,
     WorkflowLogQuery,
@@ -484,12 +485,10 @@ class TestWorkflowRunApi:
     @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
     @pytest.mark.parametrize("api_class", [WorkflowRunApi, WorkflowRunByIdApi])
     @pytest.mark.parametrize(
-        ("source_error", "http_error", "status_code", "error_code"),
+        "source_error",
         [
-            pytest.param(InvokeRateLimitError, InvokeRateLimitHttpError, 429, "rate_limit_error", id="cloud-quota"),
-            pytest.param(
-                ProviderInvokeRateLimitError, CompletionRequestError, 400, "completion_request_error", id="provider"
-            ),
+            pytest.param(InvokeRateLimitError, id="cloud-quota"),
+            pytest.param(ProviderInvokeRateLimitError, id="provider"),
         ],
     )
     def test_maps_rate_limits_by_source(
@@ -501,12 +500,9 @@ class TestWorkflowRunApi:
         config_overrides: Callable[..., None],
         api_class: type[WorkflowRunApi | WorkflowRunByIdApi],
         source_error: type[InvokeRateLimitError | ProviderInvokeRateLimitError],
-        http_error: type[InvokeRateLimitHttpError | CompletionRequestError],
-        status_code: int,
-        error_code: str,
         app_generation: _AppGenerationBoundary,
     ) -> None:
-        """Map generated provider/cloud throttles while preserving their distinct HTTP contracts."""
+        """Map cloud quota and upstream provider throttles to the same HTTP 429 contract."""
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         mocker.patch.object(BillingService, "get_info", return_value=builders.subscription_info("professional"))
         generate = Mock(side_effect=source_error("rate limit reached"))
@@ -521,13 +517,57 @@ class TestWorkflowRunApi:
         with app.test_request_context(
             "/workflows/run", method="POST", json={"inputs": {}, "response_mode": "blocking"}
         ):
-            with pytest.raises(http_error) as exc_info:
+            with pytest.raises(InvokeRateLimitHttpError) as exc_info:
                 handler(api, session=sqlite_session, app_model=app_model, end_user=end_user, **kwargs)
 
         generate.assert_called_once()
-        assert exc_info.value.code == status_code
-        assert exc_info.value.error_code == error_code
+        assert exc_info.value.code == 429
+        assert exc_info.value.error_code == "rate_limit_error"
         assert exc_info.value.description == "rate limit reached"
+
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    @pytest.mark.parametrize("api_class", [WorkflowRunApi, WorkflowRunByIdApi])
+    @pytest.mark.parametrize(
+        "source_error",
+        [
+            pytest.param(QuotaExceededError, id="quota"),
+            pytest.param(InsufficientHostedCreditsError, id="hosted-credits"),
+        ],
+    )
+    def test_maps_hosted_quota_exceeded(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+        sqlite_session: Session,
+        config_overrides: Callable[..., None],
+        api_class: type[WorkflowRunApi | WorkflowRunByIdApi],
+        source_error: type[QuotaExceededError],
+        app_generation: _AppGenerationBoundary,
+    ) -> None:
+        """Map hosted quota/credits exhaustion to a diagnosable provider_quota_exceeded contract."""
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        mocker.patch.object(BillingService, "get_info", return_value=builders.subscription_info("professional"))
+        generate = Mock(side_effect=source_error())
+        monkeypatch.setattr(app_generation, "generate", generate)
+
+        api = api_class()
+        handler = unwrap(api.post)
+        app_model = _make_app_model()
+        end_user = _make_end_user()
+        kwargs: dict[str, str] = {"workflow_id": str(uuid.uuid4())} if isinstance(api, WorkflowRunByIdApi) else {}
+
+        with app.test_request_context(
+            "/workflows/run", method="POST", json={"inputs": {}, "response_mode": "blocking"}
+        ):
+            with pytest.raises(ProviderQuotaExceededError) as exc_info:
+                handler(api, session=sqlite_session, app_model=app_model, end_user=end_user, **kwargs)
+
+        generate.assert_called_once()
+        assert exc_info.value.code == 400
+        assert exc_info.value.error_code == "provider_quota_exceeded"
+        assert "Hosted Model Provider" in exc_info.value.description
+        assert "OpenAI" not in exc_info.value.description
 
     def test_trigger_workflow_returns_stable_unavailable_error(
         self,

@@ -3378,11 +3378,11 @@ Provider not support speech to text.
 
 #### ProviderQuotaExceededError
 
-Your quota for Dify Hosted OpenAI has been exhausted. Please go to Settings -> Model Provider to complete your own provider credentials.
+Your quota for Dify Hosted Model Provider has been exhausted. Please go to Settings -> Model Provider to complete your own provider credentials.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ProviderQuotaExceededError |  | Your quota for Dify Hosted OpenAI has been exhausted. Please go to Settings -> Model Provider to complete your own provider credentials. |  |
+| ProviderQuotaExceededError |  | Your quota for Dify Hosted Model Provider has been exhausted. Please go to Settings -> Model Provider to complete your own provider credentials. |  |
 
 #### RateLimitError
 

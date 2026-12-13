@@ -13,6 +13,7 @@ from core.plugin.impl.base import PLUGIN_DAEMON_MAX_PATH_LENGTH, BasePluginClien
 from core.plugin.impl.exc import (
     PluginDaemonClientSideError,
     PluginDaemonInternalServerError,
+    PluginInvokeError,
     PluginLLMPollingUnsupportedError,
     PluginRuntimeError,
 )
@@ -22,6 +23,7 @@ from core.trigger.errors import (
     TriggerPluginInvokeError,
     TriggerProviderCredentialValidationError,
 )
+from graphon.model_runtime.errors.invoke import InvokeRateLimitError, InvokeServerUnavailableError
 
 
 class _ResponseStub:
@@ -241,3 +243,47 @@ class TestBasePluginClientImpl:
             "Plugin runtime request failed: Runtime.ExitError: Runtime exited with error: exit status 1"
         )
         assert exc_info.value.lambda_request_id == lambda_request_id
+
+    @pytest.mark.parametrize(
+        "error_type",
+        [
+            pytest.param("ServiceUnavailableError", id="sdk-service-unavailable"),
+            pytest.param(InvokeServerUnavailableError.__name__, id="invoke-server-unavailable"),
+        ],
+    )
+    def test_handle_plugin_daemon_error_remaps_mislabeled_http_429_to_rate_limit(self, error_type: str):
+        """Tongyi-style payloads label HTTP 429 as ServiceUnavailableError; normalize to rate limit."""
+        client = BasePluginClient()
+        detail = (
+            "Failed to invoke model qwen-turbo, status code: 429, "
+            "message: Requests rate limit exceeded, please try again later."
+        )
+        message = json.dumps({"error_type": error_type, "message": detail, "args": {}})
+
+        with pytest.raises(InvokeRateLimitError) as exc_info:
+            client._handle_plugin_daemon_error("PluginInvokeError", message)
+
+        assert exc_info.value.description == detail
+
+    def test_handle_plugin_daemon_error_keeps_non_429_service_unavailable_as_plugin_invoke(self):
+        """Non-429 ServiceUnavailableError stays on the previous PluginInvokeError contract."""
+        client = BasePluginClient()
+        detail = "Failed to invoke model qwen-turbo, status code: 503, message: upstream unavailable"
+        message = json.dumps({"error_type": "ServiceUnavailableError", "message": detail, "args": {}})
+
+        with pytest.raises(PluginInvokeError) as exc_info:
+            client._handle_plugin_daemon_error("PluginInvokeError", message)
+
+        assert exc_info.value.description == message
+
+    def test_handle_plugin_daemon_error_keeps_non_429_server_unavailable_typed(self):
+        client = BasePluginClient()
+        detail = "Service temporarily unavailable"
+        message = json.dumps(
+            {"error_type": InvokeServerUnavailableError.__name__, "message": detail, "args": {}}
+        )
+
+        with pytest.raises(InvokeServerUnavailableError) as exc_info:
+            client._handle_plugin_daemon_error("PluginInvokeError", message)
+
+        assert exc_info.value.description == detail
