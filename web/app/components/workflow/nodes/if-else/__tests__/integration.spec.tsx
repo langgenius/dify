@@ -208,6 +208,55 @@ describe('if-else path', () => {
       expect(readCases()[0]!.logical_operator).toBe(LogicalOperator.or)
       expect(readCases()[0]!.conditions).toEqual(data.cases[0]!.conditions)
     })
+
+    it('renders the numeric editor and offers integer variables for an integer condition', async () => {
+      const user = userEvent.setup()
+      const data = createData({
+        cases: [
+          {
+            case_id: 'case-1',
+            logical_operator: LogicalOperator.and,
+            conditions: [
+              {
+                id: 'condition-int',
+                varType: VarType.integer,
+                variable_selector: ['code-1', 'page_number'],
+                comparison_operator: ComparisonOperator.largerThan,
+                value: '1',
+              },
+            ],
+          },
+        ],
+      })
+      render(<LivePanel />, {
+        nodes: [
+          createNode({
+            id: 'code-1',
+            data: {
+              title: 'Code Node',
+              type: BlockEnum.Code,
+              outputs: {
+                page_number: { type: VarType.integer },
+                max_pages: { type: VarType.integer },
+              },
+            },
+          }),
+          createNode({ id: 'if-else-node', data }),
+        ],
+        edges: [createEdge({ source: 'code-1', target: 'if-else-node' })],
+      })
+
+      const numericInput = screen.getByRole('spinbutton')
+      await user.clear(numericInput)
+      await user.type(numericInput, '10')
+      expect(readCases()[0]!.conditions[0]!.value).toBe('10')
+
+      await user.click(screen.getByRole('button', { name: /constant/i }))
+      await user.click(screen.getByRole('menuitemradio', { name: 'Variable' }))
+      await user.click(screen.getByText('workflowLogic.nodes.ifElse.selectVariable'))
+      await user.click(await screen.findByText('max_pages'))
+      expect(readCases()[0]!.conditions[0]!.value).toBe('{{#code-1.max_pages#}}')
+    })
   })
 
   describe('Display rendering', () => {

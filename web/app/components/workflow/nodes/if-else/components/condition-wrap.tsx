@@ -16,11 +16,11 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { noop } from 'es-toolkit/function'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
-import { VarType } from '../../../types'
+import { isNumberVar } from '@/app/components/workflow/nodes/_base/components/variable/number-var-types'
 import { SUB_VARIABLES } from '../../constants'
 import { useGetAvailableVars } from '../../variable-assigner/hooks'
 import ConditionAdd from './condition-add'
@@ -88,10 +88,6 @@ const ConditionWrap = ({
     [keyboardSort.items],
   )
   const casesLength = cases.length
-
-  const filterNumberVar = useCallback((varPayload: Var) => {
-    return varPayload.type === VarType.number
-  }, [])
 
   const subVarOptions = SUB_VARIABLES.map((item) => ({
     name: item,
@@ -166,7 +162,7 @@ const ConditionWrap = ({
                     nodesOutputVars={nodesOutputVars}
                     availableNodes={availableNodes}
                     filterVar={filterVar}
-                    numberVariables={getAvailableVars(id, '', filterNumberVar)}
+                    numberVariables={getAvailableVars(id, '', isNumberVar)}
                     varsIsVarFileAttribute={varsIsVarFileAttribute}
                     onAddSubVariableCondition={handleAddSubVariableCondition}
                     onRemoveSubVariableCondition={handleRemoveSubVariableCondition}

@@ -1,5 +1,5 @@
 'use client'
-import type { Node, NodeOutPutVar, Var } from '../../../types'
+import type { Node, NodeOutPutVar } from '../../../types'
 import type {
   Condition,
   HandleAddCondition,
@@ -15,9 +15,9 @@ import type {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { VarType } from '../../../types'
+import { isNumberVar } from '@/app/components/workflow/nodes/_base/components/variable/number-var-types'
 import { useGetAvailableVars } from '../../variable-assigner/hooks'
 import { SUB_VARIABLES } from './../default'
 import ConditionAdd from './condition-add'
@@ -66,10 +66,6 @@ const ConditionWrap = ({
 
   const getAvailableVars = useGetAvailableVars()
 
-  const filterNumberVar = useCallback((varPayload: Var) => {
-    return varPayload.type === VarType.number
-  }, [])
-
   const subVarOptions = SUB_VARIABLES.map((item) => ({
     name: item,
     value: item,
@@ -99,7 +95,7 @@ const ConditionWrap = ({
                 onToggleConditionLogicalOperator={handleToggleConditionLogicalOperator}
                 nodeId={id}
                 availableNodes={availableNodes}
-                numberVariables={getAvailableVars(id, '', filterNumberVar)}
+                numberVariables={getAvailableVars(id, '', isNumberVar)}
                 onAddSubVariableCondition={handleAddSubVariableCondition}
                 onRemoveSubVariableCondition={handleRemoveSubVariableCondition}
                 onUpdateSubVariableCondition={handleUpdateSubVariableCondition}
