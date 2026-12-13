@@ -61,7 +61,7 @@ import {
 </Select>
 ```
 
-`SelectValue` truncates overflowing text and fills the available trigger width (`min-w-0 grow truncate`). Render `SelectIcon` inside `SelectTrigger` for the default trailing chevron, pass `children` to replace its glyph, or omit `SelectIcon` when building a custom trigger without a chevron.
+`SelectValue` truncates overflowing text and fills the available trigger width. Render `SelectIcon` inside `SelectTrigger` for the default trailing chevron, pass `children` to replace its glyph, or omit `SelectIcon` when building a custom trigger without a chevron.
 
 `SelectContent` bundles the portal, positioner, popup and scrollable list. Compose `SelectPortal`, `SelectPositioner`, `SelectPopup` and `SelectList` directly only when a surface needs positioning beyond `side`, `align` and their offsets.
 

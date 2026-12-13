@@ -80,6 +80,7 @@ _update_grant = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentGrantAp
 _disconnect = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentGrantApi.delete))
 
 
+# spec: knowledge-agent-access/narrow-a-connection
 def test_a_member_creates_lists_narrows_and_disconnects_a_personal_token(app: Flask, signed_in: SignedIn) -> None:
     service = signed_in.world.authentication
     with _console_request(app, "POST", {"name": "Laptop", "knowledge_base_ids": ["kb-handbook", "kb-finance"]}):
@@ -112,6 +113,7 @@ def test_a_member_creates_lists_narrows_and_disconnects_a_personal_token(app: Fl
     assert bearer_refusal(signed_in.world, token) is InvalidBearerError
 
 
+# spec: knowledge-agent-access/someone-else-s-connection
 def test_other_members_are_refused_and_workspace_admins_may_only_disconnect(app: Flask, signed_in: SignedIn) -> None:
     service = signed_in.world.authentication
     with _console_request(app, "POST", {"name": "Laptop", "knowledge_base_ids": ["kb-handbook"]}):
@@ -178,6 +180,8 @@ def _refused(call: Callable[[], object]) -> dict[str, object]:
     return _relayed(error.value)
 
 
+# spec: knowledge-agent-access/member-connections-list
+# spec: knowledge-agent-access/switch-the-workspace-off-and-on
 def test_a_workspace_admin_sees_every_connection_and_switches_agents_off_and_on(
     app: Flask, signed_in: SignedIn
 ) -> None:
@@ -220,6 +224,7 @@ def test_a_workspace_admin_sees_every_connection_and_switches_agents_off_and_on(
     assert isinstance(world.authentication.authenticate(created["token"]), KnowledgeAgentPrincipal)
 
 
+# spec: knowledge-agent-access/feature-disabled
 def test_a_route_is_a_404_while_agent_knowledge_base_is_off(
     app: Flask, signed_in: SignedIn, monkeypatch: pytest.MonkeyPatch
 ) -> None:

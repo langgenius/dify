@@ -37,6 +37,8 @@ def world(sqlite_session_factory: sessionmaker[Session]) -> Iterator[World]:
         yield built
 
 
+# spec: knowledge-agent-access/refresh-rotates-both-tokens
+# spec: knowledge-agent-access/refresh-token-used-twice
 def test_refresh_tokens_rotate_and_reuse_ends_the_connection(world: World) -> None:
     client_id = _register(world)
     tokens = _exchange(world, _authorize(world, client_id=client_id, spaces=["kb-handbook"]))
@@ -86,6 +88,7 @@ def test_revoking_the_row_from_the_account_session_list_ends_the_connection(
         )
 
 
+# spec: knowledge-agent-access/deny
 def test_deny_redirects_with_access_denied_and_no_code(world: World) -> None:
     decided = world.authorization.decide(
         console(world), sign_in_request(_register(world)), consent_answer(approve=False), urls=URLS

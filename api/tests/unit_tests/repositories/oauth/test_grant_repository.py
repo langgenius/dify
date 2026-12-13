@@ -145,6 +145,8 @@ def test_a_long_workspace_name_keeps_the_grant_id_inside_the_indexed_label(seede
         pytest.param(None, True, False, id="revoked"),
     ],
 )
+# spec: knowledge-agent-access/expired-token
+# spec: knowledge-agent-access/refresh-token-lapsed-unused
 def test_only_live_grants_are_listed(seeded: Seeded, expires_at: datetime | None, revoked: bool, listed: bool) -> None:
     grant = _grant(seeded, expires_at=expires_at)
     _connect(seeded, grant)

@@ -72,6 +72,7 @@ def test_a_token_works_on_the_server_it_was_issued_for(
         ("refresh_dfor", "/openapi/v1/mcp/knowledge"),
     ],
 )
+# spec: knowledge-agent-access/token-of-another-kind
 def test_a_token_fails_on_any_other_server(
     tokens: dict[str, str], verifier: BearerVerifier, token_of: str, resource: str
 ) -> None:

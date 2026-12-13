@@ -1392,7 +1392,13 @@ class TestTrialFileUploadCases:
     @staticmethod
     @pytest.mark.parametrize(
         ("query_source", "form_source", "status"),
-        [("datasets", "unknown", 403), ("unknown", "datasets", 201), ("", "datasets", 403)],
+        [
+            ("datasets", "unknown", 403),
+            ("unknown", "datasets", 201),
+            ("", "datasets", 403),
+            ("knowledge_pipeline", "unknown", 403),
+            ("", "knowledge_pipeline", 403),
+        ],
     )
     def test_query_source_takes_precedence_over_form_before_active_workspace_permission(
         harness: _TrialFileUploadHarness, query_source: str, form_source: str, status: int
@@ -1465,8 +1471,13 @@ class TestTrialFileUploadCases:
         assert harness.usage() is None
 
     @staticmethod
-    def test_dataset_file_size_limit_comes_from_app_owner_tenant(
-        harness: _TrialFileUploadHarness, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+    @pytest.mark.parametrize(("source", "filename"), [("datasets", "trial.txt"), ("knowledge_pipeline", "trial.png")])
+    def test_knowledge_file_size_limit_comes_from_app_owner_tenant(
+        harness: _TrialFileUploadHarness,
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        source: str,
+        filename: str,
     ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         quota_tenants: list[str] = []
@@ -1484,7 +1495,10 @@ class TestTrialFileUploadCases:
         monkeypatch.setattr(FeatureService, "get_features", get_features)
         monkeypatch.setattr(FeatureService, "get_knowledge_file_size_limit", get_size_limit)
 
-        response = harness.post("files/upload", query="?source=datasets")
+        response = harness.app.test_client().post(
+            harness.url("files/upload") + f"?source={source}",
+            data={"file": (BytesIO(_CONTENT), filename)},
+        )
 
         _trial_file_upload_assert_error(response, 413, "file_too_large")
         assert response.get_json()["message"] == "File size exceeded."

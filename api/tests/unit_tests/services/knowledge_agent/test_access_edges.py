@@ -62,6 +62,7 @@ def test_connections_of_another_workspace_are_not_found(world: World) -> None:
 # -- Expiry ------------------------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/connection-ended-while-being-edited
 def test_updating_an_expired_connection_is_a_clean_not_found(world: World) -> None:
     """Regression: this unpacked an empty list of views and surfaced as an unhandled error."""
     grant_id, _ = _personal_token(world, "Old")
@@ -85,6 +86,7 @@ def test_updating_an_expired_connection_is_a_clean_not_found(world: World) -> No
 # -- Review fixes ------------------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/connection-ended-while-being-edited
 def test_a_connection_revoked_while_its_bases_are_being_checked_is_not_written_to(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

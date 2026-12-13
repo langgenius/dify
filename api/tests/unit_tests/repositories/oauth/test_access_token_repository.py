@@ -442,6 +442,7 @@ def _last_used(session_maker: sessionmaker[Session], token_id: str) -> tuple[dat
         return token.last_used_at, grant.last_used_at if grant else None
 
 
+# spec: knowledge-agent-access/last-use-is-updated-sparingly
 def test_a_use_is_recorded_on_the_token_and_its_grant_once_per_window(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:

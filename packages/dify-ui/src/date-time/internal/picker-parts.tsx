@@ -605,8 +605,8 @@ type PickerValueProps = Omit<React.ComponentProps<'span'>, 'children' | 'id'> & 
   children?: React.ReactNode | ((displayValue: string) => React.ReactNode)
 }
 /**
- * Displays the formatted committed value, or the placeholder while empty. Trigger renders it by
- * default when given no children.
+ * Displays the formatted committed value or placeholder, truncating to fit the trigger.
+ * Trigger renders it by default when given no children.
  * Renders a `<span>` element.
  */
 function PickerValue({ className, children, ...props }: PickerValueProps) {
@@ -640,7 +640,7 @@ type PickerGroupState = Field.Root.State & { readOnly: boolean }
 type PickerGroupProps = Omit<BaseUIComponentProps<'div', PickerGroupState>, 'render'>
 const pickerGroupProps = { role: 'group', 'data-dify-picker-group': '' }
 /**
- * Groups Trigger and Clear, sharing the field's width and hover scope.
+ * Groups Trigger and Clear, sharing the field's width and Clear placement.
  * Renders a `<div>` element.
  *
  * Place Clear after Trigger; it takes the place of the trailing icon.

@@ -82,6 +82,43 @@ describe('IconButton', () => {
     expect(onClick).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { name: 'default', props: { variant: 'default' as const } },
+    { name: 'ghost', props: { variant: 'ghost' as const } },
+    { name: 'ghost-accent', props: { variant: 'ghost-accent' as const } },
+    {
+      name: 'destructive ghost',
+      props: { variant: 'ghost' as const, tone: 'destructive' as const },
+    },
+  ])('does not apply hover background when disabled ($name)', async ({ props }) => {
+    const screen = await render(
+      <div className="flex gap-4 p-4">
+        <IconButton aria-label="Enabled" {...props}>
+          <span aria-hidden="true" className="i-ri-close-line size-4" />
+        </IconButton>
+        <IconButton aria-label="Disabled" disabled {...props}>
+          <span aria-hidden="true" className="i-ri-close-line size-4" />
+        </IconButton>
+      </div>,
+    )
+
+    const enabled = screen.getByRole('button', { name: 'Enabled' })
+    const enabledStyle = getComputedStyle(enabled.element())
+    const enabledRestingBg = enabledStyle.backgroundColor
+
+    await userEvent.hover(enabled)
+    expect(enabled.element().matches(':hover')).toBe(true)
+    expect(enabledStyle.backgroundColor).not.toBe(enabledRestingBg)
+
+    const disabled = screen.getByRole('button', { name: 'Disabled' })
+    const disabledStyle = getComputedStyle(disabled.element())
+    const disabledRestingBg = disabledStyle.backgroundColor
+
+    await userEvent.hover(disabled)
+    expect(disabled.element().matches(':hover')).toBe(true)
+    expect(disabledStyle.backgroundColor).toBe(disabledRestingBg)
+  })
+
   it('paints the 1px inner contrast separator on focused primary and destructive primary icon buttons', async () => {
     const screen = await render(
       <div className="flex gap-4 p-4">

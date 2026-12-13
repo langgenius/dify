@@ -68,9 +68,27 @@ def world(sqlite_session_factory: sessionmaker[Session], redis: InterleavingRedi
         yield built
 
 
+def test_the_fake_redis_keeps_nx_and_expiry_semantics() -> None:
+    redis = FakeRedis()
+    assert redis.ttl("k") == -2
+    assert redis.expire("k", 5) is False
+    assert redis.expiries == {}
+    assert redis.set("k", "0", ex=60, nx=True) is True
+    assert redis.set("k", "9", ex=600, nx=True) is None
+    assert (redis.get("k"), redis.ttl("k")) == ("0", 60)
+    assert redis.incr("k") == 1
+    assert redis.ttl("k") == 60
+    assert redis.delete("k") == 1
+    assert redis.incr("k") == 1
+    assert redis.ttl("k") == -1
+    assert redis.expire("k", 5) is True
+    assert redis.ttl("k") == 5
+
+
 # -- Dynamic client registration ---------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/per-address-limit
 def test_refused_registrations_still_count_against_the_limit(world: World) -> None:
     for _ in range(SETTINGS.client_registrations_per_ip_per_hour):
         with pytest.raises(OAuthError, match="redirect_uris"):
@@ -90,6 +108,7 @@ class CountingKeysRedis(InterleavingRedis):
         return value
 
 
+# spec: knowledge-agent-access/per-address-limit
 def test_a_rate_counter_never_exists_without_an_expiry(sqlite_session_factory: sessionmaker[Session]) -> None:
     redis = CountingKeysRedis()
     body = {"redirect_uris": ["http://127.0.0.1/callback"]}
@@ -136,6 +155,7 @@ def test_a_counter_left_without_an_expiry_is_given_one_and_reports_the_time_left
 # -- Authorization code replay -----------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/authorization-code-replayed
 def test_a_second_redemption_is_refused_and_revokes_the_grant_and_its_tokens(world: World) -> None:
     client_id = register(world)
     flow = authorize(world, client_id=client_id, spaces=["kb-handbook"])
@@ -159,6 +179,7 @@ def test_a_second_redemption_is_refused_and_revokes_the_grant_and_its_tokens(wor
         )
 
 
+# spec: knowledge-agent-access/authorization-code-replayed
 def test_a_concurrent_second_redemption_cannot_slip_between_the_code_and_its_marker(
     world: World, redis: InterleavingRedis
 ) -> None:
@@ -193,6 +214,7 @@ def _refresh(world: World, tokens: OAuthTokens, client_id: str) -> OAuthTokens:
     )
 
 
+# spec: knowledge-agent-access/refresh-rotates-both-tokens
 def test_a_rotated_access_token_is_refused_even_if_its_cache_entry_comes_back(
     world: World, redis: InterleavingRedis
 ) -> None:
@@ -263,6 +285,7 @@ class _ChunkedBody(httpx.SyncByteStream):
             yield b"x" * self.size
 
 
+# spec: knowledge-agent-access/number-of-redirect-addresses
 def test_an_oversized_client_metadata_document_is_refused_without_being_read_to_the_end(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

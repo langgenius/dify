@@ -80,6 +80,7 @@ def test_a_reach_all_connection_refreshes_until_the_account_is_banned(world: Wor
         world.authorization.exchange_token({**form, "refresh_token": rotated.refresh_token}, URLS)
 
 
+# spec: knowledge-agent-access/refresh-token-lapsed-unused
 def test_a_sign_in_ends_when_its_refresh_token_does(world: World) -> None:
     exchange(world, authorize(world, client_id=register(world), resource=OPENAPI_URL))
     with world.sessions() as session:
@@ -89,6 +90,7 @@ def test_a_sign_in_ends_when_its_refresh_token_does(world: World) -> None:
     assert grant_ends == refresh_ends
 
 
+# spec: knowledge-agent-access/authorize-again-with-a-different-choice
 def test_connecting_the_same_client_again_at_once_replaces_the_connection(world: World) -> None:
     client_id = register(world)
     first = exchange(world, authorize(world, client_id=client_id, resource=OPENAPI_URL))
@@ -128,6 +130,7 @@ def two_sign_ins(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(authorization_module, "MAX_SIGN_INS_PER_SERVER", 2)
 
 
+# spec: knowledge-agent-access/too-many-signed-in-agents
 @pytest.mark.usefixtures("two_sign_ins")
 def test_a_member_at_the_sign_in_limit_is_refused_a_new_agent(world: World) -> None:
     for name in ("Claude Code", "Cursor"):
@@ -137,6 +140,7 @@ def test_a_member_at_the_sign_in_limit_is_refused_a_new_agent(world: World) -> N
     assert refused.value.details == {"limit": 2}
 
 
+# spec: knowledge-agent-access/too-many-signed-in-agents
 @pytest.mark.usefixtures("two_sign_ins")
 def test_signing_in_the_same_agent_again_at_the_limit_replaces_it(world: World) -> None:
     client_id = register(world)

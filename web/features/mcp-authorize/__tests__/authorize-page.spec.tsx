@@ -250,6 +250,7 @@ describe('McpAuthorizePage', () => {
     },
   )
 
+  // spec: knowledge-agent-access/not-signed-in
   it('saves the return URL when the signed-out visitor follows the sign-in link', async () => {
     api.describe.mockRejectedValue(createHttpError(new Response(null, { status: 401 })))
     renderWithConsoleQuery(<McpAuthorizePage />)
@@ -261,6 +262,9 @@ describe('McpAuthorizePage', () => {
     expect(JSON.stringify(resolvePostLoginRedirect())).toContain('/account/mcp/authorize?')
   })
 
+  // spec: knowledge-agent-access/approve-chosen-knowledge-bases
+  // spec: knowledge-agent-access/nothing-chosen-yet
+  // spec: knowledge-agent-access/what-the-consent-page-says
   it('approves the chosen knowledge bases and returns to the agent', async () => {
     api.decide.mockResolvedValue({
       redirect_to: 'http://127.0.0.1:33418/callback?code=abc&state=state-1',
@@ -299,6 +303,8 @@ describe('McpAuthorizePage', () => {
     )
   })
 
+  // spec: knowledge-agent-access/hosted-agent
+  // spec: knowledge-agent-access/local-agent
   it('names the agent instead of a loopback port, and the site for a hosted agent', async () => {
     const view = renderWithConsoleQuery(<McpAuthorizePage />)
     expect(
@@ -327,6 +333,8 @@ describe('McpAuthorizePage', () => {
     expect(screen.queryByRole('combobox', { name: /workspace/i })).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-agent-access/deny
+  // spec: knowledge-agent-access/double-submit
   it('denies without granting the ticked bases, and takes no second decision', async () => {
     api.decide.mockResolvedValue({
       redirect_to: 'http://127.0.0.1:33418/callback?error=access_denied',
@@ -349,6 +357,7 @@ describe('McpAuthorizePage', () => {
     expect(api.decide).toHaveBeenCalledTimes(1)
   })
 
+  // spec: knowledge-agent-access/invalid-or-expired-request
   it('explains an invalid request instead of showing the consent form', async () => {
     api.describe.mockRejectedValue(
       createHttpError(new Response(null, { status: 422 }), {
@@ -365,6 +374,7 @@ describe('McpAuthorizePage', () => {
     expect(screen.queryByRole('button', { name: /allow/i })).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-agent-access/workspace-switched-off-during-consent
   it('cannot approve while an admin has turned agent connections off', async () => {
     api.describe.mockResolvedValue(
       describedKnowledge({ agent_access_enabled: false, blocked_knowledge_base_ids: [] }),
@@ -377,6 +387,7 @@ describe('McpAuthorizePage', () => {
     expect(screen.getByRole('button', { name: /allow/i })).toBeDisabled()
   })
 
+  // spec: knowledge-agent-access/a-chosen-knowledge-base-has-personal-agents-turned-off
   it('names the refused bases inline and shows no toast when the decision fails', async () => {
     api.decide.mockRejectedValue(
       createHttpError(new Response(null, { status: 422 }), {
@@ -399,6 +410,7 @@ describe('McpAuthorizePage', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-agent-access/too-many-signed-in-agents
   it('says the member is at the sign-in limit and links to where they disconnect agents', async () => {
     api.describe.mockResolvedValue(describedOpenapi)
     api.decide.mockRejectedValue(

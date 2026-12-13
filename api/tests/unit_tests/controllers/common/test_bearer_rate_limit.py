@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
@@ -37,6 +38,7 @@ def _use_limiter(monkeypatch: pytest.MonkeyPatch, limiter: RateLimiter) -> None:
     monkeypatch.setattr(bearer_rate_limit, "build_limiter", lambda _spec: limiter)
 
 
+# spec: knowledge-agent-access/revoked-or-unknown-token
 def test_enforce_bearer_rate_limit_counts_the_token_hash_under_limit(
     redis_client: Redis[bytes], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -88,3 +90,18 @@ def test_enforce_bearer_rate_limit_raises_429_with_retry_after(
     # Header-only TooManyRequests: the canonical ErrorBody (code "too_many_requests") is built
     # later by the openapi formatter; here we only assert the advisory header rides along.
     assert dict(exc.value.headers).get("Retry-After") == "23"
+
+
+# spec: knowledge-agent-access/default-limit-and-switching-it-off
+def test_enforce_bearer_rate_limit_is_off_when_the_limit_is_zero(
+    redis_client: Redis[bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commands: list[tuple[object, ...]] = []
+    monkeypatch.setattr(redis_client, "execute_command", lambda *args, **_kwargs: commands.append(args))
+    off = replace(bearer_rate_limit.LIMIT_BEARER_PER_TOKEN, limit=0)
+    monkeypatch.setattr(bearer_rate_limit, "LIMIT_BEARER_PER_TOKEN", off)
+    _use_limiter(
+        monkeypatch, RateLimiter("rl:token_id", max_attempts=0, time_window=60, redis_client=_wrapped(redis_client))
+    )
+    enforce_bearer_rate_limit(TOKEN)
+    assert commands == []

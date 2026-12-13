@@ -176,6 +176,7 @@ def _call(server: KnowledgeAgentMcpServer, name: str, arguments: dict[str, objec
     return reply["result"]
 
 
+# spec: knowledge-agent-access/list-tools
 def test_initialize_and_tools_list_expose_eleven_read_only_tools() -> None:
     server, _, _ = _server()
     init = server.handle(
@@ -258,6 +259,8 @@ def test_search_acts_as_the_member_and_bounds_its_output() -> None:
     assert events[-1]["grant_id"] == "grant"
 
 
+# spec: knowledge-agent-access/error-texts
+# spec: knowledge-agent-access/same-answer-whatever-the-reason
 def test_bases_outside_the_connection_and_bad_arguments_are_readable_errors() -> None:
     server, facade, events = _server()
     outside = _call(server, "list_documents", {"knowledgeBaseId": "kb-2"})
@@ -270,6 +273,7 @@ def test_bases_outside_the_connection_and_bad_arguments_are_readable_errors() ->
     assert [event["ok"] for event in events] == [False, False]
 
 
+# spec: knowledge-agent-access/same-answer-whatever-the-reason
 def test_list_knowledge_bases_names_only_the_bases_this_connection_can_use() -> None:
     server, _, _ = _server({"kb-1"})
     result = _call(server, "list_knowledge_bases", {})
@@ -323,6 +327,7 @@ def test_a_tool_that_reads_one_base_asks_about_that_base_only_and_the_protocol_a
     assert names.lookups == []
 
 
+# spec: knowledge-agent-access/links-back-to-the-web-app
 def test_document_listing_links_back_to_the_console() -> None:
     server, _, _ = _server()
     result = _call(server, "list_documents", {"knowledgeBaseId": "kb-1"})

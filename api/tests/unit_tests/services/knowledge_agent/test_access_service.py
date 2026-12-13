@@ -32,6 +32,7 @@ def world(sqlite_session_factory: sessionmaker[Session]) -> Iterator[World]:
         yield built
 
 
+# spec: knowledge-agent-access/approve-chosen-knowledge-bases
 def test_registered_client_signs_in_with_pkce_and_reads_only_its_chosen_bases(world: World) -> None:
     flow = _authorize(world, client_id=_register(world), spaces=["kb-handbook"])
     tokens = _exchange(world, flow)
@@ -57,6 +58,7 @@ def test_registered_client_signs_in_with_pkce_and_reads_only_its_chosen_bases(wo
         assert row.grant_id == principal.grant_id
 
 
+# spec: knowledge-agent-access/member-leaves-the-workspace
 def test_leaving_the_workspace_ends_connections_on_the_next_request(world: World) -> None:
     created = world.agent_connections.create_personal_token(console(world), token_request("kb-handbook", name="Laptop"))
     with world.sessions.begin() as session:
@@ -64,6 +66,7 @@ def test_leaving_the_workspace_ends_connections_on_the_next_request(world: World
     assert bearer_refusal(world, created.token) is InvalidBearerError
 
 
+# spec: knowledge-agent-access/expired-token
 def test_expired_personal_tokens_stop_working(world: World) -> None:
     created = world.agent_connections.create_personal_token(console(world), token_request("kb-handbook", name="Old"))
     with world.sessions.begin() as session:
@@ -73,6 +76,7 @@ def test_expired_personal_tokens_stop_working(world: World) -> None:
     assert bearer_refusal(world, created.token) is InvalidBearerError
 
 
+# spec: knowledge-agent-access/never-expiring-token
 def test_personal_tokens_may_never_expire_or_take_a_custom_lifetime(world: World) -> None:
     def create(days: int | None) -> tuple[str, str | None, datetime | None]:
         """The new token, with the hint and the expiry its connection was given."""

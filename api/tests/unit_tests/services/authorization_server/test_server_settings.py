@@ -30,6 +30,7 @@ from tests.helpers.unit.knowledge_agent import (
 )
 
 
+# spec: knowledge-agent-access/registration-turned-off
 def test_with_registration_off_no_client_registers_or_signs_in_by_registration(
     sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
 ) -> None:
@@ -55,6 +56,7 @@ def test_with_registration_off_no_client_registers_or_signs_in_by_registration(
         assert metadata.registration_enabled is False
 
 
+# spec: knowledge-agent-access/client-from-a-host-that-is-not-allowed
 def test_a_metadata_url_of_an_unlisted_host_is_refused_before_it_is_fetched(
     sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
 ) -> None:
@@ -76,6 +78,8 @@ def test_a_metadata_url_of_an_unlisted_host_is_refused_before_it_is_fetched(
     assert fetched == [listed]
 
 
+# spec: knowledge-agent-access/deployment-ceiling
+# spec: knowledge-agent-access/per-address-limit
 def test_registration_limits_follow_the_configuration(
     sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
 ) -> None:
@@ -92,6 +96,7 @@ def test_registration_limits_follow_the_configuration(
             world.authorization.register_client(body, ip_address="10.0.0.3")
 
 
+# spec: knowledge-agent-access/token-lifetimes
 def test_a_sign_in_lasts_as_many_days_as_configured(
     sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
 ) -> None:

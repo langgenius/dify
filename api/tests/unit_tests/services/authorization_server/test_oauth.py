@@ -17,6 +17,7 @@ from services.authorization_server.oauth import (
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 
 
+# spec: knowledge-agent-access/wrong-pkce-verifier
 def test_pkce_s256_only() -> None:
     verifier = "a" * 43
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -26,6 +27,7 @@ def test_pkce_s256_only() -> None:
     assert not verify_pkce(None, challenge)
 
 
+# spec: knowledge-agent-access/plain-http-redirect-to-a-remote-host
 def test_redirect_uris_that_are_not_plain_https_or_loopback_urls_are_refused() -> None:
     for refused in (
         None,
@@ -46,6 +48,7 @@ def test_redirect_uris_that_are_not_plain_https_or_loopback_urls_are_refused() -
         assert validate_redirect_uri(accepted) == accepted
 
 
+# spec: knowledge-agent-access/loopback-port-differs
 def test_a_redirect_matches_exactly_or_on_a_loopback_host_with_any_port() -> None:
     registered = ["https://app.example/cb", "http://localhost/callback?x=1"]
     assert redirect_uri_matches(registered, "https://app.example/cb")

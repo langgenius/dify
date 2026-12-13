@@ -80,6 +80,7 @@ def _refused_request(world: World, request: AuthorizationRequest) -> Authorizati
 # -- The authorization request -----------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/invalid-or-expired-request
 def test_an_authorization_request_must_ask_for_a_code_and_name_a_known_client(world: World) -> None:
     client_id = register(world)
     implicit = _refused_request(world, sign_in_request(client_id, response_type="token"))
@@ -124,6 +125,7 @@ def test_state_is_echoed_when_it_is_given_and_refused_when_it_is_too_long(world:
     )
 
 
+# spec: knowledge-agent-access/invalid-or-expired-request
 def test_a_plain_code_challenge_is_refused(world: World) -> None:
     refused = _refused_request(world, sign_in_request(register(world), code_challenge_method="plain"))
     assert (type(refused), refused.code) == (InvalidAuthorizationRequestError, "invalid_request")
@@ -182,6 +184,8 @@ def test_the_token_endpoint_is_closed_while_the_deployment_switch_is_off(world: 
         ({"code_verifier": "v" * 43}, "invalid_grant", "PKCE verification failed"),
     ],
 )
+# spec: knowledge-agent-access/authorization-code-limits
+# spec: knowledge-agent-access/wrong-pkce-verifier
 def test_a_code_presented_with_the_wrong_details_is_burnt_and_issues_nothing(
     world: World, change: dict[str, str], error: str, description: str
 ) -> None:
@@ -200,6 +204,7 @@ def test_a_code_presented_with_the_wrong_details_is_burnt_and_issues_nothing(
     assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
 
+# spec: knowledge-agent-access/refresh-token-lapsed-unused
 def test_only_a_refresh_token_this_server_issued_and_still_holds_can_be_rotated(
     world: World, clock: MovableClock
 ) -> None:
@@ -223,6 +228,7 @@ def test_only_a_refresh_token_this_server_issued_and_still_holds_can_be_rotated(
     assert world.authorization.exchange_token(refresh(tokens.refresh_token), URLS).access_token.startswith("dfoa_")
 
 
+# spec: knowledge-agent-access/refresh-after-leaving-the-workspace
 def test_a_member_who_left_the_workspace_cannot_refresh(world: World) -> None:
     client_id = register(world)
     tokens = exchange(world, authorize(world, client_id=client_id, spaces=["kb-handbook"]))
@@ -247,6 +253,7 @@ def test_a_grant_of_another_resource_cannot_be_refreshed_here(world: World) -> N
     assert len(live_grants(world)) == 1
 
 
+# spec: knowledge-agent-access/agent-revokes-its-own-token
 def test_revocation_needs_a_token_and_an_access_token_ends_the_connection_too(world: World) -> None:
     tokens = exchange(world, authorize(world, client_id=register(world), spaces=["kb-handbook"]))
     forms: list[dict[str, object]] = [{}, {"token": ""}, {"token": ["dfok_x"]}, {"token_type_hint": "access_token"}]
@@ -291,6 +298,7 @@ def test_registration_requires_the_authorization_code_grant_and_cleans_the_clien
     assert error.value.code == "invalid_redirect_uri"
 
 
+# spec: knowledge-agent-access/number-of-redirect-addresses
 def test_a_client_may_list_any_number_of_redirect_uris(world: World) -> None:
     """Regression: a client listing more than 10 (MCPJam lists 18) was refused; only the size is capped."""
     many = [f"https://app{n}.agent.example/callback" for n in range(18)]

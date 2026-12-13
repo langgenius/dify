@@ -97,6 +97,7 @@ def _refused_token(
 # -- Personal tokens and the switches ----------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/lifetime-out-of-range
 @pytest.mark.parametrize("name", ["   ", "n" * 101])
 def test_a_personal_token_needs_a_name_of_at_most_100_characters(world: World, name: str) -> None:
     refused = _refused_token(world, name=name)
@@ -104,6 +105,8 @@ def test_a_personal_token_needs_a_name_of_at_most_100_characters(world: World, n
     assert live_grants(world) == []
 
 
+# spec: knowledge-agent-access/lifetime-out-of-range
+# spec: knowledge-agent-access/name-and-expiration-choices
 def test_a_personal_token_name_is_trimmed_and_its_lifetime_is_bounded(world: World) -> None:
     created = _personal_token(world, name="  Laptop  ", expires_in_days=365)
     assert created.grant.name == "Laptop"
@@ -122,6 +125,7 @@ def test_a_personal_token_name_is_trimmed_and_its_lifetime_is_bounded(world: Wor
         (["kb-handbook", 7], "Knowledge base ids must be strings"),
     ],
 )
+# spec: knowledge-agent-access/more-than-100-knowledge-bases
 def test_the_chosen_knowledge_bases_must_be_one_to_a_hundred_ids(world: World, chosen: object, message: str) -> None:
     # The consent page hands the policy the member's answer as it arrived.
     with pytest.raises(KnowledgeAgentError) as error:
@@ -137,6 +141,7 @@ def test_the_chosen_knowledge_bases_must_be_one_to_a_hundred_ids(world: World, c
     assert live_grants(world) == []
 
 
+# spec: knowledge-agent-access/a-chosen-knowledge-base-became-unavailable
 def test_a_choice_names_the_bases_that_are_unavailable_and_repeats_are_chosen_once(world: World) -> None:
     refused = _refused_token(world, knowledge_base_ids=("kb-handbook", "kb-unshared", "kb-gone"))
     assert (type(refused), refused.code) == (InvalidKnowledgeBasesError, "invalid_knowledge_bases")
@@ -175,6 +180,7 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_are_r
     assert isinstance(world.authentication.authenticate(token), KnowledgeAgentPrincipal)
 
 
+# spec: knowledge-agent-access/non-admin
 def test_only_workspace_admins_see_and_set_the_workspace_switch(world: World) -> None:
     for role in (TenantAccountRole.NORMAL, TenantAccountRole.EDITOR, None):
         set_role(world, world.admin, role)
@@ -190,6 +196,9 @@ def test_only_workspace_admins_see_and_set_the_workspace_switch(world: World) ->
     )
 
 
+# spec: knowledge-agent-access/new-connection-while-the-workspace-switch-is-off
+# spec: knowledge-agent-access/switch-the-workspace-off-and-on
+# spec: knowledge-agent-access/workspace-switched-off-during-consent
 def test_the_workspace_switch_stops_new_and_existing_connections_until_it_is_turned_back_on(world: World) -> None:
     client_id = register(world)
     token = _personal_token(world, name="Laptop").token
@@ -245,6 +254,7 @@ def test_a_connection_ended_just_after_its_bases_were_changed_reads_as_not_found
 # -- Bearers -----------------------------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/revoked-personal-token
 def test_a_bearer_whose_row_is_gone_is_refused_even_while_it_is_still_cached(world: World) -> None:
     created = _personal_token(world)
     assert isinstance(world.authentication.authenticate(created.token), KnowledgeAgentPrincipal)
@@ -253,6 +263,10 @@ def test_a_bearer_whose_row_is_gone_is_refused_even_while_it_is_still_cached(wor
     assert bearer_refusal(world, created.token) is InvalidBearerError
 
 
+# spec: knowledge-agent-access/a-change-applies-to-the-next-request
+# spec: knowledge-agent-access/condition-restored
+# spec: knowledge-agent-access/personal-agents-turned-off-for-one-knowledge-base
+# spec: knowledge-agent-access/sharing-is-withdrawn
 def test_the_bases_of_a_connection_are_narrowed_before_anything_is_looked_up(world: World) -> None:
     created = _personal_token(world, knowledge_base_ids=("kb-handbook", "kb-finance"))
     principal = world.authentication.authenticate(created.token)

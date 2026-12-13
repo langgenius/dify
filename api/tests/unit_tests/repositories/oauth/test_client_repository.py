@@ -42,6 +42,7 @@ def _old_dcr_client(sessions: sessionmaker[Session], client_id: str, *, grant_ex
         return client.id
 
 
+# spec: knowledge-agent-access/deployment-ceiling
 def test_registering_purges_idle_dynamic_clients_without_a_live_grant(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:

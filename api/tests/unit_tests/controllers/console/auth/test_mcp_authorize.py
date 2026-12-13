@@ -96,6 +96,7 @@ def test_a_disabled_server_is_refused_like_the_authorize_endpoint(console: Flask
         assert response.get_json()["code"] == "agent_access_unavailable"
 
 
+# spec: knowledge-agent-access/blocked-knowledge-base-in-the-picker
 def test_the_knowledge_section_names_only_blocked_bases_the_member_can_read(console: FlaskClient, world: World) -> None:
     world.spaces.blocked_ids.add("kb-secret")
     response = console.get(AUTHORIZE, query_string=authorization_query(world, resource=MCP_URL))
@@ -109,6 +110,7 @@ def test_the_knowledge_section_names_only_blocked_bases_the_member_can_read(cons
     assert (world.tenant, world.member) in world.spaces.checks
 
 
+# spec: knowledge-agent-access/approve-chosen-knowledge-bases
 def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(console: FlaskClient, world: World) -> None:
     verifier, challenge = pkce()
     query = authorization_query(world, resource=MCP_URL, code_challenge=challenge)
@@ -137,6 +139,8 @@ def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(conso
     assert (principal.account_id, principal.control_space_ids) == (world.member, ("kb-finance",))
 
 
+# spec: knowledge-agent-access/a-chosen-knowledge-base-has-personal-agents-turned-off
+# spec: knowledge-agent-access/invalid-or-expired-request
 def test_a_refused_request_keeps_its_code_and_details(console: FlaskClient, world: World) -> None:
     query = authorization_query(world, resource=MCP_URL)
 
