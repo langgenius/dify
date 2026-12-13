@@ -46,6 +46,9 @@ const render = (ui: ReactNode) => {
       title: 'Code output',
       type: BlockEnum.Code,
       outputs: {
+        page_number: {
+          type: VarType.integer,
+        },
         payload: {
           type: VarType.object,
           children: [{ variable: 'label', type: VarType.string }],
@@ -205,6 +208,7 @@ describe('PrePopulate', () => {
     const picker = await screen.findByRole('dialog')
     expect(within(picker).queryByText('payload')).not.toBeInTheDocument()
     expect(within(picker).getByText('API_KEY')).toBeVisible()
+    expect(within(picker).getByText('page_number')).toBeVisible()
     await user.click(within(picker).getByText('count'))
 
     expect(onValueSelectorChange).toHaveBeenCalledWith(['start', 'count'])

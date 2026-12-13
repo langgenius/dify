@@ -4,8 +4,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { isTextVar } from '@/app/components/workflow/nodes/_base/components/variable/text-var-types'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
-import { VarType } from '@/app/components/workflow/types'
 import TagLabel from './tag-label'
 import TypeSwitch from './type-switch'
 
@@ -90,10 +90,7 @@ const PrePopulate = ({
     value: valueSelector || [],
     onChange: onValueSelectorChange!,
     readonly: false,
-    filterVar: (varPayload: Var) => {
-      const textVariableTypes: readonly VarType[] = [VarType.string, VarType.number, VarType.secret]
-      return textVariableTypes.includes(varPayload.type)
-    },
+    filterVar: isTextVar,
   }
 
   const isShowPlaceholder =

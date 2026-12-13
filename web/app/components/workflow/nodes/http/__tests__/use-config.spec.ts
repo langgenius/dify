@@ -1,6 +1,7 @@
 import type { HttpNodeType } from '../types'
+import type { Var } from '@/app/components/workflow/types'
 import { act, waitFor } from '@testing-library/react'
-import { BlockEnum } from '@/app/components/workflow/types'
+import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { renderNodeConfig } from '../../__tests__/render-node-config'
 import { parseCurl } from '../components/curl-parser'
 import { APIType, AuthorizationType, BodyPayloadValueType, BodyType, Method } from '../types'
@@ -146,5 +147,16 @@ describe('http/use-config', () => {
       data: [{ type: BodyPayloadValueType.text, value: '{"name":"alice"}' }],
     })
     expect(result.current.flow.getNode('node')?.data.body).toEqual(payload.body)
+  })
+
+  it('allows integer variables alongside string, number, and secret in HTTP text pickers', () => {
+    const { result } = renderConfig()
+    const { filterVar } = result.current.config
+    expect(filterVar({ variable: 'title', type: VarType.string } as Var)).toBe(true)
+    expect(filterVar({ variable: 'ratio', type: VarType.number } as Var)).toBe(true)
+    expect(filterVar({ variable: 'page', type: VarType.integer } as Var)).toBe(true)
+    expect(filterVar({ variable: 'token', type: VarType.secret } as Var)).toBe(true)
+    expect(filterVar({ variable: 'doc', type: VarType.file } as Var)).toBe(false)
+    expect(filterVar({ variable: 'meta', type: VarType.object } as Var)).toBe(false)
   })
 })
