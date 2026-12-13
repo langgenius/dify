@@ -164,10 +164,108 @@ describe('AccessRulesEditor', () => {
         name: 'permission.accessRule.automaticallyIncludeWorkspaceMembers',
       }),
     )
+    expect(onAutomaticIncludeWorkspaceMembersChange).not.toHaveBeenCalled()
+    const confirmDialog = screen.getByRole('alertdialog')
+    await user.click(within(confirmDialog).getByRole('button', { name: 'common.operation.confirm' }))
     expect(onAutomaticIncludeWorkspaceMembersChange).toHaveBeenCalledWith(true)
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
 
     await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
     expect(onRemoveAccessPolicyMemberBinding).toHaveBeenCalledWith('account-1', 'app-policy-id')
+  })
+
+  describe('automatic inclusion confirmation', () => {
+    const renderEditor = (props: {
+      automaticIncludeWorkspaceMembers: boolean
+      automaticIncludeAccessPolicyName?: string | null
+      onChange: (checked: boolean) => void
+    }) =>
+      render(
+        <AccessRulesEditor
+          rules={[createRule('app')]}
+          userAccessSettings={[createUserAccessSetting()]}
+          isLoadingRules={false}
+          isLoadingUserAccessSettings={false}
+          automaticIncludeWorkspaceMembers={props.automaticIncludeWorkspaceMembers}
+          automaticIncludeAccessPolicyName={props.automaticIncludeAccessPolicyName}
+          isUpdatingAutomaticIncludeWorkspaceMembers={false}
+          updatingAccountId={null}
+          onAutomaticIncludeWorkspaceMembersChange={props.onChange}
+        />,
+      )
+    const automaticInclusionSwitch = () =>
+      screen.getByRole('switch', {
+        name: 'permission.accessRule.automaticallyIncludeWorkspaceMembers',
+      })
+
+    it('should name the configured access policy when turning automatic inclusion on', async () => {
+      const user = userEvent.setup()
+      const onChange = vi.fn()
+      renderEditor({
+        automaticIncludeWorkspaceMembers: false,
+        automaticIncludeAccessPolicyName: 'Preview App',
+        onChange,
+      })
+
+      await user.click(automaticInclusionSwitch())
+
+      const confirmDialog = screen.getByRole('alertdialog')
+      expect(
+        within(confirmDialog).getByText(
+          'permission.accessRule.automaticallyIncludeWorkspaceMembersConfirmTitleWithPolicy:{"policyName":"Preview App"}',
+        ),
+      ).toBeInTheDocument()
+      expect(
+        within(confirmDialog).getByText(
+          'permission.accessRule.automaticallyIncludeWorkspaceMembersConfirmDescription',
+        ),
+      ).toBeInTheDocument()
+    })
+
+    it('should use the wording without a policy name when no policy name is available', async () => {
+      const user = userEvent.setup()
+      renderEditor({
+        automaticIncludeWorkspaceMembers: false,
+        automaticIncludeAccessPolicyName: null,
+        onChange: vi.fn(),
+      })
+
+      await user.click(automaticInclusionSwitch())
+
+      expect(
+        within(screen.getByRole('alertdialog')).getByText(
+          'permission.accessRule.automaticallyIncludeWorkspaceMembersConfirmTitle',
+        ),
+      ).toBeInTheDocument()
+    })
+
+    it('should keep automatic inclusion off when the confirmation is cancelled', async () => {
+      const user = userEvent.setup()
+      const onChange = vi.fn()
+      renderEditor({ automaticIncludeWorkspaceMembers: false, onChange })
+
+      await user.click(automaticInclusionSwitch())
+      await user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: 'common.operation.cancel',
+        }),
+      )
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      expect(onChange).not.toHaveBeenCalled()
+      expect(automaticInclusionSwitch()).toHaveAttribute('aria-checked', 'false')
+    })
+
+    it('should turn automatic inclusion off without asking', async () => {
+      const user = userEvent.setup()
+      const onChange = vi.fn()
+      renderEditor({ automaticIncludeWorkspaceMembers: true, onChange })
+
+      await user.click(automaticInclusionSwitch())
+
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      expect(onChange).toHaveBeenCalledWith(false)
+    })
   })
 
   it('should render and remove the default access policy', async () => {

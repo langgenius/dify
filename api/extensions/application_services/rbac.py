@@ -82,5 +82,7 @@ def build_rbac_services(
             apps=apps,
             datasets=datasets,
             initializer=CeleryAccessInitializer(),
+            policies=enterprise.RBACService.AccessPolicies,
+            settings=settings,
         ),
     )

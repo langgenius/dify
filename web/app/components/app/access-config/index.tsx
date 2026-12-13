@@ -210,6 +210,9 @@ const AppAccessConfigContent = ({ appId, maintainerId }: AppAccessConfigContentP
           isLoadingRules={isLoadingAppAccessRules}
           isLoadingUserAccessSettings={isLoadingAppUserAccessSettings || isLoadingEmptyPage}
           automaticIncludeWorkspaceMembers={automaticIncludeWorkspaceMembers}
+          automaticIncludeAccessPolicyName={
+            appResourceWhitelistConfig?.automatic_include_access_policy_name
+          }
           isUpdatingAutomaticIncludeWorkspaceMembers={isUpdatingAppAutomaticIncludeWorkspaceMembers}
           existingAccountIds={appResourceWhitelist?.account_ids}
           currentPage={appUserAccessSettingsPagination?.current_page ?? currentPage}

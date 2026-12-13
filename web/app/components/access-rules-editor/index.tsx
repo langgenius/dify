@@ -40,6 +40,7 @@ type AccessRulesEditorProps = {
   isLoadingRules: boolean
   isLoadingUserAccessSettings: boolean
   automaticIncludeWorkspaceMembers?: boolean
+  automaticIncludeAccessPolicyName?: string | null
   isUpdatingAutomaticIncludeWorkspaceMembers: boolean
   existingAccountIds?: string[]
   currentPage?: number
@@ -67,6 +68,7 @@ function AccessRulesEditor({
   isLoadingRules,
   isLoadingUserAccessSettings,
   automaticIncludeWorkspaceMembers,
+  automaticIncludeAccessPolicyName,
   isUpdatingAutomaticIncludeWorkspaceMembers,
   existingAccountIds,
   currentPage = 1,
@@ -228,6 +230,7 @@ function AccessRulesEditor({
       <AutomaticIncludeWorkspaceMembersSection
         checked={automaticIncludeWorkspaceMembers}
         loading={isUpdatingAutomaticIncludeWorkspaceMembers}
+        accessPolicyName={automaticIncludeAccessPolicyName}
         onChange={
           onAutomaticIncludeWorkspaceMembersChange
             ? handleAutomaticIncludeWorkspaceMembersChange

@@ -133,6 +133,7 @@ export function AgentAccessConfigPage({ agentId }: { agentId: string }) {
             isLoadingRules={rules.isPending || whitelist.isPending || config.isPending}
             isLoadingUserAccessSettings={users.isPending}
             automaticIncludeWorkspaceMembers={automaticIncludeWorkspaceMembers}
+            automaticIncludeAccessPolicyName={config.data?.automatic_include_access_policy_name}
             isUpdatingAutomaticIncludeWorkspaceMembers={updateScope.isPending}
             existingAccountIds={whitelist.data?.account_ids ?? []}
             currentPage={page}

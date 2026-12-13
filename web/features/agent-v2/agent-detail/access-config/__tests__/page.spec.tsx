@@ -156,6 +156,8 @@ describe('AgentAccessConfigPage', () => {
     const { queryClient } = setup()
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     await user.click(inclusionSwitch())
+    expect(sent.some((req) => req.method === 'PUT')).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
     await waitFor(() => expect(inclusionSwitch()).toHaveAttribute('aria-checked', 'true'))
     // The agent detail refreshes through the fallback (`alsoInvalidate`).
     await waitFor(() =>
