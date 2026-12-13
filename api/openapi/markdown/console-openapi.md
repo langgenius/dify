@@ -17536,6 +17536,27 @@ Update a plugin endpoint
 | 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /workspaces/current/hosted-credits/ledger
+**List metered ledger entries for the admitted workspace without changing its wallet**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| bucket | query |  | No | string, <br>**Available values:** "paid", "trial" |
+| cursor | query |  | No | string |
+| entry_type | query |  | No | string, <br>**Available values:** "admin_adjust", "cycle_rollover_debt", "debt_offset", "grant", "invocation_commit", "test_grant" |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [HostedCreditsLedgerResponse](#hostedcreditsledgerresponse)<br> |
+| 502 | Bad Gateway | **application/json**: [BillingOperationFailedError](#billingoperationfailederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [BillingUnavailableError](#billingunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /workspaces/current/human-input/v2/channel-providers
 **List supported providers for the admitted administrator without accessing disabled owners**
 
@@ -28159,6 +28180,7 @@ The current workspace has been archived.
 | ---- | ---- | ----------- | -------- |
 | credits | integer | Remaining credits in the effective pool; -1 means unlimited. | Yes |
 | id | string |  | Yes |
+| metered_balance | [MeteredCreditBalanceResponse](#meteredcreditbalanceresponse) |  | No |
 | name | string |  | Yes |
 | plan | [CloudPlan](#cloudplan) |  | Yes |
 | role | [TenantAccountRole](#tenantaccountrole) |  | Yes |
@@ -32502,6 +32524,83 @@ Optional per-request overrides for an external knowledge provider.
 | stopped_at | integer |  | Yes |
 | tokens | integer |  | Yes |
 | word_count | integer |  | Yes |
+
+#### HostedCreditsBucket
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| HostedCreditsBucket | string |  |  |
+
+#### HostedCreditsLedgerEntry
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| amount_delta | [ProtoJSONInt64](#protojsonint64) |  | Yes |
+| balance_after | [ProtoJSONInt64](#protojsonint64) |  | Yes |
+| bucket | [HostedCreditsBucket](#hostedcreditsbucket) |  | Yes |
+| created_at | dateTime |  | Yes |
+| cycle_id | string |  | Yes |
+| debt_offset_amount | [ProtoJSONInt64](#protojsonint64) |  | No |
+| display_amount_delta | string |  | Yes |
+| display_balance_after | string |  | Yes |
+| display_debt_offset_amount | string |  | No |
+| entry_type | [HostedCreditsLedgerEntryType](#hostedcreditsledgerentrytype) |  | Yes |
+| id | string |  | Yes |
+| invocation | [HostedCreditsLedgerInvocation](#hostedcreditsledgerinvocation) |  | No |
+| source_id | string |  | Yes |
+| source_type | [HostedCreditsLedgerSourceType](#hostedcreditsledgersourcetype) |  | Yes |
+| tenant_id | string |  | Yes |
+| unit_version | string |  | Yes |
+
+#### HostedCreditsLedgerEntryType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| HostedCreditsLedgerEntryType | string |  |  |
+
+#### HostedCreditsLedgerInvocation
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| actual_amount | [ProtoJSONInt64](#protojsonint64) |  | Yes |
+| actual_input_tokens | [ProtoJSONInt64](#protojsonint64) |  | No |
+| actual_output_tokens | [ProtoJSONInt64](#protojsonint64) |  | No |
+| actual_tier_index | integer |  | No |
+| applied_input_rate | string |  | No |
+| applied_output_rate | string |  | No |
+| calculated_amount | [ProtoJSONInt64](#protojsonint64) |  | Yes |
+| display_actual_amount | string |  | Yes |
+| invocation_id | string |  | Yes |
+| model_name | string |  | Yes |
+| price_version_id | string |  | Yes |
+| provider | string |  | Yes |
+| released_amount | [ProtoJSONInt64](#protojsonint64) |  | Yes |
+| reserved_amount | [ProtoJSONInt64](#protojsonint64) |  | Yes |
+
+#### HostedCreditsLedgerQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| bucket | [HostedCreditsBucket](#hostedcreditsbucket) |  | No |
+| cursor | string |  | No |
+| entry_type | [HostedCreditsLedgerEntryType](#hostedcreditsledgerentrytype) |  | No |
+| limit | integer, <br>**Default:** 20 |  | No |
+
+#### HostedCreditsLedgerResponse
+
+A page of ledger entries with exact amounts and an opaque pagination cursor.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| entries | [ [HostedCreditsLedgerEntry](#hostedcreditsledgerentry) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| next_cursor | string |  | Yes |
+
+#### HostedCreditsLedgerSourceType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| HostedCreditsLedgerSourceType | string |  |  |
 
 #### HumanInputActionResponse
 
@@ -38067,6 +38166,25 @@ Metadata operation data
 | ---- | ---- | ----------- | -------- |
 | name | string | New metadata field name. | Yes |
 
+#### MeteredCreditBalanceResponse
+
+The exact v2 wallet for the Console alongside legacy credit totals.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| available_for_reserve | string |  | Yes |
+| bucket | [HostedCreditsBucket](#hostedcreditsbucket) |  | Yes |
+| debt_amount | string |  | Yes |
+| display_debt_amount | string |  | Yes |
+| display_effective_quota | string |  | Yes |
+| display_signed_balance | string |  | Yes |
+| effective_quota | string |  | Yes |
+| in_flight_reserved | string |  | Yes |
+| is_metered_v2 | boolean |  | Yes |
+| is_unlimited | boolean |  | Yes |
+| signed_balance | string |  | Yes |
+| unit_version | string |  | Yes |
+
 #### MissingInvitationCodeError
 
 Invitation code is required.
@@ -38182,6 +38300,7 @@ Enum class for model property key.
 | exhausted_at | integer |  | Yes |
 | is_exhausted | boolean |  | Yes |
 | is_unlimited | boolean |  | Yes |
+| metered_balance | [MeteredCreditBalanceResponse](#meteredcreditbalanceresponse) |  | No |
 | next_credit_reset_date | integer |  | Yes |
 | pool_type | string, <br>**Available values:** "paid", "trial" |  | Yes |
 | quota_limit | integer | Credit limit for the effective pool; -1 means unlimited. | Yes |
@@ -40535,6 +40654,12 @@ Prompt configuration type
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | PromptType | string | Prompt configuration type |  |
+
+#### ProtoJSONInt64
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ProtoJSONInt64 | string |  |  |
 
 #### ProviderConfig
 
