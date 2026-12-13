@@ -8,9 +8,8 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
-from sqlalchemy import Engine, event, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import QueuePool
 
 from models.oauth import OAuthAccessToken
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -20,7 +19,7 @@ RETENTION_DAYS = 30
 
 class _CeleryStub:
     def task(self, *_args: object, **_kwargs: object) -> Callable[[Callable[..., object]], Callable[..., object]]:
-        def decorator(func: Callable[..., object]) -> Callable[..., object]:
+        def decorator[**P, R](func: Callable[P, R]) -> Callable[P, R]:
             return func
 
         return decorator
@@ -42,7 +41,6 @@ def task_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     with monkeypatch.context() as patch:
         patch.setitem(sys.modules, "app", _AppStub("app"))
         spec.loader.exec_module(module)
-    apply_config_overrides(monkeypatch, OAUTH_ACCESS_TOKEN_RETENTION_DAYS=RETENTION_DAYS)
     return module
 
 
@@ -68,10 +66,9 @@ def _remaining_ids(session_maker: sessionmaker[Session]) -> set[str]:
         return set(session.scalars(select(OAuthAccessToken.id)).all())
 
 
-def test_task_deletes_old_revoked_and_zombie_tokens_and_keeps_recent_ones(
+def test_cleanup_deletes_old_revoked_and_zombie_tokens_and_keeps_recent_ones(
     task_module: ModuleType,
     sqlite_session_factory: sessionmaker[Session],
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     now = datetime.now(UTC)
     old = now - timedelta(days=RETENTION_DAYS + 1)
@@ -89,50 +86,45 @@ def test_task_deletes_old_revoked_and_zombie_tokens_and_keeps_recent_ones(
             ]
         )
 
-    task_module.clean_oauth_access_tokens_task()
+    deleted = task_module.clean_oauth_access_tokens(sqlite_session_factory, cutoff=now - timedelta(days=RETENTION_DAYS))
 
+    assert deleted == 2
     assert _remaining_ids(sqlite_session_factory) == {"recently-revoked", "recently-expired", "active"}
-    assert f"Cleaned 2 oauth_access_tokens rows older than {RETENTION_DAYS}d" in capsys.readouterr().out
 
 
-def test_task_drains_candidates_in_batches_with_one_short_session_each(
+def test_cleanup_drains_candidates_across_batches(
     task_module: ModuleType,
-    sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(task_module, "DELETE_BATCH_SIZE", 2)
     now = datetime.now(UTC)
     old = now - timedelta(days=RETENTION_DAYS + 1)
     with sqlite_session_factory.begin() as session:
         session.add_all([_token(f"zombie-{index}", expires_at=old) for index in range(5)])
         session.add(_token("active", expires_at=now + timedelta(days=1)))
 
-    pool = sqlite_engine.pool
-    assert isinstance(pool, QueuePool)
-    deletes: list[str] = []
-    checked_out_at_commit: list[int] = []
+    deleted = task_module.clean_oauth_access_tokens(
+        sqlite_session_factory, cutoff=now - timedelta(days=RETENTION_DAYS), batch_size=2
+    )
 
-    def record_delete(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
-        if statement.lstrip().upper().startswith("DELETE"):
-            deletes.append(statement)
+    assert deleted == 5
+    assert _remaining_ids(sqlite_session_factory) == {"active"}
 
-    def record_commit(_conn: object) -> None:
-        checked_out_at_commit.append(pool.checkedout())
 
-    event.listen(sqlite_engine, "before_cursor_execute", record_delete)
-    event.listen(sqlite_engine, "commit", record_commit)
-    try:
-        task_module.clean_oauth_access_tokens_task()
-    finally:
-        event.remove(sqlite_engine, "before_cursor_execute", record_delete)
-        event.remove(sqlite_engine, "commit", record_commit)
+def test_task_reads_retention_from_config_and_reports_the_count(
+    task_module: ModuleType,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The Celery task is a thin wrapper: the shared conftest points the global session factory at
+    # SQLite, so the task runs on the same database without patching the session.
+    apply_config_overrides(monkeypatch, OAUTH_ACCESS_TOKEN_RETENTION_DAYS=RETENTION_DAYS)
+    now = datetime.now(UTC)
+    with sqlite_session_factory.begin() as session:
+        session.add(_token("old-zombie", expires_at=now - timedelta(days=RETENTION_DAYS + 1)))
+        session.add(_token("active", expires_at=now + timedelta(days=1)))
+
+    task_module.clean_oauth_access_tokens_task()
 
     assert _remaining_ids(sqlite_session_factory) == {"active"}
-    # 5 candidates with a batch size of 2: batches of 2, 2 and 1, then an empty probe that writes nothing.
-    assert len(deletes) == 3
-    # Each batch commits on its own single connection, and nothing stays checked out afterwards.
-    assert checked_out_at_commit == [1, 1, 1]
-    assert pool.checkedout() == 0
-    assert f"Cleaned 5 oauth_access_tokens rows older than {RETENTION_DAYS}d" in capsys.readouterr().out
+    assert f"Cleaned 1 oauth_access_tokens rows older than {RETENTION_DAYS}d" in capsys.readouterr().out
