@@ -182,6 +182,27 @@ describe('error-handle path', () => {
       })
     })
 
+    it('should render and edit a numeric input for an integer default', async () => {
+      const user = userEvent.setup()
+      const onFormChange = vi.fn()
+      render(
+        <DefaultValue
+          forms={[{ key: 'page', type: VarType.integer, value: 0 }]}
+          onFormChange={onFormChange}
+        />,
+      )
+
+      const input = screen.getByRole('spinbutton', { name: 'page' })
+      expect(input).toHaveValue(0)
+      await user.type(input, '5')
+
+      expect(onFormChange).toHaveBeenLastCalledWith({
+        key: 'page',
+        type: VarType.integer,
+        value: '05',
+      })
+    })
+
     it('should toggle the selector popup and report the selected strategy', async () => {
       const user = userEvent.setup()
       const onSelected = vi.fn()
@@ -261,6 +282,43 @@ describe('error-handle path', () => {
       ])
       expect(answer).toHaveValue('next')
       expect(data.default_value?.[0]?.value).toBe('draft')
+    })
+
+    it('seeds a numeric default and renders a numeric editor when switching a Code node with integer outputs to default-value strategy', async () => {
+      const user = userEvent.setup()
+      renderPanel(
+        createNode({
+          data: {
+            ...baseData(),
+            outputs: {
+              page: { type: VarType.integer, children: null },
+            },
+          },
+        }).data,
+      )
+
+      await user.click(
+        screen.getByRole('button', { name: 'workflow.nodes.common.errorHandle.none.title' }),
+      )
+      await user.click(
+        screen.getByRole('menuitemradio', {
+          name: /workflow.nodes.common.errorHandle.defaultValue.title/,
+        }),
+      )
+
+      expect(
+        JSON.parse(screen.getByRole('status', { name: 'Saved defaults' }).textContent),
+      ).toEqual([{ key: 'page', type: VarType.integer, value: 0 }])
+
+      const input = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'page' })
+      expect(input).toHaveValue(0)
+      await user.click(input)
+      input.select()
+      await user.paste('42')
+
+      expect(
+        JSON.parse(screen.getByRole('status', { name: 'Saved defaults' }).textContent),
+      ).toEqual([{ key: 'page', type: VarType.integer, value: '42' }])
     })
 
     it('collapses and reopens the configured failure strategy', async () => {
