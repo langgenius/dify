@@ -53,7 +53,7 @@ class FileService:
         content: bytes,
         mimetype: str,
         user: Union[Account, EndUser],
-        source: Literal["datasets"] | None = None,
+        source: Literal["datasets", "knowledge_pipeline"] | None = None,
         source_url: str = "",
     ) -> UploadFile:
         # get file extension
@@ -71,6 +71,7 @@ class FileService:
         if extension and extension in dify_config.UPLOAD_FILE_EXTENSION_BLACKLIST:
             raise BlockedFileExtensionError(f"File extension '.{extension}' is not allowed for security reasons")
 
+        # Knowledge pipelines may use node-specific formats outside the classic dataset list.
         if source == "datasets" and extension not in DOCUMENT_EXTENSIONS:
             raise UnsupportedFileTypeError()
 

@@ -71,6 +71,7 @@ export const useLocalFileUpload = ({
     removeFile,
     handlePreview,
   } = useFileUpload({
+    source: 'knowledge_pipeline',
     fileList: localFileList,
     prepareFileList,
     onFileUpdate,

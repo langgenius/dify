@@ -1,6 +1,8 @@
 import type { CustomFile as File, FileItem } from '@/models/datasets'
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { upload } from '@/service/base'
 import { PROGRESS_NOT_STARTED } from '../constants'
 import FileUploader from '../index'
 
@@ -206,6 +208,21 @@ describe('FileUploader', () => {
   })
 
   describe('upload progress', () => {
+    it('should use the datasets source when a document is selected in the classic uploader', async () => {
+      const user = userEvent.setup()
+      const { container } = render(<FileUploader {...defaultProps} />)
+      const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
+
+      await user.upload(input, new window.File(['content'], 'file.pdf', { type: 'application/pdf' }))
+
+      expect(upload).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.any(FormData) }),
+        false,
+        undefined,
+        '?source=datasets',
+      )
+    })
+
     it('should show progress chart for uploading files', () => {
       const fileItem = createMockFileItem({ progress: 50 })
       render(<FileUploader {...defaultProps} fileList={[fileItem]} />)

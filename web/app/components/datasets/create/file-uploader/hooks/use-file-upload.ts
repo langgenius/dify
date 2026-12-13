@@ -21,6 +21,7 @@ export type FileUploadConfig = {
 }
 
 export type UseFileUploadOptions = {
+  source: 'datasets' | 'knowledge_pipeline'
   fileList: FileItem[]
   prepareFileList: (files: FileItem[]) => void
   onFileUpdate: (fileItem: FileItem, progress: number, list: FileItem[]) => void
@@ -61,6 +62,7 @@ type FileWithPath = {
 } & File
 
 export const useFileUpload = ({
+  source,
   fileList,
   prepareFileList,
   onFileUpdate,
@@ -142,7 +144,7 @@ export const useFileUpload = ({
       xhr: new XMLHttpRequest(),
       data: formData,
       onprogress: onProgress,
-    }, false, undefined, '?source=datasets')
+    }, false, undefined, `?source=${source}`)
       .then((res) => {
         const completeFile = {
           fileID: fileItem.fileID,
@@ -161,7 +163,7 @@ export const useFileUpload = ({
         return Promise.resolve({ ...fileItem })
       })
       .finally()
-  }, [notify, onFileUpdate, t])
+  }, [notify, onFileUpdate, source, t])
 
   const uploadBatchFiles = useCallback((bFiles: FileItem[]) => {
     bFiles.forEach(bf => (bf.progress = 0))

@@ -135,9 +135,16 @@ class TestFileApiPost:
 
     @pytest.mark.parametrize(
         ("query", "form"),
-        [({"source": "datasets"}, {}), ({}, {"source": "datasets"}), ({"source": "datasets"}, {"source": "other"})],
+        [
+            ({"source": "datasets"}, {}),
+            ({}, {"source": "datasets"}),
+            ({"source": "datasets"}, {"source": "other"}),
+            ({"source": "knowledge_pipeline"}, {}),
+            ({}, {"source": "knowledge_pipeline"}),
+            ({"source": ""}, {"source": "knowledge_pipeline"}),
+        ],
     )
-    def test_dataset_upload_without_permission(
+    def test_knowledge_upload_without_permission(
         self, app, mock_account_context, mock_current_user, mock_file_service, query, form
     ):
         mock_current_user.is_dataset_editor = False
@@ -162,7 +169,7 @@ class TestFileApiPost:
                 unwrap(api.post)(api)
         storage.save.assert_not_called()
 
-    @pytest.mark.parametrize("source", [None, "datasets"])
+    @pytest.mark.parametrize("source", [None, "datasets", "knowledge_pipeline"])
     def test_successful_upload(self, app, mock_account_context, mock_file_service, source):
         api = FileApi()
         post_method = unwrap(api.post)
