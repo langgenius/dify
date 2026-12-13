@@ -109,6 +109,8 @@ def test_a_read_only_grant_is_admitted_on_a_head_request(app: Flask) -> None:
     assert response.status_code == 200
 
 
+# spec: openapi-auth/operation-that-needs-the-full-scope
+# spec: openapi-auth/full-scope-satisfies-a-route-scope
 def test_a_grant_never_reaches_a_full_only_route_and_a_device_token_does(app: Flask) -> None:
     path = f"/openapi/v1/account/sessions/{SESSION_ID}"
     granted = call_route(
@@ -119,6 +121,7 @@ def test_a_grant_never_reaches_a_full_only_route_and_a_device_token_does(app: Fl
     assert call_route(app, auth=make_auth(TokenType.OAUTH_ACCOUNT), method="DELETE", path=path).status_code == 404
 
 
+# spec: openapi-auth/sign-in-for-every-workspace
 def test_a_grant_that_reaches_every_workspace_reaches_only_the_accounts_own(
     app: Flask, sqlite_session: Session
 ) -> None:
@@ -164,6 +167,7 @@ def member_of_two(
     ],
     ids=["workspace_grant", "reach_all_grant", "device_token"],
 )
+# spec: openapi-auth/sign-in-for-one-workspace
 def test_the_workspace_less_app_list_walks_only_the_workspaces_a_grant_reaches(
     member_of_two: Flask, auth: AuthContext, listed: set[str]
 ) -> None:
@@ -244,6 +248,7 @@ def secret_ops(
 
 
 @pytest.mark.parametrize("route", sorted(SECRET_ROUTES))
+# spec: openapi-auth/read-only-sign-in-calls-a-write-operation
 def test_a_read_only_grant_is_asked_to_step_up_before_a_secret_is_revealed(secret_ops: Flask, route: str) -> None:
     auth = grant_auth(scopes={"openapi:read"}, tenant_ids=None)
     response = call_route(secret_ops, auth=auth, method="GET", path=SECRET_ROUTES[route].path)
@@ -253,6 +258,7 @@ def test_a_read_only_grant_is_asked_to_step_up_before_a_secret_is_revealed(secre
 
 
 @pytest.mark.parametrize("route", sorted(SECRET_ROUTES))
+# spec: openapi-auth/sign-in-with-write-access
 def test_a_read_write_grant_is_admitted(secret_ops: Flask, route: str) -> None:
     auth = grant_auth(scopes={"openapi:read", "openapi:write"}, tenant_ids=None)
     response = call_route(secret_ops, auth=auth, method="GET", path=SECRET_ROUTES[route].path)
@@ -290,6 +296,7 @@ MCP_PATH: Final = "/openapi/v1/mcp"
 LIST_TOOLS: Final = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 
 
+# spec: openapi-auth/other-credentials-on-the-mcp-endpoint
 def test_a_personal_access_token_is_admitted_on_the_mcp_endpoint_as_before(
     member_of_two: Flask,
     personal_token: str,
@@ -311,6 +318,8 @@ def test_a_personal_access_token_is_admitted_on_the_mcp_endpoint_as_before(
 
 
 @pytest.mark.parametrize(("chosen", "status"), [(["openapi:read", "openapi:write"], 200), (["openapi:read"], 403)])
+# spec: openapi-auth/read-only-sign-in-calls-a-write-operation
+# spec: openapi-auth/sign-in-with-write-access
 def test_consenting_to_write_is_what_lets_a_signed_in_token_write(
     app: Flask, world: World, chosen: list[str], status: int
 ) -> None:
@@ -322,6 +331,7 @@ def test_consenting_to_write_is_what_lets_a_signed_in_token_write(
         assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
 
 
+# spec: openapi-auth/sign-in-for-one-workspace
 def test_a_signed_in_token_reaches_only_the_workspace_it_was_granted(app: Flask, world: World) -> None:
     token = exchange(world, authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL)).access_token
     assert app.test_client().get(f"{PROBE}/{world.tenant}", headers=bearer(token)).status_code == 200
@@ -329,11 +339,13 @@ def test_a_signed_in_token_reaches_only_the_workspace_it_was_granted(app: Flask,
 
 
 @pytest.mark.parametrize("token_of", ["knowledge_dfoa", "knowledge_dfok", "refresh_dfor"])
+# spec: openapi-auth/credential-issued-for-another-mcp-server
 def test_a_knowledge_token_is_401_on_every_openapi_route(app: Flask, tokens: dict[str, str], token_of: str) -> None:
     assert app.test_client().get(PROBE, headers=bearer(tokens[token_of])).status_code == 401
 
 
 @pytest.mark.parametrize("body", [INITIALIZE, CALL_READ_OP])
+# spec: openapi-auth/mcp-endpoint-sends-the-client-to-sign-in
 def test_the_mcp_endpoint_challenges_with_its_own_metadata(
     app: Flask, tokens: dict[str, str], body: dict[str, object]
 ) -> None:

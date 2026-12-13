@@ -73,6 +73,7 @@ def test_a_token_works_on_the_server_it_was_issued_for(
     ],
 )
 # spec: knowledge-agent-access/token-of-another-kind
+# spec: openapi-auth/credential-issued-for-another-mcp-server
 def test_a_token_fails_on_any_other_server(
     tokens: dict[str, str], verifier: BearerVerifier, token_of: str, resource: str
 ) -> None:
