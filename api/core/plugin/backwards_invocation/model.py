@@ -1,6 +1,7 @@
 import tempfile
 from binascii import hexlify, unhexlify
 from collections.abc import Generator, Mapping
+from contextlib import closing
 from enum import Enum
 from typing import Any
 
@@ -140,9 +141,10 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         if isinstance(response, Generator):
 
             def handle() -> Generator[LLMResultChunk]:
-                for chunk in response:
-                    chunk.prompt_messages = []
-                    yield chunk
+                with closing(response):
+                    for chunk in response:
+                        chunk.prompt_messages = []
+                        yield chunk
 
             return handle()
         else:
@@ -198,9 +200,10 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         if isinstance(response, Generator):
 
             def handle() -> Generator[LLMResultChunkWithStructuredOutput]:
-                for chunk in response:
-                    chunk.prompt_messages = []
-                    yield chunk
+                with closing(response):
+                    for chunk in response:
+                        chunk.prompt_messages = []
+                        yield chunk
 
             return handle()
         else:

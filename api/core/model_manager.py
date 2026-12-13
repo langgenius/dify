@@ -1188,6 +1188,23 @@ class ModelManager:
             return HostedCreditFallbackModelInstance
         return QuotaManagedModelInstance
 
+    @classmethod
+    def get_message_model_instance(cls, provider_model_bundle: ProviderModelBundle, model: str) -> ModelInstance:
+        """Assemble a Chat or legacy Agent model from the route already bound by app configuration.
+
+        The message event owns legacy quota for these callers. Eligible System
+        models settle each invocation before the event instead.
+        """
+        from core.app.llm.quota import HostedMeteredInvocationManager
+
+        route = HostedMeteredInvocationManager.metered_route(
+            provider_model_bundle.configuration,
+            model_type=provider_model_bundle.model_type_instance.model_type,
+            model_name=model,
+        )
+        model_instance_class = cls._model_instance_class(provider_model_bundle) if route is not None else ModelInstance
+        return model_instance_class(provider_model_bundle, model)
+
     def get_model_instance(
         self,
         tenant_id: str,

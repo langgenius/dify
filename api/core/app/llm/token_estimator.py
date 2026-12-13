@@ -1,8 +1,10 @@
 """Local conservative pre-invocation estimates for hosted LLM inputs."""
 
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
 
 import tiktoken
+from pydantic import JsonValue
 from tiktoken.registry import ENCODINGS
 
 from graphon.model_runtime.entities.message_entities import (
@@ -46,18 +48,20 @@ def _estimate_text(text: str, encoding: tiktoken.Encoding | None) -> int:
 
 def _estimate_content_block(block: object, encoding: tiktoken.Encoding | None, opaque_allowance: int) -> int:
     """Count text block protocol data or reserve a context-sized opaque block allowance."""
-    if isinstance(block, TextPromptMessageContent):
-        try:
+    try:
+        if isinstance(block, TextPromptMessageContent):
             return _MESSAGE_OVERHEAD + _estimate_text(block.model_dump_json(exclude_none=True), encoding)
-        except Exception:
-            return _MESSAGE_OVERHEAD + opaque_allowance
+        if isinstance(block, Mapping) and block.get("type") == "text" and isinstance(block.get("data"), str):
+            return _MESSAGE_OVERHEAD + _estimate_text(json.dumps(dict(block), ensure_ascii=False), encoding)
+    except Exception:
+        return _MESSAGE_OVERHEAD + opaque_allowance
     return _MESSAGE_OVERHEAD + opaque_allowance
 
 
 def estimate_input_tokens(
     *,
     model_name: str,
-    prompt_messages: Sequence[PromptMessage],
+    prompt_messages: Sequence[PromptMessage | Mapping[str, JsonValue]],
     tools: Sequence[PromptMessageTool] | None = None,
     context_size: int = DEFAULT_METERED_CONTEXT_SIZE,
 ) -> int:
@@ -65,8 +69,8 @@ def estimate_input_tokens(
 
     Empty message and tool sequences cost zero; every nonempty sequence costs
     a positive integer. The caller may provide a larger model context size for
-    opaque media allowances. These are conservative estimates, not provider
-    usage measurements.
+    opaque media allowances. Agent Gateway maps are estimated without parsing
+    or rewriting their provider-specific fields.
     """
     if not prompt_messages and not tools:
         return 0
@@ -75,14 +79,19 @@ def estimate_input_tokens(
     total = _INVOCATION_OVERHEAD
     for message in prompt_messages:
         total += _MESSAGE_OVERHEAD
+        content = message.get("content") if isinstance(message, Mapping) else message.content
         try:
             # Count role, name, assistant tool calls and opaque protocol state
             # independently of media. In particular, never tokenize base64 media.
-            total += _estimate_text(message.model_dump_json(exclude={"content"}, exclude_none=True), encoding)
+            envelope = (
+                json.dumps({key: value for key, value in message.items() if key != "content"}, ensure_ascii=False)
+                if isinstance(message, Mapping)
+                else message.model_dump_json(exclude={"content"}, exclude_none=True)
+            )
+            total += _estimate_text(envelope, encoding)
         except Exception:
             # Serialization failures and unknown message shapes are not free.
             total += opaque_allowance
-        content = message.content
         if isinstance(content, str):
             total += _estimate_text(content, encoding)
         elif isinstance(content, list):

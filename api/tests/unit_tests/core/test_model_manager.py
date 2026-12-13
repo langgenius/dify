@@ -9,11 +9,27 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import redis
+from pydantic import ValidationError
 from pytest_mock import MockerFixture
+from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
+from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
+from core.app.apps.agent_chat.app_runner import AgentChatAppRunner
+from core.app.apps.chat.app_config_manager import ChatAppConfig
+from core.app.apps.chat.app_runner import ChatAppRunner
+from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
+from core.app.entities.app_invoke_entities import (
+    AgentChatAppGenerateEntity,
+    ChatAppGenerateEntity,
+    CreditUsageCreatedBy,
+    DifyRunContext,
+    InvokeFrom,
+    UserFrom,
+)
+from core.app.entities.queue_entities import QueueLLMChunkEvent, QueueMessageEndEvent
+from core.app.llm.model_access import DifyCredentialsProvider
 from core.app.llm.quota import HostedMeteredInvocationManager
-from core.entities.model_entities import ModelStatus
+from core.entities.model_entities import DefaultModelEntity, DefaultModelProviderEntity, ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations, ProviderModelBundle
 from core.entities.provider_entities import (
     CustomConfiguration,
@@ -34,6 +50,7 @@ from core.errors.error import (
     QuotaExceededError,
 )
 from core.hosting_configuration import HostingConfiguration
+from core.llm_generator.llm_generator import LLMGenerator
 from core.model_manager import (
     HostedCreditFallbackModelInstance,
     LBModelManager,
@@ -41,16 +58,29 @@ from core.model_manager import (
     ModelManager,
     QuotaManagedModelInstance,
 )
+from core.plugin.backwards_invocation.model import PluginModelBackwardsInvocation
+from core.plugin.entities.request import RequestInvokeLLM, RequestInvokeLLMWithStructuredOutput
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_model_runtime
 from core.plugin.plugin_service import PluginService
+from core.provider_manager import ProviderManager
+from core.workflow.node_runtime import DifyPreparedPollingLLM
 from enums import DeploymentEdition
+from events.event_handlers import update_provider_when_message_created
+from events.message_event import message_was_created
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
+from graphon.model_runtime.entities.llm_entities import (
+    LLMPollingResult,
+    LLMPollingStatus,
+    LLMResult,
+    LLMResultChunk,
+    LLMResultChunkDelta,
+    LLMUsage,
+)
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessageTool, UserPromptMessage
-from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
+from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelFeature, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
 from graphon.model_runtime.entities.text_embedding_entities import EmbeddingResult
 from graphon.model_runtime.errors.invoke import InvokeError
@@ -58,16 +88,24 @@ from graphon.model_runtime.model_providers.base.large_language_model import Larg
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk
-from models.provider import ProviderType
+from models.account import Tenant
+from models.model import AppMode, Conversation, Message
+from models.provider import Provider, ProviderType
+from services.agent.llm_inner_service import AgentLLMInnerService
+from services.app_definition_query_service import AppRuntimeIdentity
 from services.billing_client import billing, transport
 from services.billing_service import BillingService
+from services.entities.agent_llm_inner import AgentLLMInvokeCaller, AgentLLMInvokeRequest, AgentLLMInvokeTarget
 from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
+from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
+from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.core.model_moderation_fixtures import (
     RecordingLLM,
     RecordingProviderManager,
     make_tenant_moderation_provider,
 )
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @pytest.fixture
@@ -1136,6 +1174,8 @@ class _HostedBillingHTTP:
             return httpx.Response(200, json={"reservation_id": "legacy-reservation", "available": 99, "reserved": 1})
         if path == "/v1/quota/commit":
             return httpx.Response(200, json={"available": 99, "reserved": 0, "refunded": 0})
+        if path == "/v1/quota/consume-capped":
+            return httpx.Response(200, json={"available": 99, "reserved": 0, "deducted": 1, "quota": 100, "usage": 1})
         raise AssertionError(f"Unexpected request path {path}")
 
 
@@ -1594,3 +1634,390 @@ def test_metered_fresh_physical_calls_get_distinct_ids_when_metadata_invalid(
     assert ids[0] != ids[1]
     assert all(invocation_id.version == 4 for invocation_id in ids)
     assert [request["invocation_id"] for request in harness.billing.finishes] == [str(item) for item in ids]
+
+
+@pytest.fixture
+def metered_app_entity(
+    metered_harness: _HostedMeteredHarness,
+    agent_generate_entity: AgentChatAppGenerateEntity,
+    monkeypatch: pytest.MonkeyPatch,
+) -> AgentChatAppGenerateEntity:
+    instance = metered_harness.instance
+    agent_generate_entity.app_config.tenant_id = _METERED_TENANT
+    model = agent_generate_entity.model_conf
+    model.model = _METERED_MODEL
+    model.model_schema = instance.get_model_schema()
+    model.provider_model_bundle = instance.provider_model_bundle
+    model.credentials = instance.credentials
+    monkeypatch.setattr(metered_harness.runtime, "get_llm_num_tokens", lambda **_kwargs: 1)
+    monkeypatch.setattr(update_provider_when_message_created, "_get_last_update_timestamp", lambda _key: None)
+    monkeypatch.setattr(update_provider_when_message_created, "_set_last_update_timestamp", lambda *_args: None)
+    return agent_generate_entity
+
+
+@pytest.fixture
+def provider_record(sqlite_session: Session) -> Provider:
+    provider = Provider(tenant_id=_METERED_TENANT, provider_name=_METERED_PROVIDER)
+    sqlite_session.add(provider)
+    sqlite_session.commit()
+    return provider
+
+
+@pytest.mark.usefixtures("agent_runtime_app")
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("route", ["hosted", "fallback", "byok", "legacy_tenant", "legacy_model"])
+def test_legacy_chat_uses_one_billing_owner_and_updates_last_used(
+    metered_harness: _HostedMeteredHarness,
+    metered_app_entity: AgentChatAppGenerateEntity,
+    agent_records: tuple[Conversation, Message],
+    agent_queue_manager: MessageBasedAppQueueManager,
+    sqlite_session: Session,
+    provider_record: Provider,
+    config_overrides: Callable[..., None],
+    stream: bool,
+    route: str,
+) -> None:
+    harness = metered_harness
+    if route == "legacy_tenant":
+        config_overrides(HOSTED_CREDITS_METERED_TENANT_IDS="another-tenant")
+    elif route == "legacy_model":
+        config_overrides(HOSTED_CREDITS_METERED_MODELS=f"{_METERED_PROVIDER}:other-model")
+    elif route in {"fallback", "byok"}:
+        configuration = harness.instance.provider_model_bundle.configuration
+        configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
+        if route == "byok":
+            configuration.using_provider_type = ProviderType.CUSTOM
+        else:
+            harness.billing.denied = True
+    agent_config = metered_app_entity.app_config
+    config = ChatAppConfig(
+        app_id=agent_config.app_id,
+        tenant_id=agent_config.tenant_id,
+        app_mode=AppMode.CHAT,
+        app_model_config_from=agent_config.app_model_config_from,
+        app_model_config_dict={},
+        model=agent_config.model,
+        prompt_template=agent_config.prompt_template,
+    )
+    entity = ChatAppGenerateEntity(
+        app_config=config,
+        model_conf=metered_app_entity.model_conf,
+        invoke_from=metered_app_entity.invoke_from,
+        task_id=metered_app_entity.task_id,
+        user_id=metered_app_entity.user_id,
+        inputs={},
+        query="",
+        files=[],
+        stream=stream,
+    )
+    runner = ChatAppRunner(knowledge_retrieval=make_knowledge_retriever())
+    conversation, message = agent_records
+    runner.run(entity, agent_queue_manager, conversation, message, sqlite_session)
+    events = [item.event for item in agent_queue_manager.listen()]
+    assert isinstance(events[-1], QueueMessageEndEvent)
+    assert events[-1].llm_result is not None
+    assert events[-1].llm_result.message.content == "part-0part-1"
+    assert any(isinstance(event, QueueLLMChunkEvent) for event in events) is stream
+    message_was_created.send(message, application_generate_entity=entity)
+    saved_provider = sqlite_session.get(Provider, provider_record.id)
+    assert saved_provider is not None
+    assert saved_provider.last_used is not None
+    match route:
+        case "hosted":
+            assert harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/hosted-credits/finish"]
+            assert harness.billing.finishes[0]["actual_output_tokens"] == "50"
+        case "fallback":
+            assert harness.billing.paths == ["/v1/hosted-credits/prepare"]
+            assert harness.plugin.calls[0]["credentials"]["api_key"] == "custom"
+        case "byok":
+            assert harness.billing.paths == []
+        case _:
+            assert harness.billing.paths == ["/v1/quota/consume-capped"]
+
+
+@pytest.mark.usefixtures("agent_runtime_app")
+@pytest.mark.parametrize("function_calling", [False, True])
+def test_legacy_agent_settles_each_physical_step_before_message_save(
+    metered_harness: _HostedMeteredHarness,
+    metered_app_entity: AgentChatAppGenerateEntity,
+    agent_records: tuple[Conversation, Message],
+    agent_queue_manager: MessageBasedAppQueueManager,
+    sqlite_session: Session,
+    provider_record: Provider,
+    monkeypatch: pytest.MonkeyPatch,
+    function_calling: bool,
+) -> None:
+    harness = metered_harness
+    if function_calling:
+        metered_app_entity.model_conf.model_schema.features = [ModelFeature.TOOL_CALL, ModelFeature.STREAM_TOOL_CALL]
+    step_tokens = [10, 21]
+    calls: list[int] = []
+
+    def dispatch(**_kwargs: object) -> Generator[LLMResultChunk]:
+        step = len(calls)
+        assert len(harness.billing.finishes) == step
+        calls.append(step)
+        if function_calling:
+            message = (
+                AssistantPromptMessage(
+                    content="",
+                    tool_calls=[
+                        AssistantPromptMessage.ToolCall(
+                            id="tool-1",
+                            type="function",
+                            function=AssistantPromptMessage.ToolCall.ToolCallFunction(
+                                name="unavailable", arguments="{}"
+                            ),
+                        )
+                    ],
+                )
+                if step == 0
+                else AssistantPromptMessage(content="answer")
+            )
+        else:
+            message = AssistantPromptMessage(
+                content=(
+                    'Action: {"action": "unavailable", "action_input": {}}'
+                    if step == 0
+                    else 'Action: {"action": "Final Answer", "action_input": "answer"}'
+                )
+            )
+        yield LLMResultChunk(
+            model=_METERED_MODEL,
+            delta=LLMResultChunkDelta(
+                index=0,
+                message=message,
+                usage=LLMUsage.from_metadata({"prompt_tokens": step_tokens[step], "completion_tokens": 3}),
+            ),
+        )
+
+    monkeypatch.setattr(harness.runtime.client, "invoke_llm", dispatch)
+    runner = AgentChatAppRunner(execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever())
+    conversation, message = agent_records
+    runner.run(metered_app_entity, agent_queue_manager, conversation, message, sqlite_session)
+    events = [item.event for item in agent_queue_manager.listen()]
+    assert isinstance(events[-1], QueueMessageEndEvent)
+    message_was_created.send(message, application_generate_entity=metered_app_entity)
+    saved_provider = sqlite_session.get(Provider, provider_record.id)
+    assert saved_provider is not None
+    assert saved_provider.last_used is not None
+    assert harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/hosted-credits/finish"] * 2
+    ids = [UUID(str(payload["invocation_id"])) for payload in harness.billing.prepares]
+    assert len(set(ids)) == 2
+    assert [payload["invocation_id"] for payload in harness.billing.finishes] == [str(item) for item in ids]
+    assert [payload["actual_input_tokens"] for payload in harness.billing.finishes] == ["10", "21"]
+
+
+@pytest.mark.parametrize(
+    "termination", ["success", "immediate", "failure", "exception", "cancel", "partial", "fallback", "legacy"]
+)
+def test_workflow_polling_owns_one_admission_until_terminal(
+    metered_harness: _HostedMeteredHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    termination: str,
+) -> None:
+    harness = metered_harness
+    if termination == "fallback":
+        harness.billing.denied = True
+        config = harness.instance.provider_model_bundle.configuration
+        config.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
+    if termination == "legacy":
+        config_overrides(HOSTED_CREDITS_METERED_MODELS=f"{_METERED_PROVIDER}:excluded")
+    invocation_id = str(uuid4())
+    prepared = DifyPreparedPollingLLM(harness.instance, request_metadata={"invocation_id": invocation_id})
+    usage = LLMUsage.from_metadata({"prompt_tokens": 20, "completion_tokens": 0})
+    result = LLMResult(model=_METERED_MODEL, message=AssistantPromptMessage(content="done"), usage=usage)
+    succeeded = LLMPollingResult(status=LLMPollingStatus.SUCCEEDED, result=result)
+    running = LLMPollingResult(
+        status=LLMPollingStatus.RUNNING,
+        plugin_state={"task": "job"},
+        result=result if termination == "partial" else None,
+    )
+    expected_key = "custom" if termination == "fallback" else "hosted"
+
+    def start(
+        *, credentials: dict[str, object], model_parameters: dict[str, object], **_kwargs: object
+    ) -> LLMPollingResult:
+        assert credentials["api_key"] == expected_key
+        assert model_parameters["max_tokens"] == (20000 if termination in {"fallback", "legacy"} else 16384)
+        assert bool(credentials.get("__dify_strict_actual_usage__")) is (termination not in {"fallback", "legacy"})
+        if termination != "legacy":
+            assert harness.billing.prepares[0]["output_token_cap"] == "16384"
+        return succeeded if termination == "immediate" else running
+
+    def check(*, credentials: dict[str, object], **_kwargs: object) -> LLMPollingResult:
+        assert credentials["api_key"] == expected_key
+        if termination == "exception":
+            raise TimeoutError("polling transport failed")
+        if termination == "failure":
+            return LLMPollingResult(status=LLMPollingStatus.FAILED, error="provider failed")
+        return succeeded
+
+    monkeypatch.setattr(harness.runtime, "start_llm_polling", start)
+    monkeypatch.setattr(harness.runtime, "check_llm_polling", check)
+    assert prepared.start_llm_polling(
+        prompt_messages=[UserPromptMessage(content="hello")],
+        model_parameters={"max_tokens": 20000},
+        tools=None,
+        stop=None,
+        json_schema=None,
+    ) == (succeeded if termination == "immediate" else running)
+    if termination not in {"immediate", "cancel", "partial"}:
+        assert not harness.billing.finishes
+        if termination == "exception":
+            with pytest.raises(TimeoutError, match="polling transport failed"):
+                prepared.check_llm_polling(plugin_state={"task": "job"})
+        else:
+            final = prepared.check_llm_polling(plugin_state={"task": "job"})
+            assert final.status == (LLMPollingStatus.FAILED if termination == "failure" else LLMPollingStatus.SUCCEEDED)
+    prepared.finalize_llm_polling()
+    prepared.finalize_llm_polling()
+
+    if termination == "legacy":
+        assert harness.billing.paths == ["/v1/quota/reserve", "/v1/quota/commit"]
+    elif termination == "fallback":
+        assert harness.billing.paths == ["/v1/hosted-credits/prepare"]
+    else:
+        assert harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/hosted-credits/finish"]
+        assert harness.billing.prepares[0]["invocation_id"] == invocation_id
+        finish = harness.billing.finishes[0]
+        assert finish["invocation_id"] == invocation_id
+        missing_usage = termination in {"cancel", "failure", "exception"}
+        assert finish["usage_missing"] is missing_usage
+        if not missing_usage:
+            assert finish["actual_input_tokens"] == "20"
+            assert finish["actual_output_tokens"] == "0"
+
+
+@pytest.mark.parametrize("id_kind", ["retry", "missing", "invalid"])
+def test_agent_v2_gateway_bills_by_physical_invocation_id(metered_harness: _HostedMeteredHarness, id_kind: str) -> None:
+    harness = metered_harness
+    explicit_id = str(uuid4()) if id_kind == "retry" else "invalid" if id_kind == "invalid" else None
+    caller = AgentLLMInvokeCaller(
+        agent_run_id=str(uuid4()),
+        call_index=1,
+        tenant_id=_METERED_TENANT,
+        user_id="user",
+        user_from="account",
+        app_id="app",
+        invoke_from="debugger",
+        agent_mode="agent_app",
+    )
+    if explicit_id is not None:
+        caller.invocation_id = explicit_id
+    request = AgentLLMInvokeRequest(
+        caller=caller,
+        target=AgentLLMInvokeTarget(
+            provider=_METERED_PROVIDER,
+            model=_METERED_MODEL,
+            prompt_messages=[{"role": "user", "content": [{"type": "text", "data": "hello"}]}],
+        ),
+    )
+    service = AgentLLMInnerService(
+        get_app_identity=lambda _app_id: AppRuntimeIdentity(_METERED_TENANT, AppMode.AGENT),
+        resolve_model=lambda req: harness.manager.get_model_instance(
+            req.caller.tenant_id, req.target.provider, ModelType.LLM, req.target.model
+        ),
+        resolve_prompt_messages=lambda req: req.target.prompt_messages,
+    )
+    for _ in range(2):
+        assert len(list(service.invoke(service.prepare(request)))) == 2
+    ids = [UUID(str(payload["invocation_id"])) for payload in harness.billing.prepares]
+    assert len(set(ids)) == (1 if id_kind == "retry" else 2)
+    if id_kind == "retry":
+        assert [str(item) for item in ids] == [explicit_id, explicit_id]
+    assert [payload["invocation_id"] for payload in harness.billing.finishes] == [str(item) for item in ids]
+
+
+@pytest.mark.parametrize("structured", [False, True])
+@pytest.mark.parametrize("retry", [False, True])
+def test_plugin_backwards_invocation_bills_by_physical_invocation_id(
+    metered_harness: _HostedMeteredHarness, monkeypatch: pytest.MonkeyPatch, structured: bool, retry: bool
+) -> None:
+    harness = metered_harness
+    monkeypatch.setattr(
+        ProviderManager, "get_provider_model_bundle", harness.manager._provider_manager.get_provider_model_bundle
+    )
+    tenant = Tenant(name="Hosted workspace")
+    tenant.id = _METERED_TENANT
+    invocation_id = uuid4() if retry else None
+    data = {"provider": _METERED_PROVIDER, "model": _METERED_MODEL, "mode": "chat", "invocation_id": invocation_id}
+    with pytest.raises(ValidationError, match="invocation_id"):
+        RequestInvokeLLM.model_validate({**data, "invocation_id": "not-a-uuid"})
+    for _ in range(2):
+        if structured:
+            payload = RequestInvokeLLMWithStructuredOutput.model_validate(
+                {**data, "structured_output_schema": {"type": "object"}, "stream": True}
+            )
+            with pytest.raises(ValueError, match="parse"):
+                list(PluginModelBackwardsInvocation.invoke_llm_with_structured_output("user", tenant, payload))
+        else:
+            payload = RequestInvokeLLM.model_validate(data)
+            response = PluginModelBackwardsInvocation.invoke_llm("user", tenant, payload)
+            assert isinstance(response, Generator)
+            assert len(list(response)) == 1
+    ids = [UUID(str(payload["invocation_id"])) for payload in harness.billing.prepares]
+    assert len(set(ids)) == (1 if retry else 2)
+    if retry:
+        assert ids == [invocation_id, invocation_id]
+    assert [payload["invocation_id"] for payload in harness.billing.finishes] == [str(item) for item in ids]
+    assert all(payload["meta"]["created_by"] == "plugin_api" for payload in harness.billing.finishes)
+
+
+def test_title_and_suggested_questions_are_separate_auxiliary_invocations(
+    metered_harness: _HostedMeteredHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = metered_harness
+    monkeypatch.setattr(
+        ProviderManager, "get_provider_model_bundle", harness.manager._provider_manager.get_provider_model_bundle
+    )
+    schema = harness.instance.provider_model_bundle.configuration.provider
+    default_model = DefaultModelEntity(
+        model=_METERED_MODEL,
+        model_type=ModelType.LLM,
+        provider=DefaultModelProviderEntity(provider=_METERED_PROVIDER, label=schema.label),
+    )
+    monkeypatch.setattr(ProviderManager, "get_default_model", lambda *_args, **_kwargs: default_model)
+    assert LLMGenerator.generate_conversation_name(_METERED_TENANT, "hello", trace_scope=None) == "hello"
+    questions = SuggestedQuestionsGenerator._prepare_model(_METERED_TENANT)
+    assert questions is not None
+    SuggestedQuestionsGenerator._invoke(questions, "How can I get started?")
+    assert harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/hosted-credits/finish"] * 2
+    assert len({payload["invocation_id"] for payload in harness.billing.prepares}) == 2
+    assert [payload["meta"]["created_by"] for payload in harness.billing.finishes] == [
+        "conversation_name",
+        "suggested_questions",
+    ]
+
+
+def test_metered_preflight_leaves_cached_exhaustion_to_prepare(
+    metered_harness: _HostedMeteredHarness,
+    metered_app_entity: AgentChatAppGenerateEntity,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = metered_harness
+    bundle = harness.instance.provider_model_bundle
+    configuration = bundle.configuration
+    configuration.using_provider_type = ProviderType.CUSTOM
+    configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
+    configuration.system_configuration.quota_configurations[0].is_valid = False
+    metered_app_entity.app_config.model.model = _METERED_MODEL
+    config = ModelConfigConverter.convert(metered_app_entity.app_config, provider_model_bundle=bundle)
+    assert config.provider_model_bundle.configuration.using_provider_type == ProviderType.SYSTEM
+    assert config.credentials["api_key"] == "hosted"
+    catalog = ProviderConfigurations(tenant_id=_METERED_TENANT)
+    catalog[_METERED_PROVIDER] = configuration
+    monkeypatch.setattr(ProviderManager, "get_configurations", lambda *_args: catalog)
+    credential_provider = DifyCredentialsProvider(
+        run_context=DifyRunContext(
+            tenant_id=_METERED_TENANT,
+            app_id="app",
+            user_id="user",
+            user_from=UserFrom.ACCOUNT,
+            invoke_from=InvokeFrom.DEBUGGER,
+        ),
+        provider_manager=harness.manager._provider_manager,
+    )
+    assert credential_provider.fetch(_METERED_PROVIDER, _METERED_MODEL)["api_key"] == "hosted"
+    assert harness.billing.paths == []

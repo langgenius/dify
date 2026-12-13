@@ -166,31 +166,34 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                 action=None,
             )
 
-            # publish agent thought if it's first iteration
-            if iteration_step == 1:
-                self.queue_manager.publish(
-                    QueueAgentThoughtEvent(agent_thought_id=agent_thought_id), PublishFrom.APPLICATION_MANAGER
-                )
-
-            for chunk in react_chunks:
-                if isinstance(chunk, AgentScratchpadUnit.Action):
-                    action = chunk
-                    # detect action
-                    assert scratchpad.agent_response is not None
-                    scratchpad.agent_response += json.dumps(chunk.model_dump())
-                    scratchpad.action_str = json.dumps(chunk.model_dump())
-                    scratchpad.action = action
-                else:
-                    assert scratchpad.agent_response is not None
-                    scratchpad.agent_response += chunk
-                    assert scratchpad.thought is not None
-                    scratchpad.thought += chunk
-                    yield LLMResultChunk(
-                        model=self.model_config.model,
-                        prompt_messages=prompt_messages,
-                        system_fingerprint="",
-                        delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content=chunk), usage=None),
+            with contextlib.closing(chunks):
+                # publish agent thought if it's first iteration
+                if iteration_step == 1:
+                    self.queue_manager.publish(
+                        QueueAgentThoughtEvent(agent_thought_id=agent_thought_id), PublishFrom.APPLICATION_MANAGER
                     )
+
+                for chunk in react_chunks:
+                    if isinstance(chunk, AgentScratchpadUnit.Action):
+                        action = chunk
+                        # detect action
+                        assert scratchpad.agent_response is not None
+                        scratchpad.agent_response += json.dumps(chunk.model_dump())
+                        scratchpad.action_str = json.dumps(chunk.model_dump())
+                        scratchpad.action = action
+                    else:
+                        assert scratchpad.agent_response is not None
+                        scratchpad.agent_response += chunk
+                        assert scratchpad.thought is not None
+                        scratchpad.thought += chunk
+                        yield LLMResultChunk(
+                            model=self.model_config.model,
+                            prompt_messages=prompt_messages,
+                            system_fingerprint="",
+                            delta=LLMResultChunkDelta(
+                                index=0, message=AssistantPromptMessage(content=chunk), usage=None
+                            ),
+                        )
 
             assert scratchpad.thought is not None
             scratchpad.thought = scratchpad.thought.strip() or "I am thinking about how to help you"

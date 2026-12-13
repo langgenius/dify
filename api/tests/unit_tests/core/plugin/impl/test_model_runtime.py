@@ -557,7 +557,7 @@ class TestPluginModelRuntime:
                 stream=True,
             )
 
-        stream = stream_with_usage_capture(invoke, tracker, finalized.append)
+        stream = stream_with_usage_capture(invoke, tracker, lambda observed, _success: finalized.append(observed))
         assert next(stream).delta.usage is None
         assert events == ["chunk 0"]
         assert not tracker.usage_present

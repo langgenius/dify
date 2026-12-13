@@ -1,7 +1,8 @@
 import binascii
 import json
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any, Literal, override
+from uuid import UUID
 
 from flask import Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -166,8 +167,18 @@ class RequestInvokeLLM(BaseRequestInvokeModel):
     tools: list[PromptMessageTool] | None = Field(default_factory=list[PromptMessageTool])
     stop: list[str] | None = Field(default_factory=list[str])
     stream: bool = False
+    invocation_id: UUID | None = None
 
     model_config = ConfigDict(protected_namespaces=())
+
+    @property
+    @override
+    def credit_usage_metadata(self) -> dict[str, object]:
+        """Supply a canonical ID for an explicit retry; omission lets billing identity be generated per call."""
+        metadata = super().credit_usage_metadata
+        if self.invocation_id is not None:
+            metadata["invocation_id"] = str(self.invocation_id)
+        return metadata
 
     @field_validator("prompt_messages", mode="before")
     @classmethod

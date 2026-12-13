@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
-from core.app.llm.model_key import canonical_model_key_for_instance
+from core.app.llm.model_key import canonical_model_key
 from core.app.llm.output_cap import (
     MeteredOutputCap,
     positive_schema_limit,
@@ -162,21 +162,37 @@ class HostedMeteredInvocationManager:
         """Select only explicitly allowlisted finite trial/paid System credit LLMs."""
         if not dify_config.HOSTED_CREDITS_METERED_TENANT_IDS.strip():
             return None
-        configuration = instance.provider_model_bundle.configuration
-        if not dify_config.is_hosted_credits_metered_tenant_enabled(configuration.tenant_id):
+        route = cls.metered_route(
+            instance.provider_model_bundle.configuration,
+            model_type=instance.model_type_instance.model_type,
+            model_name=instance.model_name,
+        )
+        if route is None:
             return None
+        return cls(instance, *route)
+
+    @staticmethod
+    def metered_route(
+        configuration: ProviderConfiguration, *, model_type: ModelType, model_name: str
+    ) -> tuple[str, str, str] | None:
+        """Return the canonical provider, model and bucket for an eligible bound route.
+
+        Balance and custom fallback do not change ownership once a System route is bound.
+        The same predicate is used when selecting an executor and when saving a message.
+        """
         if (
-            instance.model_type_instance.model_type != ModelType.LLM
+            model_type != ModelType.LLM
             or configuration.using_provider_type != ProviderType.SYSTEM
+            or not dify_config.is_hosted_credits_metered_tenant_enabled(configuration.tenant_id)
         ):
             return None
         quota = current_quota_configuration(configuration.system_configuration)
         if not configuration.system_configuration.enabled or quota is None or not quota.uses_metered_hosted_credits:
             return None
-        provider, model_name = canonical_model_key_for_instance(instance)
-        if not dify_config.is_hosted_credits_metered_enabled(configuration.tenant_id, provider, model_name):
+        provider, canonical_name = canonical_model_key(configuration, model_type=model_type, model_name=model_name)
+        if not dify_config.is_hosted_credits_metered_enabled(configuration.tenant_id, provider, canonical_name):
             return None
-        return cls(instance, provider, model_name, quota.quota_type.value)
+        return provider, canonical_name, quota.quota_type.value
 
     def prepare(
         self,
@@ -246,11 +262,9 @@ class HostedMeteredInvocationManager:
         model = self.instance.model_type_instance
         if not isinstance(model, LargeLanguageModel):
             raise TypeError("Hosted metered invocation requires an LLM.")
-        credentials = deepcopy(self.instance.credentials)
-        credentials["__dify_strict_actual_usage__"] = True
         return model.invoke(
             model=self.instance.model_name,
-            credentials=credentials,
+            credentials=self.dispatch_credentials(),
             prompt_messages=list(prompt_messages),
             model_parameters=prepared.cap.enforced_model_parameters,
             tools=list(tools) if tools else None,
@@ -260,10 +274,18 @@ class HostedMeteredInvocationManager:
             request_metadata=request_metadata,
         )
 
+    def dispatch_credentials(self) -> dict[str, Any]:
+        """Copy the bound hosted credentials with strict raw usage enabled for this dispatch."""
+        credentials = deepcopy(self.instance.credentials)
+        credentials["__dify_strict_actual_usage__"] = True
+        return credentials
+
     @staticmethod
-    def _finish(prepared: PreparedHostedInvocation, tracker: RawLLMUsageTracker, *, suppress_error: bool) -> None:
-        """Finish once. Billing logs failures; do not replace an existing inference/close error."""
-        usage = tracker.latest_usage
+    def finish(prepared: PreparedHostedInvocation, usage: LLMUsage | None, *, suppress_error: bool) -> None:
+        """Finish an admitted invocation with raw counts, or release it if raw usage is absent.
+
+        The execution owner calls this once and suppresses errors while unwinding a failed invocation.
+        """
         try:
             CreditPoolService.finish_hosted_model_invocation(
                 tenant_id=prepared.tenant_id,
@@ -326,7 +348,7 @@ class HostedMeteredInvocationManager:
                 successful = False
                 raise
             finally:
-                self._finish(prepared, tracker, suppress_error=not successful)
+                self.finish(prepared, tracker.latest_usage, suppress_error=not successful)
 
     def invoke_stream(
         self,
@@ -345,10 +367,8 @@ class HostedMeteredInvocationManager:
         after inference error or explicit close they are logged but do not mask it.
         """
         tracker = RawLLMUsageTracker()
-        successful = False
 
         def invoke() -> Generator[LLMResultChunk]:
-            nonlocal successful
             result = self._invoke(
                 prepared,
                 prompt_messages=prompt_messages,
@@ -361,10 +381,9 @@ class HostedMeteredInvocationManager:
             if not isinstance(result, Generator):
                 raise TypeError("Streaming LLM invocation did not return a generator.")
             yield from result
-            successful = True
 
-        def finish(observed: RawLLMUsageTracker) -> None:
-            self._finish(prepared, observed, suppress_error=not successful)
+        def finish(observed: RawLLMUsageTracker, successful: bool) -> None:
+            self.finish(prepared, observed.latest_usage, suppress_error=not successful)
 
         yield from stream_with_usage_capture(invoke, tracker, finish)
 

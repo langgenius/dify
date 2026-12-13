@@ -32,16 +32,18 @@ def test_raw_observer_accepts_an_iterator_without_close() -> None:
 
 def test_malformed_none_chunk_is_an_error_not_end_of_stream() -> None:
     tracker = RawLLMUsageTracker()
-    finalized: list[RawLLMUsageTracker] = []
+    finalized: list[tuple[RawLLMUsageTracker, bool]] = []
 
     def malformed() -> Generator[LLMResultChunk]:
         # Dynamic input from a malformed upstream iterator can violate its annotation.
         yield json.loads("null")
 
-    stream = stream_with_usage_capture(malformed, tracker, finalized.append)
+    stream = stream_with_usage_capture(
+        malformed, tracker, lambda observed, successful: finalized.append((observed, successful))
+    )
     with pytest.raises(TypeError, match="non-chunk value"):
         next(stream)
-    assert finalized == [tracker]
+    assert finalized == [(tracker, False)]
 
 
 def test_usage_distinguishes_absence_explicit_zero_and_latest_cumulative_snapshot() -> None:
@@ -66,7 +68,7 @@ def test_usage_distinguishes_absence_explicit_zero_and_latest_cumulative_snapsho
 def test_stream_delivers_incrementally_closes_and_finalizes_once(termination: str) -> None:
     tracker = RawLLMUsageTracker()
     events: list[str] = []
-    finalized: list[RawLLMUsageTracker] = []
+    finalized: list[tuple[RawLLMUsageTracker, bool]] = []
     first = _chunk(LLMUsage.from_metadata({"prompt_tokens": 25, "completion_tokens": 10}))
     last = _chunk(LLMUsage.from_metadata({"prompt_tokens": 25, "completion_tokens": 20}))
 
@@ -90,10 +92,10 @@ def test_stream_delivers_incrementally_closes_and_finalizes_once(termination: st
         assert get_raw_llm_usage_tracker() is tracker
         return observe_raw_chunks(raw(), tracker)
 
-    def finish(observed: RawLLMUsageTracker) -> None:
+    def finish(observed: RawLLMUsageTracker, successful: bool) -> None:
         assert events[-1] == "closed"
         assert get_raw_llm_usage_tracker() is None
-        finalized.append(observed)
+        finalized.append((observed, successful))
 
     stream = stream_with_usage_capture(invoke, tracker, finish)
     assert events == []
@@ -123,28 +125,30 @@ def test_stream_delivers_incrementally_closes_and_finalizes_once(termination: st
         expected = last.delta.usage if termination in {"normal", "break"} else first.delta.usage
         assert tracker.latest_usage == expected
     assert events[-1] == "closed"
-    assert finalized == [tracker]
+    assert finalized == [(tracker, termination == "normal")]
     stream.close()
-    assert finalized == [tracker]
+    assert finalized == [(tracker, termination == "normal")]
 
 
 def test_factory_failure_finalizes_without_usage() -> None:
     tracker = RawLLMUsageTracker()
-    finalized: list[RawLLMUsageTracker] = []
+    finalized: list[tuple[RawLLMUsageTracker, bool]] = []
 
     def invoke() -> Generator[LLMResultChunk]:
         raise TimeoutError("dispatch failed")
 
-    stream = stream_with_usage_capture(invoke, tracker, finalized.append)
+    stream = stream_with_usage_capture(
+        invoke, tracker, lambda observed, successful: finalized.append((observed, successful))
+    )
     with pytest.raises(TimeoutError):
         next(stream)
-    assert finalized == [tracker]
+    assert finalized == [(tracker, False)]
     assert not tracker.usage_present
 
 
 def test_close_failure_still_finalizes_once() -> None:
     tracker = RawLLMUsageTracker()
-    finalized: list[RawLLMUsageTracker] = []
+    finalized: list[tuple[RawLLMUsageTracker, bool]] = []
 
     def raw() -> Generator[LLMResultChunk]:
         try:
@@ -152,21 +156,51 @@ def test_close_failure_still_finalizes_once() -> None:
         finally:
             raise TimeoutError("close failed")
 
-    stream = stream_with_usage_capture(lambda: observe_raw_chunks(raw(), tracker), tracker, finalized.append)
+    stream = stream_with_usage_capture(
+        lambda: observe_raw_chunks(raw(), tracker),
+        tracker,
+        lambda observed, successful: finalized.append((observed, successful)),
+    )
     next(stream)
     with pytest.raises(TimeoutError, match="close failed"):
         stream.close()
     assert tracker.usage_present
-    assert finalized == [tracker]
+    assert finalized == [(tracker, False)]
     stream.close()
-    assert finalized == [tracker]
+    assert finalized == [(tracker, False)]
+
+
+def test_raw_close_failure_after_outer_exhaustion_is_reported_as_failure() -> None:
+    tracker = RawLLMUsageTracker()
+    finalized: list[tuple[RawLLMUsageTracker, bool]] = []
+    chunk = _chunk(LLMUsage.empty_usage())
+
+    def raw() -> Generator[LLMResultChunk]:
+        try:
+            yield chunk
+        finally:
+            raise TimeoutError("raw close failed")
+
+    # Keep the observer alive to mimic an intermediate runtime that never closed it.
+    source = observe_raw_chunks(raw(), tracker)
+
+    def outer() -> Generator[LLMResultChunk]:
+        yield next(source)
+
+    stream = stream_with_usage_capture(
+        outer, tracker, lambda observed, successful: finalized.append((observed, successful))
+    )
+    assert next(stream) is chunk
+    with pytest.raises(TimeoutError, match="raw close failed"):
+        next(stream)
+    assert finalized == [(tracker, False)]
 
 
 @pytest.mark.parametrize("has_usage", [False, True])
 def test_early_stop_preserves_usage_presence(has_usage: bool) -> None:
     tracker = RawLLMUsageTracker()
     closed: list[bool] = []
-    finalized: list[RawLLMUsageTracker] = []
+    finalized: list[tuple[RawLLMUsageTracker, bool]] = []
     usage = LLMUsage.empty_usage() if has_usage else None
 
     def raw() -> Generator[LLMResultChunk]:
@@ -177,11 +211,15 @@ def test_early_stop_preserves_usage_presence(has_usage: bool) -> None:
             closed.append(True)
 
     with closing(
-        stream_with_usage_capture(lambda: observe_raw_chunks(raw(), tracker), tracker, finalized.append)
+        stream_with_usage_capture(
+            lambda: observe_raw_chunks(raw(), tracker),
+            tracker,
+            lambda observed, successful: finalized.append((observed, successful)),
+        )
     ) as stream:
         assert next(stream).delta.usage == usage
     assert closed == [True]
-    assert finalized == [tracker]
+    assert finalized == [(tracker, False)]
     assert tracker.usage_present is has_usage
     assert tracker.latest_usage == usage
 
@@ -203,8 +241,8 @@ def test_intermittent_stream_scopes_do_not_leak_trackers() -> None:
         assert get_raw_llm_usage_tracker() is first
     assert get_raw_llm_usage_tracker() is None
     with (
-        closing(stream_with_usage_capture(invoke, first, lambda _: None)) as a,
-        closing(stream_with_usage_capture(invoke, second, lambda _: None)) as b,
+        closing(stream_with_usage_capture(invoke, first, lambda *_: None)) as a,
+        closing(stream_with_usage_capture(invoke, second, lambda *_: None)) as b,
     ):
         next(a)
         assert first.usage_present

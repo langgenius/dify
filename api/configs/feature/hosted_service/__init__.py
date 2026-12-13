@@ -15,6 +15,23 @@ def _hosted_credit_rates(config: str) -> dict[str, str]:
     return rates
 
 
+@lru_cache(maxsize=1)
+def _metered_tenants(config: str) -> frozenset[str]:
+    """Parse workspace IDs for one exact settings string."""
+    return frozenset(entry.strip().lower() for entry in config.split(",") if entry.strip())
+
+
+@lru_cache(maxsize=1)
+def _metered_models(config: str) -> frozenset[tuple[str, str]]:
+    """Parse complete provider/model IDs for one exact settings string."""
+    return frozenset(
+        (provider.strip().lower(), model.strip().lower())
+        for entry in config.split(",")
+        for provider, separator, model in [entry.partition(":")]
+        if separator and provider.strip() and model.strip()
+    )
+
+
 class HostedCreditConfig(BaseSettings):
     HOSTED_MODEL_CREDIT_CONFIG: str = Field(
         description=(
@@ -34,22 +51,15 @@ class HostedCreditConfig(BaseSettings):
 
     def is_hosted_credits_metered_tenant_enabled(self, tenant_id: str) -> bool:
         """Check the workspace gate before any model identity or schema resolution."""
-        tenants = {
-            entry.strip().lower() for entry in self.HOSTED_CREDITS_METERED_TENANT_IDS.split(",") if entry.strip()
-        }
-        return tenant_id.strip().lower() in tenants
+        return tenant_id.strip().lower() in _metered_tenants(self.HOSTED_CREDITS_METERED_TENANT_IDS)
 
     def is_hosted_credits_metered_enabled(self, tenant_id: str, provider: str, model_name: str) -> bool:
         """Match both explicit allowlists exactly; whitespace and case are normalized."""
         if not self.is_hosted_credits_metered_tenant_enabled(tenant_id):
             return False
-        models = {
-            (provider_id.strip().lower(), model_id.strip().lower())
-            for entry in self.HOSTED_CREDITS_METERED_MODELS.split(",")
-            for provider_id, separator, model_id in [entry.partition(":")]
-            if separator and provider_id.strip() and model_id.strip()
-        }
-        return (provider.strip().lower(), model_name.strip().lower()) in models
+        return (provider.strip().lower(), model_name.strip().lower()) in _metered_models(
+            self.HOSTED_CREDITS_METERED_MODELS
+        )
 
     def get_model_credits(self, model_name: str) -> int:
         """

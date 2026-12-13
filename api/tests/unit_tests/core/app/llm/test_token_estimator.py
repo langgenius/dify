@@ -1,5 +1,6 @@
 import pytest
 import tiktoken
+from pydantic import JsonValue
 from tiktoken.registry import ENCODINGS
 
 from core.app.llm.token_estimator import (
@@ -87,6 +88,23 @@ def test_structured_text_and_opaque_media_use_local_conservative_allowance() -> 
 
 def test_unknown_content_block_uses_context_bound() -> None:
     assert _estimate_content_block({"type": "future-media", "data": "opaque"}, None, 128000) >= 128000
+
+
+def test_agent_wire_messages_budget_text_tools_and_opaque_media_without_rewriting() -> None:
+    text: dict[str, JsonValue] = {"type": "text", "data": "read the attachment", "future_field": "opaque"}
+    image: dict[str, JsonValue] = {"type": "image", "base64_data": "A" * 4096}
+    text_content: list[JsonValue] = [text]
+    mixed_content: list[JsonValue] = [text, image]
+    prompt = AssistantPromptMessage(content="choose a tool", name="agent").model_dump(mode="json")
+    text_only = estimate_input_tokens(
+        model_name="unknown", prompt_messages=[prompt, {"role": "user", "content": text_content}]
+    )
+    with_media = estimate_input_tokens(
+        model_name="unknown", prompt_messages=[prompt, {"role": "user", "content": mixed_content}]
+    )
+    assert 0 < text_only < DEFAULT_METERED_CONTEXT_SIZE
+    assert with_media - text_only == _estimate_content_block(image, None, DEFAULT_METERED_CONTEXT_SIZE)
+    assert text["future_field"] == "opaque"
 
 
 def test_local_tokenizer_counts_literal_text_with_integer_margin(monkeypatch: pytest.MonkeyPatch) -> None:

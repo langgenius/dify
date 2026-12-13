@@ -81,7 +81,7 @@ def observe_raw_chunks(inner: Iterator[LLMResultChunk], tracker: RawLLMUsageTrac
 def stream_with_usage_capture(
     invoke: Callable[[], Generator[LLMResultChunk]],
     tracker: RawLLMUsageTracker,
-    on_finish: Callable[[RawLLMUsageTracker], None],
+    on_finish: Callable[[RawLLMUsageTracker, bool], None],
 ) -> Generator[LLMResultChunk]:
     """Advance a runtime-backed stream lazily and finalize once after closing it.
 
@@ -89,9 +89,10 @@ def stream_with_usage_capture(
     are deliberately not observed. Invoke is called on first advancement, so
     reservation should also be lazy. A consumer stopping early must close the
     started generator (e.g. contextlib.closing around a for-loop).
-    on_finish receives the tracker even on invocation/iteration/close failure.
+    on_finish receives the tracker and whether consumption and closure both succeeded.
     """
     inner = None
+    successful = False
     try:
         with capture_raw_llm_usage(tracker):
             inner = invoke()
@@ -105,17 +106,19 @@ def stream_with_usage_capture(
                 yield chunk
             else:
                 raise TypeError("Streaming LLM invocation yielded a non-chunk value.")
+        successful = True
     finally:
         try:
-            if inner is not None:
-                with capture_raw_llm_usage(tracker):
-                    inner.close()
-        finally:
             try:
-                # Graphon currently wraps the runtime iterator in a regular
-                # for-loop and does not explicitly close that iterator on stop.
-                # Close any still-owned raw source before settlement.
+                if inner is not None:
+                    with capture_raw_llm_usage(tracker):
+                        inner.close()
+            finally:
+                # Graphon may leave the upstream iterator open on early stop.
                 with capture_raw_llm_usage(tracker):
                     tracker.close_raw_streams()
-            finally:
-                on_finish(tracker)
+        except BaseException:
+            successful = False
+            raise
+        finally:
+            on_finish(tracker, successful)
