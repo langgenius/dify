@@ -28,6 +28,7 @@ from repositories.log_deletion.task_repository import (
     lock_active_log_deletion_task_in_session,
     record_log_deletion_batch_progress_in_session,
     row_to_log_deletion_task_agg,
+    translate_log_deletion_db_errors,
 )
 from repositories.log_deletion.workflow_run_cleanup import (
     TERMINAL_WORKFLOW_RUN_STATUSES,
@@ -234,6 +235,7 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
         return LogDeletionPreviewResult(log_count=count, row_count=count)
 
     @override
+    @translate_log_deletion_db_errors()
     def delete_next_batch(
         self,
         *,

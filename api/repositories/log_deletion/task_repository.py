@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import override
 
+from psycopg2.errors import DeadlockDetected, LockNotAvailable, SerializationFailure
+from pymysql.constants import ER
+from pymysql.err import OperationalError as PyMySQLOperationalError
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.orm import Session, sessionmaker
 
 from domain.log_deletion import (
@@ -22,6 +28,7 @@ from domain.log_deletion import (
 from models.log_deletion import AppLogDeletionTask
 from models.model import App
 from services.log_deletion.errors import (
+    LogDeletionRetryableError,
     LogDeletionTaskInProgressError,
     LogDeletionTaskNotCancelableAppError,
     LogDeletionTaskNotFoundError,
@@ -29,6 +36,34 @@ from services.log_deletion.errors import (
 from services.log_deletion.ports import LogDeletionTaskStore
 
 _ACTIVE_STATUSES = (LogDeletionStatus.PENDING.value, LogDeletionStatus.PROCESSING.value)
+
+
+def _is_transient_db_error(error: DBAPIError | SQLAlchemyTimeoutError) -> bool:
+    """Only retry pool timeouts, invalidated connections and known transaction conflicts."""
+    if isinstance(error, SQLAlchemyTimeoutError) or error.connection_invalidated:
+        return True
+    original = error.orig
+    if isinstance(original, (DeadlockDetected, LockNotAvailable, SerializationFailure)):
+        return True
+    return bool(
+        isinstance(original, PyMySQLOperationalError)
+        and original.args
+        and original.args[0] in (ER.LOCK_WAIT_TIMEOUT, ER.LOCK_DEADLOCK)
+    )
+
+
+@contextmanager
+def translate_log_deletion_db_errors() -> Generator[None]:
+    """Wrap claimed-task operations outside their sessions so rollback precedes redispatch.
+
+    Leave permanent errors unchanged. Retry messages are persisted and must omit SQL and parameters.
+    """
+    try:
+        yield
+    except (DBAPIError, SQLAlchemyTimeoutError) as error:
+        if not _is_transient_db_error(error):
+            raise
+        raise LogDeletionRetryableError("Temporary database error during log deletion.") from error
 
 
 def _row_to_agg(row: AppLogDeletionTask) -> LogDeletionTaskAgg:
@@ -325,6 +360,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
             return agg
 
     @override
+    @translate_log_deletion_db_errors()
     def prepare_next_batch(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
         with self._session_factory.begin() as session:
             row = _lock_task_row(session, task_id=task_id)
@@ -339,6 +375,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
             return agg
 
     @override
+    @translate_log_deletion_db_errors()
     def complete(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
         with self._session_factory.begin() as session:
             row = _lock_task_row(session, task_id=task_id)
@@ -353,6 +390,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
             return agg
 
     @override
+    @translate_log_deletion_db_errors()
     def finish_canceled(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
         with self._session_factory.begin() as session:
             row = _lock_task_row(session, task_id=task_id)

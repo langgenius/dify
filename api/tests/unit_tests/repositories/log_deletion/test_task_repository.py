@@ -6,7 +6,12 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.orm import Session, sessionmaker
+from psycopg2.errors import DeadlockDetected, QueryCanceled, SerializationFailure
+from pymysql.err import OperationalError as PyMySQLOperationalError
+from sqlalchemy import event
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from domain.log_deletion import (
     ConversationAnnotationFilter,
@@ -24,6 +29,7 @@ from repositories.log_deletion import (
     record_log_deletion_batch_progress_in_session,
 )
 from services.log_deletion.errors import (
+    LogDeletionRetryableError,
     LogDeletionTaskInProgressError,
     LogDeletionTaskNotCancelableAppError,
     LogDeletionTaskNotFoundError,
@@ -52,6 +58,40 @@ def _make_workflow_task(*, app_id: str = _APP_ID, now: datetime, tenant_id: str 
         now=now,
         estimated_count=42,
     )
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (OperationalError(None, None, DeadlockDetected()), LogDeletionRetryableError),
+        (OperationalError(None, None, SerializationFailure()), LogDeletionRetryableError),
+        (OperationalError(None, None, PyMySQLOperationalError(1205, "timeout")), LogDeletionRetryableError),
+        (OperationalError(None, None, PyMySQLOperationalError(1213, "deadlock")), LogDeletionRetryableError),
+        (DBAPIError("sensitive SQL", None, OSError(), connection_invalidated=True), LogDeletionRetryableError),
+        (SQLAlchemyTimeoutError("pool timeout"), LogDeletionRetryableError),
+        (OperationalError(None, None, PyMySQLOperationalError(1045, "access denied")), OperationalError),
+        (OperationalError(None, None, QueryCanceled()), OperationalError),
+        (IntegrityError(None, None, ValueError()), IntegrityError),
+    ],
+)
+def test_prepare_next_batch_only_translates_transient_database_errors(
+    sqlite_session_factory: sessionmaker[Session], error: Exception, expected: type[Exception]
+) -> None:
+    """Expose a safe retry message on transient failures and propagate other database failures unchanged."""
+    repo = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+
+    @event.listens_for(sqlite_session_factory, "do_orm_execute")
+    def fail_query(_state: ORMExecuteState) -> None:
+        """Fail the batch preparation query with the given driver error."""
+        raise error
+
+    with pytest.raises(expected) as caught:
+        repo.prepare_next_batch(task_id=str(uuid4()), claim_token="worker", now=datetime(2026, 6, 1))
+    if isinstance(caught.value, LogDeletionRetryableError):
+        assert str(caught.value) == "Temporary database error during log deletion."
+        assert caught.value.__cause__ is error
+    else:
+        assert caught.value is error
 
 
 def test_create_enforces_single_active_task_per_app_and_preserves_history(

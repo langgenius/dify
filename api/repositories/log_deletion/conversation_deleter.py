@@ -58,6 +58,7 @@ from repositories.log_deletion.task_repository import (
     lock_active_log_deletion_task_in_session,
     record_log_deletion_batch_progress_in_session,
     row_to_log_deletion_task_agg,
+    translate_log_deletion_db_errors,
 )
 from repositories.log_deletion.workflow_run_cleanup import (
     ACTIVE_WORKFLOW_RUN_STATUSES,
@@ -692,6 +693,7 @@ class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPrevi
         return LogDeletionPreviewResult(log_count=int(conversation_count or 0), row_count=int(message_count or 0))
 
     @override
+    @translate_log_deletion_db_errors()
     def delete_next_batch(
         self,
         *,
