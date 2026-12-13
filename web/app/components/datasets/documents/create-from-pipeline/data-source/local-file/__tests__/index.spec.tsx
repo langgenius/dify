@@ -102,7 +102,12 @@ it.each([
       )
       await user.click(screen.getByText('data.csv'))
       expect(store.getState().currentLocalFile?.id).toBe('csv-file')
-      expect(upload).toHaveBeenCalledOnce()
+      expect(upload).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ data: expect.any(FormData) }),
+        false,
+        undefined,
+        '?source=knowledge_pipeline',
+      )
     } else {
       expect(
         await screen.findByText('datasetCreation.stepOne.uploader.validation.typeError'),

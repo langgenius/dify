@@ -1,6 +1,5 @@
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Literal
 from uuid import UUID
 
 from flask import request
@@ -22,6 +21,7 @@ from controllers.common.errors import (
 from controllers.common.fields import AllowedExtensionsResponse, TextContentResponse
 from controllers.common.schema import JsonResponseWithStatus, register_response_schema_models
 from controllers.console import console_ns
+from controllers.console.file_upload_source import FileUploadSource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     account_initialization_required,
@@ -61,17 +61,14 @@ FILE_UPLOAD_PARAMS = {
         "description": "Optional upload source",
         "in": "formData",
         "type": "string",
-        "enum": ["datasets"],
+        "enum": [source.value for source in FileUploadSource],
         "required": False,
     },
 }
 
 
-def _parse_file_upload() -> tuple[FileStorage, str, Literal["datasets"] | None]:
+def _parse_file_upload() -> tuple[FileStorage, str, FileUploadSource | None]:
     """Validate multipart shape before checking source-specific permissions."""
-    source_str = request.args.get("source") or request.form.get("source")
-    source: Literal["datasets"] | None = "datasets" if source_str == "datasets" else None
-
     if "file" not in request.files:
         raise NoFileUploadedError()
 
@@ -82,7 +79,19 @@ def _parse_file_upload() -> tuple[FileStorage, str, Literal["datasets"] | None]:
     if not file.filename:
         raise FilenameNotExistsError()
 
-    return file, file.filename, source
+    return file, file.filename, FileUploadSource.from_request()
+
+
+def _read_upload_content(file: FileStorage, *, knowledge_pipeline_limit: int | None) -> bytes:
+    """Read the admitted upload, capping pipeline files even when a media limit is higher."""
+    if knowledge_pipeline_limit is None:
+        return file.stream.read()
+
+    max_bytes = knowledge_pipeline_limit * 1024 * 1024
+    content = file.stream.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        raise services.errors.file.FileTooLargeError()
+    return content
 
 
 @contextmanager
@@ -98,37 +107,42 @@ def _file_upload_errors() -> Generator[None]:
 
 
 def upload_file_from_request(*, current_user: Account, resource_tenant_id: str | None = None) -> UploadFile:
-    """Validate the multipart request and persist the file under the requested resource tenant."""
+    """Require editor access for knowledge uploads and persist within the resource tenant's limits."""
     file, filename, source = _parse_file_upload()
-    if source == "datasets" and not current_user.is_dataset_editor:
+    if source is not None and not current_user.is_dataset_editor:
         raise Forbidden()
 
     default_file_size_limit = (
         FeatureService.get_knowledge_file_size_limit(resource_tenant_id or current_user.current_tenant_id)
-        if source == "datasets"
+        if source is not None
         else None
     )
 
     with _file_upload_errors():
         return application_services().files.upload_file(
             filename=filename,
-            content=file.stream.read(),
+            content=_read_upload_content(
+                file,
+                knowledge_pipeline_limit=(
+                    default_file_size_limit if source is FileUploadSource.KNOWLEDGE_PIPELINE else None
+                ),
+            ),
             mimetype=file.mimetype,
             user=current_user,
             tenant_id=resource_tenant_id,
-            source=source,
+            source="datasets" if source is FileUploadSource.DATASETS else None,
             default_file_size_limit=default_file_size_limit,
         )
 
 
 def upload_file_from_request_context(*, request_context: RequestContext, resource_tenant_id: str) -> FileUploadResult:
-    """Admit a Console upload and pass only its creator and resource owner to storage."""
+    """Require editor access for knowledge uploads and persist for the admitted actor and resource owner."""
     file, filename, source = _parse_file_upload()
-    if source == "datasets" and not current_account_with_tenant().account.is_dataset_editor:
+    if source is not None and not current_account_with_tenant().account.is_dataset_editor:
         raise Forbidden()
 
     default_file_size_limit = (
-        FeatureService.get_knowledge_file_size_limit(resource_tenant_id) if source == "datasets" else None
+        FeatureService.get_knowledge_file_size_limit(resource_tenant_id) if source is not None else None
     )
     actor = FileUploadActor(id=request_context.account_id, creator_role=CreatorUserRole.ACCOUNT)
     with _file_upload_errors():
@@ -136,9 +150,14 @@ def upload_file_from_request_context(*, request_context: RequestContext, resourc
             actor=actor,
             resource_tenant_id=resource_tenant_id,
             filename=filename,
-            content=file.stream.read(),
+            content=_read_upload_content(
+                file,
+                knowledge_pipeline_limit=(
+                    default_file_size_limit if source is FileUploadSource.KNOWLEDGE_PIPELINE else None
+                ),
+            ),
             mimetype=file.mimetype,
-            source=source,
+            source="datasets" if source is FileUploadSource.DATASETS else None,
             default_file_size_limit=default_file_size_limit,
         )
 

@@ -15,6 +15,7 @@ from controllers.common.rbac import RBACPermission, RBACResourceScope
 from controllers.common.wraps import rbac_permission_required
 from controllers.console.auth.error import AuthenticationFailedError, EmailCodeError
 from controllers.console.error import PaidPlanRequiredError
+from controllers.console.file_upload_source import FileUploadSource
 from controllers.console.workspace.error import AccountNotInitializedError
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
@@ -248,13 +249,9 @@ def cloud_edition_billing_resource_check[**P, R](resource: str) -> Callable[[Cal
             elif resource == "apps" and 0 < apps.limit <= apps.size:
                 abort(403, "The number of apps has reached the limit of your subscription.")
             elif resource == "documents" and 0 < documents_upload_quota.limit <= documents_upload_quota.size:
-                # The api of file upload is used in the multiple places,
-                # so we need to check the source of the request from datasets
-                source = request.args.get("source") or request.form.get("source")
-                if source == "datasets":
+                # Shared upload routes charge only uploads for knowledge ingestion.
+                if FileUploadSource.from_request() is not None:
                     abort(403, "The number of documents has reached the limit of your subscription.")
-                else:
-                    return view(*args, **kwargs)
             elif resource == "workspace_custom" and not features.can_replace_logo:
                 abort(403, "The workspace custom feature has reached the limit of your subscription.")
             elif resource == "annotation" and 0 < annotation_quota_limit.limit < annotation_quota_limit.size:

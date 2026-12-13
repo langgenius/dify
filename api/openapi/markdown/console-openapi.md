@@ -8137,7 +8137,7 @@ Run the scanner's connectivity check again and store the result
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets" }<br> |
+|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets", "knowledge_pipeline" }<br> |
 
 #### Responses
 
@@ -14401,7 +14401,7 @@ Remove one or more tag bindings from a target.
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets" }<br> |
+|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets", "knowledge_pipeline" }<br> |
 
 #### Responses
 

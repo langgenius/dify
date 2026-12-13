@@ -1,4 +1,5 @@
 'use client'
+import type { PostFilesUploadData } from '@dify/contracts/api/console/files/types.gen'
 import type { RefObject } from 'react'
 import type { CustomFile as File, FileItem } from '@/models/datasets'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
@@ -21,6 +22,7 @@ export type FileUploadConfig = {
 }
 
 type UseFileUploadOptions = {
+  source: NonNullable<PostFilesUploadData['body']['source']>
   fileList: FileItem[]
   prepareFileList: (files: FileItem[]) => void
   onFileUpdate: (fileItem: FileItem, progress: number, list: FileItem[]) => void
@@ -60,6 +62,7 @@ type FileWithPath = {
 } & File
 
 export const useFileUpload = ({
+  source,
   fileList,
   prepareFileList,
   onFileUpdate,
@@ -169,7 +172,7 @@ export const useFileUpload = ({
         },
         false,
         undefined,
-        '?source=datasets',
+        `?source=${source}`,
       )
         .then((res) => {
           const completeFile = {
@@ -194,7 +197,7 @@ export const useFileUpload = ({
         })
         .finally()
     },
-    [onFileUpdate, t],
+    [onFileUpdate, source, t],
   )
 
   const uploadBatchFiles = useCallback(
