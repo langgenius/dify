@@ -1788,7 +1788,7 @@ List durable Agent log deletion task history for this application.
 
 Submit an asynchronous task to delete live Agent web app logs.
 
-Deletion is irreversible. Uploads and tool-generated files used only by the deleted logs may also be removed. Copying a link or file ID into a chat message or another system does not keep the file. Saved annotations keep their question and answer text, but embedded images and links may stop working. Dify keeps files still used as attachments, file inputs, knowledge base sources, or skill assets. Download any files you need before deletion.
+Download any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.
 
 #### Request Body
 
@@ -1900,7 +1900,7 @@ List durable conversation log deletion task history for this application.
 
 Submit an asynchronous task to delete live conversation logs.
 
-Deletion is irreversible. Uploads and tool-generated files used only by the deleted logs may also be removed. Copying a link or file ID into a chat message or another system does not keep the file. Saved annotations keep their question and answer text, but embedded images and links may stop working. Dify keeps files still used as attachments, file inputs, knowledge base sources, or skill assets. Download any files you need before deletion.
+Download any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.
 
 #### Request Body
 
@@ -2012,7 +2012,7 @@ List durable workflow log deletion task history for this application.
 
 Submit an asynchronous task to delete live workflow logs.
 
-Deletion is irreversible. Uploads and tool-generated files used only by the deleted logs may also be removed. Copying a link or file ID into a chat message or another system does not keep the file. Saved annotations keep their question and answer text, but embedded images and links may stop working. Dify keeps files still used as attachments, file inputs, knowledge base sources, or skill assets. Download any files you need before deletion.
+Download any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.
 
 #### Request Body
 

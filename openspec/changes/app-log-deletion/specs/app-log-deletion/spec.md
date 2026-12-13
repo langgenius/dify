@@ -131,13 +131,21 @@ Dify SHALL delete eligible conversations with their messages and directly owned 
 
 ### Requirement: Reclaim files conservatively on a best-effort basis
 
-Dify SHOULD reclaim uploads and tool-generated files used exclusively by deleted logs. Dify SHALL preserve files with uncertain ownership or a surviving use such as an attachment, file input, knowledge base source, or skill asset. An image link, download link, or file ID in a saved annotation's question or answer alone SHALL NOT prevent reclamation. A failure to reclaim a file SHALL leave the committed log result and counts unchanged.
+Dify SHOULD reclaim uploads and tool files from deleted logs. It SHALL keep files with a protected or uncertain use, including conversation attachments and inputs, workflow definitions, active or paused runs, knowledge bases and skills. Finished run snapshots, inputs, outputs, node history and links or IDs in annotations alone SHALL NOT prevent reclamation. Cleanup failures SHALL leave committed log counts and results unchanged.
 
 #### Scenario: Keep a file used elsewhere
 
-- **GIVEN** a retained conversation, workflow, knowledge base, or skill also uses an upload or tool file from the selected conversation
+- **GIVEN** a retained conversation attachment, workflow definition, active or paused run, knowledge base, or skill also uses an upload or tool file from the selected conversation
 - **WHEN** cleanup removes the matching conversation and its file links
 - **THEN** the shared file stays available to its other users
+
+#### Scenario: Reuse an upload in two finished runs
+
+- **GIVEN** two runs of the same application used the same uploaded PDF and both have finished
+- **AND** no protected use of the PDF remains
+- **WHEN** cleanup deletes only the earlier run
+- **THEN** the later run and its log remain, but the PDF is eligible for reclamation
+- **AND** if cleanup removes the PDF, the later log cannot supply a working preview or download of that file
 
 #### Scenario: Save a model reply as an annotation
 
@@ -147,11 +155,11 @@ Dify SHOULD reclaim uploads and tool-generated files used exclusively by deleted
 - **THEN** the annotation keeps its question and answer text unchanged
 - **AND** the image and PDF remain eligible for reclamation, so the embedded image and download link may stop working
 
-#### Scenario: Warn operators about copied links
+#### Scenario: Warn operators to download files before deletion
 
 - **WHEN** an operator reads the Service API log deletion instructions
-- **THEN** the guidance explains that uploads and tool-generated files may be deleted even if a chat message, saved annotation, or external system contains a link or file ID
-- **AND** it advises operators to download independent copies of files they need to keep
+- **THEN** a brief notice advises them to download files they need before permanently deleting logs
+- **AND** it warns that uploads and generated files may be removed, breaking links and images in saved annotations or other completed workflow runs
 
 #### Scenario: File cleanup fails after log deletion
 

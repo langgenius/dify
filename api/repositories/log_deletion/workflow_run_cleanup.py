@@ -62,6 +62,8 @@ from models.workflow import (
     WorkflowRun,
 )
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.workflow.upload_file_references import get_referenced_upload_file_ids
+from services.entities.upload_file import UploadFileReferenceCandidate
 from services.file_reference_parser import TextLinkedUploadFileId, trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
@@ -194,52 +196,50 @@ def find_active_workflow_run_ids(
     session: Session,
     *,
     tenant_id: str,
-    run_ids: Sequence[str],
+    run_ids: Sequence[str] | None,
 ) -> set[str]:
-    """Return workflow run IDs that are currently active, paused, or awaiting human input."""
-    if not run_ids:
+    """Return active, paused or waiting run IDs in the tenant, propagating read errors.
+
+    A deletion batch passes its selected IDs. Only post-commit file cleanup uses
+    None to include active runs in other apps that might share a candidate.
+    """
+    if run_ids is not None and not run_ids:
         return set()
 
-    active_ids: set[str] = set(
-        session.scalars(
-            select(WorkflowRun.id).where(
-                WorkflowRun.tenant_id == tenant_id,
-                WorkflowRun.id.in_(run_ids),
-                WorkflowRun.status.notin_(TERMINAL_WORKFLOW_RUN_STATUSES),
-            )
-        )
+    runs = select(WorkflowRun.id).where(WorkflowRun.tenant_id == tenant_id)
+    pauses = select(WorkflowPause.workflow_run_id).where(WorkflowPause.resumed_at.is_(None))
+    forms = select(HumanInputForm.workflow_run_id).where(
+        HumanInputForm.tenant_id == tenant_id, HumanInputForm.status == HumanInputFormStatus.WAITING
     )
-    active_ids.update(
-        session.scalars(
-            select(WorkflowPause.workflow_run_id).where(
-                WorkflowPause.workflow_run_id.in_(run_ids),
-                WorkflowPause.resumed_at.is_(None),
-            )
-        )
+    v2_forms = select(HitlV2Form.workflow_run_id).where(
+        HitlV2Form.tenant_id == tenant_id, HitlV2Form.status == HumanInputFormStatus.WAITING
     )
-    active_ids.update(
-        run_id
-        for run_id in session.scalars(
-            select(HumanInputForm.workflow_run_id).where(
-                HumanInputForm.tenant_id == tenant_id,
-                HumanInputForm.workflow_run_id.in_(run_ids),
-                HumanInputForm.status == HumanInputFormStatus.WAITING,
-            )
+    if run_ids is None:
+        runs = runs.where(WorkflowRun.status.in_(ACTIVE_WORKFLOW_RUN_STATUSES))
+        pauses = pauses.join(WorkflowRun, WorkflowRun.id == WorkflowPause.workflow_run_id).where(
+            WorkflowRun.tenant_id == tenant_id
         )
-        if run_id is not None
+        return {run_id for run_id in session.scalars(runs.union_all(pauses, forms, v2_forms)) if run_id is not None}
+
+    # A conversation batch may reference many runs. Keep each ID list in a separate statement.
+    queries = (
+        runs.where(WorkflowRun.id.in_(run_ids), WorkflowRun.status.notin_(TERMINAL_WORKFLOW_RUN_STATUSES)),
+        pauses.where(WorkflowPause.workflow_run_id.in_(run_ids)),
+        forms.where(HumanInputForm.workflow_run_id.in_(run_ids)),
+        v2_forms.where(HitlV2Form.workflow_run_id.in_(run_ids)),
     )
-    active_ids.update(
-        run_id
-        for run_id in session.scalars(
-            select(HitlV2Form.workflow_run_id).where(
-                HitlV2Form.tenant_id == tenant_id,
-                HitlV2Form.workflow_run_id.in_(run_ids),
-                HitlV2Form.status == HumanInputFormStatus.WAITING,
-            )
-        )
-        if run_id is not None
-    )
-    return active_ids
+    return {run_id for query in queries for run_id in session.scalars(query) if run_id is not None}
+
+
+def get_log_deletion_workflow_file_reference_ids(
+    session: Session, *, tenant_id: str, candidates: Sequence[UploadFileReferenceCandidate]
+) -> set[str]:
+    """Check locked files after a log batch commits, excluding finished run history.
+
+    Preserve the other workflow owners and propagate failures to abort reclamation.
+    """
+    active_ids = find_active_workflow_run_ids(session, tenant_id=tenant_id, run_ids=None)
+    return get_referenced_upload_file_ids(session, tenant_id=tenant_id, candidates=candidates, run_ids=active_ids)
 
 
 def find_shared_workflow_run_ids(

@@ -83,7 +83,11 @@ Clear the conversation and message links on `message_annotations` before deletin
 
 ### 5. Reclaim resources after commit on a best-effort basis
 
-Collect candidates only from logs selected for deletion. Use `UploadFileReclaimer` to check surviving file uses, including attachments and file inputs stored in structured payloads. A tool file's originating conversation alone does not establish exclusive ownership. Keep shared or uncertain files, even if that leaves unused storage.
+Collect candidates only from logs selected for deletion. Use `UploadFileReclaimer` to check retained conversation attachments and file inputs, workflow definitions and variables, active executions, and other owners such as knowledge bases and skills. Keep files when a protected use is uncertain. A tool file's originating conversation alone does not establish exclusive ownership.
+
+Only log deletion excludes finished workflow history from file ownership checks. Check scheduled, running and paused runs, including unresolved pauses and pending human input. Apply the same scope to run snapshots, node payloads and externally stored node content. Retain direct storage associations and draft state. Ordinary file deletion and orphan maintenance keep their existing checks.
+
+This avoids searching every finished run's graph, inputs, outputs and node data for each batch of files. If two finished runs reuse one upload, deleting the first can leave the second run intact with an unavailable file. A signed link can expire while the original file still exists. Once the original is removed, issuing a new link cannot recover it.
 
 Detaching an annotation leaves its question and answer text unchanged. Log cleanup does not scan annotation or chat text for file links or IDs. A link alone neither makes a file a cleanup candidate nor protects it from reclamation. If cleanup removes the underlying file, an embedded image or download link in a saved reply may stop working.
 

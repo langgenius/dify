@@ -23,6 +23,7 @@ from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.knowledge.upload_file_references import (
     get_referenced_upload_file_ids as get_knowledge_file_reference_ids,
 )
+from repositories.log_deletion.workflow_run_cleanup import get_log_deletion_workflow_file_reference_ids
 from repositories.workflow.human_input.upload_file_references import (
     get_referenced_upload_file_ids as get_human_input_file_reference_ids,
 )
@@ -37,11 +38,6 @@ from services.file_service import FileService
 from services.file_upload_policy import configured_file_upload_policy
 from services.system_feature_service import SystemFeatureService
 
-_KNOWLEDGE_AND_WORKFLOW_QUERIES: tuple[UploadFileReferenceQuery, ...] = (
-    get_knowledge_file_reference_ids,
-    get_workflow_file_reference_ids,
-    get_human_input_file_reference_ids,
-)
 _APP_AND_WORKSPACE_QUERIES: tuple[UploadFileReferenceQuery, ...] = (
     get_app_file_reference_ids,
     get_agent_file_reference_ids,
@@ -53,7 +49,13 @@ _APP_AND_WORKSPACE_QUERIES: tuple[UploadFileReferenceQuery, ...] = (
 def upload_file_reference_queries(*, scan_full_chat_history: bool) -> tuple[UploadFileReferenceQuery, ...]:
     """Check knowledge and workflow owners before reading chat history for remaining uploads."""
     chat_query = partial(get_message_file_reference_ids, scan_full_history=scan_full_chat_history)
-    return (*_KNOWLEDGE_AND_WORKFLOW_QUERIES, chat_query, *_APP_AND_WORKSPACE_QUERIES)
+    return (
+        get_knowledge_file_reference_ids,
+        get_workflow_file_reference_ids,
+        get_human_input_file_reference_ids,
+        chat_query,
+        *_APP_AND_WORKSPACE_QUERIES,
+    )
 
 
 def _extract_text(file: UploadFileRecord) -> str:
@@ -103,7 +105,9 @@ def build_log_deletion_file_reclaimer(*, session_factory: sessionmaker[Session])
         files=UploadFileRepository(session_factory=session_factory),
         reference_queries=(
             get_log_deletion_file_reference_ids,
-            *_KNOWLEDGE_AND_WORKFLOW_QUERIES,
+            get_knowledge_file_reference_ids,
+            get_log_deletion_workflow_file_reference_ids,
+            get_human_input_file_reference_ids,
             *_APP_AND_WORKSPACE_QUERIES,
         ),
     )

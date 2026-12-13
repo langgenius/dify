@@ -2,9 +2,9 @@
 
 import json
 import logging
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, or_, select, true
 from sqlalchemy.orm import Session
 
 from extensions.ext_storage import storage
@@ -130,12 +130,13 @@ def _opaque_payload_keys(
     session: Session,
     *,
     tenant_id: str,
+    node_scope: ColumnElement[bool],
 ) -> Generator[str]:
     """Yield tenant-owned opaque keys in bounded pages under owner-row locks.
 
     Preconditions: the caller holds candidate file locks in this transaction.
-    Postconditions: exhausting the iterator visits every live owner source,
-    regardless of tenant size. Keyset pagination bounds each result buffer;
+    Postconditions: exhausting the iterator visits in-scope node payloads,
+    bound drafts and open pauses. Keyset pagination bounds each result buffer;
     owner locks remain held until the caller commits or rolls back. Storage
     keys may repeat across owners. Query errors propagate without authorizing
     deletion. New references are fenced by the candidate file locks.
@@ -153,6 +154,7 @@ def _opaque_payload_keys(
             UploadFile.tenant_id == tenant_id,
             WorkflowNodeExecutionOffload.tenant_id == tenant_id,
             WorkflowNodeExecutionModel.tenant_id == tenant_id,
+            node_scope,
         )
         .with_for_update(read=True, nowait=True)
     )
@@ -195,7 +197,7 @@ def _opaque_payload_keys(
 
 
 def _candidate_ids_maybe_referenced_by_opaque_payloads(
-    session: Session,
+    keys: Generator[str],
     *,
     tenant_id: str,
     candidates: Sequence[UploadFileReferenceCandidate],
@@ -212,7 +214,6 @@ def _candidate_ids_maybe_referenced_by_opaque_payloads(
 
     referenced: set[str] = set()
     remaining = tuple(candidates)
-    keys = _opaque_payload_keys(session, tenant_id=tenant_id)
 
     # Keep the candidate and owner-row locks while reading immutable payloads;
     # releasing either side before parsing would reopen the attach/delete race.
@@ -248,14 +249,24 @@ def get_referenced_upload_file_ids(
     *,
     tenant_id: str,
     candidates: Sequence[UploadFileReferenceCandidate],
+    run_ids: Collection[str] | None = None,
 ) -> set[str]:
-    """Return candidates retained by workflow definitions and execution state."""
+    """Check locked candidates against tenant-owned workflow data in the caller's transaction.
+
+    By default all execution history counts. Log deletion supplies the runs that
+    still need their files. Standalone debug nodes, definitions, variables and
+    direct storage associations remain protected in either case. Read failures
+    propagate so the caller retains the candidates.
+    """
 
     if not candidates:
         return set()
 
+    run_scope = true() if run_ids is None else WorkflowRun.id.in_(run_ids)
+    node_run_id = WorkflowNodeExecutionModel.workflow_run_id
+    node_scope = true() if run_ids is None else or_(node_run_id.is_(None), node_run_id.in_(run_ids))
     referenced = _candidate_ids_maybe_referenced_by_opaque_payloads(
-        session,
+        _opaque_payload_keys(session, tenant_id=tenant_id, node_scope=node_scope),
         tenant_id=tenant_id,
         candidates=candidates,
     )
@@ -293,6 +304,7 @@ def get_referenced_upload_file_ids(
             select(*run_columns)
             .where(
                 WorkflowRun.tenant_id == tenant_id,
+                run_scope,
                 payload_reference_predicate(run_columns, remaining),
             )
             .with_for_update(read=True, nowait=True)
@@ -312,6 +324,7 @@ def get_referenced_upload_file_ids(
             select(*execution_columns)
             .where(
                 WorkflowNodeExecutionModel.tenant_id == tenant_id,
+                node_scope,
                 payload_reference_predicate(execution_columns, remaining),
             )
             .with_for_update(read=True, nowait=True)

@@ -30,7 +30,9 @@ The current milestone covers the Service API and its Console access setting. Ste
 ## 3. Workflow Log Cleanup (Step 3)
 
 - [x] 3.1 Delete eligible live workflow runs and directly owned execution records in batches. Skip active or shared runs. Attempt storage and upload reclamation after committing the batch.
-  - Verify with `test_workflow_deleter.py` covering filters, cutoff, active and shared runs, shared uploads, tied timestamps, preview timeout, cancellation, lease loss, and post-commit cleanup errors.
+  - Verify with `test_workflow_deleter.py` covering filters, cutoff, active and shared runs, uploads reused by finished runs, tied timestamps, preview timeout, cancellation, lease loss, and post-commit cleanup errors.
+- [x] 3.2 Limit run and node reference checks to active runs and standalone debug nodes during log deletion. Keep ordinary file cleanup unchanged.
+  - Verify all seven run statuses in `test_upload_file_repository.py`, including workflow defaults, inline node data and externally stored payloads.
 
 ## 4. Conversation, Chatflow & Completion Log Cleanup (Step 4)
 
@@ -48,7 +50,7 @@ The current milestone covers the Service API and its Console access setting. Ste
 - [x] 6.1 Implement `api/controllers/service_api/app/log_deletion.py` (`preview`, `create`, `list`, `get`, `cancel`) with `service_api_app_admission`, `enable_api` + `enable_api_log_deletion` + Cloud paid-plan runtime checks (including post-downgrade rejection), strict no-default filter schemas (`extra="forbid"`, mandatory UTC bounds, `end_user_session_ids`, workflow non-terminal status rejection), and OpenAPI schema registration.
   - Verification: Targeted Service API HTTP tests (`test_log_deletion.py`) and OpenAPI contract tests (`test___init__.py`) covering `ApiToken`, `ResourceAccessToken` (`X-Dify-App-ID`), toggle disabled (`403`), `enable_api=False` (`403`), Cloud free/downgraded (`403` `paid_plan_required`), billing unavailable (`503`), mode mismatch / unsupported mode (`400`), missing/undeclared/naive/non-terminal filter (`400`), active task conflict (`409`), cancel terminal (`409`), and end-to-end preview/create/get/list/cancel flows across conversation, workflow, and agent routes.
 
-- [x] 6.2 Document file cleanup in the Service API. Explain that copied links and IDs do not preserve files and that images and links in saved annotations may stop working. Recommend downloading files before deletion.
+- [x] 6.2 Keep the Service API warning brief. Recommend downloading files first and explain how file removal can affect saved annotations and other completed workflow runs.
   - Verify all three deletion descriptions in `test_log_deletion.py`.
 
 ## 7. Console API Surface (Step 7 — Deferred)
@@ -61,4 +63,4 @@ The current milestone covers the Service API and its Console access setting. Ste
 - [x] 8.1 Regenerate `@dify/contracts` oRPC/OpenAPI clients, add Console cache policy for `apps.byAppId.apiLogDeletionEnable`, add localized i18n keys across all 25 locales, and add the per-app "Allow Service API log deletion" toggle to both App and New Agent Service API access cards (with Owner/Admin + RBAC visibility gating, Cloud paid-plan upgrade gating, and downgrade-safe disable).
   - Verification: Targeted Vitest unit & Chromium Browser Mode tests (`--maxWorkers=2`), `packages/contracts` & `web` TypeScript type-check, `vp check`, `lint:browser-spec-policy`, and `i18n:check`.
 - [ ] 8.2 (Deferred with Step 7) Implement Console log-deletion preview confirmation modal, active task progress banner, and result notifications across Conversation, Workflow, and Agent log pages.
-  - In the confirmation modal, explain that links and file IDs alone do not preserve files, even in saved annotations. Advise operators to download files they need before deletion.
+  - In the confirmation modal, explain that links, saved annotations and reuse in another finished run do not preserve files. Advise operators to download files they need before deletion.

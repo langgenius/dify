@@ -280,26 +280,33 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
     collector = _RecordingWorkspaceCollector()
 
     with sqlite_session_factory.begin() as session:
-        # Exclusive and shared UploadFiles.
+        # Files used only by finished runs and one shared with an active run.
         exclusive_offload_file = _seed_upload_file(session, blob_store, key="upload_files/exclusive-offload.json")
         exclusive_hitl_file = _seed_upload_file(session, blob_store, key="upload_files/exclusive-hitl.txt")
-        exclusive_input_file = _seed_upload_file(session, blob_store, key="upload_files/exclusive-input.txt")
+        reused_file = _seed_upload_file(session, blob_store, key="upload_files/reused-input.txt")
         exclusive_lease_file = _seed_upload_file(session, blob_store, key="upload_files/exclusive-lease.txt")
         shared_file = _seed_upload_file(session, blob_store, key="upload_files/shared-across-runs.txt")
 
         # Target terminal run with every dependent table populated.
         run_inputs = json.dumps(
             {
-                "exclusive": {"transfer_method": "local_file", "upload_file_id": exclusive_input_file.id},
+                "reused": {"transfer_method": "local_file", "upload_file_id": reused_file.id},
                 "shared": {"transfer_method": "local_file", "upload_file_id": shared_file.id},
             }
         )
         target_run = _seed_workflow_run(session, created_at=t0, inputs=run_inputs)
 
-        # Surviving run outside the deletion window still referencing shared_file.
+        # A finished run outside the window reuses both files. Only the active run protects its input.
         surviving_run = _seed_workflow_run(
             session,
             created_at=t0 + timedelta(days=20),
+            inputs=run_inputs,
+        )
+        _seed_workflow_run(
+            session,
+            app_id=_OTHER_APP_ID,
+            created_at=t0,
+            status=WorkflowExecutionStatus.RUNNING,
             inputs=json.dumps({"shared": {"transfer_method": "local_file", "upload_file_id": shared_file.id}}),
         )
 
@@ -601,10 +608,10 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
         workspace_id = workspace.id
         target_run_id = target_run.id
         surviving_run_id = surviving_run.id
-        exclusive_ids = {
+        reclaimed_ids = {
             exclusive_offload_file.id,
             exclusive_hitl_file.id,
-            exclusive_input_file.id,
+            reused_file.id,
             exclusive_lease_file.id,
         }
         shared_file_id = shared_file.id
@@ -663,7 +670,9 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
     # Verify every single dependent row was permanently deleted while surviving & archive data remain intact.
     with sqlite_session_factory() as session:
         assert session.get(WorkflowRun, target_run_id) is None
-        assert session.get(WorkflowRun, surviving_run_id) is not None
+        surviving = session.get(WorkflowRun, surviving_run_id)
+        assert surviving is not None
+        assert surviving.inputs == run_inputs
         target_app_logs = session.scalar(
             select(func.count(WorkflowAppLog.id)).where(WorkflowAppLog.workflow_run_id == target_run_id)
         )
@@ -701,8 +710,7 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
         assert ws_after.status == AgentWorkingResourceStatus.RETIRED
         assert collector.collected == [(_TENANT_ID, (workspace_id,))]
 
-        # Exclusive UploadFiles and blobs removed; shared UploadFile and blob preserved!
-        for file_id in exclusive_ids:
+        for file_id in reclaimed_ids:
             assert session.get(UploadFile, file_id) is None
         assert session.get(UploadFile, shared_file_id) is not None
 
@@ -710,7 +718,7 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
     assert temp_lease_key in blob_store.deleted
     assert "upload_files/exclusive-offload.json" in blob_store.deleted
     assert "upload_files/exclusive-hitl.txt" in blob_store.deleted
-    assert "upload_files/exclusive-input.txt" in blob_store.deleted
+    assert "upload_files/reused-input.txt" in blob_store.deleted
     assert "upload_files/exclusive-lease.txt" in blob_store.deleted
     assert "upload_files/shared-across-runs.txt" in blob_store.blobs
 

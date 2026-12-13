@@ -447,11 +447,8 @@ _COMMON_LOG_DELETION_ERRORS = (
 
 
 _FILE_CLEANUP_NOTICE = (
-    "Deletion is irreversible. Uploads and tool-generated files used only by the deleted logs may also be removed. "
-    "Copying a link or file ID into a chat message or another system does not keep the file. "
-    "Saved annotations keep their question and answer text, but embedded images and links may stop working. "
-    "Dify keeps files still used as attachments, file inputs, knowledge base sources, or skill assets. "
-    "Download any files you need before deletion."
+    "Download any files you need first. Log deletion is permanent and may also remove uploaded or generated files. "
+    "Links and images in saved annotations or other completed workflow runs may break."
 )
 
 
