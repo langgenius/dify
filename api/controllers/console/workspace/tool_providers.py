@@ -1,8 +1,9 @@
 import io
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
-from typing import Any, Literal, cast
+from types import TracebackType
+from typing import Any, Literal, Protocol, Self, cast
 from urllib.parse import urlparse
 
 from flask import make_response, redirect, request, send_file
@@ -44,11 +45,13 @@ from controllers.console.wraps import (
     with_current_user,
 )
 from core.db.session_factory import session_factory
-from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
+from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration, MCPProviderEntity
 from core.entities.provider_entities import ProviderConfig
 from core.mcp.auth.auth_flow import auth, handle_callback
+from core.mcp.entities import AuthResult, OAuthCallbackState
 from core.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
 from core.mcp.mcp_client import MCPClient
+from core.mcp.types import OAuthTokens
 from core.plugin.entities.plugin_daemon import CredentialType, PluginOAuthAuthorizationUrlResponse
 from core.plugin.impl.oauth import OAuthHandler
 from core.tools.entities.api_entities import (
@@ -1554,6 +1557,43 @@ class ToolProviderMCPApi(Resource):
         return SimpleResultResponse(result="success").model_dump(mode="json")
 
 
+class _MCPClientContext(Protocol):
+    def __enter__(self) -> Self: ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool | None: ...
+
+
+class _MCPClientFactory(Protocol):
+    def __call__(
+        self,
+        *,
+        server_url: str,
+        headers: dict[str, str],
+        timeout: float | None,
+        sse_read_timeout: float | None,
+    ) -> _MCPClientContext: ...
+
+
+class _MCPAuthHandler(Protocol):
+    def __call__(
+        self,
+        provider: MCPProviderEntity,
+        authorization_code: str | None = None,
+        *,
+        resource_metadata_url: str | None = None,
+        scope_hint: str | None = None,
+    ) -> AuthResult: ...
+
+
+class _MCPCallbackHandler(Protocol):
+    def __call__(self, state_key: str, authorization_code: str) -> tuple[OAuthCallbackState, OAuthTokens]: ...
+
+
 @console_ns.route("/workspaces/current/tool-provider/mcp/auth")
 class ToolMCPAuthApi(Resource):
     def __init__(
@@ -1561,9 +1601,13 @@ class ToolMCPAuthApi(Resource):
         api: Api | None = None,
         *,
         session_maker: sessionmaker[Session] | None = None,
+        mcp_client_factory: _MCPClientFactory = MCPClient,
+        auth_handler: _MCPAuthHandler = auth,
     ) -> None:
         super().__init__(api=api)
         self._session_maker = session_maker
+        self._mcp_client_factory = mcp_client_factory
+        self._auth_handler = auth_handler
 
     @console_ns.expect(console_ns.models[MCPAuthPayload.__name__])
     @console_ns.response(200, "MCP provider authorized successfully", console_ns.models[MCPAuthResponse.__name__])
@@ -1591,7 +1635,7 @@ class ToolMCPAuthApi(Resource):
         # Try to connect without active transaction
         try:
             # Use MCPClientWithAuthRetry to handle authentication automatically
-            with MCPClient(
+            with self._mcp_client_factory(
                 server_url=server_url,
                 headers=headers,
                 timeout=provider_entity.timeout,
@@ -1610,7 +1654,7 @@ class ToolMCPAuthApi(Resource):
         except MCPAuthError as e:
             try:
                 # Pass the extracted OAuth metadata hints to auth()
-                auth_result = auth(
+                auth_result = self._auth_handler(
                     provider_entity,
                     req_data.authorization_code,
                     resource_metadata_url=e.resource_metadata_url,
@@ -1679,6 +1723,15 @@ class ToolMCPListAllApi(Resource):
 
 @console_ns.route("/workspaces/current/tool-provider/mcp/update/<path:provider_id>")
 class ToolMCPUpdateApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        service_factory: Callable[[Session], MCPToolManageService] = MCPToolManageService,
+    ) -> None:
+        super().__init__(api=api)
+        self._service_factory = service_factory
+
     @console_ns.response(
         200, "MCP provider tools refreshed successfully", console_ns.models[ToolProviderApiEntityResponse.__name__]
     )
@@ -1689,7 +1742,7 @@ class ToolMCPUpdateApi(Resource):
     @with_current_tenant_id
     @with_session
     def get(self, session: Session, tenant_id: str, provider_id: str):
-        service = MCPToolManageService(session=session)
+        service = self._service_factory(session)
         tools = service.list_provider_tools(
             tenant_id=tenant_id,
             provider_id=provider_id,
@@ -1704,9 +1757,11 @@ class ToolMCPCallbackApi(Resource):
         api: Api | None = None,
         *,
         session_maker: sessionmaker[Session] | None = None,
+        callback_handler: _MCPCallbackHandler = handle_callback,
     ) -> None:
         super().__init__(api=api)
         self._session_maker = session_maker
+        self._callback_handler = callback_handler
 
     @console_ns.doc(params=query_params_from_model(MCPCallbackQuery))
     @console_ns.response(302, "Redirect to OAuth callback page")
@@ -1717,7 +1772,7 @@ class ToolMCPCallbackApi(Resource):
 
         # handle_callback reads Redis state and exchanges the OAuth code over HTTP;
         # keep that network I/O outside the database write transaction.
-        state_data, tokens = handle_callback(state_key, authorization_code)
+        state_data, tokens = self._callback_handler(state_key, authorization_code)
 
         maker = self._session_maker or session_factory.get_session_maker()
         with maker.begin() as session:
