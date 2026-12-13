@@ -33,7 +33,7 @@
   "settings.accessToken": "存取權杖",
   "settings.accessTokenDescription": "建立僅可存取指定應用和知識庫的 Service API 權杖。",
   "settings.agentStrategy": "Agent 策略",
-  "settings.billing": "賬單",
+  "settings.billing": "帳單",
   "settings.customEndpoint": "自訂端點",
   "settings.dataSource": "資料來源",
   "settings.extension": "擴充",

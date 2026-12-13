@@ -1,7 +1,7 @@
 {
   "embedding.childMaxTokens": "孩子",
   "embedding.completed": "嵌入已完成",
-  "embedding.custom": "自定義",
+  "embedding.custom": "自訂",
   "embedding.error": "嵌入發生錯誤",
   "embedding.hierarchical": "父子",
   "embedding.mode": "分段規則",
