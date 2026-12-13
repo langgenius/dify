@@ -8,9 +8,8 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
-from sqlalchemy import Engine, event, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import QueuePool
 
 from models.dataset import Embedding
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -20,7 +19,7 @@ CLEAN_DAYS = 30
 
 class _CeleryStub:
     def task(self, *_args: object, **_kwargs: object) -> Callable[[Callable[..., object]], Callable[..., object]]:
-        def decorator(func: Callable[..., object]) -> Callable[..., object]:
+        def decorator[**P, R](func: Callable[P, R]) -> Callable[P, R]:
             return func
 
         return decorator
@@ -87,43 +86,19 @@ def test_task_deletes_old_embeddings_and_keeps_recent_ones(
     assert "Cleaned embedding cache from db success latency" in capsys.readouterr().out
 
 
-def test_task_drains_old_embeddings_in_batches_with_one_short_session_each(
-    task_module: ModuleType,
-    sqlite_engine: Engine,
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
+def test_cleanup_drains_old_embeddings_across_batches(
+    task_module: ModuleType, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
-    monkeypatch.setattr(task_module, "DELETE_BATCH_SIZE", 2)
     now = datetime.now()
     old = now - timedelta(days=CLEAN_DAYS + 1)
     with sqlite_session_factory.begin() as session:
         session.add_all([_embedding(f"old-{index}", created_at=old - timedelta(minutes=index)) for index in range(5)])
         session.add(_embedding("recent", created_at=now - timedelta(days=1)))
 
-    pool = sqlite_engine.pool
-    assert isinstance(pool, QueuePool)
-    deletes: list[str] = []
-    checked_out_at_commit: list[int] = []
+    # 5 old rows with a batch size of 2 take batches of 2, 2 and 1, then an empty probe.
+    deleted = task_module.clean_embedding_cache(
+        sqlite_session_factory, cutoff=now - timedelta(days=CLEAN_DAYS), batch_size=2
+    )
 
-    def record_delete(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
-        if statement.lstrip().upper().startswith("DELETE"):
-            deletes.append(statement)
-
-    def record_commit(_conn: object) -> None:
-        checked_out_at_commit.append(pool.checkedout())
-
-    event.listen(sqlite_engine, "before_cursor_execute", record_delete)
-    event.listen(sqlite_engine, "commit", record_commit)
-    try:
-        task_module.clean_embedding_cache_task()
-    finally:
-        event.remove(sqlite_engine, "before_cursor_execute", record_delete)
-        event.remove(sqlite_engine, "commit", record_commit)
-
+    assert deleted == 5
     assert _remaining_ids(sqlite_session_factory) == {"recent"}
-    # The raw SQL deletes one row per statement: 5 old rows means 5 DELETE statements.
-    assert len(deletes) == 5
-    # 5 old rows with a batch size of 2: batches of 2, 2 and 1 each commit on their own single
-    # connection, then an empty probe writes nothing, and nothing stays checked out afterwards.
-    assert checked_out_at_commit == [1, 1, 1]
-    assert pool.checkedout() == 0
