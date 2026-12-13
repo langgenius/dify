@@ -124,8 +124,18 @@ class DatasetsHitTestingBase:
         current_user: Account | None = None,
         current_tenant_id: str | None = None,
     ) -> dict[str, Any]:
+        """Run retrieval after validation and let the request commit any query history.
+
+        The request session holds only admission reads, and the dataset and account
+        already have their retrieval settings and identity loaded. Return the connection
+        before provider I/O and reuse the session for post-retrieval work.
+        """
         try:
             current_user, _ = resolve_account_fallback(current_user, current_tenant_id)
+            if session.new or session.dirty or session.deleted:
+                raise RuntimeError("Hit testing requires a read-only admission session.")
+            # Close returns the connection and detaches the loaded dataset without expiring its fields.
+            session.close()
             response = HitTestingService.retrieve(
                 session=session,
                 dataset=dataset,

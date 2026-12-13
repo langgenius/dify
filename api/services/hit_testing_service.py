@@ -114,6 +114,12 @@ class HitTestingService:
         *,
         session: Session,
     ):
+        """Retrieve using loaded dataset settings and stage query history in the caller's session.
+
+        HTTP callers end the admission transaction before calling this method. Metadata
+        filtering finishes in its own session before provider I/O, and the caller still
+        owns the transaction for the query log.
+        """
         start = time.perf_counter()
 
         # get retrieval model , if the model is not setting , using default
@@ -130,17 +136,18 @@ class HitTestingService:
 
             metadata_filtering_conditions = MetadataFilteringCondition.model_validate(metadata_filtering_conditions_raw)
 
-            metadata_filter_document_ids, metadata_condition = dataset_retrieval.get_metadata_filter_condition(
-                session=session,
-                dataset_ids=[dataset.id],
-                query=query,
-                metadata_filtering_mode="manual",
-                metadata_filtering_conditions=metadata_filtering_conditions,
-                inputs={},
-                tenant_id="",
-                user_id="",
-                metadata_model_config=ModelConfig(provider="", name="", mode=LLMMode.CHAT, completion_params={}),
-            )
+            with Session(bind=session.get_bind()) as metadata_session:
+                metadata_filter_document_ids, metadata_condition = dataset_retrieval.get_metadata_filter_condition(
+                    session=metadata_session,
+                    dataset_ids=[dataset.id],
+                    query=query,
+                    metadata_filtering_mode="manual",
+                    metadata_filtering_conditions=metadata_filtering_conditions,
+                    inputs={},
+                    tenant_id="",
+                    user_id="",
+                    metadata_model_config=ModelConfig(provider="", name="", mode=LLMMode.CHAT, completion_params={}),
+                )
             if metadata_filter_document_ids:
                 document_ids_filter = metadata_filter_document_ids.get(dataset.id, [])
             if metadata_condition and not document_ids_filter:
@@ -166,6 +173,8 @@ class HitTestingService:
 
         end = time.perf_counter()
         logger.debug("Hit testing retrieve in %s seconds", end - start)
+        # Finish the separate formatting read before flushing the log acquires a connection.
+        response = cls.compact_retrieve_response(query, all_documents, session=session)
         dataset_queries = []
         if query:
             content = {"content_type": QueryType.TEXT_QUERY, "content": query}
@@ -184,12 +193,10 @@ class HitTestingService:
                 created_by=account.id,
             )
             session.add(dataset_query)
-            # Stage the query log without committing: the caller owns the session
-            # (e.g. `with_session`), and committing here would close a caller-managed
-            # transaction before the document lookup below runs. See #38998.
+            # The caller owns the transaction, including the query log. See #38998.
             session.flush()
 
-        return cls.compact_retrieve_response(query, all_documents, session=session)
+        return response
 
     @classmethod
     def external_retrieve(

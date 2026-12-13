@@ -14,6 +14,7 @@ Strategy:
   the same concrete account on ``g._login_user``.
 """
 
+import json
 import uuid
 from typing import TypedDict
 from unittest.mock import MagicMock, patch
@@ -21,12 +22,21 @@ from unittest.mock import MagicMock, patch
 import pytest
 from flask import Flask, g
 from pydantic import TypeAdapter
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import QueuePool
 from werkzeug.exceptions import Forbidden, NotFound
 
 import services.errors.base
+from controllers.common.session import session_factory
 from controllers.service_api.dataset.hit_testing import HitTestingApi, HitTestingPayload
+from core.rag.datasource.retrieval_service import RetrievalService
+from core.rag.index_processor.constant.index_type import IndexTechniqueType
+from core.rag.models.document import Document
 from models.account import Account, Tenant, TenantAccountRole
-from models.dataset import Dataset
+from models.dataset import Dataset, DatasetQuery, DocumentSegment
+from models.dataset import Document as DatasetDocument
+from models.enums import DatasetQuerySource, DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from services.knowledge.entities.knowledge_entities import RetrievalModel
 from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import narrowed
 
@@ -155,6 +165,100 @@ class TestHitTestingApiPost:
         account._current_tenant = tenant
         account.role = TenantAccountRole.OWNER
         return account
+
+    @pytest.mark.parametrize("filter_metadata", [False, True], ids=["unfiltered", "metadata-filtered"])
+    def test_post_releases_read_connection_and_commits_query_history(
+        self,
+        app: Flask,
+        sqlite_engine: Engine,
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+        filter_metadata: bool,
+    ) -> None:
+        dataset_id = uuid.uuid4()
+        tenant_id = str(uuid.uuid4())
+        account = self._account(tenant_id)
+        account_id = account.id
+        dataset = self._dataset(str(dataset_id), tenant_id)
+        dataset.provider = "vendor"
+        dataset.indexing_technique = IndexTechniqueType.HIGH_QUALITY
+        dataset.retrieval_model = {"top_k": 7, "reranking_enable": False, "score_threshold_enabled": False}
+        if filter_metadata:
+            dataset.retrieval_model["metadata_filtering_conditions"] = {
+                "logical_operator": "and",
+                "conditions": [{"name": "category", "comparison_operator": "is", "value": "guide"}],
+            }
+        document = DatasetDocument(
+            tenant_id=tenant_id,
+            dataset_id=str(dataset_id),
+            position=1,
+            data_source_type=DataSourceType.UPLOAD_FILE,
+            batch="batch",
+            name="guide.md",
+            created_from=DocumentCreatedFrom.API,
+            created_by=account_id,
+            indexing_status=IndexingStatus.COMPLETED,
+            doc_metadata={"category": "guide"},
+        )
+        document_id = document.id
+        index_node_id = "guide-index-node"
+        segment = DocumentSegment(
+            tenant_id=tenant_id,
+            dataset_id=str(dataset_id),
+            document_id=document_id,
+            position=1,
+            content="Guide",
+            word_count=1,
+            tokens=1,
+            created_by=account_id,
+            index_node_id=index_node_id,
+            status=SegmentStatus.COMPLETED,
+        )
+        segment_id = segment.id
+        sqlite_session.add_all([account, dataset, document, segment])
+        sqlite_session.commit()
+        pool = sqlite_engine.pool
+        assert isinstance(pool, QueuePool)
+
+        with Session(sqlite_engine) as request_session, app.test_request_context(json={"query": "guide"}):
+            admitted_account = request_session.get(Account, account_id)
+            assert admitted_account is not None
+            admitted_account._current_tenant = account._current_tenant
+            admitted_account.role = TenantAccountRole.OWNER
+            g._login_user = admitted_account
+            assert request_session.in_transaction()
+            assert pool.checkedout() == 1
+            monkeypatch.setattr(session_factory, "create_session", lambda: request_session)
+
+            def retrieve(**kwargs: object) -> list[Document]:
+                assert not request_session.in_transaction()
+                assert pool.checkedout() == 0
+                assert kwargs["top_k"] == 7
+                assert kwargs["document_ids_filter"] == ([document_id] if filter_metadata else None)
+                return [
+                    Document(
+                        page_content="Guide",
+                        metadata={"document_id": document_id, "doc_id": index_node_id, "score": 0.9},
+                    )
+                ]
+
+            with patch.object(RetrievalService, "retrieve", side_effect=retrieve) as mock_retrieve:
+                response = vars(HitTestingApi.post)["__wrapped__"](HitTestingApi(), tenant_id, dataset_id)
+
+        mock_retrieve.assert_called_once()
+        assert response["query"] == {"content": "guide"}
+        (record,) = response["records"]
+        assert record["score"] == 0.9
+        assert record["segment"]["id"] == segment_id
+        assert record["segment"]["content"] == "Guide"
+        assert record["segment"]["document"]["id"] == document_id
+        assert record["segment"]["document"]["doc_metadata"] == {"category": "guide"}
+        assert pool.checkedout() == 0
+        query_log = sqlite_session.scalars(select(DatasetQuery)).one()
+        assert query_log.dataset_id == str(dataset_id)
+        assert query_log.created_by == account_id
+        assert query_log.source == DatasetQuerySource.HIT_TESTING
+        assert json.loads(query_log.content) == [{"content_type": "text_query", "content": "guide"}]
 
     @patch("controllers.service_api.dataset.hit_testing.service_api_ns")
     @patch("controllers.console.datasets.hit_testing_base.HitTestingService")

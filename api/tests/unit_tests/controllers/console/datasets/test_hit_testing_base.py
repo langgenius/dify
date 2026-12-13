@@ -1,6 +1,7 @@
 from unittest.mock import Mock, patch
 
 import pytest
+from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, InternalServerError, NotFound
 
 import services.errors.base
@@ -160,7 +161,18 @@ class TestParseArgs:
 
 
 class TestPerformHitTesting:
-    def test_success(self, dataset: Dataset, account: Account) -> None:
+    def test_rejects_pending_writes(self, dataset: Dataset, account: Account, unbound_session: Session) -> None:
+        unbound_session.add(dataset)
+
+        with pytest.raises(InternalServerError) as error:
+            DatasetsHitTestingBase.perform_hit_testing(
+                unbound_session, dataset, {"query": "hello"}, account, "tenant-1"
+            )
+
+        assert isinstance(error.value.__cause__, RuntimeError)
+        assert dataset in unbound_session.new
+
+    def test_success(self, dataset: Dataset, account: Account, unbound_session: Session) -> None:
         response = {
             "query": {"content": "hello"},
             "records": list[object](),
@@ -172,13 +184,15 @@ class TestPerformHitTesting:
             return_value=response,
         ):
             result = DatasetsHitTestingBase.perform_hit_testing(
-                Mock(), dataset, {"query": "hello"}, account, "tenant-1"
+                unbound_session, dataset, {"query": "hello"}, account, "tenant-1"
             )
 
         assert result["query"] == {"content": "hello"}
         assert result["records"] == []
 
-    def test_success_prepares_nullable_list_fields(self, dataset: Dataset, account: Account) -> None:
+    def test_success_prepares_nullable_list_fields(
+        self, dataset: Dataset, account: Account, unbound_session: Session
+    ) -> None:
         response = {
             "query": {"content": "hello"},
             "records": [hit_testing_record()],
@@ -190,7 +204,7 @@ class TestPerformHitTesting:
             return_value=response,
         ):
             result = DatasetsHitTestingBase.perform_hit_testing(
-                Mock(), dataset, {"query": "hello"}, account, "tenant-1"
+                unbound_session, dataset, {"query": "hello"}, account, "tenant-1"
             )
 
         assert result["query"] == {"content": "hello"}
@@ -203,7 +217,9 @@ class TestPerformHitTesting:
         assert record["tsne_position"] is None
         assert record["summary"] is None
 
-    def test_invalid_query_response_raises_value_error(self, dataset: Dataset, account: Account) -> None:
+    def test_invalid_query_response_raises_value_error(
+        self, dataset: Dataset, account: Account, unbound_session: Session
+    ) -> None:
         with (
             patch.object(
                 HitTestingService,
@@ -212,7 +228,9 @@ class TestPerformHitTesting:
             ),
             pytest.raises(ValueError, match="Invalid hit testing query response"),
         ):
-            DatasetsHitTestingBase.perform_hit_testing(Mock(), dataset, {"query": "hello"}, account, "tenant-1")
+            DatasetsHitTestingBase.perform_hit_testing(
+                unbound_session, dataset, {"query": "hello"}, account, "tenant-1"
+            )
 
     def test_invalid_records_response_raises_value_error(self) -> None:
         with pytest.raises(ValueError, match="Invalid hit testing records response"):
@@ -222,77 +240,93 @@ class TestPerformHitTesting:
         with pytest.raises(ValueError, match="Invalid hit testing record response"):
             DatasetsHitTestingBase._prepare_hit_testing_records(["record"])
 
-    def test_index_not_initialized(self, dataset: Dataset, account: Account) -> None:
+    def test_index_not_initialized(self, dataset: Dataset, account: Account, unbound_session: Session) -> None:
         with patch.object(
             HitTestingService,
             "retrieve",
             side_effect=services.errors.index.IndexNotInitializedError(),
         ):
             with pytest.raises(DatasetNotInitializedError):
-                DatasetsHitTestingBase.perform_hit_testing(Mock(), dataset, {"query": "hello"}, account, "tenant-1")
+                DatasetsHitTestingBase.perform_hit_testing(
+                    unbound_session, dataset, {"query": "hello"}, account, "tenant-1"
+                )
 
-    def test_provider_token_not_init(self, dataset: Dataset, account: Account) -> None:
+    def test_provider_token_not_init(self, dataset: Dataset, account: Account, unbound_session: Session) -> None:
         with patch.object(
             HitTestingService,
             "retrieve",
             side_effect=ProviderTokenNotInitError("token missing"),
         ):
             with pytest.raises(ProviderNotInitializeError):
-                DatasetsHitTestingBase.perform_hit_testing(Mock(), dataset, {"query": "hello"}, account, "tenant-1")
+                DatasetsHitTestingBase.perform_hit_testing(
+                    unbound_session, dataset, {"query": "hello"}, account, "tenant-1"
+                )
 
-    def test_quota_exceeded(self, dataset: Dataset, account: Account) -> None:
+    def test_quota_exceeded(self, dataset: Dataset, account: Account, unbound_session: Session) -> None:
         with patch.object(
             HitTestingService,
             "retrieve",
             side_effect=QuotaExceededError(),
         ):
             with pytest.raises(ProviderQuotaExceededError):
-                DatasetsHitTestingBase.perform_hit_testing(Mock(), dataset, {"query": "hello"}, account, "tenant-1")
+                DatasetsHitTestingBase.perform_hit_testing(
+                    unbound_session, dataset, {"query": "hello"}, account, "tenant-1"
+                )
 
-    def test_model_not_supported(self, dataset: Dataset, account: Account) -> None:
+    def test_model_not_supported(self, dataset: Dataset, account: Account, unbound_session: Session) -> None:
         with patch.object(
             HitTestingService,
             "retrieve",
             side_effect=ModelCurrentlyNotSupportError(),
         ):
             with pytest.raises(ProviderModelCurrentlyNotSupportError):
-                DatasetsHitTestingBase.perform_hit_testing(Mock(), dataset, {"query": "hello"}, account, "tenant-1")
+                DatasetsHitTestingBase.perform_hit_testing(
+                    unbound_session, dataset, {"query": "hello"}, account, "tenant-1"
+                )
 
-    def test_llm_bad_request(self, dataset: Dataset, account: Account) -> None:
+    def test_llm_bad_request(self, dataset: Dataset, account: Account, unbound_session: Session) -> None:
         with patch.object(
             HitTestingService,
             "retrieve",
             side_effect=LLMBadRequestError("bad request"),
         ):
             with pytest.raises(ProviderNotInitializeError):
-                DatasetsHitTestingBase.perform_hit_testing(Mock(), dataset, {"query": "hello"}, account, "tenant-1")
+                DatasetsHitTestingBase.perform_hit_testing(
+                    unbound_session, dataset, {"query": "hello"}, account, "tenant-1"
+                )
 
-    def test_invoke_error(self, dataset: Dataset, account: Account) -> None:
+    def test_invoke_error(self, dataset: Dataset, account: Account, unbound_session: Session) -> None:
         with patch.object(
             HitTestingService,
             "retrieve",
             side_effect=InvokeError("invoke failed"),
         ):
             with pytest.raises(CompletionRequestError):
-                DatasetsHitTestingBase.perform_hit_testing(Mock(), dataset, {"query": "hello"}, account, "tenant-1")
+                DatasetsHitTestingBase.perform_hit_testing(
+                    unbound_session, dataset, {"query": "hello"}, account, "tenant-1"
+                )
 
-    def test_value_error(self, dataset: Dataset, account: Account) -> None:
+    def test_value_error(self, dataset: Dataset, account: Account, unbound_session: Session) -> None:
         with patch.object(
             HitTestingService,
             "retrieve",
             side_effect=ValueError("bad args"),
         ):
             with pytest.raises(ValueError, match="bad args"):
-                DatasetsHitTestingBase.perform_hit_testing(Mock(), dataset, {"query": "hello"}, account, "tenant-1")
+                DatasetsHitTestingBase.perform_hit_testing(
+                    unbound_session, dataset, {"query": "hello"}, account, "tenant-1"
+                )
 
-    def test_unexpected_error(self, dataset: Dataset, account: Account) -> None:
+    def test_unexpected_error(self, dataset: Dataset, account: Account, unbound_session: Session) -> None:
         with patch.object(
             HitTestingService,
             "retrieve",
             side_effect=Exception("boom"),
         ):
             with pytest.raises(InternalServerError) as exc_info:
-                DatasetsHitTestingBase.perform_hit_testing(Mock(), dataset, {"query": "hello"}, account, "tenant-1")
+                DatasetsHitTestingBase.perform_hit_testing(
+                    unbound_session, dataset, {"query": "hello"}, account, "tenant-1"
+                )
             assert "boom" not in str(exc_info.value)
 
 
