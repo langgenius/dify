@@ -7,8 +7,9 @@ from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import event
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 import core.db.session_factory as session_factory_module
 from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
@@ -165,6 +166,54 @@ def test_is_global_timeout_uses_created_at() -> None:
     assert task_module._is_global_timeout(form, 60, now=now) is False
 
     assert task_module._is_global_timeout(form, 0, now=now) is False
+
+
+def test_pause_reason_form_joins_cast_form_id_for_postgresql(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_engine: Engine,
+    sqlite_session: Session,
+) -> None:
+    """workflow_pause_reasons.form_id is varchar while human_input_forms.id is uuid on PostgreSQL.
+
+    Without a cast PostgreSQL rejects both joins with
+    "operator does not exist: character varying = uuid", so compile the
+    statements these paths emit against the PostgreSQL dialect.
+    """
+    now = datetime(2025, 1, 1, 12, 0, 0)
+    run, pause, reason, form = _build_paused_run_with_terminal_form(
+        suffix="pg-cast",
+        now=now,
+        status=HumanInputFormStatus.EXPIRED,
+    )
+    sqlite_session.add_all([run, pause, reason, form])
+    sqlite_session.commit()
+    monkeypatch.setattr(task_module.storage, "delete", lambda _key: None)
+    session_factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
+
+    statements: list[str] = []
+
+    def record(state: ORMExecuteState) -> None:
+        statements.append(" ".join(str(state.statement.compile(dialect=postgresql.dialect())).split()))
+
+    event.listen(Session, "do_orm_execute", record)
+    try:
+        terminal = task_module._terminal_pauses(session_factory, after=None, limit=10)
+        stopped = task_module._handle_global_timeout(
+            form_id=form.id,
+            workflow_run_id=run.id,
+            pause_id=pause.id,
+            node_id=form.node_id,
+            session_factory=session_factory,
+        )
+    finally:
+        event.remove(Session, "do_orm_execute", record)
+
+    assert [item.form_id for item in terminal] == [form.id]
+    assert stopped is True
+    join_statements = [sql for sql in statements if "workflow_pause_reasons.form_id" in sql]
+    assert len(join_statements) == 2
+    for sql in join_statements:
+        assert "workflow_pause_reasons.form_id = CAST(human_input_forms.id AS VARCHAR(36))" in sql
 
 
 @pytest.mark.parametrize("sqlite_session", [(HumanInputForm,)], indirect=True)
