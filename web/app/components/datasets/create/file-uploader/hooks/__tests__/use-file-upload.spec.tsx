@@ -71,6 +71,7 @@ const createWrapper = () => {
 
 describe('useFileUpload', () => {
   const defaultOptions = {
+    source: 'datasets' as const,
     fileList: [] as FileItem[],
     prepareFileList: vi.fn(),
     onFileUpdate: vi.fn(),
@@ -708,7 +709,7 @@ describe('useFileUpload', () => {
   })
 
   describe('file upload', () => {
-    it('should call upload with correct parameters', async () => {
+    it('should send the datasets source when uploading a classic dataset file', async () => {
       mockUpload.mockResolvedValue({ id: 'uploaded-id', name: 'test.pdf' })
       const onFileUpdate = vi.fn()
 
@@ -727,7 +728,12 @@ describe('useFileUpload', () => {
       })
 
       await waitFor(() => {
-        expect(mockUpload).toHaveBeenCalled()
+        expect(mockUpload).toHaveBeenCalledWith(
+          expect.objectContaining({ data: expect.any(FormData) }),
+          false,
+          undefined,
+          '?source=datasets',
+        )
       })
     })
 

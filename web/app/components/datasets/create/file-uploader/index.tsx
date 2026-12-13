@@ -41,6 +41,7 @@ const FileUploader = ({
     removeFile,
     handlePreview,
   } = useFileUpload({
+    source: 'datasets',
     fileList,
     prepareFileList,
     onFileUpdate,

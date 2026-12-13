@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from flask import Flask
 from flask_login import LoginManager, UserMixin
+from werkzeug.exceptions import Forbidden
 
 from controllers.console.error import NotInitValidateError, NotSetupError, UnauthorizedAndForceLogout
 from controllers.console.workspace.error import AccountNotInitializedError
@@ -197,9 +198,20 @@ class TestBillingResourceLimits:
                     assert exc_info.value.code == 403
                     assert "members has reached the limit" in str(exc_info.value.description)
 
-    def test_should_check_source_for_documents_limit(self):
-        """Test document limit checks request source"""
-        # Arrange
+    @pytest.mark.parametrize(
+        ("query", "form", "blocked"),
+        [
+            ({"source": "datasets"}, {}, True),
+            ({}, {"source": "datasets"}, True),
+            ({"source": ""}, {"source": "datasets"}, True),
+            ({"source": "knowledge_pipeline"}, {}, True),
+            ({}, {"source": "knowledge_pipeline"}, True),
+            ({"source": "knowledge_pipeline"}, {"source": "other"}, True),
+            ({"source": "other"}, {"source": "datasets"}, False),
+            ({}, {}, False),
+        ],
+    )
+    def test_should_check_source_for_documents_limit(self, query, form, blocked):
         app = create_app_with_login()
         mock_features = MagicMock()
         mock_features.billing.enabled = True
@@ -210,26 +222,19 @@ class TestBillingResourceLimits:
         def upload_document():
             return "document_uploaded"
 
-        # Test 1: Should reject when source is datasets
-        with app.test_request_context("/?source=datasets"):
-            with patch(
+        with (
+            app.test_request_context(method="POST", query_string=query, data=form, content_type="multipart/form-data"),
+            patch(
                 "controllers.console.wraps.current_account_with_tenant",
                 return_value=(MockUser("test_user"), "tenant123"),
-            ):
-                with patch("controllers.console.wraps.FeatureService.get_features", return_value=mock_features):
-                    with pytest.raises(Exception) as exc_info:
-                        upload_document()
-                    assert exc_info.value.code == 403
-
-        # Test 2: Should allow when source is not datasets
-        with app.test_request_context("/?source=other"):
-            with patch(
-                "controllers.console.wraps.current_account_with_tenant",
-                return_value=(MockUser("test_user"), "tenant123"),
-            ):
-                with patch("controllers.console.wraps.FeatureService.get_features", return_value=mock_features):
-                    result = upload_document()
-                    assert result == "document_uploaded"
+            ),
+            patch("controllers.console.wraps.FeatureService.get_features", return_value=mock_features),
+        ):
+            if blocked:
+                with pytest.raises(Forbidden, match="number of documents"):
+                    upload_document()
+            else:
+                assert upload_document() == "document_uploaded"
 
 
 class TestRateLimiting:

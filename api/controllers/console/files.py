@@ -1,5 +1,3 @@
-from typing import Literal
-
 from flask import request
 from flask_restx import Resource
 from werkzeug.exceptions import Forbidden
@@ -16,6 +14,7 @@ from controllers.common.errors import (
     UnsupportedFileTypeError,
 )
 from controllers.common.schema import register_schema_models
+from controllers.console.file_upload_source import FileUploadSource
 from controllers.console.wraps import (
     account_initialization_required,
     cloud_edition_billing_resource_check,
@@ -61,8 +60,6 @@ class FileApi(Resource):
     @console_ns.response(201, "File uploaded successfully", console_ns.models[FileResponse.__name__])
     def post(self):
         current_user, _ = current_account_with_tenant()
-        source_str = request.args.get("source") or request.form.get("source")
-        source: Literal["datasets"] | None = "datasets" if source_str == "datasets" else None
 
         if "file" not in request.files:
             raise NoFileUploadedError()
@@ -73,11 +70,10 @@ class FileApi(Resource):
 
         if not file.filename:
             raise FilenameNotExistsError
-        if source == "datasets" and not current_user.is_dataset_editor:
-            raise Forbidden()
 
-        if source not in ("datasets", None):
-            source = None
+        source = FileUploadSource.from_request()
+        if source is not None and not current_user.is_dataset_editor:
+            raise Forbidden()
 
         try:
             upload_file = FileService(db.engine).upload_file(
@@ -85,7 +81,7 @@ class FileApi(Resource):
                 content=file.read(),
                 mimetype=file.mimetype,
                 user=current_user,
-                source=source,
+                source=source.value if source is not None else None,
             )
         except services.errors.file.FileTooLargeError as file_too_large_error:
             raise FileTooLargeError(file_too_large_error.description)

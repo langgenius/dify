@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from configs import dify_config
 from controllers.console.auth.error import AuthenticationFailedError, EmailCodeError
+from controllers.console.file_upload_source import FileUploadSource
 from controllers.console.workspace.error import AccountNotInitializedError
 from enums.cloud_plan import CloudPlan
 from extensions.ext_database import db
@@ -116,13 +117,9 @@ def cloud_edition_billing_resource_check(resource: str):
                         403, "The capacity of the knowledge storage space has reached the limit of your subscription."
                     )
                 elif resource == "documents" and 0 < documents_upload_quota.limit <= documents_upload_quota.size:
-                    # The api of file upload is used in the multiple places,
-                    # so we need to check the source of the request from datasets
-                    source = request.args.get("source")
-                    if source == "datasets":
+                    # General uploads share this route but do not count against the document quota.
+                    if FileUploadSource.from_request() is not None:
                         abort(403, "The number of documents has reached the limit of your subscription.")
-                    else:
-                        return view(*args, **kwargs)
                 elif resource == "workspace_custom" and not features.can_replace_logo:
                     abort(403, "The workspace custom feature has reached the limit of your subscription.")
                 elif resource == "annotation" and 0 < annotation_quota_limit.limit < annotation_quota_limit.size:

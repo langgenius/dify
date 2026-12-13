@@ -104,11 +104,16 @@ class TestFileService:
             assert len(result.name) <= 205  # 200 + . + extension
             assert result.name.endswith(".txt")
 
-    def test_upload_file_blocked_extension(self, file_service):
+    @pytest.mark.parametrize("source", [None, "knowledge_pipeline"])
+    def test_upload_file_blocked_extension(self, file_service, source):
         with patch.object(dify_config, "inner_UPLOAD_FILE_EXTENSION_BLACKLIST", "exe"):
             with pytest.raises(BlockedFileExtensionError):
                 file_service.upload_file(
-                    filename="test.exe", content=b"", mimetype="application/octet-stream", user=MagicMock()
+                    filename="test.exe",
+                    content=b"",
+                    mimetype="application/octet-stream",
+                    user=MagicMock(),
+                    source=source,
                 )
 
     def test_upload_file_unsupported_type_for_datasets(self, file_service):
@@ -117,12 +122,44 @@ class TestFileService:
                 filename="test.jpg", content=b"", mimetype="image/jpeg", user=MagicMock(), source="datasets"
             )
 
-    def test_upload_file_too_large(self, file_service):
+    @pytest.mark.parametrize("extension", ["pptx", "hwpx"])
+    def test_only_classic_datasets_require_document_extensions(self, file_service, extension):
+        user = MagicMock(spec=Account)
+        user.id = "user_id"
+        filename = f"slides.{extension}"
+        with (
+            patch("services.file_service.DOCUMENT_EXTENSIONS", {"pdf"}),
+            patch("services.file_service.storage") as storage,
+            patch("services.file_service.extract_tenant_id", return_value="tenant"),
+            patch("services.file_service.file_helpers.get_signed_file_url", return_value="http://signed-url"),
+        ):
+            with pytest.raises(UnsupportedFileTypeError):
+                file_service.upload_file(
+                    filename=filename,
+                    content=b"test",
+                    mimetype="application/octet-stream",
+                    user=user,
+                    source="datasets",
+                )
+            uploaded = file_service.upload_file(
+                filename=filename,
+                content=b"test",
+                mimetype="application/octet-stream",
+                user=user,
+                source="knowledge_pipeline",
+            )
+        assert uploaded.extension == extension
+        storage.save.assert_called_once()
+
+    @pytest.mark.parametrize("source", [None, "knowledge_pipeline"])
+    def test_upload_file_too_large(self, file_service, source):
         # 16MB file for an image with 15MB limit
         content = b"a" * (16 * 1024 * 1024)
         with patch.object(dify_config, "UPLOAD_IMAGE_FILE_SIZE_LIMIT", 15):
             with pytest.raises(FileTooLargeError):
-                file_service.upload_file(filename="test.jpg", content=content, mimetype="image/jpeg", user=MagicMock())
+                file_service.upload_file(
+                    filename="test.jpg", content=content, mimetype="image/jpeg", user=MagicMock(), source=source
+                )
 
     def test_upload_file_end_user(self, file_service, mock_db_session):
         user = MagicMock(spec=EndUser)

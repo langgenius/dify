@@ -457,15 +457,15 @@ describe('useLocalFileUpload', () => {
       })
     })
 
-    it('should call upload with correct parameters', async () => {
+    it('should use the knowledge pipeline source when uploading a node-supported PPTX file', async () => {
       mockUpload.mockResolvedValue({ id: 'file-id' })
 
       const { result } = renderHook(
-        () => useLocalFileUpload({ allowedExtensions: ['pdf'] }),
+        () => useLocalFileUpload({ allowedExtensions: ['pptx'] }),
         { wrapper: createWrapper() },
       )
 
-      const mockFile = new File(['content'], 'test.pdf', { type: 'application/pdf' })
+      const mockFile = new File(['content'], 'slides.pptx')
       const event = {
         target: {
           files: [mockFile],
@@ -484,7 +484,7 @@ describe('useLocalFileUpload', () => {
           }),
           false,
           undefined,
-          '?source=datasets',
+          '?source=knowledge_pipeline',
         )
       })
     })
