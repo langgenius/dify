@@ -94,6 +94,7 @@ def _sql_config() -> AnalyticdbVectorBySqlConfig:
 
 
 def test_init_prefers_openapi_when_api_config_is_provided(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With OpenAPI credentials, the provider uses the API runner and reports the AnalyticDB type."""
     api_config = _api_config()
     runner = RecordingRunner()
     built: list[tuple[str, AnalyticdbVectorOpenAPIConfig]] = []
@@ -105,11 +106,13 @@ def test_init_prefers_openapi_when_api_config_is_provided(monkeypatch: pytest.Mo
     monkeypatch.setattr(analyticdb_module, "AnalyticdbVectorOpenAPI", build_openapi)
     vector = AnalyticdbVector("COLLECTION", api_config=api_config, sql_config=None)
 
+    assert vector.get_type() == "analyticdb"
     assert vector.analyticdb_vector is runner
     assert built == [("COLLECTION", api_config)]
 
 
 def test_init_uses_sql_implementation_when_api_config_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With only SQL credentials, the provider uses the SQL runner and reports the AnalyticDB type."""
     sql_config = _sql_config()
     runner = RecordingRunner()
     built: list[tuple[str, AnalyticdbVectorBySqlConfig]] = []
@@ -121,6 +124,7 @@ def test_init_uses_sql_implementation_when_api_config_is_missing(monkeypatch: py
     monkeypatch.setattr(analyticdb_module, "AnalyticdbVectorBySql", build_sql)
     vector = AnalyticdbVector("COLLECTION", api_config=None, sql_config=sql_config)
 
+    assert vector.get_type() == "analyticdb"
     assert vector.analyticdb_vector is runner
     assert built == [("COLLECTION", sql_config)]
 
@@ -156,11 +160,6 @@ def test_vector_methods_delegate_to_underlying_implementation(monkeypatch: pytes
         ("search_by_full_text", ("hello", {"top_k": 2})),
         ("delete", ()),
     ]
-
-
-def test_get_type_is_analyticdb() -> None:
-    vector = AnalyticdbVector.__new__(AnalyticdbVector)
-    assert vector.get_type() == "analyticdb"
 
 
 def test_factory_builds_openapi_config_when_host_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
