@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Protocol
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import Select, delete, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -51,7 +51,7 @@ from models.human_input_v2 import (
 from models.human_input_v2 import (
     HumanInputRecipient as HitlV2Recipient,
 )
-from models.model import Message
+from models.model import App, Message
 from models.trigger import WorkflowTriggerLog
 from models.workflow import (
     WorkflowAppLog,
@@ -242,6 +242,16 @@ def get_log_deletion_workflow_file_reference_ids(
     return get_referenced_upload_file_ids(session, tenant_id=tenant_id, candidates=candidates, run_ids=active_ids)
 
 
+def workflow_run_message_references(*, tenant_id: str) -> Select[tuple[str | None]]:
+    """Select run references for preview and execution across all apps in the owning workspace.
+
+    Callers supply the run predicate. Scoping by app also makes the existing
+    (app_id, workflow_run_id) index prefix available without excluding sibling apps.
+    """
+    tenant_apps = select(App.id).where(App.tenant_id == tenant_id)
+    return select(Message.workflow_run_id).where(Message.app_id.in_(tenant_apps), Message.workflow_run_id.is_not(None))
+
+
 def find_shared_workflow_run_ids(
     session: Session,
     *,
@@ -265,7 +275,7 @@ def find_shared_workflow_run_ids(
         if run_id is not None
     )
 
-    msg_stmt = select(Message.workflow_run_id).where(Message.workflow_run_id.in_(run_ids))
+    msg_stmt = workflow_run_message_references(tenant_id=tenant_id).where(Message.workflow_run_id.in_(run_ids))
     if ignored_message_ids:
         msg_stmt = msg_stmt.where(Message.id.notin_(ignored_message_ids))
     shared_ids.update(run_id for run_id in session.scalars(msg_stmt) if run_id is not None)

@@ -27,12 +27,7 @@ from graphon.file import FileTransferMethod
 from models.agent import AgentDebugConversation
 from models.enums import ConversationFromSource, MessageStatus
 from models.execution_extra_content import ExecutionExtraContent
-from models.external_agent import (
-    ExternalAgentCommand,
-    ExternalAgentContextSlot,
-    ExternalAgentFileLease,
-    ExternalAgentInvocation,
-)
+from models.external_agent import ExternalAgentContextSlot
 from models.human_input import (
     HumanInputDelivery,
     HumanInputForm,
@@ -370,25 +365,19 @@ def delete_conversations_batch_in_session(
         )
 
     deletable_message_ids = [msg_id for cid in deletable_conversation_ids for msg_id in message_ids_by_conv[cid]]
-    locked_linked_run_set = set(locked_linked_run_ids)
-    candidate_linked_run_ids = sorted(
-        {
-            run_id
-            for cid in deletable_conversation_ids
-            for run_id in run_ids_by_conv[cid]
-            if run_id in locked_linked_run_set
-        }
-    )
 
     # 4. Partition linked workflow runs into exclusive (hard-delete) vs shared (preserve).
+    # Conversation forms can outlive their run row. Check all message links, but only cascade locked runs.
+    linked_run_ids = {run_id for cid in deletable_conversation_ids for run_id in run_ids_by_conv[cid]}
     shared_run_ids = find_shared_workflow_run_ids(
         session,
         tenant_id=tenant_id,
-        run_ids=candidate_linked_run_ids,
+        run_ids=sorted(linked_run_ids),
         ignored_message_ids=deletable_message_ids,
         check_workflow_app_logs=True,
     )
-    exclusive_run_ids = [run_id for run_id in candidate_linked_run_ids if run_id not in shared_run_ids]
+    unshared_run_ids = linked_run_ids - shared_run_ids
+    exclusive_run_ids = [run_id for run_id in locked_linked_run_ids if run_id in unshared_run_ids]
 
     # 5. Collect post-commit cleanup artifacts strictly for deletable conversations, messages, and exclusive runs.
     blob_keys: set[str] = set()
@@ -447,7 +436,7 @@ def delete_conversations_batch_in_session(
             extract_upload_ids_from_payloads([value for row in thought_payload_rows for value in row])
         )
 
-    # Conversation-linked legacy HITL forms (excluding any belonging to a preserved shared workflow run).
+    # Lock forms owned by this batch. Legacy conversation-only forms have no run ID.
     conv_hitl_stmt = (
         select(
             HumanInputForm.id,
@@ -458,15 +447,12 @@ def delete_conversations_batch_in_session(
         .where(
             HumanInputForm.tenant_id == tenant_id,
             HumanInputForm.conversation_id.in_(deletable_conversation_ids),
+            or_(HumanInputForm.workflow_run_id.is_(None), HumanInputForm.workflow_run_id.in_(unshared_run_ids)),
         )
         .order_by(HumanInputForm.id.asc())
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if shared_run_ids:
-        conv_hitl_stmt = conv_hitl_stmt.where(
-            or_(HumanInputForm.workflow_run_id.is_(None), HumanInputForm.workflow_run_id.notin_(shared_run_ids))
-        )
     conv_hitl_rows = session.execute(conv_hitl_stmt).all()
     conv_hitl_form_ids = [row[0] for row in conv_hitl_rows]
     candidate_upload_ids.update(
@@ -481,52 +467,6 @@ def delete_conversations_batch_in_session(
                 )
             )
         )
-
-    # Message-linked external agent invocations (excluding preserved shared workflow runs).
-    msg_invocation_ids: list[str] = []
-    if deletable_message_ids:
-        inv_stmt = select(ExternalAgentInvocation.id).where(
-            ExternalAgentInvocation.tenant_id == tenant_id,
-            ExternalAgentInvocation.message_id.in_(deletable_message_ids),
-        )
-        if shared_run_ids:
-            inv_stmt = inv_stmt.where(
-                or_(
-                    ExternalAgentInvocation.workflow_run_id.is_(None),
-                    ExternalAgentInvocation.workflow_run_id.notin_(shared_run_ids),
-                )
-            )
-        msg_invocation_ids = list(session.scalars(inv_stmt))
-    if msg_invocation_ids:
-        lease_rows = session.execute(
-            select(
-                ExternalAgentFileLease.id,
-                ExternalAgentFileLease.file_id,
-                ExternalAgentFileLease.temporary_copy,
-                ExternalAgentFileLease.storage_key,
-            ).where(
-                ExternalAgentFileLease.tenant_id == tenant_id,
-                ExternalAgentFileLease.invocation_id.in_(msg_invocation_ids),
-            )
-        ).all()
-        lease_ids = [row[0] for row in lease_rows]
-        candidate_temp_keys: set[str] = set()
-        for _lease_id, file_id, temporary_copy, storage_key in lease_rows:
-            if file_id:
-                candidate_upload_ids.add(file_id)
-            if temporary_copy and storage_key:
-                candidate_temp_keys.add(storage_key)
-        if candidate_temp_keys:
-            shared_temp_keys = set(
-                session.scalars(
-                    select(ExternalAgentFileLease.storage_key).where(
-                        ExternalAgentFileLease.tenant_id == tenant_id,
-                        ExternalAgentFileLease.storage_key.in_(candidate_temp_keys),
-                        ExternalAgentFileLease.id.notin_(lease_ids),
-                    )
-                )
-            )
-            blob_keys.update(key for key in candidate_temp_keys if key not in shared_temp_keys)
 
     # The originating conversation identifies candidates. Other owners can refer to them by URL or in JSON.
     candidate_tool_file_ids = tuple(
@@ -572,34 +512,6 @@ def delete_conversations_batch_in_session(
         if shared_run_ids:
             extra_content_stmt = extra_content_stmt.where(ExecutionExtraContent.workflow_run_id.notin_(shared_run_ids))
         session.execute(extra_content_stmt)
-
-        if msg_invocation_ids:
-            session.execute(
-                update(ExternalAgentContextSlot)
-                .where(
-                    ExternalAgentContextSlot.tenant_id == tenant_id,
-                    ExternalAgentContextSlot.reserved_invocation_id.in_(msg_invocation_ids),
-                )
-                .values(reserved_invocation_id=None)
-            )
-            session.execute(
-                delete(ExternalAgentCommand).where(
-                    ExternalAgentCommand.tenant_id == tenant_id,
-                    ExternalAgentCommand.invocation_id.in_(msg_invocation_ids),
-                )
-            )
-            session.execute(
-                delete(ExternalAgentFileLease).where(
-                    ExternalAgentFileLease.tenant_id == tenant_id,
-                    ExternalAgentFileLease.invocation_id.in_(msg_invocation_ids),
-                )
-            )
-            session.execute(
-                delete(ExternalAgentInvocation).where(
-                    ExternalAgentInvocation.tenant_id == tenant_id,
-                    ExternalAgentInvocation.id.in_(msg_invocation_ids),
-                )
-            )
 
         session.execute(delete(MessageAgentThought).where(MessageAgentThought.message_id.in_(deletable_message_ids)))
         session.execute(delete(MessageChain).where(MessageChain.message_id.in_(deletable_message_ids)))
@@ -689,6 +601,7 @@ def delete_conversations_batch_in_session(
     deleted_conversations = deleted_rowcount(conv_result)
 
     # 11. Hard-delete exclusive linked Chatflow workflow runs and all their dependent rows.
+    # External Agent calls belong to the run. Their A2A message IDs are independent of Dify message IDs.
     if exclusive_run_ids:
         run_cascade = delete_workflow_runs_in_session(
             session,

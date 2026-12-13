@@ -41,6 +41,7 @@ from repositories.log_deletion.workflow_run_cleanup import (
     find_active_workflow_run_ids,
     find_shared_workflow_run_ids,
     run_post_commit_log_deletion_cleanup,
+    workflow_run_message_references,
 )
 from repositories.log_export_queries import execute_log_export_count
 from services.log_deletion.contracts import LogDeletionBatchResult, LogDeletionPreviewResult
@@ -221,7 +222,8 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
                     select(1).select_from(EvaluationRunItem).where(EvaluationRunItem.workflow_run_id == WorkflowRun.id)
                 )
             )
-            predicates.append(~exists(select(1).select_from(Message).where(Message.workflow_run_id == WorkflowRun.id)))
+            message_refs = workflow_run_message_references(tenant_id=tenant_id)
+            predicates.append(~message_refs.where(Message.workflow_run_id == WorkflowRun.id).exists())
 
             stmt = select(func.count(WorkflowRun.id)).select_from(WorkflowRun).where(*predicates)
             result = execute_log_export_count(session, stmt)

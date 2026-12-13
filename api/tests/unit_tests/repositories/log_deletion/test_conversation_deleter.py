@@ -99,6 +99,7 @@ from repositories.file.upload_file_reclamation import SQLAlchemyUploadFileReclai
 from repositories.log_deletion import (
     SQLAlchemyConversationLogDeleter,
     SQLAlchemyLogDeletionTaskRepository,
+    delete_conversations_batch_in_session,
 )
 from services.file_adapters import build_log_deletion_file_reclaimer
 from services.log_deletion import (
@@ -854,7 +855,7 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
         )
         session.add(shared_extra)
 
-        # Message-linked ExternalAgentInvocation + temp copy + ExternalAgentContextSlot.
+        # The A2A message ID is generated independently of the native chat message.
         temp_copy_key = "external_agent/msg-temp-copy.bin"
         blob_store.blobs.add(temp_copy_key)
         msg_inv = ExternalAgentInvocation(
@@ -865,10 +866,21 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
             execution_key=f"exec-{uuid4().hex}",
             origin="chatflow",
             app_id=_APP_ID,
-            workflow_run_id=None,
+            workflow_run_id=exclusive_run.id,
+            message_id=str(uuid4()),
+        )
+        unrelated_invocation = ExternalAgentInvocation(
+            id=str(uuid4()),
+            tenant_id=_TENANT_ID,
+            agent_id=str(uuid4()),
+            request_key=f"req-{uuid4().hex}",
+            execution_key=f"exec-{uuid4().hex}",
+            origin="chatflow",
+            app_id=_APP_ID,
+            workflow_run_id=str(uuid4()),
             message_id=msg_1.id,
         )
-        session.add(msg_inv)
+        session.add_all([msg_inv, unrelated_invocation])
         session.flush()
         session.add(
             ExternalAgentCommand(
@@ -922,6 +934,7 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
             "shared_run_hitl": shared_run_hitl.id,
             "shared_extra": shared_extra.id,
             "msg_inv": msg_inv.id,
+            "unrelated_invocation": unrelated_invocation.id,
             "run_ws": run_ws.id,
             "conv_ws": conv_ws.id,
             "upload_msg_exclusive": upload_msg_exclusive.id,
@@ -1018,6 +1031,9 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
         assert session.scalars(select(AgentDebugConversation)).all() == []
         assert session.scalars(select(ExternalAgentContextSlot)).all() == []
         assert session.get(ExternalAgentInvocation, ids["msg_inv"]) is None
+        assert session.get(ExternalAgentInvocation, ids["unrelated_invocation"]) is not None
+        assert session.scalars(select(ExternalAgentCommand)).all() == []
+        assert session.scalars(select(ExternalAgentFileLease)).all() == []
         assert session.get(HumanInputForm, ids["conv_hitl"]) is None
 
         # Exclusive workflow run deleted; all 3 shared runs (eval, app_log, other conv) + shared HITL/extra preserved.
@@ -1071,6 +1087,45 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
     assert len(collector.collected) == 1
     assert collector.collected[0][0] == _TENANT_ID
     assert set(collector.collected[0][1]) == {ids["conv_ws"], ids["run_ws"]}
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_conversation_deletion_checks_form_ownership_after_run_removal(
+    sqlite_session_factory: sessionmaker[Session], shared: bool
+) -> None:
+    start = datetime(2026, 5, 10)
+    run_id = str(uuid4())
+    with sqlite_session_factory.begin() as session:
+        _seed_app(session)
+        target = _seed_conversation(session, created_at=start)
+        _seed_message(session, conversation_id=target.id, created_at=start, workflow_run_id=run_id)
+        if shared:
+            survivor = _seed_conversation(session, created_at=start)
+            _seed_message(session, conversation_id=survivor.id, created_at=start, workflow_run_id=run_id)
+        form = HumanInputForm(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_ID,
+            workflow_run_id=run_id,
+            conversation_id=target.id,
+            node_id="hitl",
+            form_definition="{}",
+            rendered_content="approve?",
+            status=HumanInputFormStatus.SUBMITTED,
+            expiration_time=start + timedelta(hours=1),
+        )
+        session.add(form)
+        session.flush()
+        form_id = form.id
+        result = delete_conversations_batch_in_session(
+            session,
+            tenant_id=_TENANT_ID,
+            app_id=_APP_ID,
+            conversation_ids=[target.id],
+            upper_bound=start + timedelta(days=1),
+        )
+        assert result.deleted_conversations == 1
+    with sqlite_session_factory() as session:
+        assert (session.get(HumanInputForm, form_id) is not None) == shared
 
 
 def test_conversation_deletion_preserves_tool_files_reused_without_a_direct_message_file_id(

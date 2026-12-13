@@ -110,6 +110,7 @@ from services.log_deletion import (
     CreateLogDeletionTaskCommand,
     LogDeletionTaskService,
 )
+from tests.helpers.unit.model_factories import make_app
 
 _TENANT_ID = "11111111-1111-1111-1111-111111111111"
 _OTHER_TENANT_ID = "99999999-9999-9999-9999-999999999999"
@@ -723,13 +724,17 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
     assert "upload_files/shared-across-runs.txt" in blob_store.blobs
 
 
+@pytest.mark.parametrize("message_app_id", [_APP_ID, _OTHER_APP_ID])
 def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_ids(
     sqlite_session_factory: sessionmaker[Session],
+    message_app_id: str,
 ) -> None:
     t0 = datetime(2026, 5, 10, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
 
     with sqlite_session_factory.begin() as session:
+        session.add(make_app(app_id=_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.WORKFLOW))
+        session.add(make_app(app_id=_OTHER_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.ADVANCED_CHAT))
         # Distinct end users whose session_ids differ only by leading whitespace.
         eu_spaced = EndUser(
             tenant_id=_TENANT_ID,
@@ -831,7 +836,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
             created_by=eu_spaced.id,
         )
         conv = Conversation(
-            app_id=_APP_ID,
+            app_id=message_app_id,
             app_model_config_id=None,
             model_provider=None,
             model_id="",
@@ -845,7 +850,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
         session.add(conv)
         session.flush()
         msg = Message(
-            app_id=_APP_ID,
+            app_id=message_app_id,
             model_provider=None,
             model_id="",
             conversation_id=conv.id,
