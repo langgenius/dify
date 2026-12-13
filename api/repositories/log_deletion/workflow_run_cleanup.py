@@ -513,12 +513,9 @@ def delete_workflow_runs_in_session(
     run_id_list = list(dict.fromkeys(run_ids))
 
     # 1. Stage Agent Workspace retirement BEFORE removing node executions (which identify nested tool ownership).
-    workspaces = AgentWorkspaceRepository(session=session)
-    retired_workspace_ids: list[str] = []
-    for run_id in run_id_list:
-        retired_workspace_ids.extend(
-            workspaces.retire_workflow_run(tenant_id=tenant_id, app_id=app_id, workflow_run_id=run_id)
-        )
+    retired_workspace_ids = AgentWorkspaceRepository(session=session).retire_workflow_runs(
+        tenant_id=tenant_id, app_id=app_id, workflow_run_ids=run_id_list
+    )
 
     # 2. Workflow pauses and pause reasons.
     pause_ids = list(session.scalars(select(WorkflowPause.id).where(WorkflowPause.workflow_run_id.in_(run_id_list))))
@@ -691,5 +688,5 @@ def delete_workflow_runs_in_session(
     )
     return WorkflowRunCascadeResult(
         deleted_runs=deleted_rowcount(runs_result),
-        retired_workspace_ids=tuple(dict.fromkeys(retired_workspace_ids)),
+        retired_workspace_ids=tuple(retired_workspace_ids),
     )
