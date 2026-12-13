@@ -1,5 +1,8 @@
+from datetime import datetime, timedelta
+
 import pytest
-from sqlalchemy import select
+from sqlalchemy import Engine, event, select
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.index_processor.constant.index_type import IndexStructureType
@@ -9,6 +12,7 @@ from models.enums import DatasetQuerySource, DataSourceType, DocumentCreatedFrom
 from repositories.knowledge.dataset_read_repository import stage_dataset_queries
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository, sync_app_dataset_joins
 from services.errors.file import UploadFileReferenceNotFoundError
+from services.knowledge.dataset_access import DatasetNotFoundError
 from services.knowledge.datasets.contracts import RagPipelineDatasetCreateMutation
 from services.knowledge.entities.resource_scope import DatasetRef
 
@@ -39,6 +43,59 @@ def _repository(sqlite_session_factory: sessionmaker[Session]) -> SQLAlchemyData
         revoke_keys_after_commit=lambda _session, _tokens: None,
         session_factory=sqlite_session_factory,
     )
+
+
+@pytest.mark.parametrize("size", [0, 1, 49, 50, 51])
+def test_vector_migration_pages(sqlite_session_factory: sessionmaker[Session], size: int) -> None:
+    repo = _repository(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add(_dataset("economy", "tenant"))
+        for i in range(size):
+            dataset = _dataset(str(i), "tenant")
+            dataset.indexing_technique = "high_quality"
+            dataset.created_at = datetime(2025, 1, 1) + timedelta(seconds=i)
+            session.add(dataset)
+
+    first = repo.vector_migration_page(1)
+    second = repo.vector_migration_page(2)
+    assert len(first) == min(size, 50)
+    assert [row.ref for row in first + second] == [DatasetRef("tenant", str(i)) for i in reversed(range(size))]
+    assert repo.vector_migration_page(3) == []
+
+
+def test_vector_index_writes_are_independent_and_tenant_scoped(
+    sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine
+) -> None:
+    repo = _repository(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add_all([_dataset(name, "tenant") for name in ("first", "failed", "last")])
+        session.connection().exec_driver_sql(
+            """CREATE TRIGGER reject_index BEFORE UPDATE OF index_struct ON datasets
+            WHEN NEW.id = 'failed' BEGIN SELECT RAISE(ABORT, 'write rejected'); END"""
+        )
+    repo.save_vector_index(DatasetRef("tenant", "first"), "first-index")
+    rollbacks: list[object] = []
+    event.listen(sqlite_engine, "rollback", rollbacks.append)
+    with pytest.raises(IntegrityError, match="write rejected"):
+        repo.save_vector_index(DatasetRef("tenant", "failed"), "failed-index")
+    assert len(rollbacks) == 1
+    with pytest.raises(DatasetNotFoundError):
+        repo.save_vector_index(DatasetRef("foreign", "first"), "wrong-index")
+    repo.save_vector_index(DatasetRef("tenant", "last"), "last-index")
+
+    with sqlite_session_factory() as session:
+        assert {d.id: d.index_struct for d in session.scalars(select(Dataset))} == {
+            "first": "first-index",
+            "failed": None,
+            "last": "last-index",
+        }
+
+
+def test_migration_page_error_propagates(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.connection().exec_driver_sql("ALTER TABLE datasets RENAME TO unavailable_datasets")
+    with pytest.raises(OperationalError, match="no such table"):
+        _repository(sqlite_session_factory).vector_migration_page(1)
 
 
 def test_rbac_maintainer_lookup_requires_owning_workspace(sqlite_session_factory: sessionmaker[Session]) -> None:

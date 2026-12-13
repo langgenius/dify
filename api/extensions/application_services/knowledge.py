@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
+from core.db.session_factory import session_factory
 from extensions.application_services.data_sources import WebsiteSourceServices
 from extensions.application_services.rag_pipeline import KnowledgePipelineServices, build_knowledge_pipeline_services
 from extensions.ext_redis import RedisClientWrapper
@@ -73,7 +74,9 @@ from services.knowledge.indexing.adapters.sources import (
     NotionSourceResolver,
     WebsiteSourceAdapter,
 )
+from services.knowledge.indexing.adapters.vector_migration import prepare_index
 from services.knowledge.indexing.estimate import IndexingEstimateApplicationService
+from services.knowledge.indexing.vector_migration import VectorMigration
 from services.knowledge.metadata.application import MetadataService
 from services.knowledge.retrieval.adapters import (
     DataPostProcessorReranker,
@@ -136,6 +139,17 @@ def build_dataset_api_key_service(
         last_used_at=get_effective_token_last_used_at,
         rbac_enabled=lambda: dify_config.RBAC_ENABLED,
     )
+
+
+def build_vector_migration() -> VectorMigration:
+    """Bind the configured target and session maker once per CLI run, after app initialization."""
+    database_client = session_factory.get_session_maker()
+    target = dify_config.VECTOR_STORE
+    datasets = SQLAlchemyDatasetRepository(
+        session_factory=database_client,
+        revoke_keys_after_commit=partial(ApiTokenCache.delete_after_commit, scope="dataset"),
+    )
+    return VectorMigration(datasets, target, partial(prepare_index, session_factory=database_client, target=target))
 
 
 def build_knowledge_services(

@@ -9,8 +9,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from core.helper.name_generator import generate_incremental_name
+from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from enums.creator import CreatorUserRole
 from libs.datetime_utils import naive_utc_now
+from libs.pagination import paginate_query
 from models.account import TenantAccountJoin
 from models.dataset import (
     AppDatasetJoin,
@@ -23,7 +25,7 @@ from models.dataset import (
     Pipeline,
     RateLimitLog,
 )
-from models.enums import DatasetQuerySource, DatasetRuntimeMode
+from models.enums import DatasetQuerySource, DatasetRuntimeMode, IndexingStatus, SegmentStatus
 from repositories.file.upload_file_repository import (
     lock_and_validate_owned_upload_files_in_session,
 )
@@ -35,6 +37,7 @@ from repositories.knowledge.dataset_read_repository import (
     stage_dataset_queries,
 )
 from repositories.knowledge.pipeline_query_repository import pipeline_dataset_query
+from repositories.knowledge.segment_query_repository import get_segment_child_chunks, get_segments_for_document
 from repositories.resource_access_token_repository import ResourceAccessTokenCleanupRepository
 from services.errors.rag_pipeline import PipelineNotFoundError
 from services.file_reference_parser import added_trusted_upload_file_ids, trusted_upload_file_ids
@@ -57,6 +60,7 @@ from services.knowledge.entities.model_configuration import DatasetModelConfigur
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.hit_testing.entities import HitTestingDatasetRecord
 from services.knowledge.indexing.contracts import DatasetEstimateRecord
+from services.knowledge.indexing.vector_migration import MigrationChild, MigrationDataset, MigrationSegment
 from services.knowledge.segments.contracts import SegmentDatasetRecord, SegmentDocumentRecord, SegmentScope
 
 
@@ -347,6 +351,63 @@ class SQLAlchemyDatasetRepository:
             prepared=change.prepared,
             index_update_after_commit=self._index_update_after_commit,
         )
+
+    def vector_migration_page(self, page: int) -> list[MigrationDataset]:
+        """Return one global admin page. No ORM rows or transactions escape the read."""
+        stmt = (
+            select(Dataset)
+            .where(Dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY)
+            .order_by(Dataset.created_at.desc())
+        )
+        with self._session_factory() as session:
+            rows = paginate_query(stmt, page=page, per_page=50, max_per_page=50, session=session)
+            return [MigrationDataset(DatasetRef(row.tenant_id, row.id), row.index_struct) for row in rows]
+
+    def vector_segments(self, ref: DatasetRef) -> list[MigrationSegment]:
+        """Load eligible segments and ordered child chunks before starting external writes."""
+        stmt = select(Document).where(
+            Document.tenant_id == ref.tenant_id,
+            Document.dataset_id == ref.dataset_id,
+            Document.indexing_status == IndexingStatus.COMPLETED,
+            Document.enabled.is_(True),
+            Document.archived.is_(False),
+        )
+        result: list[MigrationSegment] = []
+        with self._session_factory() as session:
+            for document in session.scalars(stmt).all():
+                segments = get_segments_for_document(
+                    session,
+                    tenant_id=ref.tenant_id,
+                    dataset_id=ref.dataset_id,
+                    document_id=document.id,
+                    status=SegmentStatus.COMPLETED,
+                    enabled=True,
+                )
+                for segment in segments:
+                    children = ()
+                    if document.doc_form == IndexStructureType.PARENT_CHILD_INDEX:
+                        children = tuple(
+                            MigrationChild(chunk.content, chunk.index_node_id, chunk.index_node_hash)
+                            for chunk in get_segment_child_chunks(segment, session=session)
+                        )
+                    result.append(
+                        MigrationSegment(
+                            document.id,
+                            segment.content,
+                            segment.index_node_id,
+                            segment.index_node_hash,
+                            children,
+                        )
+                    )
+        return result
+
+    def save_vector_index(self, ref: DatasetRef, index_struct: str) -> None:
+        """Commit one rebuilt route or roll it back. A deleted or foreign target must fail."""
+        with self._session_factory.begin() as session:
+            dataset = _get_dataset(session, ref)
+            if dataset is None:
+                raise DatasetNotFoundError()
+            dataset.index_struct = index_struct
 
     def get_maintainer_id(self, workspace_id: str, resource_id: str) -> str | None:
         with self._session_factory() as session:

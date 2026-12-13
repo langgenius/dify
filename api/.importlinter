@@ -1,6 +1,7 @@
 [importlinter]
 root_packages =
     adapters
+    commands
     core
     constants
     context
@@ -400,6 +401,21 @@ forbidden_modules =
     sqlalchemy
     werkzeug
 
+[importlinter:contract:knowledge-vector-command]
+name = Knowledge vector migration command delegates persistence to the application
+type = forbidden
+source_modules =
+    commands.knowledge_vector
+forbidden_modules =
+    configs
+    core
+    extensions.ext_database
+    models
+    repositories
+    services.knowledge.indexing.adapters
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:dataset-application-boundary]
 name = Dataset application services and contracts are framework and persistence neutral
 type = forbidden
@@ -438,6 +454,7 @@ source_modules =
     services.knowledge.indexing.estimate
     services.knowledge.indexing.execution
     services.knowledge.indexing.locks
+    services.knowledge.indexing.vector_migration
     services.knowledge.entities.resource_scope
     services.knowledge.segments.application
     services.knowledge.segments.contracts
