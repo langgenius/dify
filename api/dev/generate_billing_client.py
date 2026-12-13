@@ -76,6 +76,9 @@ HOSTED_CREDIT_MODELS = frozenset(
         "FinishHostedModelInvocationReq",
         "FinishHostedModelInvocationReply",
         "GetHostedCreditsBalanceReply",
+        "HostedCreditsLedgerEntry",
+        "HostedCreditsLedgerInvocation",
+        "ListHostedCreditsLedgerReply",
     }
 )
 HOSTED_CREDIT_ENUMS = {
@@ -86,7 +89,12 @@ HOSTED_CREDIT_ENUMS = {
     "FinishHostedModelInvocationReply.usage_status": "HostedCreditsUsageStatus",
     "GetHostedCreditsBalanceReply.status": "HostedCreditsCycleStatus",
     "GetHostedCreditsBalanceReply.source_type": "HostedCreditsCycleSource",
+    "HostedCreditsLedgerEntry.bucket": "HostedCreditsBucket",
+    "HostedCreditsLedgerEntry.entry_type": "HostedCreditsLedgerEntryType",
+    "HostedCreditsLedgerEntry.source_type": "HostedCreditsLedgerSourceType",
 }
+# Gnostic does not emit the ledger's proto validation annotations on GET parameters.
+_LEDGER_OPTIONAL_QUERY_PARAMS = frozenset({"bucket", "entry_type", "limit", "cursor"})
 
 
 @dataclass(frozen=True)
@@ -121,6 +129,7 @@ ALLOWED_OPERATIONS: dict[Service, tuple[AllowedOperation, ...]] = {
         AllowedOperation("POST", "/v1/hosted-credits/prepare", "BILLING_QUOTA"),
         AllowedOperation("POST", "/v1/hosted-credits/finish", "BILLING_QUOTA"),
         AllowedOperation("GET", "/v1/hosted-credits/balance", "BILLING_QUOTA"),
+        AllowedOperation("GET", "/v1/hosted-credits/ledger", "BILLING_QUOTA"),
     ),
     "saas": (
         AllowedOperation("DELETE", "/v1/account", "SAAS"),
@@ -290,13 +299,14 @@ def build_snapshot(service: Service, source: JsonObject, commit: str) -> JsonObj
     }
 
 
-def take_snapshots() -> dict[Service, JsonObject]:
+def take_snapshots(services: tuple[Service, ...] = SERVICES) -> dict[Service, JsonObject]:
+    """Read the selected upstream documents without changing other services' committed snapshots."""
     root = dify_saas_root()
     if not (root / "pkg" / "apis").is_dir():
         raise GenerationError(f"dify-saas checkout not found at {root}; set DIFY_SAAS_REPO")
     commit = dify_saas_commit(root)
     snapshots: dict[Service, JsonObject] = {}
-    for service in SERVICES:
+    for service in services:
         source = yaml.safe_load((root / "pkg" / "apis" / service / "openapi.yaml").read_text())
         snapshots[service] = build_snapshot(service, source, commit)
     return snapshots
@@ -476,11 +486,20 @@ def render_operation(service: Service, allowed: AllowedOperation, operation: Jso
     arguments: list[str] = []
     path_params: list[str] = []
     query_params: list[str] = []
+    filter_optional_params = False
     template = allowed.path.removeprefix(PATH_VERSION_PREFIX)
     for parameter in operation.get("parameters", []):
         wire_name = parameter["name"]
         argument = python_name(wire_name)
         annotation = python_type(parameter["schema"], f"{context} {wire_name}")
+        optional = (
+            allowed.path == "/v1/hosted-credits/ledger"
+            and parameter["in"] == "query"
+            and wire_name in _LEDGER_OPTIONAL_QUERY_PARAMS
+        )
+        if optional:
+            annotation += " | None = None"
+            filter_optional_params = True
         arguments.append(f"{argument}: {annotation}")
         if parameter["in"] == "path":
             template = template.replace(f"{{{wire_name}}}", f"{{{argument}}}")
@@ -497,6 +516,9 @@ def render_operation(service: Service, allowed: AllowedOperation, operation: Jso
         raise GenerationError(f"{context}: argument names collide")
 
     signature = f"def {function_name}({'*, ' + ', '.join(arguments) if arguments else ''}) -> {response}:"
+    params = "{" + ", ".join(query_params) + "}"
+    if filter_optional_params:
+        params = "{key: value for key, value in " + params + ".items() if value is not None}"
     docstring = f'    """{allowed.method} {allowed.path} ({operation["operationId"]})."""'
     if len(docstring) > LINE_LENGTH:
         docstring = f'    """{allowed.method} {allowed.path}\n\n    {operation["operationId"]}\n    """'
@@ -510,7 +532,7 @@ def render_operation(service: Service, allowed: AllowedOperation, operation: Jso
         f"        response_model={response},",
         f"        errors={service_errors_name(proto_service(operation['operationId']))},",
         f"        path_params={{{', '.join(path_params)}}},",
-        f"        params={{{', '.join(query_params)}}},",
+        f"        params={params},",
         f"        body={body},",
         "    )",
     ]
@@ -677,14 +699,16 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--from-snapshot", action="store_true", help="generate from the committed snapshots")
     mode.add_argument("--check", action="store_true", help="fail if regenerating the committed snapshots differs")
+    parser.add_argument("--service", choices=SERVICES, help="operate on one service snapshot")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
     try:
+        services = tuple(service for service in SERVICES if args.service is None or service == args.service)
         if args.check or args.from_snapshot:
-            snapshots = {service: load_snapshot(service) for service in SERVICES}
+            snapshots = {service: load_snapshot(service) for service in services}
         else:
-            snapshots = take_snapshots()
+            snapshots = take_snapshots(services)
         files = expected_files(snapshots)
     except GenerationError as error:
         sys.stderr.write(f"error: {error}\n")

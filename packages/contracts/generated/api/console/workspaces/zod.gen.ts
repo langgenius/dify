@@ -196,6 +196,30 @@ export const zEndpointUpdatePayload = z.object({
 })
 
 /**
+ * BillingOperationFailedError
+ *
+ * We couldn't complete this request. Please try again. If the problem persists, contact support.
+ */
+export const zBillingOperationFailedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('billing_operation_failed'),
+    status: z.literal(502),
+  }),
+)
+
+/**
+ * BillingUnavailableError
+ *
+ * This operation is temporarily unavailable. Please try again later.
+ */
+export const zBillingUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('billing_unavailable'),
+    status: z.literal(503),
+  }),
+)
+
+/**
  * ChannelProviderBadRequestResponse
  *
  * HTTP failure with only provider-supplied diagnostic identifiers.
@@ -541,20 +565,6 @@ export const zRoleAlreadyAssignedError = zErrorResponse.and(
 )
 
 /**
- * ModelProviderCreditsResponse
- */
-export const zModelProviderCreditsResponse = z.object({
-  exhausted_at: z.int().nullable(),
-  is_exhausted: z.boolean(),
-  is_unlimited: z.boolean(),
-  next_credit_reset_date: z.int().nullable(),
-  pool_type: z.enum(['paid', 'trial']).nullable(),
-  quota_limit: z.int().nullable(),
-  quota_used: z.int().nullable(),
-  remaining_credits: z.int().nullable(),
-})
-
-/**
  * ModelProviderPaymentCheckoutUrlResponse
  */
 export const zModelProviderPaymentCheckoutUrlResponse = z.object({
@@ -662,30 +672,6 @@ export const zNetworkAccessRoleDeniedError = zErrorResponse.and(
   z.object({
     code: z.literal('network_access_role_denied'),
     status: z.literal(403),
-  }),
-)
-
-/**
- * BillingOperationFailedError
- *
- * We couldn't complete this request. Please try again. If the problem persists, contact support.
- */
-export const zBillingOperationFailedError = zErrorResponse.and(
-  z.object({
-    code: z.literal('billing_operation_failed'),
-    status: z.literal(502),
-  }),
-)
-
-/**
- * BillingUnavailableError
- *
- * This operation is temporarily unavailable. Please try again later.
- */
-export const zBillingUnavailableError = zErrorResponse.and(
-  z.object({
-    code: z.literal('billing_unavailable'),
-    status: z.literal(503),
   }),
 )
 
@@ -2671,17 +2657,6 @@ export const zTenantListResponse = z.object({
 export const zTenantAccountRole = z.enum(['admin', 'dataset_operator', 'editor', 'normal', 'owner'])
 
 /**
- * CurrentWorkspaceSummaryResponse
- */
-export const zCurrentWorkspaceSummaryResponse = z.object({
-  credits: z.int().nullable(),
-  id: z.string(),
-  name: z.string(),
-  plan: zCloudPlan.nullable(),
-  role: zTenantAccountRole,
-})
-
-/**
  * ToolEmojiIcon
  */
 export const zToolEmojiIcon = z.object({
@@ -3127,6 +3102,145 @@ export const zWorkspaceMemberListResponse = z.object({
   accounts: z.array(zAccountWithRoleResponse),
   pending_total: z.int().nullish(),
   total: z.int().nullish(),
+})
+
+export const zProtoJsonInt64 = z.string()
+
+/**
+ * HostedCreditsBucket
+ */
+export const zHostedCreditsBucket = z.enum(['paid', 'trial'])
+
+/**
+ * MeteredCreditBalanceResponse
+ *
+ * The exact v2 wallet for the Console alongside legacy credit totals.
+ */
+export const zMeteredCreditBalanceResponse = z.object({
+  available_for_reserve: z.string(),
+  bucket: zHostedCreditsBucket,
+  debt_amount: z.string(),
+  display_debt_amount: z.string(),
+  display_effective_quota: z.string(),
+  display_signed_balance: z.string(),
+  effective_quota: z.string(),
+  in_flight_reserved: z.string(),
+  is_metered_v2: z.literal(true),
+  is_unlimited: z.boolean(),
+  signed_balance: z.string(),
+  unit_version: z.literal('v2_micro_1e6'),
+})
+
+/**
+ * ModelProviderCreditsResponse
+ */
+export const zModelProviderCreditsResponse = z.object({
+  exhausted_at: z.int().nullable(),
+  is_exhausted: z.boolean(),
+  is_unlimited: z.boolean(),
+  metered_balance: zMeteredCreditBalanceResponse.nullish(),
+  next_credit_reset_date: z.int().nullable(),
+  pool_type: z.enum(['paid', 'trial']).nullable(),
+  quota_limit: z.int().nullable(),
+  quota_used: z.int().nullable(),
+  remaining_credits: z.int().nullable(),
+})
+
+/**
+ * CurrentWorkspaceSummaryResponse
+ */
+export const zCurrentWorkspaceSummaryResponse = z.object({
+  credits: z.int().nullable(),
+  id: z.string(),
+  metered_balance: zMeteredCreditBalanceResponse.nullish(),
+  name: z.string(),
+  plan: zCloudPlan.nullable(),
+  role: zTenantAccountRole,
+})
+
+/**
+ * HostedCreditsLedgerEntryType
+ */
+export const zHostedCreditsLedgerEntryType = z.enum([
+  'admin_adjust',
+  'cycle_rollover_debt',
+  'debt_offset',
+  'grant',
+  'invocation_commit',
+  'test_grant',
+])
+
+/**
+ * HostedCreditsLedgerInvocation
+ */
+export const zHostedCreditsLedgerInvocation = z.object({
+  actual_amount: zProtoJsonInt64,
+  actual_input_tokens: zProtoJsonInt64.nullish(),
+  actual_output_tokens: zProtoJsonInt64.nullish(),
+  actual_tier_index: z.int().nullish(),
+  applied_input_rate: z.string().nullish(),
+  applied_output_rate: z.string().nullish(),
+  calculated_amount: zProtoJsonInt64,
+  display_actual_amount: z.string(),
+  invocation_id: z.string(),
+  model_name: z.string(),
+  price_version_id: z.string(),
+  provider: z.string(),
+  released_amount: zProtoJsonInt64,
+  reserved_amount: zProtoJsonInt64,
+})
+
+/**
+ * HostedCreditsLedgerSourceType
+ */
+export const zHostedCreditsLedgerSourceType = z.enum([
+  'annual_reload',
+  'education_grant',
+  'hosted_cross_bucket_debt_in',
+  'hosted_cross_bucket_debt_out',
+  'hosted_cycle_debt_offset',
+  'hosted_cycle_rollover',
+  'hosted_invocation',
+  'hosted_invocation_rollover',
+  'hosted_late_trial_debt_in',
+  'hosted_late_trial_debt_out',
+  'hosted_upgrade_carry_in',
+  'sandbox_upgrade',
+  'stripe_invoice',
+  'test_grant',
+])
+
+/**
+ * HostedCreditsLedgerEntry
+ */
+export const zHostedCreditsLedgerEntry = z.object({
+  amount_delta: zProtoJsonInt64,
+  balance_after: zProtoJsonInt64,
+  bucket: zHostedCreditsBucket,
+  created_at: z.iso.datetime(),
+  cycle_id: z.string(),
+  debt_offset_amount: zProtoJsonInt64.nullish(),
+  display_amount_delta: z.string(),
+  display_balance_after: z.string(),
+  display_debt_offset_amount: z.string().nullish(),
+  entry_type: zHostedCreditsLedgerEntryType,
+  id: z.string(),
+  invocation: zHostedCreditsLedgerInvocation.nullish(),
+  source_id: z.string(),
+  source_type: zHostedCreditsLedgerSourceType,
+  tenant_id: z.string(),
+  unit_version: z.literal('v2_micro_1e6'),
+})
+
+/**
+ * HostedCreditsLedgerResponse
+ *
+ * A page of ledger entries with exact amounts and an opaque pagination cursor.
+ */
+export const zHostedCreditsLedgerResponse = z.object({
+  entries: z.array(zHostedCreditsLedgerEntry),
+  has_more: z.boolean(),
+  next_cursor: z.string(),
 })
 
 /**
@@ -6925,6 +7039,27 @@ export const zGetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTarge
  */
 export const zGetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponse =
   zEvaluationAssociatedTargetListResponse
+
+export const zGetWorkspacesCurrentHostedCreditsLedgerQuery = z.object({
+  bucket: z.enum(['paid', 'trial']).optional(),
+  cursor: z.string().optional(),
+  entry_type: z
+    .enum([
+      'admin_adjust',
+      'cycle_rollover_debt',
+      'debt_offset',
+      'grant',
+      'invocation_commit',
+      'test_grant',
+    ])
+    .optional(),
+  limit: z.int().gte(1).lte(100).optional().default(20),
+})
+
+/**
+ * Success
+ */
+export const zGetWorkspacesCurrentHostedCreditsLedgerResponse = zHostedCreditsLedgerResponse
 
 /**
  * Success

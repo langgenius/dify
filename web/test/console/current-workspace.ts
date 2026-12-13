@@ -1,4 +1,7 @@
-import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type {
+  GetWorkspacesCurrentSummaryResponse,
+  MeteredCreditBalanceResponse,
+} from '@dify/contracts/api/console/workspaces/types.gen'
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import { TEST_WORKSPACE_ID } from './ids'
 import { consoleQueryKey } from './operation-hooks'
@@ -13,6 +16,24 @@ const createCurrentWorkspaceFixture = (
   plan: null,
   role: 'owner',
   credits: null,
+  ...overrides,
+})
+
+export const createMeteredBalanceFixture = (
+  overrides: Partial<MeteredCreditBalanceResponse> = {},
+): MeteredCreditBalanceResponse => ({
+  is_metered_v2: true,
+  unit_version: 'v2_micro_1e6',
+  bucket: 'paid',
+  signed_balance: '99996848',
+  display_signed_balance: '99.996848',
+  effective_quota: '100000000',
+  display_effective_quota: '100.000000',
+  debt_amount: '0',
+  display_debt_amount: '0.000000',
+  in_flight_reserved: '0',
+  available_for_reserve: '99996848',
+  is_unlimited: false,
   ...overrides,
 })
 

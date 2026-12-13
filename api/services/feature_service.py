@@ -160,6 +160,14 @@ class FeatureService:
         workspace_plan = plan if plan is not None else cls.get_workspace_plan(tenant_id)
         return ProviderQuotaType.TRIAL if workspace_plan == CloudPlan.SANDBOX else ProviderQuotaType.PAID
 
+    @staticmethod
+    def can_read_metered_hosted_credits(tenant_id: str) -> bool:
+        """Gate metered wallet reads to Cloud workspaces explicitly enabled for rollout."""
+        return (
+            dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+            and dify_config.is_hosted_credits_metered_tenant_enabled(tenant_id)
+        )
+
     @classmethod
     def _is_paid_cloud_workspace(cls, tenant_id: str, plan: CloudPlan | None = None) -> bool:
         """Return whether a Cloud workspace has a paid plan, using ``plan`` when the caller already loaded it."""

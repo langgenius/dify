@@ -4,17 +4,20 @@ import { usePrefetchQuery, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { currentWorkspaceAtom, isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getBillingErrorMessage } from '../billing-error'
+import { isMeteredBalance } from '../hosted-credits/balance'
+import { HostedCreditsWallet } from '../hosted-credits/wallet'
 import { PlanComp, PlanLoading } from '../plan'
 
 const Billing = () => {
   const { t } = useTranslation(['billing'])
   const describeRequestError = useRequestErrorDescriber()
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const { metered_balance: meteredBalance } = useAtomValue(currentWorkspaceAtom)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   usePrefetchQuery(
     consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }),
@@ -29,6 +32,9 @@ const Billing = () => {
 
   return (
     <div>
+      {deploymentEdition === 'CLOUD' && isMeteredBalance(meteredBalance) && (
+        <HostedCreditsWallet balance={meteredBalance} canViewLedger={isCurrentWorkspaceManager} />
+      )}
       <div className="grid min-h-146.25">
         <Suspense fallback={<PlanLoading />}>
           <PlanComp loc="billing-page" />

@@ -26,7 +26,8 @@ from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
 from services.billing_client import billing
-from services.errors.billing import UnknownErrorReason
+from services.credit_pool_service import CreditPoolService
+from services.errors.billing import BillingUpstreamError, UnknownErrorReason
 
 _BILLING_PORTAL_ALLOWED_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
 
@@ -44,7 +45,22 @@ class BillingSubscriptionResponse(ResponseModel):
     url: str
 
 
-register_schema_models(console_ns, SubscriptionQuery)
+class HostedCreditsLedgerQuery(BaseModel):
+    bucket: billing.HostedCreditsBucket | None = None
+    entry_type: billing.HostedCreditsLedgerEntryType | None = None
+    limit: int = Field(default=20, ge=1, le=100)
+    cursor: str | None = None
+
+
+class HostedCreditsLedgerResponse(ResponseModel):
+    """A page of ledger entries with exact amounts and an opaque pagination cursor."""
+
+    entries: list[billing.HostedCreditsLedgerEntry]
+    next_cursor: str
+    has_more: bool
+
+
+register_schema_models(console_ns, SubscriptionQuery, HostedCreditsLedgerQuery)
 register_response_schema_models(
     console_ns,
     AnnualDiscountActiveErrorResponse,
@@ -53,6 +69,7 @@ register_response_schema_models(
     BillingUnavailableErrorResponse,
     BillingInvoiceResponse,
     BillingSubscriptionResponse,
+    HostedCreditsLedgerResponse,
 )
 
 
@@ -176,3 +193,25 @@ class Invoices(Resource):
         except billing.BillingInvoiceUpstreamError as error:
             raise _invoice_portal_error(error) from error
         return dump_response(BillingInvoiceResponse, data)
+
+
+@console_ns.route("/workspaces/current/hosted-credits/ledger")
+class HostedCreditsLedgerApi(Resource):
+    @error_responses(BillingOperationFailedError, BillingUnavailableError)
+    @console_ns.doc(params=query_params_from_model(HostedCreditsLedgerQuery))
+    @console_ns.response(200, "Success", console_ns.models[HostedCreditsLedgerResponse.__name__])
+    @console_account_admission(allowed_roles=_BILLING_PORTAL_ALLOWED_ROLES)
+    @model_validate(HostedCreditsLedgerQuery)
+    def get(self, args: HostedCreditsLedgerQuery, context: RequestContext):
+        """List metered ledger entries for the admitted workspace without changing its wallet."""
+        try:
+            page = CreditPoolService.list_metered_ledger(
+                tenant_id=context.active_workspace_id,
+                bucket=args.bucket,
+                entry_type=args.entry_type,
+                limit=args.limit,
+                cursor=args.cursor,
+            )
+        except BillingUpstreamError as error:
+            raise to_billing_request_error(error) from error
+        return dump_response(HostedCreditsLedgerResponse, page)

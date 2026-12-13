@@ -67,6 +67,7 @@ ENFORCED_RESPONSE_PATHS: frozenset[str] = frozenset(
         "/hosted-credits/prepare",
         "/hosted-credits/finish",
         "/hosted-credits/balance",
+        "/hosted-credits/ledger",
         # A salvaged `status` or `expire_at` would misreport eligibility or break the expiry timestamp.
         "/education/verify",
         "/education/status",

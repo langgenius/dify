@@ -42,6 +42,7 @@ export function normalizeCurrentWorkspaceSummary(
     name: workspace.name,
     plan: workspace.plan,
     credits: workspace.credits,
+    ...(workspace.metered_balance ? { metered_balance: workspace.metered_balance } : {}),
     role: resolveWorkspaceRole(workspace.role),
   }
 }

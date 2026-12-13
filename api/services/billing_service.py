@@ -262,6 +262,33 @@ class BillingService:
         )
 
     @classmethod
+    def list_hosted_credits_ledger(
+        cls,
+        *,
+        tenant_id: str,
+        bucket: billing.HostedCreditsBucket | None,
+        entry_type: billing.HostedCreditsLedgerEntryType | None,
+        limit: int,
+        cursor: str | None,
+    ) -> billing.ListHostedCreditsLedgerReply:
+        """Read one page for the admitted tenant and preserve its cursor and monetary precision."""
+        page = billing.hosted_credits_list_hosted_credits_ledger(
+            tenant_id=tenant_id, bucket=bucket, entry_type=entry_type, limit=limit, cursor=cursor
+        )
+        if (
+            any(
+                entry.tenant_id != tenant_id
+                or (bucket is not None and entry.bucket != bucket)
+                or (entry_type is not None and entry.entry_type != entry_type)
+                for entry in page.entries
+            )
+            or len(page.entries) > limit
+            or page.has_more != bool(page.next_cursor)
+        ):
+            raise BillingUpstreamInvalidResponseError("Hosted Credits ledger page does not match the request.")
+        return page
+
+    @classmethod
     def get_knowledge_rate_limit(cls, tenant_id: str) -> billing.GetKnowledgeRateLimitReply:
         return billing.subscription_get_knowledge_rate_limit(tenant_id=tenant_id)
 

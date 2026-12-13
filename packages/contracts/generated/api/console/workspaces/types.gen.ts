@@ -241,6 +241,22 @@ export type EvaluationAssociatedTargetListResponse = {
   items: Array<EvaluationAssociatedTargetResponse>
 }
 
+export type HostedCreditsLedgerResponse = {
+  entries: Array<HostedCreditsLedgerEntry>
+  has_more: boolean
+  next_cursor: string
+}
+
+export type BillingOperationFailedError = ErrorResponse & {
+  code: 'billing_operation_failed'
+  status: 502
+}
+
+export type BillingUnavailableError = ErrorResponse & {
+  code: 'billing_unavailable'
+  status: 503
+}
+
 export type ListChannelProvidersResponse = {
   email_providers: Array<ChannelProvider>
   im_providers: Array<ChannelProvider>
@@ -610,6 +626,7 @@ export type ModelProviderCreditsResponse = {
   exhausted_at: number | null
   is_exhausted: boolean
   is_unlimited: boolean
+  metered_balance?: MeteredCreditBalanceResponse | null
   next_credit_reset_date: number | null
   pool_type: 'paid' | 'trial' | null
   quota_limit: number | null
@@ -772,16 +789,6 @@ export type NetworkAccessNotEntitledError = ErrorResponse & {
 export type NetworkAccessRoleDeniedError = ErrorResponse & {
   code: 'network_access_role_denied'
   status: 403
-}
-
-export type BillingOperationFailedError = ErrorResponse & {
-  code: 'billing_operation_failed'
-  status: 502
-}
-
-export type BillingUnavailableError = ErrorResponse & {
-  code: 'billing_unavailable'
-  status: 503
 }
 
 export type NetworkAccessGroupCreatePayload = {
@@ -1362,6 +1369,7 @@ export type SkillVersionUpdatePayload = {
 export type CurrentWorkspaceSummaryResponse = {
   credits: number | null
   id: string
+  metered_balance?: MeteredCreditBalanceResponse | null
   name: string
   plan: CloudPlan | null
   role: TenantAccountRole
@@ -2053,6 +2061,25 @@ export type EvaluationAssociatedTargetResponse = {
   target_type: string
 }
 
+export type HostedCreditsLedgerEntry = {
+  amount_delta: ProtoJsonInt64
+  balance_after: ProtoJsonInt64
+  bucket: HostedCreditsBucket
+  created_at: string
+  cycle_id: string
+  debt_offset_amount?: ProtoJsonInt64 | null
+  display_amount_delta: string
+  display_balance_after: string
+  display_debt_offset_amount?: string | null
+  entry_type: HostedCreditsLedgerEntryType
+  id: string
+  invocation?: HostedCreditsLedgerInvocation | null
+  source_id: string
+  source_type: HostedCreditsLedgerSourceType
+  tenant_id: string
+  unit_version: 'v2_micro_1e6'
+}
+
 export type ChannelProvider = {
   connection_mode?: 'custom_app'
   provider: EmailProviderType | ImProvider
@@ -2306,6 +2333,21 @@ export type ProviderResponse = {
   supported_model_types: Array<ModelType>
   system_configuration: SystemConfigurationResponse
   tenant_id: string
+}
+
+export type MeteredCreditBalanceResponse = {
+  available_for_reserve: string
+  bucket: HostedCreditsBucket
+  debt_amount: string
+  display_debt_amount: string
+  display_effective_quota: string
+  display_signed_balance: string
+  effective_quota: string
+  in_flight_reserved: string
+  is_metered_v2: true
+  is_unlimited: boolean
+  signed_balance: string
+  unit_version: 'v2_micro_1e6'
 }
 
 export type ModelProviderSummaryResponse = {
@@ -3000,6 +3042,51 @@ export type EndpointProviderDeclarationResponse = {
   endpoints?: Array<EndpointDeclarationResponse> | null
   settings?: Array<EndpointProviderConfigResponse>
 }
+
+export type ProtoJsonInt64 = string
+
+export type HostedCreditsBucket = 'paid' | 'trial'
+
+export type HostedCreditsLedgerEntryType =
+  | 'admin_adjust'
+  | 'cycle_rollover_debt'
+  | 'debt_offset'
+  | 'grant'
+  | 'invocation_commit'
+  | 'test_grant'
+
+export type HostedCreditsLedgerInvocation = {
+  actual_amount: ProtoJsonInt64
+  actual_input_tokens?: ProtoJsonInt64 | null
+  actual_output_tokens?: ProtoJsonInt64 | null
+  actual_tier_index?: number | null
+  applied_input_rate?: string | null
+  applied_output_rate?: string | null
+  calculated_amount: ProtoJsonInt64
+  display_actual_amount: string
+  invocation_id: string
+  model_name: string
+  price_version_id: string
+  provider: string
+  released_amount: ProtoJsonInt64
+  reserved_amount: ProtoJsonInt64
+}
+
+export type HostedCreditsLedgerSourceType =
+  | 'annual_reload'
+  | 'education_grant'
+  | 'hosted_cross_bucket_debt_in'
+  | 'hosted_cross_bucket_debt_out'
+  | 'hosted_cycle_debt_offset'
+  | 'hosted_cycle_rollover'
+  | 'hosted_invocation'
+  | 'hosted_invocation_rollover'
+  | 'hosted_late_trial_debt_in'
+  | 'hosted_late_trial_debt_out'
+  | 'hosted_upgrade_carry_in'
+  | 'sandbox_upgrade'
+  | 'stripe_invoice'
+  | 'test_grant'
 
 export type EmailProviderType = 'resend'
 
@@ -5221,6 +5308,40 @@ export type GetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargets
 
 export type GetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponse =
   GetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponses[keyof GetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponses]
+
+export type GetWorkspacesCurrentHostedCreditsLedgerData = {
+  body?: never
+  path?: never
+  query?: {
+    bucket?: 'paid' | 'trial'
+    cursor?: string
+    entry_type?:
+      | 'admin_adjust'
+      | 'cycle_rollover_debt'
+      | 'debt_offset'
+      | 'grant'
+      | 'invocation_commit'
+      | 'test_grant'
+    limit?: number
+  }
+  url: '/workspaces/current/hosted-credits/ledger'
+}
+
+export type GetWorkspacesCurrentHostedCreditsLedgerErrors = {
+  502: BillingOperationFailedError | ErrorResponse
+  503: BillingUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentHostedCreditsLedgerError =
+  GetWorkspacesCurrentHostedCreditsLedgerErrors[keyof GetWorkspacesCurrentHostedCreditsLedgerErrors]
+
+export type GetWorkspacesCurrentHostedCreditsLedgerResponses = {
+  200: HostedCreditsLedgerResponse
+}
+
+export type GetWorkspacesCurrentHostedCreditsLedgerResponse =
+  GetWorkspacesCurrentHostedCreditsLedgerResponses[keyof GetWorkspacesCurrentHostedCreditsLedgerResponses]
 
 export type GetWorkspacesCurrentHumanInputV2ChannelProvidersData = {
   body?: never
