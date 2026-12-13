@@ -6,7 +6,7 @@ from typing import override
 from unittest.mock import MagicMock
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import Select, event
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
@@ -193,7 +193,8 @@ def test_pause_reason_form_joins_cast_form_id_for_postgresql(
     statements: list[str] = []
 
     def record(state: ORMExecuteState) -> None:
-        statements.append(" ".join(str(state.statement.compile(dialect=postgresql.dialect())).split()))
+        if isinstance(state.statement, Select):
+            statements.append(" ".join(str(state.statement.compile(dialect=postgresql.dialect())).split()))
 
     event.listen(Session, "do_orm_execute", record)
     try:
