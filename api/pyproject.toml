@@ -57,7 +57,7 @@ dependencies = [
     "botbuilder-schema>=4.17.0,<5.0.0",
     "botframework-connector>=4.17.0,<5.0.0",
     "fastopenapi[flask]==0.7.0",
-    "graphon==0.9.0",
+    "graphon==0.10.0",
     "httpx-sse==0.4.3",
     "json-repair==0.60.1",
     "lark-oapi==1.7.2",
@@ -79,8 +79,6 @@ exclude = ["providers/vdb/__pycache__", "providers/trace/__pycache__"]
 [tool.uv.sources]
 dify-agent = { path = "../dify-agent", editable = true }
 flask-restx = { git = "https://github.com/asukaminato0721/flask-restx", rev = "e44a2861b854" }
-# Integration pin until Graphon releases the legacy pause and container reply fixes.
-graphon = { url = "https://github.com/langgenius/graphon/archive/50e4ef8dd1dfac19c1b4c5cbad3ebcfc60271f8a.tar.gz" }
 dify-vdb-alibabacloud-mysql = { workspace = true }
 dify-vdb-analyticdb = { workspace = true }
 dify-vdb-baidu = { workspace = true }
