@@ -166,7 +166,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                 action=None,
             )
 
-            with contextlib.closing(chunks):
+            with contextlib.closing(chunks) if isinstance(chunks, Generator) else contextlib.nullcontext():
                 # publish agent thought if it's first iteration
                 if iteration_step == 1:
                     self.queue_manager.publish(

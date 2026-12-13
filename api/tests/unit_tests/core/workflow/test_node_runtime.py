@@ -4,7 +4,7 @@ import json
 import os
 import time
 import uuid
-from collections.abc import Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -20,10 +20,18 @@ from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunC
 from core.app.file_access import FileAccessScope, bind_file_access_scope, grant_retriever_segment_access
 from core.app.llm.model_access import DifyCredentialsProvider, DifyModelFactory
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
+from core.entities.provider_entities import (
+    CustomProviderConfiguration,
+    ProviderQuotaType,
+    QuotaConfiguration,
+    QuotaUnit,
+    SystemConfiguration,
+)
+from core.errors.error import InsufficientHostedCreditsError
 from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.llm_generator.output_parser.errors import OutputParserError
 from core.llm_generator.output_parser.structured_output import _parse_structured_output
-from core.model_manager import ModelInstance, QuotaManagedModelInstance
+from core.model_manager import HostedCreditFallbackModelInstance, ModelInstance, QuotaManagedModelInstance
 from core.plugin.impl.exc import PluginDaemonClientSideError, PluginInvokeError, PluginLLMPollingUnsupportedError
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
@@ -102,7 +110,9 @@ from models.base import TypeBase
 from models.dataset import SegmentAttachmentBinding
 from models.enums import CreatorUserRole
 from models.model import StorageType, UploadFile
+from models.provider import ProviderType
 from models.tools import ToolFile
+from services.credit_pool_service import CreditPoolService
 from services.file_service import UploadFileCreator
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,
@@ -110,7 +120,12 @@ from services.moderation_invocation_errors import (
 )
 from services.moderation_service import ModerationPhase
 from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
-from tests.helpers.unit.core.model_moderation_fixtures import RecordingPollingRuntime, make_failing_moderated_model
+from tests.helpers.unit.core.model_moderation_fixtures import (
+    RecordingPollingRuntime,
+    RecordingQuotaModelInstance,
+    make_failing_moderated_model,
+    make_moderated_model,
+)
 from tests.helpers.unit.core.workflow.nodes.parameter_extractor.fixtures.model import get_mocked_fetch_model_instance
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_run_context, build_test_variable_pool
@@ -2792,6 +2807,181 @@ class TestNodeRuntimeCases:
         assert isinstance(tool_file_manager, DifyToolFileManager)
         assert isinstance(file_reference_factory, DifyFileReferenceFactory)
         assert file_saver_cls.call_args.kwargs["http_client"] is http_client
+
+
+@pytest.fixture
+def hosted_polling_model(
+    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+) -> HostedCreditFallbackModelInstance:
+    config = make_model_config(provider="langgenius/openai/openai", model="gpt-4o-mini", mode="chat")
+    bundle = config.provider_model_bundle
+    configuration = bundle.configuration
+    config_overrides(
+        HOSTED_CREDITS_METERED_TENANT_IDS=configuration.tenant_id,
+        HOSTED_CREDITS_METERED_MODELS=f"{config.provider}:{config.model}",
+    )
+    schema = AIModelEntity.model_validate(
+        {
+            "model": config.model,
+            "label": {"en_US": "GPT-4o mini"},
+            "model_type": "llm",
+            "fetch_from": "predefined-model",
+            "features": [ModelFeature.POLLING],
+            "model_properties": {"mode": "chat"},
+            "parameter_rules": [{"name": "max_tokens", "label": {"en_US": "Output"}, "type": "int", "max": 32}],
+        }
+    )
+    configuration.provider.models = [schema]
+    configuration.using_provider_type = ProviderType.SYSTEM
+    configuration.system_configuration = SystemConfiguration(
+        enabled=True,
+        current_quota_type=ProviderQuotaType.PAID,
+        credentials={"api_key": "hosted"},
+        quota_configurations=[
+            QuotaConfiguration(
+                quota_type=ProviderQuotaType.PAID,
+                quota_unit=QuotaUnit.CREDITS,
+                quota_limit=100,
+                quota_used=0,
+                is_valid=True,
+            )
+        ],
+    )
+    model = bundle.model_type_instance
+    assert isinstance(model, LargeLanguageModel)
+    runtime = model.model_runtime
+    assert isinstance(runtime, PluginModelRuntime)
+    configuration.bind_model_runtime(runtime)
+    monkeypatch.setattr(runtime, "get_model_schema", lambda **_: schema)
+    return HostedCreditFallbackModelInstance(bundle, config.model, credentials={"api_key": "hosted"})
+
+
+@pytest.mark.parametrize(
+    "status", [LLMPollingStatus.SUCCEEDED, LLMPollingStatus.FAILED, None], ids=["success", "failure", "cancel"]
+)
+def test_hosted_polling_settles_raw_usage_once(
+    hosted_polling_model: HostedCreditFallbackModelInstance,
+    monkeypatch: pytest.MonkeyPatch,
+    status: LLMPollingStatus | None,
+) -> None:
+    model = hosted_polling_model.model_type_instance
+    assert isinstance(model, LargeLanguageModel)
+    invocation_id = str(uuid4())
+    admissions: list[dict[str, object]] = []
+    settlements: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        CreditPoolService, "prepare_hosted_model_invocation", lambda **kwargs: admissions.append(kwargs)
+    )
+    monkeypatch.setattr(
+        CreditPoolService, "finish_hosted_model_invocation", lambda **kwargs: settlements.append(kwargs)
+    )
+
+    usage = LLMUsage.from_metadata({"prompt_tokens": 7, "completion_tokens": 2})
+    result = LLMResult(
+        model=hosted_polling_model.model_name,
+        message=_node_runtime_AssistantPromptMessage(content="output"),
+        usage=usage,
+    )
+    running = LLMPollingResult(status=LLMPollingStatus.RUNNING, plugin_state={"task_id": "task-1"}, result=result)
+    terminal = (
+        LLMPollingResult(status=LLMPollingStatus.SUCCEEDED, result=result)
+        if status == LLMPollingStatus.SUCCEEDED
+        else LLMPollingResult(status=LLMPollingStatus.FAILED, error="provider failed")
+    )
+
+    def start(*, credentials: dict[str, object], model_parameters: dict[str, object], **_: object) -> LLMPollingResult:
+        assert len(admissions) == 1
+        assert admissions[0]["output_token_cap"] == 32
+        assert model_parameters == {"max_tokens": 32}
+        assert credentials == {"api_key": "hosted", "__dify_strict_actual_usage__": True}
+        return running
+
+    def check(*, credentials: dict[str, object], **_: object) -> LLMPollingResult:
+        assert credentials == {"api_key": "hosted", "__dify_strict_actual_usage__": True}
+        return terminal
+
+    monkeypatch.setattr(model.model_runtime, "start_llm_polling", start)
+    monkeypatch.setattr(model.model_runtime, "check_llm_polling", check)
+    prepared = DifyPreparedPollingLLM(hosted_polling_model, request_metadata={"invocation_id": invocation_id})
+    assert (
+        prepared.start_llm_polling(
+            prompt_messages=[], model_parameters={"max_tokens": 64}, tools=None, stop=None, json_schema=None
+        )
+        == running
+    )
+    assert not settlements
+
+    if status is None:
+        usage.prompt_tokens = 99  # Later mutation must not affect the usage captured during polling.
+    else:
+        assert prepared.check_llm_polling(plugin_state={"task_id": "task-1"}) == terminal
+        assert len(settlements) == 1
+
+    prepared.finalize_llm_polling()
+    prepared.finalize_llm_polling()
+
+    (settlement,) = settlements
+    assert admissions[0]["invocation_id"] == settlement["invocation_id"] == invocation_id
+    assert settlement["usage_missing"] is False
+    assert settlement["actual_input_tokens"] == 7
+    assert settlement["actual_output_tokens"] == 2
+    assert hosted_polling_model.credentials == {"api_key": "hosted"}
+
+
+def test_hosted_polling_credit_denial_uses_custom_credentials_for_the_task(
+    hosted_polling_model: HostedCreditFallbackModelInstance, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configuration = hosted_polling_model.provider_model_bundle.configuration
+    configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
+    model = hosted_polling_model.model_type_instance
+    assert isinstance(model, LargeLanguageModel)
+
+    def deny(**_: object) -> None:
+        raise InsufficientHostedCreditsError("hosted credits exhausted")
+
+    def finish(**_: object) -> None:
+        pytest.fail("A task running on custom credentials must not settle hosted quota")
+
+    def start(*, credentials: dict[str, object], model_parameters: dict[str, object], **_: object) -> LLMPollingResult:
+        assert credentials == {"api_key": "custom"}
+        assert model_parameters == {"max_tokens": 64}
+        return LLMPollingResult(status=LLMPollingStatus.RUNNING, plugin_state={"task_id": "task-1"})
+
+    def check(*, credentials: dict[str, object], **_: object) -> LLMPollingResult:
+        assert credentials == {"api_key": "custom"}
+        return LLMPollingResult(status=LLMPollingStatus.FAILED, error="provider failed")
+
+    monkeypatch.setattr(CreditPoolService, "prepare_hosted_model_invocation", deny)
+    monkeypatch.setattr(CreditPoolService, "finish_hosted_model_invocation", finish)
+    monkeypatch.setattr(model.model_runtime, "start_llm_polling", start)
+    monkeypatch.setattr(model.model_runtime, "check_llm_polling", check)
+    prepared = DifyPreparedPollingLLM(hosted_polling_model)
+    assert (
+        prepared.start_llm_polling(
+            prompt_messages=[], model_parameters={"max_tokens": 64}, tools=None, stop=None, json_schema=None
+        ).status
+        == LLMPollingStatus.RUNNING
+    )
+    assert prepared.check_llm_polling(plugin_state={"task_id": "task-1"}).status == LLMPollingStatus.FAILED
+    prepared.finalize_llm_polling()
+    assert hosted_polling_model.credentials == {"api_key": "hosted"}
+
+
+def test_failed_polling_releases_legacy_reservation() -> None:
+    instance, model = make_moderated_model(quota=True, parts=[])
+    assert isinstance(instance, RecordingQuotaModelInstance)
+    failed = LLMPollingResult(status=LLMPollingStatus.FAILED, error="provider failed")
+    model.model_runtime = RecordingPollingRuntime(initial=failed, terminal=failed)
+
+    prepared = DifyPreparedPollingLLM(instance)
+    assert (
+        prepared.start_llm_polling(prompt_messages=[], model_parameters={}, tools=None, stop=None, json_schema=None)
+        == failed
+    )
+
+    (reservation,) = instance.reservations
+    assert reservation.released
+    assert not reservation.commits
 
 
 @pytest.mark.parametrize("phase", ["input", "output"])
