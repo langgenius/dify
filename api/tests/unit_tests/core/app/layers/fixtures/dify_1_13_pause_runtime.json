@@ -1,0 +1,171 @@
+{
+  "version": "1.0",
+  "start_at": 0.0,
+  "total_tokens": 0,
+  "node_run_steps": 2,
+  "llm_usage": {
+    "prompt_tokens": 0,
+    "prompt_unit_price": "0.0",
+    "prompt_price_unit": "0.0",
+    "prompt_price": "0.0",
+    "completion_tokens": 0,
+    "completion_unit_price": "0.0",
+    "completion_price_unit": "0.0",
+    "completion_price": "0.0",
+    "total_tokens": 0,
+    "total_price": "0.0",
+    "currency": "USD",
+    "latency": 0.0,
+    "time_to_first_token": null,
+    "time_to_generate": null
+  },
+  "outputs": {},
+  "variable_pool": {
+    "variable_dictionary": {
+      "sys": {
+        "user_id": {
+          "value_type": "string",
+          "value": "user-legacy",
+          "id": "9a2ef203-f99f-4353-b891-7ab954131edc",
+          "name": "user_id",
+          "description": "",
+          "selector": [
+            "sys",
+            "user_id"
+          ]
+        },
+        "app_id": {
+          "value_type": "string",
+          "value": "app-legacy",
+          "id": "fbddef84-bbdc-454a-8961-cbb0e56babf7",
+          "name": "app_id",
+          "description": "",
+          "selector": [
+            "sys",
+            "app_id"
+          ]
+        },
+        "workflow_id": {
+          "value_type": "string",
+          "value": "workflow-legacy-pause",
+          "id": "474bd449-b83e-468d-8bf4-df2499816499",
+          "name": "workflow_id",
+          "description": "",
+          "selector": [
+            "sys",
+            "workflow_id"
+          ]
+        },
+        "workflow_run_id": {
+          "value_type": "string",
+          "value": "workflow-run-legacy-pause",
+          "id": "4e0a34e9-e352-4d67-a820-8625e466a4c9",
+          "name": "workflow_run_id",
+          "description": "",
+          "selector": [
+            "sys",
+            "workflow_run_id"
+          ]
+        }
+      },
+      "env": {
+        "API_BASE_URL": {
+          "value_type": "string",
+          "value": "https://api.example.test",
+          "id": "2e5ead47-c414-4806-8d4e-e0c5d5920edc",
+          "name": "API_BASE_URL",
+          "description": "",
+          "selector": [
+            "env",
+            "API_BASE_URL"
+          ]
+        }
+      },
+      "conversation": {
+        "topic": {
+          "value_type": "string",
+          "value": "order status",
+          "id": "217199c2-f590-476d-8220-4d21db3360ff",
+          "name": "topic",
+          "description": "",
+          "selector": [
+            "conversation",
+            "topic"
+          ]
+        }
+      },
+      "start": {
+        "question": {
+          "value_type": "string",
+          "value": "Where is my order?",
+          "id": "7da76cc7-3287-4442-8114-c0c8cd9fa443",
+          "name": "question",
+          "description": "",
+          "selector": [
+            "start",
+            "question"
+          ]
+        }
+      },
+      "llm": {
+        "text": {
+          "value_type": "string",
+          "value": "Let me check that order.",
+          "id": "90ec7f2c-23ce-475a-a47b-364a3f1f6eb8",
+          "name": "text",
+          "description": "",
+          "selector": [
+            "llm",
+            "text"
+          ]
+        }
+      }
+    },
+    "user_inputs": {
+      "question": "Where is my order?"
+    },
+    "system_variables": {
+      "user_id": "user-legacy",
+      "app_id": "app-legacy",
+      "workflow_id": "workflow-legacy-pause",
+      "workflow_run_id": "workflow-run-legacy-pause"
+    },
+    "environment_variables": [
+      {
+        "value_type": "string",
+        "value": "https://api.example.test",
+        "id": "2e5ead47-c414-4806-8d4e-e0c5d5920edc",
+        "name": "API_BASE_URL",
+        "description": "",
+        "selector": [
+          "env",
+          "API_BASE_URL"
+        ]
+      }
+    ],
+    "conversation_variables": [
+      {
+        "value_type": "string",
+        "value": "order status",
+        "id": "217199c2-f590-476d-8220-4d21db3360ff",
+        "name": "topic",
+        "description": "",
+        "selector": [
+          "conversation",
+          "topic"
+        ]
+      }
+    ],
+    "rag_pipeline_variables": []
+  },
+  "ready_queue": "{\"type\":\"InMemoryReadyQueue\",\"version\":\"1.0\",\"items\":[]}",
+  "graph_execution": "{\"type\":\"GraphExecution\",\"version\":\"1.0\",\"workflow_id\":\"workflow-legacy-pause\",\"started\":true,\"completed\":false,\"aborted\":false,\"paused\":true,\"pause_reasons\":[{\"TYPE\":\"human_input_required\",\"form_id\":\"form-legacy\",\"form_content\":\"{\\\"display\\\": \\\"Order number\\\"}\",\"inputs\":[],\"actions\":[],\"display_in_ui\":false,\"node_id\":\"human_input\",\"node_title\":\"Collect order\",\"resolved_default_values\":{},\"form_token\":\"form-token-legacy\"}],\"error\":null,\"exceptions_count\":0,\"node_executions\":[{\"node_id\":\"start\",\"state\":\"succeeded\",\"retry_count\":0,\"execution_id\":\"exec-start\",\"error\":null},{\"node_id\":\"llm\",\"state\":\"succeeded\",\"retry_count\":0,\"execution_id\":\"exec-llm\",\"error\":null}]}",
+  "paused_nodes": [
+    "human_input"
+  ],
+  "deferred_nodes": [],
+  "graph_state": {
+    "nodes": {},
+    "edges": {}
+  }
+}

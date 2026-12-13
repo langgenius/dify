@@ -292,3 +292,109 @@ def test_resumption_preserves_malformed_graph_for_runtime_validation(
     assert restored.serialized_graph_runtime_state == context.serialized_graph_runtime_state
     with pytest.raises(ValidationError):
         RuntimeState.from_snapshot(restored.serialized_graph_runtime_state)
+
+
+_BOOTSTRAP_POOL_KEYS = (
+    "user_inputs",
+    "system_variables",
+    "environment_variables",
+    "conversation_variables",
+    "rag_pipeline_variables",
+)
+
+
+def _legacy_1_13_pause_snapshot() -> str:
+    """Read a RuntimeState snapshot written by Dify 1.13.0."""
+    return (Path(__file__).parent / "fixtures" / "dify_1_13_pause_runtime.json").read_text()
+
+
+def test_resume_legacy_1_13_pause_keeps_saved_variables() -> None:
+    """A run paused by Dify 1.13.0 leaves PAUSED with the values it saved."""
+    context = _build_workflow_generate_entity_for_roundtrip()
+    context.serialized_graph_runtime_state = _legacy_1_13_pause_snapshot()
+
+    restored_context = WorkflowResumptionContext.loads(context.dumps())
+    restored = RuntimeState.from_snapshot(restored_context.serialized_graph_runtime_state)
+
+    assert restored.graph_execution.paused
+    assert [reason.model_dump(mode="json") for reason in restored.graph_execution.pause_reasons] == [
+        {
+            "TYPE": "hitl_required",
+            "session_id": "form-legacy",
+            "node_id": "human_input",
+            "node_title": "Collect order",
+        }
+    ]
+    assert [task.node_id for task in restored.deferred_ready_queue.take_all()] == ["human_input"]
+    for selector, expected in [
+        (("sys", "user_id"), "user-legacy"),
+        (("env", "API_BASE_URL"), "https://api.example.test"),
+        (("conversation", "topic"), "order status"),
+        (("start", "question"), "Where is my order?"),
+        (("llm", "text"), "Let me check that order."),
+    ]:
+        variable = restored.variable_pool.get(list(selector))
+        assert variable is not None, selector
+        assert variable.value == expected, selector
+    assert restored.total_tokens == 0
+    assert restored.node_run_steps == 2
+
+
+def test_resumption_preserves_1_13_snapshot_without_bootstrap_keys() -> None:
+    """An already normalized 1.13 snapshot reaches the runtime unchanged."""
+    runtime = json.loads(_legacy_1_13_pause_snapshot())
+    for key in _BOOTSTRAP_POOL_KEYS:
+        runtime["variable_pool"].pop(key)
+    serialized = json.dumps(runtime)
+    context = _build_workflow_generate_entity_for_roundtrip()
+    context.serialized_graph_runtime_state = serialized
+
+    restored_context = WorkflowResumptionContext.loads(context.dumps())
+
+    assert restored_context.serialized_graph_runtime_state == serialized
+    assert RuntimeState.from_snapshot(serialized).variable_pool.get(["env", "API_BASE_URL"]) is not None
+
+
+def test_resumption_leaves_malformed_1_13_pool_for_runtime_validation() -> None:
+    """A pool that is not an object keeps failing in Graphon instead of being rewritten."""
+    runtime = json.loads(_legacy_1_13_pause_snapshot())
+    runtime["variable_pool"] = ["user_inputs"]
+    serialized = json.dumps(runtime)
+    context = _build_workflow_generate_entity_for_roundtrip()
+    context.serialized_graph_runtime_state = serialized
+
+    restored_context = WorkflowResumptionContext.loads(context.dumps())
+
+    assert restored_context.serialized_graph_runtime_state == serialized
+    with pytest.raises(ValidationError):
+        RuntimeState.from_snapshot(serialized)
+
+
+def test_resumption_leaves_1_13_pool_without_dictionary_for_runtime_validation() -> None:
+    """Bootstrap keys without the dictionary that keeps their values are not dropped."""
+    runtime = json.loads(_legacy_1_13_pause_snapshot())
+    runtime["variable_pool"].pop("variable_dictionary")
+    serialized = json.dumps(runtime)
+    context = _build_workflow_generate_entity_for_roundtrip()
+    context.serialized_graph_runtime_state = serialized
+
+    restored_context = WorkflowResumptionContext.loads(context.dumps())
+
+    assert restored_context.serialized_graph_runtime_state == serialized
+    with pytest.raises(ValidationError, match="no longer accepts legacy bootstrap inputs"):
+        RuntimeState.from_snapshot(serialized)
+
+
+def test_resumption_scopes_bootstrap_key_migration_to_version_1() -> None:
+    """Bootstrap keys in a current-version snapshot stay a runtime validation error."""
+    runtime = json.loads(_legacy_1_13_pause_snapshot())
+    runtime["version"] = "3.0"
+    serialized = json.dumps(runtime)
+    context = _build_workflow_generate_entity_for_roundtrip()
+    context.serialized_graph_runtime_state = serialized
+
+    restored_context = WorkflowResumptionContext.loads(context.dumps())
+
+    assert restored_context.serialized_graph_runtime_state == serialized
+    with pytest.raises(ValidationError, match="no longer accepts legacy bootstrap inputs"):
+        RuntimeState.from_snapshot(serialized)
