@@ -27,6 +27,7 @@ from domain.log_deletion import (
 )
 from models.log_deletion import AppLogDeletionTask
 from models.model import App
+from repositories.log_deletion.transaction import log_deletion_transaction
 from services.log_deletion.errors import (
     LogDeletionRetryableError,
     LogDeletionTaskInProgressError,
@@ -334,7 +335,8 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
         lease_duration: timedelta,
         max_attempts: int,
     ) -> LogDeletionTaskAgg | None:
-        with self._session_factory.begin() as session:
+        """Claim an eligible task under its row lock. A failed transaction leaves the previous claim intact."""
+        with log_deletion_transaction(self._session_factory) as session:
             row = _lock_task_row(session, task_id=task_id, tenant_id=tenant_id, app_id=app_id)
             if row is None:
                 return None
@@ -362,7 +364,8 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
     @override
     @translate_log_deletion_db_errors()
     def prepare_next_batch(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
-        with self._session_factory.begin() as session:
+        """Return the owned task or finalize a pending cancellation before the worker starts another batch."""
+        with log_deletion_transaction(self._session_factory) as session:
             row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
@@ -377,7 +380,8 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
     @override
     @translate_log_deletion_db_errors()
     def complete(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
-        with self._session_factory.begin() as session:
+        """Finalize the owned task after its last batch, honoring cancellation under the task row lock."""
+        with log_deletion_transaction(self._session_factory) as session:
             row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
@@ -392,7 +396,8 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
     @override
     @translate_log_deletion_db_errors()
     def finish_canceled(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
-        with self._session_factory.begin() as session:
+        """Finalize an accepted cancellation only if this worker still owns the task."""
+        with log_deletion_transaction(self._session_factory) as session:
             row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
@@ -406,7 +411,8 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
 
     @override
     def release_for_retry(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
-        with self._session_factory.begin() as session:
+        """Release the current claim for retry or finalize cancellation without changing committed progress."""
+        with log_deletion_transaction(self._session_factory) as session:
             row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
@@ -428,7 +434,8 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
         error_message: str,
         now: datetime,
     ) -> LogDeletionTaskAgg | None:
-        with self._session_factory.begin() as session:
+        """Record a terminal failure for the current claim, preserving any accepted cancellation."""
+        with log_deletion_transaction(self._session_factory) as session:
             row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
@@ -455,7 +462,8 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
         error_code: str,
         error_message: str,
     ) -> LogDeletionTaskAgg | None:
-        with self._session_factory.begin() as session:
+        """Fail an exhausted claim only if it remains expired after acquiring the row lock."""
+        with log_deletion_transaction(self._session_factory) as session:
             row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
@@ -483,9 +491,10 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
         pending_grace: timedelta,
         limit: int,
     ) -> tuple[LogDeletionTaskAgg, ...]:
+        """Read at most the requested number of stalled tasks without claiming or modifying them."""
         current = ensure_naive_utc_datetime(now)
         pending_before = current - pending_grace
-        with self._session_factory() as session:
+        with log_deletion_transaction(self._session_factory) as session:
             rows = session.scalars(
                 select(AppLogDeletionTask)
                 .where(

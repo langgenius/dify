@@ -70,6 +70,7 @@ def _make_workflow_task(*, app_id: str = _APP_ID, now: datetime, tenant_id: str 
         (DBAPIError("sensitive SQL", None, OSError(), connection_invalidated=True), LogDeletionRetryableError),
         (SQLAlchemyTimeoutError("pool timeout"), LogDeletionRetryableError),
         (OperationalError(None, None, PyMySQLOperationalError(1045, "access denied")), OperationalError),
+        (OperationalError(None, None, PyMySQLOperationalError(3024, "statement timeout")), OperationalError),
         (OperationalError(None, None, QueryCanceled()), OperationalError),
         (IntegrityError(None, None, ValueError()), IntegrityError),
     ],

@@ -10,7 +10,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from psycopg2.errors import LockNotAvailable
+from psycopg2.errors import LockNotAvailable, QueryCanceled
 from sqlalchemy import event, func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
@@ -1272,10 +1272,11 @@ def test_mysql_upper_bound_conservatively_excludes_submission_second_in_preview_
         assert session.get(WorkflowRun, same_second_id) is not None
 
 
-def test_workflow_lock_timeout_rolls_back_only_the_failed_batch_and_redispatches(
-    sqlite_session_factory: sessionmaker[Session],
+@pytest.mark.parametrize("driver_error", [LockNotAvailable("lock timeout"), QueryCanceled("statement timeout")])
+def test_workflow_timeout_rolls_back_only_the_failed_batch_and_retries_only_lock_waits(
+    sqlite_session_factory: sessionmaker[Session], driver_error: LockNotAvailable | QueryCanceled
 ) -> None:
-    """A failure after the second DELETE must preserve the first checkpoint and resume the same task."""
+    """A timeout after the second DELETE preserves the first checkpoint. Only lock waits redispatch."""
     t0 = datetime(2026, 5, 10, 12)
     with sqlite_session_factory.begin() as session:
         first_id = _seed_workflow_run(session, created_at=t0).id
@@ -1314,19 +1315,27 @@ def test_workflow_lock_timeout_rolls_back_only_the_failed_batch_and_redispatches
         """Interrupt the first attempt after the second run is deleted but before its checkpoint commits."""
         for row in session.dirty:
             if isinstance(row, AppLogDeletionTask) and row.attempt == 1 and row.deleted_log_count == 2:
-                raise OperationalError(None, None, LockNotAvailable("lock timeout"))
+                raise OperationalError(None, None, driver_error)
 
-    assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id) is None
-    assert dispatcher.dispatched == [(_TENANT_ID, _APP_ID, task.task_id)] * 2
+    result = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
     released = store.get(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
     assert released is not None
-    assert released.status is LogDeletionStatus.PROCESSING
     assert released.claim_token is None
     assert released.deleted_log_count == 1
     assert released.last_cursor == encode_keyset_cursor(t0, first_id)
     with sqlite_session_factory() as session:
         assert session.scalars(select(WorkflowRun.id)).all() == [second_id]
 
+    if isinstance(driver_error, QueryCanceled):
+        assert result is not None
+        assert released.status is LogDeletionStatus.FAILED
+        assert released.attempt == 1
+        assert dispatcher.dispatched == [(_TENANT_ID, _APP_ID, task.task_id)]
+        return
+
+    assert result is None
+    assert released.status is LogDeletionStatus.PROCESSING
+    assert dispatcher.dispatched == [(_TENANT_ID, _APP_ID, task.task_id)] * 2
     completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
     assert completed is not None
     assert completed.status is LogDeletionStatus.COMPLETED

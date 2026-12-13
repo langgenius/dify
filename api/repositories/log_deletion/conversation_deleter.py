@@ -60,6 +60,7 @@ from repositories.log_deletion.task_repository import (
     row_to_log_deletion_task_agg,
     translate_log_deletion_db_errors,
 )
+from repositories.log_deletion.transaction import log_deletion_transaction
 from repositories.log_deletion.workflow_run_cleanup import (
     ACTIVE_WORKFLOW_RUN_STATUSES,
     AgentResourceCollectorPort,
@@ -717,7 +718,7 @@ class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPrevi
 
         # 1. Read the next bounded keyset page outside write locks (zero external storage I/O before commit).
         upper_bound = ensure_naive_utc_datetime(min(filters.end, cutoff_at))
-        with self._session_factory() as session:
+        with log_deletion_transaction(self._session_factory) as session:
             app_mode = session.scalar(select(App.mode).where(App.id == app_id, App.tenant_id == tenant_id).limit(1))
             if app_mode is None:
                 rows: list[tuple[str, datetime]] = []
@@ -772,7 +773,7 @@ class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPrevi
         # 2. Single atomic DB transaction: verify lease & cancel state under FOR UPDATE + populate_existing,
         #    hard-delete eligible conversations + dependent records + exclusive workflow runs,
         #    and persist audit counters + cursor together on the locked task row.
-        with self._session_factory.begin() as session:
+        with log_deletion_transaction(self._session_factory) as session:
             locked_task = lock_active_log_deletion_task_in_session(session, task_id=task_id, claim_token=claim_token)
             if locked_task is None:
                 return LogDeletionBatchResult(task=None, has_more=False)
@@ -807,6 +808,7 @@ class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPrevi
         # 3. Check surviving file owners only after the batch commits.
         if cleanup.deleted_conversations > 0:
             run_post_commit_log_deletion_cleanup(
+                session_factory=self._session_factory,
                 tenant_id=tenant_id,
                 task_id=task_id,
                 blob_keys=cleanup.exclusive_blob_keys,

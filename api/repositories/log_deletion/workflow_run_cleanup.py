@@ -15,7 +15,7 @@ from typing import Final, Protocol
 
 from sqlalchemy import Select, delete, select, update
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from domain.log_deletion import ensure_naive_utc_datetime
@@ -62,6 +62,7 @@ from models.workflow import (
     WorkflowRun,
 )
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.log_deletion.transaction import log_deletion_transaction
 from repositories.workflow.upload_file_references import get_referenced_upload_file_ids
 from services.entities.upload_file import UploadFileReferenceCandidate
 from services.file_reference_parser import TextLinkedUploadFileId, trusted_upload_file_ids
@@ -101,8 +102,9 @@ class WorkflowRunCascadeResult:
 
 
 class UploadFileReclaimerPort(Protocol):
-    def delete_unreferenced_files(
+    def delete_unreferenced_files_in_session(
         self,
+        session: Session,
         *,
         tenant_id: str,
         file_ids: Sequence[str],
@@ -110,7 +112,7 @@ class UploadFileReclaimerPort(Protocol):
         delete_blob: Callable[[str], None],
         retry_on_contention: bool = True,
     ) -> tuple[str, ...]:
-        """Check tenant-owned upload and tool candidates from committed logs and reclaim only released files."""
+        """Stage released files in the supplied transaction. Delete blobs only after commit."""
         ...
 
 
@@ -446,6 +448,7 @@ def delete_storage_blobs(
 
 def run_post_commit_log_deletion_cleanup(
     *,
+    session_factory: sessionmaker[Session],
     tenant_id: str,
     task_id: str,
     blob_keys: Sequence[str],
@@ -456,7 +459,7 @@ def run_post_commit_log_deletion_cleanup(
     upload_file_reclaimer: UploadFileReclaimerPort | None,
     enqueue_agent_resource_collection: AgentResourceCollectorPort | None,
 ) -> None:
-    """Reclaim files and workspaces for a committed batch, retaining files when ownership checks fail.
+    """Reclaim resources for a committed batch. A failed ownership check rolls back only the file transaction.
 
     Running strictly after commit guarantees rolled-back, canceled, or lost-lease
     batches never delete external objects. Individual post-commit failures are
@@ -479,13 +482,15 @@ def run_post_commit_log_deletion_cleanup(
 
     if (upload_file_ids or tool_file_ids) and upload_file_reclaimer is not None:
         try:
-            upload_file_reclaimer.delete_unreferenced_files(
-                tenant_id=tenant_id,
-                file_ids=upload_file_ids,
-                tool_file_ids=tool_file_ids,
-                delete_blob=delete_blob,
-                retry_on_contention=True,
-            )
+            with log_deletion_transaction(session_factory) as session:
+                upload_file_reclaimer.delete_unreferenced_files_in_session(
+                    session,
+                    tenant_id=tenant_id,
+                    file_ids=upload_file_ids,
+                    tool_file_ids=tool_file_ids,
+                    delete_blob=delete_blob,
+                    retry_on_contention=True,
+                )
         except Exception:
             logger.warning(
                 "File reclamation failed after log deletion: tenant=%s task=%s",

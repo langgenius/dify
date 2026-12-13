@@ -30,6 +30,7 @@ from repositories.log_deletion.task_repository import (
     row_to_log_deletion_task_agg,
     translate_log_deletion_db_errors,
 )
+from repositories.log_deletion.transaction import log_deletion_transaction
 from repositories.log_deletion.workflow_run_cleanup import (
     TERMINAL_WORKFLOW_RUN_STATUSES,
     AgentResourceCollectorPort,
@@ -250,11 +251,15 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
         now: datetime,
         lease_duration: timedelta,
     ) -> LogDeletionBatchResult:
+        """Read one candidate page, then commit its deletions and progress together under worker timeouts.
+
+        A lost or canceled claim prevents deletion. File cleanup failures leave committed counts intact.
+        """
         if not isinstance(filters, WorkflowLogDeletionFilters):
             raise LogDeletionInvalidFilterAppError("Workflow log deletion requires WorkflowLogDeletionFilters.")
 
         # 1. Read the next bounded keyset page outside write locks (zero external storage I/O before commit).
-        with self._session_factory() as session:
+        with log_deletion_transaction(self._session_factory) as session:
             upper_bound = effective_log_deletion_upper_bound(
                 dialect_name=session.get_bind().dialect.name,
                 filter_before=filters.created_at_before,
@@ -296,7 +301,7 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
         # 2. Single atomic DB transaction: lock the task row once (FOR UPDATE + populate_existing),
         #    verify lease & cancel state, lock target runs, collect cleanup candidates only for
         #    deletable runs, cascade-delete rows, and persist audit counters + cursor together.
-        with self._session_factory.begin() as session:
+        with log_deletion_transaction(self._session_factory) as session:
             locked_task = lock_active_log_deletion_task_in_session(session, task_id=task_id, claim_token=claim_token)
             if locked_task is None:
                 return LogDeletionBatchResult(task=None, has_more=False)
@@ -360,6 +365,7 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
         # 3. Post-commit external storage, workspace, and UploadFile reclamation outside DB locks.
         if blob_keys_to_delete or upload_ids_to_reclaim or retired_workspace_ids:
             run_post_commit_log_deletion_cleanup(
+                session_factory=self._session_factory,
                 tenant_id=tenant_id,
                 task_id=task_id,
                 blob_keys=blob_keys_to_delete,
