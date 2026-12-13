@@ -124,6 +124,7 @@ beforeEach(async () => {
   serverTags = knowledgeTags.map((tag) => ({ ...tag }))
 })
 
+// spec: knowledge-spaces/tags-without-edit-permission
 it('keeps provided tags read-only without space edit permission even for a tag manager', async () => {
   await setup(['knowledge_space_read'])
   await expect.element(trigger()).toBeDisabled()
