@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} 回 / 実行",
   "toolCallLimit.title": "1 回の実行あたりの呼び出し上限",
   "toolCallLimit.used_one": "{{limit}} 回中 {{used}} 回使用済み",
-  "toolCallLimit.used_other": "{{limit}} 回中 {{used}} 回使用済み"
+  "toolCallLimit.used_other": "{{limit}} 回中 {{used}} 回使用済み",
+  "toolCalls.cancelled": "結果が返る前にツール呼び出しがキャンセルされました。",
+  "toolCalls.cancelledWithUsage_one": "結果が返る前にツール呼び出しがキャンセルされました。この実行で {{limit}} 回中 {{used}} 回使用。",
+  "toolCalls.cancelledWithUsage_other": "結果が返る前にツール呼び出しがキャンセルされました。この実行で {{limit}} 回中 {{used}} 回使用。",
+  "toolCalls.duplicate": "重複したツール呼び出しです。このリクエストは実行されませんでした。",
+  "toolCalls.notExecutedCount_one": "{{count}} 件未実行",
+  "toolCalls.notExecutedCount_other": "{{count}} 件未実行",
+  "toolCalls.notSaved": "サイズが大きすぎるため保存されていません。",
+  "toolCalls.partialHistory": "ツール呼び出し履歴の一部のみ保存されています。",
+  "toolCalls.stopUnconfirmed": "停止未確認",
+  "toolCalls.title": "ツール呼び出し",
+  "toolCalls.usedInRun_one": "この実行で {{limit}} 回中 {{used}} 回使用",
+  "toolCalls.usedInRun_other": "この実行で {{limit}} 回中 {{used}} 回使用"
 }

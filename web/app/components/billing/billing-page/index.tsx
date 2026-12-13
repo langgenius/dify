@@ -13,9 +13,14 @@ import { isMeteredBalance } from '../hosted-credits/balance'
 import { HostedCreditsWallet } from '../hosted-credits/wallet'
 import { PlanComp, PlanLoading } from '../plan'
 
-const Billing = () => {
+function BillingLinkError({ error }: { error: unknown }) {
   const { t } = useTranslation(['billing'])
   const describeRequestError = useRequestErrorDescriber()
+  return getBillingErrorMessage(error, t, describeRequestError)
+}
+
+const Billing = () => {
+  const { t } = useTranslation(['billing'])
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const { metered_balance: meteredBalance } = useAtomValue(currentWorkspaceAtom)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
@@ -56,9 +61,13 @@ const Billing = () => {
               {t(($) => $.viewBillingTitle, { ns: 'billing' })}
             </div>
             <div className="system-sm-regular text-text-secondary">
-              {!billingUrl && billingQuery.isError
-                ? getBillingErrorMessage(billingQuery.error, t, describeRequestError)
-                : t(($) => $.viewBillingDescription, { ns: 'billing' })}
+              {!billingUrl && billingQuery.isError ? (
+                <Suspense fallback={null}>
+                  <BillingLinkError error={billingQuery.error} />
+                </Suspense>
+              ) : (
+                t(($) => $.viewBillingDescription, { ns: 'billing' })
+              )}
             </div>
           </div>
           <span className="inline-flex h-8 w-24 items-center justify-center gap-0.5 rounded-lg bg-components-button-secondary-bg px-3 py-2 text-saas-dify-blue-accessible shadow-[0_1px_2px_rgba(9,9,11,0.05)] inset-ring-[0.5px] inset-ring-components-button-secondary-border backdrop-blur-[5px]">

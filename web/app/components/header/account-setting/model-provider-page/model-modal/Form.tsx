@@ -20,11 +20,13 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useCallback, useId, useState } from 'react'
 import { SecretInput } from '@/app/components/base/secret-input'
@@ -385,7 +387,10 @@ function Form<
           >
             <SelectLabel className="sr-only">{translatedLabel}</SelectLabel>
             <SelectTrigger size="medium" className={cn(inputClassName)}>
-              {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+              <SelectValue>
+                {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+              </SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {filteredOptions.map((option) => (

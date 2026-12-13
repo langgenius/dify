@@ -213,7 +213,11 @@ export const stylingContractRules = {
   'shadcn/no-restyle': [
     'error',
     {
-      componentImports: ['^@langgenius/dify-ui/', '^@/app/components/base/text-link$'],
+      componentImports: [
+        '^@langgenius/dify-ui/',
+        '^@/app/components/base/date-time-picker/',
+        '^@/app/components/base/text-link$',
+      ],
       allow: ['*'],
       contracts: [
         {
@@ -308,11 +312,44 @@ export const stylingContractRules = {
         },
         {
           pattern:
-            '^(DialogTrigger|AlertDialogTrigger|DrawerTrigger|PopoverTrigger|MenuTrigger|CollapsibleTrigger|ComboboxTrigger|SelectTrigger|BreadcrumbLink|Toggle|Checkbox|Switch|Radio)$',
+            '^(DialogTrigger|AlertDialogTrigger|DrawerTrigger|PopoverTrigger|MenuTrigger|CollapsibleTrigger|ComboboxTrigger|BreadcrumbLink|Toggle|Checkbox|Switch|Radio)$',
           allow: ['*'],
           deny: focusIndicatorOverrides,
           message:
             '"{{className}}" duplicates or overrides the {{component}} focus indicator. Keep its width and color; callers may use -outline-offset-2 (or focus-visible:-outline-offset-2) to avoid clipping. A different focus owner requires a documented local exception.',
+        },
+        {
+          pattern: '^SelectTrigger$',
+          allow: ['*'],
+          deny: [...focusIndicatorOverrides, ...pseudoAndArbitrarySelectorOverrides, '*:last:*'],
+          message:
+            '"{{className}}" is outside the SelectTrigger styling contract. Keep its focus indicator and avoid selector hacks targeting child elements; render SelectIcon explicitly or omit it in a custom trigger.',
+        },
+        {
+          pattern: '^(Select|Combobox|Autocomplete|DatePicker|TimePicker|DateTimePicker)Icon$',
+          allow: [],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. The icon owns its size, color, forced-colors handling, and trigger hover/open state; pass children on SelectIcon, ComboboxIcon, or AutocompleteIcon to swap the glyph, or omit it in a custom trigger.',
+        },
+        {
+          pattern:
+            '^(Select|MenuCheckbox|MenuRadio|ContextMenuCheckbox|ContextMenuRadio)ItemIndicator$',
+          allow: ['layout'],
+          deny: [...fixedPrimitiveOverrides, ...nonInlineFlexDisplays, 'hidden', 'visibility'],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. The indicator owns its check icon, size, and accent color; callers may only adjust its placement inside the item.',
+        },
+        {
+          pattern: '^(Select|Combobox|Autocomplete|ContextMenu)Separator$',
+          allow: [],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. The separator owns its thickness, color, and vertical rhythm.',
+        },
+        {
+          pattern: '^(Select|ContextMenu)GroupLabel$',
+          allow: [],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. The group label owns its typography, color, and horizontal inset.',
         },
         {
           pattern: '^TabsIndicator$',

@@ -1,6 +1,11 @@
 {
-  "packages/dify-ui-docs/content/components/coachmark/demos/hero.tsx": {
-    "react/refs": {
+  "packages/dify-ui-docs/content/components/alert-dialog/demos/pending.tsx": {
+    "react/invariant": {
+      "count": 1
+    }
+  },
+  "packages/dify-ui-docs/content/components/dialog/demos/async-close.tsx": {
+    "react/invariant": {
       "count": 1
     }
   },
@@ -32,11 +37,6 @@
   "packages/dify-ui/src/autocomplete/__tests__/index.spec.tsx": {
     "react/immutability": {
       "count": 1
-    }
-  },
-  "packages/dify-ui/src/coachmark/__tests__/index.spec.tsx": {
-    "react/refs": {
-      "count": 2
     }
   },
   "packages/dify-ui/src/coachmark/index.tsx": {
@@ -164,11 +164,6 @@
   },
   "web/app/(auth)/reset-password/check-code/page.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(auth)/signin/_components/turnstile.tsx": {
-    "react/exhaustive-effect-dependencies": {
       "count": 1
     }
   },
@@ -676,6 +671,11 @@
   "web/app/components/app/log/var-panel.tsx": {
     "react/no-array-index-key": {
       "count": 2
+    }
+  },
+  "web/app/components/app/overview/app-chart-utils.ts": {
+    "typescript/no-deprecated": {
+      "count": 1
     }
   },
   "web/app/components/app/overview/embedded/index.tsx": {
@@ -1467,15 +1467,12 @@
     }
   },
   "web/app/components/base/markdown-blocks/mermaid-diagram/diagram-preview.tsx": {
-    "react/refs": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/components/base/markdown-blocks/mermaid-diagram/index.tsx": {
-    "react/refs": {
+  "web/app/components/base/markdown-blocks/mermaid-diagram/use-diagram.ts": {
+    "react/invariant": {
       "count": 1
     }
   },
@@ -1643,17 +1640,11 @@
     },
     "react/exhaustive-effect-dependencies": {
       "count": 2
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/component.tsx": {
     "dify/feature-boundary": {
       "count": 3
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/hitl-input-block-replacement-block.tsx": {
@@ -1896,9 +1887,6 @@
   "web/app/components/datasets/create/step-one/index.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/datasets/create/step-two/components/inputs.tsx": {
@@ -1914,9 +1902,6 @@
   "web/app/components/datasets/create/step-two/index.tsx": {
     "eslint-react/use-state": {
       "count": 4
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     },
     "typescript/no-misused-promises": {
       "count": 2
@@ -2255,7 +2240,7 @@
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 2
     }
   },
   "web/app/components/datasets/documents/detail/new-segment.tsx": {
@@ -2344,14 +2329,6 @@
       "count": 1
     },
     "react/jsx-no-useless-fragment": {
-      "count": 1
-    },
-    "react/refs": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/formatted-text/flavours/preview-slice.tsx": {
-    "react/refs": {
       "count": 1
     }
   },
@@ -2490,11 +2467,6 @@
   "web/app/components/evaluation/components/config-actions.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/evaluation/components/custom-metric-editor/published-graph-variable-picker.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/evaluation/components/fixed-metrics-section.tsx": {
@@ -3085,9 +3057,6 @@
   "web/app/components/plugins/marketplace/list/carousel.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/immutability": {
-      "count": 2
     }
   },
   "web/app/components/plugins/marketplace/plugin-type-switch.tsx": {
@@ -3259,7 +3228,7 @@
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/create/index.tsx": {
     "typescript/no-floating-promises": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/create/oauth-client.tsx": {
@@ -4207,11 +4176,6 @@
       "count": 6
     }
   },
-  "web/app/components/workflow/hooks/use-node-data-update.ts": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-node-keyboard-interactions.ts": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -4457,7 +4421,7 @@
       "count": 3
     },
     "typescript/no-explicit-any": {
-      "count": 27
+      "count": 25
     }
   },
   "web/app/components/workflow/nodes/_base/components/variable/var-reference-picker.trigger.tsx": {
@@ -4475,9 +4439,6 @@
   },
   "web/app/components/workflow/nodes/_base/components/variable/var-reference-vars.tsx": {
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    },
-    "react/immutability": {
       "count": 1
     }
   },
@@ -4528,9 +4489,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 7
-    },
-    "typescript/no-floating-promises": {
-      "count": 4
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -5459,9 +5417,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 5
-    },
-    "typescript/no-floating-promises": {
-      "count": 4
     }
   },
   "web/app/components/workflow/panel/env-panel/index.tsx": {
@@ -5759,6 +5714,11 @@
       "count": 1
     }
   },
+  "web/features/agent-v2/agent-detail/monitoring/chart-utils.ts": {
+    "typescript/no-deprecated": {
+      "count": 1
+    }
+  },
   "web/features/agent-v2/agent-detail/sidebar-actions.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -5874,18 +5834,23 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/build-draft-refresh.ts": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/external-agent/invocation-trace.tsx": {
     "dify/prefer-react-component": {
       "count": 1
     }
   },
+  "web/features/agent-v2/external-agent/monitoring/chart.tsx": {
+    "typescript/no-deprecated": {
+      "count": 1
+    }
+  },
   "web/features/agent-v2/external-agent/overview/agent-skills.tsx": {
     "react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "web/features/agent-v2/external-agent/overview/test-run/use-test-files.ts": {
+    "react/invariant": {
       "count": 1
     }
   },
@@ -5979,31 +5944,8 @@
       "count": 2
     }
   },
-  "web/features/contacts/im-platform/binding-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
-  "web/features/contacts/im-platform/email-config-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/features/contacts/im-platform/management-surface.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/features/contacts/im-platform/sync-details-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/contacts/im-platform/sync-section.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -6092,11 +6034,6 @@
   },
   "web/features/file-scan/file-scan-setting.tsx": {
     "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
-  "web/features/home/banner/banner.tsx": {
-    "react/immutability": {
       "count": 1
     }
   },
@@ -6239,9 +6176,6 @@
   "web/features/new-rag/documents/row-actions/use-document-row-actions.ts": {
     "react/memo-dependencies": {
       "count": 5
-    },
-    "typescript/no-floating-promises": {
-      "count": 5
     }
   },
   "web/features/new-rag/documents/tasks/auxiliary-read-guard.ts": {
@@ -6359,6 +6293,11 @@
   },
   "web/features/new-rag/sources/setup/fields.tsx": {
     "react/no-object-type-as-default-prop": {
+      "count": 1
+    }
+  },
+  "web/features/new-rag/sources/setup/initial-github-tree-preview.tsx": {
+    "react/invariant": {
       "count": 1
     }
   },
@@ -6508,11 +6447,6 @@
       "count": 1
     },
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/hooks/use-object-url.ts": {
-    "react/immutability": {
       "count": 1
     }
   },

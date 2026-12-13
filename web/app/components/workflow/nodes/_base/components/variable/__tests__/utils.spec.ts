@@ -16,6 +16,7 @@ import {
   ComparisonOperator,
   LogicalOperator,
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
+import { Type } from '@/app/components/workflow/nodes/llm/types'
 import {
   BlockEnum,
   EditionType,
@@ -29,6 +30,8 @@ import {
   findUsedVarNodes,
   getNodeUsedVarPassToServerKey,
   getNodeUsedVars,
+  getVarType,
+  structFieldToVarType,
   toNodeAvailableVars,
   updateNodeVars,
 } from '../utils'
@@ -960,4 +963,118 @@ it('keeps datasource output variables typed through the public picker projection
     expect.objectContaining({ variable: 'summary', type: VarType.string }),
   ])
   expect(strings?.find((variable) => variable.variable === 'unrestricted')).toBeUndefined()
+})
+
+describe('structFieldToVarType', () => {
+  it('maps primitive, object, file, and array structured fields to VarType', () => {
+    expect(structFieldToVarType({ type: Type.string })).toBe(VarType.string)
+    expect(structFieldToVarType({ type: Type.number })).toBe(VarType.number)
+    expect(structFieldToVarType({ type: 'integer' as Type })).toBe(VarType.integer)
+    expect(structFieldToVarType({ type: Type.boolean })).toBe(VarType.boolean)
+    expect(structFieldToVarType({ type: Type.object })).toBe(VarType.object)
+    expect(structFieldToVarType({ type: Type.object, schemaType: 'file' })).toBe(VarType.file)
+    expect(structFieldToVarType({ type: Type.array, items: { type: Type.string } })).toBe(
+      VarType.arrayString,
+    )
+    expect(structFieldToVarType({ type: Type.array, items: { type: Type.number } })).toBe(
+      VarType.arrayNumber,
+    )
+    expect(
+      structFieldToVarType({
+        type: Type.array,
+        items: { type: 'integer' as unknown as typeof Type.number },
+      }),
+    ).toBe(VarType.arrayNumber)
+    expect(structFieldToVarType({ type: Type.array, items: { type: Type.boolean } })).toBe(
+      VarType.arrayBoolean,
+    )
+    expect(structFieldToVarType({ type: Type.array, items: { type: Type.object } })).toBe(
+      VarType.arrayObject,
+    )
+    expect(
+      structFieldToVarType({
+        type: Type.array,
+        items: { type: Type.object, schemaType: 'file' },
+      }),
+    ).toBe(VarType.arrayFile)
+    expect(structFieldToVarType({ type: Type.array })).toBe(VarType.array)
+    expect(structFieldToVarType({ type: ['string', 'null'] as unknown as Type })).toBe(
+      VarType.string,
+    )
+  })
+})
+
+describe('getVarType for LLM structured_output child fields', () => {
+  const createBaseArgs = () => {
+    const llmNode = createNode<LLMNodeType>({
+      ...createLLMNodeData([]),
+      structured_output_enabled: true,
+      structured_output: {
+        schema: {
+          type: Type.object,
+          properties: {
+            answer: { type: Type.string },
+            tags: { type: Type.array, items: { type: Type.string } },
+            scores: { type: Type.array, items: { type: Type.number } },
+            meta: {
+              type: Type.object,
+              properties: {
+                confidence: { type: Type.number },
+                flags: { type: Type.array, items: { type: Type.boolean } },
+              },
+              additionalProperties: false,
+            },
+          },
+          additionalProperties: false,
+        },
+      },
+    })
+
+    return {
+      availableNodes: [llmNode],
+      isChatflow: false,
+      allPluginInfoList: {},
+    }
+  }
+
+  it('resolves primitive, array, and nested structured_output child field types', () => {
+    const baseArgs = createBaseArgs()
+    expect(getVarType({ ...baseArgs, valueSelector: ['node-1', 'structured_output'] })).toBe(
+      VarType.object,
+    )
+    expect(
+      getVarType({ ...baseArgs, valueSelector: ['node-1', 'structured_output', 'answer'] }),
+    ).toBe(VarType.string)
+    expect(
+      getVarType({ ...baseArgs, valueSelector: ['node-1', 'structured_output', 'tags'] }),
+    ).toBe(VarType.arrayString)
+    expect(
+      getVarType({ ...baseArgs, valueSelector: ['node-1', 'structured_output', 'scores'] }),
+    ).toBe(VarType.arrayNumber)
+    expect(
+      getVarType({
+        ...baseArgs,
+        valueSelector: ['node-1', 'structured_output', 'meta', 'confidence'],
+      }),
+    ).toBe(VarType.number)
+    expect(
+      getVarType({
+        ...baseArgs,
+        valueSelector: ['node-1', 'structured_output', 'meta', 'flags'],
+      }),
+    ).toBe(VarType.arrayBoolean)
+  })
+
+  it.each([
+    { fieldPath: ['scores'], itemType: VarType.number },
+    { fieldPath: ['meta', 'flags'], itemType: VarType.boolean },
+  ])('resolves a $itemType Iteration item from $fieldPath', ({ fieldPath, itemType }) => {
+    expect(
+      getVarType({
+        ...createBaseArgs(),
+        isIterationItem: true,
+        valueSelector: ['node-1', 'structured_output', ...fieldPath],
+      }),
+    ).toBe(itemType)
+  })
 })

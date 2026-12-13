@@ -96,8 +96,8 @@ catalog:
   '@typescript-eslint/utils': 8.74.0
   '@vitejs/plugin-react': 6.3.0
   '@vitejs/plugin-rsc': 0.5.40
-  '@vitest/browser-playwright': 5.1.1
-  '@vitest/coverage-v8': 5.1.1
+  '@vitest/browser-playwright': 5.1.2
+  '@vitest/coverage-v8': 5.1.2
   '@xmldom/xmldom': 0.9.12
   abcjs: 6.7.3
   agentation: 3.1.2
@@ -226,10 +226,10 @@ catalog:
   vinext: 1.4.7
   # The workspace uses Vite Plus; the SDK's public peer targets official Vite.
   # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
   vite-plugin-inspect: 12.1.0
-  vite-plus: 1.8.0
-  vitest: 5.1.1
+  vite-plus: 1.10.0
+  vitest: 5.1.2
   vitest-browser-react: 2.3.0
   vitest-canvas-mock: 1.2.0
   wrangler: 4.171.0
@@ -302,11 +302,6 @@ patchedDependencies:
   # re-enable a skipped query, and give skipped queries their own key (middleapi/orpc#2210).
   # Drop when an oRPC release ships both; see web/service/console/__tests__/skip-token.spec.ts.
   '@orpc/tanstack-query@1.17.0': patches/@orpc__tanstack-query@1.17.0.patch
-peerDependencyRules:
-  allowAny:
-    - vitest
-  allowedVersions:
-    vitest: '*'
 resolutionMode: time-based
 saveExact: true
 shellEmulator: true

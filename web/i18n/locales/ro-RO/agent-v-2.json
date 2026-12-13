@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} apeluri / rulare",
   "toolCallLimit.title": "Limită de apeluri per rulare",
   "toolCallLimit.used_one": "{{used}} din {{limit}} apel utilizat",
-  "toolCallLimit.used_other": "{{used}} din {{limit}} apeluri utilizate"
+  "toolCallLimit.used_other": "{{used}} din {{limit}} apeluri utilizate",
+  "toolCalls.cancelled": "Apelul instrumentului a fost anulat înainte de returnarea rezultatului.",
+  "toolCalls.cancelledWithUsage_one": "Apelul instrumentului a fost anulat înainte de returnarea rezultatului. {{used}} din {{limit}} apel folosit în această rulare.",
+  "toolCalls.cancelledWithUsage_other": "Apelul instrumentului a fost anulat înainte de returnarea rezultatului. {{used}} din {{limit}} apeluri folosite în această rulare.",
+  "toolCalls.duplicate": "Apel de instrument duplicat. Această solicitare nu a fost executată.",
+  "toolCalls.notExecutedCount_one": "{{count}} neexecutat",
+  "toolCalls.notExecutedCount_other": "{{count}} neexecutate",
+  "toolCalls.notSaved": "Prea mare pentru a fi salvat.",
+  "toolCalls.partialHistory": "Doar o parte din istoricul apelurilor de instrumente a fost salvată.",
+  "toolCalls.stopUnconfirmed": "Oprire neconfirmată",
+  "toolCalls.title": "Apeluri de instrumente",
+  "toolCalls.usedInRun_one": "{{used}} din {{limit}} apel folosit în această rulare",
+  "toolCalls.usedInRun_other": "{{used}} din {{limit}} apeluri folosite în această rulare"
 }

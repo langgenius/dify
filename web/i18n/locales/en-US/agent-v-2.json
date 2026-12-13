@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} calls / run",
   "toolCallLimit.title": "Call limit per run",
   "toolCallLimit.used_one": "{{used}} of {{limit}} call used",
-  "toolCallLimit.used_other": "{{used}} of {{limit}} calls used"
+  "toolCallLimit.used_other": "{{used}} of {{limit}} calls used",
+  "toolCalls.cancelled": "Tool call was cancelled before its result returned.",
+  "toolCalls.cancelledWithUsage_one": "Tool call was cancelled before its result returned. {{used}} of {{limit}} call used in this run.",
+  "toolCalls.cancelledWithUsage_other": "Tool call was cancelled before its result returned. {{used}} of {{limit}} calls used in this run.",
+  "toolCalls.duplicate": "Duplicate tool call. This request was not executed.",
+  "toolCalls.notExecutedCount_one": "{{count}} not executed",
+  "toolCalls.notExecutedCount_other": "{{count}} not executed",
+  "toolCalls.notSaved": "Too large to save.",
+  "toolCalls.partialHistory": "Only part of the tool call history was saved.",
+  "toolCalls.stopUnconfirmed": "Stop unconfirmed",
+  "toolCalls.title": "Tool Calls",
+  "toolCalls.usedInRun_one": "{{used}} of {{limit}} call used in this run",
+  "toolCalls.usedInRun_other": "{{used}} of {{limit}} calls used in this run"
 }

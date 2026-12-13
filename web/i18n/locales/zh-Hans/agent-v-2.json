@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} 次 / 运行",
   "toolCallLimit.title": "单次运行调用上限",
   "toolCallLimit.used_one": "已使用 {{used}} / {{limit}} 次",
-  "toolCallLimit.used_other": "已使用 {{used}} / {{limit}} 次"
+  "toolCallLimit.used_other": "已使用 {{used}} / {{limit}} 次",
+  "toolCalls.cancelled": "工具调用在返回结果前已取消。",
+  "toolCalls.cancelledWithUsage_one": "工具调用在返回结果前已取消。本次运行已使用 {{used}} / {{limit}} 次。",
+  "toolCalls.cancelledWithUsage_other": "工具调用在返回结果前已取消。本次运行已使用 {{used}} / {{limit}} 次。",
+  "toolCalls.duplicate": "重复的工具调用。此请求未执行。",
+  "toolCalls.notExecutedCount_one": "{{count}} 次未执行",
+  "toolCalls.notExecutedCount_other": "{{count}} 次未执行",
+  "toolCalls.notSaved": "内容过大，未保存。",
+  "toolCalls.partialHistory": "仅保存了部分工具调用记录。",
+  "toolCalls.stopUnconfirmed": "停止未确认",
+  "toolCalls.title": "工具调用",
+  "toolCalls.usedInRun_one": "本次运行已使用 {{used}} / {{limit}} 次",
+  "toolCalls.usedInRun_other": "本次运行已使用 {{used}} / {{limit}} 次"
 }

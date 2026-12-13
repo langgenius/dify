@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} klicev / zagon",
   "toolCallLimit.title": "Omejitev klicev na zagon",
   "toolCallLimit.used_one": "Uporabljen {{used}} od {{limit}} klica",
-  "toolCallLimit.used_other": "Uporabljenih {{used}} od {{limit}} klicev"
+  "toolCallLimit.used_other": "Uporabljenih {{used}} od {{limit}} klicev",
+  "toolCalls.cancelled": "Klic orodja je bil preklican, preden je vrnil rezultat.",
+  "toolCalls.cancelledWithUsage_one": "Klic orodja je bil preklican, preden je vrnil rezultat. V tem zagonu porabljen {{used}} od {{limit}} klica.",
+  "toolCalls.cancelledWithUsage_other": "Klic orodja je bil preklican, preden je vrnil rezultat. V tem zagonu porabljenih {{used}} od {{limit}} klicev.",
+  "toolCalls.duplicate": "Podvojen klic orodja. Ta zahteva ni bila izvedena.",
+  "toolCalls.notExecutedCount_one": "Neizvedeno: {{count}}",
+  "toolCalls.notExecutedCount_other": "Neizvedeno: {{count}}",
+  "toolCalls.notSaved": "Preveliko za shranjevanje.",
+  "toolCalls.partialHistory": "Shranjen je bil le del zgodovine klicev orodij.",
+  "toolCalls.stopUnconfirmed": "Ustavitev ni potrjena",
+  "toolCalls.title": "Klici orodij",
+  "toolCalls.usedInRun_one": "V tem zagonu porabljen {{used}} od {{limit}} klica",
+  "toolCalls.usedInRun_other": "V tem zagonu porabljenih {{used}} od {{limit}} klicev"
 }

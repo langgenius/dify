@@ -2324,7 +2324,7 @@ Create a new application
 
 | Required | Schema |
 | -------- | ------ |
-| Yes | **application/json**: [AppImportPayload](#appimportpayload)<br>**multipart/form-data**: { **"app_id"**: string, **"description"**: string, **"file"**: binary, **"icon"**: string, **"icon_background"**: string, **"icon_type"**: string, **"name"**: string }<br> |
+| Yes | **application/json**: [AppImportPayload](#appimportpayload)<br>**multipart/form-data**: { **"app_id"**: string, **"description"**: string, **"file"**: binary, **"icon"**: string, **"icon_background"**: string, **"icon_type"**: string, **"list_mode"**: string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow", **"name"**: string }<br> |
 
 #### Responses
 
@@ -2332,7 +2332,7 @@ Create a new application
 | ---- | ----------- | ------ |
 | 200 | Import completed | **application/json**: [Import](#import)<br> |
 | 202 | Import pending confirmation | **application/json**: [Import](#import)<br> |
-| 400 | Import failed | **application/json**: [Import](#import)<br>[InvalidRosterAgentPackageError](#invalidrosteragentpackageerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Import failed | **application/json**: [Import](#import)<br>[AppImportListModeMismatchError](#appimportlistmodemismatcherror)<br>[InvalidRosterAgentPackageError](#invalidrosteragentpackageerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Insufficient import permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [RecommendedAppNotFoundError](#recommendedappnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Agent name conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -9785,7 +9785,7 @@ Run the scanner's connectivity check again and store the result
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets" }<br> |
+|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets", "knowledge_pipeline" }<br> |
 
 #### Responses
 
@@ -16549,7 +16549,7 @@ Remove one or more tag bindings from a target.
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets" }<br> |
+|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets", "knowledge_pipeline" }<br> |
 
 #### Responses
 
@@ -18123,6 +18123,70 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [HumanInputTestChannelsResponse](#humaninputtestchannelsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /workspaces/current/log-exports/results
+Recover the current account's active exports and undismissed results in its active workspace
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| account_id | query |  | Yes | string (uuid) |
+| offset | query |  | No | integer |
+| workspace_id | query |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Export results | **application/json**: [LogExportResultsResponse](#logexportresultsresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [DELETE] /workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}
+**Consume the caller's terminal result, without deleting the export**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| account_id | query |  | Yes | string (uuid) |
+| workspace_id | query |  | Yes | string (uuid) |
+| export_kind | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+| task_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 204 | Export result dismissed |  |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}
+**Start a new attempt for the exact failed task, retaining its normalized filters**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| account_id | query |  | Yes | string (uuid) |
+| workspace_id | query |  | Yes | string (uuid) |
+| export_kind | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+| task_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 202 | Export retry accepted | **application/json**: [LogExportRetryResponse](#logexportretryresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[LogExportResultNotFoundError](#logexportresultnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 429 | Too Many Requests | **application/json**: [LogExportLimitReachedError](#logexportlimitreachederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/members
@@ -23209,9 +23273,11 @@ Stable Agent Soul reference to one normalized skill archive.
 
 #### AgentDifyctlPatHealth
 
+Derived health of a bound managed ``difyctl`` PAT.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentDifyctlPatHealth | string |  |  |
+| AgentDifyctlPatHealth | string | Derived health of a bound managed ``difyctl`` PAT. |  |
 
 #### AgentDifyctlPatResponse
 
@@ -25426,6 +25492,21 @@ This class is used to store the schema information of an api based tool.
 | number_limits | integer |  | No |
 | transfer_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | No |
 
+#### AppImportListModeMismatchDetails
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_mode | [AppMode](#appmode) |  | Yes |
+| list_mode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow" | *Enum:* `"advanced-chat"`, `"agent"`, `"agent-chat"`, `"all"`, `"channel"`, `"chat"`, `"completion"`, `"workflow"` | Yes |
+
+#### AppImportListModeMismatchError
+
+The imported app is not one the app list filtered by list_mode shows.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppImportListModeMismatchError |  | The imported app is not one the app list filtered by list_mode shows. |  |
+
 #### AppImportPayload
 
 | Name | Type | Description | Required |
@@ -25435,6 +25516,7 @@ This class is used to store the schema information of an api based tool.
 | icon | string |  | No |
 | icon_background | string |  | No |
 | icon_type | string |  | No |
+| list_mode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow" | Import only an app that the app list filtered by this mode shows: 'all' rejects Agents, 'agent' accepts only Agents. Omitted, any app type is imported. | No |
 | mode | string | Import mode | Yes |
 | name | string |  | No |
 | package_url | string |  | No |
@@ -37404,6 +37486,12 @@ A display label captured by the requester for an identity in the export filters.
 | label | string |  | Yes |
 | source | [ConsoleLogIdentitySource](#consolelogidentitysource) |  | Yes |
 
+#### LogExportKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogExportKind | string |  |  |
+
 #### LogExportLimitReachedError
 
 There is already an active log export for this requester and app.
@@ -37420,6 +37508,52 @@ The last reported stage and CSV data-row count for the current attempt.
 | ---- | ---- | ----------- | -------- |
 | rows_written | integer |  | Yes |
 | stage | [LogExportStage](#logexportstage) |  | Yes |
+
+#### LogExportResultNotFoundError
+
+The failed log export is no longer available.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogExportResultNotFoundError |  | The failed log export is no longer available. |  |
+
+#### LogExportResultResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| app_name | string |  | Yes |
+| end | string |  | Yes |
+| expires_at | dateTime |  | Yes |
+| kind | [LogExportKind](#logexportkind) |  | Yes |
+| start | string |  | Yes |
+| status | [LogExportResultStatus](#logexportresultstatus) |  | Yes |
+| task_id | string |  | Yes |
+
+#### LogExportResultStatus
+
+Only ready and failed task states are exposed as result notifications.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogExportResultStatus | string | Only ready and failed task states are exposed as result notifications. |  |
+
+#### LogExportResultsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| has_active | boolean |  | Yes |
+| next_offset | integer | Offset of the next candidate page, or null at the end. | Yes |
+| results | [ [LogExportResultResponse](#logexportresultresponse) ] |  | Yes |
+
+#### LogExportRetryResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| estimated_rows | integer | CSV row count from the preview at submission, if available. | No |
+| progress | [LogExportProgressResponse](#logexportprogressresponse) |  | No |
+| status | [LogExportStatus](#logexportstatus) |  | Yes |
+| task_id | string |  | Yes |
 
 #### LogExportStage
 

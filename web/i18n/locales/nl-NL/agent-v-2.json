@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} aanroepen / uitvoering",
   "toolCallLimit.title": "Aanroeplimiet per uitvoering",
   "toolCallLimit.used_one": "{{used}} van {{limit}} aanroep gebruikt",
-  "toolCallLimit.used_other": "{{used}} van {{limit}} aanroepen gebruikt"
+  "toolCallLimit.used_other": "{{used}} van {{limit}} aanroepen gebruikt",
+  "toolCalls.cancelled": "De toolaanroep is geannuleerd voordat het resultaat terugkwam.",
+  "toolCalls.cancelledWithUsage_one": "De toolaanroep is geannuleerd voordat het resultaat terugkwam. {{used}} van {{limit}} aanroep gebruikt in deze run.",
+  "toolCalls.cancelledWithUsage_other": "De toolaanroep is geannuleerd voordat het resultaat terugkwam. {{used}} van {{limit}} aanroepen gebruikt in deze run.",
+  "toolCalls.duplicate": "Dubbele toolaanroep. Dit verzoek is niet uitgevoerd.",
+  "toolCalls.notExecutedCount_one": "{{count}} niet uitgevoerd",
+  "toolCalls.notExecutedCount_other": "{{count}} niet uitgevoerd",
+  "toolCalls.notSaved": "Te groot om op te slaan.",
+  "toolCalls.partialHistory": "Slechts een deel van de toolaanroepgeschiedenis is opgeslagen.",
+  "toolCalls.stopUnconfirmed": "Stoppen niet bevestigd",
+  "toolCalls.title": "Toolaanroepen",
+  "toolCalls.usedInRun_one": "{{used}} van {{limit}} aanroep gebruikt in deze run",
+  "toolCalls.usedInRun_other": "{{used}} van {{limit}} aanroepen gebruikt in deze run"
 }

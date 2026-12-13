@@ -5,6 +5,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -70,6 +71,7 @@ export function AppPublishFilter({ value, onValueChange }: AppPublishFilterProps
         <SelectValue className="text-text-tertiary">
           {isFiltered ? undefined : publishStatusLabel}
         </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent className="w-55">
         <div aria-hidden="true" className="px-2.5 pt-1.5 pb-1 system-xs-regular text-text-tertiary">
