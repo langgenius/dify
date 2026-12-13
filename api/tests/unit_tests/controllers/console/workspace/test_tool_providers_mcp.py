@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from inspect import unwrap
 from tempfile import TemporaryDirectory
 from types import TracebackType
+from typing import override
 
 import pytest
 from flask import Flask
@@ -194,6 +195,7 @@ class _StaticToolsMCPService(MCPToolManageService):
         self._static_tools = tools
         self._calls = calls
 
+    @override
     def _retrieve_remote_mcp_tools(
         self,
         server_url: str,
