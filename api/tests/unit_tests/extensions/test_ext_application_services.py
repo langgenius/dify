@@ -454,6 +454,7 @@ def test_init_app_binds_trace_scopes_to_the_apps_tracing_policy(
 def test_build_application_services_preserves_composed_boundaries(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
+    """Build the application graph and verify shared dependencies and worker callbacks are wired."""
     redis = _redis()
 
     with patch.object(redis, "register_script", wraps=redis.register_script) as register_script:
@@ -470,6 +471,7 @@ def test_build_application_services_preserves_composed_boundaries(
     assert isinstance(services.oauth_device, OAuthDeviceApplicationService)
     assert register_script.call_args_list.count(call(_RECORD_RATE_LIMIT_REQUEST_LUA)) == 1
     assert services.conversation_queries._files is services.message_queries._files
+    assert callable(services.log_deletion_tasks._pace_between_batches)
 
     assert isinstance(services.installed_apps.generation, InstalledAppGenerationService)
     installed_apps = services.installed_apps.access._installed_apps

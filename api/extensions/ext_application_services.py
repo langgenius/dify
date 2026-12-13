@@ -644,6 +644,7 @@ def build_application_services(
     initialization_password: str,
     redis: RedisClientWrapper,
 ) -> ApplicationServices:
+    """Wire services to the supplied clients and deployment settings without starting background work."""
     app_tasks = AppTaskControlService(redis_client=redis)
     installation_state = InstallationStateRepository(session_factory=database_client)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
@@ -1010,6 +1011,7 @@ def build_application_services(
                 LogDeletionKind.WORKFLOW: workflow_log_deleter,
             },
             clock=naive_utc_now,
+            pace_between_batches=partial(time.sleep, 0.1),
         ),
         log_export_command=LogExportCommandService(
             apps=console_apps,
