@@ -136,15 +136,15 @@ const Logs = ({ appDetail }: ILogsProps) => {
   if (!ready) return null
 
   return (
-    <div className="flex h-full grow flex-col">
+    <div className="flex h-full flex-col overflow-y-auto px-3 pt-3 lg:px-6">
       <PageTitle
         title={t(($) => $.title, { ns: 'appLog' })}
         description={t(($) => $.description, { ns: 'appLog' })}
         learnMoreHref={docLink('/use-dify/monitor/logs')}
         learnMoreLabel={t(($) => $['operation.learnMore'], { ns: 'common' })}
       />
-      <div className="flex min-h-0 flex-1 flex-col pt-4 pb-3">
-        <div className="mb-2 flex flex-row flex-wrap items-center gap-2">
+      <div className="flex shrink-0 flex-col pt-4">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
           {timezone && (
             <Filter
               isChatMode={isChatMode}
@@ -172,14 +172,14 @@ const Logs = ({ appDetail }: ILogsProps) => {
           )}
         </div>
         <RetentionUpgradeNotice />
-        <List
-          logs={logs}
-          appDetail={appDetail}
-          isPlaceholderData={isPlaceholderData}
-          isError={isError && !isFetching}
-          onRefresh={() => void refetch()}
-        />
       </div>
+      <List
+        logs={logs}
+        appDetail={appDetail}
+        isPlaceholderData={isPlaceholderData}
+        isError={isError && !isFetching}
+        onRefresh={() => void refetch()}
+      />
       <LogPagination
         page={page}
         limit={limit}

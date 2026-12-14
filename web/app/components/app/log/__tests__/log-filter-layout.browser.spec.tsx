@@ -4,11 +4,11 @@ import { render } from 'vitest-browser-react'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import common from '@/i18n/locales/en-US/common.json'
 import { TEST_APP_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createConsoleQueryWrapper, seedAppDetail } from '@/test/console/query-data'
 import { hold, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import Logs from '../index'
+import LogAnnotation from '../../log-annotation'
 
 // boundary: Use the shipped toolbar copy because translation keys distort control widths.
 vi.mock('react-i18next', async (importOriginal) => {
@@ -56,6 +56,15 @@ const fake = setupFakeApi({
     apps: {
       byAppId: {
         annotations: { count: { get: () => ({ count: 0 }) } },
+        workflowAppLogs: {
+          get: () => ({
+            data: conversations.map(({ id, created_at }) => ({ id, created_at })),
+            total: 11,
+            page: 1,
+            limit: 10,
+            has_more: true,
+          }),
+        },
         chatMessages: { get: () => ({ data: [], limit: 10, has_more: false }) },
         chatConversations: {
           byConversationId: {
@@ -81,24 +90,19 @@ const fake = setupFakeApi({
   },
 })
 
-function renderLogs(appId: string) {
-  const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
+function renderLogs(appId: string, mode: 'advanced-chat' | 'workflow' = 'advanced-chat') {
+  const { queryClient, wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     accountProfile: { timezone: 'UTC' },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
     systemFeatures: { deployment_edition: 'COMMUNITY' },
   })
+  seedAppDetail(queryClient, createAppDetailFixture({ id: appId, mode, name: 'Support Assistant' }))
   const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
   return render(
     <ConsoleProvider>
       <UrlState>
-        <div className="h-dvh px-8 py-6">
-          <Logs
-            appDetail={createAppDetailFixture({
-              id: appId,
-              mode: 'advanced-chat',
-              name: 'Support Assistant',
-            })}
-          />
+        <div className="h-dvh overflow-hidden">
+          <LogAnnotation appId={appId} pageType="log" />
         </div>
       </UrlState>
     </ConsoleProvider>,
@@ -168,6 +172,23 @@ it('distinguishes zero messages from missing conversation data', async () => {
   await expect.element(row.getByRole('cell', { name: '0' })).toBeVisible()
   await expect.element(row.getByRole('cell', { name: 'N/A' }).first()).toBeVisible()
 })
+
+it.each(['advanced-chat', 'workflow'] as const)(
+  'keeps %s rows and pagination reachable when filters wrap in a short panel',
+  async (mode) => {
+    await page.viewport(320, 256)
+    const screen = await renderLogs(TEST_APP_ID, mode)
+    const heading = screen.getByRole('heading', { level: 1 })
+    const pagination = screen.getByRole('navigation', { name: 'Pagination' })
+    const secondLog = screen.getByRole('table').getByRole('button').nth(1)
+    await expect.element(secondLog).toBeInTheDocument()
+    await userEvent.wheel(heading, { delta: { y: window.innerHeight } })
+    await expect.element(secondLog).toBeInViewport({ ratio: 1 })
+    await expect.element(pagination).toBeInViewport({ ratio: 1 })
+    await userEvent.wheel(secondLog, { delta: { y: -window.innerHeight } })
+    await expect.element(heading).toBeInViewport({ ratio: 1 })
+  },
+)
 
 it('keeps the column headers and pagination in place while conversations scroll', async () => {
   await page.viewport(1280, 480)

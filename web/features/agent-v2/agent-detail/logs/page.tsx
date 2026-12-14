@@ -130,7 +130,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   return (
     <AgentDetailSectionSurface
       label={t(($) => $['agentDetail.sections.logs'])}
-      panelClassName="px-3 max-lg:overflow-y-auto lg:px-6"
+      panelClassName="overflow-y-auto px-3 lg:px-6"
     >
       <header className="shrink-0 pt-3 pb-2">
         <PageTitle
@@ -233,7 +233,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
           if (!open) closeLogDetail()
         }}
       >
-        <div className="min-h-40 flex-1 pt-2 pb-3 lg:min-h-0">
+        <div className="min-h-40 min-w-0 flex-1 pt-2 pb-3">
           <AgentLogsTable
             agentId={agentId}
             logs={logs}

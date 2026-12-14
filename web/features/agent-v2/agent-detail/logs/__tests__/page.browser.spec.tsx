@@ -235,6 +235,37 @@ it('retries the filtered page and keeps its rows and pagination visible if a ref
   await expect.element(lastRow).toBeVisible()
 })
 
+it('keeps rows and pagination reachable in a short desktop panel', async () => {
+  await page.viewport(1200, 220)
+  mockPaginatedLogs(Array.from({ length: 11 }, (_, index) => `Conversation ${index + 1}`))
+  const { wrapper: Providers } = createConsoleQueryWrapper()
+  const { wrapper: UrlState } = createNuqsTestWrapper()
+  const screen = await render(
+    <Providers>
+      <UrlState>
+        <I18nextProvider i18n={await createLogsI18n()}>
+          <div className="h-dvh">
+            <AgentLogsPage agentId={TEST_AGENT_ID} />
+          </div>
+        </I18nextProvider>
+      </UrlState>
+    </Providers>,
+  )
+  const next = screen.getByRole('button', { name: 'Next page' })
+  await expect.element(next).toBeEnabled()
+  await userEvent.wheel(screen.getByRole('heading', { level: 1 }), {
+    delta: { y: window.innerHeight },
+  })
+  await expect.element(next).toBeInViewport({ ratio: 1 })
+  await expect
+    .element(screen.getByRole('button', { name: 'Conversation 2' }))
+    .toBeInViewport({ ratio: 1 })
+  await next.click()
+  await expect
+    .element(screen.getByRole('button', { name: 'Conversation 11' }))
+    .toBeInViewport({ ratio: 1 })
+})
+
 it('keeps headers and pagination in place while scrolling a narrow log table', async () => {
   await page.viewport(320, 256)
   const agent = fake.console.agent.byAgentId

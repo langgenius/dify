@@ -96,7 +96,7 @@ const ConversationList = ({
   const dateTimeFormat = t(($) => $.dateTimeFormat, { ns: 'appLog' })
 
   return (
-    <div className="mt-2 min-h-0 min-w-0 flex-1">
+    <div className="min-h-40 min-w-0 flex-1 pt-2 pb-3">
       <Dialog
         open={!!conversationIdInUrl}
         modal={isBelowSm}

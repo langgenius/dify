@@ -23,7 +23,7 @@ export function LogTable({ label, className, children }: LogTableProps) {
       <ScrollAreaViewport
         role="region"
         aria-label={label}
-        className="@container scroll-pt-7 overscroll-contain"
+        className="@container scroll-pt-7 overscroll-x-contain"
       >
         <ScrollAreaContent>
           <table className={cn('w-full table-fixed border-collapse', className)}>{children}</table>
