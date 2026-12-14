@@ -130,7 +130,7 @@ async function openEditor(user: ReturnType<typeof userEvent.setup>) {
 }
 async function editJSON(user: ReturnType<typeof userEvent.setup>, json: string) {
   await user.click(screen.getByRole('tab', { name: 'JSON Schema' }))
-  fireEvent.change(screen.getByRole('textbox', { name: 'JSON schema editor' }), {
+  fireEvent.change(await screen.findByRole('textbox', { name: 'JSON schema editor' }), {
     target: { value: json },
   })
 }
@@ -182,7 +182,7 @@ describe('StructureOutput schema sessions', () => {
       'true',
     )
     await user.click(screen.getByRole('tab', { name: 'JSON Schema' }))
-    expect(screen.getByRole('textbox', { name: 'JSON schema editor' })).toHaveValue(
+    expect(await screen.findByRole('textbox', { name: 'JSON schema editor' })).toHaveValue(
       JSON.stringify(emptySchema, null, 2),
     )
     await user.click(screen.getByRole('button', { name: saveName }))
@@ -200,7 +200,7 @@ describe('StructureOutput schema sessions', () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith({ schema: namedSchema })
     await openEditor(user)
     await user.click(screen.getByRole('tab', { name: 'JSON Schema' }))
-    expect(screen.getByRole('textbox', { name: 'JSON schema editor' })).toHaveValue(
+    expect(await screen.findByRole('textbox', { name: 'JSON schema editor' })).toHaveValue(
       JSON.stringify(namedSchema, null, 2),
     )
   })
@@ -297,7 +297,7 @@ describe('StructureOutput schema sessions', () => {
     setReadOnly(false)
     await openEditor(user)
     await user.click(screen.getByRole('tab', { name: 'JSON Schema' }))
-    expect(screen.getByRole('textbox', { name: 'JSON schema editor' })).toHaveValue(
+    expect(await screen.findByRole('textbox', { name: 'JSON schema editor' })).toHaveValue(
       JSON.stringify(emptySchema, null, 2),
     )
   })
@@ -311,14 +311,14 @@ describe('StructureOutput schema sessions', () => {
     await generate(user)
     await user.click(await screen.findByRole('button', { name: applyName }))
     await user.click(screen.getByRole('tab', { name: 'JSON Schema' }))
-    expect(screen.getByRole('textbox', { name: 'JSON schema editor' })).toHaveValue(
+    expect(await screen.findByRole('textbox', { name: 'JSON schema editor' })).toHaveValue(
       JSON.stringify(namedSchema, null, 2),
     )
     expect(onChange).not.toHaveBeenCalled()
     await closeEditor(user)
     await openEditor(user)
     await user.click(screen.getByRole('tab', { name: 'JSON Schema' }))
-    expect(screen.getByRole('textbox', { name: 'JSON schema editor' })).toHaveValue(
+    expect(await screen.findByRole('textbox', { name: 'JSON schema editor' })).toHaveValue(
       JSON.stringify(emptySchema, null, 2),
     )
   })
@@ -344,7 +344,7 @@ describe('StructureOutput schema sessions', () => {
     expect(screen.queryByRole('button', { name: applyName })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: generatorName }))
     await user.click(screen.getByRole('tab', { name: 'JSON Schema' }))
-    expect(screen.getByRole('textbox', { name: 'JSON schema editor' })).toHaveValue(
+    expect(await screen.findByRole('textbox', { name: 'JSON schema editor' })).toHaveValue(
       JSON.stringify(emptySchema, null, 2),
     )
     expect(onChange).not.toHaveBeenCalled()

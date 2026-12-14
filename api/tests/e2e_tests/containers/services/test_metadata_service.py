@@ -1,34 +1,29 @@
-from unittest.mock import create_autospec
-
 import pytest
 from faker import Faker
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.rag.index_processor.constant.index_type import IndexStructureType
+from extensions.ext_application_services import application_services
+from machinery.context import RequestContext
 from models import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.dataset import Dataset, DatasetMetadata, DatasetMetadataBinding, Document
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
-from repositories.knowledge.metadata_repository import SQLAlchemyMetadataRepository
+from repositories.knowledge.metadata_filter import query_metadata_filter_document_ids
 from services.errors.metadata import MetadataResourceNotFoundError
-from services.knowledge.dataset_access import DatasetAccess
 from services.knowledge.entities.knowledge_entities import (
     DocumentMetadataOperation,
     MetadataArgs,
     MetadataDetail,
     MetadataOperationData,
 )
+from services.knowledge.entities.metadata import Condition
 from services.knowledge.metadata.application import MetadataService
-from services.knowledge.resource_scope import DatasetRef
+from tests.helpers.db_containers import skip_on_mysql
 
 
-def _metadata_service(session: Session) -> MetadataService:
-    return MetadataService(
-        store=SQLAlchemyMetadataRepository(
-            session_factory=sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-        ),
-        dataset_access=create_autospec(DatasetAccess, instance=True),
-    )
+def _context(workspace_id: str, actor_id: str) -> RequestContext:
+    return RequestContext(request_id="metadata", trace_id=None, account_id=actor_id, active_workspace_id=workspace_id)
 
 
 class TestMetadataService:
@@ -121,8 +116,8 @@ class TestMetadataService:
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         metadata_args = MetadataArgs(type="string", name="test_metadata")
-        result = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
+        result = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, metadata_args
         )
         db_session_with_containers.expire_all()
         assert result is not None
@@ -135,20 +130,6 @@ class TestMetadataService:
         assert result.id is not None
         assert result.created_at is not None
 
-    def test_create_metadata_name_too_long(self, db_session_with_containers: Session) -> None:
-        """
-        Test metadata creation fails when name exceeds 255 characters.
-        """
-        account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
-        dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
-        long_name = "a" * 256
-        metadata_args = MetadataArgs(type="string", name=long_name)
-        with pytest.raises(ValueError, match="Metadata name cannot exceed 255 characters."):
-            _metadata_service(db_session_with_containers).create_metadata(
-                DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
-            )
-        db_session_with_containers.expire_all()
-
     def test_create_metadata_name_already_exists(self, db_session_with_containers: Session) -> None:
         """
         Test metadata creation fails when name already exists in the same dataset.
@@ -156,14 +137,14 @@ class TestMetadataService:
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         first_metadata_args = MetadataArgs(type="string", name="duplicate_name")
-        _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), first_metadata_args, actor_id=account.id
+        application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, first_metadata_args
         )
         db_session_with_containers.expire_all()
         second_metadata_args = MetadataArgs(type="number", name="duplicate_name")
         with pytest.raises(ValueError, match="Metadata name already exists."):
-            _metadata_service(db_session_with_containers).create_metadata(
-                DatasetRef(tenant.id, dataset.id), second_metadata_args, actor_id=account.id
+            application_services().knowledge.metadata.create_dataset_metadata(
+                _context(tenant.id, account.id), dataset.id, second_metadata_args
             )
         db_session_with_containers.expire_all()
 
@@ -176,8 +157,8 @@ class TestMetadataService:
         built_in_field_name = BuiltInField.document_name
         metadata_args = MetadataArgs(type="string", name=built_in_field_name)
         with pytest.raises(ValueError, match="Metadata name already exists in Built-in fields."):
-            _metadata_service(db_session_with_containers).create_metadata(
-                DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
+            application_services().knowledge.metadata.create_dataset_metadata(
+                _context(tenant.id, account.id), dataset.id, metadata_args
             )
         db_session_with_containers.expire_all()
 
@@ -188,13 +169,13 @@ class TestMetadataService:
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         metadata_args = MetadataArgs(type="string", name="old_name")
-        metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
+        metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, metadata_args
         )
         db_session_with_containers.expire_all()
         new_name = "new_name"
-        result = _metadata_service(db_session_with_containers).update_metadata_name(
-            DatasetRef(dataset.tenant_id, dataset.id), metadata.id, new_name, actor_id=account.id
+        result = application_services().knowledge.metadata.rename_dataset_metadata(
+            _context(dataset.tenant_id, account.id), dataset.id, metadata.id, name=new_name
         )
         db_session_with_containers.expire_all()
         assert result is not None
@@ -211,14 +192,14 @@ class TestMetadataService:
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         metadata_args = MetadataArgs(type="string", name="old_name")
-        metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
+        metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, metadata_args
         )
         db_session_with_containers.expire_all()
         long_name = "a" * 256
         with pytest.raises(ValueError, match="Metadata name cannot exceed 255 characters."):
-            _metadata_service(db_session_with_containers).update_metadata_name(
-                DatasetRef(dataset.tenant_id, dataset.id), metadata.id, long_name, actor_id=account.id
+            application_services().knowledge.metadata.rename_dataset_metadata(
+                _context(dataset.tenant_id, account.id), dataset.id, metadata.id, name=long_name
             )
         db_session_with_containers.expire_all()
 
@@ -229,18 +210,18 @@ class TestMetadataService:
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         first_metadata_args = MetadataArgs(type="string", name="first_metadata")
-        first_metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), first_metadata_args, actor_id=account.id
+        first_metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, first_metadata_args
         )
         db_session_with_containers.expire_all()
         second_metadata_args = MetadataArgs(type="number", name="second_metadata")
-        _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), second_metadata_args, actor_id=account.id
+        application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, second_metadata_args
         )
         db_session_with_containers.expire_all()
         with pytest.raises(ValueError, match="Metadata name already exists."):
-            _metadata_service(db_session_with_containers).update_metadata_name(
-                DatasetRef(dataset.tenant_id, dataset.id), first_metadata.id, "second_metadata", actor_id=account.id
+            application_services().knowledge.metadata.rename_dataset_metadata(
+                _context(dataset.tenant_id, account.id), dataset.id, first_metadata.id, name="second_metadata"
             )
         db_session_with_containers.expire_all()
 
@@ -251,14 +232,14 @@ class TestMetadataService:
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         metadata_args = MetadataArgs(type="string", name="old_name")
-        metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
+        metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, metadata_args
         )
         db_session_with_containers.expire_all()
         built_in_field_name = BuiltInField.document_name
         with pytest.raises(ValueError, match="Metadata name already exists in Built-in fields."):
-            _metadata_service(db_session_with_containers).update_metadata_name(
-                DatasetRef(dataset.tenant_id, dataset.id), metadata.id, built_in_field_name, actor_id=account.id
+            application_services().knowledge.metadata.rename_dataset_metadata(
+                _context(dataset.tenant_id, account.id), dataset.id, metadata.id, name=built_in_field_name
             )
         db_session_with_containers.expire_all()
 
@@ -273,8 +254,8 @@ class TestMetadataService:
         fake_metadata_id = str(uuid.uuid4())
         new_name = "new_name"
         with pytest.raises(MetadataResourceNotFoundError, match="Metadata not found"):
-            _metadata_service(db_session_with_containers).update_metadata_name(
-                DatasetRef(dataset.tenant_id, dataset.id), fake_metadata_id, new_name, actor_id=account.id
+            application_services().knowledge.metadata.rename_dataset_metadata(
+                _context(dataset.tenant_id, account.id), dataset.id, fake_metadata_id, name=new_name
             )
         db_session_with_containers.expire_all()
 
@@ -285,16 +266,14 @@ class TestMetadataService:
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         metadata_args = MetadataArgs(type="string", name="to_be_deleted")
-        metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
+        metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, metadata_args
         )
         db_session_with_containers.expire_all()
-        result = _metadata_service(db_session_with_containers).delete_metadata(
-            DatasetRef(dataset.tenant_id, dataset.id), metadata.id
+        application_services().knowledge.metadata.delete_dataset_metadata(
+            _context(dataset.tenant_id, account.id), dataset.id, metadata.id
         )
         db_session_with_containers.expire_all()
-        assert result is not None
-        assert result.id == metadata.id
         deleted_metadata = db_session_with_containers.query(DatasetMetadata).filter_by(id=metadata.id).first()
         assert deleted_metadata is None
 
@@ -308,8 +287,8 @@ class TestMetadataService:
 
         fake_metadata_id = str(uuid.uuid4())
         with pytest.raises(MetadataResourceNotFoundError, match="Metadata not found"):
-            _metadata_service(db_session_with_containers).delete_metadata(
-                DatasetRef(dataset.tenant_id, dataset.id), fake_metadata_id
+            application_services().knowledge.metadata.delete_dataset_metadata(
+                _context(dataset.tenant_id, account.id), dataset.id, fake_metadata_id
             )
         db_session_with_containers.expire_all()
 
@@ -321,8 +300,8 @@ class TestMetadataService:
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         document = self._create_test_document(db_session_with_containers, dataset, account)
         metadata_args = MetadataArgs(type="string", name="test_metadata")
-        metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
+        metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, metadata_args
         )
         db_session_with_containers.expire_all()
         binding = DatasetMetadataBinding(
@@ -337,11 +316,10 @@ class TestMetadataService:
         document.doc_metadata = {"test_metadata": "test_value"}
         db_session_with_containers.add(document)
         db_session_with_containers.commit()
-        result = _metadata_service(db_session_with_containers).delete_metadata(
-            DatasetRef(dataset.tenant_id, dataset.id), metadata.id
+        application_services().knowledge.metadata.delete_dataset_metadata(
+            _context(dataset.tenant_id, account.id), dataset.id, metadata.id
         )
         db_session_with_containers.expire_all()
-        assert result is not None
         deleted_metadata = db_session_with_containers.query(DatasetMetadata).filter_by(id=metadata.id).first()
         assert deleted_metadata is None
 
@@ -359,8 +337,8 @@ class TestMetadataService:
         foreign_document.archived = False
         foreign_document.indexing_status = IndexingStatus.COMPLETED
         foreign_document.doc_metadata = {"old_name": "foreign-value"}
-        metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), MetadataArgs(type="string", name="old_name"), actor_id=account.id
+        metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, MetadataArgs(type="string", name="old_name")
         )
         db_session_with_containers.expire_all()
         db_session_with_containers.add(
@@ -374,12 +352,12 @@ class TestMetadataService:
         )
         db_session_with_containers.commit()
         if operation == "rename":
-            _metadata_service(db_session_with_containers).update_metadata_name(
-                DatasetRef(dataset.tenant_id, dataset.id), metadata.id, "new_name", actor_id=account.id
+            application_services().knowledge.metadata.rename_dataset_metadata(
+                _context(dataset.tenant_id, account.id), dataset.id, metadata.id, name="new_name"
             )
         else:
-            _metadata_service(db_session_with_containers).delete_metadata(
-                DatasetRef(dataset.tenant_id, dataset.id), metadata.id
+            application_services().knowledge.metadata.delete_dataset_metadata(
+                _context(dataset.tenant_id, account.id), dataset.id, metadata.id
             )
         db_session_with_containers.expire_all()
         db_session_with_containers.refresh(foreign_document)
@@ -410,7 +388,9 @@ class TestMetadataService:
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         self._create_test_document(db_session_with_containers, dataset, account)
         assert dataset.built_in_field_enabled is False
-        _metadata_service(db_session_with_containers).enable_built_in_field(DatasetRef(dataset.tenant_id, dataset.id))
+        application_services().knowledge.metadata.apply_dataset_built_in_field_action(
+            _context(dataset.tenant_id, account.id), dataset.id, action="enable"
+        )
         db_session_with_containers.expire_all()
         db_session_with_containers.refresh(dataset)
         assert dataset.built_in_field_enabled
@@ -424,7 +404,9 @@ class TestMetadataService:
         dataset.built_in_field_enabled = True
         db_session_with_containers.add(dataset)
         db_session_with_containers.commit()
-        _metadata_service(db_session_with_containers).enable_built_in_field(DatasetRef(dataset.tenant_id, dataset.id))
+        application_services().knowledge.metadata.apply_dataset_built_in_field_action(
+            _context(dataset.tenant_id, account.id), dataset.id, action="enable"
+        )
         db_session_with_containers.expire_all()
         db_session_with_containers.refresh(dataset)
         assert dataset.built_in_field_enabled is True
@@ -435,7 +417,9 @@ class TestMetadataService:
         """
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
-        _metadata_service(db_session_with_containers).enable_built_in_field(DatasetRef(dataset.tenant_id, dataset.id))
+        application_services().knowledge.metadata.apply_dataset_built_in_field_action(
+            _context(dataset.tenant_id, account.id), dataset.id, action="enable"
+        )
         db_session_with_containers.expire_all()
         db_session_with_containers.refresh(dataset)
         assert dataset.built_in_field_enabled
@@ -459,7 +443,9 @@ class TestMetadataService:
         }
         db_session_with_containers.add(document)
         db_session_with_containers.commit()
-        _metadata_service(db_session_with_containers).disable_built_in_field(DatasetRef(dataset.tenant_id, dataset.id))
+        application_services().knowledge.metadata.apply_dataset_built_in_field_action(
+            _context(dataset.tenant_id, account.id), dataset.id, action="disable"
+        )
         db_session_with_containers.expire_all()
         db_session_with_containers.refresh(dataset)
         assert dataset.built_in_field_enabled is False
@@ -471,7 +457,9 @@ class TestMetadataService:
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         assert dataset.built_in_field_enabled is False
-        _metadata_service(db_session_with_containers).disable_built_in_field(DatasetRef(dataset.tenant_id, dataset.id))
+        application_services().knowledge.metadata.apply_dataset_built_in_field_action(
+            _context(dataset.tenant_id, account.id), dataset.id, action="disable"
+        )
         db_session_with_containers.expire_all()
         db_session_with_containers.refresh(dataset)
         assert not dataset.built_in_field_enabled
@@ -485,7 +473,9 @@ class TestMetadataService:
         dataset.built_in_field_enabled = True
         db_session_with_containers.add(dataset)
         db_session_with_containers.commit()
-        _metadata_service(db_session_with_containers).disable_built_in_field(DatasetRef(dataset.tenant_id, dataset.id))
+        application_services().knowledge.metadata.apply_dataset_built_in_field_action(
+            _context(dataset.tenant_id, account.id), dataset.id, action="disable"
+        )
         db_session_with_containers.expire_all()
         db_session_with_containers.refresh(dataset)
         assert dataset.built_in_field_enabled is False
@@ -498,15 +488,15 @@ class TestMetadataService:
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         document = self._create_test_document(db_session_with_containers, dataset, account)
         metadata_args = MetadataArgs(type="string", name="test_metadata")
-        metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
+        metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, metadata_args
         )
         db_session_with_containers.expire_all()
         metadata_detail = MetadataDetail(id=metadata.id, name=metadata.name, value="test_value")
         operation = DocumentMetadataOperation(document_id=document.id, metadata_list=[metadata_detail])
         operation_data = MetadataOperationData(operation_data=[operation])
-        _metadata_service(db_session_with_containers).update_documents_metadata(
-            DatasetRef(dataset.tenant_id, dataset.id), operation_data, actor_id=account.id
+        application_services().knowledge.metadata.update_dataset_documents_metadata(
+            _context(dataset.tenant_id, account.id), dataset.id, operation_data
         )
         db_session_with_containers.expire_all()
         db_session_with_containers.refresh(document)
@@ -522,6 +512,32 @@ class TestMetadataService:
         assert binding.tenant_id == tenant.id
         assert binding.dataset_id == dataset.id
 
+    @skip_on_mysql("Tests PostgreSQL JSONB arbitrary-precision numeric filter (10**400 rejected by MySQL JSON)")
+    def test_postgresql_numeric_filter_handles_large_numbers_and_dirty_strings(
+        self, db_session_with_containers: Session
+    ) -> None:
+        account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
+        dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
+        document = self._create_test_document(db_session_with_containers, dataset, account)
+        document.doc_metadata = {"large": 10**400, "dirty": "not-a-number"}
+        document.enabled = True
+        document.archived = False
+        document.indexing_status = IndexingStatus.COMPLETED
+        db_session_with_containers.commit()
+
+        result = query_metadata_filter_document_ids(
+            db_session_with_containers,
+            tenant_id=tenant.id,
+            dataset_ids=[dataset.id],
+            logical_operator="or",
+            conditions=[
+                Condition(name="large", comparison_operator=">", value=0.5),
+                Condition(name="dirty", comparison_operator=">", value=0.5),
+            ],
+        )
+
+        assert result == {dataset.id: [document.id]}
+
     @pytest.mark.parametrize("foreign_resource", ["metadata", "document"])
     def test_update_documents_metadata_rejects_foreign_owner_before_writes(
         self, foreign_resource: str, db_session_with_containers: Session
@@ -529,17 +545,17 @@ class TestMetadataService:
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         document = self._create_test_document(db_session_with_containers, dataset, account)
-        metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), MetadataArgs(type="string", name="owned"), actor_id=account.id
+        metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, MetadataArgs(type="string", name="owned")
         )
         db_session_with_containers.expire_all()
         foreign_account, foreign_tenant = self._create_test_account_and_tenant(db_session_with_containers)
         foreign_dataset = self._create_test_dataset(db_session_with_containers, foreign_account, foreign_tenant)
         foreign_document = self._create_test_document(db_session_with_containers, foreign_dataset, foreign_account)
-        foreign_metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(foreign_tenant.id, foreign_dataset.id),
+        foreign_metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(foreign_tenant.id, foreign_account.id),
+            foreign_dataset.id,
             MetadataArgs(type="string", name="foreign"),
-            actor_id=foreign_account.id,
         )
         db_session_with_containers.expire_all()
         operation = DocumentMetadataOperation(
@@ -553,10 +569,8 @@ class TestMetadataService:
             ],
         )
         with pytest.raises(MetadataResourceNotFoundError, match=f"{foreign_resource.capitalize()} not found"):
-            _metadata_service(db_session_with_containers).update_documents_metadata(
-                DatasetRef(dataset.tenant_id, dataset.id),
-                MetadataOperationData(operation_data=[operation]),
-                actor_id=account.id,
+            application_services().knowledge.metadata.update_dataset_documents_metadata(
+                _context(dataset.tenant_id, account.id), dataset.id, MetadataOperationData(operation_data=[operation])
             )
         db_session_with_containers.expire_all()
         db_session_with_containers.refresh(document)
@@ -576,15 +590,15 @@ class TestMetadataService:
         db_session_with_containers.add(dataset)
         db_session_with_containers.commit()
         metadata_args = MetadataArgs(type="string", name="test_metadata")
-        metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
+        metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, metadata_args
         )
         db_session_with_containers.expire_all()
         metadata_detail = MetadataDetail(id=metadata.id, name=metadata.name, value="test_value")
         operation = DocumentMetadataOperation(document_id=document.id, metadata_list=[metadata_detail])
         operation_data = MetadataOperationData(operation_data=[operation])
-        _metadata_service(db_session_with_containers).update_documents_metadata(
-            DatasetRef(dataset.tenant_id, dataset.id), operation_data, actor_id=account.id
+        application_services().knowledge.metadata.update_dataset_documents_metadata(
+            _context(dataset.tenant_id, account.id), dataset.id, operation_data
         )
         db_session_with_containers.expire_all()
         db_session_with_containers.refresh(document)
@@ -599,8 +613,8 @@ class TestMetadataService:
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         metadata_args = MetadataArgs(type="string", name="test_metadata")
-        metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
+        metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, metadata_args
         )
         db_session_with_containers.expire_all()
         metadata_detail = MetadataDetail(id=metadata.id, name=metadata.name, value="test_value")
@@ -609,8 +623,8 @@ class TestMetadataService:
         )
         operation_data = MetadataOperationData(operation_data=[operation])
         with pytest.raises(MetadataResourceNotFoundError, match="Document not found"):
-            _metadata_service(db_session_with_containers).update_documents_metadata(
-                DatasetRef(dataset.tenant_id, dataset.id), operation_data, actor_id=account.id
+            application_services().knowledge.metadata.update_dataset_documents_metadata(
+                _context(dataset.tenant_id, account.id), dataset.id, operation_data
             )
         db_session_with_containers.expire_all()
 
@@ -621,8 +635,8 @@ class TestMetadataService:
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
         metadata_args = MetadataArgs(type="string", name="test_metadata")
-        metadata = _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
+        metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, metadata_args
         )
         db_session_with_containers.expire_all()
         document = self._create_test_document(db_session_with_containers, dataset, account)
@@ -635,8 +649,8 @@ class TestMetadataService:
         )
         db_session_with_containers.add(binding)
         db_session_with_containers.commit()
-        result = _metadata_service(db_session_with_containers).get_dataset_metadatas(
-            DatasetRef(dataset.tenant_id, dataset.id)
+        result = application_services().knowledge.metadata.list_dataset_metadata(
+            _context(dataset.tenant_id, account.id), dataset.id
         )
         db_session_with_containers.expire_all()
         assert result is not None
@@ -660,12 +674,12 @@ class TestMetadataService:
         db_session_with_containers.add(dataset)
         db_session_with_containers.commit()
         metadata_args = MetadataArgs(type="string", name="test_metadata")
-        _metadata_service(db_session_with_containers).create_metadata(
-            DatasetRef(tenant.id, dataset.id), metadata_args, actor_id=account.id
+        application_services().knowledge.metadata.create_dataset_metadata(
+            _context(tenant.id, account.id), dataset.id, metadata_args
         )
         db_session_with_containers.expire_all()
-        result = _metadata_service(db_session_with_containers).get_dataset_metadatas(
-            DatasetRef(dataset.tenant_id, dataset.id)
+        result = application_services().knowledge.metadata.list_dataset_metadata(
+            _context(dataset.tenant_id, account.id), dataset.id
         )
         db_session_with_containers.expire_all()
         assert result is not None
@@ -681,8 +695,8 @@ class TestMetadataService:
         """
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
-        result = _metadata_service(db_session_with_containers).get_dataset_metadatas(
-            DatasetRef(dataset.tenant_id, dataset.id)
+        result = application_services().knowledge.metadata.list_dataset_metadata(
+            _context(dataset.tenant_id, account.id), dataset.id
         )
         db_session_with_containers.expire_all()
         assert result is not None

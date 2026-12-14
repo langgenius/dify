@@ -408,7 +408,7 @@ function GoldenQuestionDialogSession({
                 />
               }
             >
-              <FieldsetLegend className="mb-0 w-fit">
+              <FieldsetLegend className="w-fit py-1">
                 {t(($) => $['qualityPage.matchPolicyLabel'], { ns: 'knowledgeQuality' })}
               </FieldsetLegend>
               <div className="flex gap-2">

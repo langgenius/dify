@@ -125,7 +125,7 @@ export const useFormattingChangedDispatcher = () => {
   const dispatcher = useCallback(() => {
     eventEmitter?.emit({
       type: ORCHESTRATE_CHANGED,
-    } as any)
+    })
   }, [eventEmitter])
 
   return dispatcher

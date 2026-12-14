@@ -5,7 +5,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -27,7 +27,7 @@ export default function ResourceSelector({
   const { t } = useTranslation(['common', 'accountSettings'])
   const [resourceTab, setResourceTab] = useState<ResourceTab>('all')
   const [resourceSearchText, setResourceSearchText] = useState('')
-  const debouncedResourceSearch = useDebounce(resourceSearchText.trim(), { wait: 300 })
+  const debouncedResourceSearch = useDebouncedValue(resourceSearchText.trim(), 300)
   const appsQuery = useInfiniteQuery(
     consoleQuery.apps.get.infiniteOptions({
       input: (page) => ({

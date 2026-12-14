@@ -1,7 +1,6 @@
-import type { FC } from 'react'
 import type { EndNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import VarList from '@/app/components/workflow/nodes/_base/components/variable/var-list'
@@ -9,7 +8,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.end'
 
-const Panel: FC<NodePanelProps<EndNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<EndNodeType>) => {
   const { t } = useTranslation(['common', 'workflow'])
 
   const { readOnly, inputs, handleVarListChange, handleAddVariable } = useConfig(id, data)
@@ -26,7 +25,7 @@ const Panel: FC<NodePanelProps<EndNodeType>> = ({ id, data }) => {
               <button
                 type="button"
                 aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $[`${i18nPrefix}.output.variable`], { ns: 'workflow' })}`}
-                className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                 onClick={handleAddVariable}
               >
                 <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -41,4 +40,4 @@ const Panel: FC<NodePanelProps<EndNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

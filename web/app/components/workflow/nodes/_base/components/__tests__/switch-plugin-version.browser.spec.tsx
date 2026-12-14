@@ -124,65 +124,72 @@ it('restores focus to the version menu after cancelling and after installing a v
   expect(detail).toHaveBeenCalledTimes(detailRequests + 1)
 })
 
-it.each(['success', 'failed'] as const)(
-  'waits for the queued upgrade to reach %s before refreshing installed tools',
-  async (status) => {
-    const { queryClient, trigger, detail, upgrade, task } = await setup()
-    upgrade.mockResolvedValueOnce({ all_installed: false, task_id: 'upgrade-job' })
-    const taskResult = hold(task)
-    const toolsKey = consoleQuery.workspaces.current.tools.builtin.get.queryKey()
-    queryClient.setQueryData(toolsKey, [])
-    await trigger.click()
-    await page.getByRole('menuitem', { name: /^2\.0\.0/ }).click()
-    const dialog = page.getByRole('dialog')
-    const confirm = dialog.getByRole('button', {
-      name: 'workflowAgent.nodes.agent.installPlugin.install',
-    })
-    await confirm.click()
-    await vi.waitFor(() =>
-      expect(task).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'upgrade-job' } }),
-    )
-    const detailRequests = detail.mock.calls.length
-    await userEvent.keyboard('{Escape}')
-    await expect.element(dialog).toBeVisible()
-    await act(async () =>
-      taskResult.resolve({
-        task: {
-          id: 'upgrade-job',
-          created_at: '2026-06-01T00:00:00Z',
-          updated_at: '2026-06-01T00:00:00Z',
-          status,
-          total_plugins: 1,
-          completed_plugins: status === 'success' ? 1 : 0,
-          plugins: [
-            {
-              plugin_id: installed.plugin_id,
-              plugin_unique_identifier: identifier('2.0.0'),
-              status,
-              message: status === 'failed' ? 'Package installation failed' : '',
-              icon: '',
-              labels: { en_US: 'Plugin' },
-            },
-          ],
-        },
-      }),
-    )
-    await expect
-      .poll(() => queryClient.getQueryState(toolsKey)?.isInvalidated)
-      .toBe(status === 'success')
-    if (status === 'failed') {
-      await expect
-        .element(dialog.getByRole('alert'))
-        .toHaveTextContent('Package installation failed')
-      expect(detail).toHaveBeenCalledTimes(detailRequests)
-      await confirm.click()
-      await expect.poll(() => upgrade.mock.calls.length).toBe(2)
-    }
-    await expect.element(dialog).not.toBeInTheDocument()
-    await expect.element(trigger).toHaveFocus()
-    await expect.poll(() => detail.mock.calls.length).toBe(detailRequests + 1)
-  },
-)
+async function runQueuedUpgradeToTaskResolution(status: 'success' | 'failed') {
+  const { queryClient, trigger, detail, upgrade, task } = await setup()
+  upgrade.mockResolvedValueOnce({ all_installed: false, task_id: 'upgrade-job' })
+  const taskResult = hold(task)
+  const toolsKey = consoleQuery.workspaces.current.tools.builtin.get.queryKey()
+  queryClient.setQueryData(toolsKey, [])
+  await trigger.click()
+  await page.getByRole('menuitem', { name: /^2\.0\.0/ }).click()
+  const dialog = page.getByRole('dialog')
+  const confirm = dialog.getByRole('button', {
+    name: 'workflowAgent.nodes.agent.installPlugin.install',
+  })
+  await confirm.click()
+  await vi.waitFor(() =>
+    expect(task).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'upgrade-job' } }),
+  )
+  const detailRequests = detail.mock.calls.length
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog).toBeVisible()
+  await act(async () =>
+    taskResult.resolve({
+      task: {
+        id: 'upgrade-job',
+        created_at: '2026-06-01T00:00:00Z',
+        updated_at: '2026-06-01T00:00:00Z',
+        status,
+        total_plugins: 1,
+        completed_plugins: status === 'success' ? 1 : 0,
+        plugins: [
+          {
+            plugin_id: installed.plugin_id,
+            plugin_unique_identifier: identifier('2.0.0'),
+            status,
+            message: status === 'failed' ? 'Package installation failed' : '',
+            icon: '',
+            labels: { en_US: 'Plugin' },
+          },
+        ],
+      },
+    }),
+  )
+  await expect
+    .poll(() => queryClient.getQueryState(toolsKey)?.isInvalidated)
+    .toBe(status === 'success')
+  return { trigger, detail, upgrade, dialog, confirm, detailRequests }
+}
+
+it('waits for the queued upgrade to reach success before refreshing installed tools', async () => {
+  const { trigger, detail, dialog, detailRequests } =
+    await runQueuedUpgradeToTaskResolution('success')
+  await expect.element(dialog).not.toBeInTheDocument()
+  await expect.element(trigger).toHaveFocus()
+  await expect.poll(() => detail.mock.calls.length).toBe(detailRequests + 1)
+})
+
+it('waits for the queued upgrade to reach failed and lets the user retry before refreshing installed tools', async () => {
+  const { trigger, detail, upgrade, dialog, confirm, detailRequests } =
+    await runQueuedUpgradeToTaskResolution('failed')
+  await expect.element(dialog.getByRole('alert')).toHaveTextContent('Package installation failed')
+  expect(detail).toHaveBeenCalledTimes(detailRequests)
+  await confirm.click()
+  await expect.poll(() => upgrade.mock.calls.length).toBe(2)
+  await expect.element(dialog).not.toBeInTheDocument()
+  await expect.element(trigger).toHaveFocus()
+  await expect.poll(() => detail.mock.calls.length).toBe(detailRequests + 1)
+})
 
 it.each(['failed task', 'missing task ID'] as const)(
   'shows a retryable error for a %s in the start response',

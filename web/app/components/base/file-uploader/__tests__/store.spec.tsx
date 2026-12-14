@@ -2,7 +2,8 @@ import type { FileEntity } from '../types'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { TransferMethod } from '@/types/app'
-import { createFileStore, FileContextProvider, useFileStore, useStore } from '../store'
+import { FileContextProvider } from '../provider'
+import { createFileStore, useFileStore, useStore } from '../store'
 
 const createMockFile = (overrides: Partial<FileEntity> = {}): FileEntity => ({
   id: 'file-1',
@@ -23,7 +24,9 @@ function FileSelection({ name }: { name: string }) {
       <output aria-label={`${name} files`}>
         {files.map((file) => file.name).join(', ') || 'Empty'}
       </output>
-      <button onClick={() => store.getState().setFiles([])}>Clear {name}</button>
+      <button type="button" onClick={() => store.getState().setFiles([])}>
+        Clear {name}
+      </button>
     </section>
   )
 }

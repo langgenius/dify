@@ -1,4 +1,5 @@
 import type { StartNodeType } from '../../nodes/start/types'
+import type { PreviewChatState } from './chat-wrapper'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -8,7 +9,7 @@ import { memo, useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import ResizeHandle from '@/app/components/base/resize-handle'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { useEdgesInteractionsWithoutSync } from '../../hooks/use-edges-interactions-without-sync'
 import { useNodesInteractionsWithoutSync } from '../../hooks/use-nodes-interactions-without-sync'
 import { useWorkflowInteractions } from '../../hooks/use-workflow-panel-interactions'
@@ -16,6 +17,8 @@ import { useResizePanel } from '../../nodes/_base/hooks/use-resize-panel'
 import { useSetDebugPreviewPanelWidth } from '../../persistence/local-storage-options'
 import { BlockEnum } from '../../types'
 import { getPreviewPanelMaxWidth } from '../panel-width'
+import TestConnections from '../test-connections'
+import { useTestConnections } from '../test-connections/use-test-connections'
 import ChatWrapper from './chat-wrapper'
 
 export type ChatWrapperRefType = {
@@ -25,6 +28,11 @@ const DebugAndPreview = () => {
   const { t } = useTranslation(['common', 'workflow'])
   const panelId = useId()
   const chatRef = useRef({ handleRestart: noop })
+  const connections = useTestConnections()
+  const [chatState, setChatState] = useState<PreviewChatState>({
+    hasConversation: false,
+    isResponding: false,
+  })
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
   const { handleNodeCancelRunningStatus } = useNodesInteractionsWithoutSync()
   const { handleEdgeCancelRunningStatus } = useEdgesInteractionsWithoutSync()
@@ -41,6 +49,7 @@ const DebugAndPreview = () => {
   const [showConversationVariableModal, setShowConversationVariableModal] = useState(false)
 
   const handleRestartChat = () => {
+    connections.onOpenChange(false)
     handleNodeCancelRunningStatus()
     handleEdgeCancelRunningStatus()
     chatRef.current.handleRestart()
@@ -96,6 +105,11 @@ const DebugAndPreview = () => {
             {t(($) => $['common.debugAndPreview'], { ns: 'workflow' }).toLocaleUpperCase()}
           </div>
           <div className="flex items-center gap-1">
+            <TestConnections
+              connections={connections}
+              isResponding={chatState.isResponding}
+              showTrigger={chatState.hasConversation}
+            />
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -139,6 +153,8 @@ const DebugAndPreview = () => {
         </div>
         <div className="grow overflow-y-auto rounded-b-2xl">
           <ChatWrapper
+            connections={connections}
+            onChatStateChange={setChatState}
             ref={chatRef}
             showConversationVariableModal={showConversationVariableModal}
             onConversationModalHide={() => setShowConversationVariableModal(false)}

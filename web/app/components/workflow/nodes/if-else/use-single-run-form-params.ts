@@ -34,11 +34,10 @@ const useSingleRunFormParams = ({
     return vars
   })()
 
-  const getVarSelectorsFromCase = (caseItem: CaseItem): ValueSelector[] => {
+  function getVarSelectorsFromCase(caseItem: CaseItem): ValueSelector[] {
     const vars: ValueSelector[] = []
     if (caseItem.conditions && caseItem.conditions.length) {
       caseItem.conditions.forEach((condition) => {
-        // oxlint-disable-next-line typescript/no-use-before-define
         const conditionVars = getVarSelectorsFromCondition(condition)
         vars.push(...conditionVars)
       })
@@ -46,7 +45,7 @@ const useSingleRunFormParams = ({
     return vars
   }
 
-  const getVarSelectorsFromCondition = (condition: Condition) => {
+  function getVarSelectorsFromCondition(condition: Condition) {
     const vars: ValueSelector[] = []
     if (condition.variable_selector) vars.push(condition.variable_selector)
 
@@ -55,11 +54,10 @@ const useSingleRunFormParams = ({
     return vars
   }
 
-  const getInputVarsFromCase = (caseItem: CaseItem): InputVar[] => {
+  function getInputVarsFromCase(caseItem: CaseItem): InputVar[] {
     const vars: InputVar[] = []
     if (caseItem.conditions && caseItem.conditions.length) {
       caseItem.conditions.forEach((condition) => {
-        // oxlint-disable-next-line typescript/no-use-before-define
         const conditionVars = getInputVarsFromConditionValue(condition)
         vars.push(...conditionVars)
       })
@@ -67,7 +65,7 @@ const useSingleRunFormParams = ({
     return vars
   }
 
-  const getInputVarsFromConditionValue = (condition: Condition): InputVar[] => {
+  function getInputVarsFromConditionValue(condition: Condition): InputVar[] {
     const vars: InputVar[] = []
     if (condition.value && typeof condition.value === 'string') {
       const inputVars = getInputVars([condition.value])
@@ -110,18 +108,17 @@ const useSingleRunFormParams = ({
     ]
   })()
 
-  const getVarFromCaseItem = (caseItem: CaseItem): ValueSelector[] => {
+  function getVarFromCaseItem(caseItem: CaseItem): ValueSelector[] {
     const vars: ValueSelector[] = []
     if (caseItem.conditions && caseItem.conditions.length) {
       caseItem.conditions.forEach((condition) => {
-        // oxlint-disable-next-line typescript/no-use-before-define
         const conditionVars = getVarFromCondition(condition)
         vars.push(...conditionVars)
       })
     }
     return vars
   }
-  const getVarFromCondition = (condition: Condition): ValueSelector[] => {
+  function getVarFromCondition(condition: Condition): ValueSelector[] {
     const vars: ValueSelector[] = []
     if (condition.variable_selector) vars.push(condition.variable_selector)
 

@@ -41,14 +41,19 @@ class _StagedUploads:
     expired: int
     limits: list[int] = field(default_factory=list)
 
-    def cleanup_expired(self, *, limit: int) -> int:
+    def expire_staged_uploads(self, *, limit: int) -> int:
         self.limits.append(limit)
         return self.expired
 
 
 @dataclass(frozen=True)
-class _Runtime:
-    facade: str
+class _KnowledgeFS:
+    uploads: _StagedUploads
+
+
+@dataclass(frozen=True)
+class _Services:
+    knowledge_fs: _KnowledgeFS
 
 
 def test_worker_self_check_returns_before_assembling_remote_when_rollout_is_not_ready() -> None:
@@ -114,18 +119,18 @@ def test_ready_worker_dispatches_a_bounded_batch_then_repairs_orphans(
     assert reconciler.calls == [{"limit": 5, "apply_repairs": True}]
 
 
-def test_staged_upload_cleanup_returns_before_runtime_assembly_when_not_ready() -> None:
+def test_staged_upload_cleanup_returns_before_reaching_the_uploads_when_not_ready() -> None:
     with (
         patch(
             "tasks.knowledge_fs_lifecycle_tasks.get_configured_knowledge_fs_lifecycle_worker_readiness",
             return_value=KnowledgeFSLifecycleWorkerReadiness(False, ("worker_disabled",)),
         ),
-        patch("tasks.knowledge_fs_lifecycle_tasks.get_knowledge_fs_runtime") as runtime,
+        patch("tasks.knowledge_fs_lifecycle_tasks.application_services") as application_services,
     ):
         result = cleanup_knowledge_fs_staged_uploads.run()
 
     assert result == 0
-    runtime.assert_not_called()
+    application_services.assert_not_called()
 
 
 def test_staged_upload_cleanup_uses_the_configured_batch_limit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -137,21 +142,11 @@ def test_staged_upload_cleanup_uses_the_configured_batch_limit(monkeypatch: pyte
             return_value=KnowledgeFSLifecycleWorkerReadiness(True, ()),
         ),
         patch(
-            "tasks.knowledge_fs_lifecycle_tasks.session_factory.get_session_maker",
-            return_value="maker-1",
+            "tasks.knowledge_fs_lifecycle_tasks.application_services",
+            return_value=_Services(knowledge_fs=_KnowledgeFS(uploads=staged_uploads)),
         ),
-        patch(
-            "tasks.knowledge_fs_lifecycle_tasks.get_knowledge_fs_runtime",
-            return_value=_Runtime(facade="facade-1"),
-        ) as runtime,
-        patch(
-            "tasks.knowledge_fs_lifecycle_tasks.KnowledgeFSStagedUploadService",
-            return_value=staged_uploads,
-        ) as service,
     ):
         result = cleanup_knowledge_fs_staged_uploads.run()
 
     assert result == 4
-    runtime.assert_called_once_with("maker-1")
-    service.assert_called_once_with("maker-1", facade="facade-1")
     assert staged_uploads.limits == [25]

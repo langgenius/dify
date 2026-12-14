@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
-import type { BoxProps, GroupProps } from '.'
+import type { BoxProps } from './box'
+import type { GroupProps } from './group'
 import { memo } from 'react'
-import { Box, Group } from '.'
+import { Box } from './box'
+import { Group } from './group'
 
 export type BoxGroupProps = {
   children?: ReactNode

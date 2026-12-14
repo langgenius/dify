@@ -1,7 +1,7 @@
-import type { SyncDraftCallback } from '../hooks-store'
+import type { SyncDraftCallback } from '../hooks-store/store'
 import { useCallback } from 'react'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
-import { useStore } from '../store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { useStore } from '../store/workflow'
 import { useNodesReadOnly } from './use-workflow'
 
 export const useNodesSyncDraft = () => {

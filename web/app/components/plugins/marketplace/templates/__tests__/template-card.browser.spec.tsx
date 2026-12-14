@@ -38,13 +38,17 @@ beforeEach(() => {
   onTestFinished(() => window.history.replaceState(null, '', before))
 })
 
-async function renderCard(edition: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE' = 'CLOUD', routed = false) {
+async function renderCard(
+  edition: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE' = 'CLOUD',
+  routed = false,
+  data = template,
+) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: edition },
   })
   navigation = createTestNavigation({ url: window.location.pathname + window.location.search })
   const { NavigationProvider } = navigation
-  const card = <TemplateCard partnerText="Verified by a Dify partner" template={template} />
+  const card = <TemplateCard partnerText="Verified by a Dify partner" template={data} />
   return render(
     <NavigationProvider>
       <ConsoleProvider>
@@ -57,6 +61,30 @@ async function renderCard(edition: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE' = 'CLOUD
     </NavigationProvider>,
   )
 }
+
+it('counts all hidden dependencies when a template card narrows', async () => {
+  const deps = Array.from({ length: 10 }, (_, i) => `demo/provider-${i}`)
+  const screen = await renderCard('CLOUD', false, { ...template, deps_plugins: deps })
+  const article = screen.getByRole('article').element()
+  await expect.element(screen.getByText('+3', { exact: true })).toBeVisible()
+  article.style.width = '192px'
+  await expect
+    .poll(() => {
+      const count = article.querySelectorAll('[role="img"][aria-label^="demo/"]').length
+      const counter = [...article.querySelectorAll('span')].find(
+        (node) => node.textContent === `+${10 - count}` && !node.hasAttribute('aria-hidden'),
+      )
+      return (
+        count < 7 &&
+        !!counter &&
+        counter.getBoundingClientRect().right <= article.getBoundingClientRect().right
+      )
+    })
+    .toBe(true)
+  const row = article.querySelector('[aria-label="demo/provider-0"]')!.parentElement!
+  row.style.width = '214px'
+  await expect.element(screen.getByText('+3', { exact: true })).toBeVisible()
+})
 
 it('opens the real detail dialog before allowing its matching iframe message to import the template', async () => {
   const screen = await renderCard()

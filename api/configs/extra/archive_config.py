@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings
 
 class ArchiveStorageConfig(BaseSettings):
     """
-    Configuration settings for workflow run logs archiving storage.
+    Storage settings for archived workflow logs and temporary log exports.
     """
 
     ARCHIVE_STORAGE_ENABLED: bool = Field(
@@ -25,7 +25,7 @@ class ArchiveStorageConfig(BaseSettings):
     )
 
     ARCHIVE_STORAGE_EXPORT_BUCKET: str | None = Field(
-        description="Name of the bucket to store exported workflow runs",
+        description="Name of the bucket for workflow archive ZIPs and Cloud log export CSVs",
         default=None,
     )
 

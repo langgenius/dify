@@ -19,6 +19,11 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceState,
     KnowledgeFSSpaceTagBinding,
 )
+from repositories.sqlalchemy_knowledge_fs_control_space_repository import (
+    resolve_local_role,
+    resolve_local_roles,
+    visible_control_space_statement,
+)
 from services.knowledge_fs.batch_capability import (
     MAX_BATCH_SPACE_SUMMARIES,
     KnowledgeFSBatchCapabilityIssuerPort,
@@ -30,14 +35,12 @@ from services.knowledge_fs.observability import (
     KnowledgeFSOperationalMetricsPort,
     get_knowledge_fs_operational_metrics,
 )
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import (
     KnowledgeFSProductNotFoundError,
     KnowledgeFSProductRBACPort,
     effective_product_permissions,
     local_role_allows,
-    resolve_local_role,
-    resolve_local_roles,
-    visible_control_space_statement,
 )
 from services.knowledge_fs.product_dto import (
     KnowledgeFSSpaceDetailResponse,
@@ -46,7 +49,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSpaceTagResponse,
     KnowledgeFSTechnicalSummary,
 )
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_remote import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRemoteError,

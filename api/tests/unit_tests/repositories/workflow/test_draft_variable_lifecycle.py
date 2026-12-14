@@ -7,7 +7,7 @@ from graphon.variables import StringSegment
 from graphon.variables.types import SegmentType
 from models import UploadFile
 from models.workflow import WorkflowDraftVariable, WorkflowDraftVariableFile
-from repositories.workflow.draft_variable_repository import WorkflowDraftVariableRepository
+from repositories.workflow.runtime_variable_repository import WorkflowDraftVariableRepository
 from services.workflow.draft_variable_contracts import DraftVariableFileWriteCommand
 from services.workflow.variable_contracts import DraftVariableChangedError
 from tests.helpers.unit.model_factories import make_upload_file

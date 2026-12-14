@@ -3,29 +3,35 @@
 import json
 from collections.abc import Callable
 from dataclasses import asdict
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
 from flask import has_request_context
-from sqlalchemy import Engine, event, func, select, text
+from sqlalchemy import Engine, event, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums import WorkflowKind
 from fields.app_fields import AppDetailWithSite, AppPagination
 from machinery.context import RequestContext
+from models.account import Account, AccountStatus
+from models.account_webapp import AccountWebApp
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
-from models.enums import CustomizeTokenStrategy
-from models.model import App, AppMode, AppModelConfig, AppStar, IconType, Site
+from models.enums import CustomizeTokenStrategy, EndUserType
+from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconType, Site
 from models.workflow import Workflow, WorkflowType
 from repositories.app.console_repository import ConsoleAppRepository
 from services.app.console_service import ConsoleAppNotFoundError
 from services.app_tracing_config_service import AppTraceSettings
+from services.consumer_service import ConsumerIdentity
 from services.entities.app_entities import (
     AppListParams,
     AppRecord,
     StarredAppListParams,
     UpdateAppParams,
 )
+from tests.helpers.end_user_api_key import make_harness
+from tests.helpers.unit.model_factories import make_workflow
 
 WORKSPACE = str(uuid4())
 ACTOR = str(uuid4())
@@ -347,6 +353,7 @@ def test_writes_use_explicit_actor_and_preserve_omitted_icon_type(
     app = persist_app(sqlite_session, icon_type=IconType.IMAGE)
     result = repository.update(CONTEXT, app.id, UpdateAppParams(name="Updated"))
     assert result.icon_type == IconType.IMAGE
+    assert result.icon == ""
     assert result.updated_by == ACTOR
     sqlite_session.expire_all()
     persisted = sqlite_session.get(App, app.id)
@@ -366,6 +373,47 @@ def test_openapi_visible_app_list_only_includes_apps_with_api_enabled(
     assert page.total == 1
 
 
+@pytest.mark.parametrize("params_type", [AppListParams, StarredAppListParams])
+def test_publish_status_filters_versioned_apps_by_existing_snapshot(
+    repository: ConsoleAppRepository, sqlite_session: Session, params_type: type[AppListParams | StarredAppListParams]
+) -> None:
+    published = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Published")
+    draft_only = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Draft only")
+    missing_snapshot = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT, workflow_id=str(uuid4()))
+    chat = persist_app(sqlite_session, mode=AppMode.CHAT, name="Chat")
+    channel = persist_app(sqlite_session, mode=AppMode.CHANNEL, name="Channel")
+    for app in (published, draft_only, missing_snapshot, chat, channel):
+        repository.star_app(app=app, account_id=ACTOR, session=sqlite_session)
+    workflow = Workflow(
+        id=str(uuid4()),
+        tenant_id=WORKSPACE,
+        app_id=published.id,
+        type=WorkflowType.WORKFLOW,
+        version="2026-11-06 00:00:00",
+        graph=json.dumps({"nodes": [], "edges": []}),
+        _features="{}",
+        created_by=ACTOR,
+    )
+    sqlite_session.add(workflow)
+    published.workflow_id = workflow.id
+    sqlite_session.commit()
+
+    published_page = repository.list_apps(CONTEXT, params_type(published=True))
+    draft_page = repository.list_apps(CONTEXT, params_type(published=False))
+
+    assert [app.id for app in published_page.data] == [published.id]
+    assert {app.id for app in draft_page.data} == {draft_only.id, missing_snapshot.id}
+    assert published_page.total == 1
+    assert draft_page.total == 2
+
+    channel_page = repository.list_apps(CONTEXT, params_type(mode="channel"))
+    assert [app.id for app in channel_page.data] == [channel.id]
+    for status in (True, False):
+        filtered_channel_page = repository.list_apps(CONTEXT, params_type(mode="channel", published=status))
+        assert filtered_channel_page.data == []
+        assert filtered_channel_page.total == 0
+
+
 def test_trace_settings_default(repository: ConsoleAppRepository, sqlite_session: Session) -> None:
     app = persist_app(sqlite_session)
     assert repository.get_trace(CONTEXT, app.id) == AppTraceSettings()
@@ -376,6 +424,59 @@ def test_trace_settings_preserve_stored_json_validation(
 ) -> None:
     app = persist_app(sqlite_session, tracing='{"enabled": "false", "obsolete_field": true}')
     assert repository.get_trace(CONTEXT, app.id) == AppTraceSettings()
+
+
+@pytest.mark.parametrize("status", [AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED])
+def test_consumer_usage_keeps_latest_app_use(
+    repository: ConsoleAppRepository, sqlite_session_factory: sessionmaker[Session], status: AccountStatus
+) -> None:
+    base = make_harness(sqlite_session_factory)
+    assert base.context.account_id is not None
+    identity = ConsumerIdentity(base.context.account_id)
+    moment = datetime(2026, 11, 4, 10)
+    with sqlite_session_factory.begin() as session:
+        session.execute(update(Account).where(Account.id == identity.account_id).values(status=status))
+    for used_at in (moment, moment - timedelta(hours=1)):
+        repository.record_consumer_usage(
+            identity,
+            tenant_id=base.context.tenant_id,
+            app_id=base.context.app_id,
+            end_user_id=base.context.end_user_id,
+            used_at=used_at,
+        )
+    with sqlite_session_factory() as session:
+        assert session.scalars(select(AccountWebApp.last_used_at)).one() == moment
+
+
+@pytest.mark.parametrize("mismatch", ["account", "tenant", "app", "end_user", "type", "mode", "status", "guest"])
+def test_invalid_consumer_usage_does_not_record_app_use(
+    repository: ConsoleAppRepository, sqlite_session_factory: sessionmaker[Session], mismatch: str
+) -> None:
+    base = make_harness(sqlite_session_factory)
+    assert base.context.account_id is not None
+    identity = ConsumerIdentity(str(uuid4()) if mismatch == "account" else base.context.account_id)
+    with sqlite_session_factory.begin() as session:
+        if mismatch == "type":
+            session.execute(
+                update(EndUser).where(EndUser.id == base.context.end_user_id).values(type=EndUserType.SERVICE_API)
+            )
+        elif mismatch == "mode":
+            session.execute(update(App).where(App.id == base.context.app_id).values(mode=AppMode.CHANNEL))
+        elif mismatch == "status":
+            session.execute(
+                update(Account).where(Account.id == identity.account_id).values(status=AccountStatus.BANNED)
+            )
+        elif mismatch == "guest":
+            session.execute(update(EndUser).where(EndUser.id == base.context.end_user_id).values(account_id=None))
+    repository.record_consumer_usage(
+        identity,
+        tenant_id=str(uuid4()) if mismatch == "tenant" else base.context.tenant_id,
+        app_id=str(uuid4()) if mismatch == "app" else base.context.app_id,
+        end_user_id=str(uuid4()) if mismatch == "end_user" else base.context.end_user_id,
+        used_at=datetime(2026, 11, 4),
+    )
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(AccountWebApp)) == 0
 
 
 @pytest.mark.parametrize("empty_whitelist", [True, False])
@@ -393,3 +494,87 @@ def test_app_list_includes_maintained_apps_outside_whitelist(
     expected = {own.id} if empty_whitelist else {own.id, allowed.id}
     assert {app.id for app in page.data} == expected
     assert page.total == len(expected)
+
+
+def _persist_draft(session: Session, app: App) -> str:
+    workflow = make_workflow(tenant_id=app.tenant_id, app_id=app.id)
+    session.add(workflow)
+    session.commit()
+    return workflow.id
+
+
+@pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
+def test_draft_owner_is_a_chatflow_or_workflow_app_with_its_draft_workflow(
+    repository: ConsoleAppRepository, sqlite_session: Session, mode: AppMode
+) -> None:
+    app = persist_app(sqlite_session, mode=mode)
+    without_draft = persist_app(sqlite_session, mode=mode)
+    workflow_id = _persist_draft(sqlite_session, app)
+
+    repository.require_draft_owner(workspace_id=WORKSPACE, owner_id=app.id)
+    assert repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=app.id) == workflow_id
+    assert repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=without_draft.id) is None
+
+
+def test_draft_owner_and_definition_lookups_report_a_missing_app(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    foreign = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT, tenant_id=str(uuid4()))
+
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.require_draft_owner(workspace_id=WORKSPACE, owner_id=foreign.id)
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=foreign.id)
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=foreign.id)
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=str(uuid4()))
+
+
+def test_an_app_without_a_workflow_draft_owns_no_draft_variables_or_definitions(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    chat = persist_app(sqlite_session, mode=AppMode.CHAT)
+
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.require_draft_owner(workspace_id=WORKSPACE, owner_id=chat.id)
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=chat.id)
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=chat.id)
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=chat.id)
+
+
+def test_only_chatflows_hold_conversation_variables_while_workflows_also_hold_environment_variables(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    chatflow = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT)
+    workflow = persist_app(sqlite_session, mode=AppMode.WORKFLOW)
+
+    assert repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=chatflow.id) == chatflow.id
+    assert repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=chatflow.id) == chatflow.id
+    assert repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=workflow.id) == workflow.id
+    with pytest.raises(ConsoleAppNotFoundError, match=r"App mode is not in the supported list: \{'advanced-chat'\}"):
+        repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=workflow.id)
+
+
+def test_app_list_all_excludes_agent_apps_by_default(sqlite_session: Session) -> None:
+    filters = ConsoleAppRepository._build_app_list_filters(
+        "account-1", "tenant-1", AppListParams(mode="all"), sqlite_session
+    )
+    sql = " ".join(str(filter_) for filter_ in filters)
+
+    assert "apps.mode != :mode_1" in sql
+
+
+def test_app_list_agent_mode_requires_visible_roster_backing_agent(sqlite_session: Session) -> None:
+    filters = ConsoleAppRepository._build_app_list_filters(
+        "account-1", "tenant-1", AppListParams(mode="agent"), sqlite_session
+    )
+    sql = " ".join(str(filter_) for filter_ in filters)
+
+    assert "EXISTS" in sql
+    assert "agents.app_id = apps.id" in sql
+    assert "agents.scope" in sql
+    assert "agents.source" in sql

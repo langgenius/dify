@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 from flask import Flask
 
@@ -16,6 +18,27 @@ def test_access_returns_challenge_without_changing_public_contract(app: Flask, m
         "expires_in_seconds": 600,
         "resend_after_seconds": 60,
     }
+
+
+@pytest.mark.parametrize(
+    ("payload", "locale"),
+    [(None, "en-US"), ({}, "en-US"), ({"language": "ja-JP"}, "ja-JP"), ({"language": "zh-Hans"}, "zh-Hans")],
+)
+def test_access_uses_page_locale_or_english_default(app: Flask, payload: dict[str, str] | None, locale: str) -> None:
+    challenge = AccessChallenge(challenge_token="opaque-challenge", expires_in_seconds=600, resend_after_seconds=60)
+    with (
+        patch.object(controller, "build_email_otp_service", autospec=True) as build,
+        app.test_request_context(
+            "/api/form/human-input/v2/public/form-token/access-request",
+            method="POST",
+            json=payload,
+            headers={"Accept-Language": "zh-TW, zh;q=0.9"},
+        ),
+    ):
+        build.return_value.request_access.return_value = challenge
+        controller.FormAccessRequestApi().post("form-token")
+
+    build.assert_called_once_with(language_code=locale)
 
 
 def test_access_rate_limit_preserves_error_code_and_retry_after(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
