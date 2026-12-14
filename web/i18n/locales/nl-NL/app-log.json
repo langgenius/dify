@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Upgrade uw abonnement om workflow-runlogs voortaan te bewaren en niet te laten verwijderen. Logs die al zijn verwijderd, kunnen niet worden hersteld.",
   "archives.upgradeTip.title": "Upgrade om toekomstige workflowlogs te bewaren",
   "dateTimeFormat": "MM/DD/YYYY hh:mm:ss A",
-  "description": "The logs record the running status of the application, including user inputs and AI replies.",
+  "description": "Bekijk de invoer van gebruikers en de antwoorden van de AI.",
   "detail.annotationTip": "Improvements Marked by {{user}}",
   "detail.conversationId": "Conversation ID",
   "detail.loading": "loading",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "RAG Pipeline",
   "triggerBy.schedule": "Schedule",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "The log recorded the operation of Automate.",
-  "workflowTitle": "Workflow Logs"
+  "workflowSubtitle": "Bekijk de status, duur en het tokenverbruik per uitvoering van de workflow."
 }

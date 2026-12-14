@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Uaktualnij plan, aby logi uruchomień workflow nie były usuwane w przyszłości. Logów, które zostały już usunięte, nie można odzyskać.",
   "archives.upgradeTip.title": "Uaktualnij, aby zachowywać przyszłe logi workflow",
   "dateTimeFormat": "DD/MM/YYYY HH:mm:ss",
-  "description": "Dzienniki rejestrują stan działania aplikacji, w tym dane wejściowe użytkowników i odpowiedzi AI.",
+  "description": "Zobacz dane wprowadzone przez użytkowników i odpowiedzi AI.",
   "detail.annotationTip": "Usprawnienia oznaczone przez {{user}}",
   "detail.conversationId": "ID rozmowy",
   "detail.loading": "ładowanie",
@@ -206,6 +206,5 @@
   "triggerBy.ragPipelineRun": "Pipeline RAG",
   "triggerBy.schedule": "Harmonogram",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "Dziennik zarejestrował operację Automatyzacji.",
-  "workflowTitle": "Dzienniki przepływu pracy"
+  "workflowSubtitle": "Sprawdź stan, czas trwania i zużycie tokenów dla każdego uruchomienia przepływu pracy."
 }

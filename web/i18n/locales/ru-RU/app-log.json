@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Обновите тариф, чтобы в дальнейшем логи запусков workflow не удалялись. Логи, которые уже были удалены, восстановить нельзя.",
   "archives.upgradeTip.title": "Обновите тариф, чтобы сохранять будущие логи workflow",
   "dateTimeFormat": "DD.MM.YYYY HH:mm:ss",
-  "description": "В логах записывается состояние работы приложения, включая пользовательский ввод и ответы ИИ.",
+  "description": "Просматривайте запросы пользователей и ответы ИИ.",
   "detail.annotationTip": "Улучшения, отмеченные {{user}}",
   "detail.conversationId": "Идентификатор разговора",
   "detail.loading": "загрузка",
@@ -206,6 +206,5 @@
   "triggerBy.ragPipelineRun": "Конвейер RAG",
   "triggerBy.schedule": "Расписание",
   "triggerBy.webhook": "Вебхук",
-  "workflowSubtitle": "Журнал записал работу Automate.",
-  "workflowTitle": "Журналы рабочих процессов"
+  "workflowSubtitle": "Проверяйте статус, длительность и расход токенов для каждого запуска рабочего процесса."
 }

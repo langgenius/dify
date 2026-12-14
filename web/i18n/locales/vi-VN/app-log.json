@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Nâng cấp gói của bạn để log workflow run không bị xóa trong tương lai. Không thể khôi phục các log đã bị xóa.",
   "archives.upgradeTip.title": "Nâng cấp để lưu giữ log workflow trong tương lai",
   "dateTimeFormat": "MM/DD/YYYY hh:mm:ss A",
-  "description": "Nhật ký ghi lại trạng thái hoạt động của ứng dụng, bao gồm đầu vào của người dùng và phản hồi của trí tuệ nhân tạo.",
+  "description": "Xem dữ liệu người dùng nhập và phản hồi của AI.",
   "detail.annotationTip": "Cải thiện được đánh dấu bởi {{user}}",
   "detail.conversationId": "ID cuộc trò chuyện",
   "detail.loading": "Đang tải",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "Chuỗi Xử lý RAG",
   "triggerBy.schedule": "Lịch trình",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "Nhật ký ghi lại hoạt động của Tự động hóa.",
-  "workflowTitle": "Nhật ký quy trình làm việc"
+  "workflowSubtitle": "Xem trạng thái, thời lượng và số token đã dùng trong mỗi lần chạy quy trình làm việc."
 }

@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "플랜을 업그레이드하면 앞으로 워크플로 실행 로그가 삭제되지 않도록 보관할 수 있습니다. 이미 삭제된 로그는 복구할 수 없습니다.",
   "archives.upgradeTip.title": "향후 워크플로 로그를 보관하려면 업그레이드하세요",
   "dateTimeFormat": "YYYY/MM/DD HH:mm:ss",
-  "description": "로그는 애플리케이션 실행 상태를 기록합니다. 사용자 입력 및 AI 응답이 포함됩니다.",
+  "description": "사용자 입력과 AI 응답을 확인하세요.",
   "detail.annotationTip": "{{user}}에 의해 향상됨",
   "detail.conversationId": "대화 ID",
   "detail.loading": "로드 중",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "RAG 파이프라인",
   "triggerBy.schedule": "일정",
   "triggerBy.webhook": "웹훅",
-  "workflowSubtitle": "이 로그는 Automate 의 작업을 기록했습니다.",
-  "workflowTitle": "워크플로우 로그"
+  "workflowSubtitle": "워크플로우 실행별 상태, 소요 시간, 토큰 사용량을 확인하세요."
 }

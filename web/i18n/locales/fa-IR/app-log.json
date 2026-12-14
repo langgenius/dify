@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "طرح خود را ارتقا دهید تا لاگ‌های اجرای workflow از این پس حذف نشوند. لاگ‌هایی که قبلاً حذف شده‌اند قابل بازیابی نیستند.",
   "archives.upgradeTip.title": "برای نگهداری لاگ‌های آینده workflow ارتقا دهید",
   "dateTimeFormat": "MM/DD/YYYY hh:mm:ss A",
-  "description": "لاگ‌ها وضعیت اجرایی برنامه را ثبت می‌کنند، شامل ورودی‌های کاربر و پاسخ‌های هوش مصنوعی.",
+  "description": "ورودی‌های کاربران و پاسخ‌های هوش مصنوعی را ببینید.",
   "detail.annotationTip": "بهبودها توسط {{user}} علامت‌گذاری شده است",
   "detail.conversationId": "شناسه مکالمه",
   "detail.loading": "در حال بارگذاری",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "خط لوله RAG",
   "triggerBy.schedule": "برنامه",
   "triggerBy.webhook": "وب‌هوک",
-  "workflowSubtitle": "لاگ عملیات خودکار را ثبت کرده است.",
-  "workflowTitle": "لاگ‌های جریان کاری"
+  "workflowSubtitle": "وضعیت، مدت‌زمان و مصرف توکن را برای هر بار اجرای جریان کاری ببینید."
 }

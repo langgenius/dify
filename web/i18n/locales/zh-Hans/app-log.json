@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "升级计划后，未来的工作流运行日志将不会被删除。已经删除的日志无法恢复。",
   "archives.upgradeTip.title": "升级以保留未来的工作流日志",
   "dateTimeFormat": "YYYY-MM-DD HH:mm:ss",
-  "description": "日志记录了应用的运行情况，包括用户的输入和 AI 的回复。",
+  "description": "查看用户输入和 AI 回复。",
   "detail.annotationTip": "{{user}} 标记的改进回复",
   "detail.conversationId": "对话 ID",
   "detail.loading": "加载中",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "RAG 流水线",
   "triggerBy.schedule": "定时任务",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "日志记录了应用的执行情况",
-  "workflowTitle": "日志"
+  "workflowSubtitle": "查看工作流每次运行的状态、耗时和 Token 用量。"
 }

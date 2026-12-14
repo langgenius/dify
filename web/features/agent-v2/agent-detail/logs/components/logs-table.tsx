@@ -43,7 +43,7 @@ export function AgentLogsTable({
 
   return (
     <LogTable
-      label={t(($) => $['agentDetail.logs.title'])}
+      label={t(($) => $.title, { ns: 'appLog' })}
       className="min-w-288"
       pagination={bodyProps.logs}
     >

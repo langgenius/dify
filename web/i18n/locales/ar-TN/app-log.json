@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "رقِّ خطتك للحفاظ على سجلات تشغيل سير العمل من الحذف مستقبلًا. لا يمكن استعادة السجلات التي حُذفت بالفعل.",
   "archives.upgradeTip.title": "رقِّ خطتك للاحتفاظ بسجلات سير العمل المستقبلية",
   "dateTimeFormat": "MM/DD/YYYY hh:mm A",
-  "description": "تسجل السجلات حالة تشغيل التطبيق، بما في ذلك مدخلات المستخدم واستجابات الذكاء الاصطناعي.",
+  "description": "اعرض مدخلات المستخدمين وردود الذكاء الاصطناعي.",
   "detail.annotationTip": "تحسينات تم وضع علامة عليها بواسطة {{user}}",
   "detail.conversationId": "معرف المحادثة",
   "detail.loading": "جاري التحميل",
@@ -220,6 +220,5 @@
   "triggerBy.ragPipelineRun": "تشغيل خط أنابيب RAG",
   "triggerBy.schedule": "الجدول الزمني",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "سجل تفاصيل تشغيل سير العمل.",
-  "workflowTitle": "سجلات سير العمل"
+  "workflowSubtitle": "اعرض حالة كل تشغيل لسير العمل ومدته وعدد الرموز المستهلكة."
 }

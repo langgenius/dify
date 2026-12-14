@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Passez à une offre supérieure pour empêcher la suppression des journaux d’exécutions de workflow à l’avenir. Les journaux déjà supprimés ne peuvent pas être récupérés.",
   "archives.upgradeTip.title": "Passez à une offre supérieure pour conserver les futurs journaux de workflow",
   "dateTimeFormat": "MM/DD/YYYY hh:mm:ss A",
-  "description": "Les journaux enregistrent l'état d'exécution de l'application, y compris les entrées utilisateur et les réponses de l'IA.",
+  "description": "Consultez les saisies des utilisateurs et les réponses de l’IA.",
   "detail.annotationTip": "Améliorations marquées par {{user}}",
   "detail.conversationId": "ID de conversation",
   "detail.loading": "chargement",
@@ -199,6 +199,5 @@
   "triggerBy.ragPipelineRun": "Pipeline RAG",
   "triggerBy.schedule": "Programme",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "Le journal enregistre l'opération d'Automate.",
-  "workflowTitle": "Journaux de workflow"
+  "workflowSubtitle": "Consultez l’état, la durée et la consommation de jetons de chaque exécution du workflow."
 }

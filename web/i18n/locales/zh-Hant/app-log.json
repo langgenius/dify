@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "升級方案後，未來的工作流程執行記錄將不會被刪除。已刪除的記錄無法復原。",
   "archives.upgradeTip.title": "升級以保留未來的工作流程記錄",
   "dateTimeFormat": "YYYY-MM-DD HH:mm:ss",
-  "description": "日誌記錄了應用的執行情況，包括使用者的輸入和 AI 的回覆。",
+  "description": "查看使用者輸入和 AI 回覆。",
   "detail.annotationTip": "{{user}} 標記的改進回覆",
   "detail.conversationId": "對話 ID",
   "detail.loading": "載入中",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "RAG 流程",
   "triggerBy.schedule": "時間表",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "日誌記錄了應用的執行情況",
-  "workflowTitle": "日誌"
+  "workflowSubtitle": "查看工作流程每次執行的狀態、耗時和 Token 用量。"
 }

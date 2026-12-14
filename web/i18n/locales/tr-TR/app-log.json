@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Workflow çalıştırma günlüklerinin bundan sonra silinmesini önlemek için planınızı yükseltin. Zaten silinmiş günlükler kurtarılamaz.",
   "archives.upgradeTip.title": "Gelecekteki workflow günlüklerini saklamak için yükseltin",
   "dateTimeFormat": "DD/MM/YYYY HH:mm:ss",
-  "description": "Günlükler, kullanıcının girdileri ve AI tepkileri dahil olmak üzere uygulamanın çalışma durumunu kaydeder.",
+  "description": "Kullanıcı girdilerini ve yapay zekâ yanıtlarını görüntüleyin.",
   "detail.annotationTip": "{{user}} tarafından işaretlenen iyileştirmeler",
   "detail.conversationId": "Konuşma ID",
   "detail.loading": "yükleniyor",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "RAG Boru Hattı",
   "triggerBy.schedule": "Program",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "Günlük, Automate'in çalışmasını kaydetmiştir.",
-  "workflowTitle": "İş Akışı Günlükleri"
+  "workflowSubtitle": "İş akışının her çalıştırmasında durumu, süreyi ve token kullanımını görüntüleyin."
 }

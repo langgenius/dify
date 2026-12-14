@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Nadgradite paket, da se dnevniki zagonov workflow v prihodnje ne bodo brisali. Dnevnikov, ki so že izbrisani, ni mogoče obnoviti.",
   "archives.upgradeTip.title": "Nadgradite za hranjenje prihodnjih dnevnikov workflow",
   "dateTimeFormat": "DD.MM.YYYY hh:mm:ss A",
-  "description": "Dnevniki beležijo stanje delovanja aplikacije, vključno z vnosi uporabnikov in odgovori umetne inteligence.",
+  "description": "Oglejte si vnose uporabnikov in odgovore umetne inteligence.",
   "detail.annotationTip": "Izboljšave, ki jih je označil {{user}}",
   "detail.conversationId": "ID pogovora",
   "detail.loading": "nalaganje",
@@ -206,6 +206,5 @@
   "triggerBy.ragPipelineRun": "RAG cevovod",
   "triggerBy.schedule": "Urnik",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "Dnevnik beleži delovanje avtomatizacije.",
-  "workflowTitle": "Dnevniki poteka dela"
+  "workflowSubtitle": "Oglejte si stanje, trajanje in porabo žetonov za vsak zagon poteka dela."
 }

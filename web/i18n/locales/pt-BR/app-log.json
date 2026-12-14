@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Faça upgrade do seu plano para evitar que logs de execuções de workflow sejam excluídos daqui em diante. Logs que já foram excluídos não podem ser recuperados.",
   "archives.upgradeTip.title": "Faça upgrade para manter logs futuros de workflow",
   "dateTimeFormat": "MM/DD/YYYY hh:mm:ss A",
-  "description": "Os registros registram o status de execução do aplicativo, incluindo entradas do usuário e respostas do AI.",
+  "description": "Veja as entradas dos usuários e as respostas da IA.",
   "detail.annotationTip": "Melhorias Marcadas por {{user}}",
   "detail.conversationId": "ID da Conversa",
   "detail.loading": "carregando",
@@ -199,6 +199,5 @@
   "triggerBy.ragPipelineRun": "Pipeline RAG",
   "triggerBy.schedule": "Agenda",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "O registro registrou a operação do Automate.",
-  "workflowTitle": "Registros de Fluxo de Trabalho"
+  "workflowSubtitle": "Veja o status, a duração e o consumo de tokens de cada execução do fluxo de trabalho."
 }

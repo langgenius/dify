@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Gələcəkdə iş axını icra jurnallarının silinməsinin qarşısını almaq üçün planınızı yüksəldin. Artıq silinmiş jurnallar bərpa edilə bilməz.",
   "archives.upgradeTip.title": "Gələcək iş axını jurnallarının saxlanması üçün daha yüksək plan",
   "dateTimeFormat": "DD.MM.YYYY HH:mm:ss",
-  "description": "Jurnallar istifadəçi daxiletmələri və süni intellekt cavabları daxil olmaqla tətbiqin işləmə vəziyyətini qeydə alır.",
+  "description": "İstifadəçilərin daxil etdiyi məlumatlara və süni intellektin cavablarına baxın.",
   "detail.annotationTip": "{{user}} tərəfindən qeyd edilmiş təkmilləşdirmələr",
   "detail.conversationId": "Söhbət ID-si",
   "detail.loading": "Yüklənir",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "RAG emal xətti",
   "triggerBy.schedule": "Cədvəl",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "Jurnal avtomatlaşdırmanın işini qeydə alır.",
-  "workflowTitle": "İş axını jurnalları"
+  "workflowSubtitle": "İş axınının hər icrası üçün statusa, müddətə və token istifadəsinə baxın."
 }

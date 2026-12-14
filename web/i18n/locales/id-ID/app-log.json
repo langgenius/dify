@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Tingkatkan paket Anda agar log workflow run tidak dihapus ke depannya. Log yang sudah dihapus tidak dapat dipulihkan.",
   "archives.upgradeTip.title": "Tingkatkan paket untuk menyimpan log workflow mendatang",
   "dateTimeFormat": "MM/DD/YYYY hh:mm:ss A",
-  "description": "Log mencatat status berjalan aplikasi, termasuk input pengguna dan balasan AI.",
+  "description": "Lihat input pengguna dan respons AI.",
   "detail.annotationTip": "Peningkatan Ditandai oleh {{user}}",
   "detail.conversationId": "ID Percakapan",
   "detail.loading": "Loading",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "Rangkaian RAG",
   "triggerBy.schedule": "Jadwal",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "Log mencatat pengoperasian Automate.",
-  "workflowTitle": "Log Alur Kerja"
+  "workflowSubtitle": "Lihat status, durasi, dan penggunaan token untuk setiap eksekusi alur kerja."
 }

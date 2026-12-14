@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "อัปเกรดแพ็กเกจของคุณเพื่อป้องกันไม่ให้บันทึกการรัน workflow ถูกลบในอนาคต บันทึกที่ถูกลบไปแล้วไม่สามารถกู้คืนได้",
   "archives.upgradeTip.title": "อัปเกรดเพื่อเก็บบันทึก workflow ในอนาคต",
   "dateTimeFormat": "MM/DD/YYYY hh:mm:ss A",
-  "description": "บันทึกบันทึกสถานะการทํางานของแอปพลิเคชัน รวมถึงการป้อนข้อมูลของผู้ใช้และการตอบกลับ AI",
+  "description": "ดูข้อมูลที่ผู้ใช้ป้อนและคำตอบของ AI",
   "detail.annotationTip": "การปรับปรุงที่ทําเครื่องหมายโดย {{user}}",
   "detail.conversationId": "รหัสการสนทนา",
   "detail.loading": "การโหลด",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "กระบวนการ RAG",
   "triggerBy.schedule": "ตารางเวลา",
   "triggerBy.webhook": "เว็บฮุค",
-  "workflowSubtitle": "บันทึกบันทึกการทํางานของ Automate",
-  "workflowTitle": "บันทึกเวิร์กโฟลว์"
+  "workflowSubtitle": "ดูสถานะ ระยะเวลา และการใช้โทเค็นของการรันเวิร์กโฟลว์แต่ละครั้ง"
 }

@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Aggiorna il piano per evitare che i log delle esecuzioni workflow vengano eliminati in futuro. I log già eliminati non possono essere recuperati.",
   "archives.upgradeTip.title": "Aggiorna per conservare i log workflow futuri",
   "dateTimeFormat": "MM/DD/YYYY hh:mm:ss A",
-  "description": "I registri registrano lo stato di esecuzione dell'applicazione, inclusi input degli utenti e risposte AI.",
+  "description": "Visualizza gli input degli utenti e le risposte dell’IA.",
   "detail.annotationTip": "Miglioramenti Segnalati da {{user}}",
   "detail.conversationId": "ID Conversazione",
   "detail.loading": "caricamento",
@@ -199,6 +199,5 @@
   "triggerBy.ragPipelineRun": "Pipeline RAG",
   "triggerBy.schedule": "Programma",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "Il registro ha registrato il funzionamento di Automate.",
-  "workflowTitle": "Registri del Workflow"
+  "workflowSubtitle": "Visualizza lo stato, la durata e il consumo di token di ogni esecuzione del workflow."
 }

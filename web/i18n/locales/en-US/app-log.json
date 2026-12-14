@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Upgrade your plan to keep workflow run logs from being deleted going forward. Logs that have already been deleted cannot be recovered.",
   "archives.upgradeTip.title": "Upgrade to retain future workflow logs",
   "dateTimeFormat": "MM/DD/YYYY hh:mm:ss A",
-  "description": "The logs record the running status of the application, including user inputs and AI replies.",
+  "description": "View user inputs and AI responses.",
   "detail.annotationTip": "Improvements Marked by {{user}}",
   "detail.conversationId": "Conversation ID",
   "detail.loading": "loading",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "RAG Pipeline",
   "triggerBy.schedule": "Schedule",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "The log recorded the operation of Automate.",
-  "workflowTitle": "Workflow Logs"
+  "workflowSubtitle": "View the status, duration, and token usage of each workflow run."
 }

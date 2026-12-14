@@ -109,7 +109,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
   return (
     <div className="flex h-full flex-col overflow-y-auto px-3 pt-3 lg:px-6">
       <PageTitle
-        title={t(($) => $.workflowTitle, { ns: 'appLog' })}
+        title={t(($) => $.title, { ns: 'appLog' })}
         description={t(($) => $.workflowSubtitle, { ns: 'appLog' })}
         learnMoreHref={docLink('/use-dify/monitor/logs')}
         learnMoreLabel={t(($) => $['operation.learnMore'], { ns: 'common' })}

@@ -180,7 +180,7 @@ it('copies Workflow list filters including custom time range into export and res
     .getByRole('combobox', { name: 'common.operation.search' })
     .fill('042')
   await page.getByRole('option', { name: /^customer-042\b/ }).click()
-  await page.getByText('appLog.workflowTitle', { exact: true }).click()
+  await page.getByRole('heading', { level: 1, name: 'appLog.title' }).click()
   await screen.getByRole('searchbox', { name: 'common.operation.search' }).fill('report')
   await expect.poll(() => latestListQuery()?.keyword).toBe('report')
   const listFilters = latestListQuery()

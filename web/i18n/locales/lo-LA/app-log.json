@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "ອັບເກຣດແພັກເກດຂອງທ່ານເພື່ອເກັບຮັກສາບັນທຶກການເຮັດວຽກ Workflow ບໍ່ໃຫ້ຖືກລຶບໃນອະນາຄົດ. ບັນທຶກທີ່ຖືກລຶບໄປແລ້ວຈະບໍ່ສາມາດກູ້ຄືນໄດ້.",
   "archives.upgradeTip.title": "ອັບເກຣດເພື່ອເກັບຮັກສາບັນທຶກ Workflow ໃນອະນາຄົດ",
   "dateTimeFormat": "DD/MM/YYYY hh:mm:ss A",
-  "description": "ບັນທຶກການເຮັດວຽກຂອງແອັບພລິເຄຊັນ, ລວມທັງຂໍ້ມູນນຳເຂົ້າຈາກຜູ້ໃຊ້ ແລະ ການຕອບກັບຈາກ AI.",
+  "description": "ເບິ່ງຂໍ້ມູນທີ່ຜູ້ໃຊ້ປ້ອນ ແລະ ຄຳຕອບຂອງ AI.",
   "detail.annotationTip": "ການປັບປຸງທີ່ຖືກໝາຍໂດຍ {{user}}",
   "detail.conversationId": "ID ການສົນທະນາ",
   "detail.loading": "ກຳລັງໂຫຼດ",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "RAG Pipeline",
   "triggerBy.schedule": "ກຳນົດເວລາ",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "ບັນທຶກການເຮັດວຽກຂອງລະບົບອັດຕະໂນມັດ.",
-  "workflowTitle": "ບັນທຶກ Workflow"
+  "workflowSubtitle": "ເບິ່ງສະຖານະ, ໄລຍະເວລາ ແລະ ການໃຊ້ໂທເຄັນຂອງການແລ່ນ Workflow ແຕ່ລະຄັ້ງ."
 }

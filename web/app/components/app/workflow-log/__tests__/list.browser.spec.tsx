@@ -60,7 +60,7 @@ it('keeps workflow columns in place and the empty message in view when results c
       .getByRole('columnheader')
       .all()
       .map((header) => header.element().getBoundingClientRect().left)
-  const viewport = screen.getByRole('region', { name: 'appLog.workflowTitle' }).element()
+  const viewport = screen.getByRole('region', { name: 'appLog.title' }).element()
   const initialPositions = headerPositions()
   expect(initialPositions).toHaveLength(6)
 

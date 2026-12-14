@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Fă upgrade planului pentru ca jurnalele rulărilor workflow să nu mai fie șterse pe viitor. Jurnalele care au fost deja șterse nu pot fi recuperate.",
   "archives.upgradeTip.title": "Fă upgrade pentru a păstra viitoarele jurnale workflow",
   "dateTimeFormat": "DD/MM/YYYY hh:mm:ss A",
-  "description": "Jurnalele înregistrează starea de funcționare a aplicației, inclusiv intrările utilizatorilor și răspunsurile AI.",
+  "description": "Vedeți datele introduse de utilizatori și răspunsurile AI.",
   "detail.annotationTip": "Îmbunătățiri marcate de {{user}}",
   "detail.conversationId": "ID conversație",
   "detail.loading": "se încarcă",
@@ -199,6 +199,5 @@
   "triggerBy.ragPipelineRun": "Flux RAG",
   "triggerBy.schedule": "Program",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "Jurnalul a înregistrat operațiunea Automate.",
-  "workflowTitle": "Jurnale de flux de lucru"
+  "workflowSubtitle": "Vedeți starea, durata și consumul de jetoane pentru fiecare rulare a fluxului de lucru."
 }

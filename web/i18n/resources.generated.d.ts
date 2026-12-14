@@ -829,7 +829,7 @@ export default interface Resources {
     'agentDetail.configure.workingDirectory.temporaryFilesTooltip': "Files the agent is working with in this build chat only. They're cleared when you exit Build mode or start a new chat."
     'agentDetail.configure.workingDirectory.title': 'Working directory'
     'agentDetail.documentTitle': 'Agent'
-    'agentDetail.logs.description': 'See every conversation with this agent, including user inputs and agent replies.'
+    'agentDetail.logs.description': 'View user messages and agent replies in each conversation.'
     'agentDetail.logs.empty': 'No logs found'
     'agentDetail.logs.executionId': 'Execution ID'
     'agentDetail.logs.filters.period.allTime': 'All time'
@@ -846,7 +846,6 @@ export default interface Resources {
     'agentDetail.logs.filters.source.searchPlaceholder': 'Search'
     'agentDetail.logs.filters.source.webapp': 'Webapp'
     'agentDetail.logs.filters.source.workflow': 'Workflow'
-    'agentDetail.logs.learnMore': 'Learn more'
     'agentDetail.logs.loadFailed': 'Failed to load logs'
     'agentDetail.logs.notAvailable': 'N/A'
     'agentDetail.logs.table.createdTime': 'Created Time'
@@ -1819,7 +1818,7 @@ export default interface Resources {
     'archives.upgradeTip.description': 'Upgrade your plan to keep workflow run logs from being deleted going forward. Logs that have already been deleted cannot be recovered.'
     'archives.upgradeTip.title': 'Upgrade to retain future workflow logs'
     dateTimeFormat: 'MM/DD/YYYY hh:mm:ss A'
-    description: 'The logs record the running status of the application, including user inputs and AI replies.'
+    description: 'View user inputs and AI responses.'
     'detail.annotationTip': 'Improvements Marked by {{user}}'
     'detail.conversationId': 'Conversation ID'
     'detail.loading': 'loading'
@@ -1966,8 +1965,7 @@ export default interface Resources {
     'triggerBy.ragPipelineRun': 'RAG Pipeline'
     'triggerBy.schedule': 'Schedule'
     'triggerBy.webhook': 'Webhook'
-    workflowSubtitle: 'The log recorded the operation of Automate.'
-    workflowTitle: 'Workflow Logs'
+    workflowSubtitle: 'View the status, duration, and token usage of each workflow run.'
   }
   appOverview: {
     'analysis.activeUsers.explanation': 'Unique users engaging in Q&A with AI; prompt engineering/debugging excluded.'

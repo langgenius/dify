@@ -45,7 +45,8 @@ type AgentLogsPageProps = {
 const agentIdentityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
 
 export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
-  const { t } = useTranslation(['agentV2', 'appLog'])
+  const { t } = useTranslation(['agentV2', 'appLog', 'common'])
+  const title = t(($) => $.title, { ns: 'appLog' })
   useLogExportDownloadErrorNotice()
   const docLink = useDocLink()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
@@ -128,16 +129,13 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   }
 
   return (
-    <AgentDetailSectionSurface
-      label={t(($) => $['agentDetail.sections.logs'])}
-      panelClassName="overflow-y-auto px-3 lg:px-6"
-    >
+    <AgentDetailSectionSurface label={title} panelClassName="overflow-y-auto px-3 lg:px-6">
       <header className="shrink-0 pt-3 pb-2">
         <PageTitle
-          title={t(($) => $['agentDetail.logs.title'])}
+          title={title}
           description={t(($) => $['agentDetail.logs.description'])}
           learnMoreHref={docLink('/use-dify/monitor/logs')}
-          learnMoreLabel={t(($) => $['agentDetail.logs.learnMore'])}
+          learnMoreLabel={t(($) => $['operation.learnMore'], { ns: 'common' })}
         />
 
         <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2">

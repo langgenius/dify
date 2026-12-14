@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Mejora tu plan para evitar que los registros de ejecuciones de workflow se eliminen en adelante. Los registros que ya se hayan eliminado no se pueden recuperar.",
   "archives.upgradeTip.title": "Mejora tu plan para conservar futuros registros de workflow",
   "dateTimeFormat": "MM/DD/YYYY hh:mm:ss A",
-  "description": "Los registros registran el estado de ejecución de la aplicación, incluyendo las entradas de usuario y las respuestas de la IA.",
+  "description": "Consulta las entradas de los usuarios y las respuestas de la IA.",
   "detail.annotationTip": "Mejoras Marcadas por {{user}}",
   "detail.conversationId": "ID de Conversación",
   "detail.loading": "cargando",
@@ -199,6 +199,5 @@
   "triggerBy.ragPipelineRun": "Pipeline RAG",
   "triggerBy.schedule": "Horario",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "El registro registró la operación de Automate.",
-  "workflowTitle": "Registros de Flujo de Trabajo"
+  "workflowSubtitle": "Consulta el estado, la duración y el consumo de tokens de cada ejecución del flujo de trabajo."
 }

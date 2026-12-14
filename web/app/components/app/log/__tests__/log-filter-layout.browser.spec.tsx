@@ -226,7 +226,11 @@ it.each(['advanced-chat', 'workflow'] as const)(
   async (mode) => {
     await page.viewport(320, 256)
     const screen = await renderLogs(TEST_APP_ID, mode)
-    const heading = screen.getByRole('heading', { level: 1 })
+    const heading = screen.getByRole('heading', { level: 1, name: appLog.title })
+    await expect.element(heading).toBeVisible()
+    await expect
+      .element(screen.getByText(mode === 'workflow' ? appLog.workflowSubtitle : appLog.description))
+      .toBeVisible()
     const pagination = screen.getByRole('navigation', { name: 'Pagination' })
     const secondLog = screen.getByRole('table').getByRole('button').nth(1)
     await expect.element(secondLog).toBeInTheDocument()

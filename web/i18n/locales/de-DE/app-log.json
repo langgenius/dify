@@ -40,7 +40,7 @@
   "archives.upgradeTip.description": "Führen Sie ein Upgrade Ihres Plans durch, damit Workflow-Ausführungsprotokolle künftig nicht gelöscht werden. Bereits gelöschte Protokolle können nicht wiederhergestellt werden.",
   "archives.upgradeTip.title": "Upgrade durchführen, um zukünftige Workflow-Protokolle aufzubewahren",
   "dateTimeFormat": "MM/DD/YYYY hh:mm:ss A",
-  "description": "Die Protokolle zeichnen den Betriebsstatus der Anwendung auf, einschließlich Benutzereingaben und KI-Antworten.",
+  "description": "Sieh dir die Eingaben der Nutzer und die Antworten der KI an.",
   "detail.annotationTip": "Verbesserungen markiert von {{user}}",
   "detail.conversationId": "Konversations-ID",
   "detail.loading": "lädt",
@@ -192,6 +192,5 @@
   "triggerBy.ragPipelineRun": "RAG-Pipeline",
   "triggerBy.schedule": "Zeitplan",
   "triggerBy.webhook": "Webhook",
-  "workflowSubtitle": "Das Protokoll hat den Vorgang von Automate aufgezeichnet.",
-  "workflowTitle": "Workflow-Protokolle"
+  "workflowSubtitle": "Prüfe Status, Dauer und Tokenverbrauch jedes Workflow-Laufs."
 }
