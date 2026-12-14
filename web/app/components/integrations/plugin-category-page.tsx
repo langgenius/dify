@@ -1,7 +1,6 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,11 +8,11 @@ import { PageFileDrop } from '@/app/components/base/page-file-drop'
 import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
 import InstallFromMarketplaceQuery from '@/app/components/plugins/install-plugin/install-from-marketplace-query'
 import { PluginPageContextProvider } from '@/app/components/plugins/plugin-page/context-provider'
+import { usePluginInstallAccess } from '@/app/components/plugins/plugin-page/install-sources'
 import PluginsPanel from '@/app/components/plugins/plugin-page/plugins-panel'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { toast } from '@/app/notifications'
 import { SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS } from '@/config'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
 type PluginCategoryPageProps = {
   canInstall?: boolean
@@ -40,13 +39,8 @@ const PluginCategoryPageContent = ({
   const [currentFile, setCurrentFile] = useState<File | null>(null)
   const [retainedFile, setRetainedFile] = useState<File | null>(null)
   if (currentFile && currentFile !== retainedFile) setRetainedFile(currentFile)
-  const { data: pluginInstallationPermission } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.plugin_installation_permission,
-  })
-  const supportsDropInstall = category === PluginCategoryEnum.tool
-  const canDropLocalPackage =
-    canInstall && supportsDropInstall && !pluginInstallationPermission.restrict_to_marketplace_only
+  const { local: canInstallLocal } = usePluginInstallAccess()
+  const canDropLocalPackage = canInstall && category === PluginCategoryEnum.tool && canInstallLocal
 
   return (
     <PageFileDrop

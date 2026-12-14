@@ -169,6 +169,8 @@
   "results.status.failed": "Uğursuz",
   "results.status.passed": "Keçdi",
   "results.title": "Test təfərrüatları",
+  "testRunGuidance.action": "Qiymətləndirməyə keçin",
+  "testRunGuidance.description": "Bir neçə halı eyni anda sınaqdan keçirin və hansı çıxışların meyarlarınıza uyğun olduğunu görün.",
   "title": "Qiymətləndirmə",
   "unpublishedPreview.agents.description": "Qiymətləndirmə yalnız dərc edilmiş agentlərdə işləyir.",
   "unpublishedPreview.agents.title": "Qiymətləndirməni qurmazdan əvvəl agentinizi dərc edin.",

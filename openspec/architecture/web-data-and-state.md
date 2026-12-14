@@ -100,6 +100,8 @@ now refuses so it can never be saved.
 
 - `aeb882288dd` — "a selected copy that left its group falls back to the newest"; "Editing a
   connection drops knowledge bases that are blocked or gone".
+- `a4047a3880a` feat: connect external A2A agents (#47361) — opening the connection editor
+  refetched fresh details to initialize a local copy before the user had made any edits.
 - `30d7fbbf4cc` fix(web): stop overview snapshot polling once tasks finish and re-enable skipped
   specs (#47127) — a second store "can briefly report an older result after a task finishes".
 - `9d920ce8bb1` refactor(web): read tool actions, code defaults and log rows from queries instead
@@ -183,7 +185,9 @@ request with no other presentation is a silent failure. The text is resolved by 
 `code` (`describeRequestError` / `useRequestErrorMessage`), keeping the server's actionable
 reason; the caller's fallback replaces it only for unknown codes. No second toast in
 `catch`/`onError`, no "silent" request option, and no toast for a result that is already visible
-where the user acted.
+where the user acted. A cancelled request is not a failure. A `queryFn` MUST NOT report errors
+or set state: it also sees cancellations, which never become the query's error. Report from the
+query cache, or from the query's `error`.
 
 **Why.** The same failure appears as two toasts, or as a toast behind a dialog that also shows
 it, or — for queries that opted out — as an empty panel with no explanation; generic fallback
@@ -205,7 +209,9 @@ text replaces the server's reason (quota, name conflict, model not ready).
 
 **Test case.** `web/features/new-rag/tidy/__tests__/page.spec.tsx` › "leaves a failure of a
 cancelled confirmation in the dialog, not on the page";
-`web/features/new-rag/settings/__tests__/save-error.spec.ts`. Gap: no lint rule reports
+`web/features/new-rag/settings/__tests__/save-error.spec.ts`;
+`web/features/agent-v2/agent-editor/__tests__/use-agent-configure-build-draft.spec.tsx` › "stays
+silent when resetting the build draft cancels its running refresh". Gap: no lint rule reports
 `meta: { errorToast: false }` on a query whose component renders no error state.
 
 ### DIFY-WEB-08 — Search, filter and page on the server, and keep the list on screen meanwhile

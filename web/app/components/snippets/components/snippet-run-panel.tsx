@@ -14,6 +14,7 @@ import { useCheckInputsForms } from '@/app/components/base/chat/chat/check-input
 import { getProcessedInputs } from '@/app/components/base/chat/chat/utils'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ResizeHandle from '@/app/components/base/resize-handle'
+import { TestRunGuidanceCard } from '@/app/components/evaluation/test-run-guidance-card'
 import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
 import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
 import FormItem from '@/app/components/workflow/nodes/_base/components/before-run-form/form-item'
@@ -29,6 +30,7 @@ import { PipelineInputVarType } from '@/models/pipeline'
 
 type SnippetRunPanelProps = {
   fields: InputVar[]
+  evaluationHref?: string
 }
 
 type SnippetRunField = WorkflowInputVar & InputForm
@@ -69,7 +71,7 @@ const buildInitialInputs = (fields: SnippetRunField[]) => {
   }, {})
 }
 
-const SnippetRunPanel = ({ fields }: SnippetRunPanelProps) => {
+const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
   const { t } = useTranslation(['common', 'runLog', 'workflow'])
   const panelId = useId()
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
@@ -81,6 +83,10 @@ const SnippetRunPanel = ({ fields }: SnippetRunPanelProps) => {
   const panelWidth = useStore((s) => s.previewPanelWidth)
   const setPreviewPanelWidth = useStore((s) => s.setPreviewPanelWidth)
   const hasSelectedNode = useReactFlowStore((s) => s.getNodes().some((node) => node.data.selected))
+  const evaluationGuidanceHref =
+    workflowRunningData?.result.status === WorkflowRunningStatus.Succeeded
+      ? evaluationHref
+      : undefined
   const maxPanelWidth = getPreviewPanelMaxWidth(workflowCanvasWidth, hasSelectedNode)
 
   const previewFields = useMemo(() => buildPreviewFields(fields), [fields])
@@ -284,6 +290,9 @@ const SnippetRunPanel = ({ fields }: SnippetRunPanelProps) => {
                     <div>{t(($) => $['operation.copy'], { ns: 'common' })}</div>
                   </Button>
                 )}
+              {evaluationGuidanceHref && (
+                <TestRunGuidanceCard href={evaluationGuidanceHref} className="mx-4 mt-2 mb-4" />
+              )}
             </div>
           </TabsPanel>
           <TabsPanel value="DETAIL">
@@ -307,6 +316,11 @@ const SnippetRunPanel = ({ fields }: SnippetRunPanelProps) => {
                 steps={workflowRunningData.result?.total_steps}
                 exceptionCounts={workflowRunningData.result?.exceptions_count}
               />
+            )}
+            {evaluationGuidanceHref && (
+              <div className="px-4 pb-4">
+                <TestRunGuidanceCard href={evaluationGuidanceHref} />
+              </div>
             )}
             {!workflowRunningData?.result && (
               <div className="flex h-full items-center justify-center bg-components-panel-bg">
