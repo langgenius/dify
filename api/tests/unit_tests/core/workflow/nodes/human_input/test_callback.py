@@ -22,7 +22,8 @@ from core.workflow.nodes.human_input.entities import (
     UserActionConfig,
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
-from core.workflow.nodes.human_input.session_binding import SessionBinding
+from core.workflow.nodes.human_input.session_binding import SessionBinding, paused_v1_form_ids_by_node
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.nodes.human_input.entities import Completed, Expired, HITLContext, PauseRequested
 from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
@@ -383,3 +384,77 @@ def test_dify_hitl_callback_rejects_waiting_form_past_global_deadline_as_invalid
 
     with pytest.raises(AssertionError, match="global timeout"):
         callback(_ctx("run-1", "node-1"))
+
+
+def test_dify_hitl_callback_resumes_the_form_a_legacy_pause_recorded(
+    repository: HumanInputFormRepositoryImpl, sqlite_session: Session
+) -> None:
+    form = HumanInputForm(
+        id="root-form",
+        rendered_content="<p>Please approve</p>",
+        selected_action_id="source",
+        submitted_data=json.dumps({"answer": "yes"}),
+        status=HumanInputFormStatus.SUBMITTED,
+        expiration_time=naive_utc_now() + timedelta(hours=1),
+        submitted_at=naive_utc_now(),
+        created_at=naive_utc_now(),
+        tenant_id="tenant-1",
+        app_id="app-1",
+        workflow_run_id="run-1",
+        node_id="node-1",
+        form_definition="{}",
+    )
+    sqlite_session.add(form)
+    sqlite_session.commit()
+    callback = DifyHITLCallback(
+        form_repository=repository,
+        node_data=HumanInputNodeData(
+            title="Approval",
+            form_content="Please approve",
+            inputs=[ParagraphInputConfig(output_variable_name="answer")],
+            user_actions=[UserActionConfig(id="source", title="Source")],
+        ),
+        execution_id_getter=lambda: "execution-1",
+        paused_form_id_getter=lambda node_id: "root-form" if node_id == "node-1" else None,
+    )
+
+    decision = callback(_ctx("run-1", "node-1"))
+
+    assert isinstance(decision, Completed)
+    assert decision.selected_handle == "source"
+    assert sqlite_session.query(HumanInputForm).count() == 1
+
+
+def test_dify_hitl_callback_keeps_execution_scoped_lookup_without_a_paused_form(
+    repository: HumanInputFormRepositoryImpl, mocker: MockerFixture
+) -> None:
+    lookup = mocker.spy(repository, "get_form")
+    callback = DifyHITLCallback(
+        form_repository=repository,
+        node_data=HumanInputNodeData(title="Approval", form_content="Please approve"),
+        execution_id_getter=lambda: "execution-1",
+        paused_form_id_getter=lambda _node_id: None,
+    )
+
+    callback(_ctx("run-1", "node-1"))
+
+    lookup.assert_called_once_with("node-1", form_id="execution-1")
+
+
+def test_paused_v1_form_ids_by_node_reads_the_session_form_id() -> None:
+    reasons = [
+        HitlRequired(session_id="root-form", node_id="node-1", node_title="Approval"),
+        HitlRequired(session_id="hitlv2:form-2", node_id="node-2", node_title="Approval"),
+    ]
+
+    assert paused_v1_form_ids_by_node(reasons) == {"node-1": "root-form"}
+
+
+def test_paused_v1_form_ids_by_node_skips_nodes_with_several_pending_forms() -> None:
+    reasons = [
+        HitlRequired(session_id="form-a", node_id="node-1", node_title="Approval"),
+        HitlRequired(session_id="form-b", node_id="node-1", node_title="Approval"),
+        HitlRequired(session_id="form-c", node_id="node-2", node_title="Approval"),
+    ]
+
+    assert paused_v1_form_ids_by_node(reasons) == {"node-2": "form-c"}
