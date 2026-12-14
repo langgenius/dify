@@ -1340,6 +1340,66 @@ def unified_rollout(
     return metered_harness
 
 
+def _bind_exhausted_unpriced_model(
+    harness: _HostedMeteredHarness, *, missing_rule: bool, byok: bool
+) -> HostedCreditFallbackModelInstance:
+    """Rebind an exhausted, System-preferred catalog to hosted metering before testing fixed-credit denial."""
+    config = harness.instance.provider_model_bundle.configuration
+    config.using_provider_type = ProviderType.CUSTOM
+    assert config.preferred_provider_type == ProviderType.SYSTEM
+    quota = config.system_configuration.quota_configurations[0]
+    quota.is_valid = False
+    quota.quota_used = quota.quota_limit
+    if byok:
+        config.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
+    if missing_rule:
+        harness.instance.get_model_schema().parameter_rules.clear()
+    else:
+        harness.billing.prepare_status = 404
+        harness.billing.prepare_reason = _PRICE_NOT_FOUND
+    instance = harness.manager.get_model_instance(_METERED_TENANT, _METERED_PROVIDER, ModelType.LLM, _METERED_MODEL)
+    assert isinstance(instance, HostedCreditFallbackModelInstance)
+    assert instance.provider_model_bundle.configuration.using_provider_type == ProviderType.SYSTEM
+    assert config.using_provider_type == ProviderType.CUSTOM
+    return instance
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("missing_rule", [False, True])
+@pytest.mark.parametrize("byok", [False, True])
+def test_exhausted_unpriced_llm_uses_only_available_custom_credentials(
+    unified_rollout: _HostedMeteredHarness, stream: bool, missing_rule: bool, byok: bool
+) -> None:
+    harness = unified_rollout
+    instance = _bind_exhausted_unpriced_model(harness, missing_rule=missing_rule, byok=byok)
+    if byok:
+        _consume_metered(instance, stream=stream)
+        (call,) = harness.plugin.calls
+        assert call["credentials"] == {"api_key": "custom"}
+    else:
+        with pytest.raises(QuotaExceededError) as denied:
+            _consume_metered(instance, stream=stream)
+        assert str(denied.value) == f"Model provider {_METERED_PROVIDER} quota exceeded."
+        assert not harness.plugin.calls
+    assert instance.credentials["api_key"] == "hosted"
+    assert harness.billing.paths == ([] if missing_rule else ["/v1/hosted-credits/prepare"])
+
+
+def test_exhausted_times_quota_does_not_select_byok(unified_rollout: _HostedMeteredHarness) -> None:
+    harness = unified_rollout
+    config = harness.instance.provider_model_bundle.configuration
+    config.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
+    quota = config.system_configuration.quota_configurations[0]
+    quota.quota_unit = QuotaUnit.TIMES
+    quota.is_valid = False
+    quota.quota_used = quota.quota_limit
+    with pytest.raises(QuotaExceededError) as denied:
+        harness.instance.invoke_llm([], stream=False)
+    assert type(denied.value) is QuotaExceededError
+    assert not harness.plugin.calls
+    assert not harness.billing.paths
+
+
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize(
     ("metered_target", "reason"),
@@ -1971,7 +2031,18 @@ def provider_record(sqlite_session: Session) -> Provider:
 @pytest.mark.usefixtures("agent_runtime_app")
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize(
-    "route", ["hosted", "fallback", "byok", "legacy_tenant", "legacy_model", "unpriced", "no_rule"]
+    "route",
+    [
+        "hosted",
+        "fallback",
+        "byok",
+        "legacy_tenant",
+        "legacy_model",
+        "unpriced",
+        "no_rule",
+        "unpriced_byok",
+        "no_rule_byok",
+    ],
 )
 def test_legacy_chat_uses_one_billing_owner_and_updates_last_used(
     unified_rollout: _HostedMeteredHarness,
@@ -1989,6 +2060,9 @@ def test_legacy_chat_uses_one_billing_owner_and_updates_last_used(
         config_overrides(HOSTED_CREDITS_METERED_TENANT_IDS="another-tenant")
     elif route == "legacy_model":
         config_overrides(HOSTED_CREDITS_METERED_MODELS=f"{_METERED_PROVIDER}:other-model")
+    elif route in {"unpriced_byok", "no_rule_byok"}:
+        instance = _bind_exhausted_unpriced_model(harness, missing_rule=route == "no_rule_byok", byok=True)
+        metered_app_entity.model_conf.provider_model_bundle = instance.provider_model_bundle
     elif route == "unpriced":
         harness.billing.prepare_status = 404
         harness.billing.prepare_reason = _PRICE_NOT_FOUND
@@ -2043,6 +2117,10 @@ def test_legacy_chat_uses_one_billing_owner_and_updates_last_used(
             assert harness.plugin.calls[0]["credentials"]["api_key"] == "custom"
         case "byok":
             assert harness.billing.paths == []
+        case "unpriced_byok" | "no_rule_byok":
+            assert harness.billing.paths == (["/v1/hosted-credits/prepare"] if route == "unpriced_byok" else [])
+            (call,) = harness.plugin.calls
+            assert call["credentials"] == {"api_key": "custom"}
         case "unpriced" | "no_rule":
             prefix = ["/v1/hosted-credits/prepare"] if route == "unpriced" else []
             assert harness.billing.paths == [*prefix, "/v1/quota/reserve", "/v1/quota/commit"]
@@ -2053,7 +2131,7 @@ def test_legacy_chat_uses_one_billing_owner_and_updates_last_used(
 
 @pytest.mark.usefixtures("agent_runtime_app")
 @pytest.mark.parametrize("function_calling", [False, True])
-@pytest.mark.parametrize("route", ["hosted", "unpriced", "no_rule"])
+@pytest.mark.parametrize("route", ["hosted", "unpriced", "no_rule", "unpriced_byok", "no_rule_byok"])
 def test_legacy_agent_settles_each_physical_step_before_message_save(
     unified_rollout: _HostedMeteredHarness,
     metered_app_entity: AgentChatAppGenerateEntity,
@@ -2066,7 +2144,11 @@ def test_legacy_agent_settles_each_physical_step_before_message_save(
     route: str,
 ) -> None:
     harness = unified_rollout
-    if route == "unpriced":
+    byok = route in {"unpriced_byok", "no_rule_byok"}
+    if byok:
+        instance = _bind_exhausted_unpriced_model(harness, missing_rule=route == "no_rule_byok", byok=True)
+        metered_app_entity.model_conf.provider_model_bundle = instance.provider_model_bundle
+    elif route == "unpriced":
         harness.billing.prepare_status = 404
         harness.billing.prepare_reason = _PRICE_NOT_FOUND
     elif route == "no_rule":
@@ -2076,9 +2158,12 @@ def test_legacy_agent_settles_each_physical_step_before_message_save(
     step_tokens = [10, 21]
     calls: list[int] = []
 
-    def dispatch(**_kwargs: object) -> Generator[LLMResultChunk]:
+    def dispatch(*, credentials: dict[str, object], **_kwargs: object) -> Generator[LLMResultChunk]:
         step = len(calls)
-        assert len(harness.billing.finishes) + len(harness.billing.legacy_commits) == step
+        if byok:
+            assert credentials == {"api_key": "custom"}
+        else:
+            assert len(harness.billing.finishes) + len(harness.billing.legacy_commits) == step
         calls.append(step)
         if function_calling:
             message = (
@@ -2124,6 +2209,10 @@ def test_legacy_agent_settles_each_physical_step_before_message_save(
     saved_provider = sqlite_session.get(Provider, provider_record.id)
     assert saved_provider is not None
     assert saved_provider.last_used is not None
+    if byok:
+        assert calls == [0, 1]
+        assert harness.billing.paths == (["/v1/hosted-credits/prepare"] * 2 if route == "unpriced_byok" else [])
+        return
     if route != "hosted":
         prefix = ["/v1/hosted-credits/prepare"] if route == "unpriced" else []
         assert harness.billing.paths == [*prefix, "/v1/quota/reserve", "/v1/quota/commit"] * 2

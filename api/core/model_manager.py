@@ -1007,7 +1007,7 @@ class QuotaManagedModelInstance(ModelInstance):
 
 
 class HostedCreditFallbackModelInstance(QuotaManagedModelInstance):
-    """Replace only an invocation that Cloud Billing declined before inference starts."""
+    """Use custom credentials only after a definitive hosted credit denial before inference."""
 
     @override
     def _reserve_model_quota(

@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from configs.feature.hosted_service import HostedCreditConfig, HostedModerationConfig
+from configs.feature.hosted_service import HostedCreditConfig, HostedModerationConfig, _metered_models
 from tests.helpers.unit.configs._isolated_settings import InitSettingsOnly
 
 
@@ -113,6 +113,13 @@ def test_hosted_metered_models_match_exact_provider_model_pairs() -> None:
     # Provider aliases are resolved before reaching the canonical allowlist.
     assert not config.is_hosted_credits_metered_enabled("tenant", "google", "gemini-2.5-flash")
     assert not config.is_hosted_credits_metered_enabled("tenant", "langgenius/openai/openai", "deepseek-chat")
+
+
+def test_metered_models_discard_invalid_wildcards_even_as_literal_pairs() -> None:
+    entries = " *:* , *:model, open*:*, *ai:model, provider:gpt-*,provider:*suffix,provider:**"
+    assert _metered_models(entries) == frozenset()
+    assert _metered_models(f"{entries}, OpenAI : * , X:Grok-4.5") == {"openai:*", "x:grok-4.5"}
+    assert _metered_models(f"{entries}, * , OpenAI:model") == {"*"}
 
 
 def test_rollout_wildcards_require_complete_identities_and_respect_provider_boundaries() -> None:

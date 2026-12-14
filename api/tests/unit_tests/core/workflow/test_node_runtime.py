@@ -26,6 +26,7 @@ from core.entities.provider_entities import (
     ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
+    RestrictModel,
     SystemConfiguration,
 )
 from core.errors.error import InsufficientHostedCreditsError
@@ -2970,12 +2971,14 @@ def test_hosted_polling_credit_denial_uses_custom_credentials_for_the_task(
 
 
 @pytest.mark.parametrize("missing_rule", [False, True])
+@pytest.mark.parametrize("admission", ["available", "cached_exhaustion", "reserve_denied"])
 @pytest.mark.parametrize("cancel", [False, True])
-def test_unpriced_polling_holds_one_fixed_reservation_until_success_or_cancel(
+def test_unpriced_polling_uses_byok_only_after_fixed_credit_denial(
     hosted_polling_model: HostedCreditFallbackModelInstance,
     config_overrides: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
     missing_rule: bool,
+    admission: str,
     cancel: bool,
 ) -> None:
     config_overrides(
@@ -2985,6 +2988,15 @@ def test_unpriced_polling_holds_one_fixed_reservation_until_success_or_cancel(
         HOSTED_MODEL_CREDIT_CONFIG="gpt-4o-mini:3",
         BILLING_QUOTA_API_URL="http://quota.test/v1",
     )
+    configuration = hosted_polling_model.provider_model_bundle.configuration
+    configuration.preferred_provider_type = ProviderType.SYSTEM
+    configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
+    quota = configuration.system_configuration.quota_configurations[0]
+    quota.restrict_models = [RestrictModel(model=hosted_polling_model.model_name, model_type=ModelType.LLM)]
+    if admission == "cached_exhaustion":
+        quota.is_valid = False
+        quota.quota_used = quota.quota_limit
+    expected_key = "hosted" if admission == "available" else "custom"
     model = hosted_polling_model.model_type_instance
     assert isinstance(model, LargeLanguageModel)
     if missing_rule:
@@ -2998,6 +3010,8 @@ def test_unpriced_polling_holds_one_fixed_reservation_until_success_or_cancel(
             return httpx.Response(404, json={"reason": "HOSTED_CREDITS_PRICE_NOT_FOUND"})
         if request.url.path == "/v1/quota/reserve":
             assert body["amount"] == 3
+            if admission == "reserve_denied":
+                return httpx.Response(200, json={"reservation_id": "", "available": 0, "reserved": 0})
             return httpx.Response(200, json={"reservation_id": "fixed", "available": 97, "reserved": 3})
         assert body["reservation_id"] == "fixed"
         if request.url.path == "/v1/quota/commit":
@@ -3007,11 +3021,12 @@ def test_unpriced_polling_holds_one_fixed_reservation_until_success_or_cancel(
         return httpx.Response(200, json={"available": 100, "reserved": 0, "released": 3})
 
     def start(*, credentials: dict[str, object], model_parameters: dict[str, object], **_: object) -> LLMPollingResult:
-        assert credentials == {"api_key": "hosted"}
+        assert credentials == {"api_key": expected_key}
         assert model_parameters == {"max_tokens": 64}
         return LLMPollingResult(status=LLMPollingStatus.RUNNING, plugin_state={"task_id": "task-1"})
 
-    def check(**_: object) -> LLMPollingResult:
+    def check(*, credentials: dict[str, object], **_: object) -> LLMPollingResult:
+        assert credentials == {"api_key": expected_key}
         result = LLMResult(
             model=hosted_polling_model.model_name,
             message=_node_runtime_AssistantPromptMessage(content="done"),
@@ -3024,17 +3039,22 @@ def test_unpriced_polling_holds_one_fixed_reservation_until_success_or_cancel(
     prepared = DifyPreparedPollingLLM(hosted_polling_model)
     with httpx.Client(transport=httpx.MockTransport(dispatch)) as client:
         monkeypatch.setattr(transport, "_http_client", client)
-        prepared.start_llm_polling(
+        running = prepared.start_llm_polling(
             prompt_messages=[], model_parameters={"max_tokens": 64}, tools=None, stop=None, json_schema=None
         )
+        assert running.status == LLMPollingStatus.RUNNING
         expected = [] if missing_rule else ["/v1/hosted-credits/prepare"]
-        expected.append("/v1/quota/reserve")
+        if admission != "cached_exhaustion":
+            expected.append("/v1/quota/reserve")
         assert paths == expected
         if not cancel:
-            prepared.check_llm_polling(plugin_state={"task_id": "task-1"})
+            assert prepared.check_llm_polling(plugin_state={"task_id": "task-1"}).status == LLMPollingStatus.SUCCEEDED
         prepared.finalize_llm_polling()
         prepared.finalize_llm_polling()
-        assert paths == [*expected, "/v1/quota/release" if cancel else "/v1/quota/commit"]
+        if admission == "available":
+            expected.append("/v1/quota/release" if cancel else "/v1/quota/commit")
+        assert paths == expected
+        assert hosted_polling_model.credentials == {"api_key": "hosted"}
 
 
 def test_failed_polling_releases_legacy_reservation() -> None:

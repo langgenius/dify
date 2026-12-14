@@ -37,7 +37,7 @@ from core.credit_usage import (
 from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration, configuration_for_model
 from core.entities.provider_entities import ProviderQuotaType, QuotaUnit, current_quota_configuration
-from core.errors.error import QuotaExceededError
+from core.errors.error import InsufficientHostedCreditsError, QuotaExceededError
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from extensions.ext_database import db
@@ -467,7 +467,9 @@ def reserve_model_quota_for_configuration(
     Custom routes incur no hosted charge. A System route must offer its selected quota
     or raise QuotaExceededError without reserving credits. Only an active, typed model
     offered by that bucket qualifies for zero-credit admission without settlement.
-    Billing evaluates the live balance for positive metered credit charges.
+    A known exhausted finite hosted credit pool and a live Billing denial both
+    raise InsufficientHostedCreditsError before inference. Other quota errors
+    cannot authorize a switch to workspace credentials.
     """
     tenant_id = provider_configuration.tenant_id
     provider = provider_configuration.provider.provider
@@ -495,7 +497,10 @@ def reserve_model_quota_for_configuration(
 
     provider_model = provider_configuration.get_provider_model(model_type=model_type, model=model)
     if provider_model and provider_model.status == ModelStatus.QUOTA_EXCEEDED:
-        raise QuotaExceededError(f"Model provider {provider} quota exceeded.")
+        message = f"Model provider {provider} quota exceeded."
+        if quota_configuration.uses_metered_hosted_credits:
+            raise InsufficientHostedCreditsError(message)
+        raise QuotaExceededError(message)
     if quota_configuration.quota_limit == -1:
         return reservation
 

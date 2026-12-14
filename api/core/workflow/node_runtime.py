@@ -427,8 +427,9 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
 
         Previous task resources are finalized first. Rejected input submits no
         new task and creates no new reservation; terminal output is checked after
-        accounting and before delivery. Unpriced fallback uses the same single
-        legacy reservation as excluded models. Submission and moderation failures propagate.
+        accounting and before delivery. Fixed-credit admission either holds
+        one reservation or uses custom credentials after a credit denial.
+        Submission and moderation failures propagate.
         """
         self.finalize_llm_polling()
 
@@ -445,9 +446,11 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
                     request_metadata=self._request_metadata,
                 )
                 if route is None:
-                    self._polling_quota_reservation = self._model_instance._reserve_quota_for_request(
-                        self._request_metadata
-                    )
+                    admission = self._model_instance._prepare_invocation(self._request_metadata)
+                    if isinstance(admission, ModelInstance):
+                        self._polling_credentials = admission.credentials
+                    else:
+                        self._polling_quota_reservation = admission
                 elif isinstance(route, ModelInstance):
                     self._polling_credentials = route.credentials
                 else:

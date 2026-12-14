@@ -23,14 +23,15 @@ def _metered_tenants(config: str) -> frozenset[str]:
 
 @lru_cache(maxsize=1)
 def _metered_models(config: str) -> frozenset[str]:
-    """Normalize complete provider:model entries and the standalone wildcard, ignoring incomplete pairs."""
+    """Keep normalized provider:model pairs, provider:* and standalone *, discarding partial wildcards."""
     models: set[str] = set()
     for entry in config.lower().split(","):
         if entry.strip() == "*":
             return frozenset({"*"})
         provider, _, model = entry.partition(":")
-        if provider.strip() and model.strip():
-            models.add(f"{provider.strip()}:{model.strip()}")
+        provider, model = provider.strip(), model.strip()
+        if provider and model and "*" not in provider and (model == "*" or "*" not in model):
+            models.add(f"{provider}:{model}")
     return frozenset(models)
 
 
