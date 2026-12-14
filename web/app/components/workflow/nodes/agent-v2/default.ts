@@ -3,6 +3,7 @@ import type { NodeDefault } from '../../types'
 import type { AgentV2NodeType } from './types'
 import { BlockEnum } from '../../types'
 import { genNodeMetaData } from '../../utils'
+import { getAgentTaskVariableError } from './task-variables'
 import { hasValidAgentBinding } from './types'
 
 const metaData = genNodeMetaData({
@@ -30,6 +31,9 @@ const nodeDefault: NodeDefault<AgentV2NodeType> = {
         }),
       }
     }
+
+    const taskError = getAgentTaskVariableError(payload.agent_task, t)
+    if (taskError) return { isValid: false, errorMessage: taskError }
 
     const routes = payload.agent_output_routes
     if (

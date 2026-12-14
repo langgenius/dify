@@ -309,6 +309,7 @@
   "nodes.agent.outputVars.switch": "ID rute keluaran yang dipilih.",
   "nodes.agent.outputVars.text": "Konten yang dihasilkan agen",
   "nodes.agent.roster.label": "Agen",
+  "nodes.agent.task.unsupportedVariables": "Hapus {{variables}} dari tugas agen. Anda hanya dapat merujuk pada keluaran node sebelumnya. Agen menerima sys.query dan sys.files secara otomatis. Untuk meneruskan sys.user_id, gunakan node Templat dan rujuk keluarannya.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} tidak diotorisasi",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} tidak terpasang",
   "nodes.answer.answer": "Menjawab",

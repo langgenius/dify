@@ -309,6 +309,7 @@
   "nodes.agent.outputVars.switch": "Identifiant de la route de sortie sélectionnée.",
   "nodes.agent.outputVars.text": "Contenu généré par l’agent",
   "nodes.agent.roster.label": "Agent",
+  "nodes.agent.task.unsupportedVariables": "Retirez {{variables}} de la tâche de l’agent. Seules les sorties des nœuds en amont peuvent être référencées. L’agent reçoit automatiquement sys.query et sys.files. Pour transmettre sys.user_id, utilisez un nœud Modèle et référencez sa sortie.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} n’est pas autorisé",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} n’est pas installé",
   "nodes.answer.answer": "Réponse",

@@ -309,6 +309,7 @@
   "nodes.agent.outputVars.switch": "ID ຂອງເສັ້ນທາງຜົນລັບທີ່ເລືອກ.",
   "nodes.agent.outputVars.text": "ເນື້ອໃນທີ່ສ້າງໂດຍ Agent",
   "nodes.agent.roster.label": "ຕົວແທນ (Agent)",
+  "nodes.agent.task.unsupportedVariables": "ລຶບ {{variables}} ອອກຈາກໜ້າວຽກຂອງຕົວແທນ. ທ່ານສາມາດອ້າງອີງໄດ້ສະເພາະຜົນລັບຈາກໂນດກ່ອນໜ້າເທົ່ານັ້ນ. ຕົວແທນຈະໄດ້ຮັບ sys.query ແລະ sys.files ໂດຍອັດຕະໂນມັດ. ເພື່ອສົ່ງ sys.user_id ໃຫ້ໃຊ້ໂນດເທັມເພຼດ ແລະ ອ້າງອີງຜົນລັບຂອງໂນດນັ້ນ.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} ບໍ່ໄດ້ຮັບອະນຸຍາດ",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} ຍັງບໍ່ໄດ້ຕິດຕັ້ງ",
   "nodes.answer.answer": "ຄຳຕອບ",

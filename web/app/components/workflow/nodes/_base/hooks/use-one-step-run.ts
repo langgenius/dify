@@ -1,4 +1,5 @@
 import type { DraftWorkflowNodeRunPayload } from '@dify/contracts/api/console/apps/types.gen'
+import type { TFunction } from 'i18next'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type {
   CommonNodeType,
@@ -27,6 +28,8 @@ import {
   isSystemVar,
   toNodeOutputVars,
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import AgentV2Default from '@/app/components/workflow/nodes/agent-v2/default'
+import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import Assigner from '@/app/components/workflow/nodes/assigner/default'
 import CodeDefault from '@/app/components/workflow/nodes/code/default'
 import DocumentExtractorDefault from '@/app/components/workflow/nodes/document-extractor/default'
@@ -100,6 +103,8 @@ const { checkValid: checkHumanInputValid } = HumanInputDefault
 
 // oxlint-disable-next-line typescript/no-unsafe-function-type
 const checkValidFns: Partial<Record<BlockEnum, Function>> = {
+  [BlockEnum.AgentV2]: (payload: CommonNodeType, t: TFunction<['workflow']>) =>
+    isAgentV2NodeData(payload) ? AgentV2Default.checkValid(payload, t) : { isValid: true },
   [BlockEnum.LLM]: checkLLMValid,
   [BlockEnum.KnowledgeRetrieval]: checkKnowledgeRetrievalValid,
   [BlockEnum.KnowledgeRetrievalV2]: checkKnowledgeRetrievalV2Valid,

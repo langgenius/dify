@@ -68,6 +68,39 @@ describe('agent/default', () => {
     })
   })
 
+  it.each([
+    'sys.user_id',
+    'sys.query',
+    'sys.files',
+    ' env . secret ',
+    'conversation.state',
+    'rag.shared.title',
+    'current.value',
+    'last_run.value',
+    'error_message.text',
+    '$output.text',
+  ])('rejects a direct task reference to %s', (path) => {
+    const payload = createPayload({ agent_task: `Review {{#source.report#}} for {{#${path}#}}` })
+    expect(nodeDefault.checkValid(payload, t)).toEqual({
+      isValid: false,
+      errorMessage: 'nodes.agent.task.unsupportedVariables',
+    })
+  })
+
+  it('accepts repeated upstream outputs and keeps route conditions independent', () => {
+    const payload = createPayload({
+      agent_task: '{{#source.error_message#}} {{#source.error_message#}} {{#start.sys.files#}}',
+      agent_output_routes: {
+        enabled: true,
+        routes: [
+          { id: 'a', name: 'Match {{#sys.user_id#}}' },
+          { id: 'b', name: 'Below {{#env.threshold#}}' },
+        ],
+      },
+    })
+    expect(nodeDefault.checkValid(payload, t).isValid).toBe(true)
+  })
+
   it('requires complete inline agent binding', () => {
     const result = nodeDefault.checkValid(
       createPayload({

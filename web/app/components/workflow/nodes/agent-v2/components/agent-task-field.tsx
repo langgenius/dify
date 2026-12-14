@@ -2,6 +2,7 @@ import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/type
 import type { AgentV2NodeType } from '../types'
 import type { AgentOutputTypeOptionValue } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'
+import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
@@ -16,8 +17,15 @@ import { useDocLink } from '@/context/i18n'
 import { useWorkflowVariableType } from '../../../hooks/use-workflow-variables'
 import { BlockEnum } from '../../../types'
 import useAvailableVarList from '../../_base/hooks/use-available-var-list'
+import { getAgentTaskVariableError, isAgentTaskOutput } from '../task-variables'
 
 const i18nPrefix = 'nodes.agent'
+
+const taskVariableFilter = {
+  // Structured output fields are also checked individually, without their parent selector.
+  filterVar: (_variable: Var, selector: ValueSelector) =>
+    selector.length === 1 || isAgentTaskOutput(selector),
+}
 
 function AgentTaskToolbar({ taskLength, onInsert }: { taskLength: number; onInsert: () => void }) {
   const { t } = useTranslation(['workflow', 'workflowAgent'])
@@ -69,11 +77,14 @@ export function AgentTaskField({
   onEditOutput?: (name: string, outputType: AgentOutputTypeOptionValue) => void
 }) {
   const taskLabelId = useId()
+  const warningId = useId()
 
   const { t } = useTranslation(['workflow', 'workflowAgent'])
   const docLink = useDocLink()
   const getVarType = useWorkflowVariableType()
-  const { availableVars, availableNodesWithParent } = useAvailableVarList(id)
+  const { availableVars, availableNodesWithParent } = useAvailableVarList(id, taskVariableFilter)
+  const task = data.agent_task || ''
+  const taskError = getAgentTaskVariableError(task, t)
   const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean(false)
 
   const workflowNodesMap = availableNodesWithParent.reduce<WorkflowNodesMap>((acc, node) => {
@@ -135,8 +146,10 @@ export function AgentTaskField({
         >
           <PromptEditor
             aria-label={t(($) => $[`${i18nPrefix}.task.label`], { ns: 'workflowAgent' })}
+            aria-describedby={taskError ? warningId : undefined}
+            aria-invalid={!!taskError || undefined}
             wrapperClassName="flex h-full flex-col"
-            value={data.agent_task || ''}
+            value={task}
             onChange={onChange}
             editable={!readOnly}
             compact
@@ -159,12 +172,19 @@ export function AgentTaskField({
               onEdit: onEditOutput,
             }}
           >
-            {isFocus && (
-              <AgentTaskToolbar taskLength={(data.agent_task || '').length} onInsert={setFocus} />
-            )}
+            {isFocus && <AgentTaskToolbar taskLength={task.length} onInsert={setFocus} />}
           </PromptEditor>
         </div>
       </div>
+      {taskError && (
+        <div
+          id={warningId}
+          role="status"
+          className="system-xs-regular wrap-break-word text-text-warning"
+        >
+          {taskError}
+        </div>
+      )}
     </Field>
   )
 }

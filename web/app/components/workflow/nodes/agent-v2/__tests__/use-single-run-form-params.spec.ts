@@ -13,7 +13,7 @@ describe('Agent V2 single-run form dependencies', () => {
       agent_task: [
         '{{# producer . report . summary #}}',
         '{{#1794973025371.sys.files#}}',
-        '{{#sys.query#}} {{#env.secret#}} {{#conversation.state#}} {{#rag.result#}}',
+        '{{#sys.user_id#}} {{#sys.query#}} {{#sys.files#}} {{#env.secret#}} {{#conversation.state#}} {{#rag.result#}}',
         '{{#current.value#}} {{#last_run.value#}} {{#error_message.text#}} {{#$output.text#}}',
         '{{#single#}} [§node_output:old.output:LEGACY§]',
       ].join(' '),

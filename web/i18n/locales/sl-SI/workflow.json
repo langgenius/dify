@@ -309,6 +309,7 @@
   "nodes.agent.outputVars.switch": "ID izbrane izhodne poti.",
   "nodes.agent.outputVars.text": "vsebina, ki jo je ustvaril agent",
   "nodes.agent.roster.label": "Agent",
+  "nodes.agent.task.unsupportedVariables": "Iz naloge agenta odstranite {{variables}}. Sklicujete se lahko le na izhode predhodnih vozlišč. Agent samodejno prejme sys.query in sys.files. Za posredovanje sys.user_id uporabite vozlišče Predloga in se sklicujte na njegov izhod.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} ni pooblaščen",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} ni nameščen",
   "nodes.answer.answer": "Odgovor",

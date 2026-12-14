@@ -220,6 +220,40 @@ describe('useOneStepRun single-run input vars', () => {
     expect(await screen.findByText('Plugin access denied')).toBeInTheDocument()
     expect(reportError).toHaveBeenCalledWith(error)
   })
+
+  it.each([
+    { type: BlockEnum.Agent, builtIn: true },
+    { type: BlockEnum.AgentV2, builtIn: true },
+    { type: BlockEnum.Agent, builtIn: false },
+    { type: BlockEnum.AgentV2, builtIn: false },
+  ])(
+    'applies task validation only to built-in Agent V2 ($type, built-in: $builtIn)',
+    ({ type, builtIn }) => {
+      const data = {
+        type,
+        title: 'Agent',
+        desc: '',
+        ...(builtIn && {
+          agent_node_kind: 'dify_agent',
+          version: '2',
+          agent_binding: { binding_type: 'roster_agent', agent_id: 'agent-1' },
+          agent_task: 'Review {{#sys.user_id#}}',
+        }),
+      }
+      const { result } = renderHook(() =>
+        useOneStepRun({
+          id: 'agent',
+          resource: { kind: 'app', collaborationEnabled: false, appId: 'app-id', mode: 'workflow' },
+          data,
+          defaultRunInputData: {},
+          isRunAfterSingleRun: false,
+          isPaused: false,
+        }),
+      )
+      expect(result.current.checkValid().isValid).toBe(!builtIn)
+    },
+  )
+
   it.each([true, false])(
     'validates a V2 human-input step against the release gate (enabled: %s)',
     (enabled) => {

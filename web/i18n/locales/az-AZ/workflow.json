@@ -309,6 +309,7 @@
   "nodes.agent.outputVars.switch": "Seçilmiş çıxış marşrutunun identifikatoru.",
   "nodes.agent.outputVars.text": "Agentin yaratdığı məzmun",
   "nodes.agent.roster.label": "Agent",
+  "nodes.agent.task.unsupportedVariables": "Agentin tapşırığından {{variables}} istinadlarını silin. Yalnız əvvəlki qovşaqların çıxışlarına istinad edə bilərsiniz. Agent sys.query və sys.files dəyərlərini avtomatik alır. sys.user_id dəyərini ötürmək üçün Şablon qovşağından istifadə edin və onun çıxışına istinad edin.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} üçün icazə verilməyib",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} quraşdırılmayıb",
   "nodes.answer.answer": "Cavab",

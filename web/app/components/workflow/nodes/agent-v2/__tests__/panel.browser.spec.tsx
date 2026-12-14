@@ -17,8 +17,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { AgentV2Panel } from '../panel'
 
-it('keeps the new output name focused while graph synchronization updates the task', async () => {
-  // The native input must keep focus through Lexical metadata updates and graph rerenders.
+async function setup(nodeData: Partial<AgentV2NodeType> = {}) {
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper()
   seedModelProviderQueries(queryClient)
   seedToolProviders(queryClient, {
@@ -36,6 +35,7 @@ it('keeps the new output name focused while graph synchronization updates the ta
     type: BlockEnum.AgentV2,
     agent_node_kind: 'dify_agent',
     version: '2',
+    ...nodeData,
   }
   let flow: ReactFlowInstance<AgentV2NodeType>
   function Panel() {
@@ -73,6 +73,35 @@ it('keeps the new output name focused while graph synchronization updates the ta
     </QueryProvider>,
   )
   const task = screen.getByRole('textbox', { name: 'workflowAgent.nodes.agent.task.label' })
+  return { screen, task, getNodeData: () => flow.getNode('agent-node')!.data, queryClient }
+}
+
+it('keeps an existing task editable and clears its warning after correction', async () => {
+  const originalTask = 'Review {{#sys.user_id#}}{{#sys.user_id#}}'
+  const { screen, task, getNodeData, queryClient } = await setup({ agent_task: originalTask })
+  const warning = screen.getByText(
+    'workflow.nodes.agent.task.unsupportedVariables:{"variables":"sys.user_id"}',
+  )
+  await expect.element(warning).toBeVisible()
+  await expect.element(task).toHaveAttribute('aria-invalid', 'true')
+  expect(getNodeData().agent_task).toBe(originalTask)
+
+  const references = task.getByText('sys.user_id')
+  await references.first().click()
+  await userEvent.keyboard('{Backspace}')
+  await expect.poll(() => getNodeData().agent_task).toBe('Review {{#sys.user_id#}}')
+  await expect.element(warning).toBeVisible()
+  await references.click()
+  await userEvent.keyboard('{Backspace}')
+  await expect.poll(() => getNodeData().agent_task).toBe('Review ')
+  await expect.element(warning).not.toBeInTheDocument()
+  await expect.element(task).not.toHaveAttribute('aria-invalid')
+  queryClient.clear()
+})
+
+it('keeps the new output name focused while graph synchronization updates the task', async () => {
+  // The native input must keep focus through Lexical metadata updates and graph rerenders.
+  const { screen, task, getNodeData, queryClient } = await setup()
   await task.fill('Generate ')
   await userEvent.keyboard('/')
   await screen
@@ -86,10 +115,8 @@ it('keeps the new output name focused while graph synchronization updates the ta
   await userEvent.keyboard('{Enter}')
   await expect.element(name).not.toBeInTheDocument()
   await expect
-    .poll(() => flow.getNode('agent-node')!.data.agent_declared_outputs)
+    .poll(() => getNodeData().agent_declared_outputs)
     .toEqual([{ name: 'report', type: 'string', required: false }])
-  await expect
-    .poll(() => flow.getNode('agent-node')!.data.agent_task)
-    .toContain('[§output:report:report§]')
+  await expect.poll(() => getNodeData().agent_task).toContain('[§output:report:report§]')
   queryClient.clear()
 })

@@ -309,6 +309,7 @@
   "nodes.agent.outputVars.switch": "चुने गए आउटपुट रूट की आईडी।",
   "nodes.agent.outputVars.text": "एजेंट द्वारा उत्पन्न सामग्री",
   "nodes.agent.roster.label": "एजेंट",
+  "nodes.agent.task.unsupportedVariables": "एजेंट के कार्य से {{variables}} हटाएँ। आप केवल पिछले नोड के आउटपुट का संदर्भ दे सकते हैं। एजेंट को sys.query और sys.files अपने आप मिलते हैं। sys.user_id भेजने के लिए टेम्पलेट नोड का इस्तेमाल करें और उसके आउटपुट का संदर्भ दें।",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} अधिकृत नहीं है",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} स्थापित नहीं है",
   "nodes.answer.answer": "उत्तर",

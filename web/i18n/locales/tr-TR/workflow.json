@@ -309,6 +309,7 @@
   "nodes.agent.outputVars.switch": "Seçilen çıkış rotasının kimliği.",
   "nodes.agent.outputVars.text": "Temsilci Tarafından Oluşturulan İçerik",
   "nodes.agent.roster.label": "Ajan",
+  "nodes.agent.task.unsupportedVariables": "Ajan görevinden {{variables}} başvurularını kaldırın. Yalnızca önceki düğümlerin çıktılarına başvurabilirsiniz. Ajan sys.query ve sys.files değerlerini otomatik olarak alır. sys.user_id değerini aktarmak için bir Şablon düğümü kullanın ve çıktısına başvurun.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} yetkilendirilmemiş",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} yüklü değil",
   "nodes.answer.answer": "Yanıt",
