@@ -20,6 +20,8 @@ from graphon.engine_events import (
     NodeRunStartedEvent,
     NodeRunSucceededEvent,
 )
+
+# pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.entities.pause_reason import HitlRequired, SchedulingPause
 from graphon.enums import BuiltinNodeTypes
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
@@ -109,12 +111,14 @@ class HumanInputFormEventFilter:
 
 def enrich_graph_pause_reasons(
     *,
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     reasons: Sequence[HitlRequired | PauseReason],
     form_repository: HumanInputFormReader,
     variable_pool: ReadOnlyVariablePool | None,
 ) -> list[PauseReason]:
     enriched: list[PauseReason] = []
     for reason in reasons:
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         if isinstance(reason, HitlRequired):
             enriched_reason = _enrich_hitl_required(
                 reason=reason,
@@ -131,6 +135,7 @@ def enrich_graph_pause_reasons(
 
 def _enrich_hitl_required(
     *,
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     reason: HitlRequired,
     form_repository: HumanInputFormReader,
     variable_pool: ReadOnlyVariablePool | None,
@@ -148,7 +153,11 @@ def _enrich_hitl_required(
 
 
 def build_human_input_pause_reason(
-    *, reason: HitlRequired, record: HumanInputFormRecord, variable_pool: ReadOnlyVariablePool | None
+    *,
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+    reason: HitlRequired,
+    record: HumanInputFormRecord,
+    variable_pool: ReadOnlyVariablePool | None,
 ) -> HumanInputRequired:
     """Format a materialized form without reading its repository."""
     form_id = record.form_id
