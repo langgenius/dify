@@ -8,6 +8,7 @@ import json
 import logging
 from json import JSONDecodeError
 from typing import Any, Literal
+from uuid import UUID
 
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field
@@ -31,7 +32,7 @@ from extensions.application_services.mcp import mcp_credential_service
 from extensions.ext_database import db
 from fields.base import ResponseModel
 from models.provider import ProviderCredential
-from models.tools import BuiltinToolProvider
+from models.tools import ApiToolProvider, BuiltinToolProvider
 from services.credentials.mcp_runtime import MCPCredentialUnavailableError, mcp_credential_digest
 from services.credentials.refresh import CredentialRefreshUnavailableError
 
@@ -39,6 +40,9 @@ logger = logging.getLogger(__name__)
 
 _KIND_MODEL = "model"
 _KIND_TOOL = "tool"
+_KIND_API = "api"
+_API_AUTH_HEADER_TYPES = ("api_key_header", "api_key")
+_API_AUTH_HEADER_PREFIXES = ("basic", "bearer", "custom")
 
 # (body, status) pair returned by a resolver helper when resolution fails.
 ResolveError = tuple[dict[str, str], int]
@@ -49,7 +53,7 @@ class InnerRuntimeCredentialResolveItem(BaseModel):
 
     credential_id: str = Field(description="Credential id")
     provider: str = Field(description="Runtime provider identifier, for example langgenius/openai/openai")
-    kind: str = Field(description="Credential kind: 'model', 'tool' or 'mcp'")
+    kind: str = Field(description="Credential kind: 'model', 'tool', 'mcp' or 'api'")
     failed_credential_digest: str = Field(default="", pattern=r"^(?:[0-9a-f]{64})?$")
 
 
@@ -68,6 +72,10 @@ class InnerRuntimeCredentialResponse(ResponseModel):
     identity_mode: Literal["off", "idp_token"] | None = Field(
         default=None,
         description="MCP only: run owner expands raw header templates and issues run-scoped identity tokens.",
+    )
+    api_tools_str: str | None = Field(
+        default=None,
+        description="API tool only: raw tools_str JSON from ApiToolProvider for runtime contract checks.",
     )
 
 
@@ -104,6 +112,7 @@ class EnterpriseRuntimeCredentialsResolve(Resource):
         resolved: list[InnerRuntimeCredentialResponse] = []
         for item in args.credentials:
             identity_mode = None
+            api_tools_str = None
             if item.kind == _KIND_MODEL:
                 if model_configurations is None:
                     provider_manager = create_plugin_provider_manager(tenant_id=args.tenant_id)
@@ -111,6 +120,8 @@ class EnterpriseRuntimeCredentialsResolve(Resource):
                 values, error = _resolve_model(args.tenant_id, model_configurations, item)
             elif item.kind == _KIND_TOOL:
                 values, error = _resolve_tool(args.tenant_id, item)
+            elif item.kind == _KIND_API:
+                values, api_tools_str, error = _resolve_api(args.tenant_id, item)
             elif item.kind == "mcp":
                 try:
                     values = mcp_credential_service().resolve(
@@ -144,6 +155,7 @@ class EnterpriseRuntimeCredentialsResolve(Resource):
                     provider=item.provider,
                     values=values,
                     identity_mode=identity_mode,
+                    api_tools_str=api_tools_str,
                 )
             )
 
@@ -253,3 +265,76 @@ def _resolve_tool(
         return None, ({"message": f"credential '{item.credential_id}' decrypt failed"}, 400)
 
     return values, None
+
+
+def _resolve_api(
+    tenant_id: str, item: InnerRuntimeCredentialResolveItem
+) -> tuple[dict[str, Any] | None, str | None, ResolveError | None]:
+    """Resolve a matching tenant/provider pair from one row, omitting unset auth options.
+
+    Return the tool definitions and auth together or an error without partial credentials.
+    """
+    invalid: ResolveError = ({"message": "Invalid API tool configuration", "cause": "api_credential_invalid"}, 400)
+    try:
+        provider_id = UUID(item.provider)
+    except ValueError:
+        return None, None, invalid
+    if item.credential_id != str(provider_id) or item.provider != item.credential_id:
+        return None, None, invalid
+
+    with Session(db.engine) as session:
+        stmt = select(ApiToolProvider).where(
+            ApiToolProvider.id == item.credential_id,
+            ApiToolProvider.tenant_id == tenant_id,
+        )
+        api_provider = session.execute(stmt).scalar_one_or_none()
+
+    if api_provider is None:
+        return (
+            None,
+            None,
+            ({"message": f"api provider {item.provider} not found", "cause": "api_provider_not_found"}, 404),
+        )
+
+    if not api_provider.tools_str.strip():
+        return None, None, invalid
+    try:
+        raw_credentials = json.loads(api_provider.credentials_str)
+    except JSONDecodeError:
+        return None, None, invalid
+    if not isinstance(raw_credentials, dict):
+        return None, None, invalid
+
+    auth_type = raw_credentials.get("auth_type")
+    if auth_type == "none":
+        return {"auth_type": "none"}, api_provider.tools_str, None
+    fields: tuple[str, ...]
+    if auth_type in _API_AUTH_HEADER_TYPES:
+        fields = ("api_key_header", "api_key_header_prefix")
+        prefix = raw_credentials.get("api_key_header_prefix", "")
+        if prefix and prefix not in _API_AUTH_HEADER_PREFIXES:
+            return None, None, invalid
+    elif auth_type == "api_key_query":
+        fields = ("api_key_query_param",)
+    else:
+        return None, None, invalid
+
+    values = {key: raw_credentials[key] for key in fields if raw_credentials.get(key) is not None}
+    raw_key = raw_credentials.get("api_key_value")
+    if not isinstance(raw_key, str) or not all(isinstance(value, str) for value in values.values()):
+        return None, None, invalid
+    values["auth_type"] = auth_type
+    try:
+        values["api_key_value"] = encrypter.decrypt_token(tenant_id=tenant_id, token=raw_key) if raw_key else ""
+    except Exception as exc:
+        logger.warning(
+            "failed to resolve runtime api tool credential",
+            extra={
+                "credential_id": item.credential_id,
+                "provider": item.provider,
+                "tenant_id": tenant_id,
+                "error": type(exc).__name__,
+            },
+        )
+        return None, None, invalid
+    return values, api_provider.tools_str, None

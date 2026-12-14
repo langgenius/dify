@@ -15,9 +15,10 @@ from controllers.inner_api.runtime_credentials import (
     InnerRuntimeCredentialsResolvePayload,
 )
 from core.entities.provider_entities import ProviderConfig
+from core.tools.entities.tool_entities import ApiProviderSchemaType
 from graphon.model_runtime.entities.provider_entities import CredentialFormSchema
 from models.provider import ProviderCredential
-from models.tools import BuiltinToolProvider
+from models.tools import ApiToolProvider, BuiltinToolProvider
 from tests.helpers.unit.config_override import config_overrides_context
 
 
@@ -321,3 +322,294 @@ def test_mcp_invalid_digest_is_rejected_before_resolution(app: Flask) -> None:
     ):
         EnterpriseRuntimeCredentialsResolve().post()
     factory.assert_not_called()
+
+
+def _make_api_provider(
+    *,
+    provider_id: str,
+    tenant_id: str = "tenant-1",
+    credentials_str: str,
+    tools_str: str = '[{"server_url":"https://api.example.com/v1/weather","method":"get","operation_id":"getWeather","author":"","openapi":{}}]',
+) -> ApiToolProvider:
+    provider = ApiToolProvider(
+        name="Weather API",
+        icon='{"background":"#fff","content":"W"}',
+        schema="{}",
+        schema_type_str=ApiProviderSchemaType.OPENAPI,
+        user_id="user-1",
+        tenant_id=tenant_id,
+        description="Weather",
+        tools_str=tools_str,
+        credentials_str=credentials_str,
+    )
+    provider.id = provider_id
+    return provider
+
+
+@patch("controllers.inner_api.runtime_credentials.encrypter.decrypt_token")
+@patch("controllers.inner_api.runtime_credentials.db")
+@pytest.mark.parametrize("sqlite_session", [(ApiToolProvider,)], indirect=True)
+def test_runtime_api_credentials_resolve_none_strips_legacy_keys(
+    mock_db: MagicMock,
+    mock_decrypt_token: MagicMock,
+    app: Flask,
+    sqlite_engine: Engine,
+    sqlite_session: Session,
+) -> None:
+    provider_id = "11111111-1111-4111-8111-111111111111"
+    tools_str = '[{"server_url":"https://api.example.com/v1/weather","method":"get","operation_id":"getWeather","author":"","openapi":{}}]'
+    sqlite_session.add(
+        _make_api_provider(
+            provider_id=provider_id,
+            credentials_str=json.dumps(
+                {
+                    "auth_type": "none",
+                    "api_key_header": "Authorization",
+                    "api_key_value": "stale-encrypted",
+                    "extra_field": "drop-me",
+                }
+            ),
+            tools_str=tools_str,
+        )
+    )
+    sqlite_session.commit()
+    mock_db.engine = sqlite_engine
+
+    handler = EnterpriseRuntimeCredentialsResolve()
+    unwrapped = inspect.unwrap(handler.post)
+    payload = {
+        "tenant_id": "tenant-1",
+        "credentials": [{"credential_id": provider_id, "provider": provider_id, "kind": "api"}],
+    }
+    with app.test_request_context(json=payload):
+        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
+
+    assert status_code == 200
+    assert body["credentials"][0] == {
+        "credential_id": provider_id,
+        "provider": provider_id,
+        "kind": "api",
+        "values": {"auth_type": "none"},
+        "api_tools_str": tools_str,
+    }
+    mock_decrypt_token.assert_not_called()
+
+
+@patch("controllers.inner_api.runtime_credentials.encrypter.decrypt_token")
+@patch("controllers.inner_api.runtime_credentials.db")
+@pytest.mark.parametrize("auth_type", ["api_key_header", "api_key"])
+@pytest.mark.parametrize("prefix", ["bearer", None])
+@pytest.mark.parametrize("sqlite_session", [(ApiToolProvider,)], indirect=True)
+def test_runtime_api_credentials_resolve_header_decrypts_strictly(
+    mock_db: MagicMock,
+    mock_decrypt_token: MagicMock,
+    auth_type: str,
+    prefix: str | None,
+    app: Flask,
+    sqlite_engine: Engine,
+    sqlite_session: Session,
+) -> None:
+    """A stored header credential decrypts once and returns only configured options."""
+    provider_id = "22222222-2222-4222-8222-222222222222"
+    sqlite_session.add(
+        _make_api_provider(
+            provider_id=provider_id,
+            credentials_str=json.dumps(
+                {
+                    "auth_type": auth_type,
+                    "api_key_header": "X-API-Key",
+                    "api_key_header_prefix": prefix,
+                    "api_key_value": "enc-token",
+                    "api_key_query_param": "ignored",
+                }
+            ),
+        )
+    )
+    sqlite_session.commit()
+    mock_db.engine = sqlite_engine
+    mock_decrypt_token.return_value = "plain-secret"
+
+    handler = EnterpriseRuntimeCredentialsResolve()
+    unwrapped = inspect.unwrap(handler.post)
+    payload = {
+        "tenant_id": "tenant-1",
+        "credentials": [{"credential_id": provider_id, "provider": provider_id, "kind": "api"}],
+    }
+    with app.test_request_context(json=payload):
+        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
+
+    assert status_code == 200
+    assert body["credentials"][0]["values"] == {
+        "auth_type": auth_type,
+        "api_key_header": "X-API-Key",
+        **({"api_key_header_prefix": prefix} if prefix is not None else {}),
+        "api_key_value": "plain-secret",
+    }
+    mock_decrypt_token.assert_called_once_with(tenant_id="tenant-1", token="enc-token")
+
+
+@patch("controllers.inner_api.runtime_credentials.encrypter.decrypt_token")
+@patch("controllers.inner_api.runtime_credentials.db")
+@pytest.mark.parametrize("sqlite_session", [(ApiToolProvider,)], indirect=True)
+def test_runtime_api_credentials_resolve_query_auth(
+    mock_db: MagicMock,
+    mock_decrypt_token: MagicMock,
+    app: Flask,
+    sqlite_engine: Engine,
+    sqlite_session: Session,
+) -> None:
+    provider_id = "33333333-3333-4333-8333-333333333333"
+    sqlite_session.add(
+        _make_api_provider(
+            provider_id=provider_id,
+            credentials_str=json.dumps(
+                {
+                    "auth_type": "api_key_query",
+                    "api_key_query_param": "token",
+                    "api_key_value": "enc-query-key",
+                    "api_key_header": "ignored",
+                }
+            ),
+        )
+    )
+    sqlite_session.commit()
+    mock_db.engine = sqlite_engine
+    mock_decrypt_token.return_value = "query-secret"
+
+    handler = EnterpriseRuntimeCredentialsResolve()
+    unwrapped = inspect.unwrap(handler.post)
+    payload = {
+        "tenant_id": "tenant-1",
+        "credentials": [{"credential_id": provider_id, "provider": provider_id, "kind": "api"}],
+    }
+    with app.test_request_context(json=payload):
+        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
+
+    assert status_code == 200
+    assert body["credentials"][0]["values"] == {
+        "auth_type": "api_key_query",
+        "api_key_query_param": "token",
+        "api_key_value": "query-secret",
+    }
+    mock_decrypt_token.assert_called_once_with(tenant_id="tenant-1", token="enc-query-key")
+
+
+@patch("controllers.inner_api.runtime_credentials.encrypter.decrypt_token")
+@patch("controllers.inner_api.runtime_credentials.db")
+@pytest.mark.parametrize("sqlite_session", [(ApiToolProvider,)], indirect=True)
+def test_runtime_api_credentials_resolve_fails_on_decrypt_error(
+    mock_db: MagicMock,
+    mock_decrypt_token: MagicMock,
+    app: Flask,
+    sqlite_engine: Engine,
+    sqlite_session: Session,
+) -> None:
+    provider_id = "44444444-4444-4444-8444-444444444444"
+    sqlite_session.add(
+        _make_api_provider(
+            provider_id=provider_id,
+            credentials_str=json.dumps({"auth_type": "api_key_header", "api_key_value": "corrupt"}),
+        )
+    )
+    sqlite_session.commit()
+    mock_db.engine = sqlite_engine
+    mock_decrypt_token.side_effect = ValueError("bad ciphertext")
+
+    handler = EnterpriseRuntimeCredentialsResolve()
+    unwrapped = inspect.unwrap(handler.post)
+    payload = {
+        "tenant_id": "tenant-1",
+        "credentials": [{"credential_id": provider_id, "provider": provider_id, "kind": "api"}],
+    }
+    with app.test_request_context(json=payload):
+        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
+
+    assert status_code == 400
+    assert body["cause"] == "api_credential_invalid"
+    assert "bad ciphertext" not in body["message"]
+
+
+@patch("controllers.inner_api.runtime_credentials.db")
+@pytest.mark.parametrize("sqlite_session", [(ApiToolProvider,)], indirect=True)
+def test_runtime_api_credentials_resolve_rejects_cross_tenant_and_mismatch(
+    mock_db: MagicMock,
+    app: Flask,
+    sqlite_engine: Engine,
+    sqlite_session: Session,
+) -> None:
+    provider_id = "55555555-5555-4555-8555-555555555555"
+    sqlite_session.add(
+        _make_api_provider(
+            provider_id=provider_id,
+            tenant_id="tenant-2",
+            credentials_str=json.dumps({"auth_type": "none"}),
+        )
+    )
+    sqlite_session.commit()
+    mock_db.engine = sqlite_engine
+
+    handler = EnterpriseRuntimeCredentialsResolve()
+    unwrapped = inspect.unwrap(handler.post)
+
+    # Cross-tenant lookup returns 404.
+    payload = {
+        "tenant_id": "tenant-1",
+        "credentials": [{"credential_id": provider_id, "provider": provider_id, "kind": "api"}],
+    }
+    with app.test_request_context(json=payload):
+        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
+    assert status_code == 404
+    assert body["cause"] == "api_provider_not_found"
+
+    # Mismatched credential_id != provider returns 400.
+    mismatch_payload = {
+        "tenant_id": "tenant-2",
+        "credentials": [{"credential_id": provider_id, "provider": "other-id", "kind": "api"}],
+    }
+    with app.test_request_context(json=mismatch_payload):
+        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(mismatch_payload))
+    assert status_code == 400
+    assert body["cause"] == "api_credential_invalid"
+
+
+@patch("controllers.inner_api.runtime_credentials.db")
+@pytest.mark.parametrize(
+    ("credentials_str", "tools_str"),
+    [
+        ("not-json", '[{"operation_id":"a"}]'),
+        (json.dumps({"auth_type": "oauth"}), '[{"operation_id":"a"}]'),
+        (json.dumps({"auth_type": "api_key_header", "api_key_value": 123}), '[{"operation_id":"a"}]'),
+        (json.dumps({"auth_type": "none"}), "   "),
+    ],
+)
+@pytest.mark.parametrize("sqlite_session", [(ApiToolProvider,)], indirect=True)
+def test_runtime_api_credentials_resolve_rejects_invalid_stored_config(
+    mock_db: MagicMock,
+    credentials_str: str,
+    tools_str: str,
+    app: Flask,
+    sqlite_engine: Engine,
+    sqlite_session: Session,
+) -> None:
+    provider_id = "66666666-6666-4666-8666-666666666666"
+    sqlite_session.add(
+        _make_api_provider(
+            provider_id=provider_id,
+            credentials_str=credentials_str,
+            tools_str=tools_str,
+        )
+    )
+    sqlite_session.commit()
+    mock_db.engine = sqlite_engine
+
+    handler = EnterpriseRuntimeCredentialsResolve()
+    unwrapped = inspect.unwrap(handler.post)
+    payload = {
+        "tenant_id": "tenant-1",
+        "credentials": [{"credential_id": provider_id, "provider": provider_id, "kind": "api"}],
+    }
+    with app.test_request_context(json=payload):
+        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
+
+    assert status_code == 400
+    assert body["cause"] == "api_credential_invalid"
