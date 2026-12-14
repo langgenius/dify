@@ -130,6 +130,9 @@ export const zConsoleFeatureResponse = z.object({
   knowledge_pipeline: zKnowledgePipeline.default({ publish_enabled: false }),
   members: zLimitationModel.default({ limit: 1, size: 0 }),
   model_load_balancing_enabled: z.boolean().default(false),
+  plugin_debug_enabled: z.boolean().default(false),
+  plugin_github_install_enabled: z.boolean().default(false),
+  plugin_local_package_install_enabled: z.boolean().default(false),
   trigger_event: zQuota.default({
     limit: 3000,
     reset_date: 0,

@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import Forbidden
+from werkzeug.test import TestResponse
 
 from constants import HEADER_NAME_CSRF_TOKEN
 from controllers.console.workspace.plugin import (
@@ -74,7 +75,8 @@ from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
-from enums import DeploymentEdition
+from enums import CloudPlan, DeploymentEdition
+from extensions.ext_database import db
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
@@ -95,6 +97,7 @@ from models.account import (
     TenantPluginPermission,
 )
 from repositories.account.repository import SQLAlchemyAccountRepository
+from services.errors.billing import BillingUpstreamUnavailableError
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.controllers.error_body import raised_error
 from tests.helpers.unit.model_factories import make_account
@@ -1569,7 +1572,9 @@ def _make_plugin_session_harness(
         account_id, tenant_id = account.id, tenant.id
 
     app = Flask(__name__)
-    app.config["TESTING"] = True
+    # The workspace permission decorator reads db.engine rather than the injected session factory.
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_session_factory.kw["bind"].url))
+    db.init_app(app)
     accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
     bind_account_loader(app, lambda uid: accounts.load_identity(uid, now=naive_utc_now()))
     login_manager = DifyLoginManager()
@@ -1583,6 +1588,13 @@ def _make_plugin_session_harness(
     api.add_resource(PluginFetchPermissionApi, "/workspaces/current/plugin/permission/fetch")
     api.add_resource(PluginChangeAutoUpgradeApi, "/workspaces/current/plugin/auto-upgrade/change")
     api.add_resource(PluginAutoUpgradeExcludePluginApi, "/workspaces/current/plugin/auto-upgrade/exclude")
+    api.add_resource(PluginDebuggingKeyApi, "/workspaces/current/plugin/debugging-key")
+    api.add_resource(PluginUploadFromPkgApi, "/workspaces/current/plugin/upload/pkg")
+    api.add_resource(PluginUploadFromGithubApi, "/workspaces/current/plugin/upload/github")
+    api.add_resource(PluginUploadFromBundleApi, "/workspaces/current/plugin/upload/bundle")
+    api.add_resource(PluginInstallFromPkgApi, "/workspaces/current/plugin/install/pkg")
+    api.add_resource(PluginInstallFromGithubApi, "/workspaces/current/plugin/install/github")
+    api.add_resource(PluginUpgradeFromGithubApi, "/workspaces/current/plugin/upgrade/github")
     app.register_blueprint(blueprint)
 
     client = app.test_client()
@@ -1713,3 +1725,191 @@ class TestPluginSessionRoutes:
             assert strategy.strategy_setting == TenantPluginAutoUpgradeStrategySetting.LATEST
             assert strategy.upgrade_time_of_day == 7200
             assert strategy.exclude_plugins == ["author/alpha", "author/beta"]
+
+
+_LOCAL_PLUGIN_PACKAGE_ROUTES = (
+    ("/console/api/workspaces/current/plugin/debugging-key", "PluginService.get_debugging_key"),
+    ("/console/api/workspaces/current/plugin/upload/pkg", "PluginService.upload_pkg"),
+    ("/console/api/workspaces/current/plugin/upload/github", "PluginService.upload_pkg_from_github"),
+    ("/console/api/workspaces/current/plugin/upload/bundle", "PluginService.upload_bundle"),
+    ("/console/api/workspaces/current/plugin/install/pkg", "PluginService.install_from_local_pkg"),
+    ("/console/api/workspaces/current/plugin/install/github", "PluginService.install_from_github"),
+    ("/console/api/workspaces/current/plugin/upgrade/github", "PluginService.upgrade_plugin_with_github"),
+)
+
+
+class TestLocalPluginPackagePaidPlanRoutes:
+    def _request_local_plugin_route(self, harness: _PluginSessionHarness, route: str) -> TestResponse:
+        if route == "/console/api/workspaces/current/plugin/debugging-key":
+            return harness.client.get(route, headers=harness.headers)
+        if route == "/console/api/workspaces/current/plugin/upload/pkg":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                data={"pkg": (io.BytesIO(b"pkg-bytes"), "demo.difypkg")},
+                content_type="multipart/form-data",
+            )
+        if route == "/console/api/workspaces/current/plugin/upload/bundle":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                data={"bundle": (io.BytesIO(b"bundle-bytes"), "demo.difybndl")},
+                content_type="multipart/form-data",
+            )
+        if route == "/console/api/workspaces/current/plugin/upload/github":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                json={"repo": "acme/demo", "version": "v1.0.0", "package": "demo.difypkg"},
+            )
+        if route == "/console/api/workspaces/current/plugin/install/github":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                json={
+                    "plugin_unique_identifier": "acme/demo:1.0.0@checksum",
+                    "repo": "acme/demo",
+                    "version": "v1.0.0",
+                    "package": "demo.difypkg",
+                },
+            )
+        if route == "/console/api/workspaces/current/plugin/upgrade/github":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                json={
+                    "original_plugin_unique_identifier": "acme/demo:1.0.0@checksum",
+                    "new_plugin_unique_identifier": "acme/demo:1.1.0@checksum",
+                    "repo": "acme/demo",
+                    "version": "v1.1.0",
+                    "package": "demo.difypkg",
+                },
+            )
+        return harness.client.post(
+            route,
+            headers=harness.headers,
+            json={"plugin_unique_identifiers": ["acme/demo:1.0.0@checksum"]},
+        )
+
+    @pytest.mark.parametrize(("route", "service_target"), _LOCAL_PLUGIN_PACKAGE_ROUTES)
+    # spec: plugin-management/cloud-sandbox-cannot-upload-or-install-local-packages
+    def test_cloud_sandbox_is_blocked_before_calling_plugin_service(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        route: str,
+        service_target: str,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+
+        with (
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                return_value=CloudPlan.SANDBOX,
+            ) as get_workspace_plan,
+            patch(f"controllers.console.workspace.plugin.{service_target}") as service_mock,
+        ):
+            resp = self._request_local_plugin_route(harness, route)
+
+        assert resp.status_code == HTTPStatus.FORBIDDEN
+        payload = resp.get_json()
+        assert payload is not None
+        assert payload["code"] == "paid_plan_required"
+        get_workspace_plan.assert_called_once_with(harness.tenant_id)
+        service_mock.assert_not_called()
+
+    @pytest.mark.parametrize("plan", [CloudPlan.PROFESSIONAL, CloudPlan.TEAM])
+    @pytest.mark.parametrize(("route", "service_target"), _LOCAL_PLUGIN_PACKAGE_ROUTES)
+    # spec: plugin-management/cloud-paid-workspace-can-upload-and-install-local-packages
+    def test_cloud_paid_plan_is_allowed_to_reach_plugin_service(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        plan: CloudPlan,
+        route: str,
+        service_target: str,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+        service_return_value: Any = "debug-key" if service_target == "PluginService.get_debugging_key" else {"ok": True}
+
+        with (
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                return_value=plan,
+            ) as get_workspace_plan,
+            patch(
+                f"controllers.console.workspace.plugin.{service_target}",
+                return_value=service_return_value,
+            ) as service_mock,
+        ):
+            resp = self._request_local_plugin_route(harness, route)
+
+        assert resp.status_code == HTTPStatus.OK
+        if service_target == "PluginService.get_debugging_key":
+            payload = resp.get_json()
+            assert payload is not None
+            assert payload["key"] == "debug-key"
+        else:
+            assert resp.get_json() == {"ok": True}
+        get_workspace_plan.assert_called_once_with(harness.tenant_id)
+        service_mock.assert_called_once()
+
+    @pytest.mark.parametrize(("route", "service_target"), _LOCAL_PLUGIN_PACKAGE_ROUTES)
+    # spec: plugin-management/cloud-billing-outage-fails-closed-for-local-packages
+    def test_cloud_billing_outage_fails_closed_before_calling_plugin_service(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        route: str,
+        service_target: str,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+
+        with (
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                side_effect=BillingUpstreamUnavailableError("billing unavailable"),
+            ),
+            patch(f"controllers.console.workspace.plugin.{service_target}") as service_mock,
+        ):
+            resp = self._request_local_plugin_route(harness, route)
+
+        assert resp.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        service_mock.assert_not_called()
+
+    @pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE])
+    @pytest.mark.parametrize(("route", "service_target"), _LOCAL_PLUGIN_PACKAGE_ROUTES)
+    # spec: plugin-management/community-and-enterprise-skip-billing-for-local-packages
+    def test_non_cloud_editions_skip_billing_lookup(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        edition: DeploymentEdition,
+        route: str,
+        service_target: str,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+        config_overrides(DEPLOYMENT_EDITION=edition)
+        service_return_value: Any = "debug-key" if service_target == "PluginService.get_debugging_key" else {"ok": True}
+
+        with (
+            patch("controllers.console.wraps._is_setup_completed", return_value=True),
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                side_effect=AssertionError("billing must not be queried outside cloud"),
+            ),
+            patch(
+                f"controllers.console.workspace.plugin.{service_target}",
+                return_value=service_return_value,
+            ) as service_mock,
+        ):
+            resp = self._request_local_plugin_route(harness, route)
+
+        assert resp.status_code == HTTPStatus.OK
+        if service_target == "PluginService.get_debugging_key":
+            payload = resp.get_json()
+            assert payload is not None
+            assert payload["key"] == "debug-key"
+        else:
+            assert resp.get_json() == {"ok": True}
+        service_mock.assert_called_once()
