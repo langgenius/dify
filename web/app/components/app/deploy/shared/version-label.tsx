@@ -45,8 +45,6 @@ export function VersionLabel({
       <Popover>
         <PopoverTrigger
           openOnHover
-          delay={300}
-          closeDelay={200}
           render={
             <button
               type="button"

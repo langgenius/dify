@@ -140,7 +140,7 @@ const MetricRow = ({ section, addedMetric, onToggleNode }: MetricRowProps) => {
 
   return (
     <MenuSubmenu>
-      <MenuSubmenuTrigger label={metric.label} openOnHover delay={0} className="gap-2">
+      <MenuSubmenuTrigger label={metric.label} className="gap-2">
         <MetricLabel metric={metric} />
         {addedNodeCount > 0 && (
           <span className="shrink-0 system-xs-regular text-text-accent">

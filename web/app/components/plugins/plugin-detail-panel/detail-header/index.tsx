@@ -306,7 +306,6 @@ const DetailHeader = ({
             {canUpdatePlugin && (hasNewVersion || isFromGitHub) && (
               <Tooltip>
                 <TooltipTrigger
-                  delay={300}
                   render={
                     <Button
                       variant="secondary-accent"
