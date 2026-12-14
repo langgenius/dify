@@ -9785,7 +9785,7 @@ Run the scanner's connectivity check again and store the result
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets" }<br> |
+|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets", "knowledge_pipeline" }<br> |
 
 #### Responses
 
@@ -16549,7 +16549,7 @@ Remove one or more tag bindings from a target.
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets" }<br> |
+|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets", "knowledge_pipeline" }<br> |
 
 #### Responses
 
@@ -18968,6 +18968,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginDebuggingKeyResponse](#plugindebuggingkeyresponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/plugin/fetch-manifest
@@ -19014,6 +19015,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginInstallTaskStartResponse](#plugininstalltaskstartresponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/install/marketplace
@@ -19044,6 +19046,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginInstallTaskStartResponse](#plugininstalltaskstartresponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/plugin/installed-ids
@@ -19295,6 +19298,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginInstallTaskStartResponse](#plugininstalltaskstartresponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/upgrade/marketplace
@@ -19324,6 +19328,7 @@ Recover the current account's active exports and undismissed results in its acti
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginBundleUploadResponse](#pluginbundleuploadresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/upload/github
@@ -19339,6 +19344,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginDecodeResponse](#plugindecoderesponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/upload/pkg
@@ -19354,6 +19360,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginDecodeResponse](#plugindecoderesponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/plugin/{category}/list
@@ -27482,6 +27489,9 @@ Expose Console feature entry points only after account admission.
 | knowledge_pipeline | [KnowledgePipeline](#knowledgepipeline) |  | Yes |
 | members | [LimitationModel](#limitationmodel) |  | Yes |
 | model_load_balancing_enabled | boolean |  | Yes |
+| plugin_debug_enabled | boolean | Whether the current workspace may obtain a plugin remote-debugging key. | Yes |
+| plugin_github_install_enabled | boolean | Whether the current workspace may upload, install, or upgrade plugins from GitHub releases. | Yes |
+| plugin_local_package_install_enabled | boolean | Whether the current workspace may upload or install local plugin packages and bundles. | Yes |
 | trigger_event | [Quota](#quota) |  | Yes |
 | webapp_account_login_enabled | boolean | Whether Account login is enabled for Web Apps and the personal Web App portal. | Yes |
 | webapp_copyright_enabled | boolean |  | Yes |

@@ -167,11 +167,6 @@
       "count": 1
     }
   },
-  "web/app/(auth)/signin/_components/turnstile.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
   "web/app/(auth)/signin/invite-settings/page.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
@@ -1540,11 +1535,6 @@
   "web/app/components/base/premium-badge/index.tsx": {
     "react/button-has-type": {
       "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/__tests__/hooks.spec.tsx": {
-    "react/globals": {
-      "count": 2
     }
   },
   "web/app/components/base/prompt-editor/__tests__/prompt-editor-content.spec.tsx": {
@@ -3446,11 +3436,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/components/rag-pipeline-header/__tests__/run-mode.spec.tsx": {
-    "react/globals": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/rag-pipeline-header/publisher/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -3624,11 +3609,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 4
-    }
-  },
-  "web/app/components/snippets/components/snippet-header/__tests__/run-mode.spec.tsx": {
-    "react/globals": {
-      "count": 1
     }
   },
   "web/app/components/snippets/components/snippet-header/run-mode.tsx": {
@@ -4024,9 +4004,6 @@
     }
   },
   "web/app/components/workflow/comment/mention-input.tsx": {
-    "react/refs": {
-      "count": 3
-    },
     "typescript/no-floating-promises": {
       "count": 2
     },

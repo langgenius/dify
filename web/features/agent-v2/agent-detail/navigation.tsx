@@ -45,7 +45,6 @@ type AgentDetailNavItem = {
   href: string
   icon: string
   activeIcon: string
-  requiresPublishedAgent?: boolean
 }
 const getAgentDetailNavigation = (agentId: string): AgentDetailNavItem[] => [
   {
@@ -59,7 +58,6 @@ const getAgentDetailNavigation = (agentId: string): AgentDetailNavItem[] => [
     href: getAgentDetailPath(agentId, 'evaluation'),
     icon: 'i-ri-flask-line',
     activeIcon: 'i-ri-flask-fill',
-    requiresPublishedAgent: true,
   },
   {
     labelKey: 'agentDetail.sections.access',
@@ -261,7 +259,6 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
             name={t(($) => $[item.labelKey])}
             href={item.href}
             pathname={pathname}
-            disabled={item.requiresPublishedAgent && agent?.access_ready !== true}
           />
         ))}
       </nav>

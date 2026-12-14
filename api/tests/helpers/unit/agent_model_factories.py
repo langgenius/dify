@@ -1,10 +1,16 @@
 """Model factories used by Agent repository and application-flow tests."""
 
+from uuid import uuid4
+
+from sqlalchemy.orm import Session
+
 from models.account import Account
 from models.agent import Agent, AgentConfigSnapshot, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource, ConversationStatus
 from models.model import App, AppMode, Conversation
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
+from models.tools import ToolFile
 from models.workflow import Workflow
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_workflow
 
@@ -62,6 +68,47 @@ def make_test_agent_snapshot(
         config_snapshot=agent_soul or agent_soul_with_model(),
         created_by="account-1",
     )
+
+
+def add_bound_workspace_skill(
+    session: Session, *, agent: Agent, snapshot_id: str | None, name: str, size: int = 123
+) -> ToolFile:
+    """Stage a published Skill and its binding, using None for the Agent draft. Return its file for storage tests."""
+    file = ToolFile(
+        tenant_id=agent.tenant_id,
+        user_id="account-1",
+        conversation_id=None,
+        file_key=f"tools/{name}.zip",
+        mimetype="application/zip",
+        name=f"{name}.zip",
+        size=size,
+    )
+    skill = Skill(
+        id=str(uuid4()),
+        tenant_id=agent.tenant_id,
+        name=name,
+        display_name=name,
+        description="Unpublished changes",
+        latest_published_version_id=str(uuid4()),
+    )
+    version = SkillVersion(
+        id=skill.latest_published_version_id,
+        skill_id=skill.id,
+        version_number=1,
+        manifest=SkillVersionManifest(files=[], name=name, description="Published description"),
+        archive_tool_file_id=file.id,
+        archive_size=size,
+        hash_code=f"hash-{name}",
+    )
+    binding = (
+        AgentSkillBinding(tenant_id=agent.tenant_id, agent_id=agent.id, skill_id=skill.id, priority=0)
+        if snapshot_id is None
+        else AgentSkillBindingSnapshot(
+            tenant_id=agent.tenant_id, agent_id=agent.id, skill_id=skill.id, priority=0, config_snapshot_id=snapshot_id
+        )
+    )
+    session.add_all([skill, version, file, binding])
+    return file
 
 
 def make_test_agent_conversation(

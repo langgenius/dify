@@ -1445,6 +1445,34 @@ describe('useChecklistBeforePublish', () => {
     })
   })
 
+  // spec: agent-v2-workflow-execution/correct-an-unsupported-task-reference
+  it('blocks preview and publication of unsupported built-in Agent task variables', async () => {
+    const data = {
+      type: BlockEnum.Agent,
+      agent_node_kind: 'dify_agent',
+      version: '2',
+      agent_binding: { binding_type: 'roster_agent', agent_id: 'agent-1' },
+      agent_task: 'Review {{#sys.user_id#}}',
+    }
+    const { wrapper } = createChecklistWrapper({
+      nodes: [createInputNode(), createNode({ id: 'agent', data })],
+      edges: [createEdge({ source: 'start', target: 'agent' })],
+    })
+    const { result } = renderHook(
+      () => ({ run: useWorkflowRunValidation(), publish: useChecklistBeforePublish() }),
+      { wrapper },
+    )
+    const error = 'workflow.nodes.agent.task.unsupportedVariables:{"variables":"sys.user_id"}'
+    expect(
+      result.current.run.warningNodes.find((item) => item.id === 'agent')?.errorMessages,
+    ).toEqual([error])
+    await act(async () => {
+      expect(result.current.run.validateBeforeRun()).toBe(false)
+      expect(await result.current.publish.handleCheckBeforePublish()).toBe(false)
+    })
+    expect(await screen.findByText(`[Node agent] ${error}`)).toBeVisible()
+  })
+
   it('rejects an invalid legacy Agent using the real catalog and graph', async () => {
     const graph = buildLegacyAgentGraph()
     const { wrapper } = createChecklistWrapper(graph)

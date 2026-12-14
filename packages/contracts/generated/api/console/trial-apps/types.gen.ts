@@ -2017,7 +2017,7 @@ export type GetTrialAppsByAppIdExportResponse =
 export type PostTrialAppsByAppIdFilesUploadData = {
   body: {
     file: Blob | File
-    source?: 'datasets'
+    source?: 'datasets' | 'knowledge_pipeline'
   }
   path: {
     app_id: string

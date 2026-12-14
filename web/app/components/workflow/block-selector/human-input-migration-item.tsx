@@ -41,7 +41,9 @@ export function HumanInputMigrationItem({
     >
       <PopoverTrigger
         openOnHover
+        // oxlint-disable-next-line dify/no-overlay-delay-override -- Row in the block list; matches the PreviewCard rows around it.
         delay={150}
+        // oxlint-disable-next-line dify/no-overlay-delay-override -- Row in the block list; matches the PreviewCard rows around it.
         closeDelay={150}
         aria-describedby={reasonId}
         className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 text-start focus-visible:-outline-offset-2"

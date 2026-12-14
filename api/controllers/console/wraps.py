@@ -15,6 +15,7 @@ from controllers.common.rbac import RBACPermission, RBACResourceScope
 from controllers.common.wraps import rbac_permission_required
 from controllers.console.auth.error import AuthenticationFailedError, EmailCodeError
 from controllers.console.error import PaidPlanRequiredError
+from controllers.console.file_upload_source import FileUploadSource
 from controllers.console.workspace.error import AccountNotInitializedError
 from core.db.session_factory import session_factory
 from enums import CloudPlan, DeploymentEdition
@@ -215,6 +216,54 @@ def evaluation_paid_plan_required[**P, R](view: Callable[P, R]) -> Callable[P, R
     return document_errors(evaluation_plan_decorated, PaidPlanRequiredError)
 
 
+def _require_workspace_paid_plan(entitlement_check: Callable[[str], bool]) -> None:
+    _, tenant_id = current_account_with_tenant()
+    try:
+        allowed = entitlement_check(tenant_id)
+    except BillingError as exc:
+        raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+    if not allowed:
+        raise PaidPlanRequiredError()
+
+
+def local_plugin_package_paid_plan_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Admit a non-marketplace plugin package upload, install, or upgrade only when entitled.
+
+    Covers local package/bundle and GitHub release package paths.
+
+    Preconditions: the caller has authenticated and initialized an active workspace.
+    Postconditions: outside Cloud and on Cloud paid plans, delegates to ``view`` unchanged;
+    on Cloud Sandbox raises ``PaidPlanRequiredError`` (403) before reading uploads, downloading
+    packages, or contacting the plugin daemon; on ``BillingError`` raises ``ServiceUnavailable``
+    (503) so the check fails closed without mutating state.
+    """
+
+    @wraps(view)
+    def local_plugin_package_plan_decorated(*args: P.args, **kwargs: P.kwargs):
+        _require_workspace_paid_plan(FeatureService.can_install_local_plugin_package)
+        return view(*args, **kwargs)
+
+    return document_errors(local_plugin_package_plan_decorated, PaidPlanRequiredError)
+
+
+def plugin_debugging_paid_plan_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Admit a plugin remote-debugging key request only when the workspace is entitled.
+
+    Preconditions: the caller has authenticated and initialized an active workspace.
+    Postconditions: outside Cloud and on Cloud paid plans, delegates to ``view`` unchanged;
+    on Cloud Sandbox raises ``PaidPlanRequiredError`` (403) before requesting a debugging key
+    from the plugin daemon; on ``BillingError`` raises ``ServiceUnavailable`` (503) so the
+    check fails closed without mutating state.
+    """
+
+    @wraps(view)
+    def plugin_debugging_plan_decorated(*args: P.args, **kwargs: P.kwargs):
+        _require_workspace_paid_plan(FeatureService.can_debug_plugin)
+        return view(*args, **kwargs)
+
+    return document_errors(plugin_debugging_plan_decorated, PaidPlanRequiredError)
+
+
 def cloud_edition_billing_paid_plan_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     @wraps(view)
     def decorated(*args: P.args, **kwargs: P.kwargs):
@@ -253,13 +302,9 @@ def cloud_edition_billing_resource_check[**P, R](resource: str) -> Callable[[Cal
             elif resource == "apps" and 0 < apps.limit <= apps.size:
                 abort(403, "The number of apps has reached the limit of your subscription.")
             elif resource == "documents" and 0 < documents_upload_quota.limit <= documents_upload_quota.size:
-                # The api of file upload is used in the multiple places,
-                # so we need to check the source of the request from datasets
-                source = request.args.get("source") or request.form.get("source")
-                if source == "datasets":
+                # Shared upload routes charge only uploads for knowledge ingestion.
+                if FileUploadSource.from_request() is not None:
                     abort(403, "The number of documents has reached the limit of your subscription.")
-                else:
-                    return view(*args, **kwargs)
             elif resource == "workspace_custom" and not features.can_replace_logo:
                 abort(403, "The workspace custom feature has reached the limit of your subscription.")
             elif resource == "annotation" and 0 < annotation_quota_limit.limit < annotation_quota_limit.size:

@@ -88,7 +88,7 @@ export default function ResourcePicker({
                   type="button"
                   onClick={() => onToggle(resource)}
                   disabled={!resource.available && !checked}
-                  className="max-w-full truncate text-start system-sm-medium text-text-secondary focus-visible:outline-2"
+                  className="max-w-full truncate text-start system-sm-medium text-text-secondary outline-offset-0 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid"
                 />
               }
             >
@@ -168,7 +168,7 @@ export default function ResourcePicker({
                           return next
                         })
                       }
-                      className="flex min-h-10 w-full items-center gap-3 rounded py-1.5 text-start focus-visible:outline-2"
+                      className="flex min-h-10 w-full items-center gap-3 rounded py-1.5 text-start outline-offset-0 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid"
                     />
                   }
                 >

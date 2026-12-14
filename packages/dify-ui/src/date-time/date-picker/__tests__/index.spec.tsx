@@ -96,6 +96,37 @@ it('preserves localized today and selection semantics in the styled day button',
   }
 })
 
+it('separates the focus outline from the selected day fill with an inner band', async () => {
+  const screen = await render(
+    <div>
+      <DatePicker defaultValue="2025-01-15">
+        <DatePickerLabel>Date</DatePickerLabel>
+        <DatePickerTrigger />
+        <DatePickerContent />
+      </DatePicker>
+      <span data-testid="token" style={{ color: 'var(--color-components-button-primary-text)' }} />
+    </div>,
+  )
+  const bandColor = getComputedStyle(screen.getByTestId('token').element()).color
+  const trigger = screen.getByRole('button', { name: /^Date / })
+  trigger.element().focus()
+  await userEvent.keyboard('{Enter}')
+
+  const selected = screen.getByRole('button', { name: /Wednesday, January 15th, 2025/ })
+  await expect.element(selected).toHaveFocus()
+  expect(selected.element().matches(':focus-visible')).toBe(true)
+  const selectedStyle = getComputedStyle(selected.element())
+  expect(selectedStyle.outlineStyle).toBe('solid')
+  expect(selectedStyle.boxShadow).toContain(`${bandColor} 0px 0px 0px 1px inset`)
+
+  await userEvent.keyboard('{ArrowRight}')
+  const nextDay = screen.getByRole('button', { name: /Thursday, January 16th, 2025/ })
+  await expect.element(nextDay).toHaveFocus()
+  const nextDayStyle = getComputedStyle(nextDay.element())
+  expect(nextDayStyle.outlineStyle).toBe('solid')
+  expect(nextDayStyle.boxShadow).not.toContain('inset')
+})
+
 it('updates a controlled date via keyboard navigation and returns focus to the trigger', async () => {
   function ControlledDatePicker() {
     const [value, setValue] = React.useState<string | null>('2025-01-15')

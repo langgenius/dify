@@ -2439,7 +2439,7 @@ export const zGetTrialAppsByAppIdExportResponse = z.union([
 
 export const zPostTrialAppsByAppIdFilesUploadBody = z.object({
   file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
-  source: z.enum(['datasets']).optional(),
+  source: z.enum(['datasets', 'knowledge_pipeline']).optional(),
 })
 
 export const zPostTrialAppsByAppIdFilesUploadPath = z.object({
