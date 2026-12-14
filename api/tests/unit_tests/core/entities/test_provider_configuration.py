@@ -1106,6 +1106,69 @@ class TestEntitiesProviderConfigurationCases:
         configuration_cache.assert_not_called()
 
     @staticmethod
+    # spec: credential-management/ee-activate-the-first-assigned-provider-credential
+    def test_activate_assigned_credential_initializes_provider(sqlite_provider_session: Session) -> None:
+        configuration = _build_provider_configuration()
+        configuration.preferred_provider_type = ProviderType.SYSTEM
+        credential = _provider_credential(sqlite_provider_session, name="Assigned")
+        credential_id = credential.id
+
+        with _mock_cache_boundaries() as (credentials_cache, configuration_cache):
+            configuration.switch_active_provider_credential(credential_id, initialize_if_missing=True)
+            configuration.switch_active_provider_credential(credential_id, initialize_if_missing=True)
+
+        sqlite_provider_session.expire_all()
+        provider = sqlite_provider_session.scalars(select(Provider).where(Provider.tenant_id == "tenant-1")).one()
+        preference = sqlite_provider_session.scalars(
+            select(TenantPreferredModelProvider).where(TenantPreferredModelProvider.tenant_id == "tenant-1")
+        ).one()
+        assert provider.credential_id == credential_id
+        assert provider.is_valid
+        assert preference.preferred_provider_type == ProviderType.CUSTOM
+        assert credentials_cache.return_value.delete.call_count == 2
+        assert configuration_cache.call_count == 2
+
+    @staticmethod
+    # spec: credential-management/ee-activate-the-first-assigned-custom-model-credential
+    def test_activate_assigned_custom_model_credential_initializes_model(sqlite_provider_session: Session) -> None:
+        configuration = _build_provider_configuration()
+        credential_id = _model_credential(sqlite_provider_session, name="Assigned").id
+
+        with _mock_cache_boundaries() as (credentials_cache, configuration_cache):
+            configuration.switch_custom_model_credential(
+                ModelType.LLM, "gpt-4o", credential_id, initialize_if_missing=True
+            )
+            configuration.switch_custom_model_credential(
+                ModelType.LLM, "gpt-4o", credential_id, initialize_if_missing=True
+            )
+
+        model = sqlite_provider_session.scalars(select(ProviderModel)).one()
+        assert model.model_name == "gpt-4o"
+        assert model.tenant_id == "tenant-1"
+        assert model.is_valid
+        assert model.credential_id == credential_id
+        assert credentials_cache.return_value.delete.call_count == 2
+        assert configuration_cache.call_count == 2
+
+    @staticmethod
+    # spec: credential-management/ee-reject-activation-using-another-workspaces-credential
+    def test_activate_assigned_credential_rejects_other_workspace(sqlite_provider_session: Session) -> None:
+        configuration = _build_provider_configuration()
+        credential = _provider_credential(sqlite_provider_session, name="Other workspace")
+        credential.tenant_id = "tenant-2"
+        sqlite_provider_session.commit()
+
+        with (
+            _mock_cache_boundaries() as (credentials_cache, configuration_cache),
+            pytest.raises(ValueError, match="Credential record not found"),
+        ):
+            configuration.switch_active_provider_credential(credential.id, initialize_if_missing=True)
+
+        assert sqlite_provider_session.scalars(select(Provider)).first() is None
+        credentials_cache.assert_not_called()
+        configuration_cache.assert_not_called()
+
+    @staticmethod
     def test_deleting_active_provider_credential_switches_preference_to_system(
         sqlite_provider_session: Session,
     ) -> None:
