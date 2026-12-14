@@ -1,13 +1,21 @@
 import io
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
+from http import HTTPStatus
 from inspect import unwrap
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from flask import Flask
+from flask import Blueprint, Flask
+from flask.testing import FlaskClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.datastructures import FileStorage
+from werkzeug.test import TestResponse
 
+from constants import HEADER_NAME_CSRF_TOKEN
 from controllers.common.errors import AccessDeniedError
 from controllers.console.workspace.plugin import (
     ParserAsset,
@@ -67,9 +75,18 @@ from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
+from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
+from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
+from libs.datetime_utils import naive_utc_now
+from libs.external_api import ExternalApi
+from libs.passport import PassportService
+from libs.token import _real_cookie_name, generate_csrf_token
 from models.account import (
     Account,
+    AccountStatus,
+    Tenant,
+    TenantAccountJoin,
     TenantAccountRole,
     TenantPluginAutoUpgradeCategory,
     TenantPluginAutoUpgradeMode,
@@ -77,7 +94,10 @@ from models.account import (
     TenantPluginAutoUpgradeStrategySetting,
     TenantPluginDebugPermission,
     TenantPluginInstallPermission,
+    TenantPluginPermission,
 )
+from repositories.account.repository import SQLAlchemyAccountRepository
+from services.errors.billing import BillingUpstreamUnavailableError
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.controllers.error_body import raised_error
 from tests.helpers.unit.model_factories import make_account
@@ -687,7 +707,7 @@ class TestPluginUninstallApi:
 
 
 class TestPluginChangePermissionApi:
-    def test_change_permission_forbidden(self, app: Flask) -> None:
+    def test_change_permission_forbidden(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangePermissionApi()
         method = unwrap(api.post)
 
@@ -698,45 +718,69 @@ class TestPluginChangePermissionApi:
             "debug_permission": TenantPluginDebugPermission.EVERYONE,
         }
 
-        with (
-            app.test_request_context("/", json=payload),
-        ):
+        with app.test_request_context("/", json=payload):
             with pytest.raises(AccessDeniedError):
-                method(api, ParserPermissionChange(), "t1", user)
+                method(api, sqlite_session, ParserPermissionChange.model_validate(payload), "t1", user)
 
-    def test_change_permission_success(self, app: Flask) -> None:
+        saved = sqlite_session.scalar(select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == "t1"))
+        assert saved is None
+
+    def test_change_permission_success(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangePermissionApi()
         method = unwrap(api.post)
 
         user = _account()
 
         payload = {
-            "install_permission": TenantPluginInstallPermission.EVERYONE,
-            "debug_permission": TenantPluginDebugPermission.EVERYONE,
+            "install_permission": TenantPluginInstallPermission.ADMINS,
+            "debug_permission": TenantPluginDebugPermission.NOBODY,
         }
 
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.plugin.PluginPermissionService.change_permission", return_value=True),
-        ):
-            result = method(api, ParserPermissionChange(), "t1", user)
+        with app.test_request_context("/", json=payload):
+            result = method(api, sqlite_session, ParserPermissionChange.model_validate(payload), "t1", user)
 
         assert result["success"] is True
+        saved = sqlite_session.scalar(select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == "t1"))
+        assert saved is not None
+        assert saved.install_permission == TenantPluginInstallPermission.ADMINS
+        assert saved.debug_permission == TenantPluginDebugPermission.NOBODY
 
 
 class TestPluginFetchPermissionApi:
-    def test_fetch_permission_default(self, app: Flask) -> None:
+    def test_fetch_permission_default(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginFetchPermissionApi()
         method = unwrap(api.get)
 
-        with (
-            app.test_request_context("/"),
-            patch("controllers.console.workspace.plugin.PluginPermissionService.get_permission", return_value=None),
-        ):
-            result = method(api, "t1")
+        with app.test_request_context("/"):
+            result = method(api, sqlite_session, "t1")
 
         assert result["install_permission"] == TenantPluginInstallPermission.ADMINS
         assert result["debug_permission"] == TenantPluginDebugPermission.EVERYONE
+
+    def test_fetch_permission_saved_for_tenant(self, app: Flask, sqlite_session: Session) -> None:
+        api = PluginFetchPermissionApi()
+        method = unwrap(api.get)
+        sqlite_session.add_all(
+            [
+                TenantPluginPermission(
+                    tenant_id="t1",
+                    install_permission=TenantPluginInstallPermission.NOBODY,
+                    debug_permission=TenantPluginDebugPermission.ADMINS,
+                ),
+                TenantPluginPermission(
+                    tenant_id="t2",
+                    install_permission=TenantPluginInstallPermission.EVERYONE,
+                    debug_permission=TenantPluginDebugPermission.EVERYONE,
+                ),
+            ]
+        )
+        sqlite_session.commit()
+
+        with app.test_request_context("/"):
+            result = method(api, sqlite_session, "t1")
+
+        assert result["install_permission"] == TenantPluginInstallPermission.NOBODY
+        assert result["debug_permission"] == TenantPluginDebugPermission.ADMINS
 
 
 class TestPluginReadmeApi:
@@ -1298,7 +1342,7 @@ class TestPluginUpgradeFromGithubApi:
 
 
 class TestPluginChangeAutoUpgradeApi:
-    def test_success(self, app: Flask) -> None:
+    def test_success(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
 
@@ -1315,18 +1359,21 @@ class TestPluginChangeAutoUpgradeApi:
             },
         }
 
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginAutoUpgradeService.change_strategy", return_value=True
-            ) as change,
-        ):
-            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
+        with app.test_request_context("/", json=payload):
+            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
 
         assert result["success"] is True
-        change.assert_called_once()
+        saved = sqlite_session.scalar(
+            select(TenantPluginAutoUpgradeStrategy).where(
+                TenantPluginAutoUpgradeStrategy.tenant_id == "t1",
+                TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.TOOL,
+            )
+        )
+        assert saved is not None
+        assert saved.strategy_setting == TenantPluginAutoUpgradeStrategySetting.FIX_ONLY
+        assert saved.upgrade_mode == TenantPluginAutoUpgradeMode.EXCLUDE
 
-    def test_success_with_model_category_auto_upgrade(self, app: Flask) -> None:
+    def test_success_with_model_category_auto_upgrade(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
 
@@ -1343,19 +1390,22 @@ class TestPluginChangeAutoUpgradeApi:
             },
         }
 
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginAutoUpgradeService.change_strategy", return_value=True
-            ) as change,
-        ):
-            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
+        with app.test_request_context("/", json=payload):
+            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
 
         assert result["success"] is True
-        change.assert_called_once()
-        assert change.call_args.kwargs["category"] == TenantPluginAutoUpgradeCategory.MODEL
+        saved = sqlite_session.scalar(
+            select(TenantPluginAutoUpgradeStrategy).where(
+                TenantPluginAutoUpgradeStrategy.tenant_id == "t1",
+                TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.MODEL,
+            )
+        )
+        assert saved is not None
+        assert saved.strategy_setting == TenantPluginAutoUpgradeStrategySetting.LATEST
+        assert saved.upgrade_time_of_day == 3600
+        assert saved.upgrade_mode == TenantPluginAutoUpgradeMode.ALL
 
-    def test_auto_upgrade_fail(self, app: Flask) -> None:
+    def test_auto_upgrade_fail(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
 
@@ -1376,35 +1426,37 @@ class TestPluginChangeAutoUpgradeApi:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.plugin.PluginAutoUpgradeService.change_strategy", return_value=False),
         ):
-            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
+            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
 
         assert result["success"] is False
 
 
 class TestPluginFetchAutoUpgradeApi:
-    def test_success(self, app: Flask) -> None:
+    def test_returns_saved_strategy_for_tenant_and_category(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginFetchAutoUpgradeApi()
         method = unwrap(api.get)
-
-        auto_upgrade = TenantPluginAutoUpgradeStrategy(
-            tenant_id="t1",
-            category=TenantPluginAutoUpgradeCategory.TOOL,
-            strategy_setting=TenantPluginAutoUpgradeStrategySetting.FIX_ONLY,
-            upgrade_time_of_day=1,
-            upgrade_mode=TenantPluginAutoUpgradeMode.EXCLUDE,
-            exclude_plugins=[],
-            include_plugins=[],
+        sqlite_session.add_all(
+            TenantPluginAutoUpgradeStrategy(
+                tenant_id=tenant_id,
+                category=category,
+                strategy_setting=TenantPluginAutoUpgradeStrategySetting.FIX_ONLY,
+                upgrade_time_of_day=hour,
+                upgrade_mode=TenantPluginAutoUpgradeMode.EXCLUDE,
+                exclude_plugins=[],
+                include_plugins=[],
+            )
+            for tenant_id, category, hour in (
+                ("t1", TenantPluginAutoUpgradeCategory.TOOL, 1),
+                ("t2", TenantPluginAutoUpgradeCategory.TOOL, 2),
+                ("t1", TenantPluginAutoUpgradeCategory.MODEL, 3),
+            )
         )
+        sqlite_session.commit()
 
-        with (
-            app.test_request_context(f"/?category={TenantPluginAutoUpgradeCategory.TOOL.value}"),
-            patch(
-                "controllers.console.workspace.plugin.PluginAutoUpgradeService.get_strategy",
-                return_value=auto_upgrade,
-            ),
-        ):
+        with app.test_request_context(f"/?category={TenantPluginAutoUpgradeCategory.TOOL.value}"):
             result = method(
                 api,
+                sqlite_session,
                 ParserAutoUpgradeFetch.model_validate({"category": TenantPluginAutoUpgradeCategory.TOOL.value}),
                 "t1",
             )
@@ -1412,16 +1464,12 @@ class TestPluginFetchAutoUpgradeApi:
         assert result["category"] == TenantPluginAutoUpgradeCategory.TOOL
         assert result["auto_upgrade"]["upgrade_time_of_day"] == 1
 
-    def test_returns_disabled_settings_when_strategy_is_missing(self, app: Flask) -> None:
+    def test_returns_disabled_settings_when_strategy_is_missing(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginFetchAutoUpgradeApi()
         method = unwrap(api.get)
 
         with (
             app.test_request_context(f"/?category={TenantPluginAutoUpgradeCategory.MODEL.value}"),
-            patch(
-                "controllers.console.workspace.plugin.PluginAutoUpgradeService.get_strategy",
-                return_value=None,
-            ),
             patch(
                 "controllers.console.workspace.plugin.PluginAutoUpgradeService.default_upgrade_time_of_day",
                 return_value=78300,
@@ -1429,6 +1477,7 @@ class TestPluginFetchAutoUpgradeApi:
         ):
             result = method(
                 api,
+                sqlite_session,
                 ParserAutoUpgradeFetch.model_validate({"category": TenantPluginAutoUpgradeCategory.MODEL.value}),
                 "t1",
             )
@@ -1446,21 +1495,26 @@ class TestPluginFetchAutoUpgradeApi:
 
 
 class TestPluginAutoUpgradeExcludePluginApi:
-    def test_success(self, app: Flask) -> None:
+    def test_success(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginAutoUpgradeExcludePluginApi()
         method = unwrap(api.post)
 
         payload = {"plugin_id": "p", "category": TenantPluginAutoUpgradeCategory.TOOL.value}
 
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.plugin.PluginAutoUpgradeService.exclude_plugin", return_value=True),
-        ):
-            result = method(api, ParserExcludePlugin.model_validate(payload), "t1")
+        with app.test_request_context("/", json=payload):
+            result = method(api, sqlite_session, ParserExcludePlugin.model_validate(payload), "t1")
 
         assert result["success"] is True
+        saved = sqlite_session.scalar(
+            select(TenantPluginAutoUpgradeStrategy).where(
+                TenantPluginAutoUpgradeStrategy.tenant_id == "t1",
+                TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.TOOL,
+            )
+        )
+        assert saved is not None
+        assert saved.exclude_plugins == ["p"]
 
-    def test_fail(self, app: Flask) -> None:
+    def test_fail(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginAutoUpgradeExcludePluginApi()
         method = unwrap(api.post)
 
@@ -1470,6 +1524,392 @@ class TestPluginAutoUpgradeExcludePluginApi:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.plugin.PluginAutoUpgradeService.exclude_plugin", return_value=False),
         ):
-            result = method(api, ParserExcludePlugin.model_validate(payload), "t1")
+            result = method(api, sqlite_session, ParserExcludePlugin.model_validate(payload), "t1")
 
         assert result["success"] is False
+
+
+@dataclass(frozen=True)
+class _PluginSessionHarness:
+    client: FlaskClient
+    headers: dict[str, str]
+    tenant_id: str
+    session_factory: sessionmaker[Session]
+
+
+def _make_plugin_session_harness(
+    sqlite_session_factory: sessionmaker[Session],
+    config_overrides: Callable[..., None],
+    *,
+    role: TenantAccountRole = TenantAccountRole.OWNER,
+) -> _PluginSessionHarness:
+    config_overrides(
+        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
+        RBAC_ENABLED=False,
+        LOGIN_DISABLED=False,
+        SECRET_KEY="plugin-session-http-secret-at-least-32-bytes",
+        CONSOLE_API_URL="https://console.example.test",
+        CONSOLE_WEB_URL="https://console.example.test",
+    )
+    now = naive_utc_now()
+    with sqlite_session_factory.begin() as session:
+        account = Account(
+            email="plugin-owner@example.com",
+            name="Plugin owner",
+            status=AccountStatus.ACTIVE,
+            initialized_at=now,
+        )
+        account.last_active_at = now
+        tenant = Tenant(name="Plugin workspace")
+        session.add_all([account, tenant])
+        session.flush()
+        session.add(
+            TenantAccountJoin(
+                tenant_id=tenant.id,
+                account_id=account.id,
+                role=role,
+                current=True,
+            )
+        )
+        account_id, tenant_id = account.id, tenant.id
+
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
+    bind_account_loader(app, lambda uid: accounts.load_identity(uid, now=naive_utc_now()))
+    login_manager = DifyLoginManager()
+    login_manager.request_loader(load_user_from_request)
+    login_manager.unauthorized_handler(unauthorized_handler)
+    login_manager.init_app(app)
+
+    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+    api = ExternalApi(blueprint)
+    api.add_resource(PluginChangePermissionApi, "/workspaces/current/plugin/permission/change")
+    api.add_resource(PluginFetchPermissionApi, "/workspaces/current/plugin/permission/fetch")
+    api.add_resource(PluginChangeAutoUpgradeApi, "/workspaces/current/plugin/auto-upgrade/change")
+    api.add_resource(PluginAutoUpgradeExcludePluginApi, "/workspaces/current/plugin/auto-upgrade/exclude")
+    api.add_resource(PluginDebuggingKeyApi, "/workspaces/current/plugin/debugging-key")
+    api.add_resource(PluginUploadFromPkgApi, "/workspaces/current/plugin/upload/pkg")
+    api.add_resource(PluginUploadFromGithubApi, "/workspaces/current/plugin/upload/github")
+    api.add_resource(PluginUploadFromBundleApi, "/workspaces/current/plugin/upload/bundle")
+    api.add_resource(PluginInstallFromPkgApi, "/workspaces/current/plugin/install/pkg")
+    api.add_resource(PluginInstallFromGithubApi, "/workspaces/current/plugin/install/github")
+    api.add_resource(PluginUpgradeFromGithubApi, "/workspaces/current/plugin/upgrade/github")
+    app.register_blueprint(blueprint)
+
+    client = app.test_client()
+    csrf_token = generate_csrf_token(account_id)
+    client.set_cookie(_real_cookie_name("csrf_token"), csrf_token)
+    headers = {
+        "Authorization": f"Bearer {PassportService().issue({'user_id': account_id})}",
+        HEADER_NAME_CSRF_TOKEN: csrf_token,
+    }
+    return _PluginSessionHarness(
+        client=client,
+        headers=headers,
+        tenant_id=tenant_id,
+        session_factory=sqlite_session_factory,
+    )
+
+
+class TestPluginSessionRoutes:
+    def test_permission_fetch_and_change_use_request_scoped_sessions(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+
+        default_resp = harness.client.get(
+            "/console/api/workspaces/current/plugin/permission/fetch",
+            headers=harness.headers,
+        )
+        assert default_resp.status_code == HTTPStatus.OK
+        assert default_resp.get_json() == {
+            "install_permission": TenantPluginInstallPermission.ADMINS,
+            "debug_permission": TenantPluginDebugPermission.EVERYONE,
+        }
+
+        change_resp = harness.client.post(
+            "/console/api/workspaces/current/plugin/permission/change",
+            headers=harness.headers,
+            json={
+                "install_permission": TenantPluginInstallPermission.NOBODY,
+                "debug_permission": TenantPluginDebugPermission.ADMINS,
+            },
+        )
+        assert change_resp.status_code == HTTPStatus.OK
+        assert change_resp.get_json() == {"success": True}
+
+        fetched_resp = harness.client.get(
+            "/console/api/workspaces/current/plugin/permission/fetch",
+            headers=harness.headers,
+        )
+        assert fetched_resp.status_code == HTTPStatus.OK
+        assert fetched_resp.get_json() == {
+            "install_permission": TenantPluginInstallPermission.NOBODY,
+            "debug_permission": TenantPluginDebugPermission.ADMINS,
+        }
+
+    def test_permission_change_rejects_non_admin_without_writing(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(
+            sqlite_session_factory,
+            config_overrides,
+            role=TenantAccountRole.NORMAL,
+        )
+
+        resp = harness.client.post(
+            "/console/api/workspaces/current/plugin/permission/change",
+            headers=harness.headers,
+            json={
+                "install_permission": TenantPluginInstallPermission.EVERYONE,
+                "debug_permission": TenantPluginDebugPermission.EVERYONE,
+            },
+        )
+        assert resp.status_code == HTTPStatus.FORBIDDEN
+        with harness.session_factory() as verify_session:
+            assert (
+                verify_session.scalar(
+                    select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == harness.tenant_id)
+                )
+                is None
+            )
+
+    def test_auto_upgrade_change_and_exclude_persist_through_with_session(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+
+        change_resp = harness.client.post(
+            "/console/api/workspaces/current/plugin/auto-upgrade/change",
+            headers=harness.headers,
+            json={
+                "category": TenantPluginAutoUpgradeCategory.TOOL.value,
+                "auto_upgrade": {
+                    "strategy_setting": TenantPluginAutoUpgradeStrategySetting.LATEST,
+                    "upgrade_time_of_day": 7200,
+                    "upgrade_mode": TenantPluginAutoUpgradeMode.EXCLUDE,
+                    "exclude_plugins": ["author/alpha"],
+                    "include_plugins": [],
+                },
+            },
+        )
+        assert change_resp.status_code == HTTPStatus.OK
+        assert change_resp.get_json() == {"success": True}
+
+        exclude_resp = harness.client.post(
+            "/console/api/workspaces/current/plugin/auto-upgrade/exclude",
+            headers=harness.headers,
+            json={
+                "plugin_id": "author/beta",
+                "category": TenantPluginAutoUpgradeCategory.TOOL.value,
+            },
+        )
+        assert exclude_resp.status_code == HTTPStatus.OK
+        assert exclude_resp.get_json() == {"success": True}
+
+        with harness.session_factory() as verify_session:
+            strategy = verify_session.scalar(
+                select(TenantPluginAutoUpgradeStrategy).where(
+                    TenantPluginAutoUpgradeStrategy.tenant_id == harness.tenant_id,
+                    TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.TOOL,
+                )
+            )
+            assert strategy is not None
+            assert strategy.strategy_setting == TenantPluginAutoUpgradeStrategySetting.LATEST
+            assert strategy.upgrade_time_of_day == 7200
+            assert strategy.exclude_plugins == ["author/alpha", "author/beta"]
+
+
+_LOCAL_PLUGIN_PACKAGE_ROUTES = (
+    ("/console/api/workspaces/current/plugin/debugging-key", "PluginService.get_debugging_key"),
+    ("/console/api/workspaces/current/plugin/upload/pkg", "PluginService.upload_pkg"),
+    ("/console/api/workspaces/current/plugin/upload/github", "PluginService.upload_pkg_from_github"),
+    ("/console/api/workspaces/current/plugin/upload/bundle", "PluginService.upload_bundle"),
+    ("/console/api/workspaces/current/plugin/install/pkg", "PluginService.install_from_local_pkg"),
+    ("/console/api/workspaces/current/plugin/install/github", "PluginService.install_from_github"),
+    ("/console/api/workspaces/current/plugin/upgrade/github", "PluginService.upgrade_plugin_with_github"),
+)
+
+
+class TestLocalPluginPackagePaidPlanRoutes:
+    def _request_local_plugin_route(self, harness: _PluginSessionHarness, route: str) -> TestResponse:
+        if route == "/console/api/workspaces/current/plugin/debugging-key":
+            return harness.client.get(route, headers=harness.headers)
+        if route == "/console/api/workspaces/current/plugin/upload/pkg":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                data={"pkg": (io.BytesIO(b"pkg-bytes"), "demo.difypkg")},
+                content_type="multipart/form-data",
+            )
+        if route == "/console/api/workspaces/current/plugin/upload/bundle":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                data={"bundle": (io.BytesIO(b"bundle-bytes"), "demo.difybndl")},
+                content_type="multipart/form-data",
+            )
+        if route == "/console/api/workspaces/current/plugin/upload/github":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                json={"repo": "acme/demo", "version": "v1.0.0", "package": "demo.difypkg"},
+            )
+        if route == "/console/api/workspaces/current/plugin/install/github":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                json={
+                    "plugin_unique_identifier": "acme/demo:1.0.0@checksum",
+                    "repo": "acme/demo",
+                    "version": "v1.0.0",
+                    "package": "demo.difypkg",
+                },
+            )
+        if route == "/console/api/workspaces/current/plugin/upgrade/github":
+            return harness.client.post(
+                route,
+                headers=harness.headers,
+                json={
+                    "original_plugin_unique_identifier": "acme/demo:1.0.0@checksum",
+                    "new_plugin_unique_identifier": "acme/demo:1.1.0@checksum",
+                    "repo": "acme/demo",
+                    "version": "v1.1.0",
+                    "package": "demo.difypkg",
+                },
+            )
+        return harness.client.post(
+            route,
+            headers=harness.headers,
+            json={"plugin_unique_identifiers": ["acme/demo:1.0.0@checksum"]},
+        )
+
+    @pytest.mark.parametrize(("route", "service_target"), _LOCAL_PLUGIN_PACKAGE_ROUTES)
+    # spec: plugin-management/cloud-sandbox-cannot-upload-or-install-local-packages
+    def test_cloud_sandbox_is_blocked_before_calling_plugin_service(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        route: str,
+        service_target: str,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+
+        with (
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                return_value=CloudPlan.SANDBOX,
+            ) as get_workspace_plan,
+            patch(f"controllers.console.workspace.plugin.{service_target}") as service_mock,
+        ):
+            resp = self._request_local_plugin_route(harness, route)
+
+        assert resp.status_code == HTTPStatus.FORBIDDEN
+        payload = resp.get_json()
+        assert payload is not None
+        assert payload["code"] == "paid_plan_required"
+        get_workspace_plan.assert_called_once_with(harness.tenant_id)
+        service_mock.assert_not_called()
+
+    @pytest.mark.parametrize("plan", [CloudPlan.PROFESSIONAL, CloudPlan.TEAM])
+    @pytest.mark.parametrize(("route", "service_target"), _LOCAL_PLUGIN_PACKAGE_ROUTES)
+    # spec: plugin-management/cloud-paid-workspace-can-upload-and-install-local-packages
+    def test_cloud_paid_plan_is_allowed_to_reach_plugin_service(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        plan: CloudPlan,
+        route: str,
+        service_target: str,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+        service_return_value: Any = "debug-key" if service_target == "PluginService.get_debugging_key" else {"ok": True}
+
+        with (
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                return_value=plan,
+            ) as get_workspace_plan,
+            patch(
+                f"controllers.console.workspace.plugin.{service_target}",
+                return_value=service_return_value,
+            ) as service_mock,
+        ):
+            resp = self._request_local_plugin_route(harness, route)
+
+        assert resp.status_code == HTTPStatus.OK
+        if service_target == "PluginService.get_debugging_key":
+            payload = resp.get_json()
+            assert payload is not None
+            assert payload["key"] == "debug-key"
+        else:
+            assert resp.get_json() == {"ok": True}
+        get_workspace_plan.assert_called_once_with(harness.tenant_id)
+        service_mock.assert_called_once()
+
+    @pytest.mark.parametrize(("route", "service_target"), _LOCAL_PLUGIN_PACKAGE_ROUTES)
+    # spec: plugin-management/cloud-billing-outage-fails-closed-for-local-packages
+    def test_cloud_billing_outage_fails_closed_before_calling_plugin_service(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        route: str,
+        service_target: str,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+
+        with (
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                side_effect=BillingUpstreamUnavailableError("billing unavailable"),
+            ),
+            patch(f"controllers.console.workspace.plugin.{service_target}") as service_mock,
+        ):
+            resp = self._request_local_plugin_route(harness, route)
+
+        assert resp.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        service_mock.assert_not_called()
+
+    @pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE])
+    @pytest.mark.parametrize(("route", "service_target"), _LOCAL_PLUGIN_PACKAGE_ROUTES)
+    # spec: plugin-management/community-and-enterprise-skip-billing-for-local-packages
+    def test_non_cloud_editions_skip_billing_lookup(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        edition: DeploymentEdition,
+        route: str,
+        service_target: str,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+        config_overrides(DEPLOYMENT_EDITION=edition)
+        service_return_value: Any = "debug-key" if service_target == "PluginService.get_debugging_key" else {"ok": True}
+
+        with (
+            patch("controllers.console.wraps._is_setup_completed", return_value=True),
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                side_effect=AssertionError("billing must not be queried outside cloud"),
+            ),
+            patch(
+                f"controllers.console.workspace.plugin.{service_target}",
+                return_value=service_return_value,
+            ) as service_mock,
+        ):
+            resp = self._request_local_plugin_route(harness, route)
+
+        assert resp.status_code == HTTPStatus.OK
+        if service_target == "PluginService.get_debugging_key":
+            payload = resp.get_json()
+            assert payload is not None
+            assert payload["key"] == "debug-key"
+        else:
+            assert resp.get_json() == {"ok": True}
+        service_mock.assert_called_once()

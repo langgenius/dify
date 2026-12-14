@@ -220,7 +220,7 @@ def install_vector(
             *,
             attributes: list[str],
             session: Session | None,
-            configuration: VectorConfiguration,
+            vector_type: str,
         ) -> None:
             assert (
                 dataset.id,
@@ -235,11 +235,12 @@ def install_vector(
                 IndexTechniqueType.HIGH_QUALITY,
                 "provider",
                 "model",
-                "binding-1",
+                None,
             )
             assert session is None
             assert pool.checkedout() == 0
-            assert configuration == VectorConfiguration("qdrant", "annotations")
+            assert vector_type == "qdrant"
+            assert dataset.index_struct_dict == {"type": "qdrant", "vector_store": {"class_prefix": "annotations"}}
             assert attributes == ["doc_id", "annotation_id", "app_id"]
 
         def search_by_vector(
@@ -252,30 +253,6 @@ def install_vector(
 
     monkeypatch.setattr(retrieval_gateway, "Vector", Vector)
     return AnnotationReplyService(AnnotationReplyRepository(store.sessions), AnnotationVectorRetrieval())
-
-
-def test_query_returns_none_when_annotation_setting_is_missing(
-    annotation_store: AnnotationStore,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    with annotation_store.sessions.begin() as session:
-        setting = session.get(AppAnnotationSetting, "setting-1")
-        assert setting is not None
-        session.delete(setting)
-
-    assert query(install_vector(monkeypatch, annotation_store)) is None
-
-
-def test_query_returns_none_when_collection_binding_is_missing(
-    annotation_store: AnnotationStore,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    with annotation_store.sessions.begin() as session:
-        binding = session.get(DatasetCollectionBinding, "binding-1")
-        assert binding is not None
-        session.delete(binding)
-
-    assert query(install_vector(monkeypatch, annotation_store)) is None
 
 
 @pytest.mark.parametrize("source", list(ConversationFromSource))

@@ -4,6 +4,7 @@ import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
   DatePickerLabel,
   DatePickerTrigger,
 } from '@langgenius/dify-ui/date-picker'
@@ -11,6 +12,7 @@ import {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
   DateTimePickerLabel,
   DateTimePickerTrigger,
 } from '@langgenius/dify-ui/date-time-picker'
@@ -20,6 +22,7 @@ import {
   TimePicker,
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
   TimePickerLabel,
   TimePickerTrigger,
 } from '@langgenius/dify-ui/time-picker'
@@ -42,8 +45,10 @@ const families = [
       return (
         <DatePicker name="fallback" defaultValue={empty ? null : '2025-01-15'} {...props}>
           <DatePickerLabel>Departure</DatePickerLabel>
-          <DatePickerTrigger />
-          <DatePickerClear aria-label="Clear departure" />
+          <DatePickerGroup>
+            <DatePickerTrigger />
+            <DatePickerClear aria-label="Clear departure" />
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>
       )
@@ -63,8 +68,10 @@ const families = [
       return (
         <TimePicker name="fallback" defaultValue={empty ? null : '13:30'} {...props}>
           <TimePickerLabel>Departure</TimePickerLabel>
-          <TimePickerTrigger />
-          <TimePickerClear aria-label="Clear departure" />
+          <TimePickerGroup>
+            <TimePickerTrigger />
+            <TimePickerClear aria-label="Clear departure" />
+          </TimePickerGroup>
           <TimePickerContent />
         </TimePicker>
       )
@@ -91,8 +98,10 @@ const families = [
           {...props}
         >
           <DateTimePickerLabel>Departure</DateTimePickerLabel>
-          <DateTimePickerTrigger />
-          <DateTimePickerClear aria-label="Clear departure" />
+          <DateTimePickerGroup>
+            <DateTimePickerTrigger />
+            <DateTimePickerClear aria-label="Clear departure" />
+          </DateTimePickerGroup>
           <DateTimePickerContent />
         </DateTimePicker>
       )
@@ -120,7 +129,10 @@ function ObservedField({ children, ...props }: React.ComponentProps<typeof Field
   )
 }
 function stateOf(screen: Awaited<ReturnType<typeof render>>) {
-  return JSON.parse(screen.getByTestId('field-state').element().textContent!)
+  return JSON.parse(screen.getByTestId('field-state').element().textContent ?? '') as Record<
+    string,
+    unknown
+  >
 }
 
 it.each(families)(
@@ -184,7 +196,7 @@ it.each(families)(
 it.each(families)(
   '$name validates committed changes, leaves drafts untouched, and resets the field',
   async (family) => {
-    const changed = vi.fn()
+    const changed = vi.fn<NonNullable<ExampleProps['onValueChange']>>()
     const validate = vi.fn(() => null)
     const screen = await render(
       <Form aria-label="Booking" validationMode="onChange">
@@ -204,14 +216,14 @@ it.each(families)(
       })
       .element()
     await family.choose(screen)
-    expect(changed).toHaveBeenCalledExactlyOnceWith(
-      expect.anything(),
+    expect(changed).toHaveBeenCalledOnce()
+    expect(changed.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({
         reason: 'item-press',
-        event: expect.any(Event),
         trigger: commitButton,
       }),
     )
+    expect(changed.mock.calls[0]?.[1].event).toBeInstanceOf(Event)
     expect(stateOf(screen)).toMatchObject({ dirty: true, filled: true })
     expect(validate).toHaveBeenCalled()
     expect(
@@ -220,16 +232,21 @@ it.each(families)(
       ),
     ).toBe(family.next)
     await screen.getByRole('button', { name: 'Reset booking' }).click()
+    await expect
+      .poll(() =>
+        new FormData(
+          screen.getByRole('form', { name: 'Booking' }).element() as HTMLFormElement,
+        ).get('departure'),
+      )
+      .toBe(family.serialized)
+    await expect
+      .poll(() => stateOf(screen))
+      .toMatchObject({ dirty: false, touched: false, filled: true })
     expect(changed).toHaveBeenLastCalledWith(
       family.initial,
-      expect.objectContaining({ reason: 'reset', event: expect.any(Event) }),
+      expect.objectContaining({ reason: 'reset' }),
     )
-    expect(
-      new FormData(screen.getByRole('form', { name: 'Booking' }).element() as HTMLFormElement).get(
-        'departure',
-      ),
-    ).toBe(family.serialized)
-    expect(stateOf(screen)).toMatchObject({ dirty: false, touched: false, filled: true })
+    expect(changed.mock.calls.at(-1)?.[1].event).toBeInstanceOf(Event)
   },
 )
 
@@ -456,9 +473,9 @@ it.each([false, true])(
     expect(validate).not.toHaveBeenCalled()
     await userEvent.tab()
     await expect.element(screen.getByRole('button', { name: 'Next field' })).toHaveFocus()
+    await expect.element(screen.getByText('Choose another date.', { exact: true })).toBeVisible()
     expect(validate).toHaveBeenCalledExactlyOnceWith('2025-01-15', { departure: '2025-01-15' })
     expect(stateOf(screen)).toMatchObject({ focused: false, touched: true })
-    await expect.element(screen.getByText('Choose another date.', { exact: true })).toBeVisible()
   },
 )
 
@@ -505,8 +522,8 @@ it('validates on leaving the complete picker, not when focus enters its portalle
   expect(stateOf(screen)).toMatchObject({ dirty: false, touched: false, focused: true })
   await screen.getByText('Next field', { exact: true }).click()
   await expect.element(screen.getByRole('button', { name: 'Next field' })).toHaveFocus()
-  expect(validate).toHaveBeenCalledExactlyOnceWith('13:30', { departure: '13:30' })
   await expect.element(screen.getByText('Choose another time.', { exact: true })).toBeVisible()
+  expect(validate).toHaveBeenCalledExactlyOnceWith('13:30', { departure: '13:30' })
   const trigger = screen.getByRole('button', { name: /^Departure / })
   await expect.element(trigger).toHaveAttribute('data-invalid')
   expect(stateOf(screen)).toMatchObject({ touched: true, focused: false, dirty: false })
@@ -581,10 +598,12 @@ it('preserves the current value and dirty state when reset is canceled by the pi
   await screen.getByRole('button', { name: /^Departure / }).click()
   await families[0]!.choose(screen)
   await screen.getByRole('button', { name: 'Reset booking' }).click()
-  expect(changed).toHaveBeenLastCalledWith(
-    '2025-01-15',
-    expect.objectContaining({ reason: 'reset', isCanceled: true }),
-  )
+  await vi.waitFor(() => {
+    expect(changed).toHaveBeenLastCalledWith(
+      '2025-01-15',
+      expect.objectContaining({ reason: 'reset', isCanceled: true }),
+    )
+  })
   expect(stateOf(screen)).toMatchObject({ dirty: true })
   expect(
     new FormData(screen.getByRole('form', { name: 'Booking' }).element() as HTMLFormElement).get(
@@ -594,19 +613,22 @@ it('preserves the current value and dirty state when reset is canceled by the pi
   await screen.getByRole('button', { name: 'Cancel form reset' }).click()
   changed.mockClear()
   await screen.getByRole('button', { name: 'Reset booking' }).click()
+  await new Promise((resolve) => setTimeout(resolve, 0))
   expect(changed).not.toHaveBeenCalled()
   expect(stateOf(screen)).toMatchObject({ dirty: true })
 })
 
 it('revalidates a required field after a committed selection', async () => {
-  const submitted = vi.fn()
+  const submitted = vi.fn<(values: { departure?: string }) => void>()
   const screen = await render(
     <Form onFormSubmit={submitted}>
       <Field name="departure">
         <DatePicker required defaultValue="2025-01-15">
           <DatePickerLabel>Departure</DatePickerLabel>
-          <DatePickerTrigger />
-          <DatePickerClear aria-label="Clear departure" />
+          <DatePickerGroup>
+            <DatePickerTrigger />
+            <DatePickerClear aria-label="Clear departure" />
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>
         <FieldError match="valueMissing">Departure is required.</FieldError>
@@ -624,10 +646,10 @@ it('revalidates a required field after a committed selection', async () => {
     .element(screen.getByText('Departure is required.', { exact: true }))
     .not.toBeInTheDocument()
   await screen.getByRole('button', { name: 'Submit booking' }).click()
-  expect(submitted).toHaveBeenCalledExactlyOnceWith(
-    { departure: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
-    expect.anything(),
-  )
+  expect(submitted).toHaveBeenCalledOnce()
+  const [submittedValues] = submitted.mock.calls[0]!
+  expect(Object.keys(submittedValues)).toEqual(['departure'])
+  expect(submittedValues.departure).toMatch(/^\d{4}-\d{2}-\d{2}$/)
 })
 
 it('compares DateTimePicker dirty state by instant instead of Date object identity', async () => {
@@ -746,7 +768,7 @@ it('clears Field custom validity on reset and validates the restored value on th
 })
 
 it('integrates native invalid events with Field without marking an unchanged value dirty', async () => {
-  const submitted = vi.fn((event: React.FormEvent) => event.preventDefault())
+  const submitted = vi.fn((event: React.SubmitEvent) => event.preventDefault())
   const screen = await render(
     <form onSubmit={submitted}>
       <ObservedField name="departure">
@@ -790,6 +812,7 @@ it('ignores a pending validation result after reset', async () => {
   await expect.element(screen.getByRole('button', { name: 'Departure Jan 15, 2025' })).toBeVisible()
   await React.act(async () => {
     finishValidation!('Stale validation error.')
+    await Promise.resolve()
   })
   await expect
     .element(screen.getByText('Stale validation error.', { exact: true }))
@@ -894,7 +917,7 @@ it('keeps Clear inside the field focus boundary while dismissing an open popup',
 })
 
 it('preserves Field native custom validity when only picker validation copy changes', async () => {
-  const submitted = vi.fn((event: React.FormEvent) => event.preventDefault())
+  const submitted = vi.fn((event: React.SubmitEvent) => event.preventDefault())
   function Example({ message }: { message: string }) {
     return (
       <form onSubmit={submitted}>
@@ -949,8 +972,10 @@ it('releases focus when an external controlled update unmounts the focused Clear
       <ObservedField name="departure">
         <DatePicker value={value}>
           <DatePickerLabel>Departure</DatePickerLabel>
-          <DatePickerTrigger />
-          <DatePickerClear aria-label="Clear departure" />
+          <DatePickerGroup>
+            <DatePickerTrigger />
+            <DatePickerClear aria-label="Clear departure" />
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>
       </ObservedField>
@@ -1011,43 +1036,49 @@ it.each(['PickerLabel', 'FieldLabel'] as const)(
   },
 )
 
-it.each([false, true])(
-  'restores only current Field validity after removing a picker constraint (reset: %s)',
-  async (reset) => {
-    const submitted = vi.fn((event: React.FormEvent) => event.preventDefault())
-    function Example({ minDate }: { minDate: string }) {
-      return (
-        <form onSubmit={submitted}>
-          <button type="button">Next field</button>
-          <Field name="departure" validationMode="onBlur" validate={() => 'Date unavailable.'}>
-            <DatePicker defaultValue="2025-01-15" minDate={minDate}>
-              <DatePickerLabel>Departure</DatePickerLabel>
-              <DatePickerTrigger />
-            </DatePicker>
-            <FieldError />
-          </Field>
-          <button type="reset">Reset booking</button>
-          <button type="submit">Submit booking</button>
-        </form>
-      )
-    }
-    const screen = await render(<Example minDate="2025-01-01" />)
-    await screen.getByText('Departure', { exact: true }).click()
-    await screen.getByRole('button', { name: 'Next field' }).click()
-    await expect.element(screen.getByText('Date unavailable.', { exact: true })).toBeVisible()
-    await screen.rerender(<Example minDate="2025-01-16" />)
-    if (reset) {
-      await screen.getByRole('button', { name: 'Reset booking' }).click()
-      await expect
-        .element(screen.getByText('Date unavailable.', { exact: true }))
-        .not.toBeInTheDocument()
-    }
-    await screen.rerender(<Example minDate="2025-01-01" />)
-    await screen.getByRole('button', { name: 'Submit booking' }).click()
-    if (reset) expect(submitted).toHaveBeenCalledOnce()
-    else expect(submitted).not.toHaveBeenCalled()
-  },
-)
+async function setupConstraintClearedForm() {
+  const submitted = vi.fn((event: React.SubmitEvent) => event.preventDefault())
+  function Example({ minDate }: { minDate: string }) {
+    return (
+      <form onSubmit={submitted}>
+        <button type="button">Next field</button>
+        <Field name="departure" validationMode="onBlur" validate={() => 'Date unavailable.'}>
+          <DatePicker defaultValue="2025-01-15" minDate={minDate}>
+            <DatePickerLabel>Departure</DatePickerLabel>
+            <DatePickerTrigger />
+          </DatePicker>
+          <FieldError />
+        </Field>
+        <button type="reset">Reset booking</button>
+        <button type="submit">Submit booking</button>
+      </form>
+    )
+  }
+  const screen = await render(<Example minDate="2025-01-01" />)
+  await screen.getByText('Departure', { exact: true }).click()
+  await screen.getByRole('button', { name: 'Next field' }).click()
+  await expect.element(screen.getByText('Date unavailable.', { exact: true })).toBeVisible()
+  await screen.rerender(<Example minDate="2025-01-16" />)
+  return { Example, screen, submitted }
+}
+
+it('keeps Field validity blocked after removing a picker constraint without resetting the form', async () => {
+  const { Example, screen, submitted } = await setupConstraintClearedForm()
+  await screen.rerender(<Example minDate="2025-01-01" />)
+  await screen.getByRole('button', { name: 'Submit booking' }).click()
+  expect(submitted).not.toHaveBeenCalled()
+})
+
+it('restores only current Field validity after removing a picker constraint and resetting the form', async () => {
+  const { Example, screen, submitted } = await setupConstraintClearedForm()
+  await screen.getByRole('button', { name: 'Reset booking' }).click()
+  await expect
+    .element(screen.getByText('Date unavailable.', { exact: true }))
+    .not.toBeInTheDocument()
+  await screen.rerender(<Example minDate="2025-01-01" />)
+  await screen.getByRole('button', { name: 'Submit booking' }).click()
+  expect(submitted).toHaveBeenCalledOnce()
+})
 
 it.each(['enabled', 'disabled', 'readOnly'] as const)(
   'does not restore obsolete picker validity after Field replaces it (%s)',

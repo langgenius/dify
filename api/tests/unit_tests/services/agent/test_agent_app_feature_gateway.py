@@ -7,8 +7,6 @@ update_features persists those flags as a new app_model_config version without
 touching model / prompt / agent_mode.
 """
 
-from unittest.mock import create_autospec
-
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -19,10 +17,12 @@ from machinery.context import RequestContext
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig
+from repositories.file.file_grant_repository import FileGrantRepository
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.agent_app_feature_gateway import AgentAppFeatureValidator
-from services.workflow.variable_contracts import WorkflowExecutionVariables
+from services.app_generate_service import AppGenerateService
 from tests.helpers.unit.rbac_fakes import RBACDomain
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
 APP_ID = "22222222-2222-2222-2222-222222222222"
@@ -115,10 +115,11 @@ def test_feature_save_is_atomic(
     agent_app: App, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], rbac_domain: RBACDomain
 ) -> None:
     service = build_agent_app_services(
+        app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
         database_client=sqlite_session_factory,
-        variables=create_autospec(WorkflowExecutionVariables, instance=True, spec_set=True),
         rbac_members=rbac_domain.rbac.members,
         apps=build_agent_app_repository(database_client=sqlite_session_factory),
+        config_files=FileGrantRepository(session_factory=sqlite_session_factory),
     ).features
     context = RequestContext("request", None, ACCOUNT_ID, TENANT_ID)
     calls: list[str] = []
@@ -154,10 +155,11 @@ def test_feature_validation_failure_does_not_write(
     agent_app: App, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], rbac_domain: RBACDomain
 ) -> None:
     service = build_agent_app_services(
+        app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
         database_client=sqlite_session_factory,
-        variables=create_autospec(WorkflowExecutionVariables, instance=True, spec_set=True),
         rbac_members=rbac_domain.rbac.members,
         apps=build_agent_app_repository(database_client=sqlite_session_factory),
+        config_files=FileGrantRepository(session_factory=sqlite_session_factory),
     ).features
     with pytest.raises(ValueError, match="opening_statement"):
         service.update_features(
@@ -190,10 +192,11 @@ def test_features_require_owned_active_agent_app(
         agent.status = AgentStatus.ARCHIVED
     sqlite_session.commit()
     service = build_agent_app_services(
+        app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
         database_client=sqlite_session_factory,
-        variables=create_autospec(WorkflowExecutionVariables, instance=True, spec_set=True),
         rbac_members=rbac_domain.rbac.members,
         apps=build_agent_app_repository(database_client=sqlite_session_factory),
+        config_files=FileGrantRepository(session_factory=sqlite_session_factory),
     ).features
     with pytest.raises(AgentAppNotFoundError):
         service.update_features(RequestContext("request", None, ACCOUNT_ID, TENANT_ID), "agent", {})

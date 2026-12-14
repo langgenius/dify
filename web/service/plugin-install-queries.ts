@@ -4,8 +4,8 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { PluginTask } from '@/app/components/plugins/types'
 import { TaskStatus } from '@/app/components/plugins/types'
-import { consoleQuery } from '@/service/console'
-import { pluginTaskListInput } from '@/service/console/plugin-task-cache'
+import { consoleQuery } from './console'
+import { pluginTaskListInput } from './console/plugin-task-cache'
 
 type PluginTaskList = {
   tasks: PluginTask[]

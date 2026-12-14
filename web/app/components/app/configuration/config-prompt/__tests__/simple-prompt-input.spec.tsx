@@ -7,6 +7,7 @@ import ConfigVar from '@/app/components/app/configuration/config-var'
 import { toast } from '@/app/components/app/configuration/toast'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import ConfigContext from '@/context/debug-configuration'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { renderWithConfigurationModals } from '@/test/configuration-modals'
 import {
@@ -94,7 +95,8 @@ function renderPrompt({
       }),
     )
     return (
-      <ConfigContext.Provider
+      <ContextSelectorProvider
+        context={ConfigContext}
         value={createDebugConfigurationFixture({
           appId: 'app-1',
           modelConfig,
@@ -109,7 +111,7 @@ function renderPrompt({
           onChange={onChange}
         />
         <ConfigVar promptVariables={modelConfig.configs.prompt_variables} readonly />
-      </ConfigContext.Provider>
+      </ContextSelectorProvider>
     )
   }
   return { ...renderWithConfigurationModals(<ControlledPrompt />, { queryClient }), onChange }

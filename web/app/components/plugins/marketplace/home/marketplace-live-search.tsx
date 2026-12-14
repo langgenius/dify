@@ -1,7 +1,7 @@
 'use client'
 
 import { cn } from '@langgenius/dify-ui/cn'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from '@/next/navigation'
 import { markMarketplaceSiteSearch } from '@/utils/marketplace-site-track'
@@ -28,7 +28,7 @@ export default function MarketplaceLiveSearch({
 }: MarketplaceLiveSearchProps) {
   const router = useRouter()
   const [value, setValue] = useState(query)
-  const debouncedSearch = useDebounce(value.trim(), { wait: 300 })
+  const debouncedSearch = useDebouncedValue(value.trim(), 300)
   const routedSearchRef = useRef(query.trim())
   const navigate = useCallback(
     (nextQuery: string) => {

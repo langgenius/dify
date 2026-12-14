@@ -24,6 +24,8 @@ from core.workflow.variable_pool_initializer import (
 )
 from enums.human_input import HumanInputFormStatus
 from graphon.engine_events import EngineEvent, GraphRunFailedEvent
+
+# pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.entities.pause_reason import HitlRequired
 from graphon.enums import WorkflowType
 from graphon.graph import Graph
@@ -214,6 +216,7 @@ class PipelineRunner:
     def publish_human_input_results(
         self,
         workflow_entry: WorkflowRunEntry,
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         pending_forms: Mapping[str, HitlRequired],
         forms: Mapping[str, HumanInputFormRecord],
         published_form_ids: set[str],
@@ -288,6 +291,18 @@ class PipelineRunner:
             root_node_id=start_node_id,
             app_type=CreditUsageAppType.RAG_PIPELINE,
             call_depth=self.application_generate_entity.call_depth,
+        )
+
+    def report_preparation_failure(self, error: str) -> None:
+        """Report a setup failure through the document state owner."""
+        document_id = self._document_id
+        if document_id is None:
+            return
+        self._documents.mark_failed(
+            workspace_id=self._dataset_workspace_id,
+            dataset_id=self._dataset_id,
+            document_id=document_id,
+            error=error,
         )
 
     def _update_document_status(

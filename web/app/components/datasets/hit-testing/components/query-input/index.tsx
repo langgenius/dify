@@ -14,8 +14,6 @@ import type {
 import type { RetrievalConfig } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiEqualizer2Line, RiPlayCircleLine } from '@remixicon/react'
-import * as React from 'react'
 import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
@@ -250,7 +248,7 @@ const QueryInput = ({
         disabled={isSubmitDisabled}
         className="w-22"
       >
-        <RiPlayCircleLine className="size-4" />
+        <span aria-hidden="true" className="i-ri-play-circle-line size-4" />
         {t(($) => $['input.testing'], { ns: 'datasetHitTesting' })}
       </Button>
     )
@@ -281,7 +279,10 @@ const QueryInput = ({
               size="small"
               onClick={() => setIsSettingsOpen(!isSettingsOpen)}
             >
-              <RiEqualizer2Line className="size-3.5 text-components-button-secondary-text" />
+              <span
+                aria-hidden="true"
+                className="i-ri-equalizer-2-line size-3.5 text-components-button-secondary-text"
+              />
               <div className="flex items-center justify-center gap-1">
                 <span className="system-xs-medium text-components-button-secondary-text">
                   {t(($) => $.settingTitle, { ns: 'datasetHitTesting' })}
@@ -300,9 +301,9 @@ const QueryInput = ({
               <span className="text-xs font-medium text-text-secondary uppercase">
                 {t(($) => $[`retrieval.${retrievalMethod}.title`], { ns: 'dataset' })}
               </span>
-              <RiEqualizer2Line
+              <span
                 aria-hidden="true"
-                className="size-4 text-components-menu-item-text"
+                className="i-ri-equalizer-2-line size-4 text-components-menu-item-text"
               />
             </Button>
           )}
@@ -320,7 +321,8 @@ const QueryInput = ({
           className="flex min-h-0 grow flex-col"
           onSubmit={(event) => {
             event.preventDefault()
-            void (isExternal ? externalRetrievalTestingOnSubmit() : onSubmit())
+            if (isExternal) externalRetrievalTestingOnSubmit()
+            else onSubmit()
           }}
         >
           <ImageUploaderInRetrievalTesting

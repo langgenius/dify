@@ -70,39 +70,25 @@ def lock_workflow_run(
     )
 
 
-def save_workflow_run(session: Session, incoming: WorkflowRun) -> bool:
-    """Stage an owned execution write; the caller commits the locked transaction.
-
-    The first terminal status wins. Same-status terminal writes may fill in
-    delayed metrics and outputs, but stale RUNNING/PAUSED or conflicting terminal
-    writes cannot revive or reclassify a completed execution. Only the explicit
-    resume_workflow_pause transaction may transition PAUSED back to RUNNING;
-    queued start records are observations, never resume commands.
-    Every adapter preserves the initial start timestamp.
-    """
-    current = lock_workflow_run(
-        session,
-        tenant_id=incoming.tenant_id,
-        app_id=incoming.app_id,
-        workflow_id=incoming.workflow_id,
-        execution_id=incoming.id,
+def lock_execution_write(
+    session: Session, *, tenant_id: str, app_id: str, workflow_id: str, execution_id: str
+) -> WorkflowRun | None:
+    """Reject writes against an execution with a different owner."""
+    run = lock_workflow_run(
+        session, tenant_id=tenant_id, app_id=app_id, workflow_id=workflow_id, execution_id=execution_id
     )
-    if current is None:
-        if session.scalar(select(WorkflowRun.id).where(WorkflowRun.id == incoming.id)) is not None:
-            raise ValueError("Unauthorized access to workflow run")
-        session.add(incoming)
-    else:
-        if current.status.is_ended() and incoming.status != current.status:
-            return False
-        if current.status == WorkflowExecutionStatus.PAUSED and incoming.status == WorkflowExecutionStatus.RUNNING:
-            return False
-        incoming.created_at = current.created_at
-        # Control fields belong to the control repository; dataclass defaults must not clear them.
-        incoming.task_id = current.task_id
-        incoming.stop_requested_at = current.stop_requested_at
-        incoming = session.merge(incoming)
-    sync_debug_lease_status(session, incoming)
-    return True
+    if run is None and session.scalar(select(WorkflowRun.id).where(WorkflowRun.id == execution_id)) is not None:
+        raise ValueError("Unauthorized access to workflow run")
+    return run
+
+
+def stale_execution_write(current: WorkflowRun, status: WorkflowExecutionStatus) -> bool:
+    """Only an explicit resume may restart a paused run. Terminal results are final."""
+    if current.status.is_ended():
+        return current.status != status or (
+            current.stop_requested_at is not None and current.status == WorkflowExecutionStatus.STOPPED
+        )
+    return current.status == WorkflowExecutionStatus.PAUSED and status == WorkflowExecutionStatus.RUNNING
 
 
 class WorkflowExecutionWriteRepository:

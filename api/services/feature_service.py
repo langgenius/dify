@@ -11,10 +11,15 @@ from services.billing_service import BillingService
 from services.credit_pool_service import CreditPoolBalance, CreditPoolService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities import feature_entities
-from services.errors.billing import BillingUpstreamUnavailableError
+from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 
 logger = logging.getLogger(__name__)
+
+
+def _feature_quota(info: billing.QuotaFeatureInfo) -> feature_entities.Quota:
+    """Copy a validated Billing quota without reinterpreting usage, limits, or reset dates."""
+    return feature_entities.Quota(usage=info.usage, limit=info.limit, reset_date=info.reset_date)
 
 
 @dataclass(frozen=True)
@@ -59,13 +64,39 @@ class ProviderCatalogBilling:
         return CreditPoolService.get_pool_if_available(tenant_id=self.tenant_id, pool_type=self.pool_type)
 
 
+@dataclass(frozen=True)
+class WorkflowPublishEntitlement:
+    """Cloud subscription limits needed to publish one workflow without duplicate Billing reads."""
+
+    plan: CloudPlan
+    workflow_max_tree_depth: int
+
+
 class FeatureService:
+    @staticmethod
+    def _validate_workflow_max_tree_depth(limit: int) -> int:
+        if limit < 1:
+            raise BillingUpstreamInvalidResponseError("Expected a positive workflow depth limit")
+        return limit
+
     @classmethod
-    def has_sandbox_workflow_trigger_limit(cls, tenant_id: str) -> bool:
-        return (
-            dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
-            and cls.get_workspace_plan(tenant_id) == CloudPlan.SANDBOX
+    def get_workflow_publish_entitlement(cls, tenant_id: str) -> WorkflowPublishEntitlement | None:
+        """For an admitted workspace, return its Cloud publish limits or ``None`` outside Cloud.
+
+        On Cloud this makes one subscription read and requires a positive branch depth limit;
+        other editions never consult Billing. Billing failures propagate so callers fail closed.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return None
+        billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
+        return WorkflowPublishEntitlement(
+            plan=CloudPlan(billing_info.subscription.plan),
+            workflow_max_tree_depth=cls._validate_workflow_max_tree_depth(billing_info.workflow_max_tree_depth),
         )
+
+    @staticmethod
+    def is_mcp_identity_forwarding_enabled() -> bool:
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
 
     @staticmethod
     def is_im_centrally_managed() -> bool:
@@ -81,6 +112,10 @@ class FeatureService:
     def is_agent_preview_enabled() -> bool:
         """Agent App preview runs are available on Cloud and Enterprise deployments only."""
         return dify_config.DEPLOYMENT_EDITION in {DeploymentEdition.CLOUD, DeploymentEdition.ENTERPRISE}
+
+    @staticmethod
+    def requires_paid_plan_for_log_export() -> bool:
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
 
     @classmethod
     def can_import_premium_site_settings(cls, tenant_id: str) -> bool:
@@ -162,6 +197,42 @@ class FeatureService:
         return cls._is_paid_cloud_workspace(tenant_id, plan)
 
     @classmethod
+    def _can_use_paid_cloud_workspace_feature(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> bool:
+        """Allow a workspace feature outside Cloud, and require a paid plan on Cloud."""
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return True
+        if not tenant_id:
+            return False
+        return cls._is_paid_cloud_workspace(tenant_id, plan)
+
+    @classmethod
+    def can_install_local_plugin_package(cls, tenant_id: str) -> bool:
+        """Return whether the workspace may upload, install, or upgrade non-marketplace plugin packages.
+
+        Covers local ``.difypkg`` / ``.difybndl`` uploads and installations as well as GitHub
+        release package uploads, installations, and upgrades.
+
+        Preconditions: ``tenant_id`` identifies the active workspace when running on Cloud.
+        Postconditions: outside Cloud returns ``True`` without consulting Billing; on Cloud returns
+        ``True`` only for paid plans (``professional`` or ``team``) and ``False`` for ``sandbox``
+        or an empty ``tenant_id``. Propagates ``BillingError`` failures so callers fail closed
+        without mutating state.
+        """
+        return cls._can_use_paid_cloud_workspace_feature(tenant_id)
+
+    @classmethod
+    def can_debug_plugin(cls, tenant_id: str) -> bool:
+        """Return whether the workspace may obtain a plugin remote-debugging key.
+
+        Preconditions: ``tenant_id`` identifies the active workspace when running on Cloud.
+        Postconditions: outside Cloud returns ``True`` without consulting Billing; on Cloud returns
+        ``True`` only for paid plans (``professional`` or ``team``) and ``False`` for ``sandbox``
+        or an empty ``tenant_id``. Propagates ``BillingError`` failures so callers fail closed
+        without mutating state.
+        """
+        return cls._can_use_paid_cloud_workspace_feature(tenant_id)
+
+    @classmethod
     def get_features(cls, tenant_id: str, exclude_vector_space: bool = False) -> feature_entities.FeatureModel:
         features = feature_entities.FeatureModel()
         features.im_centrally_managed = cls.is_im_centrally_managed()
@@ -203,6 +274,10 @@ class FeatureService:
             and plan == CloudPlan.SANDBOX
             and cls.can_use_evaluation(tenant_id, plan=CloudPlan.PROFESSIONAL)
         )
+        paid_plugin_feature_allowed = cls._can_use_paid_cloud_workspace_feature(tenant_id, plan=plan)
+        features.plugin_local_package_install_enabled = paid_plugin_feature_allowed
+        features.plugin_github_install_enabled = paid_plugin_feature_allowed
+        features.plugin_debug_enabled = paid_plugin_feature_allowed
 
         return features
 
@@ -223,9 +298,9 @@ class FeatureService:
         return vector_space
 
     @staticmethod
-    def has_knowledge_subscription_limits() -> bool:
+    def has_knowledge_subscription_limits(*, deployment_edition: DeploymentEdition | None = None) -> bool:
         """Whether knowledge writes are subject to workspace subscription limits."""
-        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+        return (deployment_edition or dify_config.DEPLOYMENT_EDITION) == DeploymentEdition.CLOUD
 
     @classmethod
     def get_knowledge_rate_limit(cls, tenant_id: str) -> feature_entities.KnowledgeRateLimitModel:
@@ -289,12 +364,13 @@ class FeatureService:
             dify_config.EDUCATION_ENABLED and dify_config.DEPLOYMENT_EDITION in EDUCATION_EDITIONS
         )
         features.enable_skill = dify_config.ENABLE_SKILL
+        features.dify_builder_enabled = dify_config.DIFY_BUILDER_ENABLED
         features.enable_knowledge_fs = get_knowledge_fs_features().enabled
         features.enable_file_scan = dify_config.FILE_SCAN_ENABLED
 
     @classmethod
-    def _lift_plan_quotas(cls, features: feature_entities.FeatureModel):
-        """Subscription quotas only exist on Cloud; other editions report them as unlimited."""
+    def _lift_plan_quotas(cls, features: feature_entities.FeatureModel) -> None:
+        """Set plan quotas on a non-Cloud workspace to unlimited without reading Billing."""
         features.members = feature_entities.LimitationModel(size=0, limit=0)
         features.apps = feature_entities.LimitationModel(size=0, limit=0)
         features.annotation_quota_limit = feature_entities.LimitationModel(size=0, limit=0)
@@ -303,6 +379,7 @@ class FeatureService:
             features.vector_space = feature_entities.LimitationModel(size=0, limit=-1)
         features.trigger_event = feature_entities.Quota(usage=0, limit=-1, reset_date=-1)
         features.api_rate_limit = feature_entities.Quota(usage=0, limit=-1, reset_date=-1)
+        features.app_runs = feature_entities.Quota(usage=0, limit=-1, reset_date=-1)
 
     @classmethod
     def _fulfill_params_from_workspace_info(cls, features: feature_entities.FeatureModel, tenant_id: str) -> None:
@@ -319,6 +396,11 @@ class FeatureService:
         tenant_id: str,
         exclude_vector_space: bool = False,
     ) -> None:
+        """Populate a Cloud workspace's features from its subscription and quota snapshots.
+
+        App Runs is read-only here: Billing owns the quota and Gateway charges invocations.
+        A successful reply without App Runs leaves that quota unknown; Billing failures propagate.
+        """
         if exclude_vector_space:
             billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
         else:
@@ -327,20 +409,16 @@ class FeatureService:
         features.billing.subscription.plan = CloudPlan(billing_info.subscription.plan)
         features.billing.subscription.interval = billing_info.subscription.interval
         features.education.activated = billing_info.subscription.education
-        features_usage_info = BillingService.get_quota_info(tenant_id)
+        quota_info = BillingService.get_quota_info(tenant_id)
 
         if features.billing.subscription.plan != CloudPlan.SANDBOX:
             features.webapp_copyright_enabled = True
         else:
             features.is_allow_transfer_workspace = False
 
-        features.trigger_event.usage = features_usage_info.trigger_event.usage
-        features.trigger_event.limit = features_usage_info.trigger_event.limit
-        features.trigger_event.reset_date = features_usage_info.trigger_event.reset_date
-
-        features.api_rate_limit.usage = features_usage_info.api_rate_limit.usage
-        features.api_rate_limit.limit = features_usage_info.api_rate_limit.limit
-        features.api_rate_limit.reset_date = features_usage_info.api_rate_limit.reset_date
+        features.trigger_event = _feature_quota(quota_info.trigger_event)
+        features.api_rate_limit = _feature_quota(quota_info.api_rate_limit)
+        features.app_runs = _feature_quota(quota_info.app_runs) if quota_info.app_runs is not None else None
 
         features.members.size = billing_info.members.size
         features.members.limit = billing_info.members.limit
@@ -362,6 +440,7 @@ class FeatureService:
         features.model_load_balancing_enabled = billing_info.model_load_balancing_enabled
         features.knowledge_pipeline.publish_enabled = billing_info.knowledge_pipeline_publish_enabled
         features.next_credit_reset_date = billing_info.next_credit_reset_date
+        features.workflow_max_tree_depth = cls._validate_workflow_max_tree_depth(billing_info.workflow_max_tree_depth)
 
     @classmethod
     def _fulfill_vector_space_from_billing_info(

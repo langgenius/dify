@@ -249,7 +249,6 @@ def test_resumed_runner_does_not_treat_previous_pause_as_current_completion(
 
     from core.app.apps.base_app_queue_manager import AppQueueManager
     from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
-    from core.repositories.factory import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
     from graphon.runtime import RuntimeState, VariablePool
     from graphon.variable_loader import DUMMY_VARIABLE_LOADER
     from models.model import AppMode
@@ -257,6 +256,7 @@ def test_resumed_runner_does_not_treat_previous_pause_as_current_completion(
     from services.workflow.debug_cancellation import DebugExecutionCancellation
     from services.workflow.execution.adapters.workflow.app_config_manager import WorkflowAppConfig
     from services.workflow.execution.adapters.workflow.app_runner import WorkflowAppRunner
+    from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
     from tests.helpers.unit.model_factories import make_workflow
 
     state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)

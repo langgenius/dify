@@ -13,7 +13,6 @@ from sqlalchemy import Connection, Engine, event, func, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from extensions.application_services.annotation import build_annotation_replies
-from extensions.application_services.retrieval import build_dataset_retrieval
 from extensions.ext_database import db
 from graphon.file import FileTransferMethod, FileType
 from models import Account, App, AppMode, AppModelConfig, Conversation, EndUser, Message, MessageFile
@@ -36,6 +35,7 @@ from services.message_more_like_this_service import (
     MoreLikeThisResponse,
     MoreLikeThisSource,
 )
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @dataclass
@@ -162,7 +162,7 @@ def harness(
     event.listen(db.session.session_factory, "after_begin", record_scoped)
     repository = MessageRepository(session_factory=factory)
     completion_generator = CompletionAppGenerator(
-        retrieval=build_dataset_retrieval(factory),
+        retrieval=make_knowledge_retriever(),
         records=AppGenerationRepository(factory),
         annotations=build_annotation_replies(factory),
     )

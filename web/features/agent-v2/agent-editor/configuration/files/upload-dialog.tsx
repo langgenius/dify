@@ -2,11 +2,9 @@
 
 import type { AgentConfigFileItemResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { UseMutationResult } from '@tanstack/react-query'
-import type { ChangeEvent, DragEvent } from 'react'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentFileNode } from '@/features/agent-v2/agent-composer/form-state'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBody,
@@ -18,12 +16,13 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { FileTreeIcon } from '@langgenius/dify-ui/file-tree'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { ORPCError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid } from 'uuid'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
@@ -62,103 +61,39 @@ function getServerMessage(error: unknown) {
   return error instanceof ORPCError ? error.message : undefined
 }
 
-function hasDraggedFiles(event: DragEvent<HTMLDivElement>) {
-  return Array.from(event.dataTransfer.types).includes('Files')
-}
-
 function AgentFileDropzone({
+  describedBy,
   disabled,
   onAdd,
 }: {
+  describedBy?: string
   disabled: boolean
   onAdd: (files: File[]) => void
 }) {
   const { t } = useTranslation(['agentV2'])
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const dragDepthRef = useRef(0)
-  const [dragging, setDragging] = useState(false)
-
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? [])
-    event.target.value = ''
-    if (files.length > 0) onAdd(files)
-  }
-
-  const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
-    if (disabled || !hasDraggedFiles(event)) return
-
-    event.preventDefault()
-    event.stopPropagation()
-    dragDepthRef.current += 1
-    setDragging(true)
-  }
-
-  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(event)) return
-
-    event.preventDefault()
-    event.dataTransfer.dropEffect = disabled ? 'none' : 'copy'
-  }
-
-  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(event)) return
-
-    event.preventDefault()
-    event.stopPropagation()
-    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
-    if (dragDepthRef.current === 0) setDragging(false)
-  }
-
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(event)) return
-
-    event.preventDefault()
-    event.stopPropagation()
-    dragDepthRef.current = 0
-    setDragging(false)
-
-    if (!disabled) onAdd(Array.from(event.dataTransfer.files))
-  }
 
   return (
-    <div
+    <FileDrop
+      multiple
+      disabled={disabled}
+      onFilesSelect={onAdd}
       role="group"
       aria-label={t(($) => $['agentDetail.configure.files.upload.title'])}
-      onDragEnter={handleDragEnter}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
+      className="flex h-16 items-center rounded-[10px] border border-dashed border-components-dropzone-border bg-components-dropzone-bg text-sm font-normal data-dragging:border-components-dropzone-border-accent data-dragging:bg-components-dropzone-bg-accent"
     >
-      <input
-        ref={fileInputRef}
-        className="hidden"
-        type="file"
-        multiple
-        onChange={handleFileChange}
-      />
-      <div
-        className={cn(
-          'relative flex h-16 items-center rounded-[10px] border border-dashed border-components-dropzone-border bg-components-dropzone-bg text-sm font-normal',
-          dragging && 'border-components-dropzone-border-accent bg-components-dropzone-bg-accent',
-        )}
-      >
-        <div className="flex w-full items-center justify-center space-x-2">
-          <span aria-hidden className="i-ri-upload-cloud-2-line size-6 text-text-tertiary" />
-          <div className="text-text-tertiary">
-            {t(($) => $['agentDetail.configure.files.upload.dropzone'])}
-            <button
-              type="button"
-              disabled={disabled}
-              className="inline cursor-pointer border-none bg-transparent p-0 ps-1 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden disabled:cursor-not-allowed"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              {t(($) => $['agentDetail.configure.files.upload.browse'])}
-            </button>
-          </div>
+      <div className="flex w-full items-center justify-center space-x-2">
+        <span aria-hidden className="i-ri-upload-cloud-2-line size-6 text-text-tertiary" />
+        <div className="text-text-tertiary">
+          {t(($) => $['agentDetail.configure.files.upload.dropzone'])}
+          <FileDropTrigger
+            aria-describedby={describedBy}
+            className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent"
+          >
+            {t(($) => $['agentDetail.configure.files.upload.browse'])}
+          </FileDropTrigger>
         </div>
-        {dragging && <div className="absolute inset-s-0 top-0 size-full" />}
       </div>
-    </div>
+    </FileDrop>
   )
 }
 
@@ -166,6 +101,7 @@ function AgentFileUploadPanel({ uploadFiles }: { uploadFiles: AgentFilesUploadMu
   const { t } = useTranslation(['agentV2'])
   const { t: tAppDebug } = useTranslation(['appDebug'])
   const { t: tCommon } = useTranslation(['common'])
+  const limitTipId = useId()
   const { data: fileUploadConfig } = useQuery(consoleQuery.files.upload.get.queryOptions())
   const { imgSizeLimit, docSizeLimit, audioSizeLimit, videoSizeLimit } =
     getFileSizeLimit(fileUploadConfig)
@@ -228,7 +164,7 @@ function AgentFileUploadPanel({ uploadFiles }: { uploadFiles: AgentFilesUploadMu
         <DialogHeaderCloseButton aria-label={tCommon(($) => $['operation.close'])} />
       </DialogHeader>
       <DialogBody>
-        <AgentFileDropzone disabled={isUploading} onAdd={handleAdd} />
+        <AgentFileDropzone describedBy={limitTipId} disabled={isUploading} onAdd={handleAdd} />
         {pendingFiles.length > 0 && (
           <ul className="mt-2 space-y-2">
             {pendingFiles.map(({ id, file }) => {
@@ -252,10 +188,16 @@ function AgentFileUploadPanel({ uploadFiles }: { uploadFiles: AgentFilesUploadMu
                     </span>
                     <div className="flex h-3 items-center gap-1 self-stretch text-2xs leading-3 font-medium text-text-tertiary uppercase">
                       <span>{t(($) => $['agentDetail.configure.files.upload.fileType'])}</span>
-                      <span className="text-text-quaternary">·</span>
+                      <span aria-hidden="true" className="text-text-quaternary">
+                        ·
+                      </span>
                       <span>{formatFileSize(file.size)}</span>
                     </div>
-                    {error && <p className="system-xs-regular text-text-destructive">{error}</p>}
+                    {error && (
+                      <p role="alert" className="system-xs-regular text-text-destructive">
+                        {error}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center pe-3">
                     <Tooltip>
@@ -282,7 +224,7 @@ function AgentFileUploadPanel({ uploadFiles }: { uploadFiles: AgentFilesUploadMu
             })}
           </ul>
         )}
-        <p className="mt-2 system-xs-regular text-text-tertiary">
+        <p id={limitTipId} className="mt-2 system-xs-regular text-text-tertiary">
           {tAppDebug(($) => $['variableConfig.maxNumberTip'], {
             docLimit: formatFileSize(docSizeLimit),
             imgLimit: formatFileSize(imgSizeLimit),

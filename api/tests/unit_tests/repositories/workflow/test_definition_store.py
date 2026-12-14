@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.agent import WorkflowAgentBindingType
+from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.agent import (
@@ -19,16 +20,15 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.workflow import Workflow
-from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
+from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from repositories.workflow.definition_repository import (
     WorkflowDefinitionStore,
     workflow_snapshot,
 )
 from repositories.workflow.draft_repository import WorkflowDraftRepository
-from services.agent.retirement_service import WorkflowAgentRetirementService
-from services.agent.workflow_publish_service import WorkflowAgentPublishService
+from services.agent.workflow_binding_service import WorkflowAgentPublishService
 from services.workflow.contracts import WorkflowOwner
-from services.workflow_ref_service import WorkflowRef
+from services.workflow.reference import WorkflowRef
 from tests.helpers.unit.model_factories import make_tenant
 from tests.unit_tests.services.test_workflow_service import TestWorkflowAssociatedDataFactory
 
@@ -122,7 +122,9 @@ class TestWorkflowDefinitionPersistence:
         sqlite_session.commit()
 
         factory = sessionmaker(sqlite_session.get_bind(), expire_on_commit=False)
-        WorkflowAgentRetirementService(WorkflowAgentRetirementRepository(factory)).retire_unowned(
+        build_workflow_agent_retirement_service(
+            store=AgentResourceCollectionRepository(session_factory=factory)
+        ).retire_unowned(
             tenant_id=app.tenant_id,
             agent_ids=[source_agent.id],
             account_id=account.id,

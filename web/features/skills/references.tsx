@@ -139,7 +139,7 @@ export function SkillReferencesList({
         <button
           type="button"
           className={cn(
-            'flex h-7 cursor-pointer items-center justify-center rounded-md px-2 system-xs-medium text-text-accent outline-hidden hover:bg-state-accent-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+            'flex h-7 items-center justify-center rounded-md px-2 system-xs-medium text-text-accent outline-hidden hover:bg-state-accent-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             !compact && 'w-full',
           )}
           onClick={() => setExpanded(true)}
@@ -170,7 +170,7 @@ function SkillReferenceItem({
         target="_blank"
         rel="noreferrer"
         className={cn(
-          'group/reference flex min-w-0 items-center gap-2 outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          'group/reference flex min-w-0 items-center gap-2 outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           compact ? 'h-7 w-full rounded-md py-1 ps-1 pe-2' : 'h-8 w-fit max-w-120 rounded-lg px-2',
         )}
       >
@@ -252,7 +252,7 @@ function SkillReferenceItem({
         target="_blank"
         rel="noreferrer"
         className={cn(
-          'group/reference flex min-w-0 items-center gap-2 outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          'group/reference flex min-w-0 items-center gap-2 outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           compact ? 'h-7 w-full rounded-md py-1 ps-1 pe-2' : 'h-8 w-fit max-w-120 rounded-lg px-2',
         )}
       >

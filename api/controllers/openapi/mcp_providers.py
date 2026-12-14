@@ -24,8 +24,8 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import WORKSPACE_READ_GUARDS, workspace_write_guards
 from core.db.session_factory import session_factory
 from core.entities.mcp_provider import IdentityMode, MCPConfiguration
-from extensions.ext_application_services import application_services
 from services.tools.mcp_tools_manage_service import MCPToolManageService
+from services.tools.tools_transform_service import ToolTransformService
 
 logger = logging.getLogger(__name__)
 
@@ -64,9 +64,7 @@ def _require_provider(session: Session, tenant_id: str, provider_id: str) -> Non
         uuid.UUID(provider_id)
     except (AttributeError, TypeError, ValueError) as error:
         raise ProviderNotFound(f"expected a valid UUID, but got: {provider_id}") from error
-    providers = _service(session).list_providers(
-        tenant_id=tenant_id, include_sensitive=False, tool_providers=application_services().tools.tool_providers
-    )
+    providers = _service(session).list_providers(tenant_id=tenant_id, include_sensitive=False)
     if all(provider.id != provider_id for provider in providers):
         raise ProviderNotFound("MCP tool not found")
 
@@ -80,9 +78,8 @@ def _describe(tenant_id: str, provider_id: str) -> McpProviderResponse:
     with _session() as session:
         service = _service(session)
         _require_provider(session, tenant_id, provider_id)
-        entity = service.provider_response(
-            tenant_id=tenant_id, provider_id=provider_id, tool_providers=application_services().tools.tool_providers
-        )
+        provider = service.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
+        entity = ToolTransformService.mcp_provider_to_user_provider(provider)
     return McpProviderResponse(
         id=entity.id,
         name=entity.name,
@@ -134,7 +131,7 @@ class McpProvidersApi(Resource):
         """
         configuration = body.configuration or MCPConfiguration()
         with _session() as session, _mcp_errors():
-            provider_id = _service(session).create_provider(
+            result = _service(session).create_provider(
                 tenant_id=ctx.workspace.id,
                 user_id=ctx.account.id,
                 server_url=body.server_url,
@@ -148,6 +145,7 @@ class McpProvidersApi(Resource):
                 authentication=body.authentication,
                 identity_mode=IdentityMode.OFF,
             )
+            provider_id = result.id
             session.commit()
 
         # Best-effort tool fetch in a second, short transaction so the first

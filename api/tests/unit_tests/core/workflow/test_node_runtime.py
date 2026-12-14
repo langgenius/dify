@@ -4,8 +4,7 @@ import json
 import os
 import time
 import uuid
-from collections.abc import Callable, Generator, Iterator, Mapping
-from dataclasses import replace
+from collections.abc import Generator, Iterator, Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -14,36 +13,52 @@ from unittest.mock import MagicMock, Mock, create_autospec, patch, sentinel
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, Table, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
-from core.app.file_access import (
-    FileAccessScope,
-    bind_file_access_scope,
-    get_current_file_access_scope,
-    grant_retriever_segment_access,
-)
+from core.app.file_access import FileAccessScope, bind_file_access_scope, grant_retriever_segment_access
 from core.app.llm.model_access import DifyCredentialsProvider, DifyModelFactory
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
 from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.llm_generator.output_parser.errors import OutputParserError
 from core.llm_generator.output_parser.structured_output import _parse_structured_output
-from core.model_manager import QuotaManagedModelInstance
+from core.model_manager import ModelInstance, QuotaManagedModelInstance
 from core.plugin.impl.exc import PluginDaemonClientSideError, PluginInvokeError, PluginLLMPollingUnsupportedError
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
+from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
-from core.tools.entities.tool_entities import ToolInvokeMessage
+from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.builtin_tool.providers.time.tools.current_time import CurrentTimeTool
+from core.tools.entities.common_entities import I18nObject as CoreI18nObject
+from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage
 from core.tools.entities.tool_entities import ToolProviderType as CoreToolProviderType
 from core.tools.errors import ToolInvokeError
+from core.tools.tool_engine import ToolEngine
+from core.tools.tool_manager import ToolManager
 from core.tools.utils.configuration import ToolParameterConfigurationManager
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
+from core.workflow import node_runtime
 from core.workflow.file_reference import parse_file_reference
+from core.workflow.node_factory import DifyNodeFactory
+from core.workflow.node_runtime import (
+    DifyFileReferenceFactory,
+    DifyHumanInputNodeRuntime,
+    DifyPreparedLLM,
+    DifyPreparedPollingLLM,
+    DifyPromptMessageSerializer,
+    DifyRetrieverAttachmentLoader,
+    DifyToolFileManager,
+    DifyToolNodeRuntime,
+    _WorkflowToolRuntimeBinding,
+    apply_dify_debug_email_recipient,
+    build_dify_llm_file_saver,
+    resolve_dify_run_context,
+)
 from core.workflow.system_variables import build_system_variables
 from enums.human_input import DeliveryMethodType
-from extensions.application_services.workflow import WorkflowExecutionDependencies
 from extensions.ext_database import db
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
@@ -53,7 +68,7 @@ from graphon.model_runtime.entities import (
 )
 from graphon.model_runtime.entities import UserPromptMessage
 from graphon.model_runtime.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.llm_entities import LLMPollingResult, LLMPollingStatus, LLMUsage
+from graphon.model_runtime.entities.llm_entities import LLMMode, LLMPollingResult, LLMPollingStatus, LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage as _node_runtime_AssistantPromptMessage,
 )
@@ -61,6 +76,7 @@ from graphon.model_runtime.entities.message_entities import PromptMessage
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelFeature, ModelType
 from graphon.model_runtime.memory.prompt_message_memory import PromptMessageMemory
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
+from graphon.model_runtime.protocols.llm_runtime import LLMModelRuntime
 from graphon.node_events import StreamCompletedEvent
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.llm.node import LLMNode
@@ -74,47 +90,25 @@ from graphon.nodes.tool_runtime_entities import ToolRuntimeHandle, ToolRuntimeMe
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables.segments import ArrayFileSegment, FileSegment
 from models.base import TypeBase
-from models.dataset import Dataset, Document, DocumentSegment, SegmentAttachmentBinding
+from models.dataset import SegmentAttachmentBinding
 from models.enums import CreatorUserRole
-from models.human_input_delivery import (
-    EmailDeliveryConfig,
-    EmailDeliveryMethod,
-    EmailRecipients,
-    InteractiveSurfaceDeliveryMethod,
-    _InteractiveSurfaceDeliveryConfig,
-)
+from models.human_input_delivery import BoundRecipient, EmailDeliveryConfig, EmailDeliveryMethod, EmailRecipients
+from models.human_input_delivery import InteractiveSurfaceDeliveryMethod as WebAppDeliveryMethod
+from models.human_input_delivery import _InteractiveSurfaceDeliveryConfig as _WebAppDeliveryConfig
 from models.human_input_entities import FileInputConfig, FileListInputConfig, HumanInputNodeData
 from models.model import StorageType, UploadFile
 from models.tools import ToolFile
-from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from services.file_service import UploadFileCreator
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,
     ModerationUnavailableInvocationError,
 )
 from services.moderation_service import ModerationPhase
-from services.tools.tool_engine import ToolEngine
-from services.tools.tool_manager import ToolManager
-from services.workflow.execution.adapters import node_runtime
-from services.workflow.execution.adapters.node_factory import DifyNodeFactory
-from services.workflow.execution.adapters.node_runtime import (
-    DifyFileReferenceFactory,
-    DifyHumanInputNodeRuntime,
-    DifyPreparedLLM,
-    DifyPreparedPollingLLM,
-    DifyPromptMessageSerializer,
-    DifyRetrieverAttachmentLoader,
-    DifyToolFileManager,
-    DifyToolNodeRuntime,
-    apply_dify_debug_email_recipient,
-    build_dify_llm_file_saver,
-    resolve_dify_run_context,
-)
-from services.workflow.execution.ports import WorkflowToolInvoker
+from services.workflow.execution.adapters.node_runtime import DifyPreparedPollingLLM as ServicePollingLLM
 from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
 from tests.helpers.unit.core.model_moderation_fixtures import RecordingPollingRuntime, make_failing_moderated_model
 from tests.helpers.unit.core.workflow.nodes.parameter_extractor.fixtures.model import get_mocked_fetch_model_instance
-from tests.helpers.unit.model_factories import make_dataset, make_document
-from tests.tool_fixtures import make_runtime_tool
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_run_context, build_test_variable_pool
 
 pytest_plugins = ("tests.helpers.unit.core.workflow.nodes.parameter_extractor.fixtures.plugin_daemon",)
@@ -123,6 +117,10 @@ pytest_plugins = ("tests.helpers.unit.core.workflow.nodes.parameter_extractor.fi
 
 
 """FOR MOCK FIXTURES, DO NOT REMOVE"""
+
+
+def _knowledge_index_files() -> UploadFileCreator:
+    return create_autospec(UploadFileCreator, instance=True)
 
 
 def init_llm_node(config: dict[str, object]) -> LLMNode:
@@ -910,7 +908,7 @@ class TestParameterExtractorExecutionBehaviorCases:
 """Unit coverage for tool-node invocation with the tool boundary patched."""
 
 
-def init_tool_node(config: dict[str, object], workflow_runtime: WorkflowExecutionDependencies) -> ToolNode:
+def init_tool_node(config: dict[str, object]) -> ToolNode:
     graph_config = {
         "edges": [
             {
@@ -949,7 +947,8 @@ def init_tool_node(config: dict[str, object], workflow_runtime: WorkflowExecutio
     node_factory = DifyNodeFactory(
         init_params=init_params,
         runtime_state=graph_runtime_state,
-        workflow_runtime=workflow_runtime,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=_knowledge_index_files(),
     )
 
     Graph.init(graph_config=graph_config, node_factory=node_factory, root_node_id="start")
@@ -962,7 +961,10 @@ def init_tool_node(config: dict[str, object], workflow_runtime: WorkflowExecutio
         init_params=init_params,
         runtime_state=graph_runtime_state,
         tool_file_manager=tool_file_manager,
-        runtime=DifyToolNodeRuntime(init_params.run_context, workflow_runtime=workflow_runtime),
+        runtime=DifyToolNodeRuntime(
+            init_params.run_context,
+            knowledge_retrieval=make_knowledge_retriever(),
+        ),
     )
     node.bind_execution_id(str(uuid.uuid4()))
     return node
@@ -970,7 +972,7 @@ def init_tool_node(config: dict[str, object], workflow_runtime: WorkflowExecutio
 
 class TestToolNodeInvocationBehaviorCases:
     @staticmethod
-    def test_tool_variable_invoke(workflow_runtime: WorkflowExecutionDependencies) -> None:
+    def test_tool_variable_invoke() -> None:
         node = init_tool_node(
             config={
                 "id": "1",
@@ -986,8 +988,7 @@ class TestToolNodeInvocationBehaviorCases:
                     "tool_configurations": {},
                     "tool_parameters": {},
                 },
-            },
-            workflow_runtime=workflow_runtime,
+            }
         )
 
         with patch.object(
@@ -1001,14 +1002,12 @@ class TestToolNodeInvocationBehaviorCases:
             result = node._run()
             for item in result:
                 if isinstance(item, StreamCompletedEvent):
-                    assert item.node_run_result.status == WorkflowNodeExecutionStatus.SUCCEEDED, (
-                        item.node_run_result.error
-                    )
+                    assert item.node_run_result.status == WorkflowNodeExecutionStatus.SUCCEEDED
                     assert item.node_run_result.outputs is not None
                     assert item.node_run_result.outputs.get("text") is not None
 
     @staticmethod
-    def test_tool_mixed_invoke(workflow_runtime: WorkflowExecutionDependencies) -> None:
+    def test_tool_mixed_invoke() -> None:
         node = init_tool_node(
             config={
                 "id": "1",
@@ -1026,8 +1025,7 @@ class TestToolNodeInvocationBehaviorCases:
                     },
                     "tool_parameters": {},
                 },
-            },
-            workflow_runtime=workflow_runtime,
+            }
         )
 
         with patch.object(
@@ -1044,7 +1042,7 @@ class TestToolNodeInvocationBehaviorCases:
                     assert item.node_run_result.outputs.get("text") is not None
 
 
-def _build_tool_node_data() -> ToolNodeData:
+def _build_tool_node_data(*, credential_source: str = "workspace") -> ToolNodeData:
     return ToolNodeData.model_validate(
         {
             "type": "tool",
@@ -1054,6 +1052,7 @@ def _build_tool_node_data() -> ToolNodeData:
             "provider_name": "provider",
             "tool_name": "lookup",
             "tool_label": "Lookup",
+            "credential_source": credential_source,
             "tool_configurations": {},
             "tool_parameters": {},
         }
@@ -1063,7 +1062,7 @@ def _build_tool_node_data() -> ToolNodeData:
 class TestToolNodeRuntimeCases:
     @staticmethod
     @pytest.fixture
-    def runtime(workflow_runtime: WorkflowExecutionDependencies) -> DifyToolNodeRuntime:
+    def runtime(sqlite_engine: Engine) -> DifyToolNodeRuntime:
         init_params = build_test_graph_init_params(
             workflow_id="workflow-id",
             graph_config={"nodes": [], "edges": []},
@@ -1074,7 +1073,101 @@ class TestToolNodeRuntimeCases:
             invoke_from="debugger",
             call_depth=0,
         )
-        return DifyToolNodeRuntime(init_params.run_context, workflow_runtime=workflow_runtime)
+        session_maker = sessionmaker(sqlite_engine, expire_on_commit=False)
+        return DifyToolNodeRuntime(
+            init_params.run_context,
+            knowledge_retrieval=make_knowledge_retriever(),
+            session_maker=session_maker,
+        )
+
+    @staticmethod
+    @pytest.mark.parametrize("failure", [ToolRuntimeResolutionError("unavailable"), ValueError("invalid provider")])
+    def test_workspace_runtime_preserves_domain_errors_and_translates_other_failures(
+        runtime: DifyToolNodeRuntime, failure: Exception
+    ) -> None:
+        with patch.object(ToolManager, "get_workflow_tool_runtime", side_effect=failure):
+            with pytest.raises(ToolRuntimeResolutionError) as caught:
+                runtime.get_runtime(node_id="node-id", node_data=_build_tool_node_data(), variable_pool=None)
+
+        if isinstance(failure, ToolRuntimeResolutionError):
+            assert caught.value is failure
+        else:
+            assert caught.value.__cause__ is failure
+            assert str(caught.value) == str(failure)
+
+    @staticmethod
+    @pytest.mark.parametrize("source", ["end_user", "reuse_node"])
+    def test_non_workspace_runtime_uses_the_bound_graph_and_does_not_fall_back(source: str) -> None:
+        from core.tools.__base.tool_runtime import ToolRuntime
+        from core.tools.builtin_tool.providers.time.tools.current_time import CurrentTimeTool
+        from core.tools.entities.common_entities import I18nObject
+        from core.tools.entities.tool_entities import ToolEntity, ToolIdentity
+        from extensions.application_services import end_user_connections
+
+        run_context = resolve_dify_run_context(_build_run_context(invoke_from=InvokeFrom.WEB_APP))
+        node_data = _build_tool_node_data(credential_source=source)
+        edges: list[object] = []
+        graph = {"nodes": [{"id": "tool-node", "data": node_data.model_dump()}], "edges": edges}
+        runtime = DifyToolNodeRuntime(
+            run_context, graph=graph, workflow_id="workflow-id", knowledge_retrieval=make_knowledge_retriever()
+        )
+        tool = CurrentTimeTool(
+            provider=node_data.provider_id,
+            entity=ToolEntity(
+                identity=ToolIdentity(
+                    author="test",
+                    name=node_data.tool_name,
+                    label=I18nObject(en_US="Lookup"),
+                    provider=node_data.provider_id,
+                ),
+                parameters=[],
+                description=None,
+                has_runtime_parameters=False,
+            ),
+            runtime=ToolRuntime(tenant_id=run_context.tenant_id, invoke_from=run_context.invoke_from),
+        )
+
+        with (
+            patch.object(end_user_connections, "get_tool_runtime", return_value=tool) as resolve,
+            patch.object(ToolManager, "get_workflow_tool_runtime") as resolve_workspace,
+        ):
+            handle = runtime.get_runtime(node_id="tool-node", node_data=node_data, variable_pool=None)
+
+        resolve.assert_called_once()
+        supplied = resolve.call_args.kwargs
+        assert supplied["workflow_id"] == "workflow-id"
+        assert supplied["node_id"] == "tool-node"
+        assert supplied["run_context"] is run_context
+        assert supplied["graph"] == graph
+        assert supplied["spec"].provider_id == node_data.provider_id
+        assert supplied["spec"].tool_name == node_data.tool_name
+        assert _tool_binding(handle).tool is tool
+        assert tool.runtime.dify_run_context is run_context
+        resolve_workspace.assert_not_called()
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("source", "graph", "workflow_id"),
+        [("end_user", None, "workflow-id"), ("reuse_node", {"nodes": []}, None), ("invalid", {}, "workflow-id")],
+    )
+    def test_non_workspace_runtime_rejects_missing_graph_or_invalid_source(
+        source: str, graph: dict[str, object] | None, workflow_id: str | None
+    ) -> None:
+        from extensions.application_services import end_user_connections
+
+        runtime = DifyToolNodeRuntime(
+            _build_run_context(), graph=graph, workflow_id=workflow_id, knowledge_retrieval=make_knowledge_retriever()
+        )
+        with (
+            patch.object(end_user_connections, "get_tool_runtime") as resolve,
+            patch.object(ToolManager, "get_workflow_tool_runtime") as resolve_workspace,
+            pytest.raises(ToolRuntimeResolutionError, match="requires its execution graph"),
+        ):
+            runtime.get_runtime(
+                node_id="tool-node", node_data=_build_tool_node_data(credential_source=source), variable_pool=None
+            )
+        resolve.assert_not_called()
+        resolve_workspace.assert_not_called()
 
     @staticmethod
     def test_invoke_creates_callback_and_converts_messages(runtime: DifyToolNodeRuntime) -> None:
@@ -1087,13 +1180,10 @@ class TestToolNodeRuntimeCases:
             variables=build_system_variables(conversation_id="conversation-id")
         )
         workflow_tool = MagicMock()
-        tool_invoker = create_autospec(WorkflowToolInvoker, instance=True, spec_set=True)
-        tool_invoker.return_value = (message for message in [core_message])
-        assert isinstance(runtime._workflow_runtime, WorkflowExecutionDependencies)
-        runtime._workflow_runtime = replace(runtime._workflow_runtime, tool_invoker=tool_invoker)
 
         with (
             patch.object(ToolManager, "get_workflow_tool_runtime", return_value=workflow_tool),
+            patch.object(ToolEngine, "generic_invoke", return_value=iter([core_message])) as generic_invoke_mock,
             patch.object(
                 ToolFileMessageTransformer,
                 "transform_tool_invoke_messages",
@@ -1121,10 +1211,10 @@ class TestToolNodeRuntimeCases:
         assert isinstance(graph_message.message, ToolRuntimeMessage.TextMessage)
         assert graph_message.message.text == "https://dify.ai"
 
-        callback = tool_invoker.call_args.kwargs["workflow_tool_callback"]
+        callback = generic_invoke_mock.call_args.kwargs["workflow_tool_callback"]
         assert isinstance(callback, DifyWorkflowCallbackHandler)
-        assert "session" not in tool_invoker.call_args.kwargs
-        assert tool_invoker.call_args.kwargs["conversation_id"] == "conversation-id"
+        assert generic_invoke_mock.call_args.kwargs["session"] is not None
+        assert generic_invoke_mock.call_args.kwargs["conversation_id"] == "conversation-id"
 
         transform_kwargs = transform_tool_messages.call_args.kwargs
         assert transform_kwargs["conversation_id"] == "conversation-id"
@@ -1132,13 +1222,12 @@ class TestToolNodeRuntimeCases:
     @staticmethod
     def test_invoke_maps_plugin_errors_to_graph_errors(runtime: DifyToolNodeRuntime) -> None:
         invoke_error = PluginInvokeError('{"error_type":"RateLimit","message":"too many"}')
-        tool = create_autospec(Tool, instance=True)
 
         with patch.object(ToolEngine, "generic_invoke", side_effect=invoke_error):
             with pytest.raises(ToolRuntimeInvocationError, match="An error occurred in the provider"):
                 list(
                     runtime.invoke(
-                        tool_runtime=ToolRuntimeHandle(raw=tool),
+                        tool_runtime=ToolRuntimeHandle(raw=MagicMock()),
                         tool_parameters={},
                         workflow_call_depth=0,
                         provider_name="provider",
@@ -1150,10 +1239,8 @@ class TestToolNodeRuntimeCases:
         usage_payload = LLMUsage.empty_usage().model_dump()
         usage_payload["total_tokens"] = 42
 
-        tool = create_autospec(Tool, instance=True)
-        tool.latest_usage = usage_payload
         usage = runtime.get_usage(
-            tool_runtime=ToolRuntimeHandle(raw=tool),
+            tool_runtime=ToolRuntimeHandle(raw=SimpleNamespace(latest_usage=usage_payload)),
         )
 
         assert usage.total_tokens == 42
@@ -1179,8 +1266,7 @@ class TestToolNodeRuntimeCases:
                 workflow_execution_id="workflow-run-id",
             )
         )
-        workflow_runtime = MagicMock()
-        workflow_runtime.runtime.runtime_parameters = {}
+        workflow_runtime = _build_tool()
         node_data = ToolNodeData.model_validate(
             {
                 "type": "tool",
@@ -1203,7 +1289,9 @@ class TestToolNodeRuntimeCases:
                 node_execution_id="node-execution-id",
             )
 
-        assert tool_runtime.raw.parent_trace_context.model_dump() == {
+        binding = _tool_binding(tool_runtime)
+        assert binding.parent_trace_context is not None
+        assert binding.parent_trace_context.model_dump() == {
             "parent_workflow_run_id": "workflow-run-id",
             "parent_node_execution_id": "node-execution-id",
         }
@@ -1219,8 +1307,7 @@ class TestToolNodeRuntimeCases:
                 workflow_execution_id="workflow-run-id",
             )
         )
-        workflow_runtime = MagicMock()
-        workflow_runtime.runtime.runtime_parameters = {}
+        workflow_runtime = _build_tool()
         runtime._run_context.trace_session_id = "session-1"
         node_data = ToolNodeData.model_validate(
             {
@@ -1244,7 +1331,8 @@ class TestToolNodeRuntimeCases:
                 node_execution_id="node-execution-id",
             )
 
-        assert tool_runtime.raw.trace_session_id == "session-1"
+        binding = _tool_binding(tool_runtime)
+        assert binding.trace_session_id == "session-1"
         assert workflow_runtime.runtime.runtime_parameters == {}
 
     @staticmethod
@@ -1257,8 +1345,7 @@ class TestToolNodeRuntimeCases:
                 workflow_execution_id="workflow-run-id",
             )
         )
-        builtin_runtime = MagicMock()
-        builtin_runtime.runtime.runtime_parameters = {}
+        builtin_runtime = _build_tool()
 
         with patch.object(ToolManager, "get_workflow_tool_runtime", return_value=builtin_runtime):
             runtime.get_runtime(
@@ -1272,12 +1359,16 @@ class TestToolNodeRuntimeCases:
 
     @staticmethod
     def test_get_runtime_parameters_reads_required_flags(runtime: DifyToolNodeRuntime) -> None:
-        tool = create_autospec(Tool, instance=True)
-        tool.get_merged_runtime_parameters.return_value = [
-            SimpleNamespace(name="city", required=True),
-            SimpleNamespace(name="country", required=False),
-        ]
-        tool_runtime = ToolRuntimeHandle(raw=tool)
+        tool_runtime = ToolRuntimeHandle(
+            raw=SimpleNamespace(
+                get_merged_runtime_parameters=MagicMock(
+                    return_value=[
+                        SimpleNamespace(name="city", required=True),
+                        SimpleNamespace(name="country", required=False),
+                    ]
+                )
+            )
+        )
 
         parameters = runtime.get_runtime_parameters(tool_runtime=tool_runtime)
 
@@ -1288,9 +1379,7 @@ class TestToolNodeRuntimeCases:
 
     @staticmethod
     def test_get_usage_returns_empty_usage_when_tool_has_no_usage(runtime: DifyToolNodeRuntime) -> None:
-        tool = create_autospec(Tool, instance=True)
-        tool.latest_usage = None
-        usage = runtime.get_usage(tool_runtime=ToolRuntimeHandle(raw=tool))
+        usage = runtime.get_usage(tool_runtime=ToolRuntimeHandle(raw=SimpleNamespace(latest_usage=None)))
 
         assert usage == LLMUsage.empty_usage()
 
@@ -1332,7 +1421,7 @@ class TestToolNodeRuntimeCases:
     )
     def test_convert_message_payload_supports_runtime_message_types(
         runtime: DifyToolNodeRuntime,
-        payload: object,
+        payload: _ToolMessagePayload,
         expected_type: type[object],
     ) -> None:
         message = runtime._convert_message_payload(payload)
@@ -1340,9 +1429,8 @@ class TestToolNodeRuntimeCases:
         assert isinstance(message, expected_type)
 
     @staticmethod
-    def test_convert_message_payload_rejects_unknown_types(runtime: DifyToolNodeRuntime) -> None:
-        with pytest.raises(TypeError, match="unsupported tool message payload"):
-            runtime._convert_message_payload(object())
+    def test_convert_message_payload_passes_through_absent_payload(runtime: DifyToolNodeRuntime) -> None:
+        assert runtime._convert_message_payload(None) is None
 
     @staticmethod
     def test_resolve_provider_icons_prefers_builtin_tool_icons(runtime: DifyToolNodeRuntime) -> None:
@@ -1351,53 +1439,32 @@ class TestToolNodeRuntimeCases:
             name="search",
             declaration=SimpleNamespace(icon={"plugin": "icon"}),
         )
-        from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
-        from core.tools.plugin_tool.provider import PluginToolProviderController
-
-        builtin_tool = PluginToolProviderController(
-            entity=ToolProviderEntityWithPlugin.model_validate(
-                {
-                    "identity": {
-                        "name": "langgenius/tools/search",
-                        "author": "author",
-                        "description": {"en_US": "Search"},
-                        "label": {"en_US": "Search"},
-                        "icon": "light.svg",
-                        "icon_dark": "dark.svg",
-                    },
-                }
-            ),
-            plugin_id="langgenius/tools",
-            plugin_unique_identifier="langgenius/tools:1",
-            tenant_id="tenant-id",
+        builtin_tool = SimpleNamespace(
+            name="langgenius/tools/search",
+            icon={"builtin": "icon"},
+            icon_dark={"builtin": "dark"},
         )
 
         with (
-            patch("services.workflow.execution.adapters.node_runtime.PluginInstaller") as installer_cls,
+            patch("core.workflow.node_runtime.PluginInstaller") as installer_cls,
             patch(
-                "services.workflow.execution.adapters.node_runtime.ToolManager.list_builtin_providers",
-                return_value=[builtin_tool],
+                "core.workflow.node_runtime.BuiltinToolManageService.list_builtin_tools", return_value=[builtin_tool]
             ),
         ):
             installer_cls.return_value.list_plugins.return_value = [plugin]
 
             icon, icon_dark = runtime.resolve_provider_icons(provider_name="langgenius/tools/search")
 
-        assert isinstance(icon, str)
-        assert "light.svg" in icon
-        assert isinstance(icon_dark, str)
-        assert "dark.svg" in icon_dark
+        assert icon == {"builtin": "icon"}
+        assert icon_dark == {"builtin": "dark"}
 
     @staticmethod
     def test_resolve_provider_icons_returns_default_when_provider_is_unknown(runtime: DifyToolNodeRuntime) -> None:
         with (
-            patch("services.workflow.execution.adapters.node_runtime.PluginInstaller") as installer_cls,
-            patch(
-                "services.workflow.execution.adapters.node_runtime.ToolManager.list_builtin_providers",
-                return_value=[],
-            ),
+            patch("core.workflow.node_runtime.PluginInstaller") as installer_cls,
+            patch("core.workflow.node_runtime.BuiltinToolManageService.list_builtin_tools", return_value=[]),
         ):
-            installer_cls.return_value.list_plugins.return_value = []
+            installer_cls.return_value.list_plugins.return_value = list[object]()
 
             icon, icon_dark = runtime.resolve_provider_icons(provider_name="unknown", default_icon="fallback")
 
@@ -1431,7 +1498,7 @@ def _persist_attachment(
     upload_file_id: str,
     upload_file_tenant_id: str = "tenant-id",
 ) -> UploadFile:
-    """Persist an owned dataset/document/segment chain plus the requested attachment tenant."""
+    """Persist an attachment binding for the test tenant and its referenced upload file."""
 
     upload_file = UploadFile(
         tenant_id=upload_file_tenant_id,
@@ -1448,22 +1515,8 @@ def _persist_attachment(
         source_url="https://example.com/diagram.png",
     )
     upload_file.id = upload_file_id
-    segment = DocumentSegment(
-        tenant_id="tenant-id",
-        dataset_id="dataset-id",
-        document_id="document-id",
-        position=1,
-        content="diagram",
-        word_count=1,
-        tokens=1,
-        created_by="user-id",
-    )
-    segment.id = segment_id
     session.add_all(
         [
-            make_dataset(dataset_id="dataset-id", tenant_id="tenant-id"),
-            make_document(document_id="document-id", dataset_id="dataset-id", tenant_id="tenant-id"),
-            segment,
             upload_file,
             SegmentAttachmentBinding(
                 tenant_id="tenant-id",
@@ -1478,17 +1531,6 @@ def _persist_attachment(
     return upload_file
 
 
-def _attachment_loader(
-    session: Session, *, segment_access_checker: Callable[[str], bool] | None = None
-) -> DifyRetrieverAttachmentLoader:
-    """Bind the loader to a real scoped repository on the test database."""
-    repository = SQLAlchemySegmentRepository(session_factory=sessionmaker(session.get_bind(), expire_on_commit=False))
-    return DifyRetrieverAttachmentLoader(
-        load_attachments=lambda segment_id: repository.attachments(tenant_id="tenant-id", segment_id=segment_id),
-        segment_access_checker=segment_access_checker,
-    )
-
-
 def _build_model_schema(*, features: list[ModelFeature] | None = None) -> AIModelEntity:
     return AIModelEntity(
         model="gpt-4o-mini",
@@ -1500,19 +1542,52 @@ def _build_model_schema(*, features: list[ModelFeature] | None = None) -> AIMode
     )
 
 
+type _ToolMessagePayload = (
+    ToolInvokeMessage.BlobChunkMessage
+    | ToolInvokeMessage.BlobMessage
+    | ToolInvokeMessage.FileMessage
+    | ToolInvokeMessage.JsonMessage
+    | ToolInvokeMessage.LogMessage
+    | ToolInvokeMessage.RetrieverResourceMessage
+    | ToolInvokeMessage.TextMessage
+    | ToolInvokeMessage.VariableMessage
+    | None
+)
+
+
 class _ModelTypeInstanceStub(LargeLanguageModel):
+    """Real ``LargeLanguageModel`` carrying a mock schema lookup.
+
+    ``AIModel.model_runtime`` is declared as ``RuntimeT`` (never optional), so the stub has to
+    supply a real ``LLMModelRuntime`` implementation when the test does not inject a fake one.
+    """
+
+    get_model_schema: Mock
+
     def __init__(
         self,
         *,
         model_schema: AIModelEntity | None,
-        model_runtime: object | None = None,
+        model_runtime: LLMModelRuntime | None = None,
     ) -> None:
-        self.model_runtime = model_runtime
+        self.model_runtime = (
+            model_runtime if model_runtime is not None else create_plugin_model_runtime(tenant_id="test-tenant-id")
+        )
         self.get_model_schema = Mock(return_value=model_schema)
 
 
-class _ModelInstanceStub:
+class _ModelInstanceStub(ModelInstance):
+    """Real ``ModelInstance`` whose provider calls are replaced by mocks.
+
+    Production code type-checks ``model_instance`` as ``ModelInstance`` and ``DifyPreparedPollingLLM``
+    inspects it for quota support, so the stub is a genuine instance rather than a look-alike object.
+    """
+
+    get_llm_num_tokens: Mock
+    invoke_llm: Mock
+
     @property
+    @override
     def moderation(self) -> None:
         return None
 
@@ -1520,15 +1595,18 @@ class _ModelInstanceStub:
         self,
         *,
         model_schema: AIModelEntity | None,
-        model_runtime: object | None = None,
-        invoke_llm_result: object = sentinel.result,
+        model_runtime: LLMModelRuntime | None = None,
+        invoke_llm_result: LLMResult = sentinel.result,
         get_llm_num_tokens_result: int = 32,
     ) -> None:
-        self.provider = "langgenius/openai/openai"
-        self.model_name = "gpt-4o-mini"
+        config = make_model_config(provider="langgenius/openai/openai", model="gpt-4o-mini", mode="chat")
+        super().__init__(
+            provider_model_bundle=config.provider_model_bundle,
+            model="gpt-4o-mini",
+            credentials={"api_key": "secret"},
+        )
         self.parameters = {"temperature": 0.2}
         self.stop = ("stop",)
-        self.credentials = {"api_key": "secret"}
         self.model_type_instance = _ModelTypeInstanceStub(
             model_schema=model_schema,
             model_runtime=model_runtime,
@@ -1538,9 +1616,44 @@ class _ModelInstanceStub:
 
 
 class _QuotaManagedModelInstanceStub(_ModelInstanceStub, QuotaManagedModelInstance):
-    def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
+    reserve_quota: Mock
+
+    def __init__(
+        self,
+        *,
+        model_schema: AIModelEntity | None,
+        model_runtime: LLMModelRuntime | None = None,
+        invoke_llm_result: LLMResult = sentinel.result,
+        get_llm_num_tokens_result: int = 32,
+    ) -> None:
+        super().__init__(
+            model_schema=model_schema,
+            model_runtime=model_runtime,
+            invoke_llm_result=invoke_llm_result,
+            get_llm_num_tokens_result=get_llm_num_tokens_result,
+        )
         self.reserve_quota = Mock()
+
+
+def _tool_binding(handle: ToolRuntimeHandle) -> _WorkflowToolRuntimeBinding:
+    """Narrow the opaque graph handle to the workflow-private binding it carries."""
+    binding = handle.raw
+    assert isinstance(binding, _WorkflowToolRuntimeBinding)
+    return binding
+
+
+def _build_tool() -> Tool:
+    """Build the real ``CurrentTimeTool`` production code resolves for a built-in tool node."""
+    entity = ToolEntity(
+        identity=ToolIdentity(
+            author="author",
+            name="tool",
+            label=CoreI18nObject(en_US="Tool"),
+            provider="provider",
+        )
+    )
+    runtime = ToolRuntime(tenant_id="tenant-id")
+    return CurrentTimeTool(provider="time", entity=entity, runtime=runtime)
 
 
 def _build_run_context(*, invoke_from: InvokeFrom | str = InvokeFrom.DEBUGGER) -> dict[str, object]:
@@ -1571,12 +1684,11 @@ class TestNodeRuntimeCases:
     def attachment_session(sqlite_engine: Engine) -> Iterator[Session]:
         """Provide real attachment and upload-file persistence to node runtime tests."""
 
-        TypeBase.metadata.create_all(
-            sqlite_engine,
-            tables=[
-                model.__table__ for model in (Dataset, Document, DocumentSegment, SegmentAttachmentBinding, UploadFile)
-            ],
-        )
+        attachment_table = SegmentAttachmentBinding.__table__
+        upload_file_table = UploadFile.__table__
+        assert isinstance(attachment_table, Table)
+        assert isinstance(upload_file_table, Table)
+        TypeBase.metadata.create_all(sqlite_engine, tables=[attachment_table, upload_file_table])
         with Session(sqlite_engine, expire_on_commit=False) as session:
             yield session
 
@@ -1601,7 +1713,9 @@ class TestNodeRuntimeCases:
         assert isinstance(updated, EmailDeliveryMethod)
         assert updated.config.recipients.include_bound_group is False
         assert len(updated.config.recipients.items) == 1
-        assert updated.config.recipients.items[0].reference_id == "actor-id"
+        recipient = updated.config.recipients.items[0]
+        assert isinstance(recipient, BoundRecipient)
+        assert recipient.reference_id == "actor-id"
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -1609,12 +1723,12 @@ class TestNodeRuntimeCases:
         [
             (False, _build_email_method(debug_mode=True)),
             (True, _build_email_method(debug_mode=False)),
-            (True, InteractiveSurfaceDeliveryMethod(enabled=True, config=_InteractiveSurfaceDeliveryConfig())),
+            (True, WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig())),
         ],
     )
     def test_apply_dify_debug_email_recipient_noops_when_override_is_not_needed(
         enabled: bool,
-        method: object,
+        method: EmailDeliveryMethod | WebAppDeliveryMethod,
     ) -> None:
         assert apply_dify_debug_email_recipient(method, enabled=enabled, actor_id="actor-id") is method
 
@@ -1658,6 +1772,7 @@ class TestNodeRuntimeCases:
             is sentinel.result
         )
 
+        assert isinstance(model_type_instance.get_model_schema, Mock)
         model_type_instance.get_model_schema.assert_called_once_with("gpt-4o-mini", {"api_key": "secret"})
         model_instance.invoke_llm.assert_called_once_with(
             prompt_messages=[],
@@ -1707,13 +1822,15 @@ class TestNodeRuntimeCases:
 
     @staticmethod
     def test_dify_prepared_llm_identifies_structured_output_errors() -> None:
-        prepared = DifyPreparedLLM(SimpleNamespace())
+        prepared = DifyPreparedLLM(make_model_instance(provider="langgenius/openai/openai", model="gpt-4o-mini"))
 
         assert prepared.is_structured_output_parse_error(OutputParserError("bad json")) is True
         assert prepared.is_structured_output_parse_error(ValueError("other")) is False
 
     @staticmethod
-    def test_dify_prepared_polling_llm_delegates_to_plugin_runtime() -> None:
+    def test_dify_prepared_polling_llm_delegates_to_plugin_runtime(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         polling_result = LLMPollingResult(
             status=LLMPollingStatus.RUNNING,
             plugin_state={"task_id": "poll-1"},
@@ -1725,8 +1842,8 @@ class TestNodeRuntimeCases:
             client=PluginModelClient(),
             plugin_service=PluginService,
         )
-        plugin_runtime.start_llm_polling = Mock(return_value=polling_result)  # type: ignore[method-assign]
-        plugin_runtime.check_llm_polling = Mock(return_value=polling_result)  # type: ignore[method-assign]
+        monkeypatch.setattr(plugin_runtime, "start_llm_polling", Mock(return_value=polling_result))
+        monkeypatch.setattr(plugin_runtime, "check_llm_polling", Mock(return_value=polling_result))
         model_instance = _ModelInstanceStub(
             model_schema=_build_model_schema(features=[ModelFeature.POLLING]),
             model_runtime=plugin_runtime,
@@ -1751,6 +1868,7 @@ class TestNodeRuntimeCases:
             )
             == polling_result
         )
+        assert isinstance(plugin_runtime.start_llm_polling, Mock)
         plugin_runtime.start_llm_polling.assert_called_once_with(
             provider="langgenius/openai/openai",
             model="gpt-4o-mini",
@@ -1761,6 +1879,7 @@ class TestNodeRuntimeCases:
             stop=("END",),
             json_schema={"type": "object"},
         )
+        assert isinstance(plugin_runtime.check_llm_polling, Mock)
         plugin_runtime.check_llm_polling.assert_called_once_with(
             provider="langgenius/openai/openai",
             model="gpt-4o-mini",
@@ -1769,7 +1888,9 @@ class TestNodeRuntimeCases:
         )
 
     @staticmethod
-    def test_dify_prepared_polling_llm_commits_successful_reservation() -> None:
+    def test_dify_prepared_polling_llm_commits_successful_reservation(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         running_result = LLMPollingResult(
             status=LLMPollingStatus.RUNNING,
             plugin_state={"task_id": "poll-1"},
@@ -1790,8 +1911,8 @@ class TestNodeRuntimeCases:
             client=PluginModelClient(),
             plugin_service=PluginService,
         )
-        plugin_runtime.start_llm_polling = Mock(return_value=running_result)  # type: ignore[method-assign]
-        plugin_runtime.check_llm_polling = Mock(return_value=succeeded_result)  # type: ignore[method-assign]
+        monkeypatch.setattr(plugin_runtime, "start_llm_polling", Mock(return_value=running_result))
+        monkeypatch.setattr(plugin_runtime, "check_llm_polling", Mock(return_value=succeeded_result))
         reservation = MagicMock()
         model_instance = _QuotaManagedModelInstanceStub(
             model_schema=_build_model_schema(features=[ModelFeature.POLLING]),
@@ -1854,7 +1975,9 @@ class TestNodeRuntimeCases:
         assert len(started_pollings) == 1
 
     @staticmethod
-    def test_dify_prepared_polling_llm_releases_previous_reservation_on_restart() -> None:
+    def test_dify_prepared_polling_llm_releases_previous_reservation_on_restart(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         running_result = LLMPollingResult(
             status=LLMPollingStatus.RUNNING,
             plugin_state={"task_id": "poll-1"},
@@ -1865,7 +1988,7 @@ class TestNodeRuntimeCases:
             client=PluginModelClient(),
             plugin_service=PluginService,
         )
-        plugin_runtime.start_llm_polling = Mock(return_value=running_result)  # type: ignore[method-assign]
+        monkeypatch.setattr(plugin_runtime, "start_llm_polling", Mock(return_value=running_result))
         first_reservation = MagicMock()
         second_reservation = MagicMock()
         model_instance = _QuotaManagedModelInstanceStub(
@@ -1950,7 +2073,9 @@ class TestNodeRuntimeCases:
         reservation.release.assert_called_once_with()
 
     @staticmethod
-    def test_dify_prepared_polling_llm_raise_exception_when_polling_is_unsupported() -> None:
+    def test_dify_prepared_polling_llm_raise_exception_when_polling_is_unsupported(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         llm_result = node_runtime.LLMResult(
             model="gpt-4o-mini",
             prompt_messages=[],
@@ -1963,7 +2088,11 @@ class TestNodeRuntimeCases:
             client=Mock(),
             plugin_service=Mock(),
         )
-        plugin_runtime.start_llm_polling = Mock(side_effect=PluginLLMPollingUnsupportedError("Polling unsupported"))  # type: ignore[method-assign]
+        monkeypatch.setattr(
+            plugin_runtime,
+            "start_llm_polling",
+            Mock(side_effect=PluginLLMPollingUnsupportedError("Polling unsupported")),
+        )
         model_instance = _ModelInstanceStub(
             model_schema=_build_model_schema(features=[ModelFeature.POLLING]),
             model_runtime=plugin_runtime,
@@ -1987,42 +2116,56 @@ class TestNodeRuntimeCases:
         monkeypatch.setattr(node_runtime.PromptMessageUtil, "prompt_messages_to_prompt_for_saving", serialize)
 
         result = DifyPromptMessageSerializer().serialize(
-            model_mode="chat",
+            model_mode=LLMMode.CHAT,
             prompt_messages=[],
         )
 
         assert result == {"prompt": "value"}
         serialize.assert_called_once_with(
-            model_mode="chat",
+            model_mode=LLMMode.CHAT,
             prompt_messages=[],
         )
 
     @staticmethod
     def test_dify_retriever_attachment_loader_builds_graph_files(
-        attachment_session: Session,
+        monkeypatch: pytest.MonkeyPatch, attachment_session: Session
     ) -> None:
-        """An owned persisted attachment becomes a graph file with an opaque reference."""
-        upload_file_id = str(uuid4())
-        _persist_attachment(attachment_session, segment_id="segment-id", upload_file_id=upload_file_id)
-        loader = _attachment_loader(attachment_session)
+        _persist_attachment(attachment_session, segment_id="segment-id", upload_file_id="upload-file-id")
+        build_from_mapping = MagicMock(return_value=sentinel.file)
+        monkeypatch.setattr(node_runtime, "db", SimpleNamespace(engine=attachment_session.get_bind()))
+        loader = DifyRetrieverAttachmentLoader(
+            file_reference_factory=SimpleNamespace(build_from_mapping=build_from_mapping)
+        )
 
         files = loader.load(segment_id="segment-id")
 
-        assert len(files) == 1
-        assert files[0].related_id == upload_file_id
-        assert files[0].transfer_method == FileTransferMethod.LOCAL_FILE
-        assert files[0].type == FileType.IMAGE
-        assert parse_file_reference(files[0].reference).storage_key is None
+        assert files == [sentinel.file]
+        build_from_mapping.assert_called_once()
+        mapping = build_from_mapping.call_args.kwargs["mapping"]
+        assert mapping["id"] == "upload-file-id"
+        assert mapping["transfer_method"] == FileTransferMethod.LOCAL_FILE
+        assert mapping["type"] == FileType.IMAGE
+        parsed = parse_file_reference(mapping["reference"])
+        assert parsed is not None
+        assert parsed.storage_key is None
 
     @staticmethod
     def test_dify_retriever_attachment_loader_grants_upload_files_for_allowed_segment(
+        monkeypatch: pytest.MonkeyPatch,
         attachment_session: Session,
     ) -> None:
-        """An allowed segment grants only its owned attachment IDs to the current execution."""
+        from factories.file_factory import builders as file_builders
+
         upload_file_id = str(uuid4())
         segment_id = str(uuid4())
         _persist_attachment(attachment_session, segment_id=segment_id, upload_file_id=upload_file_id)
-        loader = _attachment_loader(attachment_session)
+        engine = attachment_session.get_bind()
+        assert engine is not None
+        monkeypatch.setattr(node_runtime, "db", SimpleNamespace(engine=engine))
+        session_maker = sessionmaker(engine, expire_on_commit=False)
+        monkeypatch.setattr(file_builders.session_factory, "create_session", session_maker)
+
+        loader = DifyRetrieverAttachmentLoader(file_reference_factory=DifyFileReferenceFactory(_build_run_context()))
         scope = FileAccessScope(
             tenant_id="tenant-id",
             user_id="end-user-id",
@@ -2033,19 +2176,17 @@ class TestNodeRuntimeCases:
         with bind_file_access_scope(scope):
             grant_retriever_segment_access([segment_id])
             files = loader.load(segment_id=segment_id)
-            granted = get_current_file_access_scope()
-            assert granted is not None
-            assert upload_file_id in granted.granted_upload_file_ids
 
-        assert files[0].id == upload_file_id
+        assert files[0].related_id == upload_file_id
         assert files[0].filename == "diagram.png"
-        assert granted.granted_upload_file_ids == frozenset({upload_file_id})
 
     @staticmethod
     def test_dify_retriever_attachment_loader_rejects_granted_upload_file_from_another_tenant(
+        monkeypatch: pytest.MonkeyPatch,
         attachment_session: Session,
     ) -> None:
-        """The scoped repository filters foreign attachments before any file or grant is returned."""
+        from factories.file_factory import builders as file_builders
+
         upload_file_id = str(uuid4())
         segment_id = str(uuid4())
         _persist_attachment(
@@ -2054,7 +2195,14 @@ class TestNodeRuntimeCases:
             upload_file_id=upload_file_id,
             upload_file_tenant_id="other-tenant-id",
         )
-        loader = _attachment_loader(attachment_session)
+        engine = attachment_session.get_bind()
+        assert engine is not None
+        monkeypatch.setattr(node_runtime, "db", SimpleNamespace(engine=engine))
+        monkeypatch.setattr(
+            file_builders.session_factory, "create_session", sessionmaker(engine, expire_on_commit=False)
+        )
+
+        loader = DifyRetrieverAttachmentLoader(file_reference_factory=DifyFileReferenceFactory(_build_run_context()))
         scope = FileAccessScope(
             tenant_id="tenant-id",
             user_id="end-user-id",
@@ -2064,18 +2212,18 @@ class TestNodeRuntimeCases:
 
         with bind_file_access_scope(scope):
             grant_retriever_segment_access([segment_id])
-            assert loader.load(segment_id=segment_id) == []
-            granted = get_current_file_access_scope()
-            assert granted is not None
-            assert upload_file_id not in granted.granted_upload_file_ids
+            with pytest.raises(ValueError, match="Invalid upload file"):
+                loader.load(segment_id=segment_id)
 
     @staticmethod
     def test_dify_retriever_attachment_loader_skips_ungranted_segment_for_end_user(
+        monkeypatch: pytest.MonkeyPatch,
         attachment_session: Session,
     ) -> None:
-        """An ungranted segment returns no files without querying persistence."""
+        build_from_mapping = MagicMock()
         engine = attachment_session.get_bind()
         assert engine is not None
+        monkeypatch.setattr(node_runtime, "db", SimpleNamespace(engine=engine))
         statement_count = 0
 
         def count_statements(*_args, **_kwargs) -> None:
@@ -2083,7 +2231,9 @@ class TestNodeRuntimeCases:
             statement_count += 1
 
         event.listen(engine, "before_cursor_execute", count_statements)
-        loader = _attachment_loader(attachment_session)
+        loader = DifyRetrieverAttachmentLoader(
+            file_reference_factory=SimpleNamespace(build_from_mapping=build_from_mapping)
+        )
         scope = FileAccessScope(
             tenant_id="tenant-id",
             user_id="end-user-id",
@@ -2097,18 +2247,21 @@ class TestNodeRuntimeCases:
         try:
             assert files == []
             assert statement_count == 0
+            build_from_mapping.assert_not_called()
         finally:
             event.remove(engine, "before_cursor_execute", count_statements)
 
     @staticmethod
     def test_dify_retriever_attachment_loader_skips_segment_rejected_by_checker(
+        monkeypatch: pytest.MonkeyPatch,
         attachment_session: Session,
     ) -> None:
-        """An explicit checker denial prevents persistence access even when the segment is granted."""
         segment_id = str(uuid4())
+        build_from_mapping = MagicMock()
         segment_access_checker = MagicMock(return_value=False)
         engine = attachment_session.get_bind()
         assert engine is not None
+        monkeypatch.setattr(node_runtime, "db", SimpleNamespace(engine=engine))
         statement_count = 0
 
         def count_statements(*_args, **_kwargs) -> None:
@@ -2116,8 +2269,8 @@ class TestNodeRuntimeCases:
             statement_count += 1
 
         event.listen(engine, "before_cursor_execute", count_statements)
-        loader = _attachment_loader(
-            attachment_session,
+        loader = DifyRetrieverAttachmentLoader(
+            file_reference_factory=SimpleNamespace(build_from_mapping=build_from_mapping),
             segment_access_checker=segment_access_checker,
         )
         scope = FileAccessScope(
@@ -2135,6 +2288,7 @@ class TestNodeRuntimeCases:
             assert files == []
             segment_access_checker.assert_called_once_with(segment_id)
             assert statement_count == 0
+            build_from_mapping.assert_not_called()
         finally:
             event.remove(engine, "before_cursor_execute", count_statements)
 
@@ -2199,7 +2353,6 @@ class TestNodeRuntimeCases:
     @staticmethod
     def test_dify_tool_node_runtime_injects_outer_workflow_run_id_for_workflow_tools(
         monkeypatch: pytest.MonkeyPatch,
-        workflow_runtime,
     ) -> None:
         runtime_tool = SimpleNamespace(runtime=SimpleNamespace(runtime_parameters={}))
         get_runtime = MagicMock(return_value=runtime_tool)
@@ -2212,7 +2365,10 @@ class TestNodeRuntimeCases:
             ),
         )
 
-        runtime = node_runtime.DifyToolNodeRuntime(_build_run_context(), workflow_runtime=workflow_runtime)
+        runtime = node_runtime.DifyToolNodeRuntime(
+            _build_run_context(),
+            knowledge_retrieval=make_knowledge_retriever(),
+        )
         node_data = ToolNodeData(
             title="Workflow Tool Node",
             desc=None,
@@ -2228,12 +2384,14 @@ class TestNodeRuntimeCases:
         handle = runtime.get_runtime(
             node_id="tool-node",
             node_data=node_data,
-            variable_pool=object(),
+            variable_pool=build_test_variable_pool(),
             node_execution_id="node-execution-id",
         )
 
-        assert handle.raw.tool is runtime_tool
-        assert handle.raw.parent_trace_context.model_dump() == {
+        binding = _tool_binding(handle)
+        assert binding.tool is runtime_tool
+        assert binding.parent_trace_context is not None
+        assert binding.parent_trace_context.model_dump() == {
             "parent_workflow_run_id": "outer-workflow-run-id",
             "parent_node_execution_id": "node-execution-id",
         }
@@ -2243,7 +2401,6 @@ class TestNodeRuntimeCases:
     @staticmethod
     def test_dify_tool_node_runtime_stores_trace_session_id_for_workflow_tools(
         monkeypatch: pytest.MonkeyPatch,
-        workflow_runtime,
     ) -> None:
         runtime_tool = SimpleNamespace(runtime=SimpleNamespace(runtime_parameters={}))
         get_runtime = MagicMock(return_value=runtime_tool)
@@ -2257,8 +2414,13 @@ class TestNodeRuntimeCases:
         )
 
         run_context = _build_run_context()
-        run_context[DIFY_RUN_CONTEXT_KEY].trace_session_id = "session-1"
-        runtime = node_runtime.DifyToolNodeRuntime(run_context, workflow_runtime=workflow_runtime)
+        dify_run_context = run_context[DIFY_RUN_CONTEXT_KEY]
+        assert isinstance(dify_run_context, DifyRunContext)
+        dify_run_context.trace_session_id = "session-1"
+        runtime = node_runtime.DifyToolNodeRuntime(
+            run_context,
+            knowledge_retrieval=make_knowledge_retriever(),
+        )
         node_data = ToolNodeData(
             title="Workflow Tool Node",
             desc=None,
@@ -2274,24 +2436,26 @@ class TestNodeRuntimeCases:
         handle = runtime.get_runtime(
             node_id="tool-node",
             node_data=node_data,
-            variable_pool=object(),
+            variable_pool=build_test_variable_pool(),
             node_execution_id="node-execution-id",
         )
 
-        assert handle.raw.trace_session_id == "session-1"
+        assert _tool_binding(handle).trace_session_id == "session-1"
         assert runtime_tool.runtime.runtime_parameters == {}
 
     @staticmethod
     def test_dify_tool_node_runtime_does_not_inject_outer_workflow_run_id_for_non_workflow_tools(
         monkeypatch: pytest.MonkeyPatch,
-        workflow_runtime,
     ) -> None:
         runtime_tool = SimpleNamespace(runtime=SimpleNamespace(runtime_parameters={}))
         get_runtime = MagicMock(return_value=runtime_tool)
         monkeypatch.setattr(node_runtime.ToolManager, "get_workflow_tool_runtime", get_runtime)
         monkeypatch.setattr(node_runtime, "get_system_text", lambda _pool, _key: None)
 
-        runtime = node_runtime.DifyToolNodeRuntime(_build_run_context(), workflow_runtime=workflow_runtime)
+        runtime = node_runtime.DifyToolNodeRuntime(
+            _build_run_context(),
+            knowledge_retrieval=make_knowledge_retriever(),
+        )
         node_data = ToolNodeData(
             title="Builtin Tool Node",
             desc=None,
@@ -2307,26 +2471,23 @@ class TestNodeRuntimeCases:
         handle = runtime.get_runtime(
             node_id="tool-node",
             node_data=node_data,
-            variable_pool=object(),
+            variable_pool=build_test_variable_pool(),
         )
 
-        assert handle.raw.tool is runtime_tool
+        assert _tool_binding(handle).tool is runtime_tool
+        assert runtime_tool.runtime.dify_run_context.tenant_id == "tenant-id"
+        assert runtime_tool.runtime.dify_run_context.app_id == "app-id"
         assert "outer_workflow_run_id" not in runtime_tool.runtime.runtime_parameters
         get_runtime.assert_called_once()
 
     @staticmethod
-    def test_dify_tool_node_runtime_builds_workflow_tool_container_payload(
-        monkeypatch: pytest.MonkeyPatch, workflow_runtime: WorkflowExecutionDependencies
-    ) -> None:
+    def test_dify_tool_node_runtime_builds_workflow_tool_container_payload(monkeypatch: pytest.MonkeyPatch) -> None:
         from core.tools.__base.tool_runtime import ToolRuntime
         from core.tools.entities.common_entities import I18nObject
         from core.tools.entities.tool_entities import ToolEntity, ToolIdentity
-        from services.tools.workflow.tool import WorkflowTool
+        from core.tools.workflow_as_tool.tool import WorkflowTool
 
         tool = WorkflowTool(
-            queries=workflow_runtime.tools,
-            draft_variable_saver=None,
-            workflow_runtime=workflow_runtime,
             workflow_app_id=str(uuid4()),
             workflow_id=str(uuid4()),
             workflow_as_tool_id="workflow-tool-id",
@@ -2354,7 +2515,10 @@ class TestNodeRuntimeCases:
             return {"amount": Decimal("1.25")}, [{"id": "file-id", "name": "input.txt"}]
 
         monkeypatch.setattr(tool, "prepare_container_inputs", prepare_container_inputs)
-        runtime = DifyToolNodeRuntime(_build_run_context(), workflow_runtime=workflow_runtime)
+        runtime = DifyToolNodeRuntime(
+            _build_run_context(),
+            knowledge_retrieval=make_knowledge_retriever(),
+        )
 
         payload = runtime.build_workflow_tool_container_payload(
             tool_runtime=ToolRuntimeHandle(raw=tool),
@@ -2365,8 +2529,8 @@ class TestNodeRuntimeCases:
 
         assert payload.model_dump() == {
             "version": "1",
-            "source_app_id": str(tool.workflow_app_id),
-            "source_workflow_id": str(tool.workflow_id),
+            "source_app_id": tool.workflow_app_id,
+            "source_workflow_id": tool.workflow_id,
             "source_workflow_version": "published-version",
             "inputs": {"amount": 1.25},
             "system_files": [{"id": "file-id", "name": "input.txt"}],
@@ -2376,43 +2540,38 @@ class TestNodeRuntimeCases:
         assert prepared_parameters == [{"amount": "1.25"}]
 
     @staticmethod
-    def test_dify_tool_node_runtime_rejects_non_workflow_tool_container_payload(
-        workflow_runtime: WorkflowExecutionDependencies,
-    ) -> None:
-        runtime = DifyToolNodeRuntime(_build_run_context(), workflow_runtime=workflow_runtime)
+    def test_dify_tool_node_runtime_rejects_non_workflow_tool_container_payload() -> None:
+        runtime = DifyToolNodeRuntime(
+            _build_run_context(),
+            knowledge_retrieval=make_knowledge_retriever(),
+        )
         with pytest.raises(ToolRuntimeResolutionError, match="resolved tool is not a Workflow Tool"):
             runtime.build_workflow_tool_container_payload(
-                tool_runtime=ToolRuntimeHandle(raw=make_runtime_tool(base_params=[], runtime_params=[])),
+                tool_runtime=ToolRuntimeHandle(raw=object()),
                 tool_parameters={},
                 inputs_for_log={},
                 workflow_call_depth=0,
             )
 
     @staticmethod
-    def test_dify_human_input_runtime_builds_debug_repository() -> None:
-        calls = []
-        repository = object()
-
-        def forms(**kwargs):
-            calls.append(kwargs)
-            return repository
+    def test_dify_human_input_runtime_builds_debug_repository(monkeypatch: pytest.MonkeyPatch) -> None:
+        repository = MagicMock()
+        repository_cls = MagicMock(return_value=repository)
+        monkeypatch.setattr(node_runtime, "HumanInputFormRepositoryImpl", repository_cls)
 
         runtime = DifyHumanInputNodeRuntime(
             _build_run_context(),
-            forms=forms,
             workflow_execution_id_getter=lambda: "workflow-execution-id",
         )
 
         assert runtime.build_form_repository() is repository
-        assert calls == [
-            {
-                "tenant_id": "tenant-id",
-                "app_id": "app-id",
-                "workflow_execution_id": "workflow-execution-id",
-                "invoke_source": "debugger",
-                "submission_actor_id": "user-id",
-            }
-        ]
+        repository_cls.assert_called_once_with(
+            tenant_id="tenant-id",
+            app_id="app-id",
+            workflow_execution_id="workflow-execution-id",
+            invoke_source="debugger",
+            submission_actor_id="user-id",
+        )
 
     @staticmethod
     def test_dify_tool_runtime_spec_prefers_tool_parameters_for_runtime_form_values() -> None:
@@ -2456,14 +2615,14 @@ class TestNodeRuntimeCases:
         node_data = HumanInputNodeData(
             title="Human Input",
             delivery_methods=[
-                InteractiveSurfaceDeliveryMethod(enabled=True, config=_InteractiveSurfaceDeliveryConfig()),
+                WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig()),
                 _build_email_method(debug_mode=True),
             ],
         )
         runtime = DifyHumanInputNodeRuntime(
             _build_run_context(),
             workflow_execution_id_getter=lambda: "workflow-execution-id",
-            forms=lambda **_kwargs: repository,
+            form_repository=repository,
         )
 
         result = runtime.create_form(
@@ -2494,15 +2653,13 @@ class TestNodeRuntimeCases:
         repository.create_form.return_value = sentinel.form
         node_data = HumanInputNodeData(
             title="Human Input",
-            delivery_methods=[
-                InteractiveSurfaceDeliveryMethod(enabled=True, config=_InteractiveSurfaceDeliveryConfig())
-            ],
+            delivery_methods=[WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig())],
         )
         runtime = DifyHumanInputNodeRuntime(
             _build_run_context(),
             workflow_execution_id_getter=lambda: "workflow-execution-id",
             conversation_id_getter=lambda: "conversation-id",
-            forms=lambda **_kwargs: repository,
+            form_repository=repository,
         )
 
         runtime.create_form(
@@ -2523,13 +2680,13 @@ class TestNodeRuntimeCases:
         node_data = HumanInputNodeData(
             title="Human Input",
             delivery_methods=[
-                InteractiveSurfaceDeliveryMethod(enabled=True, config=_InteractiveSurfaceDeliveryConfig()),
+                WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig()),
                 _build_email_method(debug_mode=True),
             ],
         )
         runtime = DifyHumanInputNodeRuntime(
             _build_run_context(invoke_from=InvokeFrom.WEB_APP),
-            forms=lambda **_kwargs: repository,
+            form_repository=repository,
         )
 
         runtime.create_form(
@@ -2548,8 +2705,10 @@ class TestNodeRuntimeCases:
         assert params.delivery_methods[1].config.recipients.include_bound_group is True
 
     @staticmethod
-    def test_dify_human_input_runtime_restore_submitted_data_rehydrates_files(workflow_runtime) -> None:
-        runtime = DifyHumanInputNodeRuntime(_build_run_context(), forms=workflow_runtime.human_forms)
+    def test_dify_human_input_runtime_restore_submitted_data_rehydrates_files(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        runtime = DifyHumanInputNodeRuntime(_build_run_context())
         file_value = File(
             file_id="file-1",
             file_type=FileType.DOCUMENT,
@@ -2582,7 +2741,11 @@ class TestNodeRuntimeCases:
                 size=96,
             ),
         ]
-        runtime._file_reference_factory.build_from_mapping = MagicMock(side_effect=[file_value, *file_list_value])  # type: ignore[method-assign]
+        monkeypatch.setattr(
+            runtime._file_reference_factory,
+            "build_from_mapping",
+            MagicMock(side_effect=[file_value, *file_list_value]),
+        )
 
         restored = runtime.restore_submitted_data(
             inputs=[
@@ -2630,8 +2793,12 @@ class TestNodeRuntimeCases:
 @pytest.mark.parametrize("phase", ["input", "output"])
 @pytest.mark.parametrize("unavailable", [False, True])
 @pytest.mark.parametrize("immediate", [False, True])
+@pytest.mark.parametrize("polling_class", [DifyPreparedPollingLLM, ServicePollingLLM])
 def test_polling_moderation_stops_delivery_without_refunding_consumed_usage(
-    phase: ModerationPhase, unavailable: bool, immediate: bool
+    polling_class: type[DifyPreparedPollingLLM] | type[ServicePollingLLM],
+    phase: ModerationPhase,
+    unavailable: bool,
+    immediate: bool,
 ) -> None:
     instance, provider = make_failing_moderated_model(phase=phase, unavailable=unavailable)
     usage = LLMUsage.empty_usage().model_copy(update={"total_tokens": 7})
@@ -2644,7 +2811,7 @@ def test_polling_moderation_stops_delivery_without_refunding_consumed_usage(
     )
     runtime = RecordingPollingRuntime(initial=terminal if immediate else running, terminal=terminal)
     provider.model_runtime = runtime
-    prepared = DifyPreparedPollingLLM(instance)
+    prepared = polling_class(instance)
     expected_error = ModerationUnavailableInvocationError if unavailable else ModerationRejectedInvocationError
 
     def start() -> LLMPollingResult:

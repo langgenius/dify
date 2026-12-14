@@ -28,7 +28,7 @@ class PipelineConfigManager(BaseAppConfigManager):
             app_id=pipeline.id,
             app_mode=AppMode.RAG_PIPELINE,
             workflow_id=workflow.id,
-            rag_pipeline_variables=WorkflowVariablesConfigManager.convert_rag_pipeline_variable(
+            rag_pipeline_variables=WorkflowVariablesConfigManager.convert_pipeline_inputs(
                 workflow=workflow,
                 start_node_id=start_node_id,
                 rag_pipeline_variables=workflow.rag_pipeline_variable_values,

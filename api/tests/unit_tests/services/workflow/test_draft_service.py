@@ -3,14 +3,14 @@
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
 from machinery.context import RequestContext
 from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow, WorkflowKind
-from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
+from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository
 from repositories.workflow.draft_repository import WorkflowDraftRepository
-from services.agent.retirement_service import WorkflowAgentRetirementService
-from services.agent.workflow_publish_service import WorkflowAgentPublishService
+from services.agent.workflow_binding_service import WorkflowAgentPublishService
 from services.errors.app import WorkflowHashNotEqualError
 from services.workflow.contracts import (
     DraftImportResult,
@@ -103,7 +103,9 @@ def _service(sessions: sessionmaker[Session]) -> WorkflowDraftService[WorkflowAg
         creation_lock=lock_draft_creation,
         definitions=definitions,
         lifecycle=_SnippetLifecycle(definitions),
-        retirement=WorkflowAgentRetirementService(WorkflowAgentRetirementRepository(sessions)),
+        retirement=build_workflow_agent_retirement_service(
+            store=AgentResourceCollectionRepository(session_factory=sessions)
+        ),
         agent_services=WorkflowAgentPublishService,
     )
 

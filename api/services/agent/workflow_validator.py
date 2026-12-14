@@ -7,7 +7,7 @@ from core.agent.workflow_references import (
     extract_workflow_node_output_selectors,
     workflow_previous_node_output_refs_from_selectors,
 )
-from core.workflow.graph_topology import WorkflowGraphTopology
+from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
 from domain.workflow.agent_node import is_dify_agent_node_data
 from enums.agent import WorkflowAgentBindingType
@@ -89,7 +89,9 @@ class WorkflowAgentNodeValidator:
         validate_previous_node_topology: bool,
     ) -> None:
         graph = workflow.graph_dict
-        topology = WorkflowGraphTopology.from_graph(graph) if validate_previous_node_topology else None
+        topology = (
+            WorkflowGraphTopology.from_graph(parse_workflow_graph(graph)) if validate_previous_node_topology else None
+        )
         for node_id, node_data in self.iter_agent_v2_nodes(graph):
             self._validate_node_schema(node_id=node_id, node_data=node_data)
             binding = self._repository.get_binding(

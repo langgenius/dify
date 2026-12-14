@@ -6,13 +6,13 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import override
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, create_autospec, patch
 
 import pytest
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, delete
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm.attributes import set_committed_value
 
-from core.app.file_access import DatabaseFileAccessController
 from core.workflow.file_reference import build_file_reference
 from core.workflow.system_variables import SystemVariableKey
 from core.workflow.variable_prefixes import (
@@ -20,7 +20,6 @@ from core.workflow.variable_prefixes import (
     ENVIRONMENT_VARIABLE_NODE_ID,
     SYSTEM_VARIABLE_NODE_ID,
 )
-from extensions.application_services.workflow_variables import build_workflow_variable_service
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from extensions.storage.storage_type import StorageType
@@ -46,30 +45,22 @@ from models.workflow import (
     WorkflowNodeExecutionModel,
     is_system_variable_editable,
 )
-from repositories.workflow.draft_variable_repository import (
-    WorkflowDraftVariableRepository,
-    _model_to_insertion_dict,
-    _variable_record,
-)
-from services.file_service import FileService
+from services.entities.upload_file import UploadFileRecord
+from services.file_adapters import build_file_service
+from services.file_service import UploadFileCreator
 from services.variable_truncator import TruncationResult
-from services.workflow.draft_variable_contracts import (
-    DraftUploadRecord,
-    DraftVariableCreator,
-    DraftVariableFileWriteCommand,
-    DraftVariableRecord,
-    DraftVariableWriteCommand,
+from services.workflow_draft_variable_service import (
+    DraftVariableSaver,
+    DraftVarLoader,
+    WorkflowDraftVariableService,
+    _model_to_insertion_dict,
 )
-from services.workflow.draft_variable_service import (
-    DraftVariableSaver as _ApplicationDraftVariableSaver,
-)
-from services.workflow.draft_variable_service import (
-    DraftVarLoader as _ApplicationDraftVarLoader,
-)
-from services.workflow.variable_file_gateway import WorkflowDraftFileUploader, WorkflowVariableFileGateway
-from services.workflow.variable_service import WorkflowVariableService
 
 """Simplified unit tests for DraftVarLoader focusing on core functionality."""
+
+
+def _mock_file_creator() -> UploadFileCreator:
+    return create_autospec(UploadFileCreator, instance=True)
 
 
 def _persist_offloaded_variable(
@@ -118,31 +109,28 @@ class TestDraftVarLoaderSimpleCases:
         """Simplified unit tests for DraftVarLoader core methods."""
 
         @pytest.fixture
-        def draft_var_loader(self, sqlite_engine: Engine):
+        def draft_var_loader(self, sqlite_engine: Engine) -> DraftVarLoader:
             """Create DraftVarLoader instance for testing."""
-            return _ApplicationDraftVarLoader(
-                repository=WorkflowDraftVariableRepository(
-                    sessions=sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-                ),
+            return DraftVarLoader(
+                engine=sqlite_engine,
                 app_id="test-app-id",
                 tenant_id="test-tenant-id",
                 user_id="test-user-id",
-                load_file=Mock(),
-                file_inputs=Mock(),
+                fallback_variables=[],
             )
 
-        def test_load_offloaded_variable_object_type_unit(self, draft_var_loader):
+        def test_load_offloaded_variable_object_type_unit(self, draft_var_loader: DraftVarLoader) -> None:
             """Test _load_offloaded_variable with object type - isolated unit test."""
             # Create mock objects
             upload_file = UploadFile(
                 tenant_id="tenant-id",
-                storage_type="opendal",
+                storage_type=StorageType.OPENDAL,
                 key="storage/key/test.json",
                 name="test.txt",
                 size=0,
                 extension="txt",
                 mime_type="text/plain",
-                created_by_role="account",
+                created_by_role=CreatorUserRole.ACCOUNT,
                 created_by="account-id",
                 created_at=datetime.now(),
                 used=False,
@@ -175,9 +163,11 @@ class TestDraftVarLoaderSimpleCases:
             test_object = {"key1": "value1", "key2": 42}
             test_json_content = json.dumps(test_object, ensure_ascii=False, separators=(",", ":"))
 
-            with patch.object(draft_var_loader, "_load_file", return_value=test_json_content.encode()) as load_file:
+            with patch("services.workflow_draft_variable_service.storage") as mock_storage:
+                mock_storage.load.return_value = test_json_content.encode()
+
                 # Execute the method
-                selector_tuple, variable = draft_var_loader._load_offloaded_variable(_variable_record(draft_var))
+                selector_tuple, variable = draft_var_loader._load_offloaded_variable(draft_var)
 
                 # Verify results
                 assert selector_tuple == ("test-node-id", "test_object")
@@ -187,9 +177,9 @@ class TestDraftVarLoaderSimpleCases:
                 assert variable.value == test_object
 
                 # Verify method calls
-                load_file.assert_called_once_with("storage/key/test.json")
+                mock_storage.load.assert_called_once_with("storage/key/test.json")
 
-        def test_load_offloaded_variable_missing_variable_file_unit(self, draft_var_loader):
+        def test_load_offloaded_variable_missing_variable_file_unit(self, draft_var_loader: DraftVarLoader) -> None:
             """Test that assertion error is raised when variable_file is None."""
             draft_var = WorkflowDraftVariable.new_node_variable(
                 app_id="app-id",
@@ -202,9 +192,9 @@ class TestDraftVarLoaderSimpleCases:
             draft_var.variable_file = None
 
             with pytest.raises(AssertionError):
-                draft_var_loader._load_offloaded_variable(_variable_record(draft_var))
+                draft_var_loader._load_offloaded_variable(draft_var)
 
-        def test_load_offloaded_variable_missing_upload_file_unit(self, draft_var_loader):
+        def test_load_offloaded_variable_missing_upload_file_unit(self, draft_var_loader: DraftVarLoader) -> None:
             """Test that assertion error is raised when upload_file is None."""
             variable_file = WorkflowDraftVariableFile(
                 tenant_id="tenant-id",
@@ -215,7 +205,7 @@ class TestDraftVarLoaderSimpleCases:
                 length=0,
                 value_type=SegmentType.FILE,
             )
-            variable_file.upload_file = None
+            set_committed_value(variable_file, "upload_file", None)
 
             draft_var = WorkflowDraftVariable.new_node_variable(
                 app_id="app-id",
@@ -229,7 +219,7 @@ class TestDraftVarLoaderSimpleCases:
             draft_var.variable_file = variable_file
 
             with pytest.raises(AssertionError):
-                draft_var_loader._load_offloaded_variable(_variable_record(draft_var))
+                draft_var_loader._load_offloaded_variable(draft_var)
 
         @pytest.mark.parametrize(
             "sqlite_session",
@@ -238,9 +228,9 @@ class TestDraftVarLoaderSimpleCases:
         )
         def test_load_variables_collects_file_values_for_storage_key_loading(
             self,
-            draft_var_loader: _ApplicationDraftVarLoader,
+            draft_var_loader: DraftVarLoader,
             sqlite_session: Session,
-        ):
+        ) -> None:
             """File and array-file variables surface their File objects to the storage-key loader."""
 
             def _make_file(index: int) -> File:
@@ -281,41 +271,43 @@ class TestDraftVarLoaderSimpleCases:
                 for file in [single_file, *array_files]
             }
 
-            restored_ids = []
+            with (
+                patch("models.workflow._resolve_workflow_app_tenant_id", return_value="test-tenant-id"),
+                patch(
+                    "models.workflow.build_file_from_stored_mapping",
+                    side_effect=lambda **kwargs: rebuilt[kwargs["file_mapping"]["id"]],
+                ),
+                patch("services.workflow_draft_variable_service.StorageKeyLoader") as storage_key_loader_cls,
+            ):
+                result = draft_var_loader.load_variables([["node1", "file_var"], ["node1", "array_var"]])
 
-            def restore(*, tenant_id, mapping):
-                assert tenant_id == "test-tenant-id"
-                restored_ids.append(mapping["id"])
-                return rebuilt[mapping["id"]]
-
-            draft_var_loader._file_inputs.restore.side_effect = restore
-            result = draft_var_loader.load_variables([["node1", "file_var"], ["node1", "array_var"]])
-            assert set(restored_ids) == {"file-0", "file-1", "file-2"}
+            loaded_files = storage_key_loader_cls.return_value.load_storage_keys.call_args.args[0]
+            assert {file.id for file in loaded_files} == {"file-0", "file-1", "file-2"}
             assert {variable.name for variable in result} == {"file_var", "array_var"}
 
-        def test_load_variables_empty_selectors_unit(self, draft_var_loader):
+        def test_load_variables_empty_selectors_unit(self, draft_var_loader: DraftVarLoader) -> None:
             """Test load_variables returns empty list for empty selectors."""
             result = draft_var_loader.load_variables([])
             assert result == []
 
-        def test_selector_to_tuple_unit(self, draft_var_loader):
+        def test_selector_to_tuple_unit(self, draft_var_loader: DraftVarLoader) -> None:
             """Test _selector_to_tuple method."""
             selector = ["node_id", "var_name", "extra_field"]
             result = draft_var_loader._selector_to_tuple(selector)
             assert result == ("node_id", "var_name")
 
-        def test_load_offloaded_variable_array_type_unit(self, draft_var_loader):
+        def test_load_offloaded_variable_array_type_unit(self, draft_var_loader: DraftVarLoader) -> None:
             """Test _load_offloaded_variable with array type - isolated unit test."""
             # Create mock objects
             upload_file = UploadFile(
                 tenant_id="tenant-id",
-                storage_type="opendal",
+                storage_type=StorageType.OPENDAL,
                 key="storage/key/test_array.json",
                 name="test.txt",
                 size=0,
                 extension="txt",
                 mime_type="text/plain",
-                created_by_role="account",
+                created_by_role=CreatorUserRole.ACCOUNT,
                 created_by="account-id",
                 created_at=datetime.now(),
                 used=False,
@@ -348,9 +340,10 @@ class TestDraftVarLoaderSimpleCases:
             test_array = ["item1", 2, True]
             test_json_content = json.dumps(test_array)
 
-            with patch.object(draft_var_loader, "_load_file", return_value=test_json_content.encode()) as load_file:
+            with patch("services.workflow_draft_variable_service.storage") as mock_storage:
+                mock_storage.load.return_value = test_json_content.encode()
                 # Execute the method
-                selector_tuple, variable = draft_var_loader._load_offloaded_variable(_variable_record(draft_var))
+                selector_tuple, variable = draft_var_loader._load_offloaded_variable(draft_var)
 
                 # Verify results
                 assert selector_tuple == ("test-node-id", "test_array")
@@ -359,18 +352,20 @@ class TestDraftVarLoaderSimpleCases:
                 assert variable.description == "test array description"
 
                 # Verify method calls
-                load_file.assert_called_once_with("storage/key/test_array.json")
+                mock_storage.load.assert_called_once_with("storage/key/test_array.json")
 
-        def test_load_offloaded_variable_file_type_rebuilds_storage_backed_payload(self, draft_var_loader):
+        def test_load_offloaded_variable_file_type_rebuilds_storage_backed_payload(
+            self, draft_var_loader: DraftVarLoader
+        ) -> None:
             upload_file = UploadFile(
                 tenant_id="tenant-id",
-                storage_type="opendal",
+                storage_type=StorageType.OPENDAL,
                 key="storage/key/test_file.json",
                 name="test.txt",
                 size=0,
                 extension="txt",
                 mime_type="text/plain",
-                created_by_role="account",
+                created_by_role=CreatorUserRole.ACCOUNT,
                 created_by="account-id",
                 created_at=datetime.now(),
                 used=False,
@@ -428,18 +423,20 @@ class TestDraftVarLoaderSimpleCases:
             }
 
             with (
-                patch.object(draft_var_loader, "_load_file", return_value=json.dumps(raw_file).encode()) as load_file,
-                patch.object(draft_var_loader._file_inputs, "restore", return_value=rebuilt_file) as rebuild_file,
+                patch("services.workflow_draft_variable_service.storage") as mock_storage,
+                patch("models.workflow._resolve_workflow_app_tenant_id", return_value="tenant-1"),
+                patch("models.workflow.build_file_from_stored_mapping", return_value=rebuilt_file) as rebuild_file,
             ):
-                selector_tuple, variable = draft_var_loader._load_offloaded_variable(_variable_record(draft_var))
+                mock_storage.load.return_value = json.dumps(raw_file).encode()
+
+                selector_tuple, variable = draft_var_loader._load_offloaded_variable(draft_var)
 
             assert selector_tuple == ("test-node-id", "test_file")
             assert variable.id == "draft-var-id"
             assert variable.name == "test_file"
             assert variable.description == "test file description"
             assert variable.value == rebuilt_file
-            load_file.assert_called_once_with("storage/key/test_file.json")
-            rebuild_file.assert_called_once_with(mapping=raw_file, tenant_id="test-tenant-id")
+            rebuild_file.assert_called_once_with(file_mapping=raw_file, tenant_id="tenant-1")
 
         @pytest.mark.parametrize(
             "sqlite_session",
@@ -448,9 +445,9 @@ class TestDraftVarLoaderSimpleCases:
         )
         def test_load_variables_with_offloaded_variables_unit(
             self,
-            draft_var_loader: _ApplicationDraftVarLoader,
+            draft_var_loader: DraftVarLoader,
             sqlite_session: Session,
-        ):
+        ) -> None:
             """Test load_variables method with mix of regular and offloaded variables."""
             selectors = [["node1", "regular_var"], ["node2", "offloaded_var"]]
             regular_draft_var = WorkflowDraftVariable.new_node_variable(
@@ -483,12 +480,13 @@ class TestDraftVarLoaderSimpleCases:
             offloaded_variable.selector = ["node2", "offloaded_var"]
 
             with (
+                patch("services.workflow_draft_variable_service.StorageKeyLoader"),
                 patch.object(
                     draft_var_loader,
                     "_load_offloaded_variable",
                     return_value=(("node2", "offloaded_var"), offloaded_variable),
                 ) as load_offloaded,
-                patch("services.workflow.draft_variable_service.ThreadPoolExecutor") as executor_cls,
+                patch("services.workflow_draft_variable_service.ThreadPoolExecutor") as executor_cls,
             ):
                 executor = executor_cls.return_value.__enter__.return_value
                 executor.map.side_effect = lambda function, values: [function(value) for value in values]
@@ -498,11 +496,11 @@ class TestDraftVarLoaderSimpleCases:
             assert {variable.id for variable in result} == {regular_draft_var.id, offloaded_draft_var.id}
             load_offloaded.assert_called_once()
             loaded_offloaded = load_offloaded.call_args.args[0]
-            assert isinstance(loaded_offloaded, DraftVariableRecord)
+            assert isinstance(loaded_offloaded, WorkflowDraftVariable)
             assert loaded_offloaded.id == offloaded_draft_var.id
             assert loaded_offloaded.variable_file is not None
-            assert loaded_offloaded.variable_file.storage_key is not None
-            assert loaded_offloaded.variable_file.storage_key == "storage/key/offloaded_var.txt"
+            assert loaded_offloaded.variable_file.upload_file is not None
+            assert loaded_offloaded.variable_file.upload_file.key == "storage/key/offloaded_var.txt"
 
         @pytest.mark.parametrize(
             "sqlite_session",
@@ -511,9 +509,9 @@ class TestDraftVarLoaderSimpleCases:
         )
         def test_load_variables_all_offloaded_variables_unit(
             self,
-            draft_var_loader: _ApplicationDraftVarLoader,
+            draft_var_loader: DraftVarLoader,
             sqlite_session: Session,
-        ):
+        ) -> None:
             """Test load_variables method with only offloaded variables."""
             selectors = [["node1", "offloaded_var1"], ["node2", "offloaded_var2"]]
             offloaded_var1 = _persist_offloaded_variable(
@@ -528,11 +526,14 @@ class TestDraftVarLoaderSimpleCases:
             )
             sqlite_session.commit()
 
-            with patch("services.workflow.draft_variable_service.ThreadPoolExecutor") as executor_cls:
+            with (
+                patch("services.workflow_draft_variable_service.StorageKeyLoader"),
+                patch("services.workflow_draft_variable_service.ThreadPoolExecutor") as executor_cls,
+            ):
                 executor = executor_cls.return_value.__enter__.return_value
                 executor.map.return_value = [
-                    (("node1", "offloaded_var1"), object()),
-                    (("node2", "offloaded_var2"), object()),
+                    (("node1", "offloaded_var1"), Mock()),
+                    (("node2", "offloaded_var2"), Mock()),
                 ]
 
                 result = draft_var_loader.load_variables(selectors)
@@ -542,7 +543,7 @@ class TestDraftVarLoaderSimpleCases:
             executor.map.assert_called_once()
             loaded_draft_vars = executor.map.call_args.args[1]
             assert {variable.id for variable in loaded_draft_vars} == {offloaded_var1.id, offloaded_var2.id}
-            assert all(variable.variable_file.storage_key is not None for variable in loaded_draft_vars)
+            assert all(variable.variable_file.upload_file is not None for variable in loaded_draft_vars)
 
 
 SQLITE_MODELS = (Workflow, WorkflowDraftVariable, WorkflowDraftVariableFile, WorkflowNodeExecutionModel)
@@ -555,29 +556,23 @@ class TestWorkflowDraftVariableServiceCases:
     ]
 
     class TestDraftVariableSaver:
-        def _get_test_app_id(self):
+        def _get_test_app_id(self) -> str:
             suffix = secrets.token_hex(6)
             return f"test_app_id_{suffix}"
 
-        def test__should_variable_be_visible(self, sqlite_session: Session):
+        def test__should_variable_be_visible(self, sqlite_session: Session) -> None:
             mock_user = _workflow_draft_variable_service_Account(name="test", email="test@example.com")
             mock_user.id = str(uuid.uuid4())
             test_app_id = self._get_test_app_id()
-            saver = _ApplicationDraftVariableSaver(
-                file_inputs=WorkflowVariableFileGateway(
-                    sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False), DatabaseFileAccessController()
-                ),
-                cleanup_files=lambda _ids: pytest.fail("Unexpected failed-upload cleanup"),
-                repository=WorkflowDraftVariableRepository(
-                    sessions=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
-                ),
-                files=WorkflowDraftFileUploader(FileService(sqlite_session.get_bind())),
+            saver = DraftVariableSaver(
+                session=sqlite_session,
                 tenant_id="test-tenant-id",
                 app_id=test_app_id,
                 node_id="test_node_id",
                 node_type=_workflow_draft_variable_service_BuiltinNodeTypes.START,
                 node_execution_id="test_execution_id",
-                creator=DraftVariableCreator(mock_user.id),
+                user=mock_user,
+                files=_mock_file_creator(),
             )
             assert (
                 saver._should_variable_be_visible(
@@ -592,7 +587,7 @@ class TestWorkflowDraftVariableServiceCases:
                 is True
             )
 
-        def test__normalize_variable_for_start_node(self, sqlite_session: Session):
+        def test__normalize_variable_for_start_node(self, sqlite_session: Session) -> None:
             @dataclasses.dataclass(frozen=True)
             class TestCase:
                 name: str
@@ -640,26 +635,18 @@ class TestWorkflowDraftVariableServiceCases:
                 ),
             ]
 
-            mock_user = _workflow_draft_variable_service_Account(
-                name="Test _workflow_draft_variable_service_Account", email="test@example.com"
-            )
+            mock_user = _workflow_draft_variable_service_Account(name="Test Account", email="test@example.com")
             mock_user.id = str(uuid.uuid4())
             test_app_id = self._get_test_app_id()
-            saver = _ApplicationDraftVariableSaver(
-                file_inputs=WorkflowVariableFileGateway(
-                    sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False), DatabaseFileAccessController()
-                ),
-                cleanup_files=lambda _ids: pytest.fail("Unexpected failed-upload cleanup"),
-                repository=WorkflowDraftVariableRepository(
-                    sessions=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
-                ),
-                files=WorkflowDraftFileUploader(FileService(sqlite_session.get_bind())),
+            saver = DraftVariableSaver(
+                session=sqlite_session,
                 tenant_id="test-tenant-id",
                 app_id=test_app_id,
                 node_id=_node_id,
                 node_type=_workflow_draft_variable_service_BuiltinNodeTypes.START,
                 node_execution_id="test_execution_id",
-                creator=DraftVariableCreator(mock_user.id),
+                user=mock_user,
+                files=_mock_file_creator(),
             )
             for idx, c in enumerate(cases, 1):
                 fail_msg = f"Test case {c.name} failed, index={idx}"
@@ -667,26 +654,18 @@ class TestWorkflowDraftVariableServiceCases:
                 assert node_id == c.expected_node_id, fail_msg
                 assert name == c.expected_name, fail_msg
 
-        def test_build_variables_from_start_mapping_rebuilds_system_files(self, sqlite_session: Session):
-            mock_user = _workflow_draft_variable_service_Account(
-                name="Test _workflow_draft_variable_service_Account", email="test@example.com"
-            )
+        def test_build_variables_from_start_mapping_rebuilds_system_files(self, sqlite_session: Session) -> None:
+            mock_user = _workflow_draft_variable_service_Account(name="Test Account", email="test@example.com")
             mock_user.id = str(uuid.uuid4())
-            saver = _ApplicationDraftVariableSaver(
-                file_inputs=WorkflowVariableFileGateway(
-                    sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False), DatabaseFileAccessController()
-                ),
-                cleanup_files=lambda _ids: pytest.fail("Unexpected failed-upload cleanup"),
-                repository=WorkflowDraftVariableRepository(
-                    sessions=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
-                ),
-                files=WorkflowDraftFileUploader(FileService(sqlite_session.get_bind())),
+            saver = DraftVariableSaver(
+                session=sqlite_session,
                 tenant_id="tenant-1",
                 app_id=self._get_test_app_id(),
                 node_id="start",
                 node_type=_workflow_draft_variable_service_BuiltinNodeTypes.START,
                 node_execution_id="exec-1",
-                creator=DraftVariableCreator(mock_user.id),
+                user=mock_user,
+                files=_mock_file_creator(),
             )
             rebuilt_file = File(
                 file_id="file-1",
@@ -704,65 +683,52 @@ class TestWorkflowDraftVariableServiceCases:
                 "tenant_id": "legacy-tenant",
             }
 
-            with patch.object(
-                saver._file_inputs,
-                "restore",
+            with patch(
+                "services.workflow_draft_variable_service.build_file_from_stored_mapping",
                 return_value=rebuilt_file,
             ) as rebuild_file:
                 draft_vars = saver._build_variables_from_start_mapping({"sys.files": [raw_file]})
 
             sys_var = draft_vars[0]
-            assert sys_var.value.value[0] == rebuilt_file
-            rebuild_file.assert_called_once_with(mapping=raw_file, tenant_id="tenant-1")
+            assert sys_var.get_value(session=sqlite_session).value[0] == rebuilt_file
+            rebuild_file.assert_called_once_with(file_mapping=raw_file, tenant_id="tenant-1")
 
         @pytest.fixture
-        def draft_saver(self, sqlite_session: Session):
-            """Create _ApplicationDraftVariableSaver instance with user context."""
+        def draft_saver(self, sqlite_session: Session) -> DraftVariableSaver:
+            """Create DraftVariableSaver instance with user context."""
             # Create a mock user
-            mock_user = _workflow_draft_variable_service_Account(
-                name="Test _workflow_draft_variable_service_Account", email="test@example.com"
-            )
+            mock_user = _workflow_draft_variable_service_Account(name="Test Account", email="test@example.com")
             mock_user.id = "test-user-id"
 
-            return _ApplicationDraftVariableSaver(
-                file_inputs=WorkflowVariableFileGateway(
-                    sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False), DatabaseFileAccessController()
-                ),
-                cleanup_files=lambda _ids: pytest.fail("Unexpected failed-upload cleanup"),
-                repository=WorkflowDraftVariableRepository(
-                    sessions=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
-                ),
-                files=WorkflowDraftFileUploader(FileService(sqlite_session.get_bind())),
+            return DraftVariableSaver(
+                session=sqlite_session,
                 tenant_id="test-tenant-id",
                 app_id="test-app-id",
                 node_id="test-node-id",
                 node_type=_workflow_draft_variable_service_BuiltinNodeTypes.LLM,
                 node_execution_id="test-execution-id",
-                creator=DraftVariableCreator(mock_user.id),
+                user=mock_user,
+                files=_mock_file_creator(),
             )
 
-        def test_draft_saver_with_small_variables(self, draft_saver: _ApplicationDraftVariableSaver):
+        def test_draft_saver_with_small_variables(self, draft_saver: DraftVariableSaver) -> None:
             with patch(
-                "services.workflow.draft_variable_service.DraftVariableSaver._try_offload_large_variable",
-                autospec=True,
+                "services.workflow_draft_variable_service.DraftVariableSaver._try_offload_large_variable", autospec=True
             ) as _mock_try_offload:
                 _mock_try_offload.return_value = None
                 mock_segment = StringSegment(value="small value")
                 draft_var = draft_saver._create_draft_variable(name="small_var", value=mock_segment, visible=True)
 
-                assert isinstance(draft_var, DraftVariableWriteCommand)
-                assert draft_var.value == mock_segment
+                # Should not have large variable metadata
                 assert draft_var.file_id is None
                 _mock_try_offload.return_value = None
 
-        def test_draft_saver_with_large_variables(self, draft_saver: _ApplicationDraftVariableSaver):
+        def test_draft_saver_with_large_variables(self, draft_saver: DraftVariableSaver) -> None:
             with patch(
-                "services.workflow.draft_variable_service.DraftVariableSaver._try_offload_large_variable",
-                autospec=True,
+                "services.workflow_draft_variable_service.DraftVariableSaver._try_offload_large_variable", autospec=True
             ) as _mock_try_offload:
                 mock_segment = StringSegment(value="small value")
-                mock_draft_var_file = DraftVariableFileWriteCommand(
-                    id=str(uuidv7()),
+                mock_draft_var_file = WorkflowDraftVariableFile(
                     tenant_id=str(uuidv7()),
                     app_id=str(uuidv7()),
                     user_id=str(uuidv7()),
@@ -771,34 +737,17 @@ class TestWorkflowDraftVariableServiceCases:
                     value_type=SegmentType.ARRAY_STRING,
                     upload_file_id=str(uuidv7()),
                 )
+                mock_draft_var_file.id = str(uuidv7())
 
                 _mock_try_offload.return_value = mock_segment, mock_draft_var_file
                 draft_var = draft_saver._create_draft_variable(name="small_var", value=mock_segment, visible=True)
 
-                assert isinstance(draft_var, DraftVariableWriteCommand)
+                # Should not have large variable metadata
                 assert draft_var.file_id == mock_draft_var_file.id
 
-        def test_try_offload_large_variable_uses_resource_tenant(self, sqlite_session: Session):
-            mock_user = _workflow_draft_variable_service_Account(
-                name="Test _workflow_draft_variable_service_Account", email="test@example.com"
-            )
+        def test_try_offload_large_variable_uses_resource_tenant(self, sqlite_session: Session) -> None:
+            mock_user = _workflow_draft_variable_service_Account(name="Test Account", email="test@example.com")
             mock_user.id = "test-user-id"
-            saver = _ApplicationDraftVariableSaver(
-                file_inputs=WorkflowVariableFileGateway(
-                    sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False), DatabaseFileAccessController()
-                ),
-                cleanup_files=lambda _ids: pytest.fail("Unexpected failed-upload cleanup"),
-                repository=WorkflowDraftVariableRepository(
-                    sessions=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
-                ),
-                files=WorkflowDraftFileUploader(FileService(sqlite_session.get_bind())),
-                tenant_id="app-tenant-id",
-                app_id="test-app-id",
-                node_id="test-node-id",
-                node_type=_workflow_draft_variable_service_BuiltinNodeTypes.LLM,
-                node_execution_id="test-execution-id",
-                creator=DraftVariableCreator(mock_user.id),
-            )
             upload_file = UploadFile(
                 tenant_id="app-tenant-id",
                 storage_type=StorageType.LOCAL,
@@ -814,33 +763,54 @@ class TestWorkflowDraftVariableServiceCases:
             )
             sqlite_session.add(upload_file)
             sqlite_session.commit()
+            file_creator = create_autospec(UploadFileCreator, instance=True)
+            file_creator.upload_file.return_value = UploadFileRecord(
+                id=upload_file.id,
+                tenant_id=upload_file.tenant_id,
+                storage_type=upload_file.storage_type,
+                key=upload_file.key,
+                name=upload_file.name,
+                size=upload_file.size,
+                extension=upload_file.extension,
+                mime_type=upload_file.mime_type,
+                created_by_role=upload_file.created_by_role,
+                created_by=upload_file.created_by,
+                created_at=upload_file.created_at,
+                hash=upload_file.hash,
+                source_url=upload_file.source_url,
+                used=upload_file.used,
+                used_by=upload_file.used_by,
+                used_at=upload_file.used_at,
+            )
+            saver = DraftVariableSaver(
+                session=sqlite_session,
+                tenant_id="app-tenant-id",
+                app_id="test-app-id",
+                node_id="test-node-id",
+                node_type=_workflow_draft_variable_service_BuiltinNodeTypes.LLM,
+                node_execution_id="test-execution-id",
+                user=mock_user,
+                files=file_creator,
+            )
             truncation_result = TruncationResult(result=StringSegment(value="..."), truncated=True)
 
-            with (
-                patch(
-                    "services.workflow.draft_variable_service.VariableTruncator.truncate",
-                    return_value=truncation_result,
-                ),
-                patch.object(
-                    saver._files,
-                    "upload_file",
-                    return_value=DraftUploadRecord(id=upload_file.id),
-                ) as upload,
+            with patch(
+                "services.workflow_draft_variable_service.VariableTruncator.truncate",
+                return_value=truncation_result,
             ):
                 result = saver._try_offload_large_variable("large_var", StringSegment(value="large value"))
 
             assert result is not None
             _, variable_file = result
-            assert upload.call_args.kwargs["tenant_id"] == "app-tenant-id"
-            assert upload.call_args.kwargs["creator"] == DraftVariableCreator(mock_user.id)
+            assert file_creator.upload_file.call_args.kwargs["tenant_id"] == "app-tenant-id"
             assert variable_file.tenant_id == "app-tenant-id"
             sqlite_session.expire_all()
             stored_variable_file = sqlite_session.get(WorkflowDraftVariableFile, variable_file.id)
-            assert stored_variable_file is None
-            assert variable_file.upload_file_id == upload_file.id
+            assert stored_variable_file is not None
+            assert stored_variable_file.upload_file_id == upload_file.id
 
-        @patch("repositories.workflow.draft_variable_repository._batch_upsert_draft_variable", autospec=True)
-        def test_save_method_integration(self, mock_batch_upsert, draft_saver):
+        @patch("services.workflow_draft_variable_service._batch_upsert_draft_variable", autospec=True)
+        def test_save_method_integration(self, mock_batch_upsert: Mock, draft_saver: DraftVariableSaver) -> None:
             """Test complete save workflow."""
             outputs = {"result": {"data": "test_output"}, "metadata": {"type": "llm_response"}}
 
@@ -851,32 +821,22 @@ class TestWorkflowDraftVariableServiceCases:
             draft_vars = mock_batch_upsert.call_args[0][1]
             assert len(draft_vars) == 2
 
-        @patch("repositories.workflow.draft_variable_repository._batch_upsert_draft_variable", autospec=True)
+        @patch("services.workflow_draft_variable_service._batch_upsert_draft_variable", autospec=True)
         def test_start_node_save_persists_sys_timestamp_and_workflow_run_id(
-            self, mock_batch_upsert, sqlite_session: Session
-        ):
+            self, mock_batch_upsert: Mock, sqlite_session: Session
+        ) -> None:
             """Start node should persist common `sys.*` variables, not only `sys.files`."""
-            mock_user = _workflow_draft_variable_service_Account(
-                name="Test _workflow_draft_variable_service_Account", email="test@example.com"
-            )
+            mock_user = _workflow_draft_variable_service_Account(name="Test Account", email="test@example.com")
             mock_user.id = "test-user-id"
-            mock_user.tenant_id = "test-tenant-id"
-
-            saver = _ApplicationDraftVariableSaver(
-                file_inputs=WorkflowVariableFileGateway(
-                    sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False), DatabaseFileAccessController()
-                ),
-                cleanup_files=lambda _ids: pytest.fail("Unexpected failed-upload cleanup"),
-                repository=WorkflowDraftVariableRepository(
-                    sessions=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
-                ),
-                files=WorkflowDraftFileUploader(FileService(sqlite_session.get_bind())),
+            saver = DraftVariableSaver(
+                session=sqlite_session,
                 tenant_id="test-tenant-id",
                 app_id="test-app-id",
                 node_id="start-node-id",
                 node_type=_workflow_draft_variable_service_BuiltinNodeTypes.START,
                 node_execution_id="exec-id",
-                creator=DraftVariableCreator(mock_user.id),
+                user=mock_user,
+                files=_mock_file_creator(),
             )
 
             outputs = {
@@ -898,29 +858,21 @@ class TestWorkflowDraftVariableServiceCases:
                 str(SystemVariableKey.WORKFLOW_EXECUTION_ID),
             }
 
-        @patch("repositories.workflow.draft_variable_repository._batch_upsert_draft_variable", autospec=True)
-        def test_start_node_save_normalizes_reserved_prefix_outputs(self, mock_batch_upsert, sqlite_session: Session):
-            mock_user = _workflow_draft_variable_service_Account(
-                name="Test _workflow_draft_variable_service_Account", email="test@example.com"
-            )
+        @patch("services.workflow_draft_variable_service._batch_upsert_draft_variable", autospec=True)
+        def test_start_node_save_normalizes_reserved_prefix_outputs(
+            self, mock_batch_upsert: Mock, sqlite_session: Session
+        ) -> None:
+            mock_user = _workflow_draft_variable_service_Account(name="Test Account", email="test@example.com")
             mock_user.id = "test-user-id"
-            mock_user.tenant_id = "test-tenant-id"
-
-            saver = _ApplicationDraftVariableSaver(
-                file_inputs=WorkflowVariableFileGateway(
-                    sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False), DatabaseFileAccessController()
-                ),
-                cleanup_files=lambda _ids: pytest.fail("Unexpected failed-upload cleanup"),
-                repository=WorkflowDraftVariableRepository(
-                    sessions=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
-                ),
-                files=WorkflowDraftFileUploader(FileService(sqlite_session.get_bind())),
+            saver = DraftVariableSaver(
+                session=sqlite_session,
                 tenant_id="test-tenant-id",
                 app_id="test-app-id",
                 node_id="start-node-id",
                 node_type=_workflow_draft_variable_service_BuiltinNodeTypes.START,
                 node_execution_id="exec-id",
-                creator=DraftVariableCreator(mock_user.id),
+                user=mock_user,
+                files=_mock_file_creator(),
             )
 
             saver.save(
@@ -947,50 +899,27 @@ class TestWorkflowDraftVariableServiceCases:
             sys_var = next(v for v in draft_vars if v.node_id == SYSTEM_VARIABLE_NODE_ID)
             assert sys_var.name == str(SystemVariableKey.WORKFLOW_EXECUTION_ID)
 
-    class TestWorkflowVariableService:
-        def _get_test_app_id(self):
+    class TestWorkflowDraftVariableService:
+        def _get_test_app_id(self) -> str:
             suffix = secrets.token_hex(6)
             return f"test_app_id_{suffix}"
 
-        def test_list_variables_without_values_excludes_node_ids(self, sqlite_session: Session):
-            service = build_workflow_variable_service(
-                database_client=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
-            )
-            variable = WorkflowDraftVariable.new_node_variable(
-                app_id="app-1",
-                node_id="node-1",
-                name="output",
-                value=StringSegment(value="value"),
-                node_execution_id="execution-1",
-            )
-            variable.user_id = "user-1"
-            excluded_system = WorkflowDraftVariable.new_sys_variable(
-                app_id="app-1", name="query", value=StringSegment(value="hidden"), node_execution_id="execution-1"
-            )
-            excluded_system.user_id = "user-1"
-            other_user = WorkflowDraftVariable.new_node_variable(
-                app_id="app-1",
-                node_id="node-2",
-                name="output",
-                value=StringSegment(value="other"),
-                node_execution_id="execution-2",
-            )
-            other_user.user_id = "user-2"
-            sqlite_session.add_all([variable, excluded_system, other_user])
-            sqlite_session.commit()
-
-            result = service.list_variables_without_values(
-                app_id="app-1",
-                page=1,
-                limit=20,
-                user_id="user-1",
-                exclude_node_ids={SYSTEM_VARIABLE_NODE_ID, CONVERSATION_VARIABLE_NODE_ID},
+        def _create_test_workflow(self, app_id: str) -> Workflow:
+            """Create a real Workflow instance for testing"""
+            return Workflow.new(
+                tenant_id="test_tenant_id",
+                app_id=app_id,
+                type="workflow",
+                version="draft",
+                graph='{"nodes": [], "edges": []}',
+                features="{}",
+                created_by="test_user_id",
+                environment_variables=[],
+                conversation_variables=[],
+                rag_pipeline_variables=[],
             )
 
-            assert result.total == 1
-            assert [item.id for item in result.variables] == [variable.id]
-
-        def test_system_variable_editability_check(self):
+        def test_system_variable_editability_check(self) -> None:
             """Test the system variable editability function directly"""
             # Test editable system variables
             assert is_system_variable_editable("files") is True
@@ -1001,7 +930,7 @@ class TestWorkflowDraftVariableServiceCases:
             assert is_system_variable_editable("conversation_id") is False
             assert is_system_variable_editable("user_id") is False
 
-        def test_workflow_draft_variable_factory_methods(self):
+        def test_workflow_draft_variable_factory_methods(self) -> None:
             """Test that factory methods create proper instances"""
             test_app_id = self._get_test_app_id()
             test_value = StringSegment(value="test_value")
@@ -1040,7 +969,7 @@ class TestWorkflowDraftVariableServiceCases:
     class TestModelToInsertionDict:
         """Reproduce two production errors in _model_to_insertion_dict / _new()."""
 
-        def test_visible_and_is_default_value_always_present(self):
+        def test_visible_and_is_default_value_always_present(self) -> None:
             """Problem 1: _new() did not set visible/is_default_value, causing
             inconsistent dict keys across rows in multi-row INSERT and missing
             is_default_value in the insertion dict entirely.
@@ -1060,7 +989,7 @@ class TestWorkflowDraftVariableServiceCases:
             # is_default_value must always be present
             assert "is_default_value" in d
 
-        def test_description_passthrough(self):
+        def test_description_passthrough(self) -> None:
             """_model_to_insertion_dict passes description as-is;
             length validation is enforced earlier in build_conversation_variable_from_mapping.
             """
@@ -1074,13 +1003,13 @@ class TestWorkflowDraftVariableServiceCases:
             d = _model_to_insertion_dict(conv_var)
             assert d["description"] == desc
 
-        def test_is_default_value_omitted_when_none(self):
+        def test_is_default_value_omitted_when_none(self) -> None:
             conv_var = WorkflowDraftVariable.new_conversation_variable(
                 app_id="app-1",
                 name="counter",
                 value=StringSegment(value="0"),
             )
-            conv_var.is_default_value = None
+            set_committed_value(conv_var, "is_default_value", None)
 
             d = _model_to_insertion_dict(conv_var)
 
@@ -1117,7 +1046,7 @@ class TestWorkflowDraftVariableServiceSqliteCases:
             raising=False,
         )
 
-    class TestWorkflowVariableService(unittest.TestCase):
+    class TestWorkflowDraftVariableService(unittest.TestCase):
         _test_app_id: str
         _session: Session
         _test_user_id: str
@@ -1185,74 +1114,28 @@ class TestWorkflowDraftVariableServiceSqliteCases:
             )
 
             self._session.add_all(_variables)
-            self._session.commit()
+            self._session.flush()
             self._variable_ids = [v.id for v in _variables]
             self._node1_str_var_id = node1_var.id
             self._sys_var_id = sys_var.id
             self._conv_var_id = conv_var.id
             self._node2_var_ids = [v.id for v in node2_vars]
 
-        def _get_test_srv(self) -> WorkflowVariableService:
-            return build_workflow_variable_service(
-                database_client=sessionmaker(bind=self._session.get_bind(), expire_on_commit=False)
-            )
+        def _get_test_srv(self) -> WorkflowDraftVariableService:
+            return WorkflowDraftVariableService(session=self._session)
 
         @override
         def tearDown(self) -> None:
             self._session.rollback()
 
-        def test_list_variables(self) -> None:
-            srv = self._get_test_srv()
-            var_list = srv.list_variables_without_values(self._test_app_id, page=1, limit=2, user_id=self._test_user_id)
-            assert var_list.total == 5
-            assert len(var_list.variables) == 2
-            page1_var_ids = {v.id for v in var_list.variables}
-            assert page1_var_ids.issubset(self._variable_ids)
-
-            var_list_2 = srv.list_variables_without_values(
-                self._test_app_id, page=2, limit=2, user_id=self._test_user_id
-            )
-            assert var_list_2.total is None
-            assert len(var_list_2.variables) == 2
-            page2_var_ids = {v.id for v in var_list_2.variables}
-            assert page2_var_ids.isdisjoint(page1_var_ids)
-            assert page2_var_ids.issubset(self._variable_ids)
-
-        def test_get_node_variable_values(self) -> None:
-            repository = WorkflowDraftVariableRepository(
-                sessions=sessionmaker(bind=self._session.get_bind(), expire_on_commit=False)
-            )
-            for node_id, name, expected in (
-                (self._node1_id, "str_var", "str_value"),
-                (SYSTEM_VARIABLE_NODE_ID, "sys_var", "sys_value"),
-                (CONVERSATION_VARIABLE_NODE_ID, "conv_var", "conv_value"),
-            ):
-                value = repository.get_node_variable_value(self._test_app_id, node_id, name, self._test_user_id)
-                assert value == build_segment(expected)
-
-        def test_delete_node_variables(self) -> None:
-            srv = self._get_test_srv()
-            srv.delete_node_variables(self._test_app_id, self._node2_id, user_id=self._test_user_id)
-            node2_var_count = self._session.scalar(
-                select(func.count())
-                .select_from(WorkflowDraftVariable)
-                .where(
-                    WorkflowDraftVariable.app_id == self._test_app_id,
-                    WorkflowDraftVariable.node_id == self._node2_id,
-                    WorkflowDraftVariable.user_id == self._test_user_id,
-                )
-            )
-            assert node2_var_count == 0
-
         def test_get_draft_variables_by_selectors(self) -> None:
+            srv = self._get_test_srv()
             selectors = [
                 [self._node1_id, "str_var"],
                 [self._node2_id, "str_var"],
                 [self._node2_id, "int_var"],
             ]
-            variables = WorkflowDraftVariableRepository(
-                sessions=sessionmaker(bind=self._session.get_bind(), expire_on_commit=False)
-            ).get_draft_variables_by_selectors(self._test_app_id, selectors, user_id=self._test_user_id)
+            variables = srv.get_draft_variables_by_selectors(self._test_app_id, selectors, user_id=self._test_user_id)
             assert len(variables) == 3
             assert {v.id for v in variables} == {self._node1_str_var_id} | set(self._node2_var_ids)
 
@@ -1317,14 +1200,8 @@ class TestWorkflowDraftVariableServiceSqliteCases:
                 session.commit()
 
         def test_variable_loader_with_empty_selector(self) -> None:
-            var_loader = _ApplicationDraftVarLoader(
-                file_inputs=WorkflowVariableFileGateway(
-                    sessionmaker(bind=self._engine, expire_on_commit=False), DatabaseFileAccessController()
-                ),
-                load_file=storage.load,
-                repository=WorkflowDraftVariableRepository(
-                    sessions=sessionmaker(bind=self._engine, expire_on_commit=False)
-                ),
+            var_loader = DraftVarLoader(
+                engine=self._engine,
                 app_id=self._test_app_id,
                 tenant_id=self._test_tenant_id,
                 user_id=self._test_user_id,
@@ -1333,14 +1210,8 @@ class TestWorkflowDraftVariableServiceSqliteCases:
             assert len(variables) == 0
 
         def test_variable_loader_with_non_empty_selector(self) -> None:
-            var_loader = _ApplicationDraftVarLoader(
-                file_inputs=WorkflowVariableFileGateway(
-                    sessionmaker(bind=self._engine, expire_on_commit=False), DatabaseFileAccessController()
-                ),
-                load_file=storage.load,
-                repository=WorkflowDraftVariableRepository(
-                    sessions=sessionmaker(bind=self._engine, expire_on_commit=False)
-                ),
+            var_loader = DraftVarLoader(
+                engine=self._engine,
                 app_id=self._test_app_id,
                 tenant_id=self._test_tenant_id,
                 user_id=self._test_user_id,
@@ -1361,7 +1232,7 @@ class TestWorkflowDraftVariableServiceSqliteCases:
             assert node1_var.id == self._node_var_id
 
         def test_load_offloaded_variable_string_type_integration(self) -> None:
-            """Test _load_offloaded_variable with string type using _ApplicationDraftVariableSaver for data creation."""
+            """Test _load_offloaded_variable with string type using DraftVariableSaver for data creation."""
             account = _persist_account(engine=self._engine, tenant_id=self._test_tenant_id)
 
             # Create a large string that will be offloaded
@@ -1372,37 +1243,27 @@ class TestWorkflowDraftVariableServiceSqliteCases:
 
             try:
                 with Session(bind=self._engine, expire_on_commit=False) as session:
-                    # Use _ApplicationDraftVariableSaver to create offloaded variable (this mimics production)
-                    saver = _ApplicationDraftVariableSaver(
-                        file_inputs=WorkflowVariableFileGateway(
-                            sessionmaker(bind=self._engine, expire_on_commit=False), DatabaseFileAccessController()
-                        ),
-                        cleanup_files=lambda _ids: pytest.fail("Unexpected failed-upload cleanup"),
-                        repository=WorkflowDraftVariableRepository(
-                            sessions=sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-                        ),
-                        files=WorkflowDraftFileUploader(FileService(self._engine)),
+                    # Use DraftVariableSaver to create offloaded variable (this mimics production)
+                    saver = DraftVariableSaver(
+                        session=session,
                         tenant_id=self._test_tenant_id,
                         app_id=self._test_app_id,
                         node_id="test_offload_node",
                         node_type=_workflow_draft_variable_service_sqlite_BuiltinNodeTypes.LLM,  # Use a real node type
                         node_execution_id=node_execution_id,
-                        creator=DraftVariableCreator(account.id),
+                        user=account,
+                        files=build_file_service(
+                            session_factory=sessionmaker(bind=self._engine, expire_on_commit=False)
+                        ),
                     )
 
                     # Save the variable - this will trigger offloading due to large size
                     saver.save(outputs={"offloaded_string_var": large_string_segment})
                     session.commit()
 
-                    # Now test loading using _ApplicationDraftVarLoader
-                    var_loader = _ApplicationDraftVarLoader(
-                        file_inputs=WorkflowVariableFileGateway(
-                            sessionmaker(bind=self._engine, expire_on_commit=False), DatabaseFileAccessController()
-                        ),
-                        load_file=storage.load,
-                        repository=WorkflowDraftVariableRepository(
-                            sessions=sessionmaker(bind=self._engine, expire_on_commit=False)
-                        ),
+                    # Now test loading using DraftVarLoader
+                    var_loader = DraftVarLoader(
+                        engine=self._engine,
                         app_id=self._test_app_id,
                         tenant_id=self._test_tenant_id,
                         user_id=account.id,
@@ -1419,9 +1280,11 @@ class TestWorkflowDraftVariableServiceSqliteCases:
                     assert loaded_variable.value == test_content
 
             finally:
-                build_workflow_variable_service(
-                    database_client=sessionmaker(bind=self._engine, expire_on_commit=False)
-                ).delete_user_workflow_variables(self._test_app_id, user_id=account.id)
+                # Clean up - delete all draft variables for this app
+                with Session(bind=self._engine) as session:
+                    service = WorkflowDraftVariableService(session)
+                    service.delete_app_workflow_variables(self._test_app_id)
+                    session.commit()
 
         def test_load_offloaded_variable_object_type_integration(self) -> None:
             """Test _load_offloaded_variable with object type using real storage and service."""
@@ -1485,9 +1348,9 @@ class TestWorkflowDraftVariableServiceSqliteCases:
                     session.flush()
                     session.commit()
 
-                    draft_vars = WorkflowDraftVariableRepository(
-                        sessions=sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-                    ).get_draft_variables_by_selectors(
+                    # Use the service method that properly preloads relationships
+                    service = WorkflowDraftVariableService(session)
+                    draft_vars = service.get_draft_variables_by_selectors(
                         self._test_app_id,
                         [["test_offload_node", "offloaded_object_var"]],
                         user_id=self._test_user_id,
@@ -1495,19 +1358,11 @@ class TestWorkflowDraftVariableServiceSqliteCases:
 
                     assert len(draft_vars) == 1
                     loaded_var = draft_vars[0]
-                    assert loaded_var.file_id == variable_file.id
-                    assert loaded_var.variable_file is not None
-                    assert loaded_var.variable_file.storage_key == upload_file.key
+                    assert loaded_var.is_truncated()
 
-                    # Create _ApplicationDraftVarLoader and test loading
-                    var_loader = _ApplicationDraftVarLoader(
-                        file_inputs=WorkflowVariableFileGateway(
-                            sessionmaker(bind=self._engine, expire_on_commit=False), DatabaseFileAccessController()
-                        ),
-                        load_file=storage.load,
-                        repository=WorkflowDraftVariableRepository(
-                            sessions=sessionmaker(bind=self._engine, expire_on_commit=False)
-                        ),
+                    # Create DraftVarLoader and test loading
+                    var_loader = DraftVarLoader(
+                        engine=self._engine,
                         app_id=self._test_app_id,
                         tenant_id=self._test_tenant_id,
                         user_id=self._test_user_id,
@@ -1597,14 +1452,8 @@ class TestWorkflowDraftVariableServiceSqliteCases:
 
                     # Test load_variables with both regular and offloaded variables
                     # This method should handle the relationship preloading internally
-                    var_loader = _ApplicationDraftVarLoader(
-                        file_inputs=WorkflowVariableFileGateway(
-                            sessionmaker(bind=self._engine, expire_on_commit=False), DatabaseFileAccessController()
-                        ),
-                        load_file=storage.load,
-                        repository=WorkflowDraftVariableRepository(
-                            sessions=sessionmaker(bind=self._engine, expire_on_commit=False)
-                        ),
+                    var_loader = DraftVarLoader(
+                        engine=self._engine,
                         app_id=self._test_app_id,
                         tenant_id=self._test_tenant_id,
                         user_id=self._test_user_id,

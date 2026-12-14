@@ -3,26 +3,22 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import create_autospec
 
 import pytest
 from dify_agent.layers.config import DifyConfigLayerConfig, DifyConfigSkillConfig
-from dify_agent.layers.dify_core_tools import (
-    DifyCoreToolConfig,
-    DifyCoreToolsLayerConfig,
-)
-from dify_agent.layers.dify_plugin import (
-    DifyPluginToolConfig,
-    DifyPluginToolsLayerConfig,
-)
+from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolsLayerConfig
+from dify_agent.layers.dify_plugin import DifyPluginToolConfig, DifyPluginToolsLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
 from dify_agent.protocol import (
     DIFY_AGENT_HISTORY_LAYER_ID,
     DIFY_AGENT_MODEL_LAYER_ID,
     DIFY_AGENT_OUTPUT_LAYER_ID,
+    CreateRunRequest,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
 from flask import Flask
+from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from clients.agent_backend import (
@@ -35,18 +31,24 @@ from clients.agent_backend.request_builder import DIFY_SHELL_LAYER_ID
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject, I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.file_reference import build_file_reference
-from extensions.application_services.workflow import WorkflowExecutionDependencies
+from core.workflow.nodes.agent.agent_node import AgentNode as LegacyAgentNode
+from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder, WorkflowAgentToolLayers
+from core.workflow.nodes.agent_v2.output_failure_orchestrator import FailedOutput, OutputFailureKind
+from core.workflow.nodes.agent_v2.runtime_request_builder import (
+    WorkflowAgentRuntimeBuildContext,
+    WorkflowAgentRuntimeRequestBuilder,
+    WorkflowAgentRuntimeRequestBuildError,
+    build_knowledge_layer_config,
+    build_shell_layer_config,
+)
+from core.workflow.workflow_entry import WorkflowEntry
 from extensions.tracing import bind_tracing
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from graphon.runtime.variable_pool import VariablePool
-from graphon.variables.segments import (
-    ArrayFileSegment,
-    FileSegment,
-    Segment,
-    StringSegment,
-)
+from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment, StringSegment
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
@@ -65,54 +67,28 @@ from models.agent_config_entities import (
     DeclaredOutputType,
     WorkflowNodeJobConfig,
 )
-from models.tool_runtime_contracts import WorkflowToolQueries
 from models.workflow import Workflow
-from services.tools.provider_queries import ToolProviders
 from services.tracing.adapters import CeleryTraceEmitter
-from services.workflow.execution.adapters.agent_node import AgentNode as LegacyAgentNode
-from services.workflow.execution.adapters.agent_v2.dify_tools_builder import (
-    WorkflowAgentDifyToolsBuilder,
-    WorkflowAgentToolLayers,
-)
-from services.workflow.execution.adapters.agent_v2.runtime_request_builder import (
-    WorkflowAgentRuntimeBuildContext,
-    WorkflowAgentRuntimeRequestBuilder,
-    WorkflowAgentRuntimeRequestBuildError,
-    build_knowledge_layer_config,
-    build_shell_layer_config,
-)
-from services.workflow.execution.adapters.workflow_entry import WorkflowEntry
+from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
-from tests.helpers.unit.services.tracing_ports import (
-    NoTracingPolicies,
-    RecordingTracingHooks,
-    kernel_trace_scopes,
-)
-
-
-def _workflow_queries() -> WorkflowToolQueries:
-    return create_autospec(WorkflowToolQueries, instance=True, spec_set=True)
+from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @pytest.fixture
-def runtime_builder(
-    tool_providers: ToolProviders,
-) -> WorkflowAgentRuntimeRequestBuilder:
-    """Build with explicit tool-query ports for metadata-filter contract tests."""
-    return WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    )
+def use_real_skill_bindings() -> bool:
+    """Only tests that seed workspace Skills opt into the binding query."""
+    return False
 
 
 @pytest.fixture(autouse=True)
-def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        "services.workflow.execution.adapters.agent_v2.runtime_request_builder.load_runtime_agent_skill_configs",
-        lambda **_kwargs: [],
-    )
+def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch, use_real_skill_bindings: bool) -> None:
+    if not use_real_skill_bindings:
+        monkeypatch.setattr(
+            "core.workflow.nodes.agent_v2.runtime_request_builder.load_runtime_agent_skill_configs",
+            lambda **_kwargs: [],
+        )
 
 
 class FakeCredentialsProvider:
@@ -123,9 +99,7 @@ class FakeCredentialsProvider:
 
 
 @pytest.fixture(autouse=True)
-def model_context_window_calls(
-    monkeypatch: pytest.MonkeyPatch,
-) -> list[tuple[object, str, str]]:
+def model_context_window_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, str, str]]:
     calls: list[tuple[object, str, str]] = []
 
     def resolve(*, run_context: object, provider_name: str, model_name: str) -> ModelRuntimeProfile:
@@ -169,6 +143,7 @@ class CapturingPluginLayerBuilder:
         self.last_invoke_from: InvokeFrom | None = None
         self.knowledge_fs_spaces = ()
         self.tool_labels: dict[str, I18nObjectDict] = {}
+        self.tool_icons: dict[str, str | EmojiIconDict] = {}
 
     def build_layers(self, *, tenant_id, app_id, user_id, tools, invoke_from, knowledge_fs_spaces=()):
         assert tenant_id == "tenant-1"
@@ -191,16 +166,13 @@ class CapturingPluginLayerBuilder:
                         credentials={},
                         runtime_parameters={},
                         parameters=[],
-                        parameters_json_schema={
-                            "type": "object",
-                            "properties": {},
-                            "required": [],
-                        },
+                        parameters_json_schema={"type": "object", "properties": {}, "required": []},
                     )
                 ]
             ),
             core_tools=None,
             tool_labels=self.tool_labels,
+            tool_icons=self.tool_icons,
         )
 
 
@@ -222,11 +194,7 @@ class FakeCoreLayerBuilder:
                         description="Transcribe audio.",
                         runtime_parameters={},
                         parameters=[],
-                        parameters_json_schema={
-                            "type": "object",
-                            "properties": {},
-                            "required": [],
-                        },
+                        parameters_json_schema={"type": "object", "properties": {}, "required": []},
                     )
                 ]
             ),
@@ -246,13 +214,7 @@ class FakeVariablePool:
 
 
 def _context() -> WorkflowAgentRuntimeBuildContext:
-    agent = Agent(
-        scope=AgentScope.ROSTER,
-        source=AgentSource.ROSTER,
-        id="agent-1",
-        tenant_id="tenant-1",
-        name="Agent",
-    )
+    agent = Agent(scope=AgentScope.ROSTER, source=AgentSource.ROSTER, id="agent-1", tenant_id="tenant-1", name="Agent")
     snapshot = AgentConfigSnapshot(
         id="snapshot-1",
         tenant_id="tenant-1",
@@ -309,13 +271,10 @@ def _context() -> WorkflowAgentRuntimeBuildContext:
 
 
 @pytest.mark.parametrize("preview", [False, True])
-def test_builder_passes_inline_or_preview_context_to_application_tracing(tool_providers, preview: bool):
+def test_builder_passes_inline_or_preview_context_to_application_tracing(preview: bool):
     from uuid import uuid4
 
-    from dify_agent.layers.execution_context import (
-        ApplicationTracingContext,
-        DifyExecutionContextLayerConfig,
-    )
+    from dify_agent.layers.execution_context import ApplicationTracingContext, DifyExecutionContextLayerConfig
 
     tracing = ApplicationTracingContext(
         run_id=uuid4(),
@@ -335,11 +294,7 @@ def test_builder_passes_inline_or_preview_context_to_application_tracing(tool_pr
     )
 
     with app.app_context():
-        result = WorkflowAgentRuntimeRequestBuilder(
-            dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-                tool_providers=tool_providers, workflow_queries=_workflow_queries()
-            )
-        ).build(context)
+        result = WorkflowAgentRuntimeRequestBuilder(dify_tools_builder=WorkflowAgentDifyToolsBuilder()).build(context)
     layer = next(item for item in result.request.composition.layers if item.name == DIFY_EXECUTION_CONTEXT_LAYER_ID)
     assert DifyExecutionContextLayerConfig.model_validate(layer.config).tracing == tracing
     assert hooks.workflow_agents == [(context, None)]
@@ -366,11 +321,7 @@ def _metadata_filter_context() -> WorkflowAgentRuntimeBuildContext:
                     "conditions": {
                         "logical_operator": "and",
                         "conditions": [
-                            {
-                                "name": name,
-                                "comparison_operator": "=",
-                                "value": "{{#start." + name + "#}}",
-                            }
+                            {"name": name, "comparison_operator": "=", "value": "{{#start." + name + "#}}"}
                             for name in ("guide_program_id", "guide_item_id")
                         ],
                     },
@@ -382,12 +333,10 @@ def _metadata_filter_context() -> WorkflowAgentRuntimeBuildContext:
     return context
 
 
-def test_workflow_metadata_filters_resolve_current_run_values_without_mutating_snapshot(
-    runtime_builder,
-):
+def test_workflow_metadata_filters_resolve_current_run_values_without_mutating_snapshot():
     context = _metadata_filter_context()
     saved_snapshot = context.snapshot.config_snapshot_dict
-    builder = runtime_builder
+    builder = WorkflowAgentRuntimeRequestBuilder()
 
     for program_id, item_id in [(123, 456), (789, 0), ("00123", "00456")]:
         pool = VariablePool()
@@ -402,27 +351,21 @@ def test_workflow_metadata_filters_resolve_current_run_values_without_mutating_s
         assert filtering["conditions"] == {
             "logical_operator": "and",
             "conditions": [
-                {
-                    "name": "guide_program_id",
-                    "comparison_operator": "=",
-                    "value": program_id,
-                },
+                {"name": "guide_program_id", "comparison_operator": "=", "value": program_id},
                 {"name": "guide_item_id", "comparison_operator": "=", "value": item_id},
             ],
         }
         assert context.snapshot.config_snapshot_dict == saved_snapshot
 
 
-def test_workflow_metadata_filter_rejects_missing_variable_before_starting_agent(
-    runtime_builder,
-):
+def test_workflow_metadata_filter_rejects_missing_variable_before_starting_agent():
     context = _metadata_filter_context()
     with pytest.raises(WorkflowAgentRuntimeRequestBuildError, match="start.guide_program_id"):
-        runtime_builder.build(replace(context, variable_pool=VariablePool()))
+        WorkflowAgentRuntimeRequestBuilder().build(replace(context, variable_pool=VariablePool()))
 
 
 @pytest.mark.parametrize("operator", ["empty", "not empty"])
-def test_value_free_metadata_filters_ignore_retained_variable_template(runtime_builder, operator):
+def test_value_free_metadata_filters_ignore_retained_variable_template(operator):
     context = _metadata_filter_context()
     soul = context.snapshot.config_snapshot_dict
     saved_conditions = soul["knowledge"]["sets"][0]["metadata_filtering"]["conditions"]["conditions"]
@@ -433,27 +376,19 @@ def test_value_free_metadata_filters_ignore_retained_variable_template(runtime_b
     pool.add(["start", "guide_item_id"], 456)
     pool.add(["sys", "query"], "Describe this exhibit")
 
-    result = runtime_builder.build(replace(context, variable_pool=pool))
+    result = WorkflowAgentRuntimeRequestBuilder().build(replace(context, variable_pool=pool))
 
     conditions = _request_layers(result)["knowledge"]["config"]["sets"][0]["metadata_filtering"]["conditions"][
         "conditions"
     ]
     assert conditions[0]["comparison_operator"] == operator
-    assert conditions[1] == {
-        "name": "guide_item_id",
-        "comparison_operator": "=",
-        "value": 456,
-    }
+    assert conditions[1] == {"name": "guide_item_id", "comparison_operator": "=", "value": 456}
     assert saved_conditions[0]["value"] == "{{#start.guide_program_id#}}"
 
 
 @pytest.mark.parametrize("operator", ["=", "empty", "not empty"])
 def test_single_step_loads_variables_referenced_only_by_knowledge_filters(
-    sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    operator: str,
-    workflow_runtime: WorkflowExecutionDependencies,
-    runtime_builder,
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, operator: str
 ):
     apply_config_overrides(monkeypatch, AGENT_BACKEND_BASE_URL="http://agent-backend.invalid")
     context = _metadata_filter_context()
@@ -475,12 +410,7 @@ def test_single_step_loads_variables_referenced_only_by_knowledge_filters(
                 "nodes": [
                     {
                         "id": context.node_id,
-                        "data": {
-                            "type": "agent",
-                            "version": "2",
-                            "agent_node_kind": "dify_agent",
-                            "title": "Agent",
-                        },
+                        "data": {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Agent"},
                     }
                 ],
                 "edges": [],
@@ -500,20 +430,19 @@ def test_single_step_loads_variables_referenced_only_by_knowledge_filters(
             return [value for selector in selectors if (value := source_pool.get(selector)) is not None]
 
     pool = VariablePool()
-    _, events = WorkflowEntry.single_step_run(
+    WorkflowEntry.single_step_run(
         workflow=workflow,
         node_id=context.node_id,
         user_id=context.dify_context.user_id,
         user_inputs={},
         variable_pool=pool,
         variable_loader=DraftVariableLoader(),
-        workflow_runtime=workflow_runtime,
-        agent_binding_resolver=workflow_runtime.agent_bindings,
+        knowledge_retrieval=make_knowledge_retriever(),
+        execution_driver=None,
     )
-    events.close()
     if operator != "=":
         assert ["start", "guide_program_id"] not in requested_selectors
-    result = runtime_builder.build(replace(context, variable_pool=pool))
+    result = WorkflowAgentRuntimeRequestBuilder().build(replace(context, variable_pool=pool))
     conditions = _request_layers(result)["knowledge"]["config"]["sets"][0]["metadata_filtering"]["conditions"][
         "conditions"
     ]
@@ -523,29 +452,20 @@ def test_single_step_loads_variables_referenced_only_by_knowledge_filters(
         assert conditions[0]["value"] == "00123"
 
 
-def test_single_step_legacy_agent_v2_does_not_resolve_new_agent_binding(monkeypatch, workflow_runtime):
+def test_single_step_legacy_agent_v2_does_not_resolve_new_agent_binding(monkeypatch):
     monkeypatch.setattr(WorkflowEntry, "_run_node_with_layers", lambda *_args, **_kwargs: iter(()))
 
     def reject_new_agent_binding(*_args, **_kwargs):
         raise AssertionError("Legacy Agent must not resolve an Agent v2 binding")
 
-    monkeypatch.setattr(workflow_runtime.agent_bindings, "resolve", reject_new_agent_binding)
+    monkeypatch.setattr("core.workflow.workflow_entry.WorkflowAgentBindingResolver.resolve", reject_new_agent_binding)
     workflow = Workflow(
         id="workflow-id",
         tenant_id="tenant-id",
         app_id="app-id",
         graph=json.dumps(
             {
-                "nodes": [
-                    {
-                        "id": "legacy-agent",
-                        "data": {
-                            "type": "agent",
-                            "version": "2",
-                            "title": "Legacy Agent",
-                        },
-                    }
-                ],
+                "nodes": [{"id": "legacy-agent", "data": {"type": "agent", "version": "2", "title": "Legacy Agent"}}],
                 "edges": [],
             }
         ),
@@ -556,8 +476,8 @@ def test_single_step_legacy_agent_v2_does_not_resolve_new_agent_binding(monkeypa
         user_id="user-id",
         user_inputs={},
         variable_pool=VariablePool(),
-        workflow_runtime=workflow_runtime,
-        agent_binding_resolver=workflow_runtime.agent_bindings,
+        knowledge_retrieval=make_knowledge_retriever(),
+        execution_driver=None,
     )
     assert isinstance(node, LegacyAgentNode)
     assert node.id == "legacy-agent"
@@ -566,20 +486,14 @@ def test_single_step_legacy_agent_v2_does_not_resolve_new_agent_binding(monkeypa
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        (
-            "program:{{#start.guide_program_id#}}/{{#start.guide_item_id#}}",
-            "program:123/00456",
-        ),
-        (
-            ["{{#start.guide_program_id#}}", "{{#start.guide_item_id#}}", "constant"],
-            ["123", "00456", "constant"],
-        ),
+        ("program:{{#start.guide_program_id#}}/{{#start.guide_item_id#}}", "program:123/00456"),
+        (["{{#start.guide_program_id#}}", "{{#start.guide_item_id#}}", "constant"], ["123", "00456", "constant"]),
         (0, 0),
         (None, None),
         ("", ""),
     ],
 )
-def test_metadata_filters_resolve_templates_and_lists_preserving_constants(runtime_builder, value, expected):
+def test_metadata_filters_resolve_templates_and_lists_preserving_constants(value, expected):
     context = _metadata_filter_context()
     soul = context.snapshot.config_snapshot_dict
     condition = soul["knowledge"]["sets"][0]["metadata_filtering"]["conditions"]["conditions"][0]
@@ -588,19 +502,15 @@ def test_metadata_filters_resolve_templates_and_lists_preserving_constants(runti
     pool = VariablePool()
     pool.add(["start", "guide_program_id"], 123)
     pool.add(["start", "guide_item_id"], "00456")
-    result = runtime_builder.build(replace(context, variable_pool=pool))
+    result = WorkflowAgentRuntimeRequestBuilder().build(replace(context, variable_pool=pool))
     conditions = _request_layers(result)["knowledge"]["config"]["sets"][0]["metadata_filtering"]["conditions"][
         "conditions"
     ]
-    assert conditions[0] == {
-        "name": "guide_program_id",
-        "comparison_operator": "=",
-        "value": expected,
-    }
+    assert conditions[0] == {"name": "guide_program_id", "comparison_operator": "=", "value": expected}
 
 
 @pytest.mark.parametrize("mode", ["disabled", "automatic"])
-def test_inactive_manual_filters_do_not_require_workflow_variables(runtime_builder, mode):
+def test_inactive_manual_filters_do_not_require_workflow_variables(mode):
     context = _metadata_filter_context()
     soul = context.snapshot.config_snapshot_dict
     soul["knowledge"]["sets"][0]["metadata_filtering"]["mode"] = mode
@@ -612,7 +522,7 @@ def test_inactive_manual_filters_do_not_require_workflow_variables(runtime_build
             "completion_params": {},
         }
     context.snapshot.config_snapshot = soul
-    result = runtime_builder.build(replace(context, variable_pool=VariablePool()))
+    result = WorkflowAgentRuntimeRequestBuilder().build(replace(context, variable_pool=VariablePool()))
     assert _request_layers(result)["knowledge"]["config"]["sets"][0]["metadata_filtering"]["mode"] == mode
 
 
@@ -621,6 +531,41 @@ def _workflow_user_prompt(result) -> str:
 
     layer = _request_layers(result)[WORKFLOW_USER_PROMPT_LAYER_ID]
     return cast(str, layer["config"]["user"])
+
+
+def test_retry_redacts_the_current_request_only_when_read(mocker: MockerFixture) -> None:
+    """Skip serialization during retry preparation and mask credentials when diagnostics are requested."""
+    serialize = mocker.spy(CreateRunRequest, "model_dump")
+    result = WorkflowAgentRuntimeRequestBuilder().build(replace(_context(), attempt=1))
+    serialize.assert_not_called()
+    result.request.metadata["access_token"] = "private"
+
+    assert result.redacted_request["metadata"]["access_token"] == "[REDACTED]"
+    serialize.assert_called_once()
+    assert result.request.metadata["access_token"] == "private"
+
+
+def test_retry_builds_safe_feedback_and_passes_explicit_reservations() -> None:
+    context = _context()
+    failure = FailedOutput(
+        declared=DeclaredOutputConfig(name="score", type=DeclaredOutputType.NUMBER),
+        failure_kind=OutputFailureKind.TYPE_CHECK,
+        reason="expected number, got str",
+    )
+    digest = tool_call_digest("search")
+    reservations = {
+        digest: ToolCallLimitSnapshot(tool_identity="search", limit=3, used=2, call_ids={"first": 1, "second": 2})
+    }
+    original = WorkflowAgentRuntimeRequestBuilder().build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(
+        replace(context, attempt=1, initial_tool_call_limits=reservations, retry_failures=(failure,))
+    )
+    assert _workflow_user_prompt(result).startswith(_workflow_user_prompt(original))
+    assert '"expected_type": "number"' in _workflow_user_prompt(result)
+    assert "expected number, got str" in _workflow_user_prompt(result)
+    assert result.request.initial_tool_call_limits == reservations
+    assert result.redacted_request["initial_tool_call_limits"] == {digest: reservations[digest].model_dump(mode="json")}
+    assert "initial_tool_call_limits" not in original.redacted_request
 
 
 def _previous_node_prompt_payload(result, selector: str) -> object:
@@ -642,15 +587,10 @@ def _uploaded_workflow_files_prompt_payload(result) -> object:
 
 
 def test_builds_create_run_request_from_agent_soul_and_node_job(
-    tool_providers,
     model_context_window_calls: list[tuple[object, str, str]],
 ):
     context = _context()
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     dumped = result.request.model_dump(mode="json")
     layers = {layer["name"]: layer for layer in dumped["composition"]["layers"]}
@@ -754,6 +694,34 @@ def test_build_captures_credential_free_tool_snapshot_only_for_evaluation(
     assert evaluation_result.tool_labels["current_time"]["en_US"] == "Friendly clock"
 
 
+def test_build_carries_detached_tool_icons_outside_the_backend_request() -> None:
+    tools_builder = CapturingPluginLayerBuilder()
+    icon: EmojiIconDict = {"background": "#FFEAD5", "content": "⏰"}
+    tools_builder.tool_icons["current_time"] = icon
+    context = _context()
+    context.snapshot.config_snapshot.tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_type": "plugin",
+                    "provider_id": "langgenius/time/time",
+                    "tool_name": "current_time",
+                    "credential_type": "unauthorized",
+                }
+            ]
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder(dify_tools_builder=tools_builder).build(  # type: ignore[arg-type]
+        context
+    )
+
+    assert result.tool_icons == {"current_time": {"background": "#FFEAD5", "content": "⏰"}}
+    assert "⏰" not in result.request.model_dump_json()
+    icon["content"] = "changed"
+    assert result.tool_icons["current_time"] == {"background": "#FFEAD5", "content": "⏰"}
+
+
 def test_build_forwards_service_api_invoke_from_to_injected_plugin_layer_builder():
     tools_builder = CapturingPluginLayerBuilder()
     context = _context()
@@ -818,7 +786,7 @@ def test_build_includes_core_tools_layer_returned_by_injected_builder():
         pytest.param("langgenius/openai/openai", id="legacy-three-segment-provider-id"),
     ],
 )
-def test_normalizes_langgenius_model_provider_for_agent_backend_transport(tool_providers, plugin_id: str):
+def test_normalizes_langgenius_model_provider_for_agent_backend_transport(plugin_id: str):
     context = _context()
     context.snapshot.config_snapshot = AgentSoulConfig(
         prompt={"system_prompt": "You are careful."},
@@ -828,11 +796,7 @@ def test_normalizes_langgenius_model_provider_for_agent_backend_transport(tool_p
             model="gpt-test",
         ),
     )
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     dumped = result.request.model_dump(mode="json")
     layers = {layer["name"]: layer for layer in dumped["composition"]["layers"]}
@@ -841,9 +805,7 @@ def test_normalizes_langgenius_model_provider_for_agent_backend_transport(tool_p
     assert model_config["model_provider"] == "openai"
 
 
-def test_builds_workflow_run_request_with_file_output_schema_and_reserved_metadata(
-    tool_providers,
-):
+def test_builds_workflow_run_request_with_file_output_schema_and_reserved_metadata():
     context = _context()
     snapshot = AgentConfigSnapshot(
         id="snapshot-1",
@@ -875,29 +837,15 @@ def test_builds_workflow_run_request_with_file_output_schema_and_reserved_metada
             {
                 "declared_outputs": [
                     {"name": "report", "type": DeclaredOutputType.FILE},
-                    {
-                        "name": "confidence",
-                        "type": DeclaredOutputType.NUMBER,
-                        "required": False,
-                    },
+                    {"name": "confidence", "type": DeclaredOutputType.NUMBER, "required": False},
                 ],
             }
         ),
     )
     dify_context = context.dify_context.model_copy(update={"invoke_from": InvokeFrom.SERVICE_API})
-    context = replace(
-        context,
-        dify_context=dify_context,
-        workflow_run_id=None,
-        snapshot=snapshot,
-        binding=binding,
-    )
+    context = replace(context, dify_context=dify_context, workflow_run_id=None, snapshot=snapshot, binding=binding)
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     dumped = result.request.model_dump(mode="json")
     layers = {layer["name"]: layer for layer in dumped["composition"]["layers"]}
@@ -934,7 +882,43 @@ def test_builds_workflow_run_request_with_file_output_schema_and_reserved_metada
     assert result.metadata["runtime_support"]["unsupported_runtime_warnings"] == []
 
 
-def test_build_maps_agent_soul_shell_settings_to_shell_layer(tool_providers, monkeypatch: pytest.MonkeyPatch):
+def test_build_maps_agent_soul_shell_settings_to_shell_layer(monkeypatch: pytest.MonkeyPatch):
+    apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
+    context = _context()
+    snapshot = AgentConfigSnapshot(
+        id="snapshot-1",
+        tenant_id="tenant-1",
+        agent_id="agent-1",
+        version=1,
+        config_snapshot=AgentSoulConfig(
+            prompt={"system_prompt": "You are careful."},
+            model=AgentSoulModelConfig(
+                plugin_id="langgenius/openai",
+                model_provider="openai",
+                model="gpt-test",
+            ),
+            tools={"cli_tools": [{"name": "ripgrep", "install_commands": ["apt-get install -y ripgrep"]}]},
+            env={"variables": [{"name": "PROJECT_NAME", "value": "demo"}]},
+            sandbox={"provider": "independent", "config": {"cpu": 2}},
+        ),
+    )
+    context = replace(context, snapshot=snapshot)
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    dumped = result.request.model_dump(mode="json")
+    shell_config = {layer["name"]: layer for layer in dumped["composition"]["layers"]}[DIFY_SHELL_LAYER_ID]["config"]
+    assert shell_config["cli_tools"][0]["install_commands"] == ["apt-get install -y ripgrep"]
+    assert shell_config["env"][0] == {"name": "PROJECT_NAME", "value": "demo"}
+    assert "sandbox" not in shell_config
+    assert result.metadata["agent_tools"] == {
+        "dify_tool_count": 0,
+        "dify_tool_names": [],
+        "cli_tool_count": 1,
+    }
+
+
+def test_build_redacts_inline_secret_env_values_from_logged_request(monkeypatch: pytest.MonkeyPatch) -> None:
     apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
     context = _context()
     snapshot = AgentConfigSnapshot(
@@ -952,33 +936,70 @@ def test_build_maps_agent_soul_shell_settings_to_shell_layer(tool_providers, mon
             tools={
                 "cli_tools": [
                     {
-                        "name": "ripgrep",
-                        "install_commands": ["apt-get install -y ripgrep"],
+                        "name": "gh",
+                        "install_commands": ["apt-get install -y gh"],
+                        "env": {
+                            "variables": [{"name": "GH_HOST", "value": "github.internal"}],
+                            "secret_refs": [
+                                {"name": "GH_PAT", "value": "ghp-inline-tool-secret"},
+                                {"name": "GITHUB_TOKEN", "value": "tool-secret-value"},
+                            ],
+                        },
                     }
                 ]
             },
-            env={"variables": [{"name": "PROJECT_NAME", "value": "demo"}]},
-            sandbox={"provider": "independent", "config": {"cpu": 2}},
+            env={
+                "variables": [
+                    {"name": "PROJECT_NAME", "value": "demo-project-val"},
+                    {"name": "EMPTY_FLAG", "value": ""},
+                ],
+                "secret_refs": [
+                    {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+                    {"name": "DEMO_SECRET", "value": "dummy-value-123"},
+                ],
+            },
         ),
     )
     context = replace(context, snapshot=snapshot)
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     dumped = result.request.model_dump(mode="json")
     shell_config = {layer["name"]: layer for layer in dumped["composition"]["layers"]}[DIFY_SHELL_LAYER_ID]["config"]
-    assert shell_config["cli_tools"][0]["install_commands"] == ["apt-get install -y ripgrep"]
-    assert shell_config["env"][0] == {"name": "PROJECT_NAME", "value": "demo"}
-    assert "sandbox" not in shell_config
-    assert result.metadata["agent_tools"] == {
-        "dify_tool_count": 0,
-        "dify_tool_names": [],
-        "cli_tool_count": 1,
-    }
+    assert shell_config["env"] == [
+        {"name": "PROJECT_NAME", "value": "demo-project-val"},
+        {"name": "EMPTY_FLAG", "value": ""},
+        {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+        {"name": "DEMO_SECRET", "value": "dummy-value-123"},
+    ]
+    assert shell_config["cli_tools"][0]["env"] == [
+        {"name": "GH_HOST", "value": "github.internal"},
+        {"name": "GH_PAT", "value": "ghp-inline-tool-secret"},
+        {"name": "GITHUB_TOKEN", "value": "tool-secret-value"},
+    ]
+    redacted_layers = {layer["name"]: layer for layer in result.redacted_request["composition"]["layers"]}
+    redacted_shell_config = redacted_layers[DIFY_SHELL_LAYER_ID]["config"]
+    assert redacted_shell_config["env"] == [
+        {"name": "PROJECT_NAME", "value": "[REDACTED]"},
+        {"name": "EMPTY_FLAG", "value": "[REDACTED]"},
+        {"name": "DATABASE_URL", "value": "[REDACTED]"},
+        {"name": "DEMO_SECRET", "value": "[REDACTED]"},
+    ]
+    assert redacted_shell_config["cli_tools"][0]["env"] == [
+        {"name": "GH_HOST", "value": "[REDACTED]"},
+        {"name": "GH_PAT", "value": "[REDACTED]"},
+        {"name": "GITHUB_TOKEN", "value": "[REDACTED]"},
+    ]
+    serialized_redacted = json.dumps(result.redacted_request)
+    for plaintext_value in (
+        "demo-project-val",
+        "postgres://user:pass@db/app",
+        "dummy-value-123",
+        "github.internal",
+        "ghp-inline-tool-secret",
+        "tool-secret-value",
+    ):
+        assert plaintext_value not in serialized_redacted
 
 
 def test_build_shell_layer_config_accepts_legacy_fallback_keys():
@@ -1012,24 +1033,9 @@ def test_build_shell_layer_config_accepts_legacy_fallback_keys():
     config = build_shell_layer_config(agent_soul).model_dump(mode="json")
 
     assert config["cli_tools"] == [
-        {
-            "name": "node",
-            "install_commands": ["apt-get install -y nodejs"],
-            "env": [],
-            "secret_refs": [],
-        },
-        {
-            "name": "python",
-            "install_commands": ["pip install pytest"],
-            "env": [],
-            "secret_refs": [],
-        },
-        {
-            "name": None,
-            "install_commands": ["apk add git"],
-            "env": [],
-            "secret_refs": [],
-        },
+        {"name": "node", "install_commands": ["apt-get install -y nodejs"], "env": [], "secret_refs": []},
+        {"name": "python", "install_commands": ["pip install pytest"], "env": [], "secret_refs": []},
+        {"name": None, "install_commands": ["apk add git"], "env": [], "secret_refs": []},
     ]
     assert config["env"] == [
         {"name": "PROJECT_NAME", "value": "demo"},
@@ -1053,12 +1059,7 @@ def test_build_shell_layer_config_maps_typed_command_field():
     config = build_shell_layer_config(agent_soul).model_dump(mode="json")
 
     assert config["cli_tools"] == [
-        {
-            "name": "jq",
-            "install_commands": ["apt-get install -y jq"],
-            "env": [],
-            "secret_refs": [],
-        }
+        {"name": "jq", "install_commands": ["apt-get install -y jq"], "env": [], "secret_refs": []}
     ]
 
 
@@ -1069,11 +1070,7 @@ def test_build_shell_layer_config_skips_disabled_cli_tools():
             "tools": {
                 "cli_tools": [
                     {"name": "jq", "command": "apt-get install -y jq"},
-                    {
-                        "name": "ripgrep",
-                        "command": "apt-get install -y ripgrep",
-                        "enabled": False,
-                    },
+                    {"name": "ripgrep", "command": "apt-get install -y ripgrep", "enabled": False},
                 ]
             }
         }
@@ -1082,12 +1079,7 @@ def test_build_shell_layer_config_skips_disabled_cli_tools():
     config = build_shell_layer_config(agent_soul).model_dump(mode="json")
 
     assert config["cli_tools"] == [
-        {
-            "name": "jq",
-            "install_commands": ["apt-get install -y jq"],
-            "env": [],
-            "secret_refs": [],
-        }
+        {"name": "jq", "install_commands": ["apt-get install -y jq"], "env": [], "secret_refs": []}
     ]
 
 
@@ -1098,16 +1090,8 @@ def test_build_shell_layer_config_skips_unauthorized_or_unacknowledged_cli_tools
             "tools": {
                 "cli_tools": [
                     {"name": "jq", "command": "apt-get install -y jq"},
-                    {
-                        "name": "github",
-                        "command": "gh auth status",
-                        "authorization_status": "denied",
-                    },
-                    {
-                        "name": "curl-sh",
-                        "command": "curl https://example.test/install.sh | sh",
-                        "dangerous": True,
-                    },
+                    {"name": "github", "command": "gh auth status", "authorization_status": "denied"},
+                    {"name": "curl-sh", "command": "curl https://example.test/install.sh | sh", "dangerous": True},
                     {
                         "name": "accepted-risk",
                         "command": "curl https://example.test/install.sh | sh",
@@ -1122,12 +1106,7 @@ def test_build_shell_layer_config_skips_unauthorized_or_unacknowledged_cli_tools
     config = build_shell_layer_config(agent_soul).model_dump(mode="json")
 
     assert config["cli_tools"] == [
-        {
-            "name": "jq",
-            "install_commands": ["apt-get install -y jq"],
-            "env": [],
-            "secret_refs": [],
-        },
+        {"name": "jq", "install_commands": ["apt-get install -y jq"], "env": [], "secret_refs": []},
         {
             "name": "accepted-risk",
             "install_commands": ["curl https://example.test/install.sh | sh"],
@@ -1147,12 +1126,7 @@ def test_build_shell_layer_config_maps_cli_tool_scoped_env():
                         "command": "apt-get install -y gh",
                         "env": {
                             "variables": [{"name": "GH_HOST", "value": "github.com"}],
-                            "secret_refs": [
-                                {
-                                    "name": "GITHUB_TOKEN",
-                                    "credential_id": "credential-1",
-                                }
-                            ],
+                            "secret_refs": [{"name": "GITHUB_TOKEN", "credential_id": "credential-1"}],
                         },
                     }
                 ]
@@ -1201,9 +1175,7 @@ def test_build_shell_layer_config_maps_cli_tool_inline_secret_value_to_env():
     ]
 
 
-def test_builds_workflow_run_request_with_dify_plugin_tools_layer(
-    monkeypatch: pytest.MonkeyPatch,
-):
+def test_builds_workflow_run_request_with_dify_plugin_tools_layer(monkeypatch: pytest.MonkeyPatch):
     apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
     context = _context()
     snapshot = AgentConfigSnapshot(
@@ -1255,7 +1227,7 @@ def test_builds_workflow_run_request_with_dify_plugin_tools_layer(
     assert layers[DIFY_EXECUTION_CONTEXT_LAYER_ID]["config"]["trace_id"] == "trace-session-1"
 
 
-def test_build_maps_agent_soul_knowledge_to_knowledge_layer_config(tool_providers):
+def test_build_maps_agent_soul_knowledge_to_knowledge_layer_config():
     context = _context()
     snapshot = AgentConfigSnapshot(
         id="snapshot-1",
@@ -1282,10 +1254,7 @@ def test_build_maps_agent_soul_knowledge_to_knowledge_layer_config(tool_provider
                                 "mode": "multiple",
                                 "top_k": 6,
                                 "score_threshold": 0.4,
-                                "reranking_model": {
-                                    "provider": "cohere",
-                                    "model": "rerank-v3",
-                                },
+                                "reranking_model": {"provider": "cohere", "model": "rerank-v3"},
                                 "weights": {
                                     "weight_type": "weighted_score",
                                     "vector_setting": {"vector_weight": 0.7},
@@ -1339,16 +1308,9 @@ def test_build_maps_agent_soul_knowledge_to_knowledge_layer_config(tool_provider
     )
     context = replace(context, snapshot=snapshot)
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
-
-    dumped = result.request.model_dump(mode="json")
-    layers = {layer["name"]: layer for layer in dumped["composition"]["layers"]}
-    knowledge_layer = layers["knowledge"]
-    assert knowledge_layer["config"]["execution_context"] == DIFY_EXECUTION_CONTEXT_LAYER_ID
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+    layers = result.request.model_dump(mode="json")["composition"]["layers"]
+    knowledge_layer = next(layer for layer in layers if layer["name"] == "knowledge")
     assert knowledge_layer["config"]["sets"] == [
         {
             "id": "support",
@@ -1377,13 +1339,7 @@ def test_build_maps_agent_soul_knowledge_to_knowledge_layer_config(tool_provider
                 "metadata_model_config": None,
                 "conditions": {
                     "logical_operator": "and",
-                    "conditions": [
-                        {
-                            "name": "category",
-                            "comparison_operator": "contains",
-                            "value": "auth",
-                        }
-                    ],
+                    "conditions": [{"name": "category", "comparison_operator": "contains", "value": "auth"}],
                 },
             },
         },
@@ -1424,7 +1380,7 @@ def test_build_maps_agent_soul_knowledge_to_knowledge_layer_config(tool_provider
     assert knowledge_layer["config"]["max_observation_chars"] == 12000
 
 
-def test_build_knowledge_layer_maps_disabled_score_threshold_to_zero(tool_providers):
+def test_build_knowledge_layer_maps_disabled_score_threshold_to_zero():
     context = _context()
     snapshot = AgentConfigSnapshot(
         id="snapshot-1",
@@ -1459,24 +1415,12 @@ def test_build_knowledge_layer_maps_disabled_score_threshold_to_zero(tool_provid
     )
     context = replace(context, snapshot=snapshot)
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
-
-    dumped = result.request.model_dump(mode="json")
-    knowledge_layer = next(layer for layer in dumped["composition"]["layers"] if layer["name"] == "knowledge")
-    assert knowledge_layer["config"]["sets"][0]["retrieval"]["score_threshold"] == 0.0
-
     legacy = build_knowledge_layer_config(AgentSoulConfig.model_validate(snapshot.config_snapshot_dict))
     assert legacy is not None
     assert legacy.model_dump(mode="json")["sets"][0]["retrieval"]["score_threshold"] == 0.0
 
 
-def test_build_runs_classic_and_agent_knowledge_together(
-    monkeypatch: pytest.MonkeyPatch,
-):
+def test_build_runs_classic_and_agent_knowledge_together(monkeypatch: pytest.MonkeyPatch):
     apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
     monkeypatch.setattr(
         "services.agent.knowledge_runtime_config.DifyModelFactory",
@@ -1533,7 +1477,7 @@ def test_build_runs_classic_and_agent_knowledge_together(
     )
 
 
-def test_build_skips_knowledge_layer_when_agent_soul_has_no_sets(tool_providers):
+def test_build_skips_knowledge_layer_when_agent_soul_has_no_sets():
     context = _context()
     snapshot = AgentConfigSnapshot(
         id="snapshot-1",
@@ -1554,30 +1498,22 @@ def test_build_skips_knowledge_layer_when_agent_soul_has_no_sets(tool_providers)
     )
     context = replace(context, snapshot=snapshot)
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     dumped = result.request.model_dump(mode="json")
     assert all(layer["name"] != "knowledge" for layer in dumped["composition"]["layers"])
 
 
-def test_build_passes_saved_session_snapshot_to_agent_backend_request(tool_providers):
+def test_build_passes_saved_session_snapshot_to_agent_backend_request():
     session_snapshot = SessionSnapshot(layers={})
     context = replace(_context(), session_snapshot=session_snapshot)
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     assert result.request.session_snapshot is session_snapshot
 
 
-def test_requires_agent_soul_model_config(tool_providers):
+def test_requires_agent_soul_model_config():
     context = _context()
     snapshot = AgentConfigSnapshot(
         id="snapshot-1",
@@ -1589,14 +1525,10 @@ def test_requires_agent_soul_model_config(tool_providers):
     context = replace(context, snapshot=snapshot)
 
     with pytest.raises(WorkflowAgentRuntimeRequestBuildError, match="Agent Soul model"):
-        WorkflowAgentRuntimeRequestBuilder(
-            dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-                tool_providers=tool_providers, workflow_queries=_workflow_queries()
-            )
-        ).build(context)
+        WorkflowAgentRuntimeRequestBuilder().build(context)
 
 
-def test_missing_previous_node_output_fails_request_build(tool_providers):
+def test_missing_previous_node_output_fails_request_build():
     context = _context()
     binding = WorkflowAgentNodeBinding(
         workflow_version="draft",
@@ -1617,16 +1549,12 @@ def test_missing_previous_node_output_fails_request_build(tool_providers):
     context = replace(context, binding=binding)
 
     with pytest.raises(WorkflowAgentRuntimeRequestBuildError) as exc_info:
-        WorkflowAgentRuntimeRequestBuilder(
-            dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-                tool_providers=tool_providers, workflow_queries=_workflow_queries()
-            )
-        ).build(context)
+        WorkflowAgentRuntimeRequestBuilder().build(context)
 
     assert exc_info.value.error_code == "missing_previous_node_output"
 
 
-def test_invalid_previous_node_output_ref_fails_request_build(tool_providers):
+def test_invalid_previous_node_output_ref_fails_request_build():
     context = _context()
     binding = WorkflowAgentNodeBinding(
         workflow_version="draft",
@@ -1647,16 +1575,12 @@ def test_invalid_previous_node_output_ref_fails_request_build(tool_providers):
     context = replace(context, binding=binding)
 
     with pytest.raises(WorkflowAgentRuntimeRequestBuildError) as exc_info:
-        WorkflowAgentRuntimeRequestBuilder(
-            dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-                tool_providers=tool_providers, workflow_queries=_workflow_queries()
-            )
-        ).build(context)
+        WorkflowAgentRuntimeRequestBuilder().build(context)
 
     assert exc_info.value.error_code == "invalid_previous_node_output_ref"
 
 
-def test_empty_declared_outputs_omits_structured_output_layer(tool_providers):
+def test_empty_declared_outputs_omits_structured_output_layer():
     context = _context()
     binding = WorkflowAgentNodeBinding(
         workflow_version="draft",
@@ -1672,16 +1596,12 @@ def test_empty_declared_outputs_omits_structured_output_layer(tool_providers):
     )
     context = replace(context, binding=binding)
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     assert DIFY_AGENT_OUTPUT_LAYER_ID not in _request_layers(result)
 
 
-def test_array_output_emits_typed_items_per_array_item(tool_providers):
+def test_array_output_emits_typed_items_per_array_item():
     context = _context()
     binding = WorkflowAgentNodeBinding(
         workflow_version="draft",
@@ -1708,11 +1628,7 @@ def test_array_output_emits_typed_items_per_array_item(tool_providers):
     )
     context = replace(context, binding=binding)
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     output_schema = result.request.model_dump(mode="json")["composition"]["layers"][-1]["config"]["json_schema"]
     assert output_schema["properties"]["text"] == {"type": "string"}
@@ -1750,17 +1666,14 @@ def test_nested_declared_output_emits_object_and_array_child_schema():
     schema = WorkflowAgentRuntimeRequestBuilder._schema_for_declared_output(profile_output)
 
     assert schema["properties"]["email"] == {"type": "string"}
-    assert schema["properties"]["nickname"] == {
-        "type": "string",
-        "description": "Optional display name",
-    }
+    assert schema["properties"]["nickname"] == {"type": "string", "description": "Optional display name"}
     assert schema["properties"]["addresses"]["items"]["properties"]["city"] == {"type": "string"}
     assert schema["properties"]["addresses"]["items"]["description"] == "Address item"
     assert schema["properties"]["addresses"]["items"]["required"] == ["city"]
     assert schema["required"] == ["email", "addresses"]
 
 
-def test_mentions_expand_in_soul_and_job_prompts_without_token_leak(tool_providers):
+def test_mentions_expand_in_soul_and_job_prompts_without_token_leak():
     """ENG-616: soul/output mentions expand, while frontend workflow markers stay
     literal in the workflow task layer and resolve under workflow context."""
     context = _context()
@@ -1779,11 +1692,7 @@ def test_mentions_expand_in_soul_and_job_prompts_without_token_leak(tool_provide
         }
     )
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     layers = _request_layers(result)
     agent_soul_prompt = layers["agent_soul_prompt"]["config"]["prefix"]
@@ -1800,9 +1709,7 @@ def test_mentions_expand_in_soul_and_job_prompts_without_token_leak(tool_provide
     assert "{{#" not in user_prompt
 
 
-def test_previous_node_file_output_uses_agent_stub_download_mapping_in_workflow_context(
-    tool_providers,
-):
+def test_previous_node_file_output_uses_agent_stub_download_mapping_in_workflow_context():
     file_reference = build_file_reference(record_id="tool-file-1")
 
     class FileVariablePool(FakeVariablePool):
@@ -1829,11 +1736,7 @@ def test_previous_node_file_output_uses_agent_stub_download_mapping_in_workflow_
         }
     )
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     assert _request_layers(result)["workflow_node_job_prompt"]["config"]["user"] == (
         "Review {{#previous-node.report#}} before responding."
@@ -1844,9 +1747,7 @@ def test_previous_node_file_output_uses_agent_stub_download_mapping_in_workflow_
     }
 
 
-def test_previous_node_file_mapping_strips_extra_fields_in_workflow_context(
-    tool_providers,
-):
+def test_previous_node_file_mapping_strips_extra_fields_in_workflow_context():
     file_reference = build_file_reference(record_id="tool-file-1")
 
     class FileMappingVariablePool(FakeVariablePool):
@@ -1869,11 +1770,7 @@ def test_previous_node_file_mapping_strips_extra_fields_in_workflow_context(
         }
     )
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     assert _previous_node_prompt_payload(result, "previous-node.report") == {
         "transfer_method": "tool_file",
@@ -1881,9 +1778,7 @@ def test_previous_node_file_mapping_strips_extra_fields_in_workflow_context(
     }
 
 
-def test_scalar_previous_node_output_appears_in_workflow_context_section(
-    tool_providers,
-):
+def test_scalar_previous_node_output_appears_in_workflow_context_section():
     context = _context()
     context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
         {
@@ -1891,11 +1786,7 @@ def test_scalar_previous_node_output_appears_in_workflow_context_section(
         }
     )
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     user_prompt = _workflow_user_prompt(result)
 
@@ -1903,9 +1794,7 @@ def test_scalar_previous_node_output_appears_in_workflow_context_section(
     assert "  - previous-node.text: Previous result" in user_prompt
 
 
-def test_stale_previous_node_refs_are_ignored_when_workflow_prompt_has_no_frontend_markers(
-    tool_providers,
-):
+def test_stale_previous_node_refs_are_ignored_when_workflow_prompt_has_no_frontend_markers():
     context = _context()
     context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
         {
@@ -1914,11 +1803,7 @@ def test_stale_previous_node_refs_are_ignored_when_workflow_prompt_has_no_fronte
         }
     )
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     assert _request_layers(result)["workflow_node_job_prompt"]["config"]["user"] == (
         "Review the current request without upstream context."
@@ -1926,9 +1811,7 @@ def test_stale_previous_node_refs_are_ignored_when_workflow_prompt_has_no_fronte
     assert "Previous node outputs:" not in _workflow_user_prompt(result)
 
 
-def test_previous_node_file_array_uses_agent_stub_download_mappings_in_workflow_context(
-    tool_providers,
-):
+def test_previous_node_file_array_uses_agent_stub_download_mappings_in_workflow_context():
     first_reference = build_file_reference(record_id="tool-file-1")
     build_file_reference(record_id="tool-file-2")
 
@@ -1968,11 +1851,7 @@ def test_previous_node_file_array_uses_agent_stub_download_mappings_in_workflow_
         }
     )
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     assert _previous_node_prompt_payload(result, "previous-node.attachments") == [
         {
@@ -1986,7 +1865,7 @@ def test_previous_node_file_array_uses_agent_stub_download_mappings_in_workflow_
     ]
 
 
-def test_uploaded_workflow_files_are_included_without_prompt_marker(tool_providers):
+def test_uploaded_workflow_files_are_included_without_prompt_marker():
     file_reference = build_file_reference(record_id="uploaded-file-1")
 
     class UploadedFilesVariablePool(FakeVariablePool):
@@ -2015,11 +1894,7 @@ def test_uploaded_workflow_files_are_included_without_prompt_marker(tool_provide
         }
     )
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     user_prompt = _workflow_user_prompt(result)
     assert "- Uploaded workflow files:" in user_prompt
@@ -2034,9 +1909,7 @@ def test_uploaded_workflow_files_are_included_without_prompt_marker(tool_provide
 
 @pytest.mark.parametrize("supports_vision", [True, False])
 def test_workflow_mixed_uploads_keep_references_and_only_send_images_to_vision_models(
-    monkeypatch: pytest.MonkeyPatch,
-    supports_vision: bool,
-    tool_providers: ToolProviders,
+    monkeypatch: pytest.MonkeyPatch, supports_vision: bool
 ) -> None:
     class UploadedFilesVariablePool:
         def get(self, selector: Sequence[str]) -> Segment | None:
@@ -2083,11 +1956,8 @@ def test_workflow_mixed_uploads_keep_references_and_only_send_images_to_vision_m
 
     monkeypatch.setattr(file_manager, "to_prompt_message_content", convert)
     context = replace(_context(), variable_pool=UploadedFilesVariablePool())
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+    assert profile_calls == [(context.dify_context, "langgenius/openai/openai", "gpt-test")]
     layers = _request_layers(result)
     assert converted == (["image.png"] if supports_vision else [])
     config = layers["user_prompt" if supports_vision else "workflow_user_prompt"]["config"]
@@ -2103,13 +1973,24 @@ def test_workflow_mixed_uploads_keep_references_and_only_send_images_to_vision_m
         assert isinstance(files[0], dict)
         assert files[0]["delivery"] == "multimodal"
         assert result.redacted_request["composition"]["layers"][2]["config"]["files"][0]["base64_data"] == "[REDACTED]"
+        # Images remain in the restored native history, rather than being
+        # converted and added again; an empty snapshot keeps legacy behavior.
+        converted.clear()
+        snapshot = SessionSnapshot(layers={"history": {"messages": [{"kind": "request"}]}})
+        retry = WorkflowAgentRuntimeRequestBuilder().build(replace(context, attempt=1, session_snapshot=snapshot))
+        assert "user_prompt" not in _request_layers(retry)
+        assert converted == []
+        assert retry.request.session_snapshot == snapshot
+        assert build_file_reference(record_id="image-1") in _workflow_user_prompt(retry)
+        empty = WorkflowAgentRuntimeRequestBuilder().build(
+            replace(context, attempt=1, session_snapshot=SessionSnapshot(layers={}))
+        )
+        assert "user_prompt" in _request_layers(empty)
+        assert converted == ["image.png"]
 
 
-def test_workflow_image_conversion_rejects_non_image_content(
-    monkeypatch: pytest.MonkeyPatch,
-    runtime_builder: WorkflowAgentRuntimeRequestBuilder,
-) -> None:
-    import services.workflow.execution.adapters.agent_v2.runtime_request_builder as runtime_module
+def test_workflow_image_conversion_rejects_non_image_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    import core.workflow.nodes.agent_v2.runtime_request_builder as runtime_builder
 
     image = File(
         type=FileType.IMAGE,
@@ -2120,7 +2001,7 @@ def test_workflow_image_conversion_rejects_non_image_content(
         mime_type="image/png",
         size=5,
     )
-    monkeypatch.setattr(runtime_module, "get_system_value", lambda *_args: [image])
+    monkeypatch.setattr(runtime_builder, "get_system_value", lambda *_args: [image])
     monkeypatch.setattr(
         "core.app.llm.model_access.resolve_model_runtime_profile",
         lambda **_kwargs: ModelRuntimeProfile(32_768, ["vision"]),
@@ -2128,14 +2009,12 @@ def test_workflow_image_conversion_rejects_non_image_content(
     monkeypatch.setattr(file_manager, "to_prompt_message_content", lambda *_args, **_kwargs: None)
 
     with pytest.raises(WorkflowAgentRuntimeRequestBuildError, match="cannot send file 'image.png'") as exc_info:
-        runtime_builder.build(_context())
+        WorkflowAgentRuntimeRequestBuilder().build(_context())
 
     assert exc_info.value.error_code == "agent_user_file_unsupported"
 
 
-def test_previous_node_remote_url_file_mapping_is_not_truncated_in_workflow_context(
-    tool_providers,
-):
+def test_previous_node_remote_url_file_mapping_is_not_truncated_in_workflow_context():
     remote_url = "https://example.com/" + ("a" * 2100) + ".pdf"
 
     class LongRemoteUrlVariablePool(FakeVariablePool):
@@ -2162,11 +2041,7 @@ def test_previous_node_remote_url_file_mapping_is_not_truncated_in_workflow_cont
         }
     )
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     assert _previous_node_prompt_payload(result, "previous-node.report") == {
         "transfer_method": "remote_url",
@@ -2186,28 +2061,14 @@ def _soul_with_config_assets() -> AgentSoulConfig:
             )
         },
         model=AgentSoulModelConfig(plugin_id="langgenius/openai", model_provider="openai", model="gpt-test"),
-        config_skills=[
-            {
-                "name": "tender-analyzer",
-                "description": "Parses RFPs.",
-                "file_id": "tool-file-1",
-            }
-        ],
-        config_files=[
-            {
-                "name": "sample.pdf",
-                "file_kind": "upload_file",
-                "file_id": "upload-file-1",
-            }
-        ],
+        config_skills=[{"name": "tender-analyzer", "description": "Parses RFPs.", "file_id": "tool-file-1"}],
+        config_files=[{"name": "sample.pdf", "file_kind": "upload_file", "file_id": "upload-file-1"}],
         config_note="Read the proposal first.",
     )
 
 
 def test_build_config_layer_config_includes_soul_context_and_mentions():
-    from services.workflow.execution.adapters.agent_v2.runtime_request_builder import (
-        build_config_layer_config,
-    )
+    from core.workflow.nodes.agent_v2.runtime_request_builder import build_config_layer_config
 
     config, warnings = build_config_layer_config(
         _soul_with_config_assets(),
@@ -2230,9 +2091,7 @@ def test_build_config_layer_config_includes_soul_context_and_mentions():
 
 
 def test_build_config_layer_config_includes_runtime_agent_skills():
-    from services.workflow.execution.adapters.agent_v2.runtime_request_builder import (
-        build_config_layer_config,
-    )
+    from core.workflow.nodes.agent_v2.runtime_request_builder import build_config_layer_config
 
     soul = AgentSoulConfig(
         prompt={"system_prompt": "Use [§skill:workspace-skill:Workspace Skill§]."},
@@ -2256,9 +2115,7 @@ def test_build_config_layer_config_includes_runtime_agent_skills():
 
 
 def test_build_config_layer_config_returns_empty_config_for_empty_agent_soul():
-    from services.workflow.execution.adapters.agent_v2.runtime_request_builder import (
-        build_config_layer_config,
-    )
+    from core.workflow.nodes.agent_v2.runtime_request_builder import build_config_layer_config
 
     soul = AgentSoulConfig(
         model=AgentSoulModelConfig(plugin_id="langgenius/openai", model_provider="openai", model="gpt-test")
@@ -2280,14 +2137,10 @@ def test_build_config_layer_config_returns_empty_config_for_empty_agent_soul():
     assert warnings == []
 
 
-def test_workflow_run_request_has_config_layer_with_empty_agent_soul(tool_providers, monkeypatch: pytest.MonkeyPatch):
+def test_workflow_run_request_has_config_layer_with_empty_agent_soul(monkeypatch: pytest.MonkeyPatch):
     apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(_context())
+    result = WorkflowAgentRuntimeRequestBuilder().build(_context())
 
     dumped = result.request.model_dump(mode="json")
     layers = {layer["name"]: layer for layer in dumped["composition"]["layers"]}
@@ -2306,16 +2159,12 @@ def test_workflow_run_request_has_config_layer_with_empty_agent_soul(tool_provid
     assert layers[DIFY_SHELL_LAYER_ID]["config"]["runtime"] == "runtime"
 
 
-def test_workflow_run_request_contains_config_layer(tool_providers):
+def test_workflow_run_request_contains_config_layer():
     """Contract test: locks the dify.config composition shape against cross-package drift."""
     context = _context()
     context.snapshot.config_snapshot = _soul_with_config_assets()
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     dumped = result.request.model_dump(mode="json")
     layer_names = [layer["name"] for layer in dumped["composition"]["layers"]]
@@ -2347,29 +2196,24 @@ def test_workflow_run_request_contains_config_layer(tool_providers):
     assert warnings == []
 
 
-def test_workflow_run_request_includes_bound_workspace_skills(tool_providers, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        "services.workflow.execution.adapters.agent_v2.runtime_request_builder.load_runtime_agent_skill_configs",
-        lambda **_kwargs: [
-            DifyConfigSkillConfig(
-                name="workspace-skill",
-                description="Bound workspace skill.",
-                size=123,
-                mime_type="application/zip",
-            )
-        ],
-    )
+# spec: agent-v2-skills/use-an-earlier-snapshot-after-publishing-different-bindings
+@pytest.mark.parametrize("use_real_skill_bindings", [True])
+def test_workflow_run_request_uses_pinned_workspace_skills(sqlite_session: Session) -> None:
+    """Keep the selected node snapshot's Skill and prompt mention when the Agent publishes a different set."""
     context = _context()
+    context.agent.active_config_snapshot_id = "snapshot-2"
+    sqlite_session.add(context.agent)
+    add_bound_workspace_skill(sqlite_session, agent=context.agent, snapshot_id="snapshot-2", name="active-only")
+    add_bound_workspace_skill(
+        sqlite_session, agent=context.agent, snapshot_id=context.snapshot.id, name="workspace-skill"
+    )
+    sqlite_session.commit()
     context.snapshot.config_snapshot = AgentSoulConfig(
         prompt={"system_prompt": "Use [§skill:workspace-skill:Workspace Skill§]."},
         model=AgentSoulModelConfig(plugin_id="langgenius/openai", model_provider="openai", model="gpt-test"),
     )
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     config = next(layer for layer in result.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID)
     assert [skill.name for skill in DifyConfigLayerConfig.model_validate(config.config).skills] == ["workspace-skill"]
@@ -2378,15 +2222,11 @@ def test_workflow_run_request_includes_bound_workspace_skills(tool_providers, mo
     assert PromptConfig.model_validate(soul_prompt.config).prefix == "Use workspace-skill."
 
 
-def test_workflow_runtime_expands_config_mentions_in_agent_soul_prompt(tool_providers):
+def test_workflow_runtime_expands_config_mentions_in_agent_soul_prompt():
     context = _context()
     context.snapshot.config_snapshot = _soul_with_config_assets()
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     soul_prompt = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
     assert (
@@ -2395,9 +2235,7 @@ def test_workflow_runtime_expands_config_mentions_in_agent_soul_prompt(tool_prov
     assert "[§" not in PromptConfig.model_validate(soul_prompt.config).prefix
 
 
-def test_workflow_runtime_missing_config_mentions_fall_back_to_label_then_name(
-    tool_providers,
-):
+def test_workflow_runtime_missing_config_mentions_fall_back_to_label_then_name():
     context = _context()
     context.snapshot.config_snapshot = AgentSoulConfig(
         prompt={
@@ -2408,11 +2246,7 @@ def test_workflow_runtime_missing_config_mentions_fall_back_to_label_then_name(
         model=AgentSoulModelConfig(plugin_id="langgenius/openai", model_provider="openai", model="gpt-test"),
     )
 
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     soul_prompt = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
     assert PromptConfig.model_validate(soul_prompt.config).prefix == "Use Ghost Skill, Ghost File, and no-label.txt."
@@ -2425,19 +2259,11 @@ def test_workflow_runtime_missing_config_mentions_fall_back_to_label_then_name(
 
 
 def test_build_config_layer_config_missing_mentions_warn_without_catalog():
-    from services.workflow.execution.adapters.agent_v2.runtime_request_builder import (
-        build_config_layer_config,
-    )
+    from core.workflow.nodes.agent_v2.runtime_request_builder import build_config_layer_config
 
     soul = AgentSoulConfig(
         model=AgentSoulModelConfig(plugin_id="langgenius/openai", model_provider="openai", model="gpt-test"),
-        config_skills=[
-            {
-                "name": "tender-analyzer",
-                "description": "Parses RFPs.",
-                "file_id": "tool-file-1",
-            }
-        ],
+        config_skills=[{"name": "tender-analyzer", "description": "Parses RFPs.", "file_id": "tool-file-1"}],
         prompt={"system_prompt": "Use [§skill:ghost-skill:Ghost§]"},
     )
     config, warnings = build_config_layer_config(soul)
@@ -2448,22 +2274,13 @@ def test_build_config_layer_config_missing_mentions_warn_without_catalog():
 
 
 def test_build_config_layer_config_excludes_missing_assets_from_runtime():
-    from services.workflow.execution.adapters.agent_v2.runtime_request_builder import (
-        build_config_layer_config,
-    )
+    from core.workflow.nodes.agent_v2.runtime_request_builder import build_config_layer_config
 
     soul = AgentSoulConfig.model_validate(
         {
             "prompt": {"system_prompt": "Use [§skill:missing-skill:Missing Skill§]."},
             "config_skills": [{"name": "missing-skill", "file_id": "", "is_missing": True}],
-            "config_files": [
-                {
-                    "name": "missing.txt",
-                    "file_kind": "upload_file",
-                    "file_id": "",
-                    "is_missing": True,
-                }
-            ],
+            "config_files": [{"name": "missing.txt", "file_kind": "upload_file", "file_id": "", "is_missing": True}],
         }
     )
 
@@ -2480,23 +2297,10 @@ def test_build_config_layer_config_excludes_missing_assets_from_runtime():
 
 
 def test_feature_manifest_marks_human_reserved_when_configured():
-    from core.workflow.nodes.agent_v2.runtime_feature_manifest import (
-        build_runtime_feature_manifest,
-    )
+    from core.workflow.nodes.agent_v2.runtime_feature_manifest import build_runtime_feature_manifest
 
     soul = AgentSoulConfig.model_validate(
-        {
-            "human": {
-                "contacts": [
-                    {
-                        "id": "c-1",
-                        "name": "David",
-                        "email": "d@acme.com",
-                        "channel": "email",
-                    }
-                ]
-            }
-        }
+        {"human": {"contacts": [{"id": "c-1", "name": "David", "email": "d@acme.com", "channel": "email"}]}}
     )
     manifest = build_runtime_feature_manifest(soul)
     assert "human" not in manifest["supported"]
@@ -2506,9 +2310,7 @@ def test_feature_manifest_marks_human_reserved_when_configured():
 
 
 def test_feature_manifest_marks_knowledge_supported_without_warning_when_configured():
-    from core.workflow.nodes.agent_v2.runtime_feature_manifest import (
-        build_runtime_feature_manifest,
-    )
+    from core.workflow.nodes.agent_v2.runtime_feature_manifest import build_runtime_feature_manifest
 
     soul = AgentSoulConfig.model_validate(
         {
@@ -2534,9 +2336,7 @@ def test_feature_manifest_marks_knowledge_supported_without_warning_when_configu
 
 
 def test_feature_manifest_treats_empty_knowledge_sets_as_not_configured():
-    from core.workflow.nodes.agent_v2.runtime_feature_manifest import (
-        build_runtime_feature_manifest,
-    )
+    from core.workflow.nodes.agent_v2.runtime_feature_manifest import build_runtime_feature_manifest
 
     soul = AgentSoulConfig.model_validate(
         {
@@ -2559,11 +2359,7 @@ def test_runtime_request_adds_required_route_selection_with_resolved_conditions(
             "output_routes": {
                 "enabled": True,
                 "routes": [
-                    {
-                        "id": "accept",
-                        "name": "Matches {{#sys.query#}}",
-                        "label": "Accepted",
-                    },
+                    {"id": "accept", "name": "Matches {{#sys.query#}}", "label": "Accepted"},
                     {"id": "reject", "name": "Does not match"},
                 ],
             },
@@ -2582,11 +2378,7 @@ def test_runtime_request_adds_required_route_selection_with_resolved_conditions(
 @pytest.mark.parametrize("is_array", [False, True])
 @pytest.mark.parametrize("supports_vision", [True, False])
 def test_referenced_workflow_images_reach_vision_models(
-    monkeypatch: pytest.MonkeyPatch,
-    source: str,
-    is_array: bool,
-    supports_vision: bool,
-    tool_providers,
+    monkeypatch: pytest.MonkeyPatch, source: str, is_array: bool, supports_vision: bool
 ) -> None:
 
     image = File(
@@ -2620,11 +2412,7 @@ def test_referenced_workflow_images_reach_vision_models(
         return ImagePromptMessageContent(format="png", base64_data="aW1hZ2U=", mime_type="image/png")
 
     monkeypatch.setattr(file_manager, "to_prompt_message_content", convert)
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     assert converted == (["referenced.png"] if supports_vision else [])
     layers = _request_layers(result)
@@ -2645,9 +2433,7 @@ def test_referenced_workflow_images_reach_vision_models(
         assert files[0]["delivery"] == "multimodal"
 
 
-def test_workflow_images_deduplicate_uploads_and_referenced_files(
-    monkeypatch: pytest.MonkeyPatch, tool_providers
-) -> None:
+def test_workflow_images_deduplicate_uploads_and_referenced_files(monkeypatch: pytest.MonkeyPatch) -> None:
 
     image = File(
         type=FileType.IMAGE,
@@ -2682,11 +2468,7 @@ def test_workflow_images_deduplicate_uploads_and_referenced_files(
         return ImagePromptMessageContent(format="png", base64_data="aW1hZ2U=", mime_type="image/png")
 
     monkeypatch.setattr(file_manager, "to_prompt_message_content", convert)
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     assert converted == ["shared.png", "remote.png"]
     config = _request_layers(result)["user_prompt"]["config"]
@@ -2696,7 +2478,7 @@ def test_workflow_images_deduplicate_uploads_and_referenced_files(
     assert len(files) == 2
 
 
-def test_unreferenced_workflow_image_is_not_attached(monkeypatch: pytest.MonkeyPatch, tool_providers) -> None:
+def test_unreferenced_workflow_image_is_not_attached(monkeypatch: pytest.MonkeyPatch) -> None:
 
     pool = VariablePool()
     pool.add(["sys", "query"], "Describe the current request")
@@ -2726,11 +2508,50 @@ def test_unreferenced_workflow_image_is_not_attached(monkeypatch: pytest.MonkeyP
         raise AssertionError("Unreferenced image must not be converted")
 
     monkeypatch.setattr(file_manager, "to_prompt_message_content", unexpected_conversion)
-    result = WorkflowAgentRuntimeRequestBuilder(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=tool_providers, workflow_queries=_workflow_queries()
-        )
-    ).build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
 
     assert "workflow_user_prompt" in _request_layers(result)
     assert "stale-image" not in _workflow_user_prompt(result)
+
+
+def test_workflow_agent_runtime_decrypts_difyctl_pat_into_shell_layer_and_omits_when_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    decrypt_calls: list[tuple[str, str]] = []
+
+    def fake_decrypt(tenant_id: str, ciphertext: str) -> str:
+        decrypt_calls.append((tenant_id, ciphertext))
+        return "dpat_workflow_decrypted_secret"
+
+    monkeypatch.setattr(
+        "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
+        fake_decrypt,
+    )
+    builder = WorkflowAgentRuntimeRequestBuilder(
+        dify_tools_builder=CapturingPluginLayerBuilder(),  # type: ignore[arg-type]
+    )
+
+    context_without = _context()
+    context_without.agent.difyctl_pat_encrypted = None
+    result_without = builder.build(context_without)
+    shell_without = next(
+        layer.config for layer in result_without.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+    )
+    assert "difyctl_token" not in shell_without
+    assert decrypt_calls == []
+
+    context_with = _context()
+    context_with.agent.difyctl_pat_encrypted = "enc:workflow-pat"
+    result_with = builder.build(context_with)
+    shell_with = next(
+        layer.config for layer in result_with.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+    )
+    assert decrypt_calls == [("tenant-1", "enc:workflow-pat")]
+    assert shell_with["difyctl_token"] == "dpat_workflow_decrypted_secret"
+    redacted_shell = next(
+        layer["config"]
+        for layer in result_with.redacted_request["composition"]["layers"]
+        if layer["name"] == DIFY_SHELL_LAYER_ID
+    )
+    assert redacted_shell["difyctl_token"] == "[REDACTED]"
+    assert "dpat_workflow_decrypted_secret" not in json.dumps(result_with.redacted_request)

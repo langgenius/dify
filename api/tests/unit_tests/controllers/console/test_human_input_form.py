@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from inspect import unwrap
 from types import SimpleNamespace
@@ -11,27 +10,40 @@ from unittest.mock import ANY, Mock
 import pytest
 from flask import Flask, Response, has_request_context
 from pytest_mock import MockerFixture
-from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.common.errors import NotFoundError
 from controllers.common.human_input import HumanInputFormSubmitPayload
 from controllers.common.rbac import locators as rbac_locators
-from controllers.console import human_input_form as human_input_form_module
 from controllers.console.human_input_form import (
     ConsoleHumanInputFormApi,
     ConsoleWorkflowEventsApi,
-    DifyAPIRepositoryFactory,
+    WorkflowRepositoryFactory,
     WorkflowResponseConverter,
     _jsonify_form_definition,
 )
+from core.app.entities.task_entities import WorkflowFinishStreamResponse
 from core.rbac import RBACPermission, RBACResourceScope
 from core.workflow.human_input_policy import HumanInputSurface
-from enums.human_input import HumanInputFormKind, HumanInputFormStatus, RecipientType, ValueSourceType
+from enums.creator import CreatorUserRole
+from enums.human_input import (
+    DeliveryMethodType,
+    HumanInputFormKind,
+    HumanInputFormStatus,
+    RecipientType,
+    ValueSourceType,
+)
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
 from models import Account
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
+from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient
 from models.human_input_contracts import HumanInputFormRecord
-from models.human_input_entities import FormDefinition, SelectInputConfig, StringListSource
+from models.human_input_entities import (
+    FormDefinition,
+    SelectInputConfig,
+    StringListSource,
+    UserActionConfig,
+)
 from models.model import App, AppMode
 from models.workflow import WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
@@ -41,27 +53,6 @@ from services.human_input_service import Form
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app
 from tests.helpers.unit.rbac_fakes import RBACDomain
-
-
-@dataclass
-class _ToolProvidersStub:
-    pass
-
-
-@dataclass
-class _ToolsServiceStub:
-    tool_providers: object
-
-
-@dataclass
-class _AppServicesStub:
-    tools: _ToolsServiceStub
-
-
-@pytest.fixture(autouse=True)
-def bind_console_human_input_database(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Bind controller-owned service factories to the isolated SQLite engine."""
-    monkeypatch.setattr(human_input_form_module, "db", SimpleNamespace(engine=sqlite_engine))
 
 
 def _account(*, account_id: str = "user-1") -> Account:
@@ -365,7 +356,7 @@ def test_workflow_events_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) 
             return None
 
     monkeypatch.setattr(
-        DifyAPIRepositoryFactory,
+        WorkflowRepositoryFactory,
         "create_api_workflow_run_repository",
         lambda *_args, **_kwargs: _RepoStub(),
     )
@@ -386,7 +377,7 @@ def test_workflow_events_requires_account(app: Flask, monkeypatch: pytest.Monkey
             return workflow_run
 
     monkeypatch.setattr(
-        DifyAPIRepositoryFactory,
+        WorkflowRepositoryFactory,
         "create_api_workflow_run_repository",
         lambda *_args, **_kwargs: _RepoStub(),
     )
@@ -407,7 +398,7 @@ def test_workflow_events_requires_creator(app: Flask, monkeypatch: pytest.Monkey
             return workflow_run
 
     monkeypatch.setattr(
-        DifyAPIRepositoryFactory,
+        WorkflowRepositoryFactory,
         "create_api_workflow_run_repository",
         lambda *_args, **_kwargs: _RepoStub(),
     )
@@ -434,7 +425,7 @@ def test_workflow_events_finished(app: Flask, monkeypatch: pytest.MonkeyPatch) -
     )
 
     monkeypatch.setattr(
-        DifyAPIRepositoryFactory,
+        WorkflowRepositoryFactory,
         "create_api_workflow_run_repository",
         lambda *_args, **_kwargs: _RepoStub(),
     )
@@ -499,12 +490,6 @@ def test_workflow_events_snapshot_can_continue_across_pauses(
             return workflow_run
 
     snapshot_calls: list[dict[str, object]] = []
-    tool_providers = _ToolProvidersStub()
-    monkeypatch.setattr(
-        human_input_form_module,
-        "application_services",
-        lambda: _AppServicesStub(tools=_ToolsServiceStub(tool_providers=tool_providers)),
-    )
 
     def snapshot_events() -> Iterator[dict[str, str]]:
         assert has_request_context()
@@ -515,13 +500,18 @@ def test_workflow_events_snapshot_can_continue_across_pauses(
         return snapshot_events()
 
     monkeypatch.setattr(
-        DifyAPIRepositoryFactory,
+        WorkflowRepositoryFactory,
         "create_api_workflow_run_repository",
         lambda *_args, **_kwargs: _RepoStub(),
     )
     monkeypatch.setattr(
         "controllers.console.human_input_form._retrieve_app_for_workflow_run",
         lambda *_args, **_kwargs: app_model,
+    )
+    tool_providers = object()
+    monkeypatch.setattr(
+        "controllers.console.human_input_form.application_services",
+        lambda: SimpleNamespace(tools=SimpleNamespace(tool_providers=tool_providers)),
     )
     monkeypatch.setattr(
         "controllers.console.human_input_form.build_workflow_event_stream",
@@ -544,8 +534,8 @@ def test_workflow_events_snapshot_can_continue_across_pauses(
             "workflow_run": workflow_run,
             "tenant_id": "t1",
             "app_id": "app-1",
-            "session_maker": ANY,
             "tool_providers": tool_providers,
+            "session_maker": ANY,
             "human_input_surface": HumanInputSurface.CONSOLE,
             "include_node_details": include_node_details,
             "close_on_pause": False,
@@ -561,3 +551,179 @@ def test_workflow_events_snapshot_can_continue_across_pauses(
         )
     else:
         check_access.assert_not_called()
+
+
+def _persist_console_form(
+    sqlite_session_factory: sessionmaker[Session],
+    *,
+    form_id: str,
+    tenant_id: str,
+    access_token: str,
+    definition: FormDefinition,
+) -> None:
+    form = HumanInputForm(
+        id=form_id,
+        tenant_id=tenant_id,
+        app_id="app-1",
+        workflow_run_id=None,
+        conversation_id=None,
+        node_id="node-1",
+        form_kind=HumanInputFormKind.DELIVERY_TEST,
+        form_definition=definition.model_dump_json(),
+        rendered_content=definition.rendered_content,
+        created_at=datetime(2024, 1, 1, tzinfo=UTC),
+        expiration_time=definition.expiration_time,
+        status=HumanInputFormStatus.WAITING,
+    )
+    delivery = HumanInputDelivery(
+        id=f"delivery-{form_id}",
+        form_id=form_id,
+        delivery_method_type=DeliveryMethodType.WEBAPP,
+        channel_payload="{}",
+    )
+    recipient = HumanInputFormRecipient(
+        id=f"recipient-{form_id}",
+        form_id=form_id,
+        delivery_id=delivery.id,
+        recipient_type=RecipientType.CONSOLE,
+        recipient_payload=json.dumps({"TYPE": RecipientType.CONSOLE}),
+        access_token=access_token,
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add_all([form, delivery, recipient])
+
+
+def test_get_form_definition_reads_real_form_via_session_factory(
+    app: Flask,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    expiration = datetime(2099, 1, 1, tzinfo=UTC)
+    definition = FormDefinition(
+        form_content="# Approve release",
+        rendered_content="# Approve release",
+        user_actions=[UserActionConfig(id="approve", title="Approve")],
+        expiration_time=expiration,
+    )
+    _persist_console_form(
+        sqlite_session_factory,
+        form_id="form-get-1",
+        tenant_id="tenant-1",
+        access_token="console-get-token",
+        definition=definition,
+    )
+
+    api = ConsoleHumanInputFormApi()
+    handler = unwrap(api.get)
+
+    with app.test_request_context("/console/api/form/human_input/console-get-token", method="GET"):
+        response = handler(api, "tenant-1", form_token="console-get-token")
+
+    parsed = FormDefinition.model_validate_json(response.get_data(as_text=True))
+    assert parsed.form_content == "# Approve release"
+    assert parsed.rendered_content == "# Approve release"
+    assert [action.id for action in parsed.user_actions] == ["approve"]
+
+    with app.test_request_context("/console/api/form/human_input/console-get-token", method="GET"):
+        with pytest.raises(NotFoundError):
+            handler(api, "tenant-other", form_token="console-get-token")
+
+
+def test_post_form_submits_real_form_via_session_factory(
+    app: Flask,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    expiration = datetime(2099, 1, 1, tzinfo=UTC)
+    definition = FormDefinition(
+        form_content="# Confirm",
+        rendered_content="# Confirm",
+        user_actions=[UserActionConfig(id="approve", title="Approve")],
+        expiration_time=expiration,
+    )
+    _persist_console_form(
+        sqlite_session_factory,
+        form_id="form-post-1",
+        tenant_id="tenant-1",
+        access_token="console-post-token",
+        definition=definition,
+    )
+
+    api = ConsoleHumanInputFormApi()
+    handler = unwrap(api.post)
+    account = _account(account_id="reviewer-1")
+
+    with app.test_request_context(
+        "/console/api/form/human_input/console-post-token",
+        method="POST",
+        json={"inputs": {}, "action": "approve"},
+    ):
+        response = handler(
+            api,
+            HumanInputFormSubmitPayload(inputs={}, action="approve"),
+            "tenant-1",
+            account,
+            form_token="console-post-token",
+        )
+
+    assert response.get_json() == {}
+    with sqlite_session_factory() as session:
+        persisted = session.get(HumanInputForm, "form-post-1")
+        assert persisted is not None
+        assert persisted.status == HumanInputFormStatus.SUBMITTED
+        assert persisted.selected_action_id == "approve"
+        assert persisted.submission_user_id == account.id
+
+
+def test_workflow_events_finished_reads_real_run_and_app_via_session_factory(
+    app: Flask,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    account = _account(account_id="owner-1")
+    app_model = _app()
+    workflow_run = _workflow_run(
+        created_by=account.id,
+        finished_at=datetime(2024, 1, 2, tzinfo=UTC),
+    )
+    workflow_run.app_id = app_model.id
+    workflow_run.outputs = json.dumps({"answer": "done"})
+    workflow_run.elapsed_time = 1.5
+    workflow_run.total_tokens = 12
+    workflow_run.total_steps = 2
+
+    with sqlite_session_factory.begin() as session:
+        session.add_all([app_model, workflow_run])
+
+    api = ConsoleWorkflowEventsApi()
+    handler = unwrap(api.get)
+
+    with app.test_request_context(f"/console/api/workflow/{workflow_run.id}/events", method="GET"):
+        response = handler(api, app_model.tenant_id, account, workflow_run_id=workflow_run.id)
+
+    assert response.mimetype == "text/event-stream"
+    body = response.get_data(as_text=True)
+    assert body.startswith("data: ")
+    parsed = WorkflowFinishStreamResponse.model_validate_json(body.removeprefix("data: ").strip())
+    assert parsed.workflow_run_id == workflow_run.id
+    assert parsed.data.outputs == {"answer": "done"}
+
+
+def test_workflow_events_missing_app_raises_assertion_error_via_session_factory(
+    app: Flask,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    account = _account(account_id="owner-2")
+    workflow_run = _workflow_run(
+        created_by=account.id,
+        finished_at=datetime(2024, 1, 2, tzinfo=UTC),
+    )
+    workflow_run.id = "run-missing-app"
+    workflow_run.app_id = "missing-app-id"
+
+    with sqlite_session_factory.begin() as session:
+        session.add(workflow_run)
+
+    api = ConsoleWorkflowEventsApi()
+    handler = unwrap(api.get)
+
+    with app.test_request_context(f"/console/api/workflow/{workflow_run.id}/events", method="GET"):
+        with pytest.raises(AssertionError, match="App not found for WorkflowRun"):
+            handler(api, workflow_run.tenant_id, account, workflow_run_id=workflow_run.id)

@@ -68,7 +68,7 @@ it('opens the installed catalog and updates the selection when a plugin is check
   const checkbox = await within(dialog).findByRole('checkbox', { name: 'Tool plugin' })
   expect(
     within(dialog)
-      .getAllByRole('presentation')
+      .getAllByAltText('')
       .map((image) => image.getAttribute('src')),
   ).toContain(`${MARKETPLACE_API_PREFIX}/plugins/dify/tool-plugin/icon`)
   await user.click(checkbox)

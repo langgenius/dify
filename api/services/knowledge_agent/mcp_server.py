@@ -20,12 +20,24 @@ from typing import Any, Protocol, TypedDict
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from core.mcp import types as mcp_types
+from machinery.context import RequestContext
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from services.knowledge_agent.oauth import MAX_GRANT_KNOWLEDGE_BASES
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
+from services.knowledge_fs.document_detail.application import DocumentDetailService
+from services.knowledge_fs.document_detail.contracts import DocumentRevision, OutlineNode
+from services.knowledge_fs.documents.application import DocumentsService
+from services.knowledge_fs.documents.contracts import LogicalDocument
 from services.knowledge_fs.product_dto import KnowledgeFSCatQuery, KnowledgeFSGrepQuery, KnowledgeFSListQuery
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload
-from services.knowledge_fs.tidy_dto import KnowledgeFSTidyFindingQuery, TidyFindingKind, TidyFindingStatus
+from services.knowledge_fs.tidy.application import TidyService
+from services.knowledge_fs.tidy.contracts import (
+    TIDY_FINDING_CURSOR_PATTERN,
+    TidyEvidence,
+    TidyFindingFilter,
+    TidyFindingKind,
+    TidyFindingStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -88,8 +100,6 @@ _KNOWLEDGE_BASE_ARGUMENT = "knowledgeBaseId"
 _FsPath = r"^/(?:sources|knowledge|evidence)(?:/[^/\s]+)*$"
 _FsFilePath = r"^/(?:sources|knowledge|evidence)(?:/[^/\s]+)+$"
 _MAX_FS_PATH = 4_096
-# ``KnowledgeFSTidyFindingQuery.cursor``.
-_TidyCursor = r"^[a-f0-9]{64}$"
 _NOT_BLANK = r"\S"
 
 
@@ -205,7 +215,9 @@ class _ReadChunkArgs(_KnowledgeBaseArgs):
 class _TidyArgs(_KnowledgeBaseArgs):
     kind: TidyFindingKind | None = Field(default=None, description="Only findings of this kind.")
     status: TidyFindingStatus | None = Field(default=None, description="Default open.")
-    cursor: str | None = Field(default=None, pattern=_TidyCursor, description="nextCursor from the previous page.")
+    cursor: str | None = Field(
+        default=None, pattern=TIDY_FINDING_CURSOR_PATTERN, description="nextCursor from the previous page."
+    )
 
 
 def _resolved(node: dict[str, Any], defs: dict[str, Any]) -> dict[str, Any]:
@@ -372,12 +384,18 @@ class KnowledgeAgentMcpServer:
         self,
         *,
         facade: KnowledgeFSDataFacade,
+        document_detail: DocumentDetailService,
+        documents: DocumentsService,
+        tidy: TidyService,
         spaces: KnowledgeAgentSpaces,
         names: KnowledgeAgentSpaceNames,
         console_url: str,
         on_tool_call: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._facade = facade
+        self._document_detail = document_detail
+        self._documents = documents
+        self._tidy = tidy
         self._spaces = spaces
         self._names = names
         self._console = console_url.rstrip("/")
@@ -648,13 +666,20 @@ class KnowledgeAgentMcpServer:
         }
 
     def _tool_list_documents(self, scope: _Scope, args: _ListDocumentsArgs) -> dict[str, Any]:
-        response = self._facade.list_logical_documents(**scope, cursor=args.cursor, limit=args.limit or 50)
+        response = self._documents.list_logical_documents(
+            context=_request_context(scope),
+            control_space_id=scope["control_space_id"],
+            cursor=args.cursor,
+            limit=args.limit or 50,
+            query=None,
+            status=None,
+        )
         return {
             "documents": [self._document_summary(args.knowledge_base_id, document) for document in response.data],
             **_page(response.next_cursor, False),
         }
 
-    def _document_summary(self, knowledge_base_id: str, document: Any) -> dict[str, Any]:
+    def _document_summary(self, knowledge_base_id: str, document: LogicalDocument) -> dict[str, Any]:
         active = document.active
         return {
             "id": document.id,
@@ -671,27 +696,35 @@ class KnowledgeAgentMcpServer:
         }
 
     def _tool_get_document(self, scope: _Scope, args: _DocumentArgs) -> dict[str, Any]:
-        document = self._facade.get_logical_document(**scope, document_id=args.document_id)
+        document = self._documents.get_logical_document(
+            context=_request_context(scope), control_space_id=scope["control_space_id"], document_id=args.document_id
+        )
         return {
             **self._document_summary(args.knowledge_base_id, document),
             "createdAt": str(document.created_at),
             "metadata": document.user_metadata or {},
         }
 
-    def _active(self, scope: _Scope, args: _DocumentArgs) -> Any:
-        document = self._facade.get_logical_document(**scope, document_id=args.document_id)
+    def _active(self, scope: _Scope, args: _DocumentArgs) -> DocumentRevision:
+        document = self._documents.get_logical_document(
+            context=_request_context(scope), control_space_id=scope["control_space_id"], document_id=args.document_id
+        )
         if document.active is None:
             raise KnowledgeAgentToolError("This document has no readable revision yet (it may still be processing).")
         return document.active
 
     def _tool_get_document_outline(self, scope: _Scope, args: _DocumentArgs) -> dict[str, Any]:
         active = self._active(scope, args)
-        outline = self._facade.get_document_outline(**scope, document_id=active.document_asset_id)
+        outline = self._document_detail.get_outline(
+            context=_request_context(scope),
+            control_space_id=scope["control_space_id"],
+            document_id=active.document_asset_id,
+        )
         budget = _Budget(MAX_RESULT_TEXT)
         sections: list[dict[str, Any]] = []
 
-        def visit(nodes: Any) -> None:
-            for node in nodes or []:
+        def visit(nodes: tuple[OutlineNode, ...]) -> None:
+            for node in nodes:
                 if len(sections) >= 400:
                     return
                 sections.append(
@@ -714,18 +747,20 @@ class KnowledgeAgentMcpServer:
 
     def _tool_read_document(self, scope: _Scope, args: _ReadDocumentArgs) -> dict[str, Any]:
         revision = args.revision or self._active(scope, args).revision
-        response = self._facade.list_document_chunks(
-            **scope,
+        response = self._document_detail.list_chunks(
+            context=_request_context(scope),
+            control_space_id=scope["control_space_id"],
             document_id=args.document_id,
             revision=revision,
             cursor=args.cursor,
+            query_text=None,
         )
         budget = _Budget(MAX_RESULT_TEXT)
         # Parent-child chunking repeats child text inside parents: read the top level only.
         passages = [
-            {"nodeId": chunk.id, "sectionPath": list(chunk.section_path or []), "text": budget.take(chunk.text, 6_000)}
+            {"nodeId": chunk.id, "sectionPath": list(chunk.section_path), "text": budget.take(chunk.text, 6_000)}
             for chunk in response.data
-            if not chunk.parent_chunk_id and chunk.enabled is not False
+            if not chunk.parent_chunk_id and chunk.enabled
         ]
         return {
             "documentId": args.document_id,
@@ -751,27 +786,29 @@ class KnowledgeAgentMcpServer:
         }
 
     def _tool_list_tidy_findings(self, scope: _Scope, args: _TidyArgs) -> dict[str, Any]:
-        summary = self._facade.get_tidy_summary(**scope)
-        page = self._facade.list_tidy_findings(
-            **scope,
-            query=_downstream(
-                KnowledgeFSTidyFindingQuery,
-                {"status": args.status or TidyFindingStatus.OPEN, "kind": args.kind, "cursor": args.cursor},
-            ),
+        context = _request_context(scope)
+        control_space_id = scope["control_space_id"]
+        summary = self._tidy.get_summary(context=context, control_space_id=control_space_id)
+        page = self._tidy.list_findings(
+            context=context,
+            control_space_id=control_space_id,
+            filters=TidyFindingFilter(status=args.status or TidyFindingStatus.OPEN, kind=args.kind, cursor=args.cursor),
         )
         budget = _Budget(MAX_RESULT_TEXT)
 
-        def side(evidence: Any) -> dict[str, Any]:
+        def side(evidence: TidyEvidence) -> dict[str, Any]:
             return {
-                "documentId": evidence.documentId,
+                "documentId": evidence.document_id,
                 "title": evidence.title,
                 "revision": evidence.revision,
                 "text": budget.take(evidence.text, 1_500),
-                "url": self._document_url(args.knowledge_base_id, evidence.documentId),
+                "url": self._document_url(args.knowledge_base_id, evidence.document_id),
             }
 
         return {
-            "counts": [row.model_dump(mode="json") for row in summary.findings],
+            "counts": [
+                {"status": row.status.value, "kind": row.kind.value, "count": row.count} for row in summary.findings
+            ],
             "findings": [
                 {
                     "id": finding.id,
@@ -785,7 +822,7 @@ class KnowledgeAgentMcpServer:
                 for finding in page.items
             ],
             "reviewUrl": f"{self._console}/datasets/new/{args.knowledge_base_id}/tidy",
-            **_page(page.nextCursor, budget.truncated),
+            **_page(page.next_cursor, budget.truncated),
         }
 
 
@@ -821,17 +858,31 @@ def _tool_error(message: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": message}], "isError": True}
 
 
+def _request_context(scope: _Scope) -> RequestContext:
+    """Who a tool call acts as, for the use cases that take a request context."""
+    return RequestContext(
+        request_id="",
+        trace_id=None,
+        account_id=scope["account_id"],
+        active_workspace_id=scope["tenant_id"],
+    )
+
+
 def _upstream_message(exc: Exception) -> str:
     from services.knowledge_fs.errors import (
+        KnowledgeFSAccessDeniedError,
         KnowledgeFSOperationUnavailableError,
         KnowledgeFSProductRequestRejectedError,
         KnowledgeFSProductResourceNotFoundError,
+        KnowledgeFSSpaceNotFoundError,
     )
     from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 
-    if isinstance(exc, (KnowledgeFSProductNotFoundError, KnowledgeFSProductResourceNotFoundError)):
+    if isinstance(
+        exc, (KnowledgeFSProductNotFoundError, KnowledgeFSSpaceNotFoundError, KnowledgeFSProductResourceNotFoundError)
+    ):
         return "Not found."
-    if isinstance(exc, PermissionError):
+    if isinstance(exc, (PermissionError, KnowledgeFSAccessDeniedError)):
         return "Your account may not do this in that knowledge base."
     if isinstance(exc, KnowledgeFSProductRequestRejectedError):
         return "The request was rejected by the knowledge service."

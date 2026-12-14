@@ -2,45 +2,23 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from dify_agent.protocol import CreateExecutionBindingRequest, CreateExecutionBindingResponse
 
-from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
-from core.credit_usage import CreditUsageAppType
-from models.agent import (
-    APP_BACKED_AGENT_SOURCES,
-    Agent,
-    AgentConfigSnapshot,
-    AgentConfigVersionKind,
-    AgentScope,
-    AgentStatus,
-    AgentWorkspaceBinding,
-    AgentWorkspaceOwnerType,
-)
-from models.agent_config_entities import AgentSoulConfig
-from models.enums import AppStatus
-from models.model import App, AppMode
-from repositories.agent.agent_workspace_repository import validate_binding_generation
-from services.agent.workspace_service import AgentWorkspaceService, WorkspaceOwnerScope
-from services.app.generation.adapters.agent_request_builder import (
+from core.agent.workspace import WorkspaceOwnerScope
+from core.app.apps.agent_app.runtime_request_builder import (
     AgentAppRuntimeBuildContext,
     AgentAppRuntimeRequest,
     AgentAppRuntimeRequestBuilder,
 )
-from services.workflow.execution.adapters.agent_v2.dify_tools_builder import WorkflowAgentDifyToolLayersBuilder
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedAgentEvaluationTarget:
-    agent_id: str
-    agent_name: str
-    app_id: str
-    config_snapshot_id: str
-    home_snapshot_id: str | None
-    agent_soul: AgentSoulConfig
+from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.credit_usage import CreditUsageAppType
+from models.agent import AgentConfigVersionKind, AgentWorkspaceOwnerType
+from models.agent_config_entities import AgentSoulConfig
+from services.agent.evaluation_target_store import AgentEvaluationTargetStore, ResolvedAgentEvaluationTarget
+from services.agent.workspace_binding_store import CreatedWorkspaceBinding
+from services.agent.workspace_service import AgentWorkspaceService
 
 
 class AgentEvaluationTargetService:
@@ -49,61 +27,31 @@ class AgentEvaluationTargetService:
     @staticmethod
     def resolve_active_snapshot(
         *,
-        session: Session,
+        store: AgentEvaluationTargetStore,
         tenant_id: str,
         agent_id: str,
         snapshot_id: str | None = None,
     ) -> ResolvedAgentEvaluationTarget:
-        agent = session.scalar(
-            select(Agent).where(
-                Agent.id == agent_id,
-                Agent.tenant_id == tenant_id,
-                Agent.scope == AgentScope.ROSTER,
-                Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
-                Agent.app_id.is_not(None),
-            )
-        )
-        if agent is None or agent.app_id is None:
-            raise ValueError("Agent evaluation target not found.")
-        if snapshot_id is None and not agent_has_workflow_callable_active_snapshot(session=session, agent=agent):
-            raise ValueError("The Agent evaluation target must have a published configuration.")
+        """Resolve and validate the immutable Agent snapshot used for evaluation.
 
-        # Admission pins the currently published snapshot. Worker retries pass
-        # that explicit ID so later draft/publish changes cannot redirect a run.
-        resolved_snapshot_id = snapshot_id or agent.active_config_snapshot_id
-        if not resolved_snapshot_id:
-            raise ValueError("The Agent evaluation target must have a published configuration.")
-        snapshot = session.scalar(
-            select(AgentConfigSnapshot).where(
-                AgentConfigSnapshot.id == resolved_snapshot_id,
-                AgentConfigSnapshot.tenant_id == tenant_id,
-                AgentConfigSnapshot.agent_id == agent.id,
-            )
+        Preconditions: ``store`` reads within the caller's transaction scope for ``tenant_id``.
+        Postconditions: returns a detached ``ResolvedAgentEvaluationTarget`` with a configured
+        model on ``agent_soul``; raises ``ValueError`` when the target, publication, snapshot,
+        runtime App, or Soul model is missing.
+        """
+        snapshot = store.load_target_snapshot(
+            tenant_id=tenant_id,
+            agent_id=agent_id,
+            snapshot_id=snapshot_id,
         )
-        if snapshot is None:
-            raise ValueError(f"Pinned Agent configuration {resolved_snapshot_id} no longer exists.")
-
-        app_id = agent.backing_app_id or agent.app_id
-        app = session.scalar(
-            select(App).where(
-                App.id == app_id,
-                App.tenant_id == tenant_id,
-                App.mode == AppMode.AGENT,
-                App.status == AppStatus.NORMAL,
-            )
-        )
-        if app is None:
-            raise ValueError("The Agent runtime app is unavailable.")
-
-        agent_soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
+        agent_soul = AgentSoulConfig.model_validate(snapshot.config_snapshot)
         if agent_soul.model is None:
             raise ValueError("The Agent evaluation target must configure a model.")
         return ResolvedAgentEvaluationTarget(
-            agent_id=agent.id,
-            agent_name=agent.name,
-            app_id=app.id,
-            config_snapshot_id=snapshot.id,
+            agent_id=snapshot.agent_id,
+            agent_name=snapshot.agent_name,
+            app_id=snapshot.app_id,
+            config_snapshot_id=snapshot.config_snapshot_id,
             home_snapshot_id=snapshot.home_snapshot_id,
             agent_soul=agent_soul,
         )
@@ -111,12 +59,20 @@ class AgentEvaluationTargetService:
     @staticmethod
     def ensure_row_binding(
         *,
-        session: Session,
+        store: AgentEvaluationTargetStore,
+        allocate: Callable[[CreateExecutionBindingRequest], CreateExecutionBindingResponse],
         target: ResolvedAgentEvaluationTarget,
         tenant_id: str,
         run_item_id: str,
         binding_id: str | None,
-    ) -> AgentWorkspaceBinding:
+    ) -> CreatedWorkspaceBinding:
+        """Reuse a matching active evaluation row binding or allocate and stage a new one.
+
+        Preconditions: ``store`` participates in the evaluation run item's transaction and
+        ``allocate`` provisions a backend execution binding when reuse is not possible.
+        Postconditions: returns a detached ``CreatedWorkspaceBinding``; if allocated, stages
+        the binding and workspace rows through ``store`` for the caller to commit atomically.
+        """
         scope = WorkspaceOwnerScope(
             tenant_id=tenant_id,
             app_id=target.app_id,
@@ -124,23 +80,20 @@ class AgentEvaluationTargetService:
             owner_id=run_item_id,
         )
         if binding_id:
-            binding = AgentWorkspaceService.get_active_binding(
-                session=session,
-                tenant_id=tenant_id,
+            existing = store.find_matching_row_binding(
+                scope=scope,
+                agent_id=target.agent_id,
                 binding_id=binding_id,
-                expected_owner_scope=scope,
+                base_home_snapshot_id=target.home_snapshot_id,
+                agent_config_version_id=target.config_snapshot_id,
+                agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
             )
-            if binding is not None and binding.agent_id == target.agent_id:
-                validate_binding_generation(
-                    binding,
-                    base_home_snapshot_id=target.home_snapshot_id,
-                    agent_config_version_id=target.config_snapshot_id,
-                    agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
-                )
-                return binding
+            if existing is not None:
+                return existing
 
         return AgentWorkspaceService.create_binding(
-            session=session,
+            store=store,
+            allocate=allocate,
             scope=scope,
             agent_id=target.agent_id,
             base_home_snapshot_id=target.home_snapshot_id,
@@ -159,9 +112,14 @@ class AgentEvaluationTargetService:
         backend_binding_ref: str,
         query: str,
         idempotency_key: str,
-        dify_tools_builder: WorkflowAgentDifyToolLayersBuilder,
     ) -> AgentAppRuntimeRequest:
-        return AgentAppRuntimeRequestBuilder(dify_tools_builder=dify_tools_builder).build(
+        """Assemble the Agent backend run request for one evaluation dataset row.
+
+        Preconditions: ``target`` is a validated snapshot and ``binding_id`` /
+        ``backend_binding_ref`` identify the row's isolated execution binding.
+        Postconditions: returns an ``AgentAppRuntimeRequest`` without performing database writes.
+        """
+        return AgentAppRuntimeRequestBuilder().build(
             AgentAppRuntimeBuildContext(
                 dify_context=DifyRunContext(
                     tenant_id=tenant_id,

@@ -189,7 +189,6 @@
   "skillManagement.errors.nameConflict": "Umiejętność o nazwie „{{name}}” już istnieje. Zmień jego nazwę na SKILL.md i zaimportuj ponownie.",
   "skillManagement.errors.workspaceLimit": "Twój obszar roboczy osiągnął limit 500 umiejętności. Usuń umiejętność, aby dodać nową.",
   "skillManagement.import": "Importuj",
-  "skillManagement.importDialog.browse": "Przeglądaj",
   "skillManagement.importDialog.description": "Obsługiwane są pakiety .zip i .skill zawierające plik SKILL.md.",
   "skillManagement.importDialog.dropzone": "Przeciągnij i upuść plik lub <browse>przeglądaj pliki</browse>",
   "skillManagement.importDialog.invalidFile": "Wybierz jeden pakiet .zip lub .skill.",

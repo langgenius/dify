@@ -2,7 +2,6 @@ import logging
 from collections.abc import Generator
 
 import pytest
-from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.plugin_entities import AgentStrategyParameter
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
@@ -13,7 +12,6 @@ from graphon.engine_events import NodeRunStreamChunkEvent
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult, StreamChunkEvent, StreamCompletedEvent
 from graphon.runtime import InitParams, RuntimeState, VariablePool
-from repositories.tools.workflow_repository import WorkflowToolRepository
 from services.workflow.execution.adapters.agent_message_transformer import AgentMessageTransformer
 from services.workflow.execution.adapters.agent_node import AgentNode
 from services.workflow.execution.adapters.agent_runtime import AgentRuntimeSupport
@@ -54,9 +52,7 @@ class _PresentationProvider:
         return "agent-icon"
 
 
-def test_dispatch_converts_agent_events_and_delegates_other_events(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
+def test_dispatch_converts_agent_events_and_delegates_other_events() -> None:
     node = AgentNode(
         node_id="node-id",
         data=AgentNodeData(title="Agent"),
@@ -71,8 +67,7 @@ def test_dispatch_converts_agent_events_and_delegates_other_events(
         presentation_provider=_PresentationProvider(),
         runtime_support=AgentRuntimeSupport(),
         message_transformer=AgentMessageTransformer(
-            tool_file_mimetype=WorkflowToolRepository(sqlite_session_factory).tool_file_mimetype,
-            provider_icons=lambda _provider, icon: (icon, None),
+            provider_icons=lambda _name, default: (default, None), tool_file_mimetype=lambda _tenant, _file: None
         ),
     )
     node._node_execution_id = "execution-id"
@@ -117,7 +112,6 @@ def test_dispatch_converts_agent_events_and_delegates_other_events(
 def test_run_captures_tool_snapshots_only_for_evaluation(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session_factory: sessionmaker[Session],
     capture_evaluation_trace: bool,
     fail_capture: bool,
 ) -> None:
@@ -144,8 +138,7 @@ def test_run_captures_tool_snapshots_only_for_evaluation(
 
     completed_event = StreamCompletedEvent(node_run_result=NodeRunResult(status=WorkflowNodeExecutionStatus.SUCCEEDED))
     message_transformer = AgentMessageTransformer(
-        tool_file_mimetype=WorkflowToolRepository(sqlite_session_factory).tool_file_mimetype,
-        provider_icons=lambda _provider, icon: (icon, None),
+        provider_icons=lambda _name, default: (default, None), tool_file_mimetype=lambda _tenant, _file: None
     )
     transform_calls: list[dict[str, object]] = []
 
@@ -185,7 +178,7 @@ def test_run_captures_tool_snapshots_only_for_evaluation(
     )
     node._node_execution_id = "execution-id"
 
-    with caplog.at_level(logging.WARNING, logger="services.workflow.execution.adapters.agent_node"):
+    with caplog.at_level(logging.WARNING, logger="core.workflow.nodes.agent.agent_node"):
         events = list(node._run())
 
     assert events == [completed_event]
@@ -202,6 +195,7 @@ def test_run_captures_tool_snapshots_only_for_evaluation(
     transform_kwargs = transform_calls[0]
     assert transform_kwargs["messages"] is strategy.message_stream
     assert transform_kwargs["parameters_for_log"] == parameters_for_log
+    assert transform_kwargs["node_execution_id"] == "execution-id"
     expected_tool_info: dict[str, object] = {
         "icon": "agent-icon",
         "agent_strategy": "strategy",

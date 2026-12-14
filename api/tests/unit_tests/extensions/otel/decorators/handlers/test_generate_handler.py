@@ -8,6 +8,7 @@ Test objectives:
 
 from unittest.mock import create_autospec
 
+import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from sqlalchemy.orm import Session
@@ -16,9 +17,13 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from extensions.otel.decorators.handlers.generate_handler import AppGenerateHandler
 from extensions.otel.semconv import DifySpanAttributes, GenAIAttributes
 from models import Account, App
-from services.app.generation.runtime import AppGenerationRuntime
-from services.workflow.variable_contracts import WorkflowExecutionVariables
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from tests.helpers.unit.config_override import config_overrides_context
+
+
+@pytest.fixture
+def knowledge_retrieval() -> KnowledgeRetriever:
+    return create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
 
 
 class TestAppGenerateHandler:
@@ -30,6 +35,7 @@ class TestAppGenerateHandler:
         tracer_provider_with_memory_exporter: TracerProvider,
         mock_app_model: App,
         mock_account_user: Account,
+        knowledge_retrieval: KnowledgeRetriever,
         sqlite_session: Session,
     ) -> None:
         """
@@ -41,16 +47,15 @@ class TestAppGenerateHandler:
         from services.app_generate_service import AppGenerateService
 
         handler = AppGenerateHandler()
+        service = AppGenerateService(knowledge_retrieval=knowledge_retrieval)
 
         arguments = handler._extract_arguments(
-            AppGenerateService.generate,
+            service.generate,
             session=sqlite_session,
             app_model=mock_app_model,
             user=mock_account_user,
             args={"workflow_id": "test-wf-123"},
             invoke_from=InvokeFrom.DEBUGGER,
-            variables=create_autospec(WorkflowExecutionVariables, instance=True, spec_set=True),
-            runtime=create_autospec(AppGenerationRuntime, instance=True, spec_set=True),
             streaming=True,
             root_node_id=None,
         )
@@ -60,6 +65,7 @@ class TestAppGenerateHandler:
         assert "user" in arguments, "Handler uses user but parameter is missing"
         assert "args" in arguments, "Handler uses args but parameter is missing"
         assert "streaming" in arguments, "Handler uses streaming but parameter is missing"
+        assert "knowledge_retrieval" not in arguments
 
     @config_overrides_context(ENABLE_OTEL=True)
     def test_all_span_attributes_set_correctly(
@@ -83,13 +89,8 @@ class TestAppGenerateHandler:
         mock_account_user.id = test_user_id
 
         def dummy_func(
-            app_model: App,
-            user: Account,
-            args: dict[str, object],
-            invoke_from: InvokeFrom,
-            streaming: bool = True,
+            app_model: App, user: Account, args: dict[str, object], invoke_from: InvokeFrom, streaming: bool = True
         ) -> str:
-            del app_model, user, args, invoke_from, streaming
             return "result"
 
         handler.wrapper(

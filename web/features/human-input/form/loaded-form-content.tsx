@@ -111,7 +111,7 @@ const FormImage = ({ src, alt, compact }: { src: string; alt: string; compact: b
           onError={() => setFailed(true)}
         />
       </button>
-      {preview && <ImagePreview url={src} title={alt} onCancel={() => setPreview(false)} />}
+      <ImagePreview open={preview} url={src} title={alt} onCancel={() => setPreview(false)} />
     </>
   )
 }

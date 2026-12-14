@@ -3,18 +3,16 @@ import type { PluginPageTab } from '../../context'
 import type { FilterState } from '../../filter-management'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { PluginPageContext } from '../../context'
 import Empty from '../index'
 
 const requests = vi.hoisted(() => ({ list: vi.fn(), upload: vi.fn() }))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  uploadFile: requests.upload,
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =
@@ -31,6 +29,10 @@ vi.mock('@/service/console', async (importOriginal) => {
         debug_permission: 'everyone',
       }),
       'workspaces.current.plugin.tasks.get': () => ({ tasks: [] }),
+      'workspaces.current.plugin.upload.pkg.post': (input: { body: { pkg: File } }) =>
+        requests.upload(input.body.pkg, false),
+      'workspaces.current.plugin.upload.bundle.post': (input: { body: { bundle: File } }) =>
+        requests.upload(input.body.bundle, true),
     }),
   }
 })
@@ -38,23 +40,23 @@ vi.mock('@/service/console', async (importOriginal) => {
 function renderEmpty({
   filters = {},
   marketplace = true,
+  cloudSandbox = false,
   restricted = false,
   customNavigation = false,
   ...props
 }: Partial<ComponentProps<typeof Empty>> & {
   filters?: Partial<FilterState>
   marketplace?: boolean
+  cloudSandbox?: boolean
   restricted?: boolean
   customNavigation?: boolean
 } = {}) {
   const initialFilters: FilterState = { categories: [], tags: [], searchQuery: '', ...filters }
   function Caller() {
-    const containerRef = useRef<HTMLDivElement>(null)
     const [activeTab, setActiveTab] = useState<PluginPageTab>('plugins')
     const [customOpen, setCustomOpen] = useState(false)
     const value = useMemo(
       () => ({
-        containerRef,
         selectedItem: undefined,
         setSelectedItem: () => {},
         filters: initialFilters,
@@ -66,7 +68,7 @@ function renderEmpty({
       [activeTab],
     )
     return (
-      <PluginPageContext.Provider value={value}>
+      <ContextSelectorProvider context={PluginPageContext} value={value}>
         {activeTab === 'discover' && <section aria-label="Discover marketplace" />}
         {customOpen && <section aria-label="Caller marketplace" />}
         <Empty
@@ -75,23 +77,35 @@ function renderEmpty({
             customNavigation ? () => setCustomOpen(true) : props.onSwitchToMarketplace
           }
         />
-      </PluginPageContext.Provider>
+      </ContextSelectorProvider>
     )
   }
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
-  return renderWithConsoleQuery(<Caller />, {
-    queryClient,
-    workspacePermissionKeys: ['plugin.install'],
-    systemFeatures: {
-      rbac_enabled: true,
-      enable_marketplace: marketplace,
-      plugin_installation_permission: {
-        plugin_installation_scope: 'all',
-        restrict_to_marketplace_only: restricted,
+  const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
+  renderWithConsoleQuery(
+    <UrlProvider>
+      <Caller />
+    </UrlProvider>,
+    {
+      features: {
+        plugin_github_install_enabled: !cloudSandbox,
+        plugin_local_package_install_enabled: !cloudSandbox,
+      },
+      queryClient,
+      workspacePermissionKeys: ['plugin.install'],
+      systemFeatures: {
+        deployment_edition: cloudSandbox ? 'CLOUD' : 'COMMUNITY',
+        rbac_enabled: true,
+        enable_marketplace: marketplace,
+        plugin_installation_permission: {
+          plugin_installation_scope: 'all',
+          restrict_to_marketplace_only: restricted,
+        },
       },
     },
-  })
+  )
+  return onUrlUpdate
 }
 
 const getFileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
@@ -130,11 +144,12 @@ it.each([
   'offers $methods with marketplace=$marketplace and restricted=$restricted',
   ({ marketplace, restricted, methods }) => {
     renderEmpty({ marketplace, restricted })
-    for (const method of ['marketplace', 'github', 'local']) {
-      const button = screen.queryByRole('button', { name: `plugin.source.${method}` })
-      if (methods.includes(method)) expect(button).toBeInTheDocument()
-      else expect(button).not.toBeInTheDocument()
-    }
+    for (const method of methods)
+      expect(screen.getByRole('button', { name: `plugin.source.${method}` })).toBeInTheDocument()
+    for (const method of ['marketplace', 'github', 'local'].filter((m) => !methods.includes(m)))
+      expect(
+        screen.queryByRole('button', { name: `plugin.source.${method}` }),
+      ).not.toBeInTheDocument()
   },
 )
 
@@ -159,6 +174,19 @@ it('uses the supplied marketplace navigation instead of switching tabs', async (
   await user.click(screen.getByRole('button', { name: 'plugin.source.marketplace' }))
   expect(screen.getByRole('region', { name: 'Caller marketplace' })).toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'Discover marketplace' })).not.toBeInTheDocument()
+})
+
+it('opens pricing from the Cloud upgrade button without activating the GitHub dialog trigger', async () => {
+  const user = userEvent.setup()
+  const onUrlUpdate = renderEmpty({ cloudSandbox: true })
+  await user.click(
+    screen.getByRole('button', { name: 'plugin.source.github billing.upgradeBtn.encourageShort' }),
+  )
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open'),
+  )
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(getFileInput()).toBeDisabled()
 })
 
 it('opens, closes, and reopens the real GitHub installer', async () => {

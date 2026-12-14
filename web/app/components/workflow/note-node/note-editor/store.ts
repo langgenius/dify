@@ -1,8 +1,7 @@
 import type { NodeKey } from 'lexical'
-import { use } from 'react'
+import { createContext, use } from 'react'
 import { useStore as useZustandStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import NoteEditorContext from './context'
 
 type Shape = {
   linkAnchorElement: HTMLElement | null
@@ -85,6 +84,10 @@ export const createNoteEditorStore = () => {
     setSelectedIsBullet: (selectedIsBullet) => set(() => ({ selectedIsBullet })),
   }))
 }
+
+type NoteEditorStore = ReturnType<typeof createNoteEditorStore>
+
+export const NoteEditorContext = createContext<NoteEditorStore | null>(null)
 
 export function useStore<T>(selector: (state: Shape) => T): T {
   const store = use(NoteEditorContext)

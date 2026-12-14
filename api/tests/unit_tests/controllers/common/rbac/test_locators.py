@@ -11,6 +11,7 @@ from controllers.common.rbac import locators
 from controllers.common.rbac.checks import RBACCheck, enforce_rbac_checks
 from core.rbac import RBACPermission, RBACResourceScope
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+from models.dataset import Pipeline
 from models.model import AppMode
 from tests.helpers.unit.model_factories import make_app, make_dataset, make_document
 from tests.helpers.unit.rbac_fakes import RBACDomain
@@ -204,8 +205,10 @@ def test_nested_dataset_resolution_checks_ownership_and_maps_missing_resources(
 ) -> None:
     with rbac_domain.sessions.begin() as session:
         dataset = make_dataset(dataset_id="dataset", tenant_id="workspace", maintainer="owner")
-        dataset.pipeline_id = "pipeline"
-        session.add(dataset)
+        pipeline = Pipeline(tenant_id="workspace", name="Pipeline")
+        pipeline.id = "pipeline"
+        dataset.pipeline_id = pipeline.id
+        session.add_all((dataset, pipeline))
         session.add(make_document(document_id="document", dataset_id="dataset", tenant_id="workspace"))
     args = {"document_id": "document", "pipeline_id": "pipeline"}
     with app.test_request_context():

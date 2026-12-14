@@ -5,7 +5,6 @@ import { v4 as uuid4 } from 'uuid'
 import { toast } from '@/app/notifications'
 import { DocumentActionType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
-import { useDocumentDownloadZip } from '@/service/knowledge/use-document'
 import { asyncRunSafe } from '@/utils'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
@@ -52,9 +51,11 @@ export const useDocumentActions = ({
       meta: { errorToast: false },
     }),
   )
-  const { mutateAsync: requestDocumentsZip, isPending: isDownloadingZip } = useDocumentDownloadZip({
-    meta: { errorToast: false },
-  })
+  const { mutateAsync: requestDocumentsZip, isPending: isDownloadingZip } = useMutation(
+    documents.downloadZip.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
 
   type SupportedActionType =
     | typeof DocumentActionType.archive
@@ -125,9 +126,16 @@ export const useDocumentActions = ({
 
   const handleBatchDownload = useCallback(async () => {
     if (isDownloadingZip) return
+    if (!datasetId || !downloadableSelectedIds.length) {
+      toast.error(t(($) => $['actionMsg.downloadUnsuccessfully'], { ns: 'common' }))
+      return
+    }
 
     const [e, blob] = await asyncRunSafe(
-      requestDocumentsZip({ datasetId, documentIds: downloadableSelectedIds }),
+      requestDocumentsZip({
+        params: { dataset_id: datasetId },
+        body: { document_ids: downloadableSelectedIds },
+      }),
     )
     if (e || !blob) {
       toast.error(

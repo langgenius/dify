@@ -144,8 +144,9 @@ def test_describe_masks_secrets(app: Flask, monkeypatch: pytest.MonkeyPatch, sql
         sqlite_session,
         monkeypatch,
         list_providers=lambda **_k: [_entity()],
-        provider_response=lambda **_k: _entity(),
+        get_provider_by_id=lambda **_k: _provider(),
     )
+    monkeypatch.setattr(mcp_providers.ToolTransformService, "mcp_provider_to_user_provider", lambda _p: _entity())
     monkeypatch.setattr(mcp_providers, "_session", lambda: _NullSession(sqlite_session))
 
     api = McpProviderApi()
@@ -180,7 +181,7 @@ def test_create_runs_the_short_transaction_then_reconnects(
     _service(
         sqlite_session,
         monkeypatch,
-        create_provider=lambda **kwargs: created.update(kwargs) or _PROVIDER_ID,
+        create_provider=lambda **kwargs: created.update(kwargs) or _entity(),
         get_provider_by_id=lambda **_k: _provider(),
     )
     reconnect = ReconnectResult(authed=True, tools='[{"name": "fetch_url"}]', encrypted_credentials="")
