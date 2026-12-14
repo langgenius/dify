@@ -22,4 +22,8 @@ The continuation transaction already verifies the previous Call and locks its co
 
 Apply the nullable column migration after `a3093tr1207` before starting the new API and workers. Upgrade the runtime last, since older API versions reject unknown fields. Existing rows require no backfill. Revert readers and writers before downgrading the column, which discards saved names.
 
-The repository and transport tests exercise the scenarios on both parent scopes and the shared projections. Run the two product entry points on dev to verify the transport envelopes and published Workflow visibility.
+## Verification
+
+- **DIFY-SEC-01 and DIFY-SEC-10**. The inner transport tests check the same sanitized label on disk and in the live and historical projections, including a credential that spans the truncation boundary. Verify access revocation and published Workflow visibility through the product entry points on dev.
+- **DIFY-DATA-01 and DIFY-DATA-05**. The temporary configuration tests exercise both Parent scopes and verify that a new run cannot rename the original context when claiming a continuation.
+- **DIFY-DATA-10**. The migration tests check PostgreSQL and MySQL DDL and round-trip a pre-existing Call with a missing name.
