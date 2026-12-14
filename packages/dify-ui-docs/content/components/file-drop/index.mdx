@@ -14,15 +14,14 @@ import { FileDropSingleFileDemo } from './demos/single-file'
 
 ## Usage guidelines
 
-- **Always include a `FileDropTrigger`**: Dragging needs a pointer. The trigger is the keyboard and screen reader path: it is a button that opens the system file picker, while the hidden file input stays out of the tab order.
-- **Name the area and the trigger**: Render the root as a landmark with a name, such as `render={<section aria-label="Knowledge base upload" />}`, and give the trigger visible text that says what it does.
-- **Pick one selection mode**: Without `multiple`, `onFileSelect` receives exactly one file and a selection of several files is rejected as a whole. With `multiple`, `onFilesSelect` receives the accepted files and `maxFiles` keeps the first ones.
-- **Report every rejection**: `accept` filters both dropped and picked files. Files that fail it arrive in `onFilesReject` with reason `type`; files over the limit arrive with reason `count`. Show the message in a `role="alert"` element next to the area. With `multiple`, a mixed drop calls `onFilesSelect` first and `onFilesReject` after it, with the same `eventDetails.event`, so one message can cover the whole selection.
-- **Check file size yourself**: `FileDrop` checks type and count only. State the accepted types and the size limit in visible text, filter oversized files in `onFilesSelect`, and report them with the other rejections. To cap the total across several selections, pass the remaining slots as `maxFiles`.
-- **Keep the files in feature state**: `FileDrop` is not a form control. It does not register with `Field` or `Form`, and its input has no `name`. Store the selected files and send them when the form submits, and validate a missing file in the submit handler.
-- **Style the drop state with data attributes**: The root has no surface styles. Use `data-dragging` for the drag highlight and `data-disabled` for the unavailable state; the trigger receives the same attributes.
-- **Use `disabled` when uploads are unavailable**: The area refuses drops and the trigger becomes a disabled button. Explain why in nearby text.
-- **Folders need `expandDirectories`**: Dropped folders are skipped by default. Set `expandDirectories` to replace each folder with the files inside it, recursively; the same `accept` and count rules apply to the result.
+- **Provide a keyboard path**: Dragging needs a pointer. Include a `FileDropTrigger` — a button that opens the system file picker while the hidden file input stays out of the tab order — unless the drop area wraps a larger surface (such as a page or composer) that already has its own upload button.
+- **Name controls without overusing landmarks**: `FileDrop` renders a plain `<div>` (`generic` role), which cannot take `aria-label` or `aria-labelledby`. Give `FileDropTrigger` clear visible text and link format hints or inline errors to it with `aria-describedby`. Use `role="group"` with `aria-label` or `aria-labelledby` for a drop card inside a form or dialog; reserve `render={<section aria-label="..." />}` for a standalone upload area worth reaching directly as a page landmark. Leave page- or composer-level wrappers as plain `<div>`s.
+- **Pick one selection mode**: Without `multiple`, `onFileSelect` receives one file and multi-file drops reject as a whole. With `multiple`, `onFilesSelect` receives accepted files and `maxFiles` keeps the first ones.
+- **Report every rejection**: `accept` filters both dropped and picked files (`type` for unsupported types, `count` over the limit). Show rejections inline in a `role="alert"` element linked via `aria-describedby`. With `multiple`, a mixed drop calls `onFilesSelect` then `onFilesReject` with the same `eventDetails.event` so one message can cover the whole selection.
+- **Check file size yourself**: `FileDrop` checks type and count only. State accepted types and size limits in visible text, filter oversized files in `onFilesSelect`, and pass remaining slots as `maxFiles` to cap totals across selections.
+- **Keep files in feature state**: `FileDrop` is not a `Field` or `Form` control and its input has no `name`. Store selected files in state and validate a missing file in the submit handler.
+- **Style states with data attributes**: The root has no surface styles. Use `data-dragging` and `data-disabled` on the root or trigger. When `disabled`, drops are refused and the trigger is disabled — explain why in nearby text.
+- **Expand folders with `expandDirectories`**: Dropped folders are skipped by default. Set `expandDirectories` to replace each folder with the files inside it recursively under the same `accept` and count rules.
 
 ## Anatomy
 
