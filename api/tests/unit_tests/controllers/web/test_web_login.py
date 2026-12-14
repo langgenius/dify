@@ -8,7 +8,7 @@ from flask import Flask
 from jwt import InvalidTokenError
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
-from werkzeug.exceptions import Unauthorized
+from werkzeug.exceptions import Forbidden, Unauthorized
 
 import services.errors.account
 from controllers.console import wraps as console_wraps
@@ -59,11 +59,55 @@ def _patch_wraps(
             "controllers.console.wraps.SystemFeatureService.is_email_password_login_enabled",
             return_value=wraps_features.enable_email_password_login,
         ),
+        patch(
+            "controllers.console.wraps.SystemFeatureService.is_email_code_login_enabled",
+            return_value=True,
+        ),
         patch("controllers.web.login.dify_config", web_dify),
     ):
         yield
     session_registry.remove()
     console_wraps._is_setup_completed.reset_success()
+
+
+@pytest.mark.parametrize(
+    ("view", "path", "payload", "disabled_switch"),
+    [
+        pytest.param(
+            lambda: LoginApi().post(),
+            "/web/login",
+            {"email": "owner@example.com", "password": base64.b64encode(b"Valid1234").decode()},
+            "is_email_password_login_enabled",
+            id="password",
+        ),
+        pytest.param(
+            lambda: EmailCodeLoginSendEmailApi().post(),
+            "/web/email-code-login",
+            {"email": "owner@example.com"},
+            "is_email_code_login_enabled",
+            id="send-code",
+        ),
+        pytest.param(
+            lambda: EmailCodeLoginApi().post(),
+            "/web/email-code-login/validity",
+            {"email": "owner@example.com", "code": encode_code("123456"), "token": "token-123"},
+            "is_email_code_login_enabled",
+            id="verify-code",
+        ),
+    ],
+)
+def test_login_endpoints_reject_disabled_login_method(
+    app: Flask, view, path: str, payload: dict[str, str], disabled_switch: str
+) -> None:
+    with (
+        patch(f"controllers.console.wraps.SystemFeatureService.{disabled_switch}", return_value=False),
+        patch("controllers.web.login.WebAppAuthService") as auth_service,
+        app.test_request_context(path, method="POST", json=payload),
+        pytest.raises(Forbidden),
+    ):
+        view()
+
+    assert auth_service.mock_calls == []
 
 
 class TestEmailCodeLoginSendEmailApi:
