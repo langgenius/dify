@@ -744,7 +744,10 @@ class TestResourceAccess:
         assert call.method == "GET"
         assert call.endpoint == "/rbac/apps/whitelist"
         assert call.params == {"app_id": "app-1"}
-        assert out.model_dump(mode="json") == {"automatic_include_workspace_members": True}
+        assert out.model_dump(mode="json") == {
+            "automatic_include_workspace_members": True,
+            "automatic_include_access_policy_name": None,
+        }
 
     def test_dataset_whitelist_config(self, transport: RBACTransport) -> None:
         transport.response = {
@@ -759,7 +762,10 @@ class TestResourceAccess:
         assert call.method == "GET"
         assert call.endpoint == "/rbac/datasets/whitelist"
         assert call.params == {"dataset_id": "dataset-1"}
-        assert out.model_dump(mode="json") == {"automatic_include_workspace_members": False}
+        assert out.model_dump(mode="json") == {
+            "automatic_include_workspace_members": False,
+            "automatic_include_access_policy_name": None,
+        }
 
     def test_dataset_legacy_whitelist_config_reads_old_scope_without_public_dump(
         self, transport: RBACTransport
