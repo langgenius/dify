@@ -33,7 +33,7 @@ from services.agent_calls.contracts import (
     TargetKind,
     TerminalResult,
 )
-from services.agent_calls.files import CallFile, CallFileError, CallFileSlot, RunFileOwner
+from services.agent_calls.files import CallFile, CallFileError, CallFileSlot, CallFileVariableType, RunFileOwner
 from services.agent_calls.logs import AgentCallLogs
 from services.agent_calls.service import AgentCallService
 from tests.helpers.unit.model_factories import make_upload_file
@@ -150,9 +150,9 @@ def test_grouping_preserves_positions_without_duplicating_or_reassigning_file_ow
         file_store.upload(child, name) for name in ("comparison.csv", "quote.txt", "terms.txt", "other.txt")
     ]
     publish = file_store.files.publish_child
-    single = CallFileSlot(variable_name=" comparison ", variable_type="file")
-    first = CallFileSlot(variable_name="evidence", variable_type="array[file]", variable_index=0)
-    second = CallFileSlot(variable_name="evidence", variable_type="array[file]", variable_index=1)
+    single = CallFileSlot(variable_name=" comparison ", variable_type=CallFileVariableType.FILE)
+    first = CallFileSlot(variable_name="evidence", variable_type=CallFileVariableType.ARRAY, variable_index=0)
+    second = CallFileSlot(variable_name="evidence", variable_type=CallFileVariableType.ARRAY, variable_index=1)
     publish(child, comparison.id, slot=single)
     publish(child, terms.id, slot=second)
     publish(child, terms.id, slot=second)
@@ -160,14 +160,22 @@ def test_grouping_preserves_positions_without_duplicating_or_reassigning_file_ow
     with pytest.raises(CallFileError, match="file_position_conflict"):
         publish(child, extra.id, slot=first)
     with pytest.raises(CallFileError, match="file_variable_type_conflict"):
-        publish(child, extra.id, slot=CallFileSlot(variable_name="evidence", variable_type="file"))
+        publish(child, extra.id, slot=CallFileSlot(variable_name="evidence", variable_type=CallFileVariableType.FILE))
     assert {item.id for item in file_store.files.list_delivered(parent.scope, permit.call_id)} == {
         comparison.id,
         quote.id,
         terms.id,
     }
-    publish(child, terms.id, slot=CallFileSlot(variable_name="evidence", variable_type="array[file]", variable_index=2))
-    publish(child, terms.id, slot=CallFileSlot(variable_name="annex", variable_type="array[file]", variable_index=0))
+    publish(
+        child,
+        terms.id,
+        slot=CallFileSlot(variable_name="evidence", variable_type=CallFileVariableType.ARRAY, variable_index=2),
+    )
+    publish(
+        child,
+        terms.id,
+        slot=CallFileSlot(variable_name="annex", variable_type=CallFileVariableType.ARRAY, variable_index=0),
+    )
     publish(child, extra.id)
     file_store.service.finish_call(
         parent.scope, permit.call_id, permit.dispatch_token, TerminalResult("final", CallStatus.SUCCEEDED, "done")
@@ -297,7 +305,7 @@ def test_external_file_publication_requires_the_exact_completed_invocation(file_
             mime_type="application/pdf",
             size=12,
             source_url="https://files.example",
-            slot=CallFileSlot(variable_name="documents", variable_type="array[file]", variable_index=0),
+            slot=CallFileSlot(variable_name="documents", variable_type=CallFileVariableType.ARRAY, variable_index=0),
         )
 
     with pytest.raises(CallFileError, match="permission_denied"):

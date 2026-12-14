@@ -50,11 +50,10 @@ class HuaweiObsStorage(BaseStorage):
     @override
     def exists_for_read(self, filename: str) -> bool:
         """Use the provider status to distinguish missing keys from unreadable objects."""
-        response = self.client.getObjectMetadata(bucketName=self.bucket_name, objectKey=filename)
-        status = getattr(response, "status", None)
-        if status == 404 and getattr(response, "errorCode", None) == "NoSuchKey":
+        response: Any = self.client.getObjectMetadata(bucketName=self.bucket_name, objectKey=filename)
+        if response.status == 404 and response.errorCode == "NoSuchKey":
             return False
-        if isinstance(status, int) and 200 <= status < 300:
+        if 200 <= response.status < 300:
             return True
         raise RuntimeError("OBS object metadata unavailable")
 

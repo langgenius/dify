@@ -55,7 +55,7 @@ from services.agent_calls.contracts import (
     TerminalResult,
 )
 from services.agent_calls.external_contracts import ExternalCallState, ExternalCallUnavailableError
-from services.agent_calls.files import CallFile, CallFileError, CallFileSlot
+from services.agent_calls.files import CallFile, CallFileError, CallFileSlot, CallFileVariableType
 from services.agent_calls.service import AgentCallService
 from services.external_agents.agent_call_trace import (
     CALL_TRACE_CONTENT_KEY,
@@ -760,9 +760,9 @@ def test_only_explicit_file_part_metadata_groups_external_deliveries(
 
     assert adapter.submit(attempt).state == ExternalCallState.SUCCEEDED
     assert writer.slots == [
-        CallFileSlot(variable_name="reports", variable_type="array[file]", variable_index=1),
-        CallFileSlot(variable_name="reports", variable_type="array[file]", variable_index=0),
-        CallFileSlot(variable_name="summary", variable_type="file"),
+        CallFileSlot(variable_name="reports", variable_type=CallFileVariableType.ARRAY, variable_index=1),
+        CallFileSlot(variable_name="reports", variable_type=CallFileVariableType.ARRAY, variable_index=0),
+        CallFileSlot(variable_name="summary", variable_type=CallFileVariableType.FILE),
         None,
         None,
     ]
@@ -792,7 +792,7 @@ def test_conflicting_external_labels_leave_their_files_unnamed(
     completed = task("TASK_STATE_COMPLETED", artifacts=[{"artifactId": "result", "parts": parts}])
     harness.requester.responses.append(response({"task": completed}))
     assert adapter.submit(attempt).state == ExternalCallState.SUCCEEDED
-    assert writer.slots == [None, CallFileSlot(variable_name="summary", variable_type="file"), None]
+    assert writer.slots == [None, CallFileSlot(variable_name="summary", variable_type=CallFileVariableType.FILE), None]
 
 
 def test_terminal_receipt_is_fenced_before_any_remote_file_io(

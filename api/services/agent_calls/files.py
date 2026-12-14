@@ -2,13 +2,16 @@
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal, Protocol, Self
+from typing import Protocol, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from .contracts import AgentCallError, DispatchInput, ParentScope
 
-type CallFileVariableType = Literal["file", "array[file]"]
+
+class CallFileVariableType(StrEnum):
+    FILE = "file"
+    ARRAY = "array[file]"
 
 
 class CallLogFileAvailability(StrEnum):
@@ -20,11 +23,11 @@ class CallLogFileAvailability(StrEnum):
 class CallFileSlot(BaseModel):
     """One declared position in a child output. An unnamed delivery has no slot."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True, str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
     variable_name: str = Field(min_length=1, max_length=128)
     variable_type: CallFileVariableType
-    variable_index: int = Field(default=0, ge=0, le=9999)
+    variable_index: int = Field(default=0, strict=True, ge=0, le=9999)
 
     @field_validator("variable_name")
     @classmethod
@@ -37,9 +40,9 @@ class CallFileSlot(BaseModel):
     @model_validator(mode="after")
     def _valid_position(self) -> Self:
         """Require explicit array order and reserve position zero for scalar files."""
-        if self.variable_type == "array[file]" and "variable_index" not in self.model_fields_set:
+        if self.variable_type == CallFileVariableType.ARRAY and "variable_index" not in self.model_fields_set:
             raise ValueError("An array file requires a position")
-        if self.variable_type == "file" and self.variable_index != 0:
+        if self.variable_type == CallFileVariableType.FILE and self.variable_index != 0:
             raise ValueError("A scalar file must use position zero")
         return self
 
