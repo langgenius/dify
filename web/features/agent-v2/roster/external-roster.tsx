@@ -185,19 +185,22 @@ function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
   const list = useInfiniteQuery({ ...listOptions, placeholderData: keepPreviousData })
   const accessDenied =
     getHttpErrorStatus(capabilities.error) === 403 || getHttpErrorStatus(list.error) === 403
+  const executionEnabled = capabilities.data?.enabled === true
   const guideConnection: ExternalAgentGuideConnection = !canManage
     ? 'admin_required'
     : capabilities.data?.enabled === false
       ? 'execution_disabled'
-      : !accessDenied && capabilities.data?.enabled === true
+      : !accessDenied && executionEnabled
         ? 'available'
         : 'unavailable'
   const guide = (
     <Dialog
       handle={guideDialog}
-      onOpenChangeComplete={(open) => {
+      onOpenChange={(open) => {
         if (open) connectAfterGuideRef.current = false
-        else if (connectAfterGuideRef.current) connectDialog.open(connectTriggerId)
+      }}
+      onOpenChangeComplete={(open) => {
+        if (!open && connectAfterGuideRef.current) connectDialog.open(connectTriggerId)
       }}
     >
       {({ payload }) =>
@@ -347,7 +350,11 @@ function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
                 </SelectContent>
               </Select>
               {canManage && (
-                <ConnectExternalAgentTrigger handle={connectDialog} id={connectTriggerId} />
+                <ConnectExternalAgentTrigger
+                  handle={connectDialog}
+                  id={connectTriggerId}
+                  disabled={!executionEnabled}
+                />
               )}
             </div>
           </div>
@@ -406,7 +413,12 @@ function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
                         <span aria-hidden className="i-ri-compass-3-line size-4" />
                         {t(($) => $['external.guide.open'])}
                       </DialogTrigger>
-                      {canManage && <ConnectExternalAgentTrigger handle={connectDialog} />}
+                      {canManage && (
+                        <ConnectExternalAgentTrigger
+                          handle={connectDialog}
+                          disabled={!executionEnabled}
+                        />
+                      )}
                     </>
                   }
                   editDialog={canManage ? editDialog : undefined}

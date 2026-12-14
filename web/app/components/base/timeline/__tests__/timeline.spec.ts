@@ -97,3 +97,15 @@ it('stops at the end when not looping', () => {
 
   expect(timeline.getState()).toEqual({ seconds: 0.2, duration: 0.2, playing: false })
 })
+
+it('replays from the start when a skipped loop plays again', () => {
+  const timeline = createTimeline(1, { loop: true })
+  timeline.skip()
+  expect(timeline.getState()).toEqual({ seconds: 1, duration: 1, playing: false })
+
+  timeline.play()
+  nextFrame(80)
+
+  expect(timeline.getState().seconds).toBeCloseTo(0.08)
+  expect(timeline.getState().playing).toBe(true)
+})

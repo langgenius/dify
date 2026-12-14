@@ -20,25 +20,20 @@ import {
   useTimeline,
   useTimelineWrite,
 } from '@/app/components/base/timeline/use-timeline'
-import { SceneContext, useScene } from './external-agent-guide-scene-context'
+import { SceneContext, segmentAt, useScene } from './external-agent-guide-scene-context'
 
-// A human pointer starts fast and settles slowly.
 const easeOut = (p: number) => 1 - (1 - p) ** 4
 
-type ExternalAgentGuideSceneFrameProps<Target extends string> = {
-  script: SceneScript<Target>
+/** What every guide scene takes from the dialog: the session's playback choice. */
+export type ExternalAgentGuideSceneProps = {
   playback: ExternalAgentGuidePlayback
   onPlaybackChange: (playback: ExternalAgentGuidePlayback) => void
-  children: ReactNode
 }
 
-/**
- * The frame every guide step shares: a real-size stage scaled to the frame's width, a looping
- * timeline that holds the last beat before replaying, a pause control whose choice lasts for the
- * guide session, and the final frame under reduced motion. The stage is decorative; the step's
- * text carries the same instructions.
- */
-const reducedMotionQueryOptions = {}
+type ExternalAgentGuideSceneFrameProps<Target extends string> = ExternalAgentGuideSceneProps & {
+  script: SceneScript<Target>
+  children: ReactNode
+}
 
 /** Plays only while the frame is visible and the viewer has not paused or asked for less motion. */
 function applyPlayback(
@@ -53,15 +48,25 @@ function applyPlayback(
   else timeline.pause()
 }
 
+/**
+ * The frame every guide step shares: a real-size stage scaled to the frame's width, a looping
+ * timeline that holds the last beat before replaying, a pause control whose choice lasts for the
+ * guide session, and the final frame under reduced motion. The stage is decorative; the step's
+ * text carries the same instructions.
+ */
 export function ExternalAgentGuideSceneFrame<Target extends string>({
   script,
   playback,
   onPlaybackChange,
   children,
 }: ExternalAgentGuideSceneFrameProps<Target>) {
-  const [timeline] = useState(() => createTimeline(script.duration, { loop: true }))
+  const [timeline] = useState(() => {
+    const created = createTimeline(script.duration, { loop: true })
+    if (playback === 'paused') created.skip()
+    return created
+  })
   const [scene] = useState<SceneContextValue>(() => ({ script, targets: new Map() }))
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', reducedMotionQueryOptions)
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', {})
   const frameRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const visibleRef = useRef(false)
@@ -109,7 +114,7 @@ export function ExternalAgentGuideSceneFrame<Target extends string>({
             >
               {children}
               <SceneCursor stageRef={stageRef} reducedMotion={reducedMotion} />
-              <LoopFade stageRef={stageRef} duration={script.duration} />
+              <LoopFade stageRef={stageRef} />
             </div>
           </div>
           <PlaybackControl onPlaybackChange={onPlaybackChange} />
@@ -123,20 +128,16 @@ const loopFadeOut = 0.3
 const loopFadeIn = 0.2
 
 /** Fades the stage out at the end of a loop and in at its start, so the replay never jumps. */
-function LoopFade({
-  stageRef,
-  duration,
-}: {
-  stageRef: RefObject<HTMLDivElement | null>
-  duration: number
-}) {
-  useTimelineWrite(({ seconds, playing }) => {
+function LoopFade({ stageRef }: { stageRef: RefObject<HTMLDivElement | null> }) {
+  useTimelineWrite(({ seconds, duration, playing }) => {
     const stage = stageRef.current
     if (!stage) return
-    const opacity = !playing
-      ? 1
-      : Math.min(1, seconds / loopFadeIn, Math.max(0, (duration - seconds) / loopFadeOut))
-    stage.style.opacity = String(opacity)
+    const opacity = String(
+      !playing
+        ? 1
+        : Math.min(1, seconds / loopFadeIn, Math.max(0, (duration - seconds) / loopFadeOut)),
+    )
+    if (stage.style.opacity !== opacity) stage.style.opacity = opacity
   })
   return null
 }
@@ -192,6 +193,7 @@ function SceneCursor({
 }) {
   const { script, targets } = useScene()
   const ref = useRef<HTMLDivElement>(null)
+  const lastPointsRef = useRef(new Map<string, Point>())
 
   useTimelineWrite(({ seconds }) => {
     const cursor = ref.current
@@ -204,16 +206,21 @@ function SceneCursor({
       if (typeof target !== 'string')
         return { x: script.stage.width * target.x, y: script.stage.height * target.y }
       const rect = targets.get(target)?.getBoundingClientRect()
-      if (!rect) return { x: script.stage.width / 2, y: script.stage.height / 2 }
-      return {
+      if (!rect)
+        return (
+          lastPointsRef.current.get(target) ?? {
+            x: script.stage.width / 2,
+            y: script.stage.height / 2,
+          }
+        )
+      const point = {
         x: (rect.left - bounds.left + Math.min(rect.width * 0.5, 40)) / scale,
         y: (rect.top - bounds.top + rect.height * 0.55) / scale,
       }
+      lastPointsRef.current.set(target, point)
+      return point
     }
-    const path = script.path
-    const next = path.findIndex(([at]) => at > seconds)
-    const [fromAt, from] = path[next <= 0 ? path.length - 1 : next - 1]!
-    const [toAt, to] = next <= 0 ? [fromAt, from] : path[next]!
+    const { fromAt, from, toAt, to } = segmentAt(script.path, seconds)
     const linear = reducedMotion || toAt === fromAt ? 1 : (seconds - fromAt) / (toAt - fromAt)
     const progress = easeOut(linear)
     const start = pointOf(from)

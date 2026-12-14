@@ -1,5 +1,6 @@
 import { page, userEvent } from 'vite-plus/test/browser'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import { apiError } from '@/test/fake-api'
 import {
@@ -133,7 +134,7 @@ it('clears a guide parameter that is not true without opening the guide', async 
 it('holds the demo on its final frame under reduced motion until played', async () => {
   await setup({ pageOwner: true, searchParams: '?agent_type=external&guide=true' })
 
-  await expect.element(guide().getByText('A2A 1.0')).toBeInTheDocument()
+  await expect.element(guide().getByText('A2A 1.0', { exact: true })).toBeInTheDocument()
   await expect.element(guide().getByText('Verify connection')).not.toBeInTheDocument()
   const play = guide().getByRole('button', { name: 'Play demo', exact: true })
   await expect.element(play).toBeVisible()
@@ -159,6 +160,36 @@ it('keeps the chosen playback when moving to the next step', async () => {
   await expect
     .element(guide().getByRole('button', { name: 'Pause demo', exact: true }))
     .toBeVisible()
+})
+
+it('plays the demo on its own when motion is allowed', async () => {
+  await emulateReducedMotion(false)
+  await setup({ pageOwner: true, searchParams: '?agent_type=external&guide=true' })
+
+  await expect
+    .element(guide().getByRole('button', { name: 'Pause demo', exact: true }))
+    .toBeInTheDocument()
+})
+
+it('keeps a pause across steps and shows the next demo at its final frame', async () => {
+  await emulateReducedMotion(false)
+  await setup({ pageOwner: true, searchParams: '?agent_type=external&guide=true' })
+  const pause = guide().getByRole('button', { name: 'Pause demo', exact: true })
+  await expect.element(pause).toBeInTheDocument()
+  await pause.click()
+  await expect
+    .element(guide().getByRole('button', { name: 'Play demo', exact: true }))
+    .toBeVisible()
+
+  await next().click()
+
+  await expect.element(guide().getByText('Step 2 of 3')).toBeVisible()
+  await expect
+    .element(guide().getByRole('button', { name: 'Play demo', exact: true }))
+    .toBeVisible()
+  await expect
+    .poll(() => guide().element().querySelector('textarea')?.value)
+    .toContain('Sarah Chen')
 })
 
 it('starts a fresh session each time the guide reopens', async () => {
@@ -283,6 +314,11 @@ it('offers the guide and connection from the unfiltered empty state only', async
   await emptyGuide.click()
   await expect.element(guide()).toBeVisible()
   expect(guideEvents()[0]).toEqual({ action: 'opened', entry_point: 'empty_state' })
+  await guide().getByRole('button', { name: 'Close', exact: true }).click()
+  await expect.element(guide()).not.toBeInTheDocument()
+
+  await page.getByRole('button', { name: 'Connect external agent', exact: true }).nth(1).click()
+  await expect.element(page.getByRole('dialog', { name: 'Connect external agent' })).toBeVisible()
 })
 
 it('leaves connection out of the empty state for an editor', async () => {
@@ -309,17 +345,30 @@ it('explains a disabled connection to an owner instead of offering it', async ()
     .not.toBeInTheDocument()
 })
 
-it('keeps the guide open when the roster turns out to be inaccessible', async () => {
-  requests.list.mockRejectedValue(
-    apiError({ status: 403, code: 'forbidden', message: 'Workspace membership is required.' }),
+it('keeps the guide on its step when the roster turns out to be inaccessible', async () => {
+  let rejectList: (reason: unknown) => void = () => {}
+  requests.list.mockImplementation(
+    () =>
+      new Promise((_, reject) => {
+        rejectList = reject
+      }),
   )
   await setup({ pageOwner: true, searchParams: '?agent_type=external&guide=true' })
+  await next().click()
+  await expect
+    .element(guide().getByRole('heading', { name: 'Test before using in apps' }))
+    .toBeVisible()
+
+  rejectList(
+    apiError({ status: 403, code: 'forbidden', message: 'Workspace membership is required.' }),
+  )
 
   await expect
     .element(page.getByText('Your workspace role does not allow viewing External Agents.'))
     .toBeVisible()
-  await expect.element(guide()).toBeVisible()
-  await next().click()
+  await expect
+    .element(guide().getByRole('heading', { name: 'Test before using in apps' }))
+    .toBeVisible()
   await next().click()
   await expect.element(guide().getByRole('button', { name: 'Got it', exact: true })).toBeVisible()
 })

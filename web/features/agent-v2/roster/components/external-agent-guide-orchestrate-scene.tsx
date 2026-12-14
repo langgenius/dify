@@ -1,6 +1,7 @@
 'use client'
 
-import type { ExternalAgentGuidePlayback, SceneScript } from './external-agent-guide-scene-context'
+import type { SceneScript } from './external-agent-guide-scene-context'
+import type { ExternalAgentGuideSceneProps } from './external-agent-guide-scene-frame'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
@@ -42,10 +43,7 @@ const searchControlClassName =
 export function ExternalAgentGuideOrchestrateScene({
   playback,
   onPlaybackChange,
-}: {
-  playback: ExternalAgentGuidePlayback
-  onPlaybackChange: (playback: ExternalAgentGuidePlayback) => void
-}) {
+}: ExternalAgentGuideSceneProps) {
   return (
     <ExternalAgentGuideSceneFrame
       script={script}

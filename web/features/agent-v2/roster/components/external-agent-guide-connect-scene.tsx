@@ -1,7 +1,8 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import type { ExternalAgentGuidePlayback, SceneScript } from './external-agent-guide-scene-context'
+import type { SceneScript } from './external-agent-guide-scene-context'
+import type { ExternalAgentGuideSceneProps } from './external-agent-guide-scene-frame'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -14,7 +15,13 @@ import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { useTimeline } from '@/app/components/base/timeline/use-timeline'
 import { sampleAgent } from './external-agent-guide-sample'
-import { useSceneHovered, useSceneTarget, within } from './external-agent-guide-scene-context'
+import {
+  sceneFocusRingClassName,
+  sceneHoverClassName,
+  useSceneHovered,
+  useSceneTarget,
+  within,
+} from './external-agent-guide-scene-context'
 import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
 import { ExternalConnectionSteps } from './external-connection-steps'
 
@@ -37,8 +44,6 @@ const script: SceneScript<'connect' | 'verify'> = {
     [4.5, { x: 0.78, y: 0.26 }],
   ],
 }
-// oxlint-disable-next-line shadcn/no-restyle -- An inert replay cannot focus; it draws the ring the autofocused field shows.
-const focusedControlClassName = 'bg-components-input-bg-active outline-2 outline-solid'
 
 /**
  * The Agents page from afar, its Connect button pressed, then a push into the connect dialog to
@@ -47,10 +52,7 @@ const focusedControlClassName = 'bg-components-input-bg-active outline-2 outline
 export function ExternalAgentGuideConnectScene({
   playback,
   onPlaybackChange,
-}: {
-  playback: ExternalAgentGuidePlayback
-  onPlaybackChange: (playback: ExternalAgentGuidePlayback) => void
-}) {
+}: ExternalAgentGuideSceneProps) {
   return (
     <ExternalAgentGuideSceneFrame
       script={script}
@@ -132,11 +134,7 @@ function AgentsPage() {
           <Button
             ref={connectRef}
             variant="primary"
-            className={cn(
-              'ms-auto',
-              connectHovered &&
-                'bg-components-button-primary-bg-hover shadow-xs shadow-shadow-shadow-3',
-            )}
+            className={cn('ms-auto', connectHovered && sceneHoverClassName.primary)}
           >
             <span aria-hidden className="i-ri-add-line size-4" />
             {t(($) => $['external.connect'])}
@@ -240,11 +238,7 @@ function ConnectionForm() {
           ref={verifyRef}
           variant="primary"
           loading={verifying}
-          className={cn(
-            verifyHovered &&
-              !verifying &&
-              'bg-components-button-primary-bg-hover shadow-xs shadow-shadow-shadow-3',
-          )}
+          className={cn(verifyHovered && !verifying && sceneHoverClassName.primary)}
         >
           {verifying
             ? t(($) => $['external.connection.verifying'])
@@ -267,7 +261,7 @@ function TypedEndpoint({ focused }: { focused: boolean }) {
       readOnly
       value={endpoint.slice(0, typed)}
       placeholder="https://"
-      className={cn(focused && focusedControlClassName)}
+      className={cn(focused && sceneFocusRingClassName)}
     />
   )
 }

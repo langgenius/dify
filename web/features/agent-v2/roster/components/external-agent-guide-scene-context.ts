@@ -28,6 +28,29 @@ export function useScene() {
   return scene
 }
 
+/** The focus ring an autofocused field shows; an inert replay cannot take focus to draw it. */
+export const sceneFocusRingClassName = 'bg-components-input-bg-active outline-2 outline-solid'
+
+/** The hover look of a button the cursor rests on, per dify-ui Button variant. */
+export const sceneHoverClassName = {
+  primary: 'bg-components-button-primary-bg-hover shadow-xs shadow-shadow-shadow-3',
+  secondary: 'bg-components-button-secondary-bg-hover',
+} as const
+
+/**
+ * The path segment the pointer travels at `seconds`: from the last waypoint reached to the next
+ * one, or resting on the last waypoint once the path ends.
+ */
+export function segmentAt<Target extends string>(
+  path: readonly SceneWaypoint<Target>[],
+  seconds: number,
+) {
+  const next = path.findIndex(([at]) => at > seconds)
+  const [fromAt, from] = path[next <= 0 ? path.length - 1 : next - 1]!
+  const [toAt, to] = next <= 0 ? [fromAt, from] : path[next]!
+  return { fromAt, from, toAt, to }
+}
+
 export const within =
   (from: number, to = Number.POSITIVE_INFINITY) =>
   (state: { seconds: number }) =>
@@ -46,12 +69,7 @@ export function useSceneTarget(target: string) {
 export function useSceneHovered(target: string) {
   const { path } = useScene().script
   return useTimeline(({ seconds }) => {
-    let index = -1
-    path.forEach(([at], i) => {
-      if (at <= seconds) index = i
-    })
-    const [, current] = path[index] ?? []
-    const next = path[index + 1]
-    return current === target && (next === undefined || next[1] === target)
+    const { from, to } = segmentAt(path, seconds)
+    return from === target && to === target
   })
 }

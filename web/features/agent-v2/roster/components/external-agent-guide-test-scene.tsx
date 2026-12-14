@@ -1,6 +1,7 @@
 'use client'
 
-import type { ExternalAgentGuidePlayback, SceneScript } from './external-agent-guide-scene-context'
+import type { SceneScript } from './external-agent-guide-scene-context'
+import type { ExternalAgentGuideSceneProps } from './external-agent-guide-scene-frame'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
@@ -11,7 +12,13 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTranslation } from 'react-i18next'
 import { useTimeline } from '@/app/components/base/timeline/use-timeline'
 import { sampleAgent } from './external-agent-guide-sample'
-import { useSceneHovered, useSceneTarget, within } from './external-agent-guide-scene-context'
+import {
+  sceneFocusRingClassName,
+  sceneHoverClassName,
+  useSceneHovered,
+  useSceneTarget,
+  within,
+} from './external-agent-guide-scene-context'
 import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
 
 const drawerOpensAt = 1
@@ -27,16 +34,12 @@ const script: SceneScript<'test' | 'example'> = {
     [2.05, 'example'],
   ],
 }
-const secondaryHoverClassName = 'bg-components-button-secondary-bg-hover'
 
 /** Opening the test drawer from an agent's Overview and filling the task from a sample request. */
 export function ExternalAgentGuideTestScene({
   playback,
   onPlaybackChange,
-}: {
-  playback: ExternalAgentGuidePlayback
-  onPlaybackChange: (playback: ExternalAgentGuidePlayback) => void
-}) {
+}: ExternalAgentGuideSceneProps) {
   return (
     <ExternalAgentGuideSceneFrame
       script={script}
@@ -65,7 +68,7 @@ function OverviewOutline() {
         <Button
           ref={testRef}
           variant="secondary"
-          className={cn(testHovered && secondaryHoverClassName)}
+          className={cn(testHovered && sceneHoverClassName.secondary)}
         >
           <span aria-hidden className="i-ri-play-circle-line size-4" />
           {t(($) => $['external.overview.test'])}
@@ -154,8 +157,7 @@ function TestDrawer() {
                 readOnly
                 defaultValue={filled ? sampleAgent.request : ''}
                 placeholder={t(($) => $['external.overview.testRequestPlaceholder'])}
-                // oxlint-disable-next-line shadcn/no-restyle -- An inert replay cannot focus; it draws the ring the autofocused field shows.
-                className="h-30 min-h-30 resize-y bg-components-input-bg-active outline-2 outline-solid"
+                className={cn('h-30 min-h-30 resize-y', sceneFocusRingClassName)}
               />
             </Field>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -168,7 +170,7 @@ function TestDrawer() {
                 variant="secondary"
                 className={cn(
                   'h-auto min-h-6 max-w-full py-1 whitespace-normal',
-                  exampleHovered && secondaryHoverClassName,
+                  exampleHovered && sceneHoverClassName.secondary,
                 )}
               >
                 {sampleAgent.skill}

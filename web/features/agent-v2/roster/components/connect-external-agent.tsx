@@ -54,15 +54,15 @@ type CreateRecovery = {
 export function ConnectExternalAgentTrigger({
   handle,
   id,
-}: Required<Pick<DialogTriggerProps, 'handle'>> & Pick<DialogTriggerProps, 'id'>) {
+  disabled,
+}: Required<Pick<DialogTriggerProps, 'handle'>> & Pick<DialogTriggerProps, 'id' | 'disabled'>) {
   const { t } = useTranslation(['agentRoster'])
-  const capabilities = useQuery(consoleQuery.externalAgents.capabilities.get.queryOptions())
 
   return (
     <DialogTrigger
       handle={handle}
       id={id}
-      render={<Button variant="primary" disabled={capabilities.data?.enabled !== true} />}
+      render={<Button variant="primary" disabled={disabled} />}
     >
       <span aria-hidden className="i-ri-add-line size-4" />
       {t(($) => $['external.connect'])}
