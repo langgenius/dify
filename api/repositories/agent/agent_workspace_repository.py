@@ -261,9 +261,14 @@ class AgentWorkspaceRepository:
     def save_binding_session_snapshot(self, *, tenant_id: str, binding_id: str, session_snapshot: str) -> None:
         """Stage a serialized session snapshot for an active binding in the tenant.
 
-        Lock the binding and validate newly referenced uploads in this transaction.
-        Raise if the binding is unavailable or a required file is outside the tenant.
-        The caller's transaction controls commit and rollback.
+        Preconditions: ``session_snapshot`` is a serialized session snapshot
+        scoped to ``tenant_id`` and ``binding_id`` identifies an active binding.
+        Postconditions: locks the binding row, validates newly added file
+        references (explicit upload mappings require a tenant ``UploadFile``,
+        while untyped canonical references in snapshot text may also resolve to
+        a tenant ``ToolFile``), and stages ``binding.session_snapshot``. Raises
+        if the binding is unavailable or a required file is missing or outside
+        the tenant; the caller's transaction controls commit and rollback.
         """
         binding = self._session.scalar(
             select(AgentWorkspaceBinding)
@@ -280,8 +285,8 @@ class AgentWorkspaceRepository:
         lock_added_upload_file_references(
             session=self._session,
             tenant_id=tenant_id,
-            previous=binding.session_snapshot,
-            current=session_snapshot,
+            previous_execution_results=binding.session_snapshot,
+            current_execution_results=session_snapshot,
         )
         binding.session_snapshot = session_snapshot
 

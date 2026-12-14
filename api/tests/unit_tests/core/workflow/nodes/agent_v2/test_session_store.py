@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from clients.agent_backend import factory as agent_backend_factory
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
+from core.workflow.file_reference import build_file_reference
 from core.workflow.node_execution import WorkflowNodeExecution
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from core.workflow.nodes.agent_v2.session_store import (
@@ -37,6 +38,7 @@ from models.agent import (
 )
 from models.enums import ConversationFromSource, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, IconType
+from models.tools import ToolFile
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
@@ -1354,3 +1356,58 @@ def test_deleting_paused_root_app_retires_and_deletes_nested_participants(
     DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory).delete_runs_by_app("tenant-1", "app-1")
     sqlite_session.expire_all()
     assert sqlite_session.get(WorkflowNodeExecutionModel, "execution-1") is None
+
+
+def test_chatflow_next_turn_receives_snapshot_after_turn_with_tool_file(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    tool_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id=str(uuid4()),
+        conversation_id="conversation-1",
+        file_key="tools/output.docx",
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        name="output.docx",
+        size=128,
+    )
+    sqlite_session.add_all(
+        [
+            tool_file,
+            _execution_row(),
+            _execution_row(execution_id="turn-2-execution", workflow_run_id="run-2"),
+        ]
+    )
+    sqlite_session.commit()
+    _record_workspace_allocations(monkeypatch)
+    store = WorkflowAgentWorkspaceStore()
+    scope = replace(
+        _scope(),
+        conversation_id="conversation-1",
+        continue_agent_session=True,
+        session_generation=str(uuid4()),
+        session_branch="a" * 64,
+    )
+
+    first_turn = store.load_or_create_node_execution_session(scope, home_snapshot_id=None)
+    first_snapshot = SessionSnapshot(
+        layers={
+            "history": {
+                "messages": [
+                    {
+                        "role": "assistant",
+                        "content": f"Created report {build_file_reference(record_id=tool_file.id)}",
+                    }
+                ]
+            }
+        }
+    )
+    store.save_active_snapshot(scope=scope, binding_id=first_turn.binding_id, snapshot=first_snapshot)
+
+    second_turn = store.load_or_create_node_execution_session(
+        replace(scope, workflow_run_id="run-2", node_execution_id="turn-2-execution"),
+        home_snapshot_id=None,
+    )
+
+    assert second_turn.binding_id == first_turn.binding_id
+    assert second_turn.session_snapshot == first_snapshot
