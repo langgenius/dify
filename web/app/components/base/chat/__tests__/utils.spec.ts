@@ -77,7 +77,7 @@ describe('chat histories', () => {
   })
 
   it('promotes messages whose parent was not fetched while retaining their descendants', () => {
-    const tree = buildChatItemTree(partialMessages as ChatItemInTree[])
+    const tree = buildChatItemTree(partialMessages)
     expect(ids(tree)).toEqual([
       'question-ebb73fe2-15de-46dd-aab5-75416d8448eb',
       'question-3553d508-3850-462e-8594-078539f940f9',

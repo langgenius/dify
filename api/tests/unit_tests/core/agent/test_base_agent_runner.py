@@ -1,14 +1,15 @@
 import json
-from collections.abc import Mapping
 from datetime import datetime
 from decimal import Decimal
-from unittest.mock import MagicMock, create_autospec
+from unittest.mock import create_autospec
+from uuid import NAMESPACE_OID, uuid5
 
 import pytest
 from pytest_mock import MockerFixture
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
-import services.agent.chat.base_runner as module
+import core.agent.base_agent_runner as module
+from core.agent.base_agent_runner import BaseAgentRunner
 from core.agent.entities import AgentEntity, AgentToolEntity
 from core.app.app_config.entities import (
     AppAdditionalFeatures,
@@ -23,7 +24,6 @@ from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueMa
 from core.app.entities.app_invoke_entities import (
     AgentChatAppGenerateEntity,
     InvokeFrom,
-    UserFrom,
 )
 from core.model_manager import ModelInstance
 from core.tools.__base.tool import Tool
@@ -36,29 +36,18 @@ from core.tools.entities.tool_entities import (
     ToolParameter,
     ToolProviderType,
 )
-from extensions.application_services.workflow import WorkflowExecutionDependencies
+from core.tools.utils.dataset_retriever.dataset_retriever_tool import DatasetRetrieverTool as DatasetQueryTool
+from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities import LLMUsage, PromptMessageTool
-from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo
-from models.model import (
-    AppMode,
-    AppModelConfig,
-    Conversation,
-    Message,
-    MessageAgentThought,
-    MessageFile,
-    UploadFile,
-)
-from repositories.app.generation_repository import AppGenerationRepository
-from services.agent.chat.base_runner import BaseAgentRunner
-from services.app.generation.ports import AgentHistoryMessage
-from services.knowledge.retrieval.adapters.resource_events import DatasetIndexToolCallbackHandler
-from services.knowledge.retrieval.dataset_retrieval import DatasetRetrieval
-from services.tools.dataset.tool import DatasetRetrieverTool
+from models.enums import ConversationFromSource, MessageFileBelongsTo
+from models.model import AppMode, AppModelConfig, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.core.model_fixtures import make_model_config
-from tests.helpers.unit.model_factories import make_app
 from tests.tool_fixtures import make_runtime_tool
 
 
@@ -127,10 +116,7 @@ def _thought(
 
 
 def _persist_history(session: Session, *messages: Message, thoughts: list[MessageAgentThought] | None = None) -> None:
-    for message in messages:
-        message.created_at = datetime(2030, 1, 1)
-        session.merge(message)
-    session.add_all(thoughts or [])
+    session.add_all([_conversation(), *messages, *(thoughts or [])])
     session.commit()
 
 
@@ -209,24 +195,32 @@ def _tool_entity(name: str) -> ToolEntity:
     )
 
 
-def _dataset_tool(_mocker: MockerFixture, name: str, _sessions) -> DatasetRetrieverTool:
+def _dataset_tool(name: str) -> DatasetRetrieverTool:
     return DatasetRetrieverTool(
         entity=_tool_entity(name),
         runtime=ToolRuntime(tenant_id="tenant"),
-        retrieval=create_autospec(DatasetRetrieval, instance=True, spec_set=True),
-        dataset_id="dataset",
-        config=DatasetRetrieveConfigEntity(retrieve_strategy="single"),
-        top_k=2,
-        inputs={},
-        invoke_from=InvokeFrom.DEBUGGER,
-        return_resource=False,
-        hit_callback=create_autospec(DatasetIndexToolCallbackHandler, instance=True, spec_set=True),
-        app_id="app1",
+        retrieval_tool=DatasetQueryTool(
+            tenant_id="tenant",
+            app_id="app1",
+            user_id="user",
+            user_from=CreatorUserRole.ACCOUNT.value,
+            dataset_id="dataset",
+            return_resource=False,
+            retriever_from="dev",
+            knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+            retrieve_config=DatasetRetrieveConfigEntity(
+                retrieve_strategy=DatasetRetrieveConfigEntity.RetrieveStrategy.SINGLE,
+            ),
+            metadata_inputs={},
+        ),
     )
 
 
 @pytest.fixture
-def database_session(sqlite_session: Session) -> Session:
+def database_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Session:
+    """Bind legacy global-session writes to a real SQLite Session."""
+
+    monkeypatch.setattr(module.db, "session", sqlite_session)
     return sqlite_session
 
 
@@ -245,13 +239,7 @@ def queue_manager(mocker: MockerFixture) -> MessageBasedAppQueueManager:
 
 @pytest.fixture
 def runner(
-    sqlite_session: Session,
-    mocker: MockerFixture,
-    workflow_runtime: WorkflowExecutionDependencies,
-    queue_manager: MessageBasedAppQueueManager,
-    agent_tool_invoker: MagicMock,
-    *,
-    app_records: AppGenerationRepository,
+    sqlite_session: Session, mocker: MockerFixture, queue_manager: MessageBasedAppQueueManager
 ) -> BaseAgentRunner:
     app_config = _app_config()
     model_config = make_model_config(provider="provider", model="model", mode="chat")
@@ -262,14 +250,10 @@ def runner(
     )
     mocker.patch.object(model_instance.model_type_instance, "get_model_schema", return_value=None)
 
-    sqlite_session.add_all([make_app(app_id="app1", tenant_id="tenant"), _conversation(), _message()])
-    sqlite_session.commit()
-
     return BaseAgentRunner(
-        dataset_tools=workflow_runtime.dataset_tools,
-        records=app_records,
-        workflow_runtime=workflow_runtime,
-        tool_invoker=agent_tool_invoker,
+        execution_driver=WorkflowRunAgg.run,
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+        session=sqlite_session,
         tenant_id="tenant",
         application_generate_entity=_app_generate(app_config=app_config),
         conversation=_conversation(),
@@ -336,8 +320,6 @@ def test_create_agent_thought_persists_row(
     files: list[str],
     expected_files: str,
 ) -> None:
-    database_session.add(_message(message_id="message-1"))
-    database_session.commit()
     thought_id = runner.create_agent_thought("message-1", "message", "tool", "input", files)
 
     stored = database_session.get(MessageAgentThought, thought_id)
@@ -349,7 +331,7 @@ def test_create_agent_thought_persists_row(
 
 
 def _persist_thought(session: Session, *, tool: str = "tool1;tool2") -> MessageAgentThought:
-    thought = _thought(thought_id="thought-1", message_id="msg_current", tool=tool, thought="")
+    thought = _thought(thought_id="thought-1", tool=tool, thought="")
     session.add(thought)
     session.commit()
     return thought
@@ -396,7 +378,6 @@ def test_save_agent_thought_full_update(
         usage,
     )
 
-    database_session.expire_all()
     stored = database_session.get(MessageAgentThought, thought.id)
     assert stored is not None
     assert stored.answer == "answer"
@@ -417,7 +398,6 @@ def test_save_agent_thought_uses_label_fallback(
 
     runner.save_agent_thought(thought.id, None, None, None, None, None, None, [], None)
 
-    database_session.expire_all()
     stored = database_session.get(MessageAgentThought, thought.id)
     assert stored is not None
     assert json.loads(stored.tool_labels_str)["unknown_tool"]["en_US"] == "unknown_tool"
@@ -433,7 +413,6 @@ def test_save_agent_thought_preserves_existing_labels(
 
     runner.save_agent_thought(thought.id, None, None, None, None, None, None, [], None)
 
-    database_session.expire_all()
     stored = database_session.get(MessageAgentThought, thought.id)
     assert stored is not None
     assert json.loads(stored.tool_labels_str)["tool1"]["en_US"] == "existing"
@@ -470,7 +449,6 @@ def test_save_agent_thought_serialization_fallbacks(
         None,
     )
 
-    database_session.expire_all()
     stored = database_session.get(MessageAgentThought, thought.id)
     assert stored is not None
     assert isinstance(stored.tool_input, str)
@@ -488,7 +466,6 @@ def test_save_agent_thought_accepts_empty_message_ids(
     thought = _persist_thought(database_session)
     runner.save_agent_thought(thought.id, None, None, None, None, "meta_string", None, messages_ids, None)  # type: ignore[arg-type]
 
-    database_session.expire_all()
     stored = database_session.get(MessageAgentThought, thought.id)
     assert stored is not None
     assert stored.tool_meta_str == "meta_string"
@@ -543,24 +520,8 @@ def _upload_file() -> UploadFile:
     )
 
 
-def _history_entry(session: Session) -> AgentHistoryMessage:
-    from sqlalchemy import select
-
-    from models.model import load_annotation_reply_config
-
-    message = _message(message_id="m1")
-    files = list(session.scalars(select(MessageFile).where(MessageFile.message_id == message.id)))
-    config = message.app_model_config_with_session(session=session)
-    return AgentHistoryMessage(
-        message=message,
-        thoughts=[],
-        files=files,
-        model_config=config.to_dict(annotation_reply=load_annotation_reply_config(session, "app1")) if config else None,
-    )
-
-
 def test_organize_user_prompt_without_files(runner: BaseAgentRunner, sqlite_session: Session) -> None:
-    result = runner.organize_agent_user_prompt(_history_entry(sqlite_session))
+    result = runner.organize_agent_user_prompt(_message(message_id="m1"), session=sqlite_session)
     assert result.content == "hello"
 
 
@@ -568,7 +529,7 @@ def test_organize_user_prompt_with_files_but_no_config(runner: BaseAgentRunner, 
     sqlite_session.add(_message_file())
     sqlite_session.commit()
 
-    result = runner.organize_agent_user_prompt(_history_entry(sqlite_session))
+    result = runner.organize_agent_user_prompt(_message(message_id="m1"), session=sqlite_session)
 
     assert result.content == "hello"
 
@@ -578,12 +539,12 @@ def test_organize_user_prompt_uses_file_config(
     sqlite_session: Session,
 ) -> None:
     config = _file_enabled_app_model_config()
-    sqlite_session.merge(_conversation(app_model_config_id=config.id))
-    sqlite_session.add_all([config, _message_file()])
+    sqlite_session.add_all([config, _conversation(app_model_config_id=config.id), _message_file()])
     sqlite_session.commit()
 
     result = runner.organize_agent_user_prompt(
-        _history_entry(sqlite_session),
+        _message(message_id="m1"),
+        session=sqlite_session,
     )
 
     assert result.content == "hello"
@@ -600,13 +561,13 @@ def test_organize_user_prompt_builds_file_content(
         belongs_to=MessageFileBelongsTo.USER,
         upload_file_id=upload_file.id,
     )
-    sqlite_session.merge(_conversation(app_model_config_id=config.id))
-    sqlite_session.add_all([config, upload_file, message_file])
+    sqlite_session.add_all([config, _conversation(app_model_config_id=config.id), upload_file, message_file])
     sqlite_session.commit()
     mocker.patch.object(storage, "load", return_value=b"image")
 
     result = runner.organize_agent_user_prompt(
-        _history_entry(sqlite_session),
+        _message(message_id="m1"),
+        session=sqlite_session,
     )
 
     assert isinstance(result.content, list)
@@ -614,21 +575,21 @@ def test_organize_user_prompt_builds_file_content(
     assert isinstance(result.content[-1], module.TextPromptMessageContent)
 
 
-def test_organize_history_empty_preserves_system_prompt(runner: BaseAgentRunner) -> None:
+def test_organize_history_empty_preserves_system_prompt(runner: BaseAgentRunner, sqlite_session: Session) -> None:
     system_message = module.SystemPromptMessage(content="sys")
-    result = runner.organize_agent_history([system_message], history=[])
+    result = runner.organize_agent_history([system_message], session=sqlite_session)
     assert result == [system_message]
 
 
 def test_organize_history_with_answer_only(runner: BaseAgentRunner, sqlite_session: Session) -> None:
     _persist_history(sqlite_session, _message(message_id="m1", answer="answer"))
-    result = runner.organize_agent_history([], history=runner._records.agent_history(runner._identity))
+    result = runner.organize_agent_history([], session=sqlite_session)
     assert any(isinstance(item, module.AssistantPromptMessage) and item.content == "answer" for item in result)
 
 
 def test_organize_history_skips_current_message(runner: BaseAgentRunner, sqlite_session: Session) -> None:
     _persist_history(sqlite_session, _message(message_id="msg_current", answer="answer"))
-    result = runner.organize_agent_history([], history=runner._records.agent_history(runner._identity))
+    result = runner.organize_agent_history([], session=sqlite_session)
     assert result == []
 
 
@@ -638,6 +599,7 @@ def test_organize_history_skips_current_message(runner: BaseAgentRunner, sqlite_
         ("tool1", "invalid", "invalid"),
         (";", None, None),
         ("tool1", None, None),
+        ("tool1", '{"tool1": {}}', '{"tool1": {"result": 1}}'),
         ("tool1;tool2", json.dumps({"tool1": {}, "tool2": {}}), json.dumps({"tool1": "o1", "tool2": "o2"})),
     ],
 )
@@ -658,7 +620,7 @@ def test_organize_history_reconstructs_tool_flows(
     )
     _persist_history(sqlite_session, message, thoughts=[thought])
 
-    result = runner.organize_agent_history([], history=runner._records.agent_history(runner._identity))
+    result = runner.organize_agent_history([], session=sqlite_session)
 
     assert isinstance(result, list)
     assert any(isinstance(item, module.AssistantPromptMessage) for item in result)
@@ -678,9 +640,8 @@ def test_organize_history_reuses_stable_tool_call_ids(
     )
     _persist_history(sqlite_session, message, thoughts=[thought])
 
-    history = runner._records.agent_history(runner._identity)
-    first = runner.organize_agent_history([], history=history)
-    second = runner.organize_agent_history([], history=history)
+    first = runner.organize_agent_history([], session=sqlite_session)
+    second = runner.organize_agent_history([], session=sqlite_session)
 
     def tool_call_ids(messages: list[module.PromptMessage]) -> tuple[list[str], list[str]]:
         call_ids = [
@@ -700,12 +661,80 @@ def test_organize_history_reuses_stable_tool_call_ids(
     assert len(set(first_call_ids)) == 2
 
 
+def test_ordered_history_repairs_blank_and_duplicate_ids_without_replacing_valid_ids(
+    runner: BaseAgentRunner, sqlite_session: Session
+) -> None:
+    message = _message(message_id="m2")
+    # Provider IDs can themselves be the generated UUID for an earlier or later position.
+    occupied = str(uuid5(NAMESPACE_OID, "thought-1:1:search"))
+    reserved = str(uuid5(NAMESPACE_OID, "thought-1:2:search"))
+    ids = [occupied, "", "  ", "original", "original", reserved]
+    thought = _thought(thought_id="thought-1", message_id=message.id, tool=";".join(["search"] * len(ids)))
+    records = [
+        {
+            "tool_call_id": call_id,
+            "tool_name": "search",
+            "input": {"query": index},
+            "output": f"result-{index}",
+            "meta": {"time_cost": index},
+        }
+        for index, call_id in enumerate(ids)
+    ]
+    thought.tool_process_data = json.dumps({"fc_tool_calls_v1": records})
+    _persist_history(sqlite_session, message, thoughts=[thought])
+
+    first = runner.organize_agent_history([], session=sqlite_session)
+    assert runner.organize_agent_history([], session=sqlite_session) == first
+    _, assistant, *responses = first
+    assert isinstance(assistant, module.AssistantPromptMessage)
+    replay_ids = [call.id for call in assistant.tool_calls]
+    assert len(set(replay_ids)) == len(ids)
+    assert all(call_id.strip() for call_id in replay_ids)
+    assert replay_ids[0] == occupied
+    assert replay_ids[3] == "original"
+    assert replay_ids[4] == str(uuid5(NAMESPACE_OID, "thought-1:4:search"))
+    assert replay_ids[5] == reserved
+    assert [json.loads(call.function.arguments) for call in assistant.tool_calls] == [r["input"] for r in records]
+    assert responses == [
+        module.ToolPromptMessage(tool_call_id=call_id, name="search", content=f"result-{index}")
+        for index, call_id in enumerate(replay_ids)
+    ]
+    assert thought.ordered_tool_calls == records
+
+
+@pytest.mark.parametrize("process_data", [None, "broken", '{"fc_tool_calls_v1": []}'])
+def test_legacy_repeated_names_replay_by_name_with_distinct_stable_ids(
+    runner: BaseAgentRunner, sqlite_session: Session, process_data: str | None
+) -> None:
+    message = _message(message_id="m2")
+    thought = _thought(
+        thought_id="thought-1",
+        message_id=message.id,
+        tool="search;search",
+        tool_input=json.dumps({"search": [{"query": "last"}]}),
+        observation=json.dumps({"search": "only surviving result"}),
+    )
+    thought.tool_process_data = process_data
+    _persist_history(sqlite_session, message, thoughts=[thought])
+
+    _, assistant, *responses = runner.organize_agent_history([], session=sqlite_session)
+
+    assert isinstance(assistant, module.AssistantPromptMessage)
+    ids = [str(uuid5(NAMESPACE_OID, f"thought-1:{index}:search")) for index in range(2)]
+    assert [call.id for call in assistant.tool_calls] == ids
+    assert [json.loads(call.function.arguments) for call in assistant.tool_calls] == [[{"query": "last"}]] * 2
+    assert responses == [
+        module.ToolPromptMessage(tool_call_id=call_id, name="search", content="only surviving result")
+        for call_id in ids
+    ]
+
+
 def test_organize_history_without_tool_name(runner: BaseAgentRunner, sqlite_session: Session) -> None:
     message = _message(message_id="m3")
     thought = _thought(thought_id="thought-1", message_id=message.id, tool=None)
     _persist_history(sqlite_session, message, thoughts=[thought])
 
-    result = runner.organize_agent_history([], history=runner._records.agent_history(runner._identity))
+    result = runner.organize_agent_history([], session=sqlite_session)
 
     assert any(isinstance(item, module.AssistantPromptMessage) and item.content == "thinking" for item in result)
 
@@ -726,40 +755,8 @@ def test_convert_tool_to_prompt_message_tool(runner: BaseAgentRunner, mocker: Mo
     assert prompt_tool.parameters == schema
 
 
-@pytest.mark.parametrize(
-    ("invoke_from", "expected_user_from"),
-    [
-        (InvokeFrom.DEBUGGER, UserFrom.ACCOUNT),
-        (InvokeFrom.SERVICE_API, UserFrom.END_USER),
-    ],
-)
-def test_convert_tool_to_prompt_message_tool_attaches_run_context(
-    runner: BaseAgentRunner,
-    mocker: MockerFixture,
-    invoke_from: InvokeFrom,
-    expected_user_from: UserFrom,
-) -> None:
-    runner.application_generate_entity.invoke_from = invoke_from
-    tool_entity = _tool("tool1", [])
-    mocker.patch.object(module.ToolManager, "get_agent_tool_runtime", return_value=tool_entity)
-
-    _, converted = runner._convert_tool_to_prompt_message_tool(_agent_tool("tool1"))
-
-    run_context = converted.runtime.dify_run_context
-    assert run_context is not None
-    assert (
-        run_context.tenant_id,
-        run_context.app_id,
-        run_context.user_id,
-        run_context.user_from,
-        run_context.invoke_from,
-    ) == ("tenant", "app1", "user", expected_user_from, invoke_from)
-
-
-def test_convert_dataset_retriever_tool(
-    runner: BaseAgentRunner, mocker: MockerFixture, sqlite_session_factory: sessionmaker[Session]
-) -> None:
-    dataset_tool = _dataset_tool(mocker, "ds", sqlite_session_factory)
+def test_convert_dataset_retriever_tool(runner: BaseAgentRunner) -> None:
+    dataset_tool = _dataset_tool("ds")
 
     prompt = runner._convert_dataset_retriever_tool_to_prompt_message_tool(dataset_tool)
 
@@ -767,13 +764,11 @@ def test_convert_dataset_retriever_tool(
     assert prompt.parameters["required"] == ["query"]
 
 
-def test_init_prompt_tools_adds_agent_and_dataset_tools(
-    runner: BaseAgentRunner, mocker: MockerFixture, sqlite_session_factory: sessionmaker[Session]
-) -> None:
+def test_init_prompt_tools_adds_agent_and_dataset_tools(runner: BaseAgentRunner, mocker: MockerFixture) -> None:
     agent_tool = _agent_tool("agent_tool")
     agent_runtime = _tool("agent_tool", [])
     mocker.patch.object(module.ToolManager, "get_agent_tool_runtime", return_value=agent_runtime)
-    dataset_tool = _dataset_tool(mocker, "dataset_tool", sqlite_session_factory)
+    dataset_tool = _dataset_tool("dataset_tool")
     runner.app_config.agent = _agent(agent_tool)
     runner.dataset_tools = [dataset_tool]
 
@@ -798,10 +793,6 @@ def test_init_uses_real_session_for_count_and_dependencies(
     sqlite_session: Session,
     mocker: MockerFixture,
     queue_manager: MessageBasedAppQueueManager,
-    agent_tool_invoker: MagicMock,
-    workflow_runtime: WorkflowExecutionDependencies,
-    *,
-    app_records: AppGenerationRepository,
 ) -> None:
     """Given a real session and complete file model, retain files and initialize agent dependencies."""
     sqlite_session.add_all(
@@ -812,43 +803,11 @@ def test_init_uses_real_session_for_count_and_dependencies(
         ]
     )
     sqlite_session.commit()
-
-    dataset_tool = _tool("ds_tool", [])
-
-    class _DatasetTools:
-        def __init__(self) -> None:
-            self.calls: list[dict[str, object]] = []
-
-        def __call__(
-            self,
-            *,
-            tenant_id: str,
-            app_id: str,
-            dataset_ids: list[str],
-            retrieve_config: DatasetRetrieveConfigEntity | None,
-            return_resource: bool,
-            invoke_from: InvokeFrom,
-            hit_callback: DatasetIndexToolCallbackHandler,
-            user_id: str,
-            inputs: Mapping[str, object],
-        ) -> list[Tool]:
-            """Accept only the dataset-tools port inputs and return the configured real tool."""
-            self.calls.append(
-                {
-                    "tenant_id": tenant_id,
-                    "app_id": app_id,
-                    "dataset_ids": dataset_ids,
-                    "retrieve_config": retrieve_config,
-                    "return_resource": return_resource,
-                    "invoke_from": invoke_from,
-                    "hit_callback": hit_callback,
-                    "user_id": user_id,
-                    "inputs": inputs,
-                }
-            )
-            return [dataset_tool]
-
-    get_dataset_tools = _DatasetTools()
+    get_dataset_tools = mocker.patch.object(
+        module.DatasetRetrieverTool,
+        "get_dataset_tools",
+        return_value=["ds_tool"],
+    )
     model_config = make_model_config(provider="provider", model="m", mode="chat")
     model_config.model_schema.features = [module.ModelFeature.STREAM_TOOL_CALL, module.ModelFeature.VISION]
     model_instance = ModelInstance(
@@ -869,14 +828,12 @@ def test_init_uses_real_session_for_count_and_dependencies(
     file = File(type=FileType.IMAGE, transfer_method=FileTransferMethod.LOCAL_FILE, reference="file1")
     app_generate = _app_generate(app_config=app_config, files=[file])
     message = _message(message_id="msg1")
+    knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
 
-    sqlite_session.add_all([make_app(app_id="app1", tenant_id="tenant"), _conversation(), message])
-    sqlite_session.commit()
     initialized = BaseAgentRunner(
-        dataset_tools=get_dataset_tools,
-        records=app_records,
-        tool_invoker=agent_tool_invoker,
-        workflow_runtime=workflow_runtime,
+        execution_driver=WorkflowRunAgg.run,
+        knowledge_retrieval=knowledge_retrieval,
+        session=sqlite_session,
         tenant_id="tenant",
         application_generate_entity=app_generate,
         conversation=_conversation(),
@@ -891,10 +848,8 @@ def test_init_uses_real_session_for_count_and_dependencies(
 
     assert initialized.stream_tool_call is True
     assert initialized.files == [file]
-    assert initialized.dataset_tools == [dataset_tool]
+    assert initialized.dataset_tools == ["ds_tool"]
     assert initialized.agent_thought_count == 2
     assert initialized.history_prompt_messages == []
-    assert initialized._workflow_runtime is workflow_runtime
-    assert len(get_dataset_tools.calls) == 1
-    assert "session" not in get_dataset_tools.calls[0]
-    assert get_dataset_tools.calls[0]["tenant_id"] == "tenant"
+    assert get_dataset_tools.call_args.kwargs["knowledge_retrieval"] is knowledge_retrieval
+    assert "session" not in get_dataset_tools.call_args.kwargs

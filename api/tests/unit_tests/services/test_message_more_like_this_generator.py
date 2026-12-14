@@ -24,7 +24,6 @@ from core.hosting_configuration import HostingProvider, TrialHostingQuota
 from core.workflow.file_reference import resolve_file_record_id
 from extensions import ext_hosting_provider
 from extensions.application_services.annotation import build_annotation_replies
-from extensions.application_services.retrieval import build_dataset_retrieval
 from extensions.ext_database import db
 from extensions.storage.storage_type import StorageType
 from graphon.file import File, FileTransferMethod, FileType
@@ -44,6 +43,7 @@ from services.message_more_like_this_generator import (
     _restore_inputs,
 )
 from services.message_more_like_this_service import MessageMoreLikeThisService, MoreLikeThisFile, MoreLikeThisResponse
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @dataclass(frozen=True)
@@ -118,7 +118,7 @@ def runtime(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
 
     factory = sessionmaker(bind=sqlite_engine)
     completion_generator = CompletionAppGenerator(
-        retrieval=build_dataset_retrieval(factory),
+        retrieval=make_knowledge_retriever(),
         records=AppGenerationRepository(factory),
         annotations=build_annotation_replies(factory),
     )

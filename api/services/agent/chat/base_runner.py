@@ -18,6 +18,7 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.app.file_access import DatabaseFileAccessController
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
+from core.callback_handler.index_tool_callback_handler import DatasetIndexToolCallbackHandler
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.tools.__base.tool import Tool
@@ -42,7 +43,6 @@ from models.model import Conversation, Message
 from services.agent.chat.ports import AgentDatasetTools, AgentToolInvoker
 from services.app.generation.adapters.base_runner import AppRunner
 from services.app.generation.ports import AgentHistoryMessage, AgentMessageRecords, MessageIdentity
-from services.knowledge.retrieval.adapters.resource_events import DatasetIndexToolCallbackHandler
 from services.tools.tool_manager import ToolManager
 from services.workflow.execution.ports import WorkflowRuntime
 

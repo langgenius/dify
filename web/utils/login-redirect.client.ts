@@ -36,5 +36,10 @@ export function replaceLoginRedirect(
 
   const hrefWithoutBasePath = removeBasePathOnce(target.href, basePath)
   const safeTarget = resolveLoginRedirectTarget(hrefWithoutBasePath)
+  if (safeTarget?.kind === 'internal' && safeTarget.href.startsWith('/log-exports/')) {
+    // Attachments require a document navigation so the browser can save the file.
+    globalThis.location.replace(`${normalizeBasePath(basePath)}${safeTarget.href}`)
+    return
+  }
   routerReplace(safeTarget?.kind === 'internal' ? safeTarget.href : '/')
 }

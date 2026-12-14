@@ -26,6 +26,10 @@ const metadataTypeIcon = {
   time: 'i-ri-time-line',
 } satisfies Record<DocumentMetadataType, string>
 
+function focusSearchInput(input: HTMLInputElement | null) {
+  input?.focus()
+}
+
 type DocumentMetadataPickerProps = {
   allowedExistingName?: string
   creating: boolean
@@ -104,8 +108,7 @@ export function DocumentMetadataPicker({
               <ComboboxInputGroup>
                 <span aria-hidden className="i-ri-search-line size-4 shrink-0 text-text-tertiary" />
                 <ComboboxInput
-                  // oxlint-disable-next-line jsx-a11y/no-autofocus -- Returning from the create view replaces the focused control in an open popover.
-                  autoFocus
+                  ref={focusSearchInput}
                   aria-label={t(($) => $['metadata.selectMetadata.search'], { ns: 'dataset' })}
                   placeholder={t(($) => $['metadata.selectMetadata.search'], { ns: 'dataset' })}
                 />

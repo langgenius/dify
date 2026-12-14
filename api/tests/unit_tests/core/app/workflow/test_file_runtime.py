@@ -19,12 +19,12 @@ from core.app.workflow import file_runtime
 from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
 from core.workflow.file_reference import build_file_reference
 from dify_app import DifyApp
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.file.runtime import peek_workflow_file_runtime, use_workflow_file_runtime
 from models import ToolFile, UploadFile
 from models.base import TypeBase
-from models.enums import CreatorUserRole
 
 
 @pytest.fixture
@@ -203,7 +203,7 @@ def test_resolve_upload_file_url_signs_internal_urls_and_supports_attachments(
         INTERNAL_FILES_URL="https://internal.example.com",
     )
     monkeypatch.setattr("core.app.workflow.file_runtime.time.time", lambda: 1700000000)
-    monkeypatch.setattr("libs.signed_query.os.urandom", lambda _: b"\x01" * 16)
+    monkeypatch.setattr("core.app.workflow.file_runtime.os.urandom", lambda _: b"\x01" * 16)
 
     runtime = _build_runtime()
     url = runtime.resolve_upload_file_url(

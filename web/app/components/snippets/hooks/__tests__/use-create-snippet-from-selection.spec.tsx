@@ -207,7 +207,7 @@ describe('useCreateSnippetFromSelection', () => {
 
     const submitted = await submitDialog(user)
     expect(submitted.input_fields).toEqual([])
-    expect((submitted.graph?.nodes[0]?.data as LLMNodeType).model_selector).toEqual([
+    expect((submitted.graph?.nodes[0]?.data as LLMNodeType | undefined)?.model_selector).toEqual([
       'start',
       'MODEL_NAME',
     ])

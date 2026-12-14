@@ -1,0 +1,71 @@
+---
+title: Collapsible
+description: A disclosure that shows and hides one panel from a trigger.
+---
+
+import { CollapsibleButtonTriggerDemo } from './demos/button-trigger'
+import { CollapsibleHeroDemo } from './demos/hero'
+import { CollapsibleHiddenUntilFoundDemo } from './demos/hidden-until-found'
+import { CollapsibleIconButtonTriggerDemo } from './demos/icon-button-trigger'
+
+<Demo preview={<CollapsibleHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Collapsible` to hide secondary content, such as advanced settings or run details, behind a trigger that stays in place. Use `Tabs` to switch between peer panels, and `Popover` for content that floats above the page.
+- Name the trigger with its visible text. An icon-only trigger composes `IconButton` through `render` and takes the `aria-label` that `IconButton` requires.
+- `CollapsibleTrigger` draws only the focus ring. Compose `Button` or `IconButton` through `render` for a standard look, or style the native button for a full-width row.
+- Show the state on the trigger with the `data-panel-open` attribute, for example to rotate a chevron, instead of reading `open` in React.
+- `CollapsiblePanel` animates its height. Put padding on a child of the panel, not on the panel itself, so the closed panel collapses to zero height.
+- Several collapsibles open independently. Each section owns its own root and trigger.
+
+## Anatomy
+
+```tsx
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
+```
+
+```tsx
+<Collapsible>
+  <CollapsibleTrigger />
+  <CollapsiblePanel />
+</Collapsible>
+```
+
+## Examples
+
+### Button trigger
+
+Compose `Button` through `render` when the trigger reads as an action.
+
+<Demo preview={<CollapsibleButtonTriggerDemo />}>
+  <include meta='title="button-trigger.tsx"'>./demos/button-trigger.tsx</include>
+</Demo>
+
+### Icon button trigger
+
+An icon-only trigger composes `IconButton`, which takes the accessible name through `aria-label`.
+
+<Demo preview={<CollapsibleIconButtonTriggerDemo />}>
+  <include meta='title="icon-button-trigger.tsx"'>./demos/icon-button-trigger.tsx</include>
+</Demo>
+
+### Hidden until found
+
+`hiddenUntilFound` keeps the closed panel in the DOM with `hidden="until-found"`, so find-in-page searches its text and opens the panel on a match. Search this page for "EPUB" and step to the match inside the closed panel to try it.
+
+<Demo preview={<CollapsibleHiddenUntilFoundDemo />}>
+  <include meta='title="hidden-until-found.tsx"'>./demos/hidden-until-found.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key              | Action                                                 |
+| ---------------- | ------------------------------------------------------ |
+| `Enter`, `Space` | Opens or closes the panel. Focus stays on the trigger. |
+
+## API reference
+
+<ApiReference module="collapsible" />

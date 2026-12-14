@@ -26,8 +26,8 @@ def redis_client() -> _RateLimiterRedisClient:
     return cast(_RateLimiterRedisClient, Redis())
 
 
-def test_limit_bearer_per_token_uses_60_per_minute_default() -> None:
-    assert LIMIT_BEARER_PER_TOKEN.limit == 60
+def test_limit_bearer_per_token_uses_500_per_minute_default() -> None:
+    assert LIMIT_BEARER_PER_TOKEN.limit == 500
     assert LIMIT_BEARER_PER_TOKEN.window == timedelta(minutes=1)
 
 
@@ -110,6 +110,7 @@ def test_enforce_bearer_rate_limit_raises_429_with_retry_after(
     assert dict(exc.value.headers).get("Retry-After") == "23"
 
 
+# spec: knowledge-agent-access/default-limit-and-switching-it-off
 @patch("libs.rate_limit._build_limiter")
 def test_enforce_bearer_rate_limit_disabled_when_limit_is_zero(
     mock_build: MagicMock, monkeypatch: pytest.MonkeyPatch

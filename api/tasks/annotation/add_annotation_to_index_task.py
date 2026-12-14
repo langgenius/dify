@@ -9,7 +9,7 @@ from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.models.document import Document
 from models.dataset import Dataset
-from repositories.knowledge.collection_binding_repository import DatasetCollectionBindingRepository
+from repositories.knowledge.dataset_read_repository import require_annotation_collection_binding
 
 logger = logging.getLogger(__name__)
 
@@ -33,10 +33,8 @@ def add_annotation_to_index_task(
 
     try:
         with session_factory.create_session() as session:
-            dataset_collection_binding = (
-                DatasetCollectionBindingRepository.get_dataset_collection_binding_by_id_and_type(
-                    collection_binding_id, session, "annotation"
-                )
+            dataset_collection_binding = require_annotation_collection_binding(
+                session, binding_id=collection_binding_id
             )
         dataset = Dataset(
             id=app_id,

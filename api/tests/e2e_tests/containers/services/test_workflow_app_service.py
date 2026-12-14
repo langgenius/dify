@@ -9,13 +9,14 @@ import pytest
 from faker import Faker
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from models import EndUser, Workflow, WorkflowAppLog, WorkflowRun
-from models.enums import CreatorUserRole, EndUserType
+from models.enums import EndUserType
 from models.workflow import WorkflowAppLogCreatedFrom
 from models.workflow import WorkflowType as ModelWorkflowType
-from repositories.workflow.app_log_repository import WorkflowAppLogRepository
-from services.workflow.app_log_query_service import WorkflowAppLogQueryService
+from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
+from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
 from tests.e2e_tests.containers.helpers import generate_valid_password
 
@@ -24,7 +25,7 @@ class _WorkflowAppLogTestClient:
     def __init__(self, session: Session) -> None:
         session_factory = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
         self._service = WorkflowAppLogQueryService(
-            logs=WorkflowAppLogRepository(session_factory=session_factory),
+            logs=WorkflowAppLogQueryRepository(session_factory=session_factory),
         )
 
     def get_paginate_workflow_app_logs(self, *, session: Session, app_model, **kwargs):
@@ -612,7 +613,7 @@ class TestWorkflowAppLogQueryService:
         db_session_with_containers.commit()
 
         # Create workflow runs with different timestamps
-        base_time = datetime.now(UTC)
+        base_time = datetime.now(UTC).replace(microsecond=0)
         timestamps = [
             base_time - timedelta(hours=3),  # 3 hours ago
             base_time - timedelta(hours=2),  # 2 hours ago

@@ -9,6 +9,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import { AccessControlEntry } from '@/features/network-access/app-binding'
@@ -46,15 +47,13 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
           </h2>
           <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-0.5 system-xs-regular text-text-tertiary">
             <span>{t(($) => $['agentDetail.access.description'])}</span>
-            <a
+            <TextLink
               href={docLink('/use-dify/publish/webapp/web-app-settings')}
               target="_blank"
-              rel="noreferrer"
-              className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="shrink-0"
             >
               {t(($) => $['agentDetail.access.learnMore'])}
-              <span aria-hidden className="i-ri-external-link-line size-3" />
-            </a>
+            </TextLink>
           </p>
         </div>
         {agent?.app_id && !agent.hidden_app_backed && capabilities.canViewAccessPoint && (
@@ -69,8 +68,11 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
       </header>
 
       <ScrollArea className="min-h-0 flex-1 overflow-hidden">
-        <ScrollAreaViewport>
-          <ScrollAreaContent className="px-6 pt-2 pb-8">
+        <ScrollAreaViewport className="overscroll-contain" style={{ overflowX: 'hidden' }}>
+          <ScrollAreaContent
+            className="min-h-full w-full max-w-full px-6 pt-2 pb-8"
+            style={{ minWidth: 0 }}
+          >
             <div className="w-full min-w-0 space-y-6">
               <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
                 <WebAppAccessCard

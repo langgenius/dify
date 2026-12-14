@@ -11,7 +11,7 @@ import pytest
 from flask.testing import FlaskClient
 from kombu.simple import SimpleQueue
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from configs import dify_config
 from constants.trigger import (
@@ -34,7 +34,6 @@ from models.trigger import (
     WorkflowWebhookTrigger,
 )
 from models.workflow import Workflow
-from repositories.credentials.query_repository import CredentialQueryRepository
 from services.system_feature_service import SystemFeatureService
 from services.trigger.debug_events import PluginTriggerDebugEvent, build_plugin_pool_key
 from services.trigger.schedule_service import ScheduleService
@@ -118,13 +117,7 @@ def test_publish_blocks_start_and_trigger_coexistence(
     )
 
     with pytest.raises(ValueError, match="Start node and trigger nodes cannot coexist"):
-        workflow_service.validate_publication(
-            app_model,
-            draft_workflow,
-            credentials=CredentialQueryRepository(
-                session_factory=sessionmaker(bind=db_session_with_containers.get_bind())
-            ),
-        )
+        workflow_service.publish_workflow(session=db_session_with_containers, app_model=app_model, account=account)
 
 
 def test_trigger_url_uses_config_base(monkeypatch: pytest.MonkeyPatch) -> None:

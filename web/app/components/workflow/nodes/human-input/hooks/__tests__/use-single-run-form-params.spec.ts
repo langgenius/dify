@@ -102,7 +102,7 @@ describe('human-input/hooks/use-single-run-form-params', () => {
           label: 'Broken',
         }),
         variable: undefined,
-      } as unknown as InputVar,
+      },
     ])
     previewForm.mockResolvedValue(mockFormData)
     request.mockReset().mockImplementation(async (url, _init, options) => {
@@ -269,8 +269,8 @@ describe('human-input/hooks/use-single-run-form-params', () => {
     )
 
     const previewInputs = Object.freeze({ topic: 'AI', ignored: undefined as unknown as string })
-    await act(async () => {
-      await result.current.handleShowGeneratedForm(previewInputs)
+    act(() => {
+      result.current.handleShowGeneratedForm(previewInputs)
     })
     expect(previewInputs).toHaveProperty('ignored', undefined)
 

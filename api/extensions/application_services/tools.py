@@ -21,9 +21,9 @@ from services.credentials.tool_runtime import ToolCredentialService
 from services.credentials.tool_runtime_adapters import ProviderToolCredentialRuntime
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.tools.builtin.credentials import resolve_oauth_client
+from services.tools.management.workflow_tools_manage_service import WorkflowToolManageService
 from services.tools.provider_queries import ToolProviders
 from services.tools.tool_manager import ToolManager
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 
 
 @dataclass(frozen=True)
@@ -44,10 +44,14 @@ def build_tool_services(database_client: sessionmaker[Session]) -> ToolServices:
 
 def resolve_tool_credentials(
     *, controller: BuiltinToolProviderController, provider_id: str, workspace_id: str, credential_id: str | None
-) -> tuple[Mapping[str, object], CredentialType]:
+) -> tuple[Mapping[str, object], CredentialType, str]:
     if isinstance(controller, PluginToolProviderController):
         provider = ToolProviderID(provider_id)
-        providers = (str(provider), provider.provider_name)
+        providers = (
+            (str(provider), provider.provider_name)
+            if str(ToolProviderID(provider.provider_name)) == str(provider)
+            else (str(provider),)
+        )
     else:
         providers = (provider_id,)
     session_maker = get_session_maker()

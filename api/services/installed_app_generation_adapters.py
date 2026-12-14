@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.entities.app_invoke_entities import InvokeFrom
 from models import Account, App
 from services.account_errors import AccountNotFoundError
-from services.app.generation.runtime import AppGenerationRuntime
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.app_generate_service import AppGenerateService
 from services.conversation_service import ConversationService
@@ -17,7 +16,6 @@ from services.installed_app_generation_service import (
     GenerationResponse,
     InstalledAppGenerationRuntime,
 )
-from services.workflow.variable_contracts import WorkflowExecutionVariables
 
 logger = logging.getLogger(__name__)
 
@@ -27,12 +25,10 @@ class AppGenerateServiceRuntime(InstalledAppGenerationRuntime):
         self,
         *,
         session_factory: sessionmaker[Session],
-        variables: WorkflowExecutionVariables,
-        runtime: AppGenerationRuntime,
+        app_generation: AppGenerateService,
     ) -> None:
         self._session_factory: sessionmaker[Session] = session_factory
-        self._variables = variables
-        self._runtime = runtime
+        self._app_generation = app_generation
 
     @override
     def generate(
@@ -50,9 +46,7 @@ class AppGenerateServiceRuntime(InstalledAppGenerationRuntime):
             conversation_id=conversation_id if isinstance(conversation_id, str) else None,
         )
         return self._run_generation(
-            lambda session: AppGenerateService.generate(
-                variables=self._variables,
-                runtime=self._runtime,
+            lambda session: self._app_generation.generate(
                 session=session,
                 app_model=app,
                 user=account,

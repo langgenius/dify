@@ -137,6 +137,7 @@ class WorkflowResponseConverter:
         return HumanInputRequiredResponse.Data(
             form_version=reason.form_version,
             form_id=reason.form_id,
+            node_execution_id=prepared.form.node_execution_id,
             node_id=node_id,
             node_title=reason.node_title,
             form_content=reason.form_content,
@@ -475,7 +476,7 @@ class WorkflowResponseConverter:
         *,
         task_id: str,
         workflow_run: WorkflowRun,
-        creator_user: Account | EndUser,
+        creator_user: Account | EndUser | None,
     ) -> WorkflowFinishStreamResponse:
         run_id = workflow_run.id
         elapsed_time = workflow_run.elapsed_time
@@ -487,6 +488,8 @@ class WorkflowResponseConverter:
         created_by: Mapping[str, object]
         user = creator_user
         match user:
+            case None:
+                created_by = {"id": workflow_run.created_by}
             case Account():
                 created_by = {
                     "id": user.id,

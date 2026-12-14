@@ -1,29 +1,28 @@
 """Composition of App use cases."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from extensions.application_services.workflow import build_app_dsl_service
+from extensions.ext_storage import storage
+from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
-from models.tool_runtime_contracts import WorkflowToolStore
 from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
 from repositories.app.api_key_repository import AppApiKeyRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
-from repositories.factory import DifyAPIRepositoryFactory
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.agent.roster_package_importer import RosterAgentPackageImporter
+from services.agent.package_resource import AgentPackageResourceImporter
+from services.agent.package_store import RosterAgentPackageImportStore
+from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.api_token_service import ApiTokenCache
 from services.app.api_key_service import AppApiKeyService
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
@@ -36,18 +35,16 @@ from services.app.import_service import AppImportService
 from services.app.query_service import AppDiscoveryService
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
+from services.app_service import AppService
 from services.app_tracing_config_service import AppTracingConfigService
 from services.evaluation_service import EvaluationService
+from services.feature_service import FeatureService
 from services.oauth_server_service import OAuthServerService
 from services.rbac.members import MemberService
 from services.recommended_app_package_service import RecommendedAppPackageService
-from services.tools.provider_queries import ToolProviders
 from services.trigger.app_trigger_service import AppTriggerPublicationService, AppTriggerService
 from services.trigger.app_trigger_store import AppTriggerStore
 from services.workflow.dsl_import import DslImportService
-
-if TYPE_CHECKING:
-    from services.data_migration.import_service import WorkflowPublisher
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,27 +60,48 @@ class AppServices:
     create_trigger_publication_service: Callable[[Session], AppTriggerPublicationService]
 
 
+def build_roster_agent_package_importer(
+    *, database_client: sessionmaker[Session], repository: RosterAgentPackageImportStore
+) -> RosterAgentPackageImporter:
+    """Share Agent App persistence; wire resource records and post-commit effects separately."""
+    return RosterAgentPackageImporter(
+        store=repository,
+        resources=AgentPackageResourceImporter(
+            store=SQLAlchemyAgentPackageResourceRepository(
+                database_client, storage_type=StorageType(dify_config.STORAGE_TYPE)
+            ),
+            storage_backend=storage,
+        ),
+        allow_premium_site_settings=FeatureService.can_import_premium_site_settings,
+        notify_created=lambda event, account_id, agent_id: AppService.notify_created_app(
+            event=event, account_id=account_id, backing_agent_id=agent_id
+        ),
+        cache_dependencies=lambda app_id, dependencies: AppDslService.cache_import_dependencies(
+            app_id=app_id, dependencies=dependencies
+        ),
+    )
+
+
 def build_app_services(
     *,
     database_client: sessionmaker[Session],
     oauth: OAuthServerService,
-    tool_providers: ToolProviders,
-    workflow_tools: WorkflowToolStore,
-    workflow_publisher: WorkflowPublisher,
     recommended_packages: RecommendedAppPackageService,
+    agent_packages: RosterAgentPackageExporter,
+    agent_repository: RosterAgentPackageImportStore,
     repository: ConsoleAppRepository,
     rbac_members: MemberService,
     tracing_configs: AppTracingConfigService,
 ) -> AppServices:
     transfers = AppTransferGateway(
         session_factory=database_client,
-        dsl_factory=build_app_dsl_service,
+        dsl_factory=AppDslService,
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=agent_packages,
+        agent_importer=build_roster_agent_package_importer(
+            database_client=database_client, repository=agent_repository
+        ),
         recommended_packages=recommended_packages,
-        workflow_tools=workflow_tools,
-        workflow_publisher=workflow_publisher,
     )
     triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
     return AppServices(
@@ -102,13 +120,11 @@ def build_app_services(
             access=EnterpriseConsoleAppAccess(members=rbac_members),
             transfers=transfers,
             creators=CreatorsPlatformGateway(oauth=oauth),
+            tracing=tracing_configs,
             lifecycle=AppLifecycleGateway(
                 session_factory=database_client,
-                tool_providers=tool_providers,
-                workflow_queries=workflow_tools,
                 stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
             ),
-            tracing=tracing_configs,
         ),
         enterprise=EnterpriseAppService(
             apps=EnterpriseAppRepository(
@@ -116,7 +132,7 @@ def build_app_services(
                 app_web_url=dify_config.APP_WEB_URL,
                 service_api_url=dify_config.SERVICE_API_URL,
             ),
-            workflow_runs=DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker=database_client),
+            workflow_runs=WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker=database_client),
             now=naive_utc_now,
         ),
         triggers=triggers,

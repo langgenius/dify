@@ -70,7 +70,7 @@ const createTriggerProvider = (
   plugin_id: 'trigger-plugin-1',
   plugin_unique_identifier: 'trigger-plugin-1@1.0.0',
   events: [createEvent('on_message', 'On Message')],
-  meta: { version: '1.0.0' } as TriggerWithProvider['meta'],
+  meta: { version: '1.0.0' },
   supported_creation_methods: [],
   ...overrides,
 })

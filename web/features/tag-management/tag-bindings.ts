@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { refreshAgentTagCatalogs } from '@/service/console/policies/shared'
 import { invalidateTaggedResources } from '@/service/console/policies/tags'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 type ApplyTagBindingsInput = {
   currentTagIds: string[]
@@ -55,9 +56,9 @@ export const useApplyTagBindingsMutation = () => {
       Promise.all([
         type === 'agent'
           ? refreshAgentTagCatalogs(consoleQuery, queryClient)
-          : queryClient.invalidateQueries({
-              queryKey: consoleQuery.tags.get.key({ type: 'query', input: { query: { type } } }),
-            }),
+          : invalidateQueryKeys(queryClient, [
+              consoleQuery.tags.get.key({ type: 'query', input: { query: { type } } }),
+            ]),
         invalidateTaggedResources(consoleQuery, queryClient, type, targetId),
       ]),
   })

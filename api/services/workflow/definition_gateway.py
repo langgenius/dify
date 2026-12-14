@@ -13,9 +13,8 @@ from machinery.context import RequestContext
 from models import App
 from models.workflow import Workflow
 from repositories.workflow.definition_repository import workflow_from_snapshot
+from services.agent.workflow_binding_service import WorkflowAgentPublishService
 from services.agent.workflow_contracts import AgentSkillReader, WorkflowAgentBindingStore
-from services.agent.workflow_publish_service import WorkflowAgentPublishService
-from services.credentials.query import CredentialQuery
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.workflow.contracts import (
     DraftSyncCommand,
@@ -46,9 +45,7 @@ class WorkflowDraftReader(Protocol):
 class WorkflowDefinitionValidator(Protocol):
     def validate_features_structure(self, app_model: App, features: dict[str, Any]) -> dict[str, Any | None]: ...
     def validate_graph_structure(self, graph: Mapping[str, Any]) -> None: ...
-    def validate_publication(
-        self, app_model: App, draft_workflow: Workflow, *, credentials: CredentialQuery
-    ) -> WorkflowKind: ...
+    def validate_publication(self, app_model: App, draft_workflow: Workflow) -> WorkflowKind: ...
 
 
 class WorkflowDefinitionGateway:
@@ -59,14 +56,12 @@ class WorkflowDefinitionGateway:
         definitions: WorkflowDefinitionReader,
         drafts: WorkflowDraftReader,
         workflows: WorkflowDefinitionValidator,
-        credentials: CredentialQuery,
         skills: AgentSkillReader,
     ) -> None:
         self._sessions = session_factory
         self._definitions = definitions
         self._drafts = drafts
         self._workflows = workflows
-        self._credentials = credentials
         self._skills = skills
 
     def prepare_sync(
@@ -110,9 +105,7 @@ class WorkflowDefinitionGateway:
         app, snapshot = self._definitions.validation_state(context, app_id)
         if snapshot is None:
             raise ValueError("No valid workflow found.")
-        kind = self._workflows.validate_publication(
-            app, workflow_from_snapshot(snapshot), credentials=self._credentials
-        )
+        kind = self._workflows.validate_publication(app, workflow_from_snapshot(snapshot))
         with self._definitions.binding_reader() as bindings:
             agents = WorkflowAgentPublishService(repository=bindings).publication_state(draft_workflow=snapshot)
         WorkflowAgentPublishService.validate_publication_state(agents, skills=self._skills)

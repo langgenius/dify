@@ -8,13 +8,12 @@ from core.tools.entities.tool_entities import ToolInvokeMessage
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent.exceptions import ToolFileNotFoundError
+from core.workflow.nodes.agent.message_transformer import AgentMessageTransformer
 from graphon.enums import BuiltinNodeTypes
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.node_events import StreamChunkEvent, StreamCompletedEvent
 from graphon.variables.segments import ArrayFileSegment
 from models import ToolFile
-from repositories.tools.workflow_repository import WorkflowToolRepository
-from services.workflow.execution.adapters.agent_message_transformer import AgentMessageTransformer
 
 
 def _file() -> File:
@@ -36,10 +35,7 @@ def _message_stream(messages: list[ToolInvokeMessage]) -> Generator[ToolInvokeMe
 
 @pytest.fixture
 def transformer(sqlite_session_factory: sessionmaker[Session]) -> AgentMessageTransformer:
-    return AgentMessageTransformer(
-        tool_file_mimetype=WorkflowToolRepository(sqlite_session_factory).tool_file_mimetype,
-        provider_icons=lambda _provider, icon: (icon, None),
-    )
+    return AgentMessageTransformer(sqlite_session_factory)
 
 
 def _run_transform(
@@ -152,7 +148,7 @@ def test_transform_promotes_serialized_file_mapping_without_tool_file_id(transfo
     )
 
     with patch(
-        "services.workflow.execution.adapters.agent_message_transformer.file_factory.build_from_mapping",
+        "core.workflow.nodes.agent.message_transformer.file_factory.build_from_mapping",
         return_value=file,
     ) as build_file:
         text, files = _run_transform(transformer, [message])
@@ -293,6 +289,47 @@ def test_transform_streams_close_tag_before_post_tool_text(transformer: AgentMes
     ]
 
     assert text_chunks == ["<think>need to search", "</think>", "visible reply", ""]
+
+
+def _variable(name: str, value: object, *, stream: bool = False) -> ToolInvokeMessage:
+    return ToolInvokeMessage(
+        type=ToolInvokeMessage.MessageType.VARIABLE,
+        message=ToolInvokeMessage.VariableMessage(variable_name=name, variable_value=value, stream=stream),
+    )
+
+
+def test_transform_closes_only_the_custom_variable_streams_it_opened(
+    transformer: AgentMessageTransformer,
+) -> None:
+    events = list(
+        transformer.transform(
+            messages=_message_stream(
+                [
+                    _variable("result", "FI", stream=True),
+                    _variable("result", "N", stream=True),
+                    _variable("summary", "one line"),
+                ]
+            ),
+            tool_info={},
+            parameters_for_log={},
+            user_id="user-id",
+            tenant_id="tenant-id",
+            conversation_id=None,
+            node_type=BuiltinNodeTypes.AGENT,
+            node_id="node-id",
+            node_execution_id="execution-id",
+        )
+    )
+    chunks = [event for event in events if isinstance(event, StreamChunkEvent)]
+
+    result_chunks = [(event.chunk, event.is_final) for event in chunks if event.selector == ["node-id", "result"]]
+    assert result_chunks == [("FI", False), ("N", False), ("", True)]
+    assert [event for event in chunks if event.selector == ["node-id", "summary"]] == []
+
+    completed = next(event for event in events if isinstance(event, StreamCompletedEvent))
+    outputs = completed.node_run_result.outputs
+    assert outputs["result"] == "FIN"
+    assert outputs["summary"] == "one line"
 
 
 def test_close_unclosed_think_tags_helper() -> None:

@@ -193,7 +193,7 @@ class AgentNode(Node[AgentNodeData]):
                 conversation_id=conversation_id,
                 node_type=self.node_type,
                 node_id=self._node_id,
-                node_execution_id=self.id,
+                node_execution_id=self.execution_id,
             )
         except PluginDaemonClientSideError as e:
             transform_error = AgentMessageTransformError(

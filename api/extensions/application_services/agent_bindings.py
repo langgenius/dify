@@ -3,7 +3,7 @@
 from sqlalchemy.orm import Session
 
 from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository
-from services.agent.workflow_publish_service import WorkflowAgentPublishService
+from services.agent.workflow_binding_service import WorkflowAgentPublishService
 
 
 def build_workflow_agent_service(session: Session) -> WorkflowAgentPublishService:

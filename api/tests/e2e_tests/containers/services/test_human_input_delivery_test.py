@@ -7,19 +7,19 @@ import httpx
 import pytest
 from flask.testing import FlaskClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 import services.remote_file_service as remote_file_service_module
+from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
 from enums.human_input import HumanInputFormKind
-from extensions.application_services.human_input import build_human_input_debug_service
 from graphon.enums import BuiltinNodeTypes
-from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.human_input import HumanInputForm, HumanInputFormRecipient, HumanInputFormUploadFile
 from models.human_input_delivery import EmailDeliveryConfig, EmailDeliveryMethod, EmailRecipients, ExternalRecipient
 from models.human_input_entities import FileInputConfig, HumanInputNodeData
 from models.model import App, AppMode, UploadFile
 from models.workflow import Workflow, WorkflowType
+from services.workflow_service import WorkflowService
 
 
 def _create_app_with_draft_workflow(
@@ -98,17 +98,6 @@ def _create_app_with_draft_workflow(
     return app, account
 
 
-def _test_delivery(
-    *, app_model: App, account: Account, node_id: str, delivery_method_id: str, session: Session
-) -> None:
-    gateway = build_human_input_debug_service(database_client=sessionmaker(session.get_bind(), expire_on_commit=False))
-    context = RequestContext("delivery-test", None, account.id, app_model.tenant_id)
-    app_id = app_model.id
-    session.expunge_all()
-    session.rollback()
-    gateway.test_delivery(context, app_id, node_id, delivery_method_id=delivery_method_id, inputs={})
-
-
 def test_human_input_delivery_test_sends_email(
     db_session_with_containers,
     monkeypatch: pytest.MonkeyPatch,
@@ -120,7 +109,8 @@ def test_human_input_delivery_test_sends_email(
     monkeypatch.setattr("services.human_input_delivery_test_service.mail.is_inited", lambda: True)
     monkeypatch.setattr("services.human_input_delivery_test_service.mail.send", send_mock)
 
-    _test_delivery(
+    service = WorkflowService()
+    service.test_human_input_delivery(
         app_model=app,
         account=account,
         node_id="human-node",
@@ -147,7 +137,7 @@ def test_human_input_delivery_test_form_accepts_file_upload(
     monkeypatch.setattr("services.human_input_delivery_test_service.mail.is_inited", lambda: True)
     monkeypatch.setattr("services.human_input_delivery_test_service.mail.send", MagicMock())
 
-    _test_delivery(
+    WorkflowService().test_human_input_delivery(
         app_model=app,
         account=account,
         node_id="human-node",
@@ -216,7 +206,7 @@ def test_human_input_delivery_test_form_accepts_remote_file_upload(
     monkeypatch.setattr("services.human_input_delivery_test_service.mail.is_inited", lambda: True)
     monkeypatch.setattr("services.human_input_delivery_test_service.mail.send", MagicMock())
 
-    _test_delivery(
+    WorkflowService().test_human_input_delivery(
         app_model=app,
         account=account,
         node_id="human-node",
@@ -277,8 +267,8 @@ def test_human_input_delivery_test_form_accepts_remote_file_upload(
     upload_file_id = upload_response.get_json()["id"]
     assert upload_response.get_json()["url"]
     assert request_mock.call_args_list == [
-        call("HEAD", url=remote_url),
-        call("GET", url=remote_url),
+        call("HEAD", url=remote_url, headers=IDENTITY_ENCODING_HEADERS),
+        call("GET", url=remote_url, headers=IDENTITY_ENCODING_HEADERS, follow_redirects=True, stream_response=True),
     ]
 
     db_session_with_containers.expire_all()

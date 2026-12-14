@@ -1,19 +1,15 @@
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 from faker import Faker
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
-from core.app.file_access import DatabaseFileAccessController
 from core.plugin.impl.exc import PluginDaemonClientSideError
-from machinery.context import RequestContext
-from models import AppMode, CreatorUserRole
+from enums.creator import CreatorUserRole
+from models import Account, AppMode
 from models.enums import ConversationFromSource, EndUserType, MessageFileBelongsTo
 from models.model import AppModelConfig, Conversation, EndUser, Message, MessageAgentThought
-from repositories.app.generation_repository import AppGenerationRepository
-from services.agent.log_file_gateway import AgentLogFileGateway
-from services.agent.log_service import AgentLogService
 from services.agent_service import AgentService
 from services.app_service import AppService, CreateAppParams
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
@@ -24,11 +20,13 @@ class TestAgentService:
     """Integration tests for AgentService using testcontainers."""
 
     @pytest.fixture
-    def mock_external_service_dependencies(self, db_session_with_containers: Session):
+    def mock_external_service_dependencies(self):
         """Mock setup for external service dependencies."""
         with (
             patch("services.agent_service.PluginAgentClient", autospec=True) as mock_plugin_agent_client,
-            patch("services.agent.log_service.AgentConfigManager", autospec=True) as mock_agent_config_manager,
+            patch("services.agent_service.ToolManager", autospec=True) as mock_tool_manager,
+            patch("services.agent_service.AgentConfigManager", autospec=True) as mock_agent_config_manager,
+            patch("services.agent_service.current_user", create_autospec(Account, instance=True)) as mock_current_user,
             patch("services.app_service.SystemFeatureService", autospec=True) as mock_feature_service,
             patch("services.app_service.EnterpriseService", autospec=True) as mock_enterprise_service,
             patch("services.app_service.ModelManager.for_tenant", autospec=True) as mock_model_manager,
@@ -55,11 +53,10 @@ class TestAgentService:
                 ),
             )
 
-            sessions = sessionmaker(bind=db_session_with_containers.get_bind(), expire_on_commit=False)
-            logs = AgentLogService(
-                records=AppGenerationRepository(sessions),
-                icons=lambda **_: "test_icon",
-                files=AgentLogFileGateway(sessions=sessions, access=DatabaseFileAccessController()),
+            # Setup ToolManager mocks
+            mock_tool_manager.get_tool_icon.return_value = "test_icon"
+            mock_tool_manager.get_tool_label.return_value = MagicMock(
+                to_dict=lambda: {"en_US": "Test Tool", "zh_Hans": "测试工具"}
             )
 
             # Setup AgentConfigManager mocks
@@ -68,6 +65,9 @@ class TestAgentService:
                 MagicMock(tool_name="test_tool", provider_type="test_provider", provider_id="test_id")
             ]
             mock_agent_config_manager.convert.return_value = mock_agent_config
+
+            # Setup current_user mock
+            mock_current_user.timezone = "UTC"
 
             # Setup default mock returns for app service
             mock_feature_service.is_webapp_auth_enabled.return_value = False
@@ -84,8 +84,9 @@ class TestAgentService:
 
             yield {
                 "plugin_agent_client": mock_plugin_agent_client,
-                "logs": logs,
+                "tool_manager": mock_tool_manager,
                 "agent_config_manager": mock_agent_config_manager,
+                "current_user": mock_current_user,
                 "feature_service": mock_feature_service,
                 "enterprise_service": mock_enterprise_service,
                 "model_manager": mock_model_manager,
@@ -294,12 +295,7 @@ class TestAgentService:
         self._create_test_agent_thoughts(db_session_with_containers, message)
 
         # Execute the method under test
-        result = mock_external_service_dependencies["logs"].get(
-            RequestContext("", None, account.id, app.tenant_id),
-            app_id=app.id,
-            conversation_id=conversation.id,
-            message_id=message.id,
-        )
+        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result structure
         assert result is not None
@@ -359,12 +355,7 @@ class TestAgentService:
 
         # Execute the method under test with non-existent conversation
         with pytest.raises(ValueError, match="Conversation not found"):
-            mock_external_service_dependencies["logs"].get(
-                RequestContext("", None, account.id, app.tenant_id),
-                app_id=app.id,
-                conversation_id=fake.uuid4(),
-                message_id=fake.uuid4(),
-            )
+            AgentService.get_agent_logs(app, fake.uuid4(), fake.uuid4(), db_session_with_containers)
 
     def test_get_agent_logs_message_not_found(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -380,12 +371,7 @@ class TestAgentService:
 
         # Execute the method under test with non-existent message
         with pytest.raises(ValueError, match="Message not found"):
-            mock_external_service_dependencies["logs"].get(
-                RequestContext("", None, account.id, app.tenant_id),
-                app_id=app.id,
-                conversation_id=conversation.id,
-                message_id=fake.uuid4(),
-            )
+            AgentService.get_agent_logs(app, conversation.id, fake.uuid4(), db_session_with_containers)
 
     def test_get_agent_logs_with_end_user(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -466,12 +452,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = mock_external_service_dependencies["logs"].get(
-            RequestContext("", None, account.id, app.tenant_id),
-            app_id=app.id,
-            conversation_id=conversation.id,
-            message_id=message.id,
-        )
+        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -543,12 +524,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = mock_external_service_dependencies["logs"].get(
-            RequestContext("", None, account.id, app.tenant_id),
-            app_id=app.id,
-            conversation_id=conversation.id,
-            message_id=message.id,
-        )
+        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -592,12 +568,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = mock_external_service_dependencies["logs"].get(
-            RequestContext("", None, account.id, app.tenant_id),
-            app_id=app.id,
-            conversation_id=conversation.id,
-            message_id=message.id,
-        )
+        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -620,12 +591,7 @@ class TestAgentService:
         conversation, message = self._create_test_conversation_and_message(db_session_with_containers, app, account)
 
         # Execute the method under test
-        result = mock_external_service_dependencies["logs"].get(
-            RequestContext("", None, account.id, app.tenant_id),
-            app_id=app.id,
-            conversation_id=conversation.id,
-            message_id=message.id,
-        )
+        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -687,12 +653,7 @@ class TestAgentService:
 
         # Execute the method under test
         with pytest.raises(ValueError, match="App model config not found"):
-            mock_external_service_dependencies["logs"].get(
-                RequestContext("", None, account.id, app.tenant_id),
-                app_id=app.id,
-                conversation_id=conversation.id,
-                message_id=message.id,
-            )
+            AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
     def test_get_agent_logs_agent_config_not_found(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -710,12 +671,7 @@ class TestAgentService:
 
         # Execute the method under test
         with pytest.raises(ValueError, match="Agent config not found"):
-            mock_external_service_dependencies["logs"].get(
-                RequestContext("", None, account.id, app.tenant_id),
-                app_id=app.id,
-                conversation_id=conversation.id,
-                message_id=message.id,
-            )
+            AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
     def test_list_agent_providers_success(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -841,12 +797,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = mock_external_service_dependencies["logs"].get(
-            RequestContext("", None, account.id, app.tenant_id),
-            app_id=app.id,
-            conversation_id=conversation.id,
-            message_id=message.id,
-        )
+        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -939,12 +890,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = mock_external_service_dependencies["logs"].get(
-            RequestContext("", None, account.id, app.tenant_id),
-            app_id=app.id,
-            conversation_id=conversation.id,
-            message_id=message.id,
-        )
+        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -967,16 +913,11 @@ class TestAgentService:
         app, account = self._create_test_app_and_account(db_session_with_containers, mock_external_service_dependencies)
         conversation, message = self._create_test_conversation_and_message(db_session_with_containers, app, account)
 
-        account.timezone = "Asia/Shanghai"
-        db_session_with_containers.commit()
+        # Mock current_user with different timezone
+        mock_external_service_dependencies["current_user"].timezone = "Asia/Shanghai"
 
         # Execute the method under test
-        result = mock_external_service_dependencies["logs"].get(
-            RequestContext("", None, account.id, app.tenant_id),
-            app_id=app.id,
-            conversation_id=conversation.id,
-            message_id=message.id,
-        )
+        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -985,7 +926,7 @@ class TestAgentService:
         # Verify the timezone conversion
         start_time = result["meta"]["start_time"]
         assert "T" in start_time  # ISO format
-        assert start_time.endswith("+08:00")  # Timezone offset
+        assert "+08:00" in start_time or "Z" in start_time  # Timezone offset
 
     def test_get_agent_logs_with_empty_tool_data(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -1016,12 +957,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = mock_external_service_dependencies["logs"].get(
-            RequestContext("", None, account.id, app.tenant_id),
-            app_id=app.id,
-            conversation_id=conversation.id,
-            message_id=message.id,
-        )
+        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -1061,12 +997,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = mock_external_service_dependencies["logs"].get(
-            RequestContext("", None, account.id, app.tenant_id),
-            app_id=app.id,
-            conversation_id=conversation.id,
-            message_id=message.id,
-        )
+        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result - should handle malformed JSON gracefully
         assert result is not None

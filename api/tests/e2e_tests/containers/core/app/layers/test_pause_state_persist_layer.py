@@ -1,7 +1,7 @@
 """Workflow pause orchestration against real Engine, PostgreSQL, Redis, and storage."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from time import perf_counter
@@ -12,15 +12,14 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
+from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
+from core.app.apps.workflow_app_runner import PreparedWorkflowRun, WorkflowBasedAppRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.system_variables import build_system_variables
-from extensions.application_services.workflow import (
-    WorkflowExecutionDependencies,
-    build_workflow_execution_dependencies,
-)
+from core.workflow.workflow_entry import WorkflowEntry
 from extensions.ext_storage import storage
 from graphon.engine.command import InMemoryChannel, PauseCommand
 from graphon.engine_events import GraphRunFailedEvent, GraphRunPausedEvent, GraphRunStartedEvent, GraphRunSucceededEvent
@@ -28,7 +27,6 @@ from graphon.enums import WorkflowExecutionStatus, WorkflowType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variable_loader import DUMMY_VARIABLE_LOADER
 from models import Account
 from models.account import Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import WorkflowRunTriggeredFrom
@@ -36,12 +34,28 @@ from models.model import AppMode
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom, WorkflowPause, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from repositories.workflow.definition_repository import workflow_snapshot
-from services.workflow.execution.adapters.workflow.app_queue_manager import WorkflowAppQueueManager
-from services.workflow.execution.adapters.workflow.app_runner import WorkflowAppRunner
-from services.workflow.execution.adapters.workflow_entry import WorkflowEntry
-from services.workflow.execution.contracts import PreparedWorkflowRun
+from services.file_adapters import build_file_service
+from services.knowledge.entities.retrieval import (
+    KnowledgeRetrievalRequest,
+    KnowledgeRetrievalResult,
+    RetrievableDataset,
+)
 from services.workflow_run_agg import WorkflowRunAgg
+
+
+class _UnusedKnowledgeRetriever:
+    def list_datasets(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> list[RetrievableDataset]:
+        del tenant_id, dataset_ids
+        raise AssertionError("pause persistence does not retrieve knowledge")
+
+    def retrieve(
+        self,
+        request: KnowledgeRetrievalRequest,
+        *,
+        request_metadata: Mapping[str, object] | None,
+    ) -> KnowledgeRetrievalResult:
+        del request, request_metadata
+        raise AssertionError("pause persistence does not retrieve knowledge")
 
 
 @dataclass
@@ -51,7 +65,6 @@ class WorkflowCase:
     account: Account
     workflow: Workflow
     run_id: str
-    runtime: WorkflowExecutionDependencies
 
     def prepare(
         self,
@@ -79,13 +92,10 @@ class WorkflowCase:
             workflow_execution_id=self.run_id,
         )
         queue = WorkflowAppQueueManager(entity.task_id, self.account.id, entity.invoke_from, AppMode.WORKFLOW)
-        runner = WorkflowAppRunner(
-            runtime=self.runtime,
-            application_generate_entity=entity,
+        runner = WorkflowBasedAppRunner(
             queue_manager=queue,
-            variable_loader=DUMMY_VARIABLE_LOADER,
-            workflow=workflow_snapshot(self.workflow),
-            system_user_id=self.account.id,
+            app_id=self.workflow.app_id,
+            knowledge_retrieval=_UnusedKnowledgeRetriever(),
         )
         variable_pool = VariablePool.from_bootstrap(
             system_variables=build_system_variables(
@@ -104,7 +114,7 @@ class WorkflowCase:
             outputs=dict(outputs or {}),
             node_run_steps=node_run_steps,
         )
-        graph = runner._graphs.build(
+        graph = runner._init_graph(
             graph_config=self.workflow.graph_dict,
             graph_runtime_state=runtime,
             workflow_id=self.workflow.id,
@@ -127,12 +137,14 @@ class WorkflowCase:
             user=self.account,
             app_id=self.workflow.app_id,
             triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            files=build_file_service(
+                session_factory=sessionmaker(bind=self.engine, expire_on_commit=False),
+            ),
         )
         commands = InMemoryChannel()
         if pause:
             commands.send_command(PauseCommand(reason="integration pause"))
         entry = WorkflowEntry(
-            human_form_reader=runner.human_form_reader,
             graph=graph,
             graph_config=self.workflow.graph_dict,
             call_depth=0,
@@ -184,14 +196,7 @@ def workflow_case(db_session_with_containers: Session) -> WorkflowCase:
     )
     session.add(workflow)
     session.commit()
-    return WorkflowCase(
-        session,
-        engine,
-        account,
-        workflow,
-        str(uuid4()),
-        build_workflow_execution_dependencies(sessionmaker(engine)),
-    )
+    return WorkflowCase(session, engine, account, workflow, str(uuid4()))
 
 
 def test_complete_pause_flow_with_real_dependencies(workflow_case: WorkflowCase) -> None:

@@ -6,10 +6,19 @@ import { renderWithConsoleQuery } from '@/test/console/query-data'
 import InstallPluginMenu from '../install-plugin-menu'
 
 const { upload } = vi.hoisted(() => ({ upload: vi.fn() }))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  uploadFile: upload,
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.upload.pkg.post': (input: { body: { pkg: File } }) =>
+        upload(input.body.pkg, false),
+      'workspaces.current.plugin.upload.bundle.post': (input: { body: { bundle: File } }) =>
+        upload(input.body.bundle, true),
+    }),
+  }
+})
 // Catalog invalidation is independent of choosing and closing an installer.
 vi.mock('../../install-plugin/hooks/use-refresh-plugin-list', () => ({
   default: () => ({ refreshPluginList: vi.fn() }),

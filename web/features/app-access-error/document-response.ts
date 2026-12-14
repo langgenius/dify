@@ -102,6 +102,7 @@ export async function getWebAppDocumentResponse(request: NextRequest, requestHea
     )
       return unavailable()
     url.searchParams.set('appCode', decodeURIComponent(address.code))
+    // oxlint-disable-next-line no-restricted-globals -- Pre-render proxy queries the external Gateway preflight URL with strict size, redirect, and timeout bounds.
     const response = await fetch(url, {
       method: 'GET',
       headers: { Accept: 'application/json', 'X-Forwarded-For': clientIp },
