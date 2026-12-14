@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define how a workspace installs, upgrades, and uninstalls plugins, who may perform each operation, and how Cloud and Enterprise editions extend those rules. Community deployments enforce workspace-level plugin permissions. Cloud deployments additionally restrict local plugin package uploads/installations, GitHub release package operations, and remote plugin debugging to paid subscription plans. Enterprise deployments add RBAC authorization when enabled, a deployment-wide installation policy resolved from the Enterprise control plane, and a pre-uninstall retention notification to the Enterprise plugin manager. Marketplace package fetches, installations, and upgrades always verify plugin signatures so unsigned cached packages cannot bypass through Marketplace routes. Note: install-task listing and deletion routes currently lack an RBAC permission check when RBAC is enabled, and GitHub upgrades and bundle uploads currently skip verification-category rechecks (known gaps tracked separately). Plugin identifiers and package names in examples are synthetic.
+Define how a workspace installs, upgrades, and uninstalls plugins, who may perform each operation, and how Cloud and Enterprise editions extend those rules. Community deployments enforce workspace-level plugin permissions. Cloud deployments additionally restrict local plugin package uploads/installations, GitHub release package operations, and remote plugin debugging to paid subscription plans, and always verify plugin signatures on Marketplace package fetches, installations, and upgrades so unsigned cached packages cannot bypass through Marketplace routes. Enterprise deployments add RBAC authorization when enabled, a deployment-wide installation policy resolved from the Enterprise control plane, and a pre-uninstall retention notification to the Enterprise plugin manager. Note: install-task listing and deletion routes currently lack an RBAC permission check when RBAC is enabled, and GitHub upgrades and bundle uploads currently skip verification-category rechecks (known gaps tracked separately). Plugin identifiers and package names in examples are synthetic.
 
 ## Requirements
 
@@ -29,19 +29,25 @@ A workspace SHALL install plugins from the Marketplace, a GitHub release package
 
 ### Requirement: Verify plugin signatures on all Marketplace operations
 
-Marketplace package fetches, installations, and upgrades SHALL always require signature verification when uploading downloaded packages to the plugin daemon and SHALL reject any downloaded or cached package that lacks a verified signature before creating an install or upgrade task.
+On Cloud deployments, Marketplace package fetches, installations, and upgrades SHALL always require signature verification when uploading downloaded packages to the plugin daemon and SHALL reject any downloaded or cached package that lacks a verified signature before creating an install or upgrade task. Community and Enterprise deployments SHALL keep their existing `restrict_to_marketplace_only` signature setting and installation-scope checks without forcing Marketplace signature verification when not configured.
 
 #### Scenario: Marketplace install verifies downloaded package signatures
 
-- **GIVEN** `MARKETPLACE_ENABLED` is on and a Marketplace package is not yet cached by the daemon
+- **GIVEN** a Cloud deployment with `MARKETPLACE_ENABLED` on and a Marketplace package is not yet cached by the daemon
 - **WHEN** a permitted member fetches, installs, or upgrades it through a Marketplace endpoint
 - **THEN** the downloaded package is uploaded with signature verification enabled and any unsigned package is rejected before installation or upgrade
 
 #### Scenario: Marketplace routes reject unsigned cached packages
 
-- **GIVEN** `MARKETPLACE_ENABLED` is on and an unsigned package is already cached by the daemon
+- **GIVEN** a Cloud deployment with `MARKETPLACE_ENABLED` on and an unsigned package is already cached by the daemon
 - **WHEN** a member fetches, installs, or upgrades that identifier through a Marketplace endpoint
 - **THEN** the request is rejected with a signature verification error and no install or upgrade task is created
+
+#### Scenario: Non-Cloud Marketplace routes preserve existing signature policy
+
+- **GIVEN** a Community or Enterprise deployment with `MARKETPLACE_ENABLED` on and `restrict_to_marketplace_only` off
+- **WHEN** a permitted member fetches, installs, or upgrades a package through a Marketplace endpoint
+- **THEN** uploaded packages follow `restrict_to_marketplace_only` and unsigned packages are not rejected solely for lacking a Marketplace signature when permitted by the installation scope
 
 ### Requirement: Restrict local plugin package installation to paid Cloud workspaces
 

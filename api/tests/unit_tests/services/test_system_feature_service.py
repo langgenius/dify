@@ -502,6 +502,24 @@ def test_get_plugin_installation_permission_defaults_to_all_for_non_enterprise(
     assert permission.restrict_to_marketplace_only is False
 
 
+@pytest.mark.parametrize(
+    ("edition", "expected"),
+    [
+        (DeploymentEdition.CLOUD, True),
+        (DeploymentEdition.COMMUNITY, False),
+        (DeploymentEdition.ENTERPRISE, False),
+    ],
+)
+def test_requires_marketplace_plugin_signature_verification_is_cloud_only(
+    config_overrides: Callable[..., None],
+    edition: DeploymentEdition,
+    expected: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
+
+    assert SystemFeatureService.requires_marketplace_plugin_signature_verification() is expected
+
+
 def test_get_plugin_installation_permission_parses_enterprise_policy(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],

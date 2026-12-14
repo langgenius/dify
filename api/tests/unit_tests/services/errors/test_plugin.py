@@ -294,6 +294,7 @@ class TestUpgradePluginWithMarketplace:
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
     ) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = True
         installer = mock_installer_cls.return_value
         installer.fetch_plugin_manifest.side_effect = RuntimeError("not found")
         mock_download.return_value = b"pkg-bytes"
@@ -322,6 +323,7 @@ class TestUpgradePluginWithMarketplace:
         mock_download: MagicMock,
     ) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = True
         installer = mock_installer_cls.return_value
         installer.fetch_plugin_manifest.return_value = MagicMock()
         decode_resp = MagicMock()
@@ -344,6 +346,7 @@ class TestUpgradePluginWithMarketplace:
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
     ) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = True
         installer = mock_installer_cls.return_value
         installer.fetch_plugin_manifest.side_effect = RuntimeError("not found")
         mock_download.return_value = b"pkg-bytes"
@@ -356,6 +359,35 @@ class TestUpgradePluginWithMarketplace:
 
         installer.upload_pkg.assert_called_once_with("t1", b"pkg-bytes", verify_signature=True)
         installer.upgrade_plugin.assert_not_called()
+
+    @pytest.mark.parametrize("restrict_to_marketplace", [False, True])
+    @patch("core.plugin.plugin_service.download_plugin_pkg")
+    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("core.plugin.plugin_service.PluginInstaller")
+    # spec: plugin-management/non-cloud-marketplace-routes-preserve-existing-signature-policy
+    def test_non_cloud_preserves_restrict_to_marketplace_signature_policy(
+        self,
+        mock_installer_cls: MagicMock,
+        mock_fs: MagicMock,
+        mock_download: MagicMock,
+        restrict_to_marketplace: bool,
+    ) -> None:
+        mock_fs.get_plugin_installation_permission.return_value = _make_permission(
+            restrict_to_marketplace=restrict_to_marketplace
+        )
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = False
+        installer = mock_installer_cls.return_value
+        installer.fetch_plugin_manifest.side_effect = RuntimeError("not found")
+        mock_download.return_value = b"pkg-bytes"
+        upload_resp = MagicMock()
+        upload_resp.verification = None
+        installer.upload_pkg.return_value = upload_resp
+        installer.upgrade_plugin.return_value = MagicMock()
+
+        PluginService.upgrade_plugin_with_marketplace("t1", "old-uid", "new-uid")
+
+        installer.upload_pkg.assert_called_once_with("t1", b"pkg-bytes", verify_signature=restrict_to_marketplace)
+        installer.upgrade_plugin.assert_called_once()
 
     @pytest.mark.parametrize(
         "scope",
@@ -470,6 +502,7 @@ class TestInstallFromMarketplacePkg:
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
     ) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = True
         installer = mock_installer_cls.return_value
         installer.fetch_plugin_manifest.side_effect = RuntimeError("not found")
         mock_download.return_value = b"pkg"
@@ -493,6 +526,7 @@ class TestInstallFromMarketplacePkg:
     @patch("core.plugin.plugin_service.PluginInstaller")
     def test_uses_cached_when_already_downloaded(self, mock_installer_cls: MagicMock, mock_fs: MagicMock) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = True
         installer = mock_installer_cls.return_value
         installer.fetch_plugin_manifest.return_value = MagicMock()
         decode_resp = MagicMock()
@@ -516,6 +550,7 @@ class TestInstallFromMarketplacePkg:
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
     ) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = True
         installer = mock_installer_cls.return_value
         installer.fetch_plugin_manifest.return_value = MagicMock()
         decode_resp = MagicMock()
@@ -537,6 +572,7 @@ class TestInstallFromMarketplacePkg:
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
     ) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = True
         installer = mock_installer_cls.return_value
         installer.fetch_plugin_manifest.side_effect = RuntimeError("not found")
         mock_download.return_value = b"pkg"
@@ -549,6 +585,57 @@ class TestInstallFromMarketplacePkg:
 
         installer.upload_pkg.assert_called_once_with("t1", b"pkg", verify_signature=True)
         installer.install_from_identifiers.assert_not_called()
+
+    @pytest.mark.parametrize("restrict_to_marketplace", [False, True])
+    @patch("core.plugin.plugin_service.download_plugin_pkg")
+    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("core.plugin.plugin_service.PluginInstaller")
+    # spec: plugin-management/non-cloud-marketplace-routes-preserve-existing-signature-policy
+    def test_non_cloud_preserves_restrict_to_marketplace_signature_policy(
+        self,
+        mock_installer_cls: MagicMock,
+        mock_fs: MagicMock,
+        mock_download: MagicMock,
+        restrict_to_marketplace: bool,
+    ) -> None:
+        mock_fs.get_plugin_installation_permission.return_value = _make_permission(
+            restrict_to_marketplace=restrict_to_marketplace
+        )
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = False
+        installer = mock_installer_cls.return_value
+        installer.fetch_plugin_manifest.side_effect = RuntimeError("not found")
+        mock_download.return_value = b"pkg"
+        upload_resp = MagicMock()
+        upload_resp.verification = None
+        upload_resp.unique_identifier = "resolved-uid"
+        installer.upload_pkg.return_value = upload_resp
+        installer.install_from_identifiers.return_value = "task-id"
+
+        result = PluginService.install_from_marketplace_pkg("t1", ["uid-1"])
+
+        assert result == "task-id"
+        installer.upload_pkg.assert_called_once_with("t1", b"pkg", verify_signature=restrict_to_marketplace)
+        installer.install_from_identifiers.assert_called_once()
+
+    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("core.plugin.plugin_service.PluginInstaller")
+    # spec: plugin-management/non-cloud-marketplace-routes-preserve-existing-signature-policy
+    def test_non_cloud_allows_unsigned_cached_pkg_under_all_scope(
+        self, mock_installer_cls: MagicMock, mock_fs: MagicMock
+    ) -> None:
+        mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = False
+        installer = mock_installer_cls.return_value
+        installer.fetch_plugin_manifest.return_value = MagicMock()
+        decode_resp = MagicMock()
+        decode_resp.verification = None
+        installer.decode_plugin_from_identifier.return_value = decode_resp
+        installer.install_from_identifiers.return_value = "task-id"
+
+        result = PluginService.install_from_marketplace_pkg("t1", ["uid-1"])
+
+        assert result == "task-id"
+        installer.install_from_identifiers.assert_called_once()
 
     @patch("core.plugin.plugin_service.download_plugin_pkg")
     @patch("core.plugin.plugin_service.SystemFeatureService")
@@ -583,6 +670,7 @@ class TestFetchMarketplacePkg:
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
     ) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = True
         installer = mock_installer_cls.return_value
         installer.fetch_plugin_manifest.side_effect = RuntimeError("not found")
         mock_download.return_value = b"pkg"
@@ -607,6 +695,7 @@ class TestFetchMarketplacePkg:
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
     ) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = True
         installer = mock_installer_cls.return_value
         installer.fetch_plugin_manifest.return_value = MagicMock()
         decode_resp = MagicMock()
@@ -618,6 +707,23 @@ class TestFetchMarketplacePkg:
 
         mock_download.assert_not_called()
         installer.upload_pkg.assert_not_called()
+
+    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("core.plugin.plugin_service.PluginInstaller")
+    # spec: plugin-management/non-cloud-marketplace-routes-preserve-existing-signature-policy
+    def test_non_cloud_returns_cached_manifest_without_extra_decode(
+        self, mock_installer_cls: MagicMock, mock_fs: MagicMock
+    ) -> None:
+        mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        mock_fs.requires_marketplace_plugin_signature_verification.return_value = False
+        installer = mock_installer_cls.return_value
+        manifest = MagicMock()
+        installer.fetch_plugin_manifest.return_value = manifest
+
+        result = PluginService.fetch_marketplace_pkg("t1", "uid-1")
+
+        assert result is manifest
+        installer.decode_plugin_from_identifier.assert_not_called()
 
 
 class TestUninstall:
