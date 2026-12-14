@@ -47,6 +47,7 @@ from controllers.console.agent.composer import (
     WorkflowAgentComposerValidateApi,
 )
 from controllers.console.agent.roster import (
+    AgentApiKeyListApi,
     AgentAppApi,
     AgentAppCopyApi,
     AgentAppListApi,
@@ -272,6 +273,7 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
         api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
         api.add_resource(AgentApiAccessApi, "/agent/<uuid:agent_id>/api-access")
         api.add_resource(AgentApiStatusApi, "/agent/<uuid:agent_id>/api-enable")
+        api.add_resource(AgentApiKeyListApi, "/agent/<uuid:agent_id>/api-keys")
         api.add_resource(AgentAppListApi, "/agent")
         api.add_resource(AgentInviteOptionsApi, "/agent/invite-options")
         api.add_resource(AgentLogsApi, "/agent/<uuid:agent_id>/logs")
@@ -381,6 +383,17 @@ def test_setting_access_is_committed_before_event_and_notifies_only_on_change(ha
         assert app is not None
         assert app.updated_by == harness.account_id
         assert not app.enable_api
+
+
+def test_quota_disabled_agent_retains_key_management(harness: Harness) -> None:
+    agent_id, app_id = harness.create_agent(published=True)
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, agent_id).status = AgentStatus.DISABLED
+        session.add(ApiToken(type=ApiTokenType.APP, token="existing", app_id=app_id, tenant_id=harness.tenant_id))
+
+    response = harness.client.get(f"/console/api/agent/{agent_id}/api-keys", headers=harness.headers)
+    assert response.status_code == HTTPStatus.OK
+    assert len(response.get_json()["data"]) == 1
 
 
 def test_quota_disabled_agent_is_not_reported_as_missing(harness: Harness) -> None:

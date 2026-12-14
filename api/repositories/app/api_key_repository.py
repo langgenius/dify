@@ -9,7 +9,6 @@ from core.agent.publish_visibility import workflow_callable_active_snapshot_filt
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentScope, AgentStatus
 from models.enums import ApiTokenType, AppStatus
 from models.model import ApiToken, App, AppMode
-from repositories.agent.console_visibility import resolve_console_agent
 from services.app.api_key_service import AppApiKeyAccessState, AppApiKeyStore
 from services.auth.api_key_contracts import (
     ApiKeyLimitExceededError,
@@ -26,8 +25,7 @@ class AppApiKeyRepository(AppApiKeyStore):
     @override
     def resolve_agent_app_id(self, workspace_id: str, agent_id: str) -> str:
         with self._session_factory() as session:
-            app_id = resolve_console_agent(
-                session,
+            app_id = session.scalar(
                 select(App.id)
                 .join(Agent, Agent.app_id == App.id)
                 .where(
@@ -39,7 +37,7 @@ class AppApiKeyRepository(AppApiKeyStore):
                     Agent.scope == AgentScope.ROSTER,
                     Agent.source.in_(APP_BACKED_AGENT_SOURCES),
                     Agent.status != AgentStatus.ARCHIVED,
-                ),
+                )
             )
             if app_id is None:
                 raise ApiKeyResourceNotFoundError("Agent not found.")
