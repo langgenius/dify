@@ -278,3 +278,20 @@ def test_delete_drops_table(myscale_module):
     vector.delete()
 
     vector._client.command.assert_called_once_with("DROP TABLE IF EXISTS dify.collection_1")
+
+
+def test_search_populates_metadata_score(myscale_module):
+    vector = myscale_module.MyScaleVector("collection_1", _config(myscale_module))
+    vector._client.query.return_value = SimpleNamespace(
+        named_results=lambda: [{"text": "doc-asc", "vector": [0.1], "metadata": {"doc_id": "1"}, "dist": 0.2}]
+    )
+    docs_asc = vector._search("distance(vector, [0.1])", myscale_module.SortOrder.ASC, top_k=1)
+    assert len(docs_asc) == 1
+    assert docs_asc[0].metadata["score"] == pytest.approx(0.8)
+
+    vector._client.query.return_value = SimpleNamespace(
+        named_results=lambda: [{"text": "doc-desc", "vector": [0.1], "metadata": {"doc_id": "2"}, "dist": 0.9}]
+    )
+    docs_desc = vector._search("distance(vector, [0.1])", myscale_module.SortOrder.DESC, top_k=1)
+    assert len(docs_desc) == 1
+    assert docs_desc[0].metadata["score"] == pytest.approx(0.9)

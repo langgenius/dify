@@ -310,3 +310,13 @@ def test_relyt_factory_existing_and_generated_collection(monkeypatch: pytest.Mon
     assert vector_cls.call_args_list[0].kwargs["collection_name"] == "EXISTING_COLLECTION"
     assert vector_cls.call_args_list[1].kwargs["collection_name"] == "AUTO_COLLECTION"
     assert dataset_without_index.index_struct is not None
+
+
+def test_relyt_search_by_vector_populates_metadata_score(monkeypatch: pytest.MonkeyPatch) -> None:
+    vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
+    doc = Document(page_content="hello", metadata={"doc_id": "1"})
+    monkeypatch.setattr(vector, "similarity_search_with_score_by_vector", lambda *args, **kwargs: [(doc, 0.2)])
+
+    results = vector.search_by_vector([0.1, 0.2], top_k=1, score_threshold=0.5)
+    assert len(results) == 1
+    assert results[0].metadata["score"] == pytest.approx(0.8)
