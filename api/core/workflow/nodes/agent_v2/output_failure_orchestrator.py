@@ -177,6 +177,7 @@ def retry_idempotency_key(
     workflow_run_id: str | None,
     node_execution_id: str,
     attempt: int,
+    node_retry: int = 0,
 ) -> str:
     """Compute the Agent backend ``idempotency_key`` for a given attempt.
 
@@ -184,8 +185,13 @@ def retry_idempotency_key(
     backend's protocol-level dedup doesn't return the previous run's id.
     First attempt (attempt=0) matches the pre-stage-4 key shape so logs stay
     backward compatible.
+
+    ``node_retry`` counts the node-level retries, which run the node again under
+    the same execution id and start over at attempt 0.
     """
     base = f"{workflow_run_id}:{node_execution_id}" if workflow_run_id else node_execution_id
+    if node_retry > 0:
+        base = f"{base}:node-retry-{node_retry}"
     if attempt <= 0:
         return base
     return f"{base}:retry-{attempt}"

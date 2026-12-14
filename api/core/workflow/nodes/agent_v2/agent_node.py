@@ -154,6 +154,27 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         self._session_store = session_store
         self._root_runtime_state = root_runtime_state if root_runtime_state is not None else runtime_state
         self._root_graph_config = root_graph_config if root_graph_config is not None else init_params.graph_config
+        # Kept on the node so that a node-level retry does not get a new allowance.
+        self._tool_call_limits: dict[str, ToolCallLimitSnapshot] = {}
+
+    @property
+    @override
+    def retry(self) -> bool:
+        return self.node_data.retry_config.retry_enabled
+
+    def _node_retry_count(self) -> int:
+        """How many times the engine has run this execution again. Outside an engine run there are no retries."""
+        execution = self.runtime_state.graph_execution
+        if not isinstance(execution, GraphExecution):
+            return 0
+        return next(
+            (
+                state.retry_count
+                for state in execution.node_executions.copy().values()
+                if state.execution_id == self.execution_id
+            ),
+            0,
+        )
 
     def _session_branch_id(self) -> str:
         """Name a parallel branch from the engine's public container ledger.
@@ -261,9 +282,9 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         Pre: the graph was captured for this run and its caller row is persisted.
         Post: policy, history, and working resources share the same scope; a
         resumed execution retains its persisted settings despite draft edits.
-        Output-validation retries retain the latest session state and cumulative
-        tool allowance only within this node execution.
-        Runtime failures follow the existing node failure path.
+        Output-validation retries and node-level retries retain the latest session
+        state and cumulative tool allowance only within this node execution.
+        Runtime failures follow the node's retry and failure settings.
         """
         dify_ctx = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))
         workflow_id = self.init_params.workflow_id
@@ -379,7 +400,10 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         # ──── Retry loop (Stage 4 §7) ────
         attempt = 0
         current_session_snapshot = stored_session.session_snapshot
-        accumulated_tool_call_limits: dict[str, ToolCallLimitSnapshot] = {}
+        node_retry = self._node_retry_count()
+        if node_retry == 0:
+            self._tool_call_limits = {}
+        accumulated_tool_call_limits = self._tool_call_limits
         retry_failures: tuple[FailedOutput, ...] = ()
         while True:
             try:
@@ -397,6 +421,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                         binding_id=stored_session.binding_id,
                         backend_binding_ref=stored_session.backend_binding_ref,
                         attempt=attempt,
+                        node_retry=node_retry,
                         session_snapshot=current_session_snapshot,
                         initial_tool_call_limits=accumulated_tool_call_limits.copy(),
                         retry_failures=retry_failures,
@@ -484,8 +509,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                         metadata=metadata,
                     )
             if exhausted is not None:
-                # Streaming error / unexpected end — surface immediately without
-                # retrying because the failure is transport-level.
+                # Streaming error / unexpected end — a transport-level failure,
+                # left to the node-level retry instead of the output retries.
                 yield exhausted
                 return
             if terminal_event is None:

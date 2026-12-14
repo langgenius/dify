@@ -178,12 +178,14 @@ export const getNodesWithSameDefaultDataType = (
   return nodes.filter((node) => node.data.type === dataType)
 }
 
-export const hasRetryNode = (nodeType?: BlockEnum) => {
+export const hasRetryNode = (data: CommonNodeType) => {
   return (
-    nodeType === BlockEnum.LLM ||
-    nodeType === BlockEnum.Tool ||
-    nodeType === BlockEnum.HttpRequest ||
-    nodeType === BlockEnum.Code
+    data.type === BlockEnum.LLM ||
+    data.type === BlockEnum.Tool ||
+    data.type === BlockEnum.HttpRequest ||
+    data.type === BlockEnum.Code ||
+    // Legacy and external agents have the same type, and cannot retry.
+    isAgentV2NodeData(data)
   )
 }
 

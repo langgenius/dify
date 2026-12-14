@@ -828,7 +828,7 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
             )}
             <div>{panelChildren}</div>
             <Split />
-            {hasRetryNode(data.type) && <RetryOnPanel id={id} data={data} />}
+            {hasRetryNode(data) && <RetryOnPanel id={id} data={data} />}
             {hasErrorHandleNode(data.type) && <ErrorHandleOnPanel id={id} data={data} />}
             {!!availableNextBlocks.length && (
               <div className="border-t-[0.5px] border-divider-regular p-4">

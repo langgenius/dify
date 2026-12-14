@@ -222,6 +222,20 @@ def test_idempotency_key_appends_retry_attempt_for_retries() -> None:
     )
 
 
+def test_idempotency_key_tells_node_retries_from_output_retries() -> None:
+    keys = [
+        retry_idempotency_key(workflow_run_id="run-1", node_execution_id="node-exec-1", attempt=attempt, node_retry=n)
+        for n in (0, 1)
+        for attempt in (0, 1)
+    ]
+    assert keys == [
+        "run-1:node-exec-1",
+        "run-1:node-exec-1:retry-1",
+        "run-1:node-exec-1:node-retry-1",
+        "run-1:node-exec-1:node-retry-1:retry-1",
+    ]
+
+
 def test_idempotency_key_handles_missing_workflow_run_id() -> None:
     assert retry_idempotency_key(workflow_run_id=None, node_execution_id="node-exec-9", attempt=0) == "node-exec-9"
     assert (
