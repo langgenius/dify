@@ -15,6 +15,7 @@ import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginEntity } from '@/test/fixtures/plugin'
+import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { PluginCategoryEnum } from '../../types'
 import { PluginPageContext } from '../context'
 import PluginsPanel from '../plugins-panel'
@@ -165,13 +166,16 @@ function Harness({
     </ContextSelectorProvider>
   )
 }
+
+const render = createNuqsTestRenderer(renderWithConsoleQuery)
+
 const renderPanel = async (
   props: ComponentProps<typeof PluginsPanel> = {},
   filters = initialFilters,
   marketplace = true,
   selection?: PluginPageSelection,
 ) => {
-  const result = renderWithConsoleQuery(
+  const result = render(
     <Harness filters={filters} selection={selection}>
       <PluginsPanel {...props} />
     </Harness>,
