@@ -1,7 +1,6 @@
 import type { AgentLogConversationItemResponse } from '@dify/contracts/api/console/agent/types.gen'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { DrawerTrigger } from '@langgenius/dify-ui/drawer'
 import { useTranslation } from 'react-i18next'
-import { showOnlyWhenTruncated } from '@/features/logs/log-cell-tooltip'
 import {
   LogCellPlaceholder,
   LogCellText,
@@ -10,6 +9,7 @@ import {
   LogTable,
   LogTableHead,
   LogTableRow,
+  LogTitleButton,
 } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -95,23 +95,13 @@ function AgentLogsTableBody({
           key={log.id}
           selected={selectedLogId === log.id}
           unreadLabel={log.unread ? unreadLabel : undefined}
-          onClick={() => onOpenLog(log)}
         >
           <td>
-            <Tooltip disabled={!log.title} onOpenChange={showOnlyWhenTruncated}>
-              <TooltipTrigger
-                type="button"
-                className="block w-full truncate rounded-sm text-start system-sm-medium text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onOpenLog(log)
-                }}
-              >
-                {log.title || <LogCellPlaceholder />}
-                {!log.title && <span className="sr-only"> {log.conversation_id}</span>}
-              </TooltipTrigger>
-              <TooltipContent>{log.title}</TooltipContent>
-            </Tooltip>
+            <LogTitleButton
+              value={log.title}
+              fallbackId={log.conversation_id}
+              render={<DrawerTrigger onClick={() => onOpenLog(log)} />}
+            />
           </td>
           <td>
             <LogSourceCell source={log.source} />

@@ -3,6 +3,7 @@ import type {
   AgentLogSourceListResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
+import { Drawer } from '@langgenius/dify-ui/drawer'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
@@ -112,33 +113,35 @@ it('keeps timestamps readable and reveals truncated agent log text without openi
   const screen = await render(
     <Providers>
       <I18nextProvider i18n={await createLogsI18n()}>
-        <AgentLogsTable
-          agentId={TEST_AGENT_ID}
-          logs={[
-            {
-              id: 'log-1',
-              conversation_id: 'conversation-1',
-              title,
-              end_user_id: endUserId,
-              source: {
-                type: 'webapp',
-                app_id: TEST_APP_ID,
-                id: `webapp:${TEST_APP_ID}`,
-                app_name: source,
+        <Drawer>
+          <AgentLogsTable
+            agentId={TEST_AGENT_ID}
+            logs={[
+              {
+                id: 'log-1',
+                conversation_id: 'conversation-1',
+                title,
+                end_user_id: endUserId,
+                source: {
+                  type: 'webapp',
+                  app_id: TEST_APP_ID,
+                  id: `webapp:${TEST_APP_ID}`,
+                  app_name: source,
+                },
+                status: 'success',
+                unread: true,
+                message_count: 1,
+                user_rate: 0,
+                created_at: 1700000000,
+                updated_at: 1700000060,
               },
-              status: 'success',
-              unread: true,
-              message_count: 1,
-              user_rate: 0,
-              created_at: 1700000000,
-              updated_at: 1700000060,
-            },
-          ]}
-          isPending={false}
-          isPlaceholderData={false}
-          sort={{ field: 'created_at', order: 'desc' }}
-          onOpenLog={onOpenLog}
-        />
+            ]}
+            isPending={false}
+            isPlaceholderData={false}
+            sort={{ field: 'created_at', order: 'desc' }}
+            onOpenLog={onOpenLog}
+          />
+        </Drawer>
       </I18nextProvider>
     </Providers>,
   )

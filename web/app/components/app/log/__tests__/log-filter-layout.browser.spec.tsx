@@ -1,5 +1,5 @@
 import type { ConversationWithSummary } from '@dify/contracts/api/console/apps/types.gen'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -137,6 +137,21 @@ it('clears only the opened conversation marker after the detail succeeds, even w
   await second.getByText('Conversation 2').click()
   await expect.element(second.getByRole('cell', unread)).not.toBeInTheDocument()
   await expect.element(screen.getByRole('dialog')).toBeVisible()
+})
+
+it('keeps the conversation title in view when opening and closing a narrow table row by keyboard', async () => {
+  await page.viewport(520, 740)
+  const screen = await renderLogs(TEST_APP_ID)
+  const viewport = screen.getByRole('region', { name: appLog.title })
+  const trigger = viewport.getByRole('row', { name: /Conversation 1\b/ }).getByRole('button')
+  await expect.element(trigger).toBeVisible()
+  trigger.element().focus()
+  expect(viewport.element().scrollLeft).toBe(0)
+  await userEvent.keyboard('{Enter}')
+  await expect.element(screen.getByRole('dialog')).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(trigger).toHaveFocus()
+  expect(viewport.element().scrollLeft).toBe(0)
 })
 
 it('distinguishes zero messages from missing conversation data', async () => {

@@ -30,6 +30,7 @@ import {
   LogTable,
   LogTableHead,
   LogTableRow,
+  LogTitleButton,
 } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -172,16 +173,12 @@ const ConversationList = ({
                   key={log.id}
                   selected={activeConversationId === log.id}
                   unreadLabel={log.read_at ? undefined : unreadLabel}
-                  onClick={(event) => {
-                    if ((event.target as HTMLElement).closest('button, a')) return
-                    event.currentTarget
-                      .querySelector<HTMLButtonElement>('button[data-log-detail-trigger]')
-                      ?.click()
-                  }}
                 >
                   <td>
-                    <LogCellText
+                    <LogTitleButton
                       value={leftValue}
+                      fallbackId={log.id}
+                      render={<DialogTrigger onClick={() => handleRowClick(log)} />}
                       className={'annotated' in log && log.annotated ? 'bg-orange-100' : undefined}
                     />
                   </td>
@@ -224,20 +221,11 @@ const ConversationList = ({
                     )}
                   </td>
                   <td className="whitespace-nowrap">
-                    <DialogTrigger
-                      data-log-detail-trigger
-                      className="w-full rounded-sm text-start"
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        handleRowClick(log)
-                      }}
-                    >
-                      {log.created_at == null ? (
-                        <LogCellPlaceholder />
-                      ) : (
-                        formatTime(log.created_at, dateTimeFormat)
-                      )}
-                    </DialogTrigger>
+                    {log.created_at == null ? (
+                      <LogCellPlaceholder />
+                    ) : (
+                      formatTime(log.created_at, dateTimeFormat)
+                    )}
                   </td>
                 </LogTableRow>
               )

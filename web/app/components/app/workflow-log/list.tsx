@@ -113,22 +113,12 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
               const run = log.workflow_run
               const endUser = log.created_by_end_user?.session_id || log.created_by_account?.name
               return (
-                <LogTableRow
-                  key={log.id}
-                  selected={currentLog?.id === log.id}
-                  onClick={(event) => {
-                    if ((event.target as HTMLElement).closest('button, a')) return
-                    event.currentTarget
-                      .querySelector<HTMLButtonElement>('button[data-log-detail-trigger]')
-                      ?.click()
-                  }}
-                >
+                <LogTableRow key={log.id} selected={currentLog?.id === log.id}>
                   <td className="whitespace-nowrap">
                     <DrawerTrigger
                       data-log-detail-trigger
                       className="w-full rounded-sm text-start"
-                      onClick={(event) => {
-                        event.stopPropagation()
+                      onClick={() => {
                         setCurrentLog(log)
                         setShowDrawer(true)
                       }}

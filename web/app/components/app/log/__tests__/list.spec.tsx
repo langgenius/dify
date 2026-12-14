@@ -312,11 +312,11 @@ it.each(['keyboard', 'row'])(
   async (opening) => {
     const user = userEvent.setup()
     const { onUrlUpdate } = renderConversationList()
-    const trigger = within(screen.getByRole('row', { name: /hello world/ })).getByRole('button')
+    const trigger = screen.getByRole('button', { name: 'hello world' })
     if (opening === 'keyboard') {
       trigger.focus()
       await user.keyboard('{Enter}')
-    } else await user.click(screen.getByText('hello world'))
+    } else await user.click(screen.getByText('demo-user'))
     await screen.findByText('Assistant reply message-1')
     await user.keyboard('{Escape}')
     await waitFor(() =>
@@ -788,7 +788,7 @@ describe('Intent prefetching', () => {
       searchParams: '',
     })
     const row = screen.getByRole('row', { name: rowPattern })
-    const triggerButton = within(row).getByRole('button')
+    const triggerButton = within(row).getByRole('button', { name: rowPattern })
 
     vi.useFakeTimers()
     try {

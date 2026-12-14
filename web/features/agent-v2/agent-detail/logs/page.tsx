@@ -225,21 +225,6 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
         </div>
       </header>
 
-      <div className="min-h-40 flex-1 pt-2 pb-3 lg:min-h-0">
-        <AgentLogsTable
-          agentId={agentId}
-          logs={logs}
-          isPending={logsQuery.isPending}
-          isPlaceholderData={logsQuery.isPlaceholderData}
-          selectedLogId={selectedLog?.id}
-          sort={sort}
-          onOpenLog={setSelectedLog}
-          onRetry={
-            logsQuery.isError && !logsQuery.isFetching ? () => void logsQuery.refetch() : undefined
-          }
-        />
-      </div>
-
       <Drawer
         open={!!selectedLog}
         modal
@@ -248,6 +233,23 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
           if (!open) closeLogDetail()
         }}
       >
+        <div className="min-h-40 flex-1 pt-2 pb-3 lg:min-h-0">
+          <AgentLogsTable
+            agentId={agentId}
+            logs={logs}
+            isPending={logsQuery.isPending}
+            isPlaceholderData={logsQuery.isPlaceholderData}
+            selectedLogId={selectedLog?.id}
+            sort={sort}
+            onOpenLog={setSelectedLog}
+            onRetry={
+              logsQuery.isError && !logsQuery.isFetching
+                ? () => void logsQuery.refetch()
+                : undefined
+            }
+          />
+        </div>
+
         <DrawerPortal>
           <DrawerBackdrop className="sm:bg-transparent" />
           <DrawerViewport>

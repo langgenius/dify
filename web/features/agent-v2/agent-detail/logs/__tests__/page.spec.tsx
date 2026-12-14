@@ -509,13 +509,14 @@ describe('AgentLogsPage', () => {
       expect(await screen.findByText('Other agent conversation')).toBeInTheDocument()
     })
 
-    it('should open chatbot-style log detail drawer with generated messages contract when a row is clicked', async () => {
+    it('opens details from a row cell and restores focus to the log title on close', async () => {
       const user = userEvent.setup()
       mocks.logsQueryFn.mockResolvedValue(populatedLogsResponse)
 
       renderPage()
 
-      await user.click(await screen.findByRole('button', { name: 'Previous conversation' }))
+      const title = await screen.findByRole('button', { name: 'Previous conversation' })
+      await user.click(screen.getByRole('cell', { name: 'end-user-1' }))
 
       expect(screen.getByRole('dialog', { name: 'Previous conversation' })).toBeInTheDocument()
 
@@ -536,6 +537,8 @@ describe('AgentLogsPage', () => {
       })
       expect(screen.getByText('appLog.detail.conversationId')).toBeInTheDocument()
       expect(await screen.findByText('Translated chapter summary')).toBeInTheDocument()
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(title).toHaveFocus())
     })
 
     it('should identify workflow log details by execution id', async () => {
