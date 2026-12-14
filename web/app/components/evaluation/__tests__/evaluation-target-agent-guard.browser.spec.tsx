@@ -1,13 +1,18 @@
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { render } from 'vitest-browser-react'
+import { AgentDetailLayout } from '@/features/agent-v2/agent-detail/layout'
+import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
+import agentV2 from '@/i18n/locales/en-US/agent-v-2.json'
 import common from '@/i18n/locales/en-US/common.json'
 import evaluation from '@/i18n/locales/en-US/evaluation.json'
 import plugin from '@/i18n/locales/en-US/plugin.json'
+import { consoleQuery } from '@/service/console'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createTestNavigation } from '@/test/next-navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import EvaluationTargetAgentGuard from '../evaluation-target-agent-guard'
 
@@ -32,20 +37,33 @@ async function renderGuard() {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { common, evaluation, plugin } },
+    resources: { 'en-US': { agentRoster, agentV2, common, evaluation, plugin } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
 
   const queryClient = createTestQueryClient()
   seedSystemFeatures(queryClient)
+  // Opening Evaluation from another Agent page starts with the detail already cached, and the app
+  // keeps TanStack Query's default retries.
+  queryClient.setDefaultOptions({ queries: { retryDelay: 0, staleTime: Number.POSITIVE_INFINITY } })
+  queryClient.setQueryData(
+    consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: AGENT_ID } } }),
+    createAgentFixture({ id: AGENT_ID, access_ready: true }),
+  )
+
+  const { NavigationProvider } = createTestNavigation({ url: `/agents/${AGENT_ID}/evaluation` })
 
   return render(
     <QueryClientTestProvider queryClient={queryClient}>
       <I18nextProvider i18n={i18n}>
-        <EvaluationTargetAgentGuard agentId={AGENT_ID}>
-          <button type="button">Run evaluation</button>
-        </EvaluationTargetAgentGuard>
+        <NavigationProvider>
+          <AgentDetailLayout agentId={AGENT_ID}>
+            <EvaluationTargetAgentGuard agentId={AGENT_ID}>
+              <button type="button">Run evaluation</button>
+            </EvaluationTargetAgentGuard>
+          </AgentDetailLayout>
+        </NavigationProvider>
       </I18nextProvider>
     </QueryClientTestProvider>,
   )
@@ -80,21 +98,34 @@ it('keeps evaluation available once the agent has a published snapshot', async (
     .not.toBeInTheDocument()
 })
 
-it('offers a retry instead of the preview when the publish check fails', async () => {
+it('opens evaluation when the publish check fails once and then recovers', async () => {
   const fake = fakeAgentDetail({ access_ready: true })
   fake.console.agent.byAgentId.get.mockRejectedValueOnce(
     apiError({ status: 500, message: 'Server error' }),
   )
   const screen = await renderGuard()
 
+  await expect.element(screen.getByRole('button', { name: 'Run evaluation' })).toBeVisible()
+  await expect.element(screen.getByRole('alert')).not.toBeInTheDocument()
+  expect(fake.console.agent.byAgentId.get).toHaveBeenCalledTimes(2)
+})
+
+it('offers a retry from the Agent layout when the publish check keeps failing', async () => {
+  const fake = fakeAgentDetail({ access_ready: true })
+  fake.console.agent.byAgentId.get.mockRejectedValue(
+    apiError({ status: 500, message: 'Server error' }),
+  )
+  const screen = await renderGuard()
+
+  await expect.element(screen.getByRole('alert')).toBeVisible()
   await expect
-    .element(screen.getByRole('alert'))
-    .toHaveTextContent('The published version could not be checked. Please try again.')
-  await expect
-    .element(screen.getByRole('link', { name: 'Go to Configure' }))
+    .element(screen.getByRole('button', { name: 'Run evaluation' }))
     .not.toBeInTheDocument()
 
-  await screen.getByRole('button', { name: 'Try Again' }).click()
+  fake.console.agent.byAgentId.get.mockResolvedValue(
+    createAgentFixture({ id: AGENT_ID, access_ready: true }),
+  )
+  await screen.getByRole('button', { name: 'Retry' }).click()
 
   await expect.element(screen.getByRole('button', { name: 'Run evaluation' })).toBeVisible()
 })
