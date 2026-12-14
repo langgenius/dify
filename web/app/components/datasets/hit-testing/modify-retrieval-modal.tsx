@@ -1,32 +1,30 @@
 'use client'
-import type { FC } from 'react'
-import type { IndexingType } from '../create/step-two'
+import type { IndexingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { DrawerTitle } from '@langgenius/dify-ui/drawer'
-import { RiCloseLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useMemo, useRef, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { isReRankModelSelected } from '@/app/components/datasets/common/check-rerank-model'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-method-config'
+import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
-import { ModelTypeEnum } from '../../header/account-setting/model-provider-page/declarations'
 import { checkShowMultiModalTip } from '../settings/utils'
 
-type Props = Readonly<{
+type Props = {
   indexMethod: string
   value: RetrievalConfig
   isShow: boolean
   onHide: () => void
   onSave: (value: RetrievalConfig) => void
-}>
-const ModifyRetrievalModal: FC<Props> = ({ indexMethod, value, isShow, onHide, onSave }) => {
+}
+const ModifyRetrievalModal = ({ indexMethod, value, isShow, onHide, onSave }: Props) => {
   const ref = useRef(null)
   const { t } = useTranslation(['appDebug', 'common', 'datasetSettings'])
   const docLink = useDocLink()
@@ -109,25 +107,23 @@ const ModifyRetrievalModal: FC<Props> = ({ indexMethod, value, isShow, onHide, o
             {t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' })}
           </DrawerTitle>
           <div className="text-xs leading-4.5 font-normal text-text-tertiary">
-            <a
+            <TextLink
               target="_blank"
-              rel="noopener noreferrer"
               href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
-              className="text-text-accent"
             >
               {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
-            </a>
+            </TextLink>
             {t(($) => $['form.retrievalSetting.description'], { ns: 'datasetSettings' })}
           </div>
         </div>
         <div className="flex">
           <button
             type="button"
-            className="flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex size-8 items-center justify-center border-none bg-transparent p-0 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={onHide}
           >
-            <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
       </div>
@@ -157,4 +153,4 @@ const ModifyRetrievalModal: FC<Props> = ({ indexMethod, value, isShow, onHide, o
     </form>
   )
 }
-export default React.memo(ModifyRetrievalModal)
+export default memo(ModifyRetrievalModal)

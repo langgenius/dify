@@ -15,11 +15,13 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useId, useState } from 'react'
@@ -78,9 +80,8 @@ function DatasourceParameterField({
     : localizedDatasourceText(parameter.placeholder, i18n.language, '')
   const invalid = Boolean(
     (parameter.required && (value === undefined || (typeof value === 'string' && !value.trim()))) ||
-    invalidDatasourceParameters([parameter], {
-      ...(value === undefined ? {} : { [parameter.name]: value }),
-    }).length,
+    invalidDatasourceParameters([parameter], value === undefined ? {} : { [parameter.name]: value })
+      .length,
   )
   const showError = touched && invalid
   const error = showError
@@ -192,13 +193,16 @@ function DatasourceParameterField({
             <ParameterLabel label={label} required={parameter.required} />
           </SelectLabel>
           <SelectTrigger size="large">
-            {parameter.options.find((option) => option.value === selectedValue)
-              ? localizedDatasourceText(
-                  parameter.options.find((option) => option.value === selectedValue)?.label,
-                  i18n.language,
-                  selectedValue ?? '—',
-                )
-              : '—'}
+            <SelectValue>
+              {parameter.options.find((option) => option.value === selectedValue)
+                ? localizedDatasourceText(
+                    parameter.options.find((option) => option.value === selectedValue)?.label,
+                    i18n.language,
+                    selectedValue ?? '—',
+                  )
+                : '—'}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {!parameter.required && (

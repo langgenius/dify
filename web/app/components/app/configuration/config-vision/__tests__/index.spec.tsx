@@ -1,7 +1,6 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { renderWithDebugConfiguration } from '@/test/debug-configuration'
 import ConfigVision from '../index'
@@ -9,9 +8,9 @@ import ConfigVision from '../index'
 it('omits vision settings when the model does not support them', () => {
   const store = createFeaturesStore()
   renderWithDebugConfiguration(
-    <FeaturesContext.Provider value={store}>
+    <FeaturesContext value={store}>
       <ConfigVision />
-    </FeaturesContext.Provider>,
+    </FeaturesContext>,
     { isShowVisionConfig: false },
   )
   expect(screen.queryByRole('switch', { name: 'fileUpload.vision.name' })).not.toBeInTheDocument()
@@ -36,9 +35,9 @@ it.each([
       },
     })
     renderWithDebugConfiguration(
-      <FeaturesContext.Provider value={store}>
+      <FeaturesContext value={store}>
         <ConfigVision />
-      </FeaturesContext.Provider>,
+      </FeaturesContext>,
       { isShowVisionConfig: true, isAllowVideoUpload: video },
     )
     const toggle = screen.getByRole('switch', { name: 'fileUpload.vision.name' })

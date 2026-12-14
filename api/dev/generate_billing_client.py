@@ -65,6 +65,8 @@ BASE_MODEL_ATTRIBUTES = frozenset(dir(BaseModel))
 ERROR_SCHEMA = "Error"
 ERROR_REASON_SUFFIX = "ErrorReason"
 ERROR_CLASS_SUFFIXES = ("UpstreamError", "UpstreamUnavailableError", "UpstreamInvalidResponseError")
+# Older Billing versions omit these fields; a missing value means the same as a current protojson null.
+LEGACY_OMITTABLE_FIELDS = {("QuotaGetInfoReply", "app_runs")}
 
 
 @dataclass(frozen=True)
@@ -390,15 +392,23 @@ def check_error_body(schema: JsonObject) -> None:
 
 
 def render_schema(name: str, schema: JsonObject) -> list[str]:
+    """Render a supported OpenAPI schema; reason aliases must narrow raw strings, not enum instances."""
     if name == ERROR_SCHEMA:
         check_error_body(schema)
         return []
     if "enum" in schema:
+        if name.endswith(ERROR_REASON_SUFFIX) and schema.get("type") == "string":
+            return [
+                f"type {name} = Literal[  # guard-ignore: no-new-multi-string-literal -- TypeIs on raw str",
+                *(f"    {json.dumps(value)}," for value in schema["enum"]),
+                "]",
+            ]
         return [f"type {name} = {python_type(schema, name)}"]
     return render_model(name, schema)
 
 
 def render_model(name: str, schema: JsonObject) -> list[str]:
+    """Render an object schema as a client model, preserving presence except for known legacy omissions."""
     if schema.get("type") != "object":
         raise GenerationError(f"schema {name}: only object schemas can be top-level models")
     required = set(schema.get("required", []))
@@ -407,7 +417,8 @@ def render_model(name: str, schema: JsonObject) -> list[str]:
     for wire_name, field in properties.items():
         attribute = python_name(wire_name)
         annotation = field_type(field, wire_name in required, f"{name}.{wire_name}")
-        default = "" if wire_name in required else "None"
+        legacy_omittable = field.get("nullable") and (name, wire_name) in LEGACY_OMITTABLE_FIELDS
+        default = "" if wire_name in required and not legacy_omittable else "None"
         if attribute != wire_name:
             arguments = ", ".join([*([default] if default else []), f"alias={json.dumps(wire_name)}"])
             lines.append(f"    {attribute}: {annotation} = Field({arguments})")

@@ -29,7 +29,7 @@ from models.workflow import Workflow, WorkflowKind, WorkflowType
 from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository, workflow_binding_scope
 from repositories.app.console_repository import console_app_actor, require_console_app
 from repositories.trigger.workflow_repository import WorkflowTriggerRepository
-from repositories.workflow.draft_variable_repository import delete_workflow_variables
+from repositories.workflow.runtime_variable_repository import delete_workflow_variables
 from repositories.workflow.version_repository import allocate_version_number
 from services.errors.app import (
     IsDraftWorkflowError,
@@ -49,7 +49,7 @@ from services.workflow.contracts import (
     WorkflowRecord,
     WorkflowSnapshot,
 )
-from services.workflow_ref_service import WorkflowRef, WorkflowRefService
+from services.workflow.reference import WorkflowRef
 from services.workflow_restore import apply_published_workflow_snapshot_to_draft
 
 
@@ -630,7 +630,7 @@ class WorkflowDefinitionStore:
             app_id=app_model.id,
             source_workflow=source_workflow,
             draft_workflow=draft_workflow,
-            account=account,
+            account_id=account.id,
             updated_at_factory=naive_utc_now,
         )
 
@@ -902,7 +902,7 @@ class WorkflowDefinitionRepository:
                 session=session,
                 account_id=context.account_id,
                 data=changes,
-                workflow_ref=WorkflowRefService.create_app_workflow_ref(app, workflow_id),
+                workflow_ref=WorkflowRef(app.tenant_id, app.id, workflow_id),
             )
             return workflow_record(workflow, session) if workflow is not None else None
 

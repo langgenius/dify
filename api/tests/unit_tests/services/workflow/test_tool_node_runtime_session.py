@@ -16,6 +16,7 @@ from graphon.nodes.tool.exc import ToolRuntimeInvocationError
 from graphon.nodes.tool_runtime_entities import ToolRuntimeHandle, ToolRuntimeMessage
 from services.workflow.execution.adapters.node_runtime import DifyToolNodeRuntime
 from services.workflow.execution.ports import WorkflowToolInvoker
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_run_context
 
 
@@ -121,7 +122,7 @@ def _build_runtime(
         class_=_TrackingSession,
         expire_on_commit=False,
     )
-    dependencies = build_workflow_execution_dependencies(sessions)
+    dependencies = build_workflow_execution_dependencies(sessions, retrieval=make_knowledge_retriever())
     capturing_invoker = _CapturingInvoker(dependencies.tool_invoker) if capture_invoker else None
     if capturing_invoker is not None:
         dependencies = replace(dependencies, tool_invoker=capturing_invoker)

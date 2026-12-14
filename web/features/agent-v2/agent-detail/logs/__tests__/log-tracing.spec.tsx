@@ -8,7 +8,6 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { AgentLogDetailPanel } from '../components/log-detail-panel'
 
 const { request } = vi.hoisted(() => ({
-  // oxlint-disable-next-line typescript/no-deprecated -- Observe the existing transport boundary without mocking the tracing UI.
   request: vi.fn<typeof import('@/service/base').request>(),
 }))
 vi.mock('@/service/base', async (importOriginal) => ({
@@ -85,9 +84,15 @@ it.each(['webapp', 'workflow'] as const)(
       { wrapper },
     )
     await waitFor(() =>
-      expect(screen.getAllByRole('link', { name: 'app.tracing.run.viewTrace' })).toHaveLength(2),
+      expect(
+        screen.getAllByRole('link', {
+          name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+        }),
+      ).toHaveLength(2),
     )
-    const links = screen.getAllByRole('link', { name: 'app.tracing.run.viewTrace' })
+    const links = screen.getAllByRole('link', {
+      name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+    })
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       'https://traces.example.com/message-1',
       'https://traces.example.com/message-2',

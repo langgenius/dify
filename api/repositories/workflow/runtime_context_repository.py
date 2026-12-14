@@ -10,7 +10,7 @@ from models import WorkflowRun
 from models.dataset import Pipeline
 from models.human_input_contracts import PauseFormSnapshot
 from repositories.human_input.form_repository import HumanInputFormSubmissionRepository
-from repositories.knowledge.dataset_read_repository import get_pipeline_dataset
+from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
 from repositories.workflow.definition_repository import WorkflowDefinitionStore, workflow_snapshot
 from services.errors.app import WorkflowNotFoundError
 from services.workflow.contracts import WorkflowSnapshot

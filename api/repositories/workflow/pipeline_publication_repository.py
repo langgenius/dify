@@ -8,8 +8,8 @@ from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.dataset import Dataset, Pipeline
-from repositories.knowledge.collection_binding_repository import DatasetCollectionBindingRepository
-from repositories.knowledge.dataset_read_repository import get_pipeline_dataset
+from repositories.knowledge.dataset_read_repository import get_or_create_dataset_collection_binding
+from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset, pipeline_dataset_query
 from repositories.workflow.definition_repository import (
     WorkflowDefinitionStore,
     workflow_from_snapshot,
@@ -70,7 +70,7 @@ class PipelinePublicationRepository:
             )
             assert isinstance(pipeline, Pipeline)
             draft = WorkflowDefinitionStore.get_draft_workflow(pipeline, session=session, for_update=True)
-            dataset = get_pipeline_dataset(pipeline, session, for_update=True)
+            dataset = session.scalar(pipeline_dataset_query(pipeline.tenant_id, pipeline.id).with_for_update())
             if draft is None:
                 raise WorkflowNotFoundError("No valid workflow found.")
             current = PipelinePublicationState(
@@ -90,8 +90,8 @@ class PipelinePublicationRepository:
                 technique = prepared.state.indexing_technique
                 dataset.indexing_technique = IndexTechniqueType(technique) if technique is not None else None
                 if prepared.embedding is not None:
-                    binding = DatasetCollectionBindingRepository.get_dataset_collection_binding(
-                        prepared.embedding.provider, prepared.embedding.name, session
+                    binding = get_or_create_dataset_collection_binding(
+                        session, provider_name=prepared.embedding.provider, model_name=prepared.embedding.name
                     )
                     dataset.collection_binding_id = binding.id
             published = workflow_from_snapshot(source.draft)

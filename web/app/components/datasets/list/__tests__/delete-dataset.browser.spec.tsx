@@ -56,6 +56,18 @@ async function setup(ids: string[]) {
           has_more: false,
         }),
         byDatasetId: {
+          get: ({ params }) =>
+            datasets.find((item) => item.id === params.dataset_id) ??
+            createDatasetFixture({ id: params.dataset_id, runtime_mode: 'general' }),
+          documents: {
+            get: () => ({
+              data: [],
+              page: 1,
+              total: 0,
+              limit: 10,
+              has_more: false,
+            }),
+          },
           delete: async ({ params }) => {
             datasets = datasets.filter((item) => item.id !== params.dataset_id)
           },
@@ -178,7 +190,7 @@ describe('Classic dataset deletion', () => {
     await screen.getByRole('button', { name: 'common.operation.cancel' }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect
-      .element(screen.getByRole('button', { name: 'common.operation.more' }))
+      .element(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
       .toHaveFocus()
     fake.console.datasets.byDatasetId.useCheck.get.mockResolvedValueOnce({ is_using: true })
     await open('Alpha')

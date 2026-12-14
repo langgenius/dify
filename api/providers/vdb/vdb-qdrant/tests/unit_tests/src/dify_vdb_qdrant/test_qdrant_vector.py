@@ -4,24 +4,23 @@ import os
 import sys
 import types
 from collections import UserDict
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Protocol, cast, override
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from dify_vdb_qdrant import qdrant_vector as native_vector_module
-from flask import Flask
 from qdrant_client.http import models as native_qdrant_models
-from sqlalchemy import create_engine, event, select
+from qdrant_client.http.models import HasIdCondition, Record
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from core.rag.datasource.vdb.vector_factory import Vector, _LazyEmbeddings
+from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.models.document import Document
 from models.dataset import Dataset, DatasetCollectionBinding
 from models.enums import CollectionBindingType
-from repositories.knowledge.collection_binding_repository import DatasetCollectionBindingRepository
-from repositories.knowledge.vector_configuration_repository import resolve_vector_configuration
 
 
 class ScrollMock(Protocol):
@@ -29,6 +28,13 @@ class ScrollMock(Protocol):
     call_count: int
 
     def assert_not_called(self) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class _ScoredPoint:
+    payload: dict[str, object]
+    score: float
+    vector: list[float]
 
 
 def _build_fake_qdrant_modules():
@@ -125,6 +131,7 @@ def _build_fake_qdrant_modules():
     qdrant_http_models.MatchValue = MatchValue
     qdrant_http_models.MatchAny = MatchAny
     qdrant_http_models.MatchText = MatchText
+    qdrant_http_models.HasIdCondition = HasIdCondition
     qdrant_http_exceptions.UnexpectedResponse = UnexpectedResponseError
 
     qdrant_http.models = qdrant_http_models
@@ -259,7 +266,9 @@ def test_delete_and_exists_paths(qdrant_module):
     vector._client.get_collections.return_value = SimpleNamespace(collections=[SimpleNamespace(name="other")])
     assert vector.text_exists("id-1") is False
     vector._client.get_collections.return_value = SimpleNamespace(collections=[SimpleNamespace(name="collection_1")])
-    vector._client.retrieve.return_value = [{"id": "id-1"}]
+    vector._client.retrieve.return_value = [
+        Record(id="123e4567-e89b-12d3-a456-426614174000", payload={"group_id": "group-1"})
+    ]
     assert vector.text_exists("id-1") is True
 
 
@@ -307,6 +316,47 @@ def test_search_and_helper_methods(qdrant_module):
         "metadata",
     )
     assert doc.page_content == "doc"
+
+
+def test_qdrant_legacy_attachment_requires_the_unfiltered_compatibility_pool(qdrant_module) -> None:
+    vector = qdrant_module.QdrantVector("collection_1", "group-1", _config(qdrant_module))
+    legacy_point = _ScoredPoint(
+        payload={
+            "page_content": "shared attachment",
+            "metadata": {
+                "document_id": "deleted-owner-a",
+                "doc_id": "shared-file-f",
+                "doc_type": "image",
+            },
+        },
+        score=0.9,
+        vector=[0.1],
+    )
+
+    def apply_qdrant_filter(*, query_filter, **_kwargs):
+        legacy_metadata = legacy_point.payload["metadata"]
+        assert isinstance(legacy_metadata, dict)
+        document_filter = next(
+            (condition.match.any for condition in query_filter.must if condition.key == "metadata.document_id"),
+            None,
+        )
+        if document_filter is not None and legacy_metadata["document_id"] not in document_filter:
+            return []
+        return [legacy_point]
+
+    vector._client.search.side_effect = apply_qdrant_filter
+
+    assert (
+        vector.search_by_vector(
+            [0.1],
+            top_k=2,
+            score_threshold=0.0,
+            document_ids_filter=["document-b", "shared-file-f"],
+        )
+        == []
+    )
+    fallback = vector.search_by_vector([0.1], top_k=2, score_threshold=0.0)
+    assert [document.metadata["doc_id"] for document in fallback] == ["shared-file-f"]
 
 
 def test_qdrant_full_text_search_does_not_starve_later_keywords(qdrant_module: types.ModuleType) -> None:
@@ -375,99 +425,94 @@ def test_qdrant_full_text_search_skips_nonpositive_top_k(qdrant_module: types.Mo
     cast(ScrollMock, vector._client.scroll).assert_not_called()
 
 
-def test_qdrant_factory_paths(qdrant_module, monkeypatch: pytest.MonkeyPatch):
-    dataset = Dataset(id="dataset-1", tenant_id="tenant-1")
-    embeddings = _LazyEmbeddings(dataset)
+@pytest.mark.parametrize("sqlite3_session", [(DatasetCollectionBinding,)], indirect=True)
+@pytest.mark.parametrize("use_caller_session", [True, False])
+def test_qdrant_factory_paths(
+    qdrant_module,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite3_session: Session,
+    use_caller_session: bool,
+):
+    factory = qdrant_module.QdrantVectorFactory()
+    session = sqlite3_session if use_caller_session else None
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", collection_binding_id=None)
     monkeypatch.setattr(qdrant_module.Dataset, "gen_collection_name_by_id", lambda _id: "AUTO_COLLECTION")
+    monkeypatch.setattr(qdrant_module, "current_app", SimpleNamespace(config=SimpleNamespace(root_path="/root")))
     monkeypatch.setattr(qdrant_module.dify_config, "QDRANT_URL", "http://localhost:6333")
+    monkeypatch.setattr(qdrant_module.dify_config, "QDRANT_API_KEY", "api-key")
+    monkeypatch.setattr(qdrant_module.dify_config, "QDRANT_CLIENT_TIMEOUT", 20)
+    monkeypatch.setattr(qdrant_module.dify_config, "QDRANT_GRPC_PORT", 6334)
+    monkeypatch.setattr(qdrant_module.dify_config, "QDRANT_GRPC_ENABLED", False)
+    monkeypatch.setattr(qdrant_module.dify_config, "QDRANT_REPLICATION_FACTOR", 1)
 
-    with Flask(__name__).app_context():
-        vector = qdrant_module.QdrantVectorFactory().init_vector(
-            dataset, attributes=[], embeddings=embeddings, session=None
-        )
-        assert vector.collection_name == "AUTO_COLLECTION"
-        assert dataset.index_struct_dict["vector_store"]["class_prefix"] == "AUTO_COLLECTION"
+    with patch.object(qdrant_module, "QdrantVector", return_value="vector") as vector_cls:
+        result = factory.init_vector(dataset, attributes=[], embeddings=MagicMock(), session=session)
+    assert result == "vector"
+    assert vector_cls.call_args.kwargs["collection_name"] == "AUTO_COLLECTION"
+    assert dataset.index_struct is not None
 
-        dataset.index_struct = json.dumps({"vector_store": {"class_prefix": "existing"}})
-        vector = qdrant_module.QdrantVectorFactory().init_vector(
-            dataset, attributes=[], embeddings=embeddings, session=None
-        )
-        assert vector.collection_name == "existing"
+    # collection binding lookup path
+    binding = DatasetCollectionBinding(
+        provider_name="provider",
+        model_name="model",
+        type=CollectionBindingType.DATASET,
+        collection_name="BOUND_COLLECTION",
+    )
+    sqlite3_session.add(binding)
+    sqlite3_session.commit()
+    dataset.collection_binding_id = binding.id
+    dataset.index_struct = json.dumps({"vector_store": {"class_prefix": "existing"}})
+    monkeypatch.setattr(qdrant_module.db, "session", sqlite3_session)
 
-        dataset.collection_binding_id = "binding-1"
-        vector = qdrant_module.QdrantVectorFactory(collection_name="BOUND_COLLECTION").init_vector(
-            dataset, attributes=[], embeddings=embeddings, session=None
-        )
-        assert vector.collection_name == "BOUND_COLLECTION"
-        with pytest.raises(ValueError, match="bound collection name must be resolved"):
-            qdrant_module.QdrantVectorFactory().init_vector(dataset, attributes=[], embeddings=embeddings, session=None)
+    with patch.object(qdrant_module, "QdrantVector", return_value="vector") as vector_cls:
+        factory.init_vector(dataset, attributes=[], embeddings=MagicMock(), session=session)
+    assert vector_cls.call_args.kwargs["collection_name"] == "BOUND_COLLECTION"
+
+    sqlite3_session.delete(binding)
+    sqlite3_session.commit()
+    with pytest.raises(ValueError, match="Dataset Collection Bindings does not exist"):
+        factory.init_vector(dataset, attributes=[], embeddings=MagicMock(), session=session)
 
 
-@pytest.mark.parametrize("backend_fails", [False, True])
-def test_vector_reads_flushed_annotation_binding_without_committing(
-    qdrant_module, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, backend_fails: bool
+@pytest.mark.parametrize("vector_type", [None, "qdrant"])
+def test_vector_reads_uncommitted_annotation_binding(
+    qdrant_module, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, vector_type: str | None
 ):
-    # Separate connections are essential: an in-memory SQLite pool would let
-    # the observer see the writer's uncommitted insert and hide this regression.
-    engine = create_engine(f"sqlite:///{tmp_path / 'annotations.db'}")
-    DatasetCollectionBinding.__table__.create(engine)
-    monkeypatch.setattr(qdrant_module.dify_config, "VECTOR_STORE", "qdrant")
-    monkeypatch.setattr(qdrant_module.dify_config, "VECTOR_STORE_WHITELIST_ENABLE", False)
-    monkeypatch.setattr(Vector, "get_vector_factory", staticmethod(lambda _: qdrant_module.QdrantVectorFactory))
-
-    def unavailable_backend(**_kwargs):
-        raise ConnectionError("Qdrant unavailable")
-
-    if backend_fails:
-        monkeypatch.setattr(qdrant_module.qdrant_client, "QdrantClient", unavailable_backend)
-    try:
-        with Session(engine) as writer, Session(engine) as observer, Flask(__name__).app_context():
-            binding = DatasetCollectionBindingRepository.get_dataset_collection_binding(
-                "provider", "embedding-model", writer, CollectionBindingType.ANNOTATION
-            )
-            binding_id = binding.id
-            collection_name = binding.collection_name
-            assert observer.get(DatasetCollectionBinding, binding_id) is None
-            dataset = Dataset(id="app-1", tenant_id="tenant-1", collection_binding_id=binding_id)
-
-            if backend_fails:
-                with pytest.raises(ConnectionError, match="Qdrant unavailable"):
-                    Vector(dataset, attributes=["doc_id", "annotation_id", "app_id"], session=writer)
-            else:
-                vector = Vector(dataset, attributes=["doc_id", "annotation_id", "app_id"], session=writer)
-                assert vector._vector_processor.collection_name == collection_name
-            assert writer.in_transaction()
-            observer.rollback()
-            assert observer.get(DatasetCollectionBinding, binding_id) is None
-            writer.rollback()
-        with Session(engine) as observer:
-            assert observer.scalars(select(DatasetCollectionBinding)).all() == []
-    finally:
-        engine.dispose()
-
-
-def test_vector_uses_resolved_binding_after_session_closes(
-    qdrant_module, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-):
+    # Separate connections must not see each other's uncommitted rows. An
+    # in-memory SQLite engine would share a connection and hide this regression.
     engine = create_engine(f"sqlite:///{tmp_path / 'bindings.db'}")
     DatasetCollectionBinding.__table__.create(engine)
+    monkeypatch.setattr(Vector, "get_vector_factory", staticmethod(lambda _: qdrant_module.QdrantVectorFactory))
+    monkeypatch.setattr(qdrant_module, "current_app", SimpleNamespace(config=SimpleNamespace(root_path="/root")))
     monkeypatch.setattr(qdrant_module.dify_config, "VECTOR_STORE", "qdrant")
     monkeypatch.setattr(qdrant_module.dify_config, "VECTOR_STORE_WHITELIST_ENABLE", False)
-    monkeypatch.setattr(Vector, "get_vector_factory", staticmethod(lambda _: qdrant_module.QdrantVectorFactory))
+    monkeypatch.setattr(qdrant_module.dify_config, "QDRANT_URL", "http://localhost:6333")
+
     try:
-        with Session(engine) as session:
-            binding = DatasetCollectionBindingRepository.get_dataset_collection_binding("provider", "model", session)
-            dataset = Dataset(id="dataset-1", tenant_id="tenant-1", collection_binding_id=binding.id)
-            configuration = resolve_vector_configuration(dataset, session=session)
-            session.commit()
+        with Session(engine) as session, Session(engine) as other_session:
+            monkeypatch.setattr(qdrant_module.db, "session", other_session)
+            binding = DatasetCollectionBinding(
+                provider_name="provider",
+                model_name="model",
+                type=CollectionBindingType.ANNOTATION,
+                collection_name="ANNOTATION_COLLECTION",
+            )
+            session.add(binding)
+            session.flush()
+            stmt = select(DatasetCollectionBinding).where(DatasetCollectionBinding.id == binding.id)
+            assert other_session.scalar(stmt) is None
+            dataset = Dataset(id="app-1", tenant_id="tenant-1", collection_binding_id=binding.id)
 
-        def reject_database_access(*_args):
-            pytest.fail("Vector initialization must not query after its read session closes")
+            vector = Vector(
+                dataset, attributes=["doc_id", "annotation_id", "app_id"], session=session, vector_type=vector_type
+            )
 
-        event.listen(engine, "before_cursor_execute", reject_database_access)
-        with Flask(__name__).app_context():
-            vector = Vector(dataset, session=None, configuration=configuration)
-            assert vector._vector_processor.collection_name == configuration.collection_name
+            assert vector._vector_processor.collection_name == "ANNOTATION_COLLECTION"
+            assert dataset.index_struct_dict is not None
+            assert dataset.index_struct_dict["vector_store"]["class_prefix"] == "ANNOTATION_COLLECTION"
+            assert other_session.scalar(stmt) is None
+            session.rollback()
+            assert session.scalar(stmt) is None
     finally:
         engine.dispose()
 

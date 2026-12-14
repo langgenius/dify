@@ -1,4 +1,4 @@
-import { CssTransform, hexToRGBA } from '../utils'
+import { cssTransform, hexToRGBA } from '../utils'
 
 describe('theme value conversions', () => {
   it.each([
@@ -10,13 +10,13 @@ describe('theme value conversions', () => {
   })
 
   it('parses style declarations while trimming whitespace and skipping empty pairs', () => {
-    expect(CssTransform('  color : red ;; margin: 10px; ')).toEqual({
+    expect(cssTransform('  color : red ;; margin: 10px; ')).toEqual({
       color: 'red',
       margin: '10px',
     })
   })
 
   it('has no declarations for an empty style', () => {
-    expect(CssTransform('')).toEqual({})
+    expect(cssTransform('')).toEqual({})
   })
 })

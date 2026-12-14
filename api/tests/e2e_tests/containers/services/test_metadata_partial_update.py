@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
@@ -14,23 +13,16 @@ from models import Account, Tenant
 from models.dataset import Dataset, DatasetMetadata, DatasetMetadataBinding, Document
 from models.enums import DatasetMetadataType, DataSourceType, DocumentCreatedFrom
 from repositories.knowledge.metadata_repository import SQLAlchemyMetadataRepository
-from services.knowledge.dataset_access import DatasetAccess
 from services.knowledge.entities.knowledge_entities import (
     DocumentMetadataOperation,
     MetadataDetail,
     MetadataOperationData,
 )
-from services.knowledge.metadata.application import MetadataService
-from services.knowledge.resource_scope import DatasetRef
+from services.knowledge.entities.resource_scope import DatasetRef
 
 
-def _metadata_service(session: Session) -> MetadataService:
-    return MetadataService(
-        store=SQLAlchemyMetadataRepository(
-            session_factory=sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-        ),
-        dataset_access=create_autospec(DatasetAccess, instance=True),
-    )
+def _metadata_repository(session: Session) -> SQLAlchemyMetadataRepository:
+    return SQLAlchemyMetadataRepository(session_factory=sessionmaker(bind=session.get_bind(), expire_on_commit=False))
 
 
 def _create_dataset(db_session: Session, *, tenant_id: str, built_in_field_enabled: bool = False) -> Dataset:
@@ -124,8 +116,8 @@ class TestMetadataPartialUpdate:
         )
         metadata_args = MetadataOperationData(operation_data=[operation])
 
-        _metadata_service(db_session_with_containers).update_documents_metadata(
-            DatasetRef(dataset.tenant_id, dataset.id), metadata_args, actor_id=current_account.id
+        _metadata_repository(db_session_with_containers).update_documents(
+            DatasetRef(dataset.tenant_id, dataset.id), metadata_args.operation_data, actor_id=current_account.id
         )
         db_session_with_containers.expire_all()
 
@@ -192,8 +184,10 @@ class TestMetadataPartialUpdate:
             with session_factory() as session:
                 owned_dataset = session.get(Dataset, dataset_id)
                 assert owned_dataset is not None
-                _metadata_service(session).update_documents_metadata(
-                    DatasetRef(owned_dataset.tenant_id, owned_dataset.id), metadata_args, actor_id=current_account.id
+                _metadata_repository(session).update_documents(
+                    DatasetRef(owned_dataset.tenant_id, owned_dataset.id),
+                    metadata_args.operation_data,
+                    actor_id=current_account.id,
                 )
 
         event.listen(engine, "before_cursor_execute", synchronize_locked_select)
@@ -238,8 +232,8 @@ class TestMetadataPartialUpdate:
         )
         metadata_args = MetadataOperationData(operation_data=[operation])
 
-        _metadata_service(db_session_with_containers).update_documents_metadata(
-            DatasetRef(dataset.tenant_id, dataset.id), metadata_args, actor_id=current_account.id
+        _metadata_repository(db_session_with_containers).update_documents(
+            DatasetRef(dataset.tenant_id, dataset.id), metadata_args.operation_data, actor_id=current_account.id
         )
         db_session_with_containers.expire_all()
 
@@ -284,8 +278,8 @@ class TestMetadataPartialUpdate:
         )
         metadata_args = MetadataOperationData(operation_data=[operation])
 
-        _metadata_service(db_session_with_containers).update_documents_metadata(
-            DatasetRef(dataset.tenant_id, dataset.id), metadata_args, actor_id=current_account.id
+        _metadata_repository(db_session_with_containers).update_documents(
+            DatasetRef(dataset.tenant_id, dataset.id), metadata_args.operation_data, actor_id=current_account.id
         )
         db_session_with_containers.expire_all()
 
@@ -322,7 +316,7 @@ class TestMetadataPartialUpdate:
         )
         metadata_args = MetadataOperationData(operation_data=[operation])
 
-        service = _metadata_service(db_session_with_containers)
+        repository = _metadata_repository(db_session_with_containers)
 
         def fail_commit(_session: Session) -> None:
             raise RuntimeError("database connection lost")
@@ -330,8 +324,8 @@ class TestMetadataPartialUpdate:
         event.listen(Session, "before_commit", fail_commit)
         try:
             with pytest.raises(RuntimeError, match="database connection lost"):
-                service.update_documents_metadata(
-                    DatasetRef(dataset.tenant_id, dataset.id), metadata_args, actor_id=current_account.id
+                repository.update_documents(
+                    DatasetRef(dataset.tenant_id, dataset.id), metadata_args.operation_data, actor_id=current_account.id
                 )
         finally:
             event.remove(Session, "before_commit", fail_commit)

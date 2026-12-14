@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 
-type Props = Readonly<{
+type Props = {
   isGeneralMode: boolean
   isQAMode: boolean
-}>
+}
 
-const ChunkingModeLabel: FC<Props> = ({ isGeneralMode, isQAMode }) => {
+const ChunkingModeLabel = ({ isGeneralMode, isQAMode }: Props) => {
   const { t } = useTranslation(['dataset'])
   const iconClassName = isGeneralMode
     ? 'i-custom-vender-knowledge-general-chunk'
@@ -19,15 +18,11 @@ const ChunkingModeLabel: FC<Props> = ({ isGeneralMode, isQAMode }) => {
 
   return (
     <Badge>
-      <div className="flex h-full items-center space-x-0.5 text-text-tertiary">
-        <span aria-hidden className={cn(iconClassName, 'size-3')} />
-        <span className="system-2xs-medium-uppercase">
-          {isGeneralMode
-            ? `${t(($) => $['chunkingMode.general'], { ns: 'dataset' })}${generalSuffix}`
-            : t(($) => $['chunkingMode.parentChild'], { ns: 'dataset' })}
-        </span>
-      </div>
+      <span aria-hidden="true" className={cn(iconClassName, 'size-3')} />
+      {isGeneralMode
+        ? `${t(($) => $['chunkingMode.general'], { ns: 'dataset' })}${generalSuffix}`
+        : t(($) => $['chunkingMode.parentChild'], { ns: 'dataset' })}
     </Badge>
   )
 }
-export default React.memo(ChunkingModeLabel)
+export default memo(ChunkingModeLabel)

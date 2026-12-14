@@ -12,7 +12,7 @@ from extensions.ext_storage import storage
 from graphon.variable_loader import VariableLoader
 from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
 from repositories.human_input_v2.im_channel_repository import IMChannel
-from repositories.workflow.draft_variable_repository import WorkflowDraftVariableRepository
+from repositories.workflow.runtime_variable_repository import WorkflowDraftVariableRepository
 from services.human_input_v2.form_service import HumanInputDeliveryTestFormService
 from services.human_input_v2.im_credential_codec import IMCredentialCodec
 from services.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher

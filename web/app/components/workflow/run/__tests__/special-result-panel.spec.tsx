@@ -9,12 +9,9 @@ it('isolates retry detail interactions from the parent tracing card and returns 
   const parentClick = vi.fn()
   const onBack = vi.fn()
   const props = { retryResultList: [createNodeTracing()], setShowRetryDetailFalse: onBack }
-  const view = (show: boolean) => (
-    <div onClick={parentClick}>
-      <SpecialResultPanel {...props} showRetryDetail={show} />
-    </div>
-  )
-  const { rerender } = render(view(true))
+  const view = (show: boolean) => <SpecialResultPanel {...props} showRetryDetail={show} />
+  const { container, rerender } = render(view(true))
+  container.addEventListener('click', parentClick)
   await user.click(screen.getByText('workflow.nodes.common.retry.retry 1'))
   expect(parentClick).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'workflow.singleRun.back' }))

@@ -15,25 +15,29 @@ import type {
   WorkflowVariableBlockType,
 } from '../../types'
 import type { PickerBlockMenuOption } from './menu'
+import type { Var } from '@/app/components/workflow/types'
+// oxlint-disable-next-line no-restricted-imports -- LexicalTypeaheadMenuPlugin owns menu lifecycle, caret anchor, and keyboard commands and only delegates coordinate styling to useFloating.
 import { flip, offset, shift, useFloating } from '@floating-ui/react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalTypeaheadMenuPlugin } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import { mergeRegister } from '@lexical/utils'
 import { BLUR_COMMAND, COMMAND_PRIORITY_EDITOR, FOCUS_COMMAND, KEY_ESCAPE_COMMAND } from 'lexical'
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
-import ReactDOM from 'react-dom'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import VarReferenceVars, {
   VAR_REFERENCE_CHILD_POPUP_CLASS_NAME,
 } from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
+import { normalizeSpecialVariableSelector } from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars.helpers'
 import { useBasicTypeaheadTriggerMatch } from '../../hooks'
 import { $splitNodeContainingQuery } from '../../utils'
 import { INSERT_AGENT_OUTPUT_BLOCK_COMMAND } from '../agent-output-block/commands'
-import { INSERT_CURRENT_BLOCK_COMMAND } from '../current-block'
-import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../error-message-block'
-import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../last-run-block'
-import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../workflow-variable-block'
+import { INSERT_CURRENT_BLOCK_COMMAND } from '../current-block/commands'
+import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../error-message-block/commands'
+import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../last-run-block/commands'
+import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../workflow-variable-block/commands'
 import { useOptions } from './hooks'
 
 type ComponentPickerProps = {
@@ -97,28 +101,20 @@ const ComponentPicker = ({
 
   const [queryString, setQueryString] = useState<string | null>(null)
   const [blurHidden, setBlurHidden] = useState(false)
-  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const blurTimeout = useTimeout()
   const showAgentOutputAction = triggerString === '/' && agentOutputBlock?.show
-
-  const clearBlurTimer = useCallback(() => {
-    if (blurTimerRef.current) {
-      clearTimeout(blurTimerRef.current)
-      blurTimerRef.current = null
-    }
-  }, [])
 
   useEffect(() => {
     const unregister = mergeRegister(
       editor.registerCommand(
         BLUR_COMMAND,
         (event) => {
-          clearBlurTimer()
           const target = event?.relatedTarget as HTMLElement
           const isVariableMenuTarget =
             target?.classList?.contains('var-search-input') ||
             target?.closest?.(`.${VAR_REFERENCE_CHILD_POPUP_CLASS_NAME}`)
-          if (!isVariableMenuTarget)
-            blurTimerRef.current = setTimeout(() => setBlurHidden(true), 200)
+          if (isVariableMenuTarget) blurTimeout.clear()
+          else blurTimeout.start(200, () => setBlurHidden(true))
           return false
         },
         COMMAND_PRIORITY_EDITOR,
@@ -126,7 +122,7 @@ const ComponentPicker = ({
       editor.registerCommand(
         FOCUS_COMMAND,
         () => {
-          clearBlurTimer()
+          blurTimeout.clear()
           setBlurHidden(false)
           return false
         },
@@ -135,10 +131,10 @@ const ComponentPicker = ({
     )
 
     return () => {
-      if (blurTimerRef.current) clearTimeout(blurTimerRef.current)
+      blurTimeout.clear()
       unregister()
     }
-  }, [editor, clearBlurTimer])
+  }, [editor, blurTimeout])
 
   const { allFlattenOptions, workflowVariableOptions } = useOptions(
     contextBlock,
@@ -170,8 +166,12 @@ const ComponentPicker = ({
     [editor],
   )
 
+  const filterWorkflowVar = workflowVariableBlock?.filterVar
   const handleSelectWorkflowVariable = useCallback(
-    (variables: string[]) => {
+    (variables: string[], variable: Var) => {
+      const selector = filterWorkflowVar ? normalizeSpecialVariableSelector(variables) : variables
+      if (filterWorkflowVar && !filterWorkflowVar(variable, selector)) return
+
       editor.update(() => {
         const currentTriggerMatch =
           triggerMatchRef.current ?? checkForTriggerMatch(triggerString, editor)
@@ -180,21 +180,24 @@ const ComponentPicker = ({
           : null
         if (needRemove) needRemove.remove()
       })
-      const isFlat = variables.length === 1
+      const isFlat = selector.length === 1
       if (isFlat) {
-        const varName = variables[0]
+        const varName = selector[0]
         if (varName === 'current') editor.dispatchCommand(INSERT_CURRENT_BLOCK_COMMAND, undefined)
         else if (varName === 'error_message')
           editor.dispatchCommand(INSERT_ERROR_MESSAGE_BLOCK_COMMAND, undefined)
         else if (varName === 'last_run')
           editor.dispatchCommand(INSERT_LAST_RUN_BLOCK_COMMAND, undefined)
-      } else if (variables[1] === 'sys.query' || variables[1] === 'sys.files') {
-        editor.dispatchCommand(INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND, [variables[1]])
+      } else if (
+        !filterWorkflowVar &&
+        (selector[1] === 'sys.query' || selector[1] === 'sys.files')
+      ) {
+        editor.dispatchCommand(INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND, [selector[1]])
       } else {
-        editor.dispatchCommand(INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND, variables)
+        editor.dispatchCommand(INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND, selector)
       }
     },
-    [editor, checkForTriggerMatch, triggerString],
+    [editor, checkForTriggerMatch, triggerString, filterWorkflowVar],
   )
 
   const resetTypeaheadState = useCallback(() => {
@@ -213,12 +216,10 @@ const ComponentPicker = ({
       const effectiveQueryString = triggerMatchRef.current?.matchingString ?? queryString
 
       if (blurHidden) return null
-      if (
-        !(
-          anchorElementRef.current &&
-          (allFlattenOptions.length || workflowVariableBlock?.show || showAgentOutputAction)
-        )
-      )
+      if (!(
+        anchorElementRef.current &&
+        (allFlattenOptions.length || workflowVariableBlock?.show || showAgentOutputAction)
+      ))
         return null
 
       setTimeout(() => {
@@ -227,7 +228,7 @@ const ComponentPicker = ({
 
       return (
         <>
-          {ReactDOM.createPortal(
+          {createPortal(
             // The `LexicalMenu` will try to calculate the position of the floating menu based on the first child.
             // Since we use floating ui, we need to wrap it with a div to prevent the position calculation being affected.
             // See https://github.com/facebook/lexical/blob/ac97dfa9e14a73ea2d6934ff566282d7f758e8bb/packages/lexical-react/src/shared/LexicalMenu.ts#L493
@@ -248,9 +249,10 @@ const ComponentPicker = ({
                       searchText={triggerString === '/' ? effectiveQueryString || '' : undefined}
                       searchBoxClassName="mt-1"
                       vars={workflowVariableOptions}
-                      onChange={(variables: string[]) => {
-                        handleSelectWorkflowVariable(variables)
+                      onChange={(variables, variable) => {
+                        handleSelectWorkflowVariable(variables, variable)
                       }}
+                      filterVar={filterWorkflowVar}
                       maxHeightClass="max-h-[34vh]"
                       isSupportFileVar={isSupportFileVar}
                       onClose={handleClose}
@@ -292,7 +294,7 @@ const ComponentPicker = ({
                   <div className="mt-1 border-t border-divider-subtle p-1">
                     <button
                       type="button"
-                      className="flex h-6 w-full items-center gap-1 rounded-md py-1 ps-3 pe-1 text-start system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                      className="flex h-6 w-full items-center gap-1 rounded-md py-1 ps-3 pe-1 text-start system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         editor.update(() => {
@@ -343,6 +345,7 @@ const ComponentPicker = ({
       triggerString,
       workflowVariableBlock?.showManageInputField,
       workflowVariableBlock?.onManageInputField,
+      filterWorkflowVar,
       editor,
       checkForTriggerMatch,
       t,

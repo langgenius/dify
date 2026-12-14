@@ -283,16 +283,13 @@ it.each([
     const dialog = await screen.findByRole(warning ? 'alertdialog' : 'dialog', {
       name: warning ? 'plugin.autoUpdate.pluginDowngradeWarning.title' : 'plugin.upgrade.title',
     })
-    if (warning)
-      expect(
-        within(dialog).getByRole('button', {
-          name: 'plugin.autoUpdate.pluginDowngradeWarning.exclude',
-        }),
-      ).toBeInTheDocument()
-    else
-      expect(
-        within(dialog).getByRole('button', { name: 'plugin.upgrade.upgrade' }),
-      ).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('button', {
+        name: warning
+          ? 'plugin.autoUpdate.pluginDowngradeWarning.exclude'
+          : 'plugin.upgrade.upgrade',
+      }),
+    ).toBeInTheDocument()
     await user.click(
       within(dialog).getByRole('button', {
         name: warning ? 'app.newApp.Cancel' : 'common.operation.cancel',
@@ -345,18 +342,22 @@ it('uses the newly selected target after cancelling a downgrade', async () => {
   await waitFor(() => expect(upgrade).not.toBeInTheDocument())
 })
 
+it('offers an enabled update button for a newer marketplace version', () => {
+  setup({ detail: { ...detail, source: PluginSource.marketplace, latest_version: '2.0.0' } })
+  expect(screen.getByRole('button', { name: 'plugin.detailPanel.operation.update' })).toBeEnabled()
+})
+
 it.each([
-  [PluginSource.marketplace, '2.0.0', true],
-  [PluginSource.marketplace, '1.0.0', false],
-  [PluginSource.marketplace, '', false],
-  [PluginSource.local, '2.0.0', false],
+  [PluginSource.marketplace, '1.0.0'],
+  [PluginSource.marketplace, ''],
+  [PluginSource.local, '2.0.0'],
 ] as const)(
-  'offers an update for source %s and latest version %s only when actionable',
-  (source, latest_version, available) => {
+  'omits the update button when source %s and latest version %s are not actionable',
+  (source, latest_version) => {
     setup({ detail: { ...detail, source, latest_version } })
-    const button = screen.queryByRole('button', { name: 'plugin.detailPanel.operation.update' })
-    if (available) expect(button).toBeEnabled()
-    else expect(button).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'plugin.detailPanel.operation.update' }),
+    ).not.toBeInTheDocument()
   },
 )
 

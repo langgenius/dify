@@ -1,7 +1,7 @@
 'use client'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { useTranslation } from 'react-i18next'
-import { IndexingType } from '../../create/step-two'
+import { IndexingType } from '@/models/datasets'
 import { EffectColor } from '../chunk-structure/types'
 import OptionCard from '../option-card'
 import KeywordNumber from './keyword-number'

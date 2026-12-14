@@ -1,5 +1,5 @@
 import type { NodeProps } from 'reactflow'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import type { CommonNodeType, Edge } from '@/app/components/workflow/types'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -71,7 +71,7 @@ function CanvasEdgesProbe() {
 const getCanvasNodeIds = () =>
   screen
     .getByLabelText(CANVAS_NODES_STATUS_NAME, { selector: 'output' })
-    .textContent!.split(',')
+    .textContent.split(',')
     .filter(Boolean)
     .map((nodeId) => nodeId.replace(/\*$/, ''))
 

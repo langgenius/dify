@@ -67,9 +67,7 @@ describe('useLLMPromptConfig', () => {
   it.each([undefined, {}] as const)(
     'initializes incomplete prompt config %j when adding a variable',
     (promptConfig) => {
-      const { result } = renderConfig(
-        createPayload({ prompt_config: promptConfig as LLMNodeType['prompt_config'] }),
-      )
+      const { result } = renderConfig(createPayload({ prompt_config: promptConfig }))
       act(() =>
         result.current.handleAddVariable({
           variable: 'budget',

@@ -7,8 +7,7 @@ import { memo, useCallback, useEffect } from 'react'
 import { VAR_REGEX as REGEX, resetReg } from '@/config'
 import { decoratorTransform } from '../../utils'
 import { CustomTextNode } from '../custom-text/node'
-import { WorkflowVariableBlockNode } from './index'
-import { $createWorkflowVariableBlockNode } from './node'
+import { $createWorkflowVariableBlockNode, WorkflowVariableBlockNode } from './node'
 
 const WorkflowVariableBlockReplacementBlock = ({
   workflowNodesMap = {},

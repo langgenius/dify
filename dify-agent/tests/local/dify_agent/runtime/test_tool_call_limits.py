@@ -3,6 +3,7 @@ from typing import cast
 
 import pytest
 
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from dify_agent.runtime.tool_call_limits import (
     InMemoryToolCallLimitStore,
     ToolCallLimitRunUnavailable,
@@ -10,6 +11,44 @@ from dify_agent.runtime.tool_call_limits import (
     ToolCallUsage,
     tool_call_digest,
 )
+
+
+@pytest.mark.parametrize("used", [0, 2, 3])
+def test_inherited_snapshot_keeps_original_quota_and_detached_state(used: int) -> None:
+    async def scenario() -> None:
+        identity = tool_call_digest("search")
+        ids = {tool_call_digest(f"old-{i}"): i + 1 for i in range(used)}
+        initial = {identity: ToolCallLimitSnapshot(tool_identity="search", limit=3, used=used, call_ids=ids.copy())}
+        # Sealing an untouched run must preserve its inherited state.
+        assert InMemoryToolCallLimitStore(initial).seal() == initial
+        store = InMemoryToolCallLimitStore(initial)
+        initial[identity].call_ids.clear()
+        assert await store.usage(run_id="retry", tool_identity="search", limit=3) == ToolCallUsage(used, 3)
+        if used:
+            assert await store.reserve(
+                run_id="retry", tool_identity="search", tool_call_id="old-0", limit=3
+            ) == ToolCallReservation(used, 3, False, "duplicate_tool_call")
+        results = await asyncio.gather(
+            *(
+                store.reserve(run_id="retry", tool_identity="search", tool_call_id=f"new-{i}", limit=3)
+                for i in range(10)
+            )
+        )
+        assert sum(result.allowed for result in results) == 3 - used
+        assert all(result.limit == 3 for result in results)
+        assert all(result.reason == "call_limit_reached" for result in results if not result.allowed)
+        sealed = store.seal()[identity]
+        assert sealed.used == sealed.limit == 3
+        assert set(sealed.call_ids.values()) == {1, 2, 3}
+        assert all(sealed.call_ids[call] == ordinal for call, ordinal in ids.items())
+
+    asyncio.run(scenario())
+
+
+def test_store_rejects_inconsistent_initial_key() -> None:
+    snapshot = ToolCallLimitSnapshot(tool_identity="search", limit=3, used=0, call_ids={})
+    with pytest.raises(ValueError, match="identity digest"):
+        InMemoryToolCallLimitStore({tool_call_digest("other"): snapshot})
 
 
 def test_run_and_tool_identity_own_independent_quotas() -> None:

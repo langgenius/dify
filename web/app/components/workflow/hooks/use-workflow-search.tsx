@@ -2,7 +2,7 @@
 
 import type { LLMNodeType } from '../nodes/llm/types'
 import type { CommonNodeType } from '../types'
-import type { Emoji } from '@/app/components/tools/types'
+import type { ToolIconSources } from './use-tool-icon'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo } from 'react'
 import { useNodes } from 'reactflow'
@@ -43,8 +43,8 @@ export const useWorkflowSearch = () => {
 
   // Extract tool icon logic - clean separation of concerns
   const getToolIcon = useCallback(
-    (nodeData: CommonNodeType): string | Emoji | undefined => {
-      if (nodeData?.type !== BlockEnum.Tool) return undefined
+    (nodeData: CommonNodeType): ToolIconSources => {
+      if (nodeData?.type !== BlockEnum.Tool) return { toolIcon: undefined }
 
       const toolCollections: Record<string, any[]> = {
         [CollectionType.builtIn]: buildInTools || [],
@@ -54,8 +54,14 @@ export const useWorkflowSearch = () => {
 
       const targetTools =
         (nodeData.provider_type && toolCollections[nodeData.provider_type]) || workflowTools
-      return targetTools?.find((tool: any) => matchesProviderReference(tool, nodeData.provider_id))
-        ?.icon
+      const provider = targetTools?.find((tool: any) =>
+        matchesProviderReference(tool, nodeData.provider_id),
+      )
+      return {
+        toolIcon: provider?.icon,
+        toolIconDark: provider?.icon_dark,
+        toolProviderType: provider?.type ?? nodeData.provider_type,
+      }
     },
     [buildInTools, customTools, workflowTools, mcpTools],
   )
@@ -96,7 +102,7 @@ export const useWorkflowSearch = () => {
         desc: nodeData?.desc || '',
         blockType: nodeData?.type,
         nodeData,
-        toolIcon: getToolIcon(nodeData),
+        toolIcons: getToolIcon(nodeData),
         modelInfo: getModelInfo(nodeData),
       }
     })
@@ -175,7 +181,7 @@ export const useWorkflowSearch = () => {
                     type={node.blockType}
                     className="shrink-0"
                     size="sm"
-                    toolIcon={node.toolIcon}
+                    {...node.toolIcons}
                   />
                 ),
                 metadata: {
