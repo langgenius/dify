@@ -3424,6 +3424,9 @@ export const zAgentAppFeaturesPayload = z.object({
  */
 export const zCallLogFileAvailability = z.enum(['available', 'deleted', 'permission_denied'])
 
+/**
+ * CallFileVariableType
+ */
 export const zCallFileVariableType = z.enum(['array[file]', 'file'])
 
 /**
