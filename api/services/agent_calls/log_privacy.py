@@ -102,7 +102,12 @@ def sanitize_log_payload(value: JsonValue, *, depth: int = 0) -> JsonValue:
 def temporary_task_name(value: str) -> str | None:
     """Protect a Parent-supplied display label and omit blank names from stored Call history."""
     name = value.replace("\x00", "").strip()
-    return _safe_text(name, 0)[:64].rstrip() or None
+    # A partial JSON value or URL may lose the delimiters required for redaction.
+    if len(name) > _MAX_TEXT and (name.startswith(("{", "[")) or "://" in name[:64]):
+        return _REDACTED
+    label = _safe_text(name, 0)[:64].rstrip()
+    # JSON escape sequences may decode to unpaired surrogates.
+    return label.encode("utf-8", errors="replace").decode("utf-8") or None
 
 
 def log_reason(value: str | None) -> str | None:

@@ -270,7 +270,7 @@ class WorkflowAppLogAgentCallNodesApi(Resource):
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
     def get(self, request_context: RequestContext, app_id: UUID, workflow_run_id: UUID) -> dict[str, object]:
         """Expose addresses only from the admitted app's logged Workflow run."""
-        scope = _get_workflow_log_scope(request_context, app_id)
+        scope = get_workflow_log_scope(request_context, app_id)
         try:
             nodes = application_services().agent_call_log_sources.workflow_call_nodes(
                 tenant_id=scope.tenant_id, app_id=scope.app_id, workflow_run_id=str(workflow_run_id)

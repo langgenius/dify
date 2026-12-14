@@ -28,6 +28,7 @@ _CALL = str(uuid4())
 _OTHER = str(uuid4())
 _TOKEN = str(uuid4())
 _NATIVE_RUN = uuid4().hex
+_LONG_TASK_NAME = json.dumps({"storage_key": "fixture-marker-" * 4})
 
 
 def _terminal(call_id=_CALL, token=_TOKEN, output_data="finished-output"):
@@ -466,7 +467,8 @@ def test_six_real_tools_use_runtime_identity_and_never_expose_transport_authorit
         ({"task_name": None}, None),
         ({"task_name": " \n\x00\t "}, None),
         ({"task_name": "  Quote\x00 comparison  "}, "Quote comparison"),
-        ({"task_name": "比" * 63 + "🔎extra"}, "比" * 63 + "🔎"),
+        pytest.param({"task_name": "比" * 63 + "🔎extra"}, "比" * 63 + "🔎extra", id="preserve-unicode-past-limit"),
+        pytest.param({"task_name": _LONG_TASK_NAME}, _LONG_TASK_NAME, id="preserve-full-context-for-api-redaction"),
     ],
 )
 def test_temporary_start_and_continuation_use_runtime_generated_then_exact_receipt_identity(name_args, expected_name):

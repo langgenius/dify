@@ -39,7 +39,6 @@ from dify_agent.runtime.cancellation import RunScopeClosed
 from dify_agent.runtime.context import Deps
 
 _DELIVERY_PREFIX = "Agent Call update:\n"
-_TASK_NAME_LIMIT = 64
 
 
 class Config(AgentCallLayerConfig):
@@ -63,7 +62,7 @@ class _Start(_Arguments):
         default=None,
         description=(
             'For selector "temporary" only, optionally summarize this assignment in a short display name '
-            f'(up to {_TASK_NAME_LIMIT} characters), e.g. "Quote comparison".'
+            '(up to 64 characters), e.g. "Quote comparison".'
         ),
     )
     material_ids: list[str] = Field(
@@ -346,7 +345,8 @@ class Capability(AbstractCapability[Deps]):
             if arguments.selector == "temporary":
                 if not config.allow_temporary:
                     return {"kind": "rejected", "reason": "temporary_agents_disabled"}
-                task_name = (arguments.task_name or "").replace("\x00", "").strip()[:_TASK_NAME_LIMIT].rstrip()
+                # The API needs the complete label to redact credentials before applying the display limit.
+                task_name = (arguments.task_name or "").replace("\x00", "").strip()
                 if task_name:
                     body["task_name"] = task_name
                 body["target_kind"] = "temporary"
