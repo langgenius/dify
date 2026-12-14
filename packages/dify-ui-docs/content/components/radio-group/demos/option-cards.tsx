@@ -56,7 +56,7 @@ export function RadioGroupOptionCardsDemo() {
                   {technique.description}
                 </span>
               </span>
-              <RadioControl className="mt-0.5" />
+              <RadioControl />
             </RadioItem>
           </FieldItem>
         ))}
