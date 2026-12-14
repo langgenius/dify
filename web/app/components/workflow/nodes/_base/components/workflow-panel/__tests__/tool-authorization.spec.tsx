@@ -124,7 +124,7 @@ const setup = ({
   const content = (nodeId = 'node-1') => (
     <ConsoleQueryWrapper>
       <UrlState>
-        <TooltipProvider delay={0} closeDelay={0}>
+        <TooltipProvider delay={0}>
           <GraphProbe onReady={onReady} />
           <section aria-label="Current node authorization">
             <ToolAuthorization

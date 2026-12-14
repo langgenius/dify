@@ -171,7 +171,6 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
       {canUpdatePlugin && (hasNewVersion || isFromGitHub) && (
         <Tooltip>
           <TooltipTrigger
-            delay={300}
             render={
               <Button
                 variant="secondary-accent"

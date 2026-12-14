@@ -62,7 +62,7 @@ const ActionsHarness = ({ connections, onUpdate, ...props }: ActionsHarnessProps
   })
   const [handle] = useState(() => createMenuHandle<Credential>())
   return (
-    <TooltipProvider delay={0} closeDelay={0}>
+    <TooltipProvider delay={0}>
       {connections.map((credential) => (
         <ConnectionActionsTrigger
           key={credential.id}
