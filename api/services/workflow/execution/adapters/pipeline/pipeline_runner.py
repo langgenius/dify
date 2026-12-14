@@ -290,6 +290,18 @@ class PipelineRunner:
             call_depth=self.application_generate_entity.call_depth,
         )
 
+    def report_preparation_failure(self, error: str) -> None:
+        """Report a setup failure through the document state owner."""
+        document_id = self._document_id
+        if document_id is None:
+            return
+        self._documents.mark_failed(
+            workspace_id=self._dataset_workspace_id,
+            dataset_id=self._dataset_id,
+            document_id=document_id,
+            error=error,
+        )
+
     def _update_document_status(
         self,
         event: EngineEvent,

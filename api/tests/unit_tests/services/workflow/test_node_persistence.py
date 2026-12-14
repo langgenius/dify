@@ -27,7 +27,7 @@ from graphon.nodes.llm.entities import LLMNodeData
 from graphon.runtime import RuntimeState, VariablePool
 from models.base import TypeBase
 from models.dataset import Dataset, Document, DocumentSegment, SegmentAttachmentBinding
-from models.enums import ConversationFromSource
+from models.enums import ConversationFromSource, IndexingStatus, SegmentStatus
 from models.model import App, Conversation, Message, MessageFile, UploadFile
 from models.oauth import DatasourceProvider
 from models.tools import ToolFile
@@ -41,6 +41,7 @@ from tests.helpers.unit.model_factories import (
     make_message,
     make_upload_file,
 )
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
@@ -91,7 +92,7 @@ def factory(
     rebind: bool = False,
     **system_variables: object,
 ) -> DifyNodeFactory:
-    runtime = build_workflow_execution_dependencies(sessions)
+    runtime = build_workflow_execution_dependencies(sessions, retrieval=make_knowledge_retriever())
     state = RuntimeState(
         workflow_id="workflow",
         variable_pool=VariablePool.from_bootstrap(system_variables=build_system_variables(system_variables)),
@@ -136,7 +137,7 @@ def test_agent_link_uses_the_workflow_database_and_hides_other_tenants_files(dat
         session.add(tool_file)
         session.flush()
         file_id = tool_file.id
-    runtime = build_workflow_execution_dependencies(databases)
+    runtime = build_workflow_execution_dependencies(databases, retrieval=make_knowledge_retriever())
     assert runtime.tool_file_mimetype("owner", file_id) == "application/pdf"
     node_factory = factory(databases, rebind=True)
     message = ToolInvokeMessage(
@@ -204,12 +205,19 @@ def test_node_memory_reads_injected_history_and_releases_before_token_count(
 
 
 def seed_attachment(
-    sessions: sessionmaker[Session], *, upload_tenant: str = "tenant", binding_dataset: str = "dataset"
+    sessions: sessionmaker[Session],
+    *,
+    upload_tenant: str = "tenant",
+    binding_dataset: str = "dataset",
+    archived: bool = False,
 ) -> tuple[str, str]:
     segment_id, upload_id = str(uuid4()), str(uuid4())
     with sessions.begin() as session:
         session.add(make_dataset(dataset_id="dataset", tenant_id="tenant"))
-        session.add(make_document(document_id="document", tenant_id="tenant", dataset_id="dataset"))
+        document = make_document(document_id="document", tenant_id="tenant", dataset_id="dataset")
+        document.indexing_status = IndexingStatus.COMPLETED
+        document.archived = archived
+        session.add(document)
         segment = DocumentSegment(
             tenant_id="tenant",
             dataset_id="dataset",
@@ -221,6 +229,7 @@ def seed_attachment(
             created_by="user",
         )
         segment.id = segment_id
+        segment.status = SegmentStatus.COMPLETED
         session.add(segment)
         session.add(
             make_upload_file(
@@ -245,7 +254,7 @@ def seed_attachment(
 
 
 @pytest.mark.parametrize("rebind", [False, True])
-@pytest.mark.parametrize("scope", ["valid", "other-tenant", "wrong-dataset", "ungranted", "wrong-context"])
+@pytest.mark.parametrize("scope", ["valid", "other-tenant", "wrong-dataset", "ungranted", "wrong-context", "archived"])
 def test_node_attachments_use_injected_owner_chain_without_global_file_lookup(
     databases: sessionmaker[Session], rebind: bool, scope: str
 ) -> None:
@@ -253,6 +262,7 @@ def test_node_attachments_use_injected_owner_chain_without_global_file_lookup(
         databases,
         upload_tenant="other" if scope == "other-tenant" else "tenant",
         binding_dataset="other" if scope == "wrong-dataset" else "dataset",
+        archived=scope == "archived",
     )
     node_factory = factory(databases, rebind=rebind)
     statements = []
@@ -391,7 +401,9 @@ def test_agent_model_parameter_memory_uses_injected_history(
     model_mock.get_llm_num_tokens.side_effect = count_tokens
     model: ModelInstance = model_mock
 
-    support = AgentRuntimeSupport(workflow_runtime=build_workflow_execution_dependencies(sessions))
+    support = AgentRuntimeSupport(
+        workflow_runtime=build_workflow_execution_dependencies(sessions, retrieval=make_knowledge_retriever())
+    )
     monkeypatch.setattr(support, "fetch_model", lambda **_kwargs: (model, None))
     data = AgentNodeData.model_validate(
         {

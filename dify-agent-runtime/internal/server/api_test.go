@@ -1,12 +1,18 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/langgenius/dify/dify-agent-runtime/internal/jobmode"
 )
 
 // We can't fully test the Service without tmux, but we can test the HTTP
@@ -153,6 +159,52 @@ func TestHealthzHandler(t *testing.T) {
 	}
 }
 
+func TestListJobsReturnsArray(t *testing.T) {
+	cfg := mustDefaultConfig(t)
+	cfg.AuthToken = ""
+	cfg.StateDir = t.TempDir()
+	cfg.RuntimeDir = t.TempDir()
+	svc := NewService(cfg)
+	svc.db = setupTestDB(t, cfg.StateDir)
+	t.Cleanup(svc.Shutdown)
+	handler := Handler(svc, cfg)
+
+	list := func(path string) []JobInfo {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: HTTP %d: %s", path, w.Code, w.Body)
+		}
+		var result ListJobsResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if result.Jobs == nil {
+			t.Errorf("GET %s: expected jobs to be a JSON array, got %s", path, w.Body)
+		}
+		return result.Jobs
+	}
+
+	if jobs := list("/v1/jobs"); len(jobs) != 0 {
+		t.Errorf("empty database: got %v", jobs)
+	}
+
+	// The exited job has no live tmux session.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	insertTestJob(t, svc.db, "finished", StatusExited)
+	if jobs := list("/v1/jobs?status=running"); len(jobs) != 0 {
+		t.Errorf("expected no running jobs, got %v", jobs)
+	}
+	if jobs := list("/v1/jobs?status=exited"); len(jobs) != 1 || jobs[0].JobID != "finished" {
+		t.Errorf("expected the exited job, got %v", jobs)
+	}
+}
+
 func TestRunJobRejectsInvalidModeBeforeCallingService(t *testing.T) {
 	handler := handleRunJob(nil)
 	req := httptest.NewRequest("POST", "/v1/jobs/run", strings.NewReader(`{"script":"true","mode":"stdout"}`))
@@ -169,6 +221,74 @@ func TestRunJobRejectsInvalidModeBeforeCallingService(t *testing.T) {
 	}
 	if result.Error.Code != "validation_error" {
 		t.Errorf("expected validation_error, got %q", result.Error.Code)
+	}
+}
+
+func TestWaitJobCancellationLeavesJobRunning(t *testing.T) {
+	svc, row := setupModeTestService(t, jobmode.Stdio, StatusStarting)
+	svc.config.AuthToken = ""
+	svc.config.PollInterval = 3 * time.Second
+	svc.config.MaxPollInterval = svc.config.PollInterval
+	// Keep the session alive without starting a real tmux server.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\necho "+row.SessionName+"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	output := svc.outputLogPath(row)
+	if err := os.WriteFile(output, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	handler := Handler(svc, svc.config)
+	path := "/v1/jobs/" + row.JobID + "/wait"
+	ctx, cancel := context.WithCancel(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(`{"offset":3,"timeout":3}`))
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handler.ServeHTTP(w, req)
+	}()
+	defer func() { cancel(); <-done }()
+
+	// The first status poll promotes the job from starting to running.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		job, err := svc.db.GetJob(row.JobID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if job.Status == StatusRunning {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("wait did not poll the job")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	select {
+	case <-done:
+		if w.Body.Len() != 0 {
+			t.Fatalf("canceled wait wrote a response: %s", w.Body.String())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("handler kept polling after client cancellation")
+	}
+
+	// The next wait can still read from the caller's original offset.
+	if err := os.WriteFile(output, []byte("oldnew"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	next := httptest.NewRecorder()
+	handler.ServeHTTP(next, httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"offset":3,"timeout":0}`)))
+	var result JobResult
+	if err := json.NewDecoder(next.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if next.Code != http.StatusOK || result.Done || result.Status != StatusRunning || result.Output != "new" || result.Offset != 6 {
+		t.Fatalf("next wait: HTTP %d, result = %+v", next.Code, result)
 	}
 }
 

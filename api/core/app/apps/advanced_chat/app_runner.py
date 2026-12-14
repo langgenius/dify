@@ -1,7 +1,7 @@
 import logging
 import time
 from collections.abc import Mapping
-from typing import Any, cast, override
+from typing import TYPE_CHECKING, Any, cast, override
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -27,8 +27,7 @@ from core.app.entities.queue_entities import (
     QueueTextChunkEvent,
 )
 from core.app.features.annotation_reply.annotation_reply import AnnotationReplyFeature
-from core.app.layers.conversation_variable_persist_layer import ConversationVariablePersistenceLayer
-from core.db.session_factory import create_session, session_factory
+from core.db.session_factory import create_session
 from core.moderation.base import ModerationError
 from core.moderation.input_moderation import InputModeration
 from core.workflow.node_factory import get_default_root_node_id
@@ -50,7 +49,10 @@ from graphon.variables.variables import Variable
 from models import Workflow
 from models.model import App, Conversation, Message, MessageAnnotation
 from models.workflow import ConversationVariable
-from services.conversation_variable_updater import ConversationVariableUpdater
+from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+
+if TYPE_CHECKING:
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +67,7 @@ class AdvancedChatAppRunner(WorkflowBasedAppRunner):
         *,
         application_generate_entity: AdvancedChatAppGenerateEntity,
         queue_manager: AppQueueManager,
+        knowledge_retrieval: "KnowledgeRetriever",
         conversation: Conversation,
         message: Message,
         dialogue_count: int,
@@ -78,6 +81,7 @@ class AdvancedChatAppRunner(WorkflowBasedAppRunner):
     ):
         super().__init__(
             queue_manager=queue_manager,
+            knowledge_retrieval=knowledge_retrieval,
             execution_driver=execution_driver,
             variable_loader=variable_loader,
             app_id=application_generate_entity.app_config.app_id,
@@ -125,6 +129,7 @@ class AdvancedChatAppRunner(WorkflowBasedAppRunner):
             graph_runtime_state = resume_state
             variable_pool = graph_runtime_state.variable_pool
             graph = self._init_graph(
+                connection_context=self.application_generate_entity.connection_context,
                 graph_config=self._workflow.graph_dict,
                 graph_runtime_state=graph_runtime_state,
                 workflow_id=self._workflow.id,
@@ -208,6 +213,7 @@ class AdvancedChatAppRunner(WorkflowBasedAppRunner):
                 workflow_id=self._workflow.id, variable_pool=variable_pool, start_at=time.time()
             )
             graph = self._init_graph(
+                connection_context=self.application_generate_entity.connection_context,
                 graph_config=self._workflow.graph_dict,
                 graph_runtime_state=graph_runtime_state,
                 workflow_id=self._workflow.id,
@@ -251,10 +257,7 @@ class AdvancedChatAppRunner(WorkflowBasedAppRunner):
 
         return PreparedWorkflowRun(
             entry=workflow_entry,
-            application_layers=(
-                ConversationVariablePersistenceLayer(ConversationVariableUpdater(session_factory.get_session_maker())),
-                *self._graph_engine_layers,
-            ),
+            application_layers=self._graph_engine_layers,
             generate_entity=self.application_generate_entity,
             workflow_type=WorkflowType(self._workflow.type),
             workflow_version=self._workflow.version,
@@ -392,7 +395,7 @@ class AdvancedChatAppRunner(WorkflowBasedAppRunner):
             # Convert to Variable objects for use in the workflow
             conversation_variables = [var.to_variable() for var in existing_variables]
 
-            return conversation_variables
+            return cast(list[Variable], conversation_variables)
 
     def _load_existing_conversation_variables(self, session: Session) -> list[ConversationVariable]:
         """
@@ -422,6 +425,11 @@ class AdvancedChatAppRunner(WorkflowBasedAppRunner):
         ]
 
         if new_variables:
+            lock_new_workflow_upload_file_references(
+                session,
+                tenant_id=self._workflow.tenant_id,
+                current_payloads=(variable.data for variable in new_variables),
+            )
             session.add_all(new_variables)
 
         return new_variables
@@ -462,6 +470,11 @@ class AdvancedChatAppRunner(WorkflowBasedAppRunner):
             for var_id in missing_ids
         ]
 
+        lock_new_workflow_upload_file_references(
+            session,
+            tenant_id=self._workflow.tenant_id,
+            current_payloads=(variable.data for variable in new_variables),
+        )
         session.add_all(new_variables)
 
         # Return combined list

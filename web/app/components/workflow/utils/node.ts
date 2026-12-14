@@ -3,6 +3,7 @@ import type { LoopNodeType } from '../nodes/loop/types'
 import type { CommonNodeType, Node } from '../types'
 import { Position } from 'reactflow'
 import { CUSTOM_SIMPLE_NODE } from '@/app/components/workflow/simple-node/constants'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { CUSTOM_NODE, NESTED_ELEMENT_Z_INDEX } from '../constants'
 import { isAgentV2NodeData } from '../nodes/agent-v2/types'
 import { isHumanInputV2NodeData } from '../nodes/human-input-v2/types'
@@ -11,6 +12,7 @@ import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
 import { BlockEnum } from '../types'
 
 export function getNodeCatalogType(data: CommonNodeType): BlockEnum {
+  if (isExternalAgentWorkflowPreviewData(data)) return BlockEnum.AgentV2
   if (isAgentV2NodeData(data)) return BlockEnum.AgentV2
   if (isHumanInputV2NodeData(data)) return BlockEnum.HumanInputV2
   return data.type
@@ -117,16 +119,17 @@ export function getLoopStartNode(loopId: string): Node {
 }
 
 export const genNewNodeTitleFromOld = (oldTitle: string) => {
-  const regex = /^(.+?)\s*\((\d+)\)\s*$/
-  const match = regex.exec(oldTitle)
+  const match = /\((\d+)\)\s*$/.exec(oldTitle)
 
-  if (match) {
-    const title = match[1]
-    const num = Number.parseInt(match[2]!, 10)
-    return `${title} (${num + 1})`
-  } else {
-    return `${oldTitle} (1)`
+  if (match && match.index > 0) {
+    const rawTitle = oldTitle.slice(0, match.index)
+    if (!/[\r\n\u2028\u2029]/.test(rawTitle)) {
+      const title = rawTitle.trimEnd() || rawTitle.slice(0, 1)
+      const num = Number.parseInt(match[1]!, 10)
+      return `${title} (${num + 1})`
+    }
   }
+  return `${oldTitle} (1)`
 }
 
 export const getTopLeftNodePosition = (nodes: Node[]) => {
@@ -157,7 +160,7 @@ export const getNodesWithSameDefaultDataType = (
   nodeType: BlockEnum,
   defaultValue: Partial<Node['data']>,
 ) => {
-  const dataType = (defaultValue.type as BlockEnum | undefined) ?? nodeType
+  const dataType = defaultValue.type ?? nodeType
   const discriminatorEntries = (['agent_node_kind', 'version'] as const)
     .map((key) => [key, (defaultValue as Record<string, unknown>)[key]] as const)
     .filter(([, value]) => value !== undefined)

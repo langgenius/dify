@@ -5,8 +5,8 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
 import { noop } from 'es-toolkit/function'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -33,13 +33,13 @@ type SystemModelConfigStatus =
   | 'partially-configured'
   | 'fully-configured'
 
-type Props = Readonly<{
+type Props = {
   layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
   onOpenMarketplace?: () => void
   onSearchTextChange?: (value: string) => void
   searchText: string
   stickyToolbar?: boolean
-}>
+}
 
 const FixedModelProvider = ['langgenius/openai/openai', 'langgenius/anthropic/anthropic']
 
@@ -55,7 +55,7 @@ const ModelProviderPage = ({
   searchText,
   stickyToolbar,
 }: Props) => {
-  const debouncedSearchText = useDebounce(searchText, { wait: 500 })
+  const debouncedSearchText = useDebouncedValue(searchText, 500)
   const { t } = useTranslation(['modelProvider'])
   const { canSetPluginPreferences } = usePluginSettingsAccess()
   const canConfigureModels = useAtomValue(canConfigureModelsAtom)

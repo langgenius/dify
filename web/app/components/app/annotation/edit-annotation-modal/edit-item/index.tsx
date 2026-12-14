@@ -7,9 +7,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import robotAvatar from '../../assets/robot-avatar.svg'
-
-export const EditItemType = { Query: 'query', Answer: 'answer' } as const
-export type EditItemType = (typeof EditItemType)[keyof typeof EditItemType]
+import { EditItemType } from './types'
 
 type EditItemProps = {
   type: EditItemType

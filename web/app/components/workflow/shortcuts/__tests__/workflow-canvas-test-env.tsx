@@ -59,7 +59,7 @@ export async function setupWorkflowCanvas(props: CanvasProps = {}, commentMode =
   const { NavigationProvider } = createTestNavigation({ url: '/app/app-1/workflow' })
   const screen = await render(
     <NavigationProvider>
-      <button>Before canvas</button>
+      <button type="button">Before canvas</button>
       <WorkflowCanvasFixture
         nodes={nodes}
         edges={edges}

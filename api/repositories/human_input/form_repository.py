@@ -47,7 +47,7 @@ from models.human_input_delivery import (
     InteractiveSurfaceDeliveryMethod,
 )
 from models.human_input_entities import FormDefinition, HumanInputNodeData
-from repositories.human_input_errors import FormAlreadyHandledError
+from services.errors.human_input import FormAlreadyHandledError
 
 
 @dataclasses.dataclass(frozen=True)

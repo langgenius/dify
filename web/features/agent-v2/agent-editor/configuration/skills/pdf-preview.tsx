@@ -2,11 +2,11 @@
 
 import type { ReactElement } from 'react'
 import { noop } from 'es-toolkit/function'
-import { useEffect, useState } from 'react'
 import {
   PdfHighlighter,
   PdfLoader,
 } from '@/app/components/base/file-uploader/pdf-highlighter-adapter'
+import { useObjectUrl } from '@/hooks/use-object-url'
 import { basePath } from '@/utils/var'
 
 export function AgentFilePdfPreview({
@@ -20,17 +20,7 @@ export function AgentFilePdfPreview({
   loading: ReactElement
   url?: string
 }) {
-  const [objectUrl, setObjectUrl] = useState<string>()
-
-  useEffect(() => {
-    if (!data) return
-
-    const nextObjectUrl = URL.createObjectURL(data)
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Browser object URLs are external resources created and revoked with this effect lifecycle.
-    setObjectUrl(nextObjectUrl)
-    return () => URL.revokeObjectURL(nextObjectUrl)
-  }, [data])
-
+  const objectUrl = useObjectUrl(url ? undefined : data)
   const pdfUrl = url ?? objectUrl
 
   return (

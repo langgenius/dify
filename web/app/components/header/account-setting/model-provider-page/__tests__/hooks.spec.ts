@@ -1,9 +1,12 @@
 import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { RenderHookOptions } from '@testing-library/react'
 import type { Mock } from 'vite-plus/test'
-import type { DefaultModelResponse, ModelProvider } from '../declarations'
-import { zModelWithProviderEntityResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
-import { QueryObserver } from '@tanstack/react-query'
+import type { z } from 'zod'
+import type { ModelProvider } from '../declarations'
+import {
+  zDefaultModelResponse,
+  zProviderWithModelsResponse,
+} from '@dify/contracts/api/console/workspaces/zod.gen'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createElement } from 'react'
@@ -24,7 +27,6 @@ import {
 import {
   getCurrentProviderAndModel,
   useDefaultModel,
-  useInvalidateDefaultModel,
   useLanguage,
   useMarketplaceAllPlugins,
   useModelListAndDefaultModelAndCurrentProviderAndModel,
@@ -55,12 +57,6 @@ vi.mock('@/app/components/plugins/marketplace/query', async (importOriginal) => 
   useMarketplacePlugins: vi.fn(),
 }))
 
-vi.mock('ahooks', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('ahooks')>()),
-  // Searches run on the typed text; the debounce itself is ahooks' behavior.
-  useDebounce: <T>(value: T) => value,
-}))
-
 /** The infinite search result the marketplace plugins hook returns. */
 const searchResult = (plugins?: unknown[], { isLoading = false, isError = false } = {}) => ({
   data: plugins && { pages: [{ plugins }] },
@@ -77,16 +73,13 @@ const { getDefaultModel, getModels, saveProvider, saveModel, editModel } = vi.ho
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.credentials.post': saveProvider,
       'workspaces.current.modelProviders.byProvider.models.credentials.post': saveModel,
       'workspaces.current.modelProviders.byProvider.models.credentials.put': editModel,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
         credentials: { api_key: '[__HIDDEN__]' },
         available_credentials: [],
@@ -112,13 +105,10 @@ const getModelListQueryKey = (modelType: ModelTypeEnum) =>
     },
   })
 
-const seedModelList = (data: ProviderWithModelsResponse[]) =>
-  queryClient.setQueryData<{ data: ProviderWithModelsResponse[] }>(
-    getModelListQueryKey(ModelTypeEnum.textGeneration),
-    { data },
-  )
-const seedDefaultModel = (data: DefaultModelResponse) =>
-  queryClient.setQueryData<{ data: DefaultModelResponse }>(
+const seedModelList = (data: z.output<typeof zProviderWithModelsResponse>[]) =>
+  queryClient.setQueryData(getModelListQueryKey(ModelTypeEnum.textGeneration), { data })
+const seedDefaultModel = (data: z.output<typeof zDefaultModelResponse>) =>
+  queryClient.setQueryData(
     consoleQuery.workspaces.current.defaultModel.get.queryKey({
       input: { query: { model_type: ModelTypeEnum.textGeneration } },
     }),
@@ -160,7 +150,7 @@ describe('hooks', () => {
   })
 
   describe('useDefaultModel', () => {
-    const defaultModel = {
+    const defaultModel = zDefaultModelResponse.parse({
       model: 'gpt-4',
       model_type: ModelTypeEnum.textGeneration,
       provider: {
@@ -170,7 +160,7 @@ describe('hooks', () => {
         supported_model_types: [],
         tenant_id: 'tenant-1',
       },
-    }
+    })
     it('loads the default model and exposes the resolved response', async () => {
       const request = createDeferred<{ data: typeof defaultModel }>()
       getDefaultModel.mockReturnValue(request.promise)
@@ -292,44 +282,45 @@ describe('hooks', () => {
   })
 
   describe('useTextGenerationCurrentProviderAndModelAndModelList', () => {
-    const createModelList = (): ProviderWithModelsResponse[] => [
-      {
-        tenant_id: 'test-workspace',
-        provider: 'openai',
-        icon_small: { en_US: 'icon', zh_Hans: 'icon' },
-        label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
-        models: [
-          {
-            model: 'gpt-4',
-            label: { en_US: 'GPT-4', zh_Hans: 'GPT-4' },
-            model_type: ModelTypeEnum.textGeneration,
-            fetch_from: ConfigurationMethodEnum.predefinedModel,
-            status: ModelStatusEnum.active,
-            model_properties: {},
-            load_balancing_enabled: false,
-          },
-        ],
-        status: ModelStatusEnum.active,
-      },
-      {
-        tenant_id: 'test-workspace',
-        provider: 'anthropic',
-        icon_small: { en_US: 'icon', zh_Hans: 'icon' },
-        label: { en_US: 'Anthropic', zh_Hans: 'Anthropic' },
-        models: [
-          {
-            model: 'claude-3',
-            label: { en_US: 'Claude 3', zh_Hans: 'Claude 3' },
-            model_type: ModelTypeEnum.textGeneration,
-            fetch_from: ConfigurationMethodEnum.predefinedModel,
-            status: 'no-configure',
-            model_properties: {},
-            load_balancing_enabled: false,
-          },
-        ],
-        status: 'no-configure',
-      },
-    ]
+    const createModelList = () =>
+      [
+        {
+          tenant_id: 'test-workspace',
+          provider: 'openai',
+          icon_small: { en_US: 'icon', zh_Hans: 'icon' },
+          label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
+          models: [
+            {
+              model: 'gpt-4',
+              label: { en_US: 'GPT-4', zh_Hans: 'GPT-4' },
+              model_type: ModelTypeEnum.textGeneration,
+              fetch_from: ConfigurationMethodEnum.predefinedModel,
+              status: ModelStatusEnum.active,
+              model_properties: {},
+              load_balancing_enabled: false,
+            },
+          ],
+          status: ModelStatusEnum.active,
+        },
+        {
+          tenant_id: 'test-workspace',
+          provider: 'anthropic',
+          icon_small: { en_US: 'icon', zh_Hans: 'icon' },
+          label: { en_US: 'Anthropic', zh_Hans: 'Anthropic' },
+          models: [
+            {
+              model: 'claude-3',
+              label: { en_US: 'Claude 3', zh_Hans: 'Claude 3' },
+              model_type: ModelTypeEnum.textGeneration,
+              fetch_from: ConfigurationMethodEnum.predefinedModel,
+              status: 'no-configure',
+              model_properties: {},
+              load_balancing_enabled: false,
+            },
+          ],
+          status: 'no-configure',
+        },
+      ].map((provider) => zProviderWithModelsResponse.parse(provider))
 
     it('should return all text generation model lists', () => {
       const modelList = createModelList()
@@ -370,7 +361,7 @@ describe('hooks', () => {
 
   describe('useModelListAndDefaultModelAndCurrentProviderAndModel', () => {
     it('should return complete data structure', () => {
-      const mockModelData: ProviderWithModelsResponse[] = [
+      const mockModelData = [
         {
           tenant_id: 'test-workspace',
           provider: 'openai',
@@ -389,8 +380,8 @@ describe('hooks', () => {
           ],
           status: ModelStatusEnum.active,
         },
-      ]
-      const mockDefaultModel = {
+      ].map((provider) => zProviderWithModelsResponse.parse(provider))
+      const mockDefaultModel = zDefaultModelResponse.parse({
         model: 'gpt-4',
         model_type: ModelTypeEnum.textGeneration,
         provider: {
@@ -400,7 +391,7 @@ describe('hooks', () => {
           supported_model_types: [],
           tenant_id: 'tenant-1',
         },
-      }
+      })
       seedModelList(mockModelData)
       seedDefaultModel(mockDefaultModel)
 
@@ -415,7 +406,7 @@ describe('hooks', () => {
     })
 
     it('should handle missing default model', () => {
-      const mockModelData: ProviderWithModelsResponse[] = [
+      const mockModelData = [
         {
           provider: 'openai',
           models: [],
@@ -423,7 +414,7 @@ describe('hooks', () => {
           label: { en_US: 'OpenAI' },
           status: ModelStatusEnum.active,
         },
-      ]
+      ].map((provider) => zProviderWithModelsResponse.parse(provider))
       seedModelList(mockModelData)
 
       const { result } = renderHook(() =>
@@ -436,22 +427,12 @@ describe('hooks', () => {
   })
 
   describe('model cache refresh', () => {
-    it.each([
-      { name: 'model list', useRefresh: useUpdateModelList, key: getModelListQueryKey },
-      {
-        name: 'default model',
-        useRefresh: useInvalidateDefaultModel,
-        key: (type: ModelTypeEnum) =>
-          consoleQuery.workspaces.current.defaultModel.get.queryKey({
-            input: { query: { model_type: type } },
-          }),
-      },
-    ])('invalidates only the requested $name type', ({ useRefresh, key }) => {
-      const selected = key(ModelTypeEnum.textGeneration)
-      const unrelated = key(ModelTypeEnum.textEmbedding)
+    it('invalidates only the requested model list type', () => {
+      const selected = getModelListQueryKey(ModelTypeEnum.textGeneration)
+      const unrelated = getModelListQueryKey(ModelTypeEnum.textEmbedding)
       queryClient.setQueryData(selected, { data: [] })
       queryClient.setQueryData(unrelated, { data: [] })
-      const { result } = renderHook(() => useRefresh())
+      const { result } = renderHook(() => useUpdateModelList())
       act(() => result.current(ModelTypeEnum.textGeneration))
       expect(queryClient.getQueryState(selected)?.isInvalidated).toBe(true)
       expect(queryClient.getQueryState(unrelated)?.isInvalidated).toBe(false)
@@ -701,77 +682,58 @@ describe('hooks', () => {
       },
     })
 
-    it('marks the provider and all supported model caches stale without touching another provider', () => {
+    const providerModelsKey = (provider: string) =>
+      consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
+        input: { params: { provider } },
+      })
+
+    // The write that precedes a refresh already refreshes the model provider domain.
+    it('marks every supported model type list stale and leaves provider caches to the write', () => {
       const provider = createMockProvider()
-      const providerKey =
-        consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-          input: { params: { provider: 'openai' } },
-        })
-      const otherProviderKey =
-        consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-          input: { params: { provider: 'anthropic' } },
-        })
-      const keys = [providerKey, ...provider.supported_model_types.map(getModelListQueryKey)]
-      for (const key of [...keys, otherProviderKey]) queryClient.setQueryData(key, { data: [] })
+      const modelLists = provider.supported_model_types.map(getModelListQueryKey)
+      const untouched = [
+        getModelListQueryKey(ModelTypeEnum.rerank),
+        providerModelsKey('openai'),
+        consoleQuery.workspaces.current.modelProviders.get.queryKey({ input: {} }),
+      ]
+      for (const key of [...modelLists, ...untouched]) queryClient.setQueryData(key, { data: [] })
       const { result } = renderHook(() => useRefreshModel())
       act(() => result.current.handleRefreshModel(provider))
-      for (const key of keys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(otherProviderKey)?.isInvalidated).toBe(false)
+      for (const key of modelLists) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+      for (const key of untouched) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
     })
 
     it.each([
-      { refresh: false, active: true, expected: false },
-      { refresh: true, active: false, expected: false },
-      { refresh: true, active: true, expected: true },
+      { refresh: false, active: true, expanded: false },
+      { refresh: true, active: false, expanded: false },
+      { refresh: true, active: true, expanded: true },
     ])(
-      'refetches the visible provider only when configured and requested ($refresh, $active)',
-      async ({ refresh, active, expected }) => {
+      'expands the provider only when requested and configured ($refresh, $active)',
+      ({ refresh, active, expanded }) => {
         const provider = createMockProvider()
         provider.custom_configuration.status = active
           ? CustomConfigurationStatusEnum.active
           : CustomConfigurationStatusEnum.noConfigure
-        const key = consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-          input: { params: { provider: 'openai' } },
-        })
-        const model = zModelWithProviderEntityResponse.parse({
-          model: 'old',
-          model_type: 'llm',
-          label: { en_US: 'Model' },
-          fetch_from: 'predefined-model',
-          model_properties: {},
-          status: 'active',
-          provider: {
-            provider: 'openai',
-            label: { en_US: 'OpenAI' },
-            tenant_id: 'workspace-1',
-            supported_model_types: ['llm'],
-          },
-        })
-        queryClient.setQueryData(key, { data: [model] })
-        const updatedModels = { data: [{ ...model, model: 'updated' }] }
-        const fetchModels = vi.fn().mockResolvedValue(updatedModels)
-        const observer = new QueryObserver(queryClient, {
-          queryKey: key,
-          queryFn: fetchModels,
-          staleTime: Infinity,
-        })
-        const unsubscribe = observer.subscribe(() => {})
         const { result } = renderHook(() => ({
           ...useRefreshModel(),
           expanded: useModelProviderListExpanded('openai'),
         }))
-        await act(async () => result.current.handleRefreshModel(provider, undefined, refresh))
-        expect(result.current.expanded).toBe(expected)
-        if (expected) {
-          await waitFor(() => expect(queryClient.getQueryData(key)).toEqual(updatedModels))
-          expect(fetchModels).toHaveBeenCalledTimes(1)
-        } else {
-          expect(fetchModels).not.toHaveBeenCalled()
-          expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-        }
-        unsubscribe()
+        act(() => result.current.handleRefreshModel(provider, undefined, refresh))
+        expect(result.current.expanded).toBe(expanded)
       },
     )
+
+    it('also marks the saved custom model type list stale when the provider list is refreshed', () => {
+      const provider = createMockProvider()
+      const key = getModelListQueryKey(ModelTypeEnum.rerank)
+      queryClient.setQueryData(key, { data: [] })
+      const { result } = renderHook(() => useRefreshModel())
+      const fixedFields = { __model_name: 'reranker', __model_type: ModelTypeEnum.rerank }
+      act(() => result.current.handleRefreshModel(provider, fixedFields, false))
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+      act(() => result.current.handleRefreshModel(provider, fixedFields, true))
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+    })
   })
 
   describe('model credential dialog', () => {

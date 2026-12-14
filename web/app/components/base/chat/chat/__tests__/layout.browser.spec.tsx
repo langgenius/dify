@@ -125,3 +125,36 @@ it('respects manual scroll during updates and resumes auto-scroll for a differen
     .poll(() => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop)
     .toBeLessThan(2)
 })
+
+it('auto-scrolls as a trailing message grows across streaming chunks while honoring manual scroll-up', async () => {
+  const streamingId = 'streaming-answer'
+  const base = [...history, chatItem({ id: streamingId, content: 'Streaming line 1' })]
+  const screen = await renderChat(shell(base))
+  const container = page.getByTestId('chat-container')
+  await expect.element(page.getByText('Streaming line 1')).toBeVisible()
+  const viewport = container.element()
+  await container.wheel({ delta: { y: 10000 } })
+  await expect
+    .poll(() => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop)
+    .toBeLessThan(2)
+
+  // Grow the same trailing message across multiple lines while user stays at bottom.
+  const multilineContent = Array.from({ length: 8 }, (_, idx) => `Streaming line ${idx + 1}`).join(
+    '\n\n',
+  )
+  await screen.rerender(
+    shell([...history, chatItem({ id: streamingId, content: multilineContent })]),
+  )
+  await expect.element(page.getByText('Streaming line 8')).toBeVisible()
+  await expect
+    .poll(() => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop)
+    .toBeLessThan(2)
+
+  // User scrolls up to review earlier history; further streaming chunks must not pull them down.
+  await container.wheel({ delta: { y: -10000 } })
+  await expect.poll(() => viewport.scrollTop).toBe(0)
+  const longerContent = `${multilineContent}\n\nStreaming line 9\n\nStreaming line 10`
+  await screen.rerender(shell([...history, chatItem({ id: streamingId, content: longerContent })]))
+  await expect.element(page.getByText('Streaming line 10')).toBeInTheDocument()
+  await expect.poll(() => viewport.scrollTop).toBe(0)
+})

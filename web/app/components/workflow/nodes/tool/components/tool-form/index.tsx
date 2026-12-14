@@ -1,12 +1,11 @@
 'use client'
-import type { FC } from 'react'
 import type { Tool } from '@/app/components/tools/types'
 import type { FormInputSchema } from '@/app/components/workflow/nodes/_base/components/form-input-item.helpers'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { ToolFormItem } from './item'
 
-type Props = Readonly<{
+type Props = {
   staticSchema?: boolean
   readOnly: boolean
   nodeId: string
@@ -19,9 +18,9 @@ type Props = Readonly<{
   showManageInputField?: boolean
   onManageInputField?: () => void
   extraParams?: Record<string, any>
-}>
+}
 
-const ToolForm: FC<Props> = ({
+const ToolForm = ({
   readOnly,
   staticSchema = false,
   nodeId,
@@ -33,7 +32,7 @@ const ToolForm: FC<Props> = ({
   showManageInputField,
   onManageInputField,
   extraParams,
-}) => {
+}: Props) => {
   return (
     <div className="space-y-1">
       {schema.map((schema, index) => (

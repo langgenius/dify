@@ -109,7 +109,7 @@ export async function sendSkillAssistMessage({
       onNotifyError: noop,
       getAbortController,
       onCompleted: (hasError, errorMessage) => {
-        onCompleted?.(streamErrorHandled && hasError ? false : hasError, errorMessage)
+        return onCompleted?.(streamErrorHandled && hasError ? false : hasError, errorMessage)
       },
       onData,
       onError: (errorMessage, errorCode) => {
