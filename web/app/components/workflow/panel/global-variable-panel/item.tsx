@@ -3,9 +3,9 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { capitalize } from 'es-toolkit/string'
 import { memo } from 'react'
 
-type Props = Readonly<{
+type Props = {
   payload: GlobalVariable
-}>
+}
 
 const Item = ({ payload }: Props) => {
   return (

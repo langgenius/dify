@@ -6,13 +6,16 @@ from core.human_input_v2.resolved_form import ResolvedForm
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.nodes.human_input.session_binding import default_session_binding
 from factories.human_input_v2_form_presentation import build_form_presentation
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 
 from .runtime import PreparedForm
 
 
 def resolve_human_input_v2_pause_reason(
-    *, reason: HitlRequired, forms: Mapping[str, PreparedForm]
+    *,
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+    reason: HitlRequired,
+    forms: Mapping[str, PreparedForm],
 ) -> HumanInputRequired:
     """Resolve a v2 pause exclusively from its preceding node event."""
     node_version, form_id = default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)

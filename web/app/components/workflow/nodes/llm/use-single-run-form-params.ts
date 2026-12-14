@@ -160,7 +160,7 @@ const useSingleRunFormParams = ({
 
     if (varInputs.length > 0) {
       forms.push({
-        label: t(($) => $[`${i18nPrefix}.singleRun.variable`], { ns: 'workflowModels' })!,
+        label: t(($) => $[`${i18nPrefix}.singleRun.variable`], { ns: 'workflowModels' }),
         inputs: varInputs,
         values: inputVarValues,
         onChange: setInputVarValues,
@@ -169,7 +169,7 @@ const useSingleRunFormParams = ({
 
     if (inputs.context?.variable_selector && inputs.context?.variable_selector.length > 0) {
       forms.push({
-        label: t(($) => $[`${i18nPrefix}.context`], { ns: 'workflowModels' })!,
+        label: t(($) => $[`${i18nPrefix}.context`], { ns: 'workflowModels' }),
         inputs: [
           {
             label: '',
@@ -189,7 +189,7 @@ const useSingleRunFormParams = ({
       )
 
       forms.push({
-        label: t(($) => $[`${i18nPrefix}.vision`], { ns: 'workflowModels' })!,
+        label: t(($) => $[`${i18nPrefix}.vision`], { ns: 'workflowModels' }),
         inputs: [
           {
             label: currentVariable?.variable as any,

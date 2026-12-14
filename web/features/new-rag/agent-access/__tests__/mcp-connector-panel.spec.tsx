@@ -142,6 +142,8 @@ beforeEach(() => {
 })
 
 describe('McpConnectorPanel', () => {
+  // spec: knowledge-agent-access/open-the-panel
+  // spec: knowledge-agent-access/what-a-connection-shows
   it('shows the server, the agent commands and both kinds of connection', async () => {
     const { panel } = await openPanel({ currentWorkspace: { role: 'normal' } })
 
@@ -166,6 +168,8 @@ describe('McpConnectorPanel', () => {
     expect(api.workspace).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-agent-access/create-with-the-default-lifetime
+  // spec: knowledge-agent-access/the-token-dialog
   it('creates a personal token for the chosen bases and shows it once', async () => {
     api.createToken.mockResolvedValue({
       grant: token({ id: 'grant-3', name: 'Laptop' }),
@@ -207,6 +211,8 @@ describe('McpConnectorPanel', () => {
     await waitFor(() => expect(screen.queryByText('dfok_secret-token')).not.toBeInTheDocument())
   })
 
+  // spec: knowledge-agent-access/name-and-expiration-choices
+  // spec: knowledge-agent-access/never-expiring-token
   it('creates tokens that never expire or last a custom number of days', async () => {
     api.createToken.mockResolvedValue({ grant: token(), token: 'dfok_secret-token' })
     const { user, panel } = await openPanel({ currentWorkspace: { role: 'normal' } })
@@ -245,6 +251,7 @@ describe('McpConnectorPanel', () => {
     )
   })
 
+  // spec: knowledge-agent-access/a-chosen-knowledge-base-became-unavailable
   it('names the bases the server refused', async () => {
     api.createToken.mockRejectedValue(
       createHttpError(new Response(null, { status: 422 }), {
@@ -263,6 +270,7 @@ describe('McpConnectorPanel', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('agents.errorBlocked')
   })
 
+  // spec: knowledge-agent-access/narrow-a-connection
   it('changes which knowledge bases a connection may read', async () => {
     api.update.mockResolvedValue(token())
     const { user, panel } = await openPanel({ currentWorkspace: { role: 'normal' } })
@@ -291,6 +299,7 @@ describe('McpConnectorPanel', () => {
     )
   })
 
+  // spec: knowledge-agent-access/connection-holds-knowledge-bases-it-can-no-longer-have
   it('drops knowledge bases a connection can no longer have, says so, and saves the rest', async () => {
     api.mine.mockResolvedValue(
       mine({ grants: [token({ knowledge_base_ids: ['kb-handbook', 'kb-board', 'kb-gone'] })] }),
@@ -321,6 +330,7 @@ describe('McpConnectorPanel', () => {
     )
   })
 
+  // spec: knowledge-agent-access/custom-lifetime-left-empty
   it('does not create a never-expiring token from an empty custom lifetime', async () => {
     const { user, panel } = await openPanel({ currentWorkspace: { role: 'normal' } })
     const dialog = await openCreateDialog(user, panel)
@@ -339,6 +349,7 @@ describe('McpConnectorPanel', () => {
     expect(api.createToken).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-agent-access/delete-a-personal-token
   it('deletes a personal token after confirmation', async () => {
     api.revoke.mockResolvedValue(undefined)
     const { user, panel } = await openPanel({ currentWorkspace: { role: 'normal' } })
@@ -359,6 +370,8 @@ describe('McpConnectorPanel', () => {
     )
   })
 
+  // spec: knowledge-agent-access/admin-disconnects-a-member-s-agent
+  // spec: knowledge-agent-access/member-connections-list
   it("lets admins switch the workspace off and disconnect a member's agent", async () => {
     api.setWorkspace.mockResolvedValue({ agent_access_enabled: false, grants: [] })
     api.revoke.mockResolvedValue(undefined)
@@ -395,6 +408,7 @@ describe('McpConnectorPanel', () => {
     )
   })
 
+  // spec: knowledge-agent-access/workspace-switch-off
   it('explains when the workspace switch or the deployment turns connections off', async () => {
     api.mine.mockResolvedValueOnce(mine({ agent_access_enabled: false, grants: [] }))
     const { panel } = await openPanel({ currentWorkspace: { role: 'normal' } })
@@ -406,6 +420,7 @@ describe('McpConnectorPanel', () => {
     expect(within(panel).getByText('knowledgeSpace.agents.noConnections')).toBeInTheDocument()
   })
 
+  // spec: knowledge-agent-access/deployment-switch-off
   it('shows the unavailable state when the deployment has no agent connections', async () => {
     api.mine.mockResolvedValueOnce(mine({ available: false, grants: [] }))
     const { panel } = await openPanel()

@@ -183,157 +183,150 @@ function expressionContainsTruncationClass(
   const staticString = getStaticString(current)
   if (staticString !== null) return stringContainsTruncationClass(staticString)
 
-  switch (current.type) {
-    case 'Identifier': {
-      const resolvedVariable = getVariableInitializer(current, sourceCode)
-      if (!resolvedVariable || seenVariables.has(resolvedVariable.variable)) return false
-      const nextSeenVariables = new Set(seenVariables)
-      nextSeenVariables.add(resolvedVariable.variable)
-      return expressionContainsTruncationClass(
-        resolvedVariable.initializer,
+  if (current.type === 'Identifier') {
+    const resolvedVariable = getVariableInitializer(current, sourceCode)
+    if (!resolvedVariable || seenVariables.has(resolvedVariable.variable)) return false
+    const nextSeenVariables = new Set(seenVariables)
+    nextSeenVariables.add(resolvedVariable.variable)
+    return expressionContainsTruncationClass(
+      resolvedVariable.initializer,
+      sourceCode,
+      cssModuleBindings,
+      nextSeenVariables,
+    )
+  }
+  if (current.type === 'MemberExpression') {
+    const object = unwrapExpression(current.object)
+    if (object?.type !== 'Identifier') return false
+    const propertyName = current.computed
+      ? getStaticString(current.property)
+      : current.property.type === 'Identifier'
+        ? current.property.name
+        : null
+    const variable = getVariableByName(sourceCode.getScope(object), object.name)
+    return (
+      propertyName !== null &&
+      variable !== null &&
+      (cssModuleBindings.get(variable)?.has(propertyName) ?? false)
+    )
+  }
+  if (current.type === 'TemplateLiteral') {
+    return (
+      current.quasis.some((quasi) =>
+        stringContainsTruncationClass(quasi.value.cooked ?? quasi.value.raw),
+      ) ||
+      current.expressions.some((expression) =>
+        expressionContainsTruncationClass(expression, sourceCode, cssModuleBindings, seenVariables),
+      )
+    )
+  }
+  if (current.type === 'TaggedTemplateExpression') {
+    return expressionContainsTruncationClass(
+      current.quasi,
+      sourceCode,
+      cssModuleBindings,
+      seenVariables,
+    )
+  }
+  if (current.type === 'CallExpression' || current.type === 'NewExpression') {
+    return (
+      expressionContainsTruncationClass(
+        current.callee,
         sourceCode,
         cssModuleBindings,
-        nextSeenVariables,
+        seenVariables,
+      ) ||
+      current.arguments.some((argument) =>
+        argument.type === 'SpreadElement'
+          ? expressionContainsTruncationClass(
+              argument.argument,
+              sourceCode,
+              cssModuleBindings,
+              seenVariables,
+            )
+          : expressionContainsTruncationClass(
+              argument,
+              sourceCode,
+              cssModuleBindings,
+              seenVariables,
+            ),
       )
-    }
-    case 'MemberExpression': {
-      const object = unwrapExpression(current.object)
-      if (object?.type !== 'Identifier') return false
-      const propertyName = current.computed
-        ? getStaticString(current.property)
-        : current.property.type === 'Identifier'
-          ? current.property.name
-          : null
-      const variable = getVariableByName(sourceCode.getScope(object), object.name)
-      return (
-        propertyName !== null &&
-        variable !== null &&
-        (cssModuleBindings.get(variable)?.has(propertyName) ?? false)
-      )
-    }
-    case 'TemplateLiteral':
-      return (
-        current.quasis.some((quasi) =>
-          stringContainsTruncationClass(quasi.value.cooked ?? quasi.value.raw),
-        ) ||
-        current.expressions.some((expression) =>
-          expressionContainsTruncationClass(
-            expression,
-            sourceCode,
-            cssModuleBindings,
-            seenVariables,
-          ),
-        )
-      )
-    case 'TaggedTemplateExpression':
-      return expressionContainsTruncationClass(
-        current.quasi,
+    )
+  }
+  if (current.type === 'ConditionalExpression') {
+    return (
+      expressionContainsTruncationClass(
+        current.consequent,
+        sourceCode,
+        cssModuleBindings,
+        seenVariables,
+      ) ||
+      expressionContainsTruncationClass(
+        current.alternate,
         sourceCode,
         cssModuleBindings,
         seenVariables,
       )
-    case 'CallExpression':
-    case 'NewExpression':
-      return (
-        expressionContainsTruncationClass(
-          current.callee,
-          sourceCode,
-          cssModuleBindings,
-          seenVariables,
-        ) ||
-        current.arguments.some((argument) =>
-          argument.type === 'SpreadElement'
-            ? expressionContainsTruncationClass(
-                argument.argument,
-                sourceCode,
-                cssModuleBindings,
-                seenVariables,
-              )
-            : expressionContainsTruncationClass(
-                argument,
-                sourceCode,
-                cssModuleBindings,
-                seenVariables,
-              ),
-        )
-      )
-    case 'ConditionalExpression':
-      return (
-        expressionContainsTruncationClass(
-          current.consequent,
-          sourceCode,
-          cssModuleBindings,
-          seenVariables,
-        ) ||
-        expressionContainsTruncationClass(
-          current.alternate,
-          sourceCode,
-          cssModuleBindings,
-          seenVariables,
-        )
-      )
-    case 'LogicalExpression':
-    case 'BinaryExpression':
-      return (
-        expressionContainsTruncationClass(
-          current.left,
-          sourceCode,
-          cssModuleBindings,
-          seenVariables,
-        ) ||
-        expressionContainsTruncationClass(
-          current.right,
-          sourceCode,
-          cssModuleBindings,
-          seenVariables,
-        )
-      )
-    case 'ArrayExpression':
-      return current.elements.some(
-        (element) =>
-          element &&
-          (element.type === 'SpreadElement'
-            ? expressionContainsTruncationClass(
-                element.argument,
-                sourceCode,
-                cssModuleBindings,
-                seenVariables,
-              )
-            : expressionContainsTruncationClass(
-                element,
-                sourceCode,
-                cssModuleBindings,
-                seenVariables,
-              )),
-      )
-    case 'ObjectExpression':
-      return current.properties.some((property) => {
-        if (property.type === 'SpreadElement')
-          return expressionContainsTruncationClass(
-            property.argument,
-            sourceCode,
-            cssModuleBindings,
-            seenVariables,
-          )
-
-        const propertyName = getPropertyName(property)
-        return (
-          (propertyName !== null && stringContainsTruncationClass(propertyName)) ||
-          expressionContainsTruncationClass(
-            property.value,
-            sourceCode,
-            cssModuleBindings,
-            seenVariables,
-          )
-        )
-      })
-    case 'SequenceExpression':
-      return current.expressions.some((expression) =>
-        expressionContainsTruncationClass(expression, sourceCode, cssModuleBindings, seenVariables),
-      )
-    default:
-      return false
+    )
   }
+  if (current.type === 'LogicalExpression' || current.type === 'BinaryExpression') {
+    return (
+      expressionContainsTruncationClass(
+        current.left,
+        sourceCode,
+        cssModuleBindings,
+        seenVariables,
+      ) ||
+      expressionContainsTruncationClass(current.right, sourceCode, cssModuleBindings, seenVariables)
+    )
+  }
+  if (current.type === 'ArrayExpression') {
+    return current.elements.some(
+      (element) =>
+        element &&
+        (element.type === 'SpreadElement'
+          ? expressionContainsTruncationClass(
+              element.argument,
+              sourceCode,
+              cssModuleBindings,
+              seenVariables,
+            )
+          : expressionContainsTruncationClass(
+              element,
+              sourceCode,
+              cssModuleBindings,
+              seenVariables,
+            )),
+    )
+  }
+  if (current.type === 'ObjectExpression') {
+    return current.properties.some((property) => {
+      if (property.type === 'SpreadElement')
+        return expressionContainsTruncationClass(
+          property.argument,
+          sourceCode,
+          cssModuleBindings,
+          seenVariables,
+        )
+
+      const propertyName = getPropertyName(property)
+      return (
+        (propertyName !== null && stringContainsTruncationClass(propertyName)) ||
+        expressionContainsTruncationClass(
+          property.value,
+          sourceCode,
+          cssModuleBindings,
+          seenVariables,
+        )
+      )
+    })
+  }
+  if (current.type === 'SequenceExpression') {
+    return current.expressions.some((expression) =>
+      expressionContainsTruncationClass(expression, sourceCode, cssModuleBindings, seenVariables),
+    )
+  }
+  return false
 }
 
 function isActiveLineClampValue(node: TSESTree.Node | undefined) {
@@ -703,8 +696,8 @@ const rule: TSESLint.RuleModule<string, []> = {
         'Review this truncated text against the AUTO, COVERED, SKIP, and REVIEW disclosure policy.',
     },
     schema: [],
+    defaultOptions: [],
   },
-  defaultOptions: [],
   create(context) {
     const candidates: TSESTree.JSXOpeningElement[] = []
     const renderIdentifiers = new Set<string>()
@@ -719,7 +712,7 @@ const rule: TSESLint.RuleModule<string, []> = {
       )
       if (!defaultSpecifier) return
 
-      const filename = context.filename || context.getFilename()
+      const filename = context.filename
       if (!filename || filename.startsWith('<')) return
       const cssModulePath = resolve(dirname(filename), node.source.value)
       const classNames = getCssModuleClassNames(cssModulePath)

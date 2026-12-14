@@ -88,6 +88,7 @@ describe('Sources: initial-source', () => {
     })
   })
 
+  // spec: knowledge-sources/first-source-of-a-new-knowledge-base-does-not-appear-in-time
   it('stops awaiting the Initial Source after ten minutes and keeps manual refresh available', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
@@ -132,6 +133,7 @@ describe('Sources: initial-source', () => {
     }
   })
 
+  // spec: knowledge-sources/source-is-still-initializing
   it('shows Initial Sources as initializing or error while keeping ordinary previews hidden', async () => {
     sourceResponses.data = {
       pages: [

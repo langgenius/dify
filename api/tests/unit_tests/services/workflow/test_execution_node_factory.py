@@ -30,7 +30,7 @@ def test_factory_constructs_adapter_knowledge_retrieval_node(workflow_runtime: W
         }
     )
 
-    from services.workflow.execution.adapters.knowledge_retrieval import KnowledgeRetrievalNode
+    from core.workflow.nodes.knowledge_retrieval.knowledge_retrieval_node import KnowledgeRetrievalNode
 
     assert isinstance(node, KnowledgeRetrievalNode)
     assert node.id == "knowledge-node"

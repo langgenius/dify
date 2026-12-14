@@ -7,7 +7,6 @@ import {
   MenuRadioItemIndicator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { RiArrowDownSLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import { ErrorHandleTypeEnum } from './types'
 
@@ -57,7 +56,7 @@ const ErrorHandleTypeSelector = ({
         }
       >
         {selectedOption?.label}
-        <RiArrowDownSLine className="size-3.5" />
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
       </MenuTrigger>
       <MenuContent className="w-70">
         <MenuRadioGroup value={value} onValueChange={onSelected}>

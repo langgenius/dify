@@ -22,4 +22,3 @@ function requireTimeValue(value: string | null): TimeParts | null {
 }
 
 export { formatTimeValue, parseTimeValue, requireTimeValue }
-export type { TimeParts }

@@ -3,20 +3,83 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, TypedDict
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator, with_config
 
 from core.plugin.entities.plugin import PluginDependency
 from models.agent import Agent
 from models.agent_config_entities import AgentSoulConfig
-from models.model import App
-from services.entities.dsl_entities import make_app_dsl
+from services.entities.dsl_entities import AppDslHeader
 from services.entities.site_dsl import SiteDsl
 
 AGENT_PACKAGE_SCHEMA_VERSION = 1
 AGENT_PACKAGE_REF_KEY = "package_ref"
 AGENT_NODE_JOB_DSL_KEY = "agent_job"
+
+
+@with_config(ConfigDict(extra="allow"))
+class AgentNodeBindingDict(TypedDict, total=False):
+    """The ``agent_binding`` payload a workflow graph carries for one Dify Agent node.
+
+    A portable export stores the package reference so the importer can rebuild the binding;
+    a persisted graph stores the resolved agent and snapshot instead.
+    """
+
+    binding_type: str
+    agent_id: str
+    current_snapshot_id: str
+    package_ref: str
+
+
+@with_config(ConfigDict(extra="allow"))
+class AgentNodeDataDict(TypedDict, total=False):
+    """The ``data`` payload one Dify Agent node carries inside a workflow graph.
+
+    ``type``/``version``/``agent_node_kind`` mirror the identification contract of
+    :func:`domain.workflow.agent_node.is_dify_agent_node_data` (``BuiltinNodeTypes.AGENT``,
+    ``AGENT_NODE_VERSION``, ``AGENT_NODE_KIND``); ``agent_binding`` and ``agent_job``
+    are the portable fields this module's export/import helpers read and rewrite.
+    """
+
+    type: str
+    version: str
+    agent_node_kind: str
+    agent_binding: AgentNodeBindingDict
+    agent_job: dict[str, object]
+
+
+@with_config(ConfigDict(extra="allow"))
+class AgentNodeGraphNodeDict(TypedDict):
+    """One workflow graph node whose ``data`` may carry an :class:`AgentNodeBindingDict`."""
+
+    id: str
+    data: AgentNodeDataDict
+
+
+@with_config(ConfigDict(extra="allow"))
+class AgentNodeGraphEdgeDict(TypedDict, total=False):
+    """One workflow graph edge shared by every node type."""
+
+    source: str
+    target: str
+
+
+@with_config(ConfigDict(extra="allow"))
+class AgentNodeGraphDict(TypedDict):
+    """The workflow graph envelope the portable-package helpers read Agent nodes from."""
+
+    nodes: list[AgentNodeGraphNodeDict]
+    edges: list[AgentNodeGraphEdgeDict]
+
+
+_AGENT_NODE_GRAPH_ADAPTER = TypeAdapter(AgentNodeGraphDict)
+
+
+def parse_agent_node_graph(value: object) -> AgentNodeGraphDict:
+    """Validate the graph envelope while preserving fields owned by other node types."""
+
+    return _AGENT_NODE_GRAPH_ADAPTER.validate_python(value)
 
 
 class AgentPackageMetadata(BaseModel):
@@ -96,20 +159,51 @@ class AgentAppDsl(BaseModel):
     def package(self) -> AgentPackage:
         return self.agent_packages[self.agent.package_ref]
 
+    def to_yaml_data(self) -> dict[str, Any]:
+        """Serialize the standalone DSL, omitting only an absent Site."""
+        return self.model_dump(mode="json", exclude={"site"} if self.site is None else None)
+
 
 def make_agent_app_dsl(
-    app: App,
+    app_data: AppDslHeader,
     *,
     package_ref: str,
     packages: dict[str, AgentPackage],
     dependencies: list[PluginDependency],
 ) -> AgentAppDsl:
+    """Assemble a standalone Agent DSL from detached header and portable packages.
+
+    The source header remains unchanged if the export later rewrites its icons.
+    """
     return AgentAppDsl(
-        **make_app_dsl(app),
+        version=app_data["version"],
+        kind=app_data["kind"],
+        app=dict(app_data["app"]),
         agent=AgentAppReference(package_ref=package_ref),
         agent_packages=packages,
         dependencies=dependencies,
     )
+
+
+def make_agent_yaml_dsl(
+    app_data: AppDslHeader,
+    *,
+    site: SiteDsl | None,
+    metadata: AgentPackageMetadata,
+    soul: AgentSoulConfig,
+    workspace_skills: list[AgentPackageWorkspaceSkill],
+) -> AgentAppDsl:
+    """Build the YAML-only standalone Agent DSL from detached source values.
+
+    No file payload is included; portable Soul references and their omission
+    hints are produced by the existing package policy. Dependency resolution
+    remains the caller's responsibility after its persistence read ends.
+    """
+    package_ref = "agent_1"
+    package = make_portable_agent_package_from_metadata(metadata, soul, workspace_skills)
+    app = make_agent_app_dsl(app_data, package_ref=package_ref, packages={package_ref: package}, dependencies=[])
+    app.site = site
+    return app
 
 
 def portable_ref(prefix: str, value: str) -> str:
@@ -199,6 +293,37 @@ def make_portable_agent_package(
     YAML and clipboard exports mark resources missing because they omit payloads.
     """
 
+    return make_portable_agent_package_from_metadata(
+        agent_package_metadata(agent), agent_soul, workspace_skills, include_assets=include_assets
+    )
+
+
+def agent_package_metadata(agent: Agent) -> AgentPackageMetadata:
+    """Project a loaded Agent's display fields without retaining the ORM object."""
+    icon_type = agent.icon_type.value if agent.icon_type is not None else None
+    return AgentPackageMetadata(
+        name=agent.name,
+        description=agent.description or "",
+        role=agent.role or "",
+        icon_type=icon_type,
+        icon=agent.icon,
+        icon_background=agent.icon_background,
+    )
+
+
+def make_portable_agent_package_from_metadata(
+    metadata: AgentPackageMetadata,
+    agent_soul: AgentSoulConfig,
+    workspace_skills: list[AgentPackageWorkspaceSkill] | None = None,
+    *,
+    include_assets: bool = False,
+) -> AgentPackage:
+    """Build a portable package from detached metadata and the selected Soul.
+
+    Preserve package-local assets only for asset-bearing exports. Return a new
+    package so rewriting archive icons cannot mutate the supplied metadata.
+    """
+
     portable_soul = make_portable_agent_soul(agent_soul)
     omitted_assets = [
         AgentPackageOmittedAsset(
@@ -230,16 +355,8 @@ def make_portable_agent_package(
         if not include_assets or file_ref.is_missing:
             file_ref.file_id = ""
             file_ref.is_missing = True
-    icon_type = agent.icon_type.value if agent.icon_type is not None else None
     return AgentPackage(
-        metadata=AgentPackageMetadata(
-            name=agent.name,
-            description=agent.description or "",
-            role=agent.role or "",
-            icon_type=icon_type,
-            icon=agent.icon,
-            icon_background=agent.icon_background,
-        ),
+        metadata=metadata.model_copy(deep=True),
         soul=portable_soul,
         omitted_assets=omitted_assets,
         workspace_skills=workspace_skills or [],

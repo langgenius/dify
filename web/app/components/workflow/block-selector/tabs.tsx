@@ -146,7 +146,7 @@ function BlockSelectorPanels({
             onValueChange={(value) => setSearchText(tab, value)}
             tags={tags}
             onTagsChange={(value) => setTags(tab, value)}
-            placeholder={t(($) => $.searchTools, { ns: 'plugin' })!}
+            placeholder={t(($) => $.searchTools, { ns: 'plugin' })}
           />
         )
       }

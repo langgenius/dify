@@ -24,7 +24,7 @@ const FilterManagement = ({
   onFilterChange,
   rightSlot,
 }: FilterManagementProps) => {
-  const initFilters = usePluginPageContext((v) => v.filters) as FilterState
+  const initFilters = usePluginPageContext((v) => v.filters)
   const [filters, setFilters] = useState<FilterState>(initFilters)
   const showRightSlot = rightSlot !== undefined && rightSlot !== null
 

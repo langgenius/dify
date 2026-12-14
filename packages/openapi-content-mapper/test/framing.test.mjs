@@ -1,9 +1,7 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Exercise byte framing used by the external compiler process. */
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { test } from 'node:test'
 import { readFrames } from '../dist/tooling/framing.js'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 function frame(payload) {
   return Buffer.from(`Content-Length: ${Buffer.byteLength(payload)}\r\n\r\n${payload}`)

@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
 
 const Loading = () => {
@@ -49,4 +49,4 @@ const Loading = () => {
   )
 }
 
-export default React.memo(Loading)
+export default memo(Loading)

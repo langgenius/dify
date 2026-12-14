@@ -151,14 +151,14 @@ function SwitchAppSession({
         </DialogHeader>
         <DialogBody>
           <Fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
-            <FieldsetLegend className="col-span-2 mb-0 block py-2 text-sm leading-5 font-medium text-text-primary">
+            <FieldsetLegend className="col-span-2 block py-2 text-sm leading-5 font-medium text-text-primary">
               {t(($) => $.switchLabel, { ns: 'app' })}
             </FieldsetLegend>
             <IconPicker value={appIcon} onValueChange={setAppIcon}>
               <IconPickerTrigger
                 disabled={isPending}
                 aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-                className="shrink-0 cursor-pointer rounded-[10px]"
+                className="shrink-0 rounded-[10px]"
               >
                 <IconPickerIcon size="large" />
               </IconPickerTrigger>

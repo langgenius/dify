@@ -2,7 +2,7 @@
 
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { EditorState } from 'lexical'
-import type { FC } from 'react'
+import type { AriaAttributes, ComponentType, CSSProperties, ReactNode } from 'react'
 import type {
   ShortcutPopupDisplayMode,
   ShortcutPopupInsertHandler,
@@ -27,28 +27,28 @@ import { CodeNode } from '@lexical/code-core'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionComposer'
 import { $getRoot, defineExtension, TextNode } from 'lexical'
-import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { UPDATE_DATASETS_EVENT_EMITTER, UPDATE_HISTORY_EVENT_EMITTER } from './constants'
 import { AgentOutputBlockNode } from './plugins/agent-output-block/node'
-import { ContextBlockNode } from './plugins/context-block'
-import { CurrentBlockNode } from './plugins/current-block'
+import { ContextBlockNode } from './plugins/context-block/node'
+import { CurrentBlockNode } from './plugins/current-block/node'
 import { CustomTextNode } from './plugins/custom-text/node'
-import { ErrorMessageBlockNode } from './plugins/error-message-block'
-import { HistoryBlockNode } from './plugins/history-block'
-import { HITLInputNode } from './plugins/hitl-input-block'
-import { LastRunBlockNode } from './plugins/last-run-block'
-import { QueryBlockNode } from './plugins/query-block'
-import { RequestURLBlockNode } from './plugins/request-url-block'
+import { ErrorMessageBlockNode } from './plugins/error-message-block/node'
+import { HistoryBlockNode } from './plugins/history-block/node'
+import { HITLInputNode } from './plugins/hitl-input-block/node'
+import { LastRunBlockNode } from './plugins/last-run-block/node'
+import { QueryBlockNode } from './plugins/query-block/node'
+import { RequestURLBlockNode } from './plugins/request-url-block/node'
 import { RosterReferenceBlockContext } from './plugins/roster-reference-block/context'
 import { RosterReferenceBlockNode } from './plugins/roster-reference-block/node'
 import { VariableValueBlockNode } from './plugins/variable-value-block/node'
-import { WorkflowVariableBlockNode } from './plugins/workflow-variable-block'
+import { WorkflowVariableWarningContext } from './plugins/workflow-variable-block/context'
+import { WorkflowVariableBlockNode } from './plugins/workflow-variable-block/node'
 import PromptEditorContent from './prompt-editor-content'
 import { textToEditorState } from './utils'
 
-const ValueSyncPlugin: FC<{ value?: string }> = ({ value }) => {
+const ValueSyncPlugin = ({ value }: { value?: string }) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -79,7 +79,7 @@ const ValueSyncPlugin: FC<{ value?: string }> = ({ value }) => {
   return null
 }
 
-const EditableSyncPlugin: FC<{ editable: boolean }> = ({ editable }) => {
+const EditableSyncPlugin = ({ editable }: { editable: boolean }) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -90,7 +90,7 @@ const EditableSyncPlugin: FC<{ editable: boolean }> = ({ editable }) => {
 }
 
 type PromptEditorAriaProps = Pick<
-  React.AriaAttributes,
+  AriaAttributes,
   | 'aria-controls'
   | 'aria-haspopup'
   | 'aria-label'
@@ -104,13 +104,13 @@ type PromptEditorAriaProps = Pick<
 type PromptEditorProps = PromptEditorAriaProps & {
   id?: string
   instanceId?: string
-  children?: React.ReactNode
+  children?: ReactNode
   compact?: boolean
   wrapperClassName?: string
   className?: string
-  placeholder?: string | React.ReactNode
+  placeholder?: string | ReactNode
   placeholderClassName?: string
-  style?: React.CSSProperties
+  style?: CSSProperties
   value?: string
   editable?: boolean
   onChange?: (text: string) => void
@@ -135,11 +135,11 @@ type PromptEditorProps = PromptEditorAriaProps & {
   shortcutPopups?: Array<{
     hotkey: HotkeyChord
     displayMode?: ShortcutPopupDisplayMode
-    Popup: React.ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
+    Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
   }>
 }
 
-const PromptEditor: FC<PromptEditorProps> = ({
+const PromptEditor = ({
   'aria-controls': ariaControls,
   'aria-haspopup': ariaHasPopup,
   'aria-label': ariaLabel,
@@ -179,7 +179,7 @@ const PromptEditor: FC<PromptEditorProps> = ({
   disableSlashPicker = false,
   disableBracePicker = false,
   shortcutPopups = [],
-}) => {
+}: PromptEditorProps) => {
   const { eventEmitter } = useEventEmitterContextContext()
   const [extension] = useState(() =>
     defineExtension({
@@ -252,51 +252,53 @@ const PromptEditor: FC<PromptEditorProps> = ({
 
   return (
     <RosterReferenceBlockContext value={rosterReferenceBlock}>
-      <LexicalExtensionComposer extension={extension} contentEditable={null}>
-        <div className={cn('relative', wrapperClassName)} ref={onRef}>
-          <PromptEditorContent
-            id={id}
-            aria-controls={ariaControls}
-            aria-haspopup={ariaHasPopup}
-            aria-label={ariaLabel}
-            aria-labelledby={ariaLabelledBy}
-            aria-describedby={ariaDescribedBy}
-            aria-invalid={ariaInvalid}
-            aria-multiline={ariaMultiline}
-            aria-disabled={ariaDisabled}
-            compact={compact}
-            className={className}
-            placeholder={placeholder}
-            placeholderClassName={placeholderClassName}
-            style={style}
-            shortcutPopups={shortcutPopups}
-            contextBlock={contextBlock}
-            queryBlock={queryBlock}
-            requestURLBlock={requestURLBlock}
-            historyBlock={historyBlock}
-            variableBlock={variableBlock}
-            rosterReferenceBlock={rosterReferenceBlock}
-            externalToolBlock={externalToolBlock}
-            workflowVariableBlock={workflowVariableBlock}
-            agentOutputBlock={agentOutputBlock}
-            hitlInputBlock={hitlInputBlock}
-            currentBlock={currentBlock}
-            errorMessageBlock={errorMessageBlock}
-            lastRunBlock={lastRunBlock}
-            isSupportFileVar={isSupportFileVar}
-            disableSlashPicker={disableSlashPicker}
-            disableBracePicker={disableBracePicker}
-            onBlur={onBlur}
-            onFocus={onFocus}
-            instanceId={instanceId}
-            floatingAnchorElem={floatingAnchorElem}
-            onEditorChange={handleEditorChange}
-          />
-          <ValueSyncPlugin value={value} />
-          <EditableSyncPlugin editable={editable} />
-          {children}
-        </div>
-      </LexicalExtensionComposer>
+      <WorkflowVariableWarningContext value={workflowVariableBlock?.getWarning}>
+        <LexicalExtensionComposer extension={extension} contentEditable={null}>
+          <div className={cn('relative', wrapperClassName)} ref={onRef}>
+            <PromptEditorContent
+              id={id}
+              aria-controls={ariaControls}
+              aria-haspopup={ariaHasPopup}
+              aria-label={ariaLabel}
+              aria-labelledby={ariaLabelledBy}
+              aria-describedby={ariaDescribedBy}
+              aria-invalid={ariaInvalid}
+              aria-multiline={ariaMultiline}
+              aria-disabled={ariaDisabled}
+              compact={compact}
+              className={className}
+              placeholder={placeholder}
+              placeholderClassName={placeholderClassName}
+              style={style}
+              shortcutPopups={shortcutPopups}
+              contextBlock={contextBlock}
+              queryBlock={queryBlock}
+              requestURLBlock={requestURLBlock}
+              historyBlock={historyBlock}
+              variableBlock={variableBlock}
+              rosterReferenceBlock={rosterReferenceBlock}
+              externalToolBlock={externalToolBlock}
+              workflowVariableBlock={workflowVariableBlock}
+              agentOutputBlock={agentOutputBlock}
+              hitlInputBlock={hitlInputBlock}
+              currentBlock={currentBlock}
+              errorMessageBlock={errorMessageBlock}
+              lastRunBlock={lastRunBlock}
+              isSupportFileVar={isSupportFileVar}
+              disableSlashPicker={disableSlashPicker}
+              disableBracePicker={disableBracePicker}
+              onBlur={onBlur}
+              onFocus={onFocus}
+              instanceId={instanceId}
+              floatingAnchorElem={floatingAnchorElem}
+              onEditorChange={handleEditorChange}
+            />
+            <ValueSyncPlugin value={value} />
+            <EditableSyncPlugin editable={editable} />
+            {children}
+          </div>
+        </LexicalExtensionComposer>
+      </WorkflowVariableWarningContext>
     </RosterReferenceBlockContext>
   )
 }

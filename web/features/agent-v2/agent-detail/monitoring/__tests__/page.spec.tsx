@@ -5,6 +5,7 @@ import type {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createDeferred } from '@/test/deferred'
 import { AgentMonitoringPage } from '../page'
 
 vi.mock('../tracing-configuration', () => ({ AgentTracingConfiguration: () => null }))
@@ -14,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   logSourcesQueryFn: vi.fn(),
 }))
 
-vi.mock('echarts-for-react/esm/core', () => ({
+vi.mock('echarts-for-react/lib/core', () => ({
   default: () => <div data-testid="agent-monitoring-chart" />,
 }))
 
@@ -112,13 +113,16 @@ const renderPage = () => {
     },
   })
 
-  render(
+  const page = (agentId: string) => (
     <QueryClientProvider client={queryClient}>
-      <AgentMonitoringPage agentId="agent-1" />
-    </QueryClientProvider>,
+      <AgentMonitoringPage agentId={agentId} />
+    </QueryClientProvider>
   )
+  const { rerender } = render(page('agent-1'))
 
-  return queryClient
+  return Object.assign(queryClient, {
+    switchAgent: (nextAgentId: string) => rerender(page(nextAgentId)),
+  })
 }
 
 describe('AgentMonitoringPage', () => {
@@ -204,6 +208,30 @@ describe('AgentMonitoringPage', () => {
     })
     expect(await screen.findByText('0%')).toBeInTheDocument()
     expect(screen.queryByText('1.3k')).not.toBeInTheDocument()
+  })
+
+  it('should drop the previous agent statistics while another agent loads', async () => {
+    const otherAgentStatistics = createDeferred<AgentStatisticSummaryEnvelopeResponse>()
+    mocks.statisticsQueryFn.mockImplementation(({ params }) =>
+      params.agent_id === 'agent-1' ? statisticsResponse : otherAgentStatistics.promise,
+    )
+
+    const { switchAgent } = renderPage()
+
+    expect(await screen.findByText('1.3k')).toBeInTheDocument()
+
+    switchAgent('agent-2')
+
+    await waitFor(() => {
+      expect(mocks.statisticsQueryFn).toHaveBeenLastCalledWith({
+        params: { agent_id: 'agent-2' },
+        query: { start: expect.any(String), end: expect.any(String) },
+      })
+    })
+    expect(screen.queryByText('1.3k')).not.toBeInTheDocument()
+
+    otherAgentStatistics.resolve(emptyStatisticsResponse)
+    expect(await screen.findByText('0%')).toBeInTheDocument()
   })
 
   it('announces a loading failure and recovers after retry', async () => {
