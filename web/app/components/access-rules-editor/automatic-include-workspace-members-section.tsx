@@ -75,7 +75,8 @@ function AutomaticIncludeWorkspaceMembersSection({
             <AlertDialogTitle>
               {accessPolicyName
                 ? t(
-                    ($) => $['accessRule.automaticallyIncludeWorkspaceMembersConfirmTitleWithPolicy'],
+                    ($) =>
+                      $['accessRule.automaticallyIncludeWorkspaceMembersConfirmTitleWithPolicy'],
                     { ns: 'permission', policyName: accessPolicyName },
                   )
                 : t(($) => $['accessRule.automaticallyIncludeWorkspaceMembersConfirmTitle'], {

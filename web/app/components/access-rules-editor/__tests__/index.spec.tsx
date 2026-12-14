@@ -166,7 +166,9 @@ describe('AccessRulesEditor', () => {
     )
     expect(onAutomaticIncludeWorkspaceMembersChange).not.toHaveBeenCalled()
     const confirmDialog = screen.getByRole('alertdialog')
-    await user.click(within(confirmDialog).getByRole('button', { name: 'common.operation.confirm' }))
+    await user.click(
+      within(confirmDialog).getByRole('button', { name: 'common.operation.confirm' }),
+    )
     expect(onAutomaticIncludeWorkspaceMembersChange).toHaveBeenCalledWith(true)
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
 
