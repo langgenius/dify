@@ -427,7 +427,8 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
 
         Previous task resources are finalized first. Rejected input submits no
         new task and creates no new reservation; terminal output is checked after
-        accounting and before delivery. Submission and moderation failures propagate.
+        accounting and before delivery. Unpriced fallback uses the same single
+        legacy reservation as excluded models. Submission and moderation failures propagate.
         """
         self.finalize_llm_polling()
 
@@ -437,25 +438,23 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
         try:
             parameters = dict(model_parameters)
             if isinstance(self._model_instance, QuotaManagedModelInstance):
-                metered = HostedMeteredInvocationManager.for_instance(self._model_instance)
-                if metered is None:
+                route = self._model_instance._prepare_metered_invocation(
+                    prompt_messages=prompt_messages,
+                    model_parameters=parameters,
+                    tools=tools,
+                    request_metadata=self._request_metadata,
+                )
+                if route is None:
                     self._polling_quota_reservation = self._model_instance._reserve_quota_for_request(
                         self._request_metadata
                     )
+                elif isinstance(route, ModelInstance):
+                    self._polling_credentials = route.credentials
                 else:
-                    prepared = self._model_instance._prepare_metered_invocation(
-                        metered,
-                        prompt_messages=prompt_messages,
-                        model_parameters=parameters,
-                        tools=tools,
-                        request_metadata=self._request_metadata,
-                    )
-                    if isinstance(prepared, ModelInstance):
-                        self._polling_credentials = prepared.credentials
-                    else:
-                        self._metered_polling = metered, prepared
-                        parameters = prepared.cap.enforced_model_parameters
-                        self._polling_credentials = metered.dispatch_credentials()
+                    self._metered_polling = route
+                    metered, prepared = route
+                    parameters = prepared.cap.enforced_model_parameters
+                    self._polling_credentials = metered.dispatch_credentials()
 
             polling_result = self._polling_runtime.start_llm_polling(
                 provider=self.provider,

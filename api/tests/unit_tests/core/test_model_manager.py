@@ -51,6 +51,7 @@ from core.errors.error import (
 )
 from core.hosting_configuration import HostingConfiguration
 from core.llm_generator.llm_generator import LLMGenerator
+from core.logging.structured_formatter import StructuredJSONFormatter
 from core.model_manager import (
     HostedCreditFallbackModelInstance,
     LBModelManager,
@@ -1069,6 +1070,7 @@ def test_lb_model_manager_fetch_next(mocker: MockerFixture, lb_model_manager: LB
 _METERED_TENANT = "80554f0f-33ea-47b2-bc90-1279f861fce3"
 _METERED_PROVIDER = "langgenius/openai/openai"
 _METERED_MODEL = "gpt-4o-mini"
+_PRICE_NOT_FOUND = "HOSTED_CREDITS_PRICE_NOT_FOUND"
 
 
 @dataclass
@@ -1076,11 +1078,15 @@ class _HostedBillingHTTP:
     paths: list[str] = field(default_factory=list)
     prepares: list[dict[str, object]] = field(default_factory=list)
     finishes: list[dict[str, object]] = field(default_factory=list)
+    legacy_reserves: list[dict[str, object]] = field(default_factory=list)
+    legacy_commits: list[dict[str, object]] = field(default_factory=list)
     denied: bool = False
+    prepare_timeout: bool = False
     prepare_status: int = 200
     prepare_reason: str = "UNKNOWN"
     prepare_overrides: dict[str, object] = field(default_factory=dict)
     finish_status: int = 200
+    finish_reason: str = "UNKNOWN"
     finish_overrides: dict[str, object] = field(default_factory=dict)
     finish_timeouts: int = 0
     before_finish: Callable[[], None] | None = None
@@ -1093,6 +1099,8 @@ class _HostedBillingHTTP:
         self.paths.append(path)
         if path == "/v1/hosted-credits/prepare":
             self.prepares.append(body)
+            if self.prepare_timeout:
+                raise httpx.ReadTimeout("prepare timed out", request=request)
             if self.prepare_status != 200:
                 return httpx.Response(
                     self.prepare_status,
@@ -1133,7 +1141,12 @@ class _HostedBillingHTTP:
             if self.finish_status != 200:
                 return httpx.Response(
                     self.finish_status,
-                    json={"code": self.finish_status, "reason": "UNKNOWN", "message": "finish failed", "metadata": {}},
+                    json={
+                        "code": self.finish_status,
+                        "reason": self.finish_reason,
+                        "message": "finish failed",
+                        "metadata": {},
+                    },
                 )
             missing = body["usage_missing"]
             tokens = (
@@ -1175,9 +1188,15 @@ class _HostedBillingHTTP:
                 },
             )
         if path == "/v1/quota/reserve":
-            return httpx.Response(200, json={"reservation_id": "legacy-reservation", "available": 99, "reserved": 1})
+            self.legacy_reserves.append(body)
+            return httpx.Response(
+                200, json={"reservation_id": "legacy-reservation", "available": 99, "reserved": body["amount"]}
+            )
         if path == "/v1/quota/commit":
+            self.legacy_commits.append(body)
             return httpx.Response(200, json={"available": 99, "reserved": 0, "refunded": 0})
+        if path == "/v1/quota/release":
+            return httpx.Response(200, json={"available": 100, "reserved": 0, "released": 1})
         if path == "/v1/quota/consume-capped":
             return httpx.Response(200, json={"available": 99, "reserved": 0, "deducted": 1, "quota": 100, "usage": 1})
         raise AssertionError(f"Unexpected request path {path}")
@@ -1253,6 +1272,7 @@ def metered_harness(
         HOSTED_MODERATION_ENABLED=False,
         HOSTED_CREDITS_METERED_TENANT_IDS=_METERED_TENANT,
         HOSTED_CREDITS_METERED_MODELS=f"{ModelProviderID(provider)}:{name}",
+        HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY=False,
         HOSTED_MODEL_CREDIT_CONFIG=f"{name}:1",
         BILLING_API_URL="http://billing.test/v1",
         BILLING_QUOTA_API_URL="http://quota.test/v1",
@@ -1305,6 +1325,152 @@ def metered_harness(
     with httpx.Client(transport=httpx.MockTransport(billing_http.handle)) as http_client:
         monkeypatch.setattr(transport, "_http_client", http_client)
         yield _HostedMeteredHarness(instance, manager, billing_http, plugin, runtime)
+
+
+@pytest.fixture
+def unified_rollout(
+    metered_harness: _HostedMeteredHarness, config_overrides: Callable[..., None]
+) -> _HostedMeteredHarness:
+    config_overrides(
+        HOSTED_CREDITS_METERED_TENANT_IDS="*",
+        HOSTED_CREDITS_METERED_MODELS="*",
+        HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY=True,
+        HOSTED_MODEL_CREDIT_CONFIG=f"{metered_harness.instance.model_name}:7",
+    )
+    return metered_harness
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    ("metered_target", "reason"),
+    [((_METERED_PROVIDER, _METERED_MODEL), _PRICE_NOT_FOUND), (("x", "grok-4.5"), "missing_output_token_rule")],
+)
+def test_unpriced_llm_reserves_fixed_weight_and_commits_once_before_delivery(
+    unified_rollout: _HostedMeteredHarness,
+    metered_target: tuple[str, str],
+    reason: str,
+    stream: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    harness = unified_rollout
+    provider, name = metered_target
+    paths = []
+    if reason == _PRICE_NOT_FOUND:
+        harness.billing.prepare_status = 404
+        harness.billing.prepare_reason = reason
+        paths.append("/v1/hosted-credits/prepare")
+    else:
+        harness.instance.get_model_schema().parameter_rules.clear()
+    paths.extend(["/v1/quota/reserve", "/v1/quota/commit"])
+    metadata = {"invocation_id": str(uuid4())}
+    parameters = {"max_tokens": 20000}
+    if stream:
+        chunks = harness.instance.invoke_llm([], model_parameters=parameters, request_metadata=metadata, stream=True)
+        assert harness.billing.paths == []
+        next(chunks)
+        assert harness.billing.paths == paths
+        assert len(list(chunks)) == 1
+    else:
+        harness.instance.invoke_llm([], model_parameters=parameters, request_metadata=metadata, stream=False)
+    assert harness.billing.paths == paths
+    (reserve,) = harness.billing.legacy_reserves
+    (commit,) = harness.billing.legacy_commits
+    assert reserve["feature_key"] == "credit_pool"
+    assert reserve["bucket"] == "paid"
+    assert reserve["amount"] == commit["actual_amount"] == 7
+    assert reserve["request_id"] == metadata["invocation_id"]
+    (call,) = harness.plugin.calls
+    assert call["credentials"]["api_key"] == "hosted"
+    assert "__dify_strict_actual_usage__" not in call["credentials"]
+    assert call["model_parameters"] == {"max_tokens": 20000}
+    (warning,) = [record for record in caplog.records if "fallback_reason=" in record.getMessage()]
+    log = json.loads(StructuredJSONFormatter().format(warning))
+    assert log["severity"] == "WARN"
+    assert log["attributes"] == {
+        "tenant_id": _METERED_TENANT,
+        "provider": str(ModelProviderID(provider)),
+        "model": name,
+        "fallback_reason": reason,
+    }
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("failure_after", [0, 1])
+def test_unpriced_failure_releases_only_before_commit(
+    unified_rollout: _HostedMeteredHarness, stream: bool, failure_after: int
+) -> None:
+    harness = unified_rollout
+    harness.billing.prepare_status = 404
+    harness.billing.prepare_reason = _PRICE_NOT_FOUND
+    harness.plugin.failure_after = failure_after
+    with pytest.raises(InvokeError):
+        _consume_metered(harness.instance, stream=stream)
+    terminal = "commit" if stream and failure_after else "release"
+    assert harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/quota/reserve", f"/v1/quota/{terminal}"]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_missing_price_at_finish_never_replays_an_admitted_call(
+    unified_rollout: _HostedMeteredHarness, stream: bool
+) -> None:
+    harness = unified_rollout
+    harness.billing.finish_status = 404
+    harness.billing.finish_reason = _PRICE_NOT_FOUND
+    with pytest.raises(BillingUpstreamInvalidResponseError):
+        _consume_metered(harness.instance, stream=stream)
+    assert harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/hosted-credits/finish"]
+    assert len(harness.plugin.calls) == 1
+
+
+@pytest.mark.parametrize("status", [400, 401, 402, 403, 404, 500, 503])
+def test_unified_rollout_rejects_other_prepare_errors(unified_rollout: _HostedMeteredHarness, status: int) -> None:
+    harness = unified_rollout
+    harness.billing.prepare_status = status
+    harness.billing.prepare_reason = "HOSTED_CREDITS_CYCLE_NOT_FOUND" if status == 404 else _PRICE_NOT_FOUND
+    with pytest.raises(BillingUpstreamUnavailableError if status >= 500 else BillingUpstreamInvalidResponseError):
+        harness.instance.invoke_llm([], stream=False)
+    assert harness.billing.paths == ["/v1/hosted-credits/prepare"]
+    assert not harness.plugin.calls
+
+
+def test_unified_rollout_rejects_prepare_timeout(unified_rollout: _HostedMeteredHarness) -> None:
+    harness = unified_rollout
+    harness.billing.prepare_timeout = True
+    with pytest.raises(BillingUpstreamUnavailableError):
+        harness.instance.invoke_llm([], stream=False)
+    assert set(harness.billing.paths) == {"/v1/hosted-credits/prepare"}
+    assert not harness.plugin.calls
+
+
+def test_unavailable_schema_does_not_count_as_a_missing_rule(
+    unified_rollout: _HostedMeteredHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = unified_rollout
+    monkeypatch.setattr(harness.runtime, "get_model_schema", lambda **_kwargs: None)
+    with pytest.raises(ValueError, match="model schema not found"):
+        harness.instance.invoke_llm([], stream=False)
+    assert not harness.billing.paths
+    assert not harness.plugin.calls
+
+
+def test_unpriced_trial_resumes_metering_when_priced(unified_rollout: _HostedMeteredHarness) -> None:
+    harness = unified_rollout
+    system = harness.instance.provider_model_bundle.configuration.system_configuration
+    system.current_quota_type = system.quota_configurations[0].quota_type = ProviderQuotaType.TRIAL
+    harness.billing.prepare_status = 404
+    harness.billing.prepare_reason = _PRICE_NOT_FOUND
+    harness.instance.invoke_llm([], stream=False)
+    harness.billing.prepare_status = 200
+    harness.instance.invoke_llm([], stream=False)
+    assert harness.billing.paths == [
+        "/v1/hosted-credits/prepare",
+        "/v1/quota/reserve",
+        "/v1/quota/commit",
+        "/v1/hosted-credits/prepare",
+        "/v1/hosted-credits/finish",
+    ]
+    assert harness.billing.legacy_reserves[0]["bucket"] == harness.billing.prepares[1]["bucket"] == "trial"
+    assert len(harness.plugin.calls) == 2
 
 
 @pytest.mark.parametrize(
@@ -1538,8 +1704,8 @@ def test_metered_dispatch_failure_releases_before_first_chunk(
 
 
 @pytest.mark.parametrize("stream", [False, True])
-def test_metered_prepare_denial_falls_back_only_to_custom(metered_harness: _HostedMeteredHarness, stream: bool) -> None:
-    harness = metered_harness
+def test_metered_prepare_denial_falls_back_only_to_custom(unified_rollout: _HostedMeteredHarness, stream: bool) -> None:
+    harness = unified_rollout
     harness.billing.denied = True
     configuration = harness.instance.provider_model_bundle.configuration
     configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
@@ -1554,8 +1720,8 @@ def test_metered_prepare_denial_falls_back_only_to_custom(metered_harness: _Host
     assert configuration.using_provider_type == ProviderType.SYSTEM
 
 
-def test_metered_denial_without_custom_propagates(metered_harness: _HostedMeteredHarness) -> None:
-    harness = metered_harness
+def test_metered_denial_without_custom_propagates(unified_rollout: _HostedMeteredHarness) -> None:
+    harness = unified_rollout
     harness.billing.denied = True
     with pytest.raises(InsufficientHostedCreditsError):
         harness.instance.invoke_llm([], stream=False)
@@ -1586,17 +1752,20 @@ def test_metered_prepare_errors_fail_closed_without_byok(
     assert not harness.plugin.calls
 
 
-def test_metered_malformed_prepare_is_not_a_definitive_denial(metered_harness: _HostedMeteredHarness) -> None:
-    harness = metered_harness
+@pytest.mark.parametrize("overrides", [{"admitted": "false"}, {"reservation_id": str(uuid4())}])
+def test_metered_malformed_prepare_is_not_a_definitive_denial(
+    unified_rollout: _HostedMeteredHarness, overrides: dict[str, object]
+) -> None:
+    harness = unified_rollout
     harness.billing.denied = True
-    harness.billing.prepare_overrides = {"admitted": "false"}
+    harness.billing.prepare_overrides = overrides
     harness.instance.provider_model_bundle.configuration.custom_configuration.provider = CustomProviderConfiguration(
         credentials={"api_key": "custom"}
     )
     with pytest.raises(BillingUpstreamInvalidResponseError):
         harness.instance.invoke_llm([], stream=False)
     assert not harness.plugin.calls
-    assert not harness.billing.finishes
+    assert harness.billing.paths == ["/v1/hosted-credits/prepare"]
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -1660,8 +1829,8 @@ def test_metered_rollout_excluded_llm_keeps_legacy_fixed_credits(
     assert len(list(stream)) == 1
 
 
-def test_metered_byok_is_unmetered_even_with_allowlists(metered_harness: _HostedMeteredHarness) -> None:
-    harness = metered_harness
+def test_metered_byok_is_unmetered_even_with_wildcards(unified_rollout: _HostedMeteredHarness) -> None:
+    harness = unified_rollout
     configuration = harness.instance.provider_model_bundle.configuration
     configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
     custom = harness.manager.get_model_instance(
@@ -1672,25 +1841,33 @@ def test_metered_byok_is_unmetered_even_with_allowlists(metered_harness: _Hosted
     assert harness.plugin.calls[0]["credentials"] == {"api_key": "custom"}
 
 
-@pytest.mark.parametrize("quota_type", [ProviderQuotaType.FREE, ProviderQuotaType.PAID])
+@pytest.mark.parametrize(
+    ("quota_type", "unit", "limit"),
+    [
+        (ProviderQuotaType.FREE, QuotaUnit.CREDITS, 100),
+        (ProviderQuotaType.PAID, QuotaUnit.CREDITS, -1),
+        (ProviderQuotaType.TRIAL, QuotaUnit.TIMES, 100),
+        (ProviderQuotaType.PAID, QuotaUnit.TOKENS, 100),
+    ],
+)
 def test_metered_only_uses_finite_paid_or_trial_credits(
-    metered_harness: _HostedMeteredHarness, quota_type: ProviderQuotaType
+    unified_rollout: _HostedMeteredHarness, quota_type: ProviderQuotaType, unit: QuotaUnit, limit: int
 ) -> None:
-    configuration = metered_harness.instance.provider_model_bundle.configuration
-    configuration.system_configuration.current_quota_type = quota_type
-    configuration.system_configuration.quota_configurations[0].quota_type = quota_type
-    if quota_type == ProviderQuotaType.PAID:
-        configuration.system_configuration.quota_configurations[0].quota_limit = -1
-    assert HostedMeteredInvocationManager.for_instance(metered_harness.instance) is None
+    system = unified_rollout.instance.provider_model_bundle.configuration.system_configuration
+    quota = system.quota_configurations[0]
+    system.current_quota_type = quota.quota_type = quota_type
+    quota.quota_unit = unit
+    quota.quota_limit = limit
+    assert HostedMeteredInvocationManager.for_instance(unified_rollout.instance) is None
 
 
 @pytest.mark.parametrize(
     "model_type", [ModelType.TEXT_EMBEDDING, ModelType.RERANK, ModelType.SPEECH2TEXT, ModelType.TTS]
 )
 def test_metered_non_llm_keeps_fixed_credits(
-    metered_harness: _HostedMeteredHarness, monkeypatch: pytest.MonkeyPatch, model_type: ModelType
+    unified_rollout: _HostedMeteredHarness, monkeypatch: pytest.MonkeyPatch, model_type: ModelType
 ) -> None:
-    harness = metered_harness
+    harness = unified_rollout
     configuration = harness.instance.provider_model_bundle.configuration
     schema = AIModelEntity.model_validate(
         {
@@ -1793,9 +1970,11 @@ def provider_record(sqlite_session: Session) -> Provider:
 
 @pytest.mark.usefixtures("agent_runtime_app")
 @pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize("route", ["hosted", "fallback", "byok", "legacy_tenant", "legacy_model"])
+@pytest.mark.parametrize(
+    "route", ["hosted", "fallback", "byok", "legacy_tenant", "legacy_model", "unpriced", "no_rule"]
+)
 def test_legacy_chat_uses_one_billing_owner_and_updates_last_used(
-    metered_harness: _HostedMeteredHarness,
+    unified_rollout: _HostedMeteredHarness,
     metered_app_entity: AgentChatAppGenerateEntity,
     agent_records: tuple[Conversation, Message],
     agent_queue_manager: MessageBasedAppQueueManager,
@@ -1805,11 +1984,16 @@ def test_legacy_chat_uses_one_billing_owner_and_updates_last_used(
     stream: bool,
     route: str,
 ) -> None:
-    harness = metered_harness
+    harness = unified_rollout
     if route == "legacy_tenant":
         config_overrides(HOSTED_CREDITS_METERED_TENANT_IDS="another-tenant")
     elif route == "legacy_model":
         config_overrides(HOSTED_CREDITS_METERED_MODELS=f"{_METERED_PROVIDER}:other-model")
+    elif route == "unpriced":
+        harness.billing.prepare_status = 404
+        harness.billing.prepare_reason = _PRICE_NOT_FOUND
+    elif route == "no_rule":
+        harness.instance.get_model_schema().parameter_rules.clear()
     elif route in {"fallback", "byok"}:
         configuration = harness.instance.provider_model_bundle.configuration
         configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
@@ -1859,14 +2043,19 @@ def test_legacy_chat_uses_one_billing_owner_and_updates_last_used(
             assert harness.plugin.calls[0]["credentials"]["api_key"] == "custom"
         case "byok":
             assert harness.billing.paths == []
+        case "unpriced" | "no_rule":
+            prefix = ["/v1/hosted-credits/prepare"] if route == "unpriced" else []
+            assert harness.billing.paths == [*prefix, "/v1/quota/reserve", "/v1/quota/commit"]
+            assert harness.billing.legacy_commits[0]["actual_amount"] == 7
         case _:
             assert harness.billing.paths == ["/v1/quota/consume-capped"]
 
 
 @pytest.mark.usefixtures("agent_runtime_app")
 @pytest.mark.parametrize("function_calling", [False, True])
+@pytest.mark.parametrize("route", ["hosted", "unpriced", "no_rule"])
 def test_legacy_agent_settles_each_physical_step_before_message_save(
-    metered_harness: _HostedMeteredHarness,
+    unified_rollout: _HostedMeteredHarness,
     metered_app_entity: AgentChatAppGenerateEntity,
     agent_records: tuple[Conversation, Message],
     agent_queue_manager: MessageBasedAppQueueManager,
@@ -1874,8 +2063,14 @@ def test_legacy_agent_settles_each_physical_step_before_message_save(
     provider_record: Provider,
     monkeypatch: pytest.MonkeyPatch,
     function_calling: bool,
+    route: str,
 ) -> None:
-    harness = metered_harness
+    harness = unified_rollout
+    if route == "unpriced":
+        harness.billing.prepare_status = 404
+        harness.billing.prepare_reason = _PRICE_NOT_FOUND
+    elif route == "no_rule":
+        harness.instance.get_model_schema().parameter_rules.clear()
     if function_calling:
         metered_app_entity.model_conf.model_schema.features = [ModelFeature.TOOL_CALL, ModelFeature.STREAM_TOOL_CALL]
     step_tokens = [10, 21]
@@ -1883,7 +2078,7 @@ def test_legacy_agent_settles_each_physical_step_before_message_save(
 
     def dispatch(**_kwargs: object) -> Generator[LLMResultChunk]:
         step = len(calls)
-        assert len(harness.billing.finishes) == step
+        assert len(harness.billing.finishes) + len(harness.billing.legacy_commits) == step
         calls.append(step)
         if function_calling:
             message = (
@@ -1929,6 +2124,12 @@ def test_legacy_agent_settles_each_physical_step_before_message_save(
     saved_provider = sqlite_session.get(Provider, provider_record.id)
     assert saved_provider is not None
     assert saved_provider.last_used is not None
+    if route != "hosted":
+        prefix = ["/v1/hosted-credits/prepare"] if route == "unpriced" else []
+        assert harness.billing.paths == [*prefix, "/v1/quota/reserve", "/v1/quota/commit"] * 2
+        assert len({reserve["request_id"] for reserve in harness.billing.legacy_reserves}) == 2
+        assert [commit["actual_amount"] for commit in harness.billing.legacy_commits] == [7, 7]
+        return
     assert harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/hosted-credits/finish"] * 2
     ids = [UUID(str(payload["invocation_id"])) for payload in harness.billing.prepares]
     assert len(set(ids)) == 2

@@ -12,6 +12,7 @@ from typing import override
 from unittest.mock import MagicMock, Mock, create_autospec, patch, sentinel
 from uuid import uuid4
 
+import httpx
 import pytest
 from sqlalchemy import Engine, Table, event
 from sqlalchemy.orm import Session, sessionmaker
@@ -112,6 +113,7 @@ from models.enums import CreatorUserRole
 from models.model import StorageType, UploadFile
 from models.provider import ProviderType
 from models.tools import ToolFile
+from services.billing_client import transport
 from services.credit_pool_service import CreditPoolService
 from services.file_service import UploadFileCreator
 from services.moderation_invocation_errors import (
@@ -2965,6 +2967,74 @@ def test_hosted_polling_credit_denial_uses_custom_credentials_for_the_task(
     assert prepared.check_llm_polling(plugin_state={"task_id": "task-1"}).status == LLMPollingStatus.FAILED
     prepared.finalize_llm_polling()
     assert hosted_polling_model.credentials == {"api_key": "hosted"}
+
+
+@pytest.mark.parametrize("missing_rule", [False, True])
+@pytest.mark.parametrize("cancel", [False, True])
+def test_unpriced_polling_holds_one_fixed_reservation_until_success_or_cancel(
+    hosted_polling_model: HostedCreditFallbackModelInstance,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    missing_rule: bool,
+    cancel: bool,
+) -> None:
+    config_overrides(
+        HOSTED_CREDITS_METERED_TENANT_IDS="*",
+        HOSTED_CREDITS_METERED_MODELS="*",
+        HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY=True,
+        HOSTED_MODEL_CREDIT_CONFIG="gpt-4o-mini:3",
+        BILLING_QUOTA_API_URL="http://quota.test/v1",
+    )
+    model = hosted_polling_model.model_type_instance
+    assert isinstance(model, LargeLanguageModel)
+    if missing_rule:
+        hosted_polling_model.get_model_schema().parameter_rules.clear()
+    paths: list[str] = []
+
+    def dispatch(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        body = json.loads(request.content)
+        if request.url.path == "/v1/hosted-credits/prepare":
+            return httpx.Response(404, json={"reason": "HOSTED_CREDITS_PRICE_NOT_FOUND"})
+        if request.url.path == "/v1/quota/reserve":
+            assert body["amount"] == 3
+            return httpx.Response(200, json={"reservation_id": "fixed", "available": 97, "reserved": 3})
+        assert body["reservation_id"] == "fixed"
+        if request.url.path == "/v1/quota/commit":
+            assert body["actual_amount"] == 3
+            return httpx.Response(200, json={"available": 97, "reserved": 0, "refunded": 0})
+        assert request.url.path == "/v1/quota/release"
+        return httpx.Response(200, json={"available": 100, "reserved": 0, "released": 3})
+
+    def start(*, credentials: dict[str, object], model_parameters: dict[str, object], **_: object) -> LLMPollingResult:
+        assert credentials == {"api_key": "hosted"}
+        assert model_parameters == {"max_tokens": 64}
+        return LLMPollingResult(status=LLMPollingStatus.RUNNING, plugin_state={"task_id": "task-1"})
+
+    def check(**_: object) -> LLMPollingResult:
+        result = LLMResult(
+            model=hosted_polling_model.model_name,
+            message=_node_runtime_AssistantPromptMessage(content="done"),
+            usage=LLMUsage.empty_usage(),
+        )
+        return LLMPollingResult(status=LLMPollingStatus.SUCCEEDED, result=result)
+
+    monkeypatch.setattr(model.model_runtime, "start_llm_polling", start)
+    monkeypatch.setattr(model.model_runtime, "check_llm_polling", check)
+    prepared = DifyPreparedPollingLLM(hosted_polling_model)
+    with httpx.Client(transport=httpx.MockTransport(dispatch)) as client:
+        monkeypatch.setattr(transport, "_http_client", client)
+        prepared.start_llm_polling(
+            prompt_messages=[], model_parameters={"max_tokens": 64}, tools=None, stop=None, json_schema=None
+        )
+        expected = [] if missing_rule else ["/v1/hosted-credits/prepare"]
+        expected.append("/v1/quota/reserve")
+        assert paths == expected
+        if not cancel:
+            prepared.check_llm_polling(plugin_state={"task_id": "task-1"})
+        prepared.finalize_llm_polling()
+        prepared.finalize_llm_polling()
+        assert paths == [*expected, "/v1/quota/release" if cancel else "/v1/quota/commit"]
 
 
 def test_failed_polling_releases_legacy_reservation() -> None:

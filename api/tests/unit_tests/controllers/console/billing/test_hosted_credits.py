@@ -5,16 +5,18 @@ import httpx
 import pytest
 from flask import Flask, Response
 from flask_restx import Api
+from sqlalchemy.orm import Session
 
 from controllers.console import flask_admission, wraps
 from controllers.console.billing.billing import HostedCreditsLedgerApi
-from controllers.console.workspace.model_providers import ModelProviderCreditsResponse
-from controllers.console.workspace.workspace import CurrentWorkspaceSummaryResponse
+from controllers.console.workspace.model_providers import ModelProviderCreditsApi, ModelProviderCreditsResponse
+from controllers.console.workspace.workspace import CurrentWorkspaceSummaryApi, CurrentWorkspaceSummaryResponse
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import DifyLoginManager
 from libs.helper import dump_response
 from libs.login import AccountWithTenant
-from models.account import Account, AccountStatus, TenantAccountRole
+from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from services.billing_client import transport
 from services.billing_service import BillingService
 from services.credit_pool_service import CreditPoolBalance, CreditPoolService
@@ -40,7 +42,10 @@ def admitted_workspace(monkeypatch: pytest.MonkeyPatch, config_overrides: Callab
     account = Account(name="Owner", email="owner@example.test", status=AccountStatus.ACTIVE)
     account.role = TenantAccountRole.OWNER
     app = Flask(__name__)
-    Api(app).add_resource(HostedCreditsLedgerApi, LEDGER_URL)
+    api = Api(app)
+    api.add_resource(HostedCreditsLedgerApi, LEDGER_URL)
+    api.add_resource(CurrentWorkspaceSummaryApi, "/workspaces/current/summary")
+    api.add_resource(ModelProviderCreditsApi, "/workspaces/current/model-providers/credits")
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: AccountWithTenant(account, TENANT))
     monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: AccountWithTenant(account, TENANT))
     monkeypatch.setattr(flask_admission, "get_request_id", lambda: "test-request")
@@ -259,6 +264,46 @@ def _balance() -> dict[str, object]:
         "display_reserved_credits": "0.000001",
         "display_available_credits": "0.000000",
     }
+
+
+def test_wildcard_workspace_reads_wallet_and_ledger_independently_of_model_rollout(
+    admitted_workspace: tuple[Flask, Account],
+    application_service_graph: ApplicationServices,
+    sqlite_session: Session,
+    billing_reply: Callable[[httpx.Response], list[httpx.Request]],
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, account = admitted_workspace
+    app.extensions["application_services"] = application_service_graph
+    tenant = Tenant(name="Workspace")
+    tenant.id = TENANT
+    sqlite_session.add(tenant)
+    sqlite_session.add(TenantAccountJoin(tenant_id=TENANT, account_id=account.id, role=TenantAccountRole.OWNER))
+    sqlite_session.commit()
+    config_overrides(HOSTED_CREDITS_METERED_TENANT_IDS="*", HOSTED_CREDITS_METERED_MODELS="")
+    monkeypatch.setattr(
+        BillingService, "get_info", lambda *_args, **_kwargs: builders.subscription_info(CloudPlan.TEAM)
+    )
+    monkeypatch.setattr(CreditPoolService, "get_pool", lambda **_kwargs: CreditPoolBalance(TENANT, "paid", 100, 100))
+    client = app.test_client()
+    balances = billing_reply(httpx.Response(200, json=_balance()))
+    summary = client.get("/workspaces/current/summary")
+    credits = client.get("/workspaces/current/model-providers/credits")
+    assert summary.status_code == credits.status_code == 200
+    assert summary.json is not None
+    assert credits.json is not None
+    assert summary.json["metered_balance"] == credits.json["metered_balance"]
+    assert credits.json["metered_balance"]["is_metered_v2"] is True
+    assert [request.url.params["tenant_id"] for request in balances] == [TENANT, TENANT]
+
+    entry = _entry()
+    ledger = billing_reply(httpx.Response(200, json={"entries": [entry], "next_cursor": "", "has_more": False}))
+    response = client.get(LEDGER_URL, query_string={"tenant_id": OTHER_TENANT})
+    assert response.status_code == 200
+    assert response.json is not None
+    assert response.json["entries"][0]["id"] == entry["id"]
+    assert [request.url.params["tenant_id"] for request in ledger] == [TENANT]
 
 
 @pytest.mark.parametrize(

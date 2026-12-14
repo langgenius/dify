@@ -11,6 +11,7 @@ from tiktoken.registry import ENCODINGS
 from core.app.llm.token_estimator import (
     _VOCABS,
     DEFAULT_METERED_CONTEXT_SIZE,
+    _cached_encoding,
     _estimate_content_block,
     _estimate_text,
     _local_encoding,
@@ -155,6 +156,22 @@ def test_verified_disk_cache_is_read_once_without_registry_mutation(
         monkeypatch.delitem(ENCODINGS, "o200k_base")
     path.unlink()
     assert _local_encoding("gemini-2.5-flash") == _LocalEncoding(local.bpe, exact=False)
+    for model in ("gpt-5.1", "gpt-5.4", "GPT-6-luna", "o1.future", "o3.future", "o4.future"):
+        assert _local_encoding(model) == _LocalEncoding(local.bpe, exact=False)
+
+
+def test_unpinned_encodings_and_disabled_disk_cache_do_not_evict_local_vocabularies(
+    monkeypatch: pytest.MonkeyPatch, english_encoding: tiktoken.Encoding
+) -> None:
+    monkeypatch.setitem(tiktoken.model.MODEL_TO_ENCODING, "future-model", "future-bpe")
+    assert _local_encoding("gpt-4o-mini") is None  # Populate all three disk cache slots with misses.
+    misses = _cached_encoding.cache_info().misses
+    assert _local_encoding("future-model") is None
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", "")
+    assert _local_encoding("gpt-4o-mini") is None
+    assert _cached_encoding.cache_info().misses == misses
+    monkeypatch.setitem(ENCODINGS, "future-bpe", english_encoding)
+    assert _local_encoding("future-model") == _LocalEncoding(english_encoding, exact=True)
 
 
 def test_corrupt_or_disabled_caches_never_download_or_overwrite(

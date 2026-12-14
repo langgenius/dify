@@ -65,7 +65,19 @@ def test_credit_rates_follow_the_current_price_table_without_changing_legacy_mat
     assert [prices.get_model_credits(name) for name in ("free", "paid")] == [3, 0]
 
 
-def test_metered_hosted_credits_require_both_exact_allowlists() -> None:
+def test_metered_hosted_credits_rollout_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HOSTED_CREDITS_METERED_TENANT_IDS", raising=False)
+    monkeypatch.delenv("HOSTED_CREDITS_METERED_MODELS", raising=False)
+    monkeypatch.delenv("HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY", raising=False)
+    config = HostedCreditConfig(_env_file=None)
+    assert config.HOSTED_CREDITS_METERED_TENANT_IDS == ""
+    assert config.HOSTED_CREDITS_METERED_MODELS == "langgenius/openai/openai:gpt-4o-mini"
+    assert config.HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY is False
+    monkeypatch.setenv("HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY", "true")
+    assert HostedCreditConfig(_env_file=None).HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY is True
+
+
+def test_metered_hosted_credits_require_both_allowlists() -> None:
     config = HostedCreditConfig(HOSTED_CREDITS_METERED_TENANT_IDS="")
     provider = "langgenius/openai/openai"
     model = "gpt-4o-mini"
@@ -79,7 +91,7 @@ def test_metered_hosted_credits_require_both_exact_allowlists() -> None:
     assert not config.is_hosted_credits_metered_enabled("tenant-1", "other", model)
 
 
-def test_hosted_metered_models_only_allow_exact_provider_model_pairs() -> None:
+def test_hosted_metered_models_match_exact_provider_model_pairs() -> None:
     models = {
         "langgenius/openai/openai": "gpt-5-mini",
         "langgenius/anthropic/anthropic": "claude-opus-4-8",
@@ -91,7 +103,7 @@ def test_hosted_metered_models_only_allow_exact_provider_model_pairs() -> None:
     entries = [f"{provider}:{model}" for provider, model in models.items()]
     config = HostedCreditConfig(
         HOSTED_CREDITS_METERED_TENANT_IDS="tenant",
-        HOSTED_CREDITS_METERED_MODELS=",".join([*entries, "*", "langgenius/openai/openai:*"]),
+        HOSTED_CREDITS_METERED_MODELS=",".join(entries),
     )
     for provider, model in models.items():
         assert config.is_hosted_credits_metered_enabled("tenant", provider, model)
@@ -101,3 +113,25 @@ def test_hosted_metered_models_only_allow_exact_provider_model_pairs() -> None:
     # Provider aliases are resolved before reaching the canonical allowlist.
     assert not config.is_hosted_credits_metered_enabled("tenant", "google", "gemini-2.5-flash")
     assert not config.is_hosted_credits_metered_enabled("tenant", "langgenius/openai/openai", "deepseek-chat")
+
+
+def test_rollout_wildcards_require_complete_identities_and_respect_provider_boundaries() -> None:
+    provider = "langgenius/openai/openai"
+    other = "langgenius/x/x"
+    config = HostedCreditConfig(
+        HOSTED_CREDITS_METERED_TENANT_IDS="one, * ,two",
+        HOSTED_CREDITS_METERED_MODELS=f" {provider.upper()} : * ,{other}:grok-4.5",
+    )
+    assert config.is_hosted_credits_metered_enabled("three", provider, "gpt-6-luna")
+    assert config.is_hosted_credits_metered_enabled("four", other, "grok-4.5")
+    assert not config.is_hosted_credits_metered_enabled("four", other, "grok-4.6")
+    config.HOSTED_CREDITS_METERED_MODELS = "invalid, * , "
+    assert config.is_hosted_credits_metered_enabled("four", other, "grok-4.6")
+    assert not config.is_hosted_credits_metered_tenant_enabled("  ")
+    assert not config.is_hosted_credits_metered_enabled("", provider, "gpt-4o-mini")
+    assert not config.is_hosted_credits_metered_enabled("four", " ", "grok-4.6")
+    assert not config.is_hosted_credits_metered_enabled("four", other, "")
+    config.HOSTED_CREDITS_METERED_TENANT_IDS = "one*, two"
+    assert not config.is_hosted_credits_metered_enabled("one", provider, "gpt-4o-mini")
+    config.HOSTED_CREDITS_METERED_MODELS = f"*:*,{provider}:gpt-*, :*, {provider}: "
+    assert not config.is_hosted_credits_metered_enabled("two", provider, "gpt-4o-mini")

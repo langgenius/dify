@@ -68,7 +68,7 @@ _VOCABS = {
         r50k_pat_str,
     ),
 }
-_PROXY_FAMILIES = ("claude-", "gemini-", "qwen", "grok-", "deepseek-")
+_PROXY_FAMILIES = ("claude-", "gemini-", "qwen", "grok-", "deepseek-", "gpt-", "o1", "o3", "o4")
 _DENSE_ASCII = re.compile(rf"[0-9{re.escape(punctuation)}]{{3,}}")
 _VOWEL = re.compile("[aeiouAEIOU]")
 _ASCII_WORD = re.compile(r" ?\b[A-Z]?[a-z]{1,19}\b", re.ASCII)
@@ -92,11 +92,10 @@ def _gpt2_ranks(data: bytes) -> dict[bytes, int]:
 def _cached_encoding(directory: str, name: str) -> tiktoken.Encoding | None:
     """Read one pinned local vocabulary once per worker, without touching the registry.
 
-    Missing, disabled, unreadable or corrupt caches yield None. Only parse the
-    actual bytes whose digest matched, and never invoke a remote-capable loader.
+    Call only with a configured directory and a pinned name. Missing, unreadable
+    or corrupt caches yield None. Only parse bytes whose digest matched, and
+    never invoke a remote-capable loader.
     """
-    if not directory or name not in _VOCABS:
-        return None
     key, digest, pattern = _VOCABS[name]
     path = Path(directory) / key
     try:
@@ -138,7 +137,9 @@ def _local_encoding(model_name: str) -> _LocalEncoding | None:
         directory = os.path.join(tempfile.gettempdir(), "data-gym-cache")
     candidates = dict.fromkeys([exact, *_VOCABS]) if exact else _VOCABS
     for name in candidates:
-        encoding = ENCODINGS.get(name) or _cached_encoding(directory, name)
+        encoding = ENCODINGS.get(name)
+        if encoding is None and directory and name in _VOCABS:
+            encoding = _cached_encoding(directory, name)
         if encoding is not None:
             return _LocalEncoding(encoding, name == exact)
     return None

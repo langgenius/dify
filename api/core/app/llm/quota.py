@@ -49,6 +49,7 @@ from graphon.model_runtime.model_providers.base.large_language_model import Larg
 from libs.datetime_utils import naive_utc_now
 from models.provider import Provider, ProviderType
 from models.provider_ids import ModelProviderID
+from services.billing_client.billing import BillingHostedCreditsUpstreamInvalidResponseError
 from services.credit_pool_service import (
     CREDIT_USAGE_APP_TYPE_META_KEY,
     CREDIT_USAGE_CREATED_BY_META_KEY,
@@ -149,7 +150,8 @@ class HostedMeteredInvocationManager:
     """Own the metered lifecycle of an eligible, bound System LLM route.
 
     Prepare precedes inference; Finish observes only raw usage and executes once
-    after the source closes. Legacy accounting is never entered for this route.
+    after the source closes. Only an explicitly unpriced call may switch to
+    fixed Credits before admission. The invocation still owns accounting.
     """
 
     instance: ModelInstance
@@ -159,7 +161,7 @@ class HostedMeteredInvocationManager:
 
     @classmethod
     def for_instance(cls, instance: ModelInstance) -> "HostedMeteredInvocationManager | None":
-        """Select only explicitly allowlisted finite trial/paid System credit LLMs."""
+        """Select only finite trial/paid System credit LLMs included in the rollout."""
         if not dify_config.HOSTED_CREDITS_METERED_TENANT_IDS.strip():
             return None
         route = cls.metered_route(
@@ -194,6 +196,21 @@ class HostedMeteredInvocationManager:
             return None
         return provider, canonical_name, quota.quota_type.value
 
+    def _log_legacy_fallback(self, reason: str) -> None:
+        """Record an opted-in pre-admission fallback without logging credentials or prompt data."""
+        attributes = {
+            "tenant_id": self.instance.provider_model_bundle.configuration.tenant_id,
+            "provider": self.provider,
+            "model": self.model_name,
+            "fallback_reason": reason,
+        }
+        logger.warning(
+            "Hosted LLM falling back to fixed Credits tenant_id=%(tenant_id)s provider=%(provider)s "
+            "model=%(model)s fallback_reason=%(fallback_reason)s",
+            attributes,
+            extra={"attributes": attributes},
+        )
+
     def prepare(
         self,
         *,
@@ -202,17 +219,21 @@ class HostedMeteredInvocationManager:
         tools: Sequence[PromptMessageTool] | None,
         request_id: str | None,
         request_metadata: Mapping[str, object] | None,
-    ) -> PreparedHostedInvocation:
+    ) -> PreparedHostedInvocation | None:
         """Resolve schema and reserve the exact enforced cap before dispatch.
 
-        Only a definite Billing denial permits fallback. An unsupported schema,
-        disabled model, missing price, or other failure must fail closed.
+        None requests fixed Credits only for an opted-in missing output rule
+        or definitive missing price. Denials and all other errors propagate.
+        A successful reservation always requires Finish.
         """
         configuration = self.instance.provider_model_bundle.configuration
         configuration.require_enabled_system_model(ModelType.LLM, self.instance.model_name)
         schema = self.instance.get_model_schema()
         output_parameter, _ = resolve_schema_output_limit(schema)
         if output_parameter is None:
+            if dify_config.HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY:
+                self._log_legacy_fallback("missing_output_token_rule")
+                return None
             raise ValueError("Hosted metered LLM must declare an output token parameter.")
         context_size = (
             positive_schema_limit(schema.model_properties.get(ModelPropertyKey.CONTEXT_SIZE))
@@ -233,18 +254,29 @@ class HostedMeteredInvocationManager:
             cap=cap,
             meta=meta,
         )
-        CreditPoolService.prepare_hosted_model_invocation(
-            tenant_id=prepared.tenant_id,
-            invocation_id=prepared.invocation_id,
-            bucket=self.bucket,
-            provider=self.provider,
-            model_name=self.model_name,
-            est_input_tokens=estimate_input_tokens(
-                model_name=self.model_name, prompt_messages=prompt_messages, tools=tools, context_size=context_size
-            ),
-            output_token_cap=cap.effective_output_cap,
-            meta=prepared.meta,
+        estimated_tokens = estimate_input_tokens(
+            model_name=self.model_name, prompt_messages=prompt_messages, tools=tools, context_size=context_size
         )
+        try:
+            CreditPoolService.prepare_hosted_model_invocation(
+                tenant_id=prepared.tenant_id,
+                invocation_id=prepared.invocation_id,
+                bucket=self.bucket,
+                provider=self.provider,
+                model_name=self.model_name,
+                est_input_tokens=estimated_tokens,
+                output_token_cap=cap.effective_output_cap,
+                meta=prepared.meta,
+            )
+        except BillingHostedCreditsUpstreamInvalidResponseError as error:
+            if (
+                not dify_config.HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY
+                or error.status_code != 404
+                or error.reason != "HOSTED_CREDITS_PRICE_NOT_FOUND"
+            ):
+                raise
+            self._log_legacy_fallback(error.reason)
+            return None
         return prepared
 
     def _invoke(

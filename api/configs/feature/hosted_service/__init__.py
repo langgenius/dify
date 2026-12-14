@@ -22,14 +22,16 @@ def _metered_tenants(config: str) -> frozenset[str]:
 
 
 @lru_cache(maxsize=1)
-def _metered_models(config: str) -> frozenset[tuple[str, str]]:
-    """Parse complete provider/model IDs for one exact settings string."""
-    return frozenset(
-        (provider.strip().lower(), model.strip().lower())
-        for entry in config.split(",")
-        for provider, separator, model in [entry.partition(":")]
-        if separator and provider.strip() and model.strip()
-    )
+def _metered_models(config: str) -> frozenset[str]:
+    """Normalize complete provider:model entries and the standalone wildcard, ignoring incomplete pairs."""
+    models: set[str] = set()
+    for entry in config.lower().split(","):
+        if entry.strip() == "*":
+            return frozenset({"*"})
+        provider, _, model = entry.partition(":")
+        if provider.strip() and model.strip():
+            models.add(f"{provider.strip()}:{model.strip()}")
+    return frozenset(models)
 
 
 class HostedCreditConfig(BaseSettings):
@@ -41,24 +43,33 @@ class HostedCreditConfig(BaseSettings):
         default="",
     )
     HOSTED_CREDITS_METERED_TENANT_IDS: str = Field(
-        description="Comma-separated workspace UUIDs enabled for hosted metered Credits (empty disables it).",
+        description="Comma-separated workspace UUIDs for hosted metered Credits, '*' for all or empty to disable.",
         default="",
     )
     HOSTED_CREDITS_METERED_MODELS: str = Field(
-        description="Comma-separated canonical provider:model IDs enabled for hosted metered Credits.",
+        description="Comma-separated canonical provider:model IDs, provider:* or * for all eligible hosted LLMs.",
         default="langgenius/openai/openai:gpt-4o-mini",
+    )
+    HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY: bool = Field(
+        description="Use fixed Credits before admission only when a hosted LLM lacks a price or output token rule.",
+        default=False,
     )
 
     def is_hosted_credits_metered_tenant_enabled(self, tenant_id: str) -> bool:
-        """Check the workspace gate before any model identity or schema resolution."""
-        return tenant_id.strip().lower() in _metered_tenants(self.HOSTED_CREDITS_METERED_TENANT_IDS)
+        """Match a nonempty workspace ID against the rollout list or its standalone wildcard."""
+        tenant = tenant_id.strip().lower()
+        tenants = _metered_tenants(self.HOSTED_CREDITS_METERED_TENANT_IDS)
+        return bool(tenant) and ("*" in tenants or tenant in tenants)
 
     def is_hosted_credits_metered_enabled(self, tenant_id: str, provider: str, model_name: str) -> bool:
-        """Match both explicit allowlists exactly; whitespace and case are normalized."""
+        """Require workspace admission and a complete model identity matching either a pair or a wildcard."""
         if not self.is_hosted_credits_metered_tenant_enabled(tenant_id):
             return False
-        return (provider.strip().lower(), model_name.strip().lower()) in _metered_models(
-            self.HOSTED_CREDITS_METERED_MODELS
+        provider = provider.strip().lower()
+        model = model_name.strip().lower()
+        models = _metered_models(self.HOSTED_CREDITS_METERED_MODELS)
+        return bool(provider and model) and (
+            "*" in models or f"{provider}:*" in models or f"{provider}:{model}" in models
         )
 
     def get_model_credits(self, model_name: str) -> int:

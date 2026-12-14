@@ -679,19 +679,28 @@ class QuotaManagedModelInstance(ModelInstance):
 
     def _prepare_metered_invocation(
         self,
-        metered: "HostedMeteredInvocationManager",
         *,
         prompt_messages: Sequence[PromptMessage],
         model_parameters: dict[str, Any] | None,
         tools: Sequence[PromptMessageTool] | None,
         request_metadata: Mapping[str, object] | None,
-    ) -> "PreparedHostedInvocation | ModelInstance":
-        """Only a confirmed pre-dispatch credit denial may select a custom executor."""
+    ) -> "tuple[HostedMeteredInvocationManager, PreparedHostedInvocation] | ModelInstance | None":
+        """Select one accounting path before dispatch for an already bound LLM.
+
+        Return an admitted metered call, a custom executor after definitive
+        denial, or None to reserve legacy quota for excluded or unpriced models.
+        All other failures propagate before inference.
+        """
+        from core.app.llm.quota import HostedMeteredInvocationManager
+
+        metered = HostedMeteredInvocationManager.for_instance(self)
+        if metered is None:
+            return None
         request_id = self._get_reservation_request_id(request_metadata)
         if request_id == str(UUID(int=0)):
             request_id = None  # Billing does not admit the nil UUID.
         try:
-            return metered.prepare(
+            prepared = metered.prepare(
                 prompt_messages=prompt_messages,
                 model_parameters=model_parameters,
                 tools=tools,
@@ -704,13 +713,14 @@ class QuotaManagedModelInstance(ModelInstance):
                 if custom is not None:
                     return custom
             raise
+        return (metered, prepared) if prepared is not None else None
 
     @contextmanager
     def _admitted_invocation(
-        self, request_metadata: Mapping[str, object] | None
+        self, request_metadata: Mapping[str, object] | None, *, custom: ModelInstance | None = None
     ) -> "Generator[ModelQuotaReservation | ModelInstance]":
-        """Release any unsettled reservation when the hosted invocation ends."""
-        admission = self._prepare_invocation(request_metadata)
+        """Use an already selected custom executor or reserve legacy quota and release it if unsettled."""
+        admission = custom if custom is not None else self._prepare_invocation(request_metadata)
         try:
             yield admission
         finally:
@@ -776,27 +786,14 @@ class QuotaManagedModelInstance(ModelInstance):
             )
 
         effective_request_metadata = self._resolve_request_metadata(request_metadata)
-        from core.app.llm.quota import HostedMeteredInvocationManager
-
-        metered = HostedMeteredInvocationManager.for_instance(self)
-        if metered is not None:
-            prepared = self._prepare_metered_invocation(
-                metered,
-                prompt_messages=normalized_prompt_messages,
-                model_parameters=model_parameters,
-                tools=tools,
-                request_metadata=effective_request_metadata,
-            )
-            if isinstance(prepared, ModelInstance):
-                return prepared._invoke_llm(
-                    prompt_messages=normalized_prompt_messages,
-                    model_parameters=model_parameters,
-                    tools=tools,
-                    stop=normalized_stop,
-                    stream=False,
-                    callbacks=callbacks,
-                    request_metadata=effective_request_metadata,
-                )
+        route = self._prepare_metered_invocation(
+            prompt_messages=normalized_prompt_messages,
+            model_parameters=model_parameters,
+            tools=tools,
+            request_metadata=effective_request_metadata,
+        )
+        if isinstance(route, tuple):
+            metered, prepared = route
             return metered.invoke_non_stream(
                 prepared,
                 prompt_messages=normalized_prompt_messages,
@@ -805,7 +802,7 @@ class QuotaManagedModelInstance(ModelInstance):
                 callbacks=callbacks,
                 request_metadata=effective_request_metadata,
             )
-        with self._admitted_invocation(effective_request_metadata) as admission:
+        with self._admitted_invocation(effective_request_metadata, custom=route) as admission:
             invoke = admission._invoke_llm if isinstance(admission, ModelInstance) else super()._invoke_llm
             response = invoke(
                 prompt_messages=normalized_prompt_messages,
@@ -832,43 +829,26 @@ class QuotaManagedModelInstance(ModelInstance):
         callbacks: list[Callback] | None,
         request_metadata: Mapping[str, object] | None,
     ) -> Generator:
+        """Admit a stream lazily, committing fixed Credits on the first chunk and releasing unused quota."""
         effective_request_metadata = self._resolve_request_metadata(request_metadata)
-        from core.app.llm.quota import HostedMeteredInvocationManager
-
-        metered = HostedMeteredInvocationManager.for_instance(self)
-        if metered is not None:
-            # This generator is lazy: abandoned, never-started streams do not reserve.
-            prepared = self._prepare_metered_invocation(
-                metered,
+        route = self._prepare_metered_invocation(
+            prompt_messages=prompt_messages,
+            model_parameters=model_parameters,
+            tools=tools,
+            request_metadata=effective_request_metadata,
+        )
+        if isinstance(route, tuple):
+            metered, prepared = route
+            yield from metered.invoke_stream(
+                prepared,
                 prompt_messages=prompt_messages,
-                model_parameters=model_parameters,
                 tools=tools,
+                stop=stop,
+                callbacks=callbacks,
                 request_metadata=effective_request_metadata,
             )
-            if isinstance(prepared, ModelInstance):
-                response = prepared._invoke_llm(
-                    prompt_messages=prompt_messages,
-                    model_parameters=model_parameters,
-                    tools=tools,
-                    stop=stop,
-                    stream=True,
-                    callbacks=callbacks,
-                    request_metadata=effective_request_metadata,
-                )
-                if not isinstance(response, Generator):
-                    raise TypeError("Streaming LLM invocation did not return a generator.")
-                yield from response
-            else:
-                yield from metered.invoke_stream(
-                    prepared,
-                    prompt_messages=prompt_messages,
-                    tools=tools,
-                    stop=stop,
-                    callbacks=callbacks,
-                    request_metadata=effective_request_metadata,
-                )
             return
-        with self._admitted_invocation(effective_request_metadata) as admission:
+        with self._admitted_invocation(effective_request_metadata, custom=route) as admission:
             invoke = admission._invoke_llm if isinstance(admission, ModelInstance) else super()._invoke_llm
             response = invoke(
                 prompt_messages=prompt_messages,
