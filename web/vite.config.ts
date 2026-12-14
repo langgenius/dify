@@ -81,10 +81,6 @@ export default defineConfig(({ mode }) => {
         react(),
         vinext({ react: false }),
         customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),
-        // reactGrabOpenFilePlugin({
-        //   injectTarget: rootClientInjectTarget,
-        //   projectRoot,
-        // }),
       ]
     }),
     resolve: {
