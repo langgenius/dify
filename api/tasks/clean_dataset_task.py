@@ -39,6 +39,7 @@ from models.workflow import (
 )
 from repositories.factory import DifyAPIRepositoryFactory
 from services.app_storage_cleanup_service import cleanup_workflow_execution_storage
+from services.dataset_storage_cleanup_service import cleanup_dataset_crawl_cache
 
 logger = logging.getLogger(__name__)
 _BATCH_SIZE = 500
@@ -145,9 +146,9 @@ def clean_dataset_task(
     self,
     dataset_id: str,
     tenant_id: str,
-    indexing_technique: str,
-    index_struct: str,
-    collection_binding_id: str,
+    indexing_technique: str | None,
+    index_struct: str | None,
+    collection_binding_id: str | None,
     doc_form: str,
     pipeline_id: str | None = None,
 ):
@@ -164,6 +165,7 @@ def clean_dataset_task(
     """
     logger.info(click.style(f"Start clean dataset when dataset deleted: {dataset_id}", fg="green"))
     start_at = time.perf_counter()
+    cleanup_dataset_crawl_cache(tenant_id, dataset_id)
 
     with session_factory.create_session() as session:
         try:
