@@ -251,7 +251,7 @@ catalogs:
     date-fns: ^4.4.0
     react: ^19.3.0
     react-dom: ^19.3.0
-    tailwindcss: ^4.3.0
+    tailwindcss: ^4.3.4
   public-vite:
     vite: ^8.3.8
   ts71:
