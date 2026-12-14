@@ -169,7 +169,7 @@ class WorkflowAgentRuntimeRequest:
 
     @property
     def redacted_request(self) -> dict[str, Any]:
-        """Redact the current request on demand so retries skip copying history for first-attempt inputs."""
+        """Serialize and redact the full request on every read. Only the first attempt needs this copy."""
         return redact_run_request_for_log(self.request)
 
 

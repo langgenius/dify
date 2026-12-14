@@ -119,7 +119,7 @@ class AgentAppRuntimeRequest:
 
     @property
     def redacted_request(self) -> dict[str, Any]:
-        """Redact the current request on demand so normal turns never copy the session history for logs."""
+        """Serialize and redact the full request, including session history, on each diagnostic read."""
         return redact_run_request_for_log(self.request)
 
 

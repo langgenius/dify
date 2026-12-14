@@ -9,10 +9,16 @@ from dify_agent.layers.config import DifyConfigLayerConfig, DifyConfigSkillConfi
 from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolsLayerConfig
 from dify_agent.layers.dify_plugin import DifyPluginToolConfig, DifyPluginToolsLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
-from dify_agent.protocol import DIFY_AGENT_HISTORY_LAYER_ID, DIFY_AGENT_MODEL_LAYER_ID, DIFY_AGENT_OUTPUT_LAYER_ID
+from dify_agent.protocol import (
+    DIFY_AGENT_HISTORY_LAYER_ID,
+    DIFY_AGENT_MODEL_LAYER_ID,
+    DIFY_AGENT_OUTPUT_LAYER_ID,
+    CreateRunRequest,
+)
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
 from flask import Flask
+from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from clients.agent_backend import (
@@ -519,12 +525,15 @@ def _workflow_user_prompt(result) -> str:
     return cast(str, layer["config"]["user"])
 
 
-def test_retry_redacts_the_current_request_only_when_read() -> None:
-    """Diagnostics requested for a retry must mask metadata added after the build."""
+def test_retry_redacts_the_current_request_only_when_read(mocker: MockerFixture) -> None:
+    """Skip serialization during retry preparation and mask credentials when diagnostics are requested."""
+    serialize = mocker.spy(CreateRunRequest, "model_dump")
     result = WorkflowAgentRuntimeRequestBuilder().build(replace(_context(), attempt=1))
+    serialize.assert_not_called()
     result.request.metadata["access_token"] = "private"
 
     assert result.redacted_request["metadata"]["access_token"] == "[REDACTED]"
+    serialize.assert_called_once()
     assert result.request.metadata["access_token"] == "private"
 
 
