@@ -15,7 +15,7 @@ export type Point = { x: number; y: number }
 /** Lines up a target's edge with a fraction of the camera's view along one axis. */
 type SceneFocus<Target extends string> = {
   on: Target
-  edge?: 'start' | 'center'
+  edge?: 'start' | 'center' | 'end'
   at?: number
 }
 
@@ -60,8 +60,9 @@ export const sceneFocusRingClassName = 'bg-components-input-bg-active outline-2 
  */
 export const sceneHoverClassName = {
   primary:
-    'data-scene-hover:bg-components-button-primary-bg-hover data-scene-hover:shadow-xs data-scene-hover:shadow-shadow-shadow-3',
-  secondary: 'data-scene-hover:bg-components-button-secondary-bg-hover',
+    'data-scene-hover:bg-components-button-primary-bg-hover data-scene-hover:shadow-xs data-scene-hover:shadow-shadow-shadow-3 data-scene-hover:inset-ring-components-button-primary-border-hover',
+  secondary:
+    'data-scene-hover:bg-components-button-secondary-bg-hover data-scene-hover:inset-ring-components-button-secondary-border-hover',
   item: 'data-scene-hover:bg-state-base-hover',
   row: 'data-scene-hover:bg-components-button-ghost-bg-hover',
 } as const

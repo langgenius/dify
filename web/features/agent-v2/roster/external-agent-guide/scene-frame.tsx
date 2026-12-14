@@ -132,7 +132,8 @@ function framing(shot: SceneShot<string>, boxOf: (target: string) => Box | undef
     const edge = !box
       ? size / 2
       : (axis === 'x' ? box.x : box.y) +
-        (focus.edge === 'start' ? 0 : (axis === 'x' ? box.width : box.height) / 2)
+        (axis === 'x' ? box.width : box.height) *
+          (focus.edge === 'start' ? 0 : focus.edge === 'end' ? 1 : 0.5)
     const start = edge - (box ? (focus.at ?? 0.5) : 0.5) * view
     return Math.min(Math.max(start, 0), size - view)
   }

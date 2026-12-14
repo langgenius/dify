@@ -25,7 +25,7 @@ const next = () => page.getByRole('button', { name: 'Next', exact: true })
 const demoShows = (text: string) => {
   const frame = guide().element().querySelector<HTMLElement>('[style*="aspect-ratio"]')
   const stage = frame?.firstElementChild
-  const element = [...(frame?.querySelectorAll('p, span') ?? [])].find((node) =>
+  const element = [...(frame?.querySelectorAll('p, span, button') ?? [])].find((node) =>
     node.textContent?.startsWith(text),
   )
   if (!frame || !stage || !element || getComputedStyle(stage).opacity !== '1') return false
@@ -151,7 +151,7 @@ it('clears a guide parameter that is not true without opening the guide', async 
 it('holds the demo on its final frame under reduced motion until played', async () => {
   await setup({ pageOwner: true, searchParams: '?agent_type=external&guide=true' })
 
-  await expect.poll(() => demoShows('A2A 1.0')).toBe(true)
+  await expect.poll(() => demoShows('Save')).toBe(true)
   await expect.element(guide().getByText('Verify connection')).not.toBeInTheDocument()
   const play = guide().getByRole('button', { name: 'Play demo', exact: true })
   await expect.element(play).toBeVisible()

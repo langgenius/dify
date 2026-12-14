@@ -1,9 +1,11 @@
 'use client'
 
+import type { ExternalAgentVerificationResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { SceneScript } from './scene-context'
 import type { ExternalAgentGuideSceneProps } from './scene-frame'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogBody, DialogFooter, DialogHeader } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Infotip, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
@@ -11,7 +13,7 @@ import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segm
 import { Select, SelectLabel, SelectTrigger, SelectValue } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import { useTimeline } from '@/app/components/base/timeline/use-timeline'
-import { ExternalAgentVerifiedCard } from '../components/external-agent-verified-card'
+import { ExternalAgentDetailsForm } from '../components/external-agent-details-form'
 import { ExternalConnectionSteps } from '../components/external-connection-steps'
 import { sampleAgent } from './sample'
 import {
@@ -23,9 +25,10 @@ import {
 import { ExternalAgentGuideSceneFrame } from './scene-frame'
 
 const beats = { dialog: 1, verifying: 3.55, details: 4.1 }
+const footer = 5.4
 const typing = [1.9, 2.9] as const
 const script: SceneScript<keyof typeof beats, 'connect' | 'verify' | 'dialog'> = {
-  duration: 5.7,
+  duration: 6.9,
   beats,
   path: [
     [0, { x: 0.62, y: 0.78 }],
@@ -35,12 +38,29 @@ const script: SceneScript<keyof typeof beats, 'connect' | 'verify' | 'dialog'> =
     [3, { x: 0.7, y: 0.62 }],
     [3.4, 'verify'],
     [beats.details, 'verify'],
-    [4.5, { x: 0.78, y: 0.26 }],
+    [4.6, { x: 0.94, y: 0.4 }],
   ],
   shots: [
     [0, { zoom: 1 }],
-    [1.2, { zoom: 1.7, x: { on: 'dialog' }, y: { on: 'dialog' } }],
+    [1.2, { zoom: 1.7, x: { on: 'dialog' }, y: { on: 'dialog', edge: 'start', at: 0.07 } }],
+    [footer, { zoom: 1.7, x: { on: 'dialog' }, y: { on: 'dialog', edge: 'end', at: 0.96 } }],
   ],
+}
+
+/** What verifying the sample endpoint returns, as the details step reads it. */
+const sampleVerification: ExternalAgentVerificationResponse = {
+  auth_check: 'not_exercised',
+  capabilities: {},
+  card: {
+    name: sampleAgent.name,
+    description: sampleAgent.description,
+    skills: [{ id: 'score-b2b-lead', name: sampleAgent.skill }],
+    supportedInterfaces: [{ protocolVersion: '1.0' }],
+  },
+  expires_at: '',
+  interface_url: sampleAgent.endpoint,
+  verification_id: 'sample',
+  warnings: { business: [], technical: [] },
 }
 
 /**
@@ -151,16 +171,16 @@ function ConnectDialog() {
       <div
         ref={dialogRef}
         className={cn(
-          'relative flex w-150 flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg px-6 shadow-xl',
+          'relative flex w-150 flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl',
           open ? 'scale-100 duration-150 motion-safe:transition-[scale]' : 'scale-95',
         )}
       >
-        <div className="flex flex-col gap-1 pe-8 pt-6 pb-3">
+        <DialogHeader>
           <p className="title-2xl-semi-bold text-text-primary">{t(($) => $['external.connect'])}</p>
           <p className="system-xs-regular text-text-tertiary">
             {t(($) => $['external.connection.description'])}
           </p>
-        </div>
+        </DialogHeader>
         <span className="absolute inset-e-5 top-5 flex size-8 items-center justify-center text-text-tertiary">
           <span aria-hidden className="i-ri-close-line size-4.5" />
         </span>
@@ -182,7 +202,7 @@ function ConnectionForm() {
 
   return (
     <>
-      <div className="flex flex-col gap-4 py-3">
+      <DialogBody className="flex flex-col gap-4">
         <ExternalConnectionSteps step="connection" />
         <Field className="flex flex-col gap-1.5">
           <div className="flex items-center gap-0.5">
@@ -207,8 +227,8 @@ function ConnectionForm() {
             </div>
           </Select>
         </Field>
-      </div>
-      <div className="flex items-center justify-end gap-2 pt-5 pb-6">
+      </DialogBody>
+      <DialogFooter>
         <Button variant="secondary">{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
         <Button
           ref={verifyRef}
@@ -220,7 +240,7 @@ function ConnectionForm() {
             ? t(($) => $['external.connection.verifying'])
             : t(($) => $['external.connection.verify'])}
         </Button>
-      </div>
+      </DialogFooter>
     </>
   )
 }
@@ -242,22 +262,17 @@ function TypedEndpoint({ focused }: { focused: boolean }) {
   )
 }
 
+/** The real details step, filled from the sample agent's card as a verification fills it. */
 function VerifiedDetails() {
-  const { t } = useTranslation(['agentRoster'])
-
   return (
-    <div className="space-y-4 py-3">
-      <ExternalConnectionSteps step="details" />
-      <ExternalAgentVerifiedCard
-        name={sampleAgent.name}
-        protocol="1.0"
-        authCheck="not_exercised"
-        skills={[{ id: 'score-b2b-lead', name: sampleAgent.skill }]}
-      />
-      <Field className="flex flex-col gap-1.5">
-        <FieldLabel>{t(($) => $['roster.createForm.nameLabel'])}</FieldLabel>
-        <Input readOnly value={sampleAgent.name} />
-      </Field>
-    </div>
+    <ExternalAgentDetailsForm
+      verification={sampleVerification}
+      initialDetails={{ name: sampleAgent.name, role: '', description: sampleAgent.description }}
+      onBack={() => {}}
+      onSave={() => {}}
+      pending={false}
+      locked={false}
+      canSave
+    />
   )
 }
