@@ -323,6 +323,7 @@
   "nodes.agent.outputVars.switch": "ID del percorso di output selezionato.",
   "nodes.agent.outputVars.text": "Contenuto generato dall'agente",
   "nodes.agent.roster.label": "Agente",
+  "nodes.agent.task.unsupportedVariables": "Rimuovi {{variables}} dall’attività dell’agente. Puoi fare riferimento solo agli output dei nodi a monte. L’agente riceve automaticamente sys.query e sys.files. Per passare sys.user_id, usa un nodo Template e fai riferimento al suo output.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} non è autorizzato",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} non è installato",
   "nodes.answer.answer": "Risposta",
