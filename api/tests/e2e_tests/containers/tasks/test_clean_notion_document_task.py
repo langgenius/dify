@@ -7,12 +7,15 @@ containers to ensure proper cleanup of Notion documents, segments, and vector in
 
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 from faker import Faker
-from sqlalchemy import ColumnElement, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, event, func, select
+from sqlalchemy.orm import ORMExecuteState, Session
 
+from core.db.session_factory import get_session_maker
+from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from enums import DeploymentEdition
 from models.dataset import Dataset, Document, DocumentSegment
@@ -21,7 +24,7 @@ from tasks.clean_notion_document_task import clean_notion_document_task
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
 from tests.e2e_tests.containers.helpers import generate_valid_password
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.tasks.document_cleanup import VectorDeletions, record_vector_deletions
+from tests.helpers.unit.tasks.document_cleanup import assert_vector_cleanup, read_vector_index
 
 
 def _count_documents(session: Session, condition: ColumnElement[bool]) -> int:
@@ -36,20 +39,20 @@ class TestCleanNotionDocumentTask:
     """Integration tests for clean_notion_document_task using testcontainers."""
 
     @pytest.fixture
-    def vector_deletions(self, monkeypatch: pytest.MonkeyPatch, db_session_with_containers: Session) -> VectorDeletions:
-        """Allow test account creation and record vector deletes until fixture teardown."""
+    def vector_path(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+        """Local Qdrant creates this directory only if the task opens the index."""
+        path = tmp_path / "qdrant"
         apply_config_overrides(
             monkeypatch,
             DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
             ALLOW_REGISTER=True,
-            VECTOR_STORE="pgvector",
+            VECTOR_STORE=VectorType.QDRANT,
+            QDRANT_URL=f"path:{path}",
             VECTOR_STORE_WHITELIST_ENABLE=False,
         )
-        return record_vector_deletions(monkeypatch, db_session_with_containers)
+        return path
 
-    def test_clean_notion_document_task_success(
-        self, db_session_with_containers: Session, vector_deletions: VectorDeletions
-    ) -> None:
+    def test_clean_notion_document_task_success(self, db_session_with_containers: Session, vector_path: Path) -> None:
         """
         Test successful cleanup of Notion documents with proper database operations.
 
@@ -135,9 +138,9 @@ class TestCleanNotionDocumentTask:
         assert _count_segments(db_session_with_containers, DocumentSegment.document_id.in_(document_ids)) == 6
 
         # Execute cleanup task
-        clean_notion_document_task(document_ids, dataset.id)
+        with assert_vector_cleanup(vector_path, dataset, index_node_ids):
+            clean_notion_document_task(document_ids, dataset.id)
 
-        assert vector_deletions == [(dataset.id, sorted(index_node_ids))]
         # Verify segments are deleted
         assert _count_segments(db_session_with_containers, DocumentSegment.document_id.in_(document_ids)) == 0
 
@@ -146,11 +149,12 @@ class TestCleanNotionDocumentTask:
         # This test successfully verifies:
         # 1. Document records are properly deleted from the database
         # 2. DocumentSegment records are properly deleted from the database
-        # 3. The external vector deletion receives the selected node IDs
+        # 3. Only the selected nodes are removed from the index
         # 4. Database transaction handling works correctly
         # 5. The task completes without errors
 
-    def test_clean_notion_document_task_dataset_not_found(self, vector_deletions: VectorDeletions) -> None:
+    @pytest.mark.usefixtures("db_session_with_containers")
+    def test_clean_notion_document_task_dataset_not_found(self, vector_path: Path) -> None:
         """
         Test cleanup task behavior when dataset is not found.
 
@@ -163,10 +167,10 @@ class TestCleanNotionDocumentTask:
 
         clean_notion_document_task(document_ids, non_existent_dataset_id)
 
-        assert vector_deletions == []
+        assert not vector_path.exists()
 
     def test_clean_notion_document_task_empty_document_list(
-        self, db_session_with_containers: Session, vector_deletions: VectorDeletions
+        self, db_session_with_containers: Session, vector_path: Path
     ) -> None:
         """
         Test cleanup task behavior with empty document list.
@@ -204,10 +208,10 @@ class TestCleanNotionDocumentTask:
         # Execute cleanup task with empty document list
         clean_notion_document_task([], dataset.id)
 
-        assert vector_deletions == []
+        assert not vector_path.exists()
 
     def test_clean_notion_document_task_with_different_index_types(
-        self, db_session_with_containers: Session, vector_deletions: VectorDeletions
+        self, db_session_with_containers: Session, vector_path: Path
     ) -> None:
         """
         Test cleanup task with different dataset index types.
@@ -283,14 +287,14 @@ class TestCleanNotionDocumentTask:
             db_session_with_containers.commit()
 
             # Execute cleanup task
-            clean_notion_document_task([document.id], dataset.id)
+            with assert_vector_cleanup(vector_path, dataset, ["test_node"]):
+                clean_notion_document_task([document.id], dataset.id)
 
             # Verify segments are deleted
             assert _count_segments(db_session_with_containers, DocumentSegment.document_id == document.id) == 0
-            assert vector_deletions == [(dataset.id, ["test_node"])]
 
     def test_clean_notion_document_task_with_segments_no_index_node_ids(
-        self, db_session_with_containers: Session, vector_deletions: VectorDeletions
+        self, db_session_with_containers: Session, vector_path: Path
     ) -> None:
         """
         Test cleanup task with segments that have no index_node_ids.
@@ -366,10 +370,10 @@ class TestCleanNotionDocumentTask:
 
         # Verify segments are deleted
         assert _count_segments(db_session_with_containers, DocumentSegment.document_id == document.id) == 0
-        assert vector_deletions == []
+        assert not vector_path.exists()
 
     def test_clean_notion_document_task_partial_document_cleanup(
-        self, db_session_with_containers: Session, vector_deletions: VectorDeletions
+        self, db_session_with_containers: Session, vector_path: Path
     ) -> None:
         """
         Test cleanup task with partial document cleanup scenario.
@@ -452,9 +456,10 @@ class TestCleanNotionDocumentTask:
         # Clean up only first 3 documents
         documents_to_clean = [doc.id for doc in documents[:3]]
 
-        clean_notion_document_task(documents_to_clean, dataset.id)
-        expected_nodes = [f"node_{i}_{j}" for i in range(3) for j in range(2)]
-        assert vector_deletions == [(dataset.id, expected_nodes)]
+        selected_nodes = [f"node_{i}_{j}" for i in range(3) for j in range(2)]
+        remaining_nodes = [f"node_{i}_{j}" for i in range(3, 5) for j in range(2)]
+        with assert_vector_cleanup(vector_path, dataset, selected_nodes, retained=remaining_nodes):
+            clean_notion_document_task(documents_to_clean, dataset.id)
 
         # Verify only specified documents' segments are deleted
         assert _count_documents(db_session_with_containers, Document.id.in_(documents_to_clean)) == 0
@@ -469,7 +474,7 @@ class TestCleanNotionDocumentTask:
         # The database operations work correctly, isolating only the specified documents.
 
     def test_clean_notion_document_task_with_mixed_segment_statuses(
-        self, db_session_with_containers: Session, vector_deletions: VectorDeletions
+        self, db_session_with_containers: Session, vector_path: Path
     ) -> None:
         """
         Test cleanup task with segments in different statuses.
@@ -548,14 +553,14 @@ class TestCleanNotionDocumentTask:
         assert _count_segments(db_session_with_containers, DocumentSegment.document_id == document.id) == 4
 
         # Execute cleanup task
-        clean_notion_document_task([document.id], dataset.id)
+        with assert_vector_cleanup(vector_path, dataset, index_node_ids):
+            clean_notion_document_task([document.id], dataset.id)
 
         # Verify all segments are deleted regardless of status
         assert _count_segments(db_session_with_containers, DocumentSegment.document_id == document.id) == 0
-        assert vector_deletions == [(dataset.id, sorted(index_node_ids))]
 
     def test_clean_notion_document_task_cleans_vectors_before_deleting_rows(
-        self, db_session_with_containers: Session, vector_deletions: VectorDeletions
+        self, db_session_with_containers: Session, vector_path: Path
     ) -> None:
         """The worker performs vector cleanup before deleting document rows."""
         fake = Faker()
@@ -619,14 +624,33 @@ class TestCleanNotionDocumentTask:
         db_session_with_containers.add(segment)
         db_session_with_containers.commit()
 
-        clean_notion_document_task([document.id], dataset.id)
+        sessions = get_session_maker()
+        checked_order = False
+
+        def check_before_delete(state: ORMExecuteState) -> None:
+            nonlocal checked_order
+            if (
+                state.is_delete
+                and state.bind_mapper is not None
+                and state.bind_mapper.class_ in (DocumentSegment, Document)
+            ):
+                assert not read_vector_index(dataset.id).text_exists("test_node")
+                checked_order = True
+
+        with assert_vector_cleanup(vector_path, dataset, ["test_node"]):
+            event.listen(sessions, "do_orm_execute", check_before_delete)
+            try:
+                clean_notion_document_task([document.id], dataset.id)
+            finally:
+                event.remove(sessions, "do_orm_execute", check_before_delete)
+
+        assert checked_order
 
         assert _count_segments(db_session_with_containers, DocumentSegment.document_id == document.id) == 0
         assert _count_documents(db_session_with_containers, Document.id == document.id) == 0
-        assert vector_deletions == [(dataset.id, ["test_node"])]
 
     def test_clean_notion_document_task_with_large_number_of_documents(
-        self, db_session_with_containers: Session, vector_deletions: VectorDeletions
+        self, db_session_with_containers: Session, vector_path: Path
     ) -> None:
         """
         Test cleanup task with a large number of documents and segments.
@@ -715,18 +739,17 @@ class TestCleanNotionDocumentTask:
 
         # Execute cleanup task for all documents
         all_document_ids = [doc.id for doc in documents]
-        clean_notion_document_task(all_document_ids, dataset.id)
+        with assert_vector_cleanup(vector_path, dataset, all_index_node_ids):
+            clean_notion_document_task(all_document_ids, dataset.id)
 
         # Verify all segments are deleted
         assert _count_segments(db_session_with_containers, DocumentSegment.dataset_id == dataset.id) == 0
-        assert {dataset_id for dataset_id, _ in vector_deletions} == {dataset.id}
-        assert sorted(node for _, nodes in vector_deletions for node in nodes) == sorted(all_index_node_ids)
 
         # Note: This test successfully verifies bulk document cleanup operations.
         # The database efficiently handles large-scale deletions.
 
     def test_clean_notion_document_task_with_documents_from_different_tenants(
-        self, db_session_with_containers: Session, vector_deletions: VectorDeletions
+        self, db_session_with_containers: Session, vector_path: Path
     ) -> None:
         """
         Test cleanup task with documents from different tenants.
@@ -817,8 +840,12 @@ class TestCleanNotionDocumentTask:
         target_dataset = datasets[0]
         target_document = all_documents[0]
 
-        clean_notion_document_task([target_document.id], target_dataset.id)
-        assert vector_deletions == [(target_dataset.id, ["node_0_0", "node_0_1", "node_0_2"])]
+        with (
+            assert_vector_cleanup(vector_path, target_dataset, [f"node_0_{j}" for j in range(3)]),
+            assert_vector_cleanup(vector_path, datasets[1], [], retained=[f"node_1_{j}" for j in range(3)]),
+            assert_vector_cleanup(vector_path, datasets[2], [], retained=[f"node_2_{j}" for j in range(3)]),
+        ):
+            clean_notion_document_task([target_document.id], target_dataset.id)
 
         assert _count_documents(db_session_with_containers, Document.id == target_document.id) == 0
         assert _count_segments(db_session_with_containers, DocumentSegment.document_id == target_document.id) == 0
@@ -832,7 +859,7 @@ class TestCleanNotionDocumentTask:
         # Only documents from the target dataset are affected, maintaining tenant separation.
 
     def test_clean_notion_document_task_with_documents_in_different_states(
-        self, db_session_with_containers: Session, vector_deletions: VectorDeletions
+        self, db_session_with_containers: Session, vector_path: Path
     ) -> None:
         """
         Test cleanup task with documents in different indexing states.
@@ -928,17 +955,17 @@ class TestCleanNotionDocumentTask:
 
         # Execute cleanup task for all documents
         all_document_ids = [doc.id for doc in documents]
-        clean_notion_document_task(all_document_ids, dataset.id)
+        with assert_vector_cleanup(vector_path, dataset, all_index_node_ids):
+            clean_notion_document_task(all_document_ids, dataset.id)
 
         # Verify all segments are deleted regardless of status
         assert _count_segments(db_session_with_containers, DocumentSegment.dataset_id == dataset.id) == 0
-        assert vector_deletions == [(dataset.id, sorted(all_index_node_ids))]
 
         # Note: This test successfully verifies cleanup of documents in various states.
         # All documents are deleted regardless of their indexing status.
 
     def test_clean_notion_document_task_with_documents_having_metadata(
-        self, db_session_with_containers: Session, vector_deletions: VectorDeletions
+        self, db_session_with_containers: Session, vector_path: Path
     ) -> None:
         """
         Test cleanup task with documents that have rich metadata.
@@ -1032,11 +1059,11 @@ class TestCleanNotionDocumentTask:
         assert _count_segments(db_session_with_containers, DocumentSegment.document_id == document.id) == 3
 
         # Execute cleanup task
-        clean_notion_document_task([document.id], dataset.id)
+        with assert_vector_cleanup(vector_path, dataset, index_node_ids):
+            clean_notion_document_task([document.id], dataset.id)
 
         # Verify segments are deleted
         assert _count_segments(db_session_with_containers, DocumentSegment.document_id == document.id) == 0
-        assert vector_deletions == [(dataset.id, sorted(index_node_ids))]
 
         # Note: This test successfully verifies cleanup of documents with rich metadata.
         # The task properly handles complex document structures and metadata fields.

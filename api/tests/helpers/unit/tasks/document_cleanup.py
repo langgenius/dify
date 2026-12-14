@@ -1,47 +1,48 @@
-"""Observe vector cleanup at the boundary between database and index operations."""
+"""Seed a real local vector index and verify the effect of document cleanup."""
 
-import pytest
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
 
-from models.dataset import Dataset, Document, DocumentSegment
-from services.knowledge.indexing.adapters import cleanup
+from dify_vdb_qdrant.qdrant_vector import QdrantConfig, QdrantVector
 
-type VectorDeletions = list[tuple[str, list[str]]]
+from core.db.session_factory import create_session
+from core.rag.datasource.vdb.vector_factory import Vector
+from core.rag.datasource.vdb.vector_type import VectorType
+from core.rag.models.document import Document
+from models.dataset import Dataset
 
 
-def record_vector_deletions(monkeypatch: pytest.MonkeyPatch, session: Session) -> VectorDeletions:
-    """Record the vector node IDs for each dataset while the caller's patch is active."""
-    bind = session.get_bind()
-    deletions: VectorDeletions = []
+def _seed_nodes(path: Path, dataset: Dataset, nodes: Sequence[str]) -> None:
+    """Use fixed embeddings so the test needs no external model or vector service."""
+    index = QdrantVector(
+        collection_name=Dataset.gen_collection_name_by_id(dataset.id),
+        group_id=dataset.id,
+        config=QdrantConfig(endpoint=f"path:{path}"),
+    )
+    documents = [Document(page_content=node, metadata={"doc_id": node}) for node in nodes]
+    index.create(documents, [[1.0, 0.0] for _ in nodes])
+    assert all(index.text_exists(node) for node in nodes)
 
-    class RecordingVector:
-        resolve_vector_type = staticmethod(cleanup.Vector.resolve_vector_type)
 
-        def __init__(self, dataset: Dataset, *, session: Session | None, vector_type: str) -> None:
-            """Accept a dataset with a pre-resolved route and no open session."""
-            assert session is None
-            assert vector_type == "pgvector"
-            self.dataset_id = dataset.id
-            self.tenant_id = dataset.tenant_id
+def read_vector_index(dataset_id: str) -> Vector:
+    """Use a detached dataset so backend initialization cannot update the test session."""
+    with create_session() as session:
+        dataset = session.get(Dataset, dataset_id)
+        assert dataset is not None
+    return Vector(dataset, session=None, vector_type=VectorType.QDRANT)
 
-        def delete_by_ids(self, ids: list[str]) -> None:
-            """Check both rows still exist for every selected node before recording the batch."""
-            stmt = (
-                select(func.count())
-                .select_from(DocumentSegment)
-                .join(Document, Document.id == DocumentSegment.document_id)
-                .where(
-                    Document.tenant_id == self.tenant_id,
-                    Document.dataset_id == self.dataset_id,
-                    DocumentSegment.tenant_id == self.tenant_id,
-                    DocumentSegment.dataset_id == self.dataset_id,
-                    DocumentSegment.index_node_id.in_(ids),
-                )
-            )
-            with Session(bind) as reader:
-                assert reader.scalar(stmt) == len(ids)
-            deletions.append((self.dataset_id, sorted(ids)))
 
-    monkeypatch.setattr(cleanup, "Vector", RecordingVector)
-    return deletions
+@contextmanager
+def assert_vector_cleanup(
+    path: Path, dataset: Dataset, removed: Sequence[str], *, retained: Sequence[str] = ()
+) -> Generator[None]:
+    """Verify that cleanup removes only the selected nodes, never the whole collection."""
+    keep = [*retained, "unrelated-node"]
+    _seed_nodes(path, dataset, [*removed, *keep])
+    yield
+    index = read_vector_index(dataset.id)
+    for node in removed:
+        assert not index.text_exists(node), node
+    for node in keep:
+        assert index.text_exists(node), node
