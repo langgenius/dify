@@ -15,6 +15,17 @@ from services.entities.passport_entities import EndUserRecord, WebAppRecord, Web
 from services.webapp_access_query_service import WebAppQuotaDisabledError
 
 
+def is_web_passport_app_quota_disabled(*, tenant_id: str, app_id: str, app_code: str) -> bool:
+    """Only disclose disablement if the original passport still identifies a shareable site."""
+    with global_session_factory.create_session() as session:
+        stmt = (
+            public_web_app_stmt()
+            .with_only_columns(app_quota_disabled())
+            .where(App.tenant_id == tenant_id, App.id == app_id, Site.code == app_code)
+        )
+        return session.scalar(stmt) is True
+
+
 def get_web_passport_identity(
     app_id: str | None, app_code: str | None, end_user_id: str | None
 ) -> tuple[App | None, EndUser | None]:
