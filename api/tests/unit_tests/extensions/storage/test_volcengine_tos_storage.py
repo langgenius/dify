@@ -1,11 +1,13 @@
 from collections.abc import Callable
-from types import SimpleNamespace
 from typing import override
 from unittest.mock import patch
 
 import pytest
+from requests import Response
 from tos import TosClientV2
 from tos.exceptions import TosServerError
+from tos.http import Response as TosResponse
+from tos.models2 import HeadObjectOutput
 
 from extensions.storage.volcengine_tos_storage import VolcengineTosStorage
 from tests.helpers.unit.oss.__mock.base import (
@@ -41,8 +43,10 @@ class TestVolcengineTos(BaseStorageTest):
         """Only missing object metadata may mark an authorized file as deleted."""
         assert isinstance(self.storage, VolcengineTosStorage)
         key = "logs/export.csv"
+        response = Response()
+        response.status_code = 200
         with patch.object(self.storage.client, "head_object") as head:
-            head.return_value.status_code = 200
+            head.return_value = HeadObjectOutput(TosResponse(response))
             assert self.storage.exists_for_read(key)
             head.assert_called_once_with(bucket=self.storage.bucket_name, key=key)
             for status, code in (
@@ -52,8 +56,8 @@ class TestVolcengineTos(BaseStorageTest):
                 (403, "AccessDenied"),
                 (503, ""),
             ):
-                response = SimpleNamespace(status=status, request_id="request", headers={})
-                head.side_effect = TosServerError(response, "error", code, "host", key)
+                response.status_code = status
+                head.side_effect = TosServerError(TosResponse(response), "error", code, "host", key)
                 if status == 404 and code != "NoSuchBucket":
                     assert not self.storage.exists_for_read(key)
                 else:
