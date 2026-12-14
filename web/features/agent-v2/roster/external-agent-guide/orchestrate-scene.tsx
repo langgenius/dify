@@ -1,21 +1,21 @@
 'use client'
 
-import type { SceneScript } from './external-agent-guide-scene-context'
-import type { ExternalAgentGuideSceneProps } from './external-agent-guide-scene-frame'
+import type { SceneScript } from './scene-context'
+import type { ExternalAgentGuideSceneProps } from './scene-frame'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { sampleAgent, sampleDifyAgents } from './external-agent-guide-sample'
+import { sampleAgent, sampleDifyAgents } from './sample'
 import {
   sceneFocusRingClassName,
   sceneHoverClassName,
   useSceneBeat,
   useSceneTarget,
-} from './external-agent-guide-scene-context'
-import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
+} from './scene-context'
+import { ExternalAgentGuideSceneFrame } from './scene-frame'
 
 const beats = { selector: 1.9, external: 2.8 }
 const script: SceneScript<keyof typeof beats, 'agent' | 'external' | 'row' | 'menus'> = {

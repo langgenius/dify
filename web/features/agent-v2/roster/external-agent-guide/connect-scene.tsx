@@ -1,7 +1,7 @@
 'use client'
 
-import type { SceneScript } from './external-agent-guide-scene-context'
-import type { ExternalAgentGuideSceneProps } from './external-agent-guide-scene-frame'
+import type { SceneScript } from './scene-context'
+import type { ExternalAgentGuideSceneProps } from './scene-frame'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
@@ -11,16 +11,16 @@ import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segm
 import { Select, SelectLabel, SelectTrigger, SelectValue } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import { useTimeline } from '@/app/components/base/timeline/use-timeline'
-import { sampleAgent } from './external-agent-guide-sample'
+import { ExternalAgentVerifiedCard } from '../components/external-agent-verified-card'
+import { ExternalConnectionSteps } from '../components/external-connection-steps'
+import { sampleAgent } from './sample'
 import {
   sceneFocusRingClassName,
   sceneHoverClassName,
   useSceneBeat,
   useSceneTarget,
-} from './external-agent-guide-scene-context'
-import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
-import { ExternalAgentVerifiedCard } from './external-agent-verified-card'
-import { ExternalConnectionSteps } from './external-connection-steps'
+} from './scene-context'
+import { ExternalAgentGuideSceneFrame } from './scene-frame'
 
 const beats = { dialog: 1, verifying: 3.55, details: 4.1 }
 const typing = [1.9, 2.9] as const

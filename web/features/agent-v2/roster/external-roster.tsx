@@ -6,8 +6,8 @@ import type {
   ExternalAgentConfirmationRequest,
   ExternalAgentEditRequest,
 } from './components/external-agent-actions'
-import type { ExternalAgentGuideEntryPoint } from './components/external-agent-guide-analytics'
-import type { ExternalAgentGuideConnection } from './components/external-agent-guide-dialog'
+import type { ExternalAgentGuideEntryPoint } from './external-agent-guide/analytics'
+import type { ExternalAgentGuideConnection } from './external-agent-guide/dialog'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -53,8 +53,8 @@ import {
   ExternalAgentConfirmationContent,
   ExternalAgentEditDialogContent,
 } from './components/external-agent-actions'
-import { ExternalAgentGuideDialogContent } from './components/external-agent-guide-dialog'
 import { ExternalAgentList } from './components/external-agent-list'
+import { ExternalAgentGuideDialogContent } from './external-agent-guide/dialog'
 import { externalRosterQueryParsers, rosterGuideQueryParsers } from './query-params'
 
 const EMPTY_STATUS_COUNTS = {

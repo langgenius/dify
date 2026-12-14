@@ -7,7 +7,7 @@ import type {
   SceneContextValue,
   SceneScript,
   SceneShot,
-} from './external-agent-guide-scene-context'
+} from './scene-context'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -22,12 +22,7 @@ import {
   useTimeline,
   useTimelineWrite,
 } from '@/app/components/base/timeline/use-timeline'
-import {
-  SceneContext,
-  sceneStage,
-  useScene,
-  useSceneLayoutWrite,
-} from './external-agent-guide-scene-context'
+import { SceneContext, sceneStage, useScene, useSceneLayoutWrite } from './scene-context'
 
 const loopFadeOut = 0.3
 const loopFadeIn = 0.2

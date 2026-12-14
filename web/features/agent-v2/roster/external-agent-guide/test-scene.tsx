@@ -1,8 +1,8 @@
 'use client'
 
-import type { SceneScript } from './external-agent-guide-scene-context'
-import type { ExternalAgentGuideSceneProps } from './external-agent-guide-scene-frame'
-import type { ExternalAgentListItem } from './external-agent-list'
+import type { ExternalAgentListItem } from '../components/external-agent-list'
+import type { SceneScript } from './scene-context'
+import type { ExternalAgentGuideSceneProps } from './scene-frame'
 import type { TestAgentRun } from '@/features/agent-v2/external-agent/overview/test-run/use-test-run'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -14,14 +14,14 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTranslation } from 'react-i18next'
 import { ExternalAgentIdentity } from '@/features/agent-v2/external-agent/overview/identity'
 import { TestAgentResults } from '@/features/agent-v2/external-agent/overview/test-run/results'
-import { sampleAgent } from './external-agent-guide-sample'
+import { sampleAgent } from './sample'
 import {
   sceneFocusRingClassName,
   sceneHoverClassName,
   useSceneBeat,
   useSceneTarget,
-} from './external-agent-guide-scene-context'
-import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
+} from './scene-context'
+import { ExternalAgentGuideSceneFrame } from './scene-frame'
 
 const beats = { drawer: 1, filled: 2.7, running: 4.05, succeeded: 5.15 }
 const closeUp = 2.2

@@ -2,9 +2,9 @@
 
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentType, ReactNode, RefObject } from 'react'
-import type { ExternalAgentGuideEntryPoint } from './external-agent-guide-analytics'
-import type { ExternalAgentGuidePlayback } from './external-agent-guide-scene-context'
-import type { ExternalAgentGuideSceneProps } from './external-agent-guide-scene-frame'
+import type { ExternalAgentGuideEntryPoint } from './analytics'
+import type { ExternalAgentGuidePlayback } from './scene-context'
+import type { ExternalAgentGuideSceneProps } from './scene-frame'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -24,8 +24,8 @@ import dynamic from 'next/dynamic'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
-import { useExternalAgentGuideTracking } from './external-agent-guide-analytics'
-import { sampleAgent } from './external-agent-guide-sample'
+import { useExternalAgentGuideTracking } from './analytics'
+import { sampleAgent } from './sample'
 
 const steps = ['connect', 'test', 'orchestrate'] as const
 const lastStep = steps.length - 1
@@ -38,14 +38,10 @@ function SceneLoading() {
 type GuideStepKey = (typeof steps)[number]
 
 const sceneLoaders = {
-  connect: () =>
-    import('./external-agent-guide-connect-scene').then((m) => m.ExternalAgentGuideConnectScene),
-  test: () =>
-    import('./external-agent-guide-test-scene').then((m) => m.ExternalAgentGuideTestScene),
+  connect: () => import('./connect-scene').then((m) => m.ExternalAgentGuideConnectScene),
+  test: () => import('./test-scene').then((m) => m.ExternalAgentGuideTestScene),
   orchestrate: () =>
-    import('./external-agent-guide-orchestrate-scene').then(
-      (m) => m.ExternalAgentGuideOrchestrateScene,
-    ),
+    import('./orchestrate-scene').then((m) => m.ExternalAgentGuideOrchestrateScene),
 } satisfies Record<GuideStepKey, () => Promise<ComponentType<ExternalAgentGuideSceneProps>>>
 const scenes = {
   connect: dynamic(sceneLoaders.connect, { ssr: false, loading: SceneLoading }),
