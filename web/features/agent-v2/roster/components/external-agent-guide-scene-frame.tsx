@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { easeInOut, easeOut, pathAt } from '@/app/components/base/timeline/path'
 import { createTimeline, isPlaying } from '@/app/components/base/timeline/timeline'
 import {
   TimelineContext,
@@ -23,13 +24,10 @@ import {
 import {
   SceneContext,
   sceneStage,
-  segmentAt,
   useScene,
   useSceneLayoutWrite,
 } from './external-agent-guide-scene-context'
 
-const easeOut = (p: number) => 1 - (1 - p) ** 4
-const easeInOut = (p: number) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2)
 const loopFadeOut = 0.3
 const loopFadeIn = 0.2
 const cutSeconds = 0.6
@@ -271,8 +269,7 @@ function SceneCursor({ stageScale }: { stageScale: number }) {
       lastPointsRef.current.set(target, point)
       return point
     }
-    const { fromAt, from, toAt, to } = segmentAt(script.path, seconds)
-    const progress = easeOut(toAt === fromAt ? 1 : (seconds - fromAt) / (toAt - fromAt))
+    const { from, to, progress } = pathAt(script.path, seconds, easeOut)
     const start = pointOf(from)
     const end = pointOf(to)
     const arc = Math.sin(Math.PI * progress) * Math.hypot(end.x - start.x, end.y - start.y) * 0.06

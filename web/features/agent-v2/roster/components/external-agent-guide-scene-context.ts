@@ -1,5 +1,7 @@
+import type { Waypoint } from '@/app/components/base/timeline/path'
 import type { TimelineState } from '@/app/components/base/timeline/timeline'
 import { createContext, use } from 'react'
+import { pathAt } from '@/app/components/base/timeline/path'
 import { useTimeline, useTimelineWrite } from '@/app/components/base/timeline/use-timeline'
 
 /** `auto` plays unless the user prefers reduced motion; the others are the user's choice. */
@@ -12,7 +14,7 @@ export const sceneStage = { width: 1280, height: 720 } as const
 export type Point = { x: number; y: number }
 
 /** Lines up a target's edge with a fraction of the camera's view along one axis. */
-export type SceneFocus<Target extends string> = {
+type SceneFocus<Target extends string> = {
   on: Target
   edge?: 'start' | 'center'
   at?: number
@@ -33,8 +35,8 @@ export type SceneShot<Target extends string> = {
 export type SceneScript<Beat extends string, Target extends string> = {
   duration: number
   beats: Readonly<Record<Beat, number>>
-  path: readonly (readonly [seconds: number, target: Target | Point])[]
-  shots: readonly (readonly [seconds: number, shot: SceneShot<Target>])[]
+  path: readonly Waypoint<Target | Point>[]
+  shots: readonly Waypoint<SceneShot<Target>>[]
 }
 
 export type SceneContextValue = {
@@ -58,20 +60,6 @@ export const sceneHoverClassName = {
   primary: 'bg-components-button-primary-bg-hover shadow-xs shadow-shadow-shadow-3',
   secondary: 'bg-components-button-secondary-bg-hover',
 } as const
-
-/**
- * The path segment the pointer travels at `seconds`: from the last waypoint reached to the next
- * one, or resting on the last waypoint once the path ends.
- */
-export function segmentAt<Target extends string>(
-  path: SceneScript<string, Target>['path'],
-  seconds: number,
-) {
-  const next = path.findIndex(([at]) => at > seconds)
-  const [fromAt, from] = path[next <= 0 ? path.length - 1 : next - 1]!
-  const [toAt, to] = next <= 0 ? [fromAt, from] : path[next]!
-  return { fromAt, from, toAt, to }
-}
 
 /** The time of the latest beat reached; a part compares it with its script's beats. */
 export function useSceneBeat() {
@@ -106,7 +94,7 @@ export function useSceneTarget(target: string) {
 export function useSceneHovered(target: string) {
   const { path } = useScene().script
   return useTimeline(({ seconds }) => {
-    const { from, to } = segmentAt(path, seconds)
+    const { from, to } = pathAt(path, seconds, (p) => p)
     return from === target && to === target
   })
 }

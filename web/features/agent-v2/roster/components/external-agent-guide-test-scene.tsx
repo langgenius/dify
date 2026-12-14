@@ -192,146 +192,138 @@ function TestDrawer() {
   const ran = running || succeeded
 
   return (
-    <>
-      <div
-        className={cn(
-          'absolute inset-0 bg-background-overlay',
-          open ? 'opacity-100 duration-200 motion-safe:transition-opacity' : 'opacity-0',
-        )}
-      />
-      <div
-        ref={drawerRef}
-        className={cn(
-          'absolute inset-e-2 top-16 bottom-2 flex w-100 flex-col overflow-hidden rounded-2xl bg-components-panel-bg shadow-xl ring-[0.5px] ring-components-panel-border',
-          open
-            ? 'translate-x-0 duration-200 ease-out motion-safe:transition-transform'
-            : 'translate-x-[calc(100%+8px)] rtl:-translate-x-[calc(100%+8px)]',
-        )}
-      >
-        <div className="relative shrink-0 px-4 pt-3.5 pb-1">
-          <p className="pe-16 system-xl-semibold text-text-primary">
-            {t(($) => $['external.overview.test'])}
-          </p>
-          <p className="mt-0.5 system-xs-regular text-text-tertiary">
-            {running
-              ? t(($) => $['external.overview.testRun.runningDescription'])
-              : t(($) => $['external.overview.testDescription'])}
-          </p>
-          <div className="absolute inset-e-2.5 top-2.5 flex">
-            <IconButton size="lg" aria-label={t(($) => $['external.overview.expandTest'])}>
-              <span aria-hidden className="i-ri-expand-diagonal-line size-4" />
-            </IconButton>
-            <IconButton size="lg" aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
-              <span aria-hidden className="i-ri-close-line size-4" />
-            </IconButton>
-          </div>
+    <div
+      ref={drawerRef}
+      className={cn(
+        'absolute inset-e-1 top-1 bottom-2 flex w-100 flex-col overflow-hidden rounded-2xl bg-components-panel-bg shadow-xl ring-[0.5px] ring-components-panel-border',
+        open
+          ? 'translate-x-0 duration-200 ease-out motion-safe:transition-transform'
+          : 'translate-x-[calc(100%+0.5rem)] rtl:-translate-x-[calc(100%+0.5rem)]',
+      )}
+    >
+      <div className="relative shrink-0 px-4 pt-3.5 pb-1">
+        <p className="pe-16 system-xl-semibold text-text-primary">
+          {t(($) => $['external.overview.test'])}
+        </p>
+        <p className="mt-0.5 system-xs-regular text-text-tertiary">
+          {running
+            ? t(($) => $['external.overview.testRun.runningDescription'])
+            : t(($) => $['external.overview.testDescription'])}
+        </p>
+        <div className="absolute inset-e-2.5 top-2.5 flex">
+          <IconButton size="lg" aria-label={t(($) => $['external.overview.expandTest'])}>
+            <span aria-hidden className="i-ri-expand-diagonal-line size-4" />
+          </IconButton>
+          <IconButton size="lg" aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
+            <span aria-hidden className="i-ri-close-line size-4" />
+          </IconButton>
         </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 pt-3 pb-4">
-          <div className="space-y-2">
-            <Field>
-              <FieldLabel className="system-xs-medium">
-                {t(($) => $['external.overview.testRequest'])}
-              </FieldLabel>
-              <Textarea
-                key={filled ? 'filled' : 'empty'}
-                readOnly
-                defaultValue={filled ? sampleAgent.request : ''}
-                placeholder={t(($) => $['external.overview.testRequestPlaceholder'])}
-                className={cn(
-                  ran
-                    ? 'field-sizing-content h-auto min-h-0 resize-none bg-components-input-bg-disabled text-text-secondary'
-                    : 'h-30 min-h-30 resize-y',
-                  !ran && sceneFocusRingClassName,
-                )}
-              />
-            </Field>
-            {!ran && (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                <span className="system-xs-regular text-text-tertiary">
-                  {t(($) => $['external.overview.examples'])}
-                </span>
-                <Button
-                  ref={exampleRef}
-                  size="small"
-                  variant="secondary"
-                  className={cn(
-                    'h-auto min-h-6 max-w-full py-1 whitespace-normal',
-                    exampleHovered && sceneHoverClassName.secondary,
-                  )}
-                >
-                  {sampleAgent.skill}
-                </Button>
-              </div>
-            )}
-          </div>
-          {!ran && (
-            <Fieldset>
-              <FieldsetLegend className="mb-1 py-1 system-xs-medium">
-                {t(($) => $['external.overview.attachments'])}
-              </FieldsetLegend>
-              <div className="flex gap-1">
-                <Button
-                  variant="tertiary"
-                  size="large"
-                  className="h-auto min-h-9 min-w-0 flex-1 rounded-lg px-2 py-2 whitespace-normal"
-                >
-                  <span aria-hidden className="i-ri-upload-cloud-2-line size-4 shrink-0" />
-                  {t(($) => $['external.overview.localUpload'])}
-                </Button>
-                <Button
-                  variant="tertiary"
-                  size="large"
-                  className="h-auto min-h-9 min-w-0 flex-1 rounded-lg px-2 py-2 whitespace-normal"
-                >
-                  <span aria-hidden className="i-ri-link size-4 shrink-0" />
-                  {t(($) => $['external.overview.pasteFileLink'])}
-                </Button>
-              </div>
-              <p className="mt-1.5 system-xs-regular text-text-tertiary">
-                {t(($) => $['external.overview.testRun.supportedFileTypes'], {
-                  types: 'Text (.txt)',
-                })}
-              </p>
-            </Fieldset>
-          )}
-          <Button
-            ref={runRef}
-            variant={running ? 'secondary' : 'primary'}
-            size={running ? 'medium' : 'large'}
-            disabled={!filled}
-            className={cn(
-              'w-full shrink-0 rounded-lg',
-              runHovered && !running && sceneHoverClassName.primary,
-            )}
-          >
-            <span
-              aria-hidden
-              className={cn('size-4', running ? 'i-ri-stop-circle-line' : 'i-ri-play-line')}
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 pt-3 pb-4">
+        <div className="space-y-2">
+          <Field>
+            <FieldLabel className="system-xs-medium">
+              {t(($) => $['external.overview.testRequest'])}
+            </FieldLabel>
+            <Textarea
+              key={filled ? 'filled' : 'empty'}
+              readOnly
+              defaultValue={filled ? sampleAgent.request : ''}
+              placeholder={t(($) => $['external.overview.testRequestPlaceholder'])}
+              className={cn(
+                ran
+                  ? 'field-sizing-content h-auto min-h-0 resize-none bg-components-input-bg-disabled text-text-secondary'
+                  : 'h-30 min-h-30 resize-y',
+                !ran && sceneFocusRingClassName,
+              )}
             />
-            {running
-              ? t(($) => $['external.overview.testRun.stop'])
-              : t(($) => $['external.overview.sendRequest'])}
-            {!running && (
-              <KbdGroup aria-hidden>
-                <Kbd color="white">⌘</Kbd>
-                <Kbd color="white">↵</Kbd>
-              </KbdGroup>
-            )}
-          </Button>
-          {ran && (
-            <div
-              key={running ? 'running' : 'succeeded'}
-              className="mt-2 shrink-0 motion-safe:transition-opacity motion-safe:duration-300 motion-safe:starting:opacity-0"
-            >
-              <TestAgentResults
-                run={running ? runningRun : succeededRun}
-                tab="result"
-                onTabChange={() => {}}
-              />
+          </Field>
+          {!ran && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+              <span className="system-xs-regular text-text-tertiary">
+                {t(($) => $['external.overview.examples'])}
+              </span>
+              <Button
+                ref={exampleRef}
+                size="small"
+                variant="secondary"
+                className={cn(
+                  'h-auto min-h-6 max-w-full py-1 whitespace-normal',
+                  exampleHovered && sceneHoverClassName.secondary,
+                )}
+              >
+                {sampleAgent.skill}
+              </Button>
             </div>
           )}
         </div>
+        {!ran && (
+          <Fieldset>
+            <FieldsetLegend className="mb-1 py-1 system-xs-medium">
+              {t(($) => $['external.overview.attachments'])}
+            </FieldsetLegend>
+            <div className="flex gap-1">
+              <Button
+                variant="tertiary"
+                size="large"
+                className="h-auto min-h-9 min-w-0 flex-1 rounded-lg px-2 py-2 whitespace-normal"
+              >
+                <span aria-hidden className="i-ri-upload-cloud-2-line size-4 shrink-0" />
+                {t(($) => $['external.overview.localUpload'])}
+              </Button>
+              <Button
+                variant="tertiary"
+                size="large"
+                className="h-auto min-h-9 min-w-0 flex-1 rounded-lg px-2 py-2 whitespace-normal"
+              >
+                <span aria-hidden className="i-ri-link size-4 shrink-0" />
+                {t(($) => $['external.overview.pasteFileLink'])}
+              </Button>
+            </div>
+            <p className="mt-1.5 system-xs-regular text-text-tertiary">
+              {t(($) => $['external.overview.testRun.supportedFileTypes'], {
+                types: 'Text (.txt)',
+              })}
+            </p>
+          </Fieldset>
+        )}
+        <Button
+          ref={runRef}
+          variant={running ? 'secondary' : 'primary'}
+          size={running ? 'medium' : 'large'}
+          disabled={!filled}
+          className={cn(
+            'w-full shrink-0 rounded-lg',
+            runHovered && !running && sceneHoverClassName.primary,
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn('size-4', running ? 'i-ri-stop-circle-line' : 'i-ri-play-line')}
+          />
+          {running
+            ? t(($) => $['external.overview.testRun.stop'])
+            : t(($) => $['external.overview.sendRequest'])}
+          {!running && (
+            <KbdGroup aria-hidden>
+              <Kbd color="white">⌘</Kbd>
+              <Kbd color="white">↵</Kbd>
+            </KbdGroup>
+          )}
+        </Button>
+        {ran && (
+          <div
+            key={running ? 'running' : 'succeeded'}
+            className="mt-2 shrink-0 motion-safe:transition-opacity motion-safe:duration-300 motion-safe:starting:opacity-0"
+          >
+            <TestAgentResults
+              run={running ? runningRun : succeededRun}
+              tab="result"
+              onTabChange={() => {}}
+            />
+          </div>
+        )}
       </div>
-    </>
+    </div>
   )
 }
