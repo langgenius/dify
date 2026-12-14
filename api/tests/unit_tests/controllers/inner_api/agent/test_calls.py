@@ -219,6 +219,7 @@ def test_runtime_transport_requires_private_key_and_rejects_run_substitution(tra
     [
         ("temporary", "  Quote comparison  ", "Quote comparison"),
         ("temporary", "  " + "报价" * 33, "报价" * 32),
+        pytest.param("temporary", "🔎" * 65, "🔎" * 64, id="unicode-code-points"),
         ("temporary", "Review Bearer private-marker", "Review Bearer [redacted]"),
         ("temporary", "Review https://user:" + "p" * 80 + "@example.org", "Review https://user:[redacted]@example.org"),
         pytest.param("temporary", '{"storage_key":"' + "p" * 17000 + '"}', "[redacted]", id="oversized-json"),

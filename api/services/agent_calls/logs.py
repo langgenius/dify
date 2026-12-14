@@ -107,7 +107,11 @@ class CallLogSummary(BaseModel):
     call_id: str
     target_kind: TargetKind
     target_id: str
-    task_name: str | None = Field(default=None, max_length=64, exclude_if=lambda value: value is None)
+    task_name: str | None = Field(
+        default=None,
+        description="Temporary assignment name, limited by the server to 64 Unicode code points.",
+        exclude_if=lambda value: value is None,
+    )
     context_id: str | None = None
     previous_call_id: str | None = None
     created_at: datetime
