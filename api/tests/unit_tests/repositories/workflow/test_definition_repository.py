@@ -7,6 +7,7 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from controllers.console.app.workflow import WorkflowResponse
 from core.helper.encrypter import full_mask_token
+from extensions.application_services.workflow import _sync_publication_knowledge_spaces
 from graphon.variables import FloatVariable, IntegerVariable, SecretVariable, StringVariable
 from machinery.context import RequestContext
 from models import Account, App
@@ -134,7 +135,9 @@ def seeded(sqlite_session_factory: sessionmaker[Session]) -> sessionmaker[Sessio
 
 @pytest.fixture
 def repository(seeded: sessionmaker[Session]) -> WorkflowDefinitionRepository:
-    return WorkflowDefinitionRepository(session_factory=seeded)
+    return WorkflowDefinitionRepository(
+        session_factory=seeded, publication_knowledge_spaces=_sync_publication_knowledge_spaces
+    )
 
 
 def test_published_result_is_complete_after_session_closes(repository: WorkflowDefinitionRepository) -> None:
@@ -216,7 +219,9 @@ def test_draft_projection_does_not_mutate_persisted_graph(
         "project_draft_bindings_to_graph",
         lambda _self, **_kwargs: {"nodes": [{"id": "projected"}]},
     )
-    repository = WorkflowDefinitionRepository(session_factory=seeded)
+    repository = WorkflowDefinitionRepository(
+        session_factory=seeded, publication_knowledge_spaces=_sync_publication_knowledge_spaces
+    )
     with repository.draft(CONTEXT, "app-1") as draft:
         assert draft is not None
         projected = WorkflowAgentPublishService(repository=draft.bindings).project_draft_bindings_to_graph(

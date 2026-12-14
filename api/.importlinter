@@ -3710,3 +3710,176 @@ forbidden_modules =
     services.workflow.variable_service
     extensions.application_services.workflow_variables
 allow_indirect_imports = True
+
+[importlinter:contract:console-workflow-application-boundary]
+name = Console workflow use cases and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.workflow.console_service
+    services.workflow.publication_service
+    services.rag_pipeline.publication_service
+    services.rag_pipeline.publication_contracts
+    services.workflow.draft_service
+    services.workflow.contracts
+    services.trigger.workflow_policy
+    services.trigger.schedule_policy
+forbidden_modules =
+    controllers
+    extensions
+    fields
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+    services.workflow.runtime_gateway
+    services.human_input.file_gateway
+    services.workflow.access_gateway
+    services.workflow.definition_gateway
+    services.workflow_service
+
+[importlinter:contract:workflow-agent-persistence-boundary]
+name = Definition persistence does not coordinate Agent services
+type = forbidden
+source_modules =
+    repositories.workflow.definition_repository
+    repositories.workflow.snippet_publication_repository
+    repositories.workflow.draft_repository
+    repositories.workflow.pipeline_publication_repository
+    repositories.workflow.debug_reservation_repository
+forbidden_modules =
+    services.agent
+allow_indirect_imports = True
+
+[importlinter:contract:human-input-debug-application-boundary]
+name = Human input debug orchestration is independent of transport and persistence implementations
+type = forbidden
+source_modules =
+    services.human_input.debug_service
+    services.human_input.contracts
+forbidden_modules =
+    controllers
+    extensions
+    flask
+    sqlalchemy
+    models.human_input
+    models.workflow
+    models.model
+    models.base
+    models.engine
+    repositories
+    services.human_input.file_gateway
+    services.human_input_service
+    services.human_input_delivery_test_service
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-worker-lifetime-boundary]
+name = Workflow worker lifetime is independent of transport and persistence
+type = forbidden
+source_modules =
+    services.workflow.execution.generation_service
+forbidden_modules =
+    flask
+    werkzeug
+    sqlalchemy
+    extensions
+    repositories
+    models
+    services.workflow.execution.adapters
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-invocation-read-boundary]
+name = Workflow, Chatflow, Pipeline and Agent invocation adapters receive persistence through ports
+type = forbidden
+source_modules =
+    services.workflow.execution.adapters.workflow.app_generator
+    services.workflow.execution.adapters.workflow.generate_task_pipeline
+    services.workflow.execution.adapters.chatflow.app_generator
+    services.workflow.execution.adapters.chatflow.generate_task_pipeline
+    services.workflow.execution.adapters.response_converter
+    services.app.generation.adapters.message_cycle
+    services.workflow.execution.adapters.graph
+    services.workflow.execution.adapters.pipeline.pipeline_generator
+    services.workflow.execution.adapters.pipeline.pipeline_runner
+    services.workflow.execution.adapters.chatflow.app_runner
+    services.app.generation.message_records
+    services.app.generation.adapters.message_pipeline
+    services.app.generation.adapters.base_runner
+    services.app.generation.adapters.agent_runner
+    services.app.generation.adapters.agent_app
+    services.app.generation.agent_config
+    services.app.generation.ports
+    services.app.generation.runtime
+    services.workflow.execution.ports
+    services.workflow.execution.chatflow_ports
+    services.workflow.execution.adapters.chatflow.conversation_variables
+    services.tools.workflow.contracts
+    services.annotation.reply_service
+forbidden_modules =
+    sqlalchemy
+    extensions.ext_database
+    core.db.session_factory
+    repositories
+allow_indirect_imports = True
+
+[importlinter:contract:agent-tool-controller-boundary]
+name = Agent tool controller does not own persistence
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.tools
+forbidden_modules =
+    sqlalchemy
+    repositories
+    extensions.ext_database
+    core.db
+    controllers.console.app.wraps
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-conversion-boundary]
+name = Workflow conversion prepares values and persists through an explicit port
+type = forbidden
+source_modules =
+    services.workflow.conversion_service
+    services.workflow.snapshot_converter
+forbidden_modules =
+    sqlalchemy
+    extensions.ext_database
+    core.db
+    repositories
+    flask
+allow_indirect_imports = True
+
+[importlinter:contract:agent-log-controller-boundary]
+name = Agent log controller delegates through admission and an application service
+type = forbidden
+source_modules =
+    controllers.console.app.agent
+forbidden_modules =
+    sqlalchemy
+    extensions.ext_database
+    repositories
+    models
+    controllers.common.session
+    controllers.console.app.wraps
+    services.agent_service
+allow_indirect_imports = True
+
+[importlinter:contract:agent-log-service-boundary]
+name = Agent log use cases and contracts own no transport or database resources
+type = forbidden
+source_modules =
+    services.agent.log_service
+    services.agent.log_contracts
+forbidden_modules =
+    sqlalchemy
+    extensions.ext_database
+    core.db
+    flask
+    werkzeug
+    controllers
+    repositories
+    libs.login
+    services.tools.tool_manager
+    extensions.application_services
+    extensions.ext_application_services
+allow_indirect_imports = True

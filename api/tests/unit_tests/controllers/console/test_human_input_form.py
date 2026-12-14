@@ -24,7 +24,6 @@ from controllers.console.human_input_form import (
 )
 from core.app.entities.task_entities import WorkflowFinishStreamResponse
 from core.rbac import RBACPermission, RBACResourceScope
-from core.repositories.human_input_repository import HumanInputFormRecord
 from core.workflow.human_input_policy import HumanInputSurface
 from enums.creator import CreatorUserRole
 from enums.human_input import (
@@ -38,6 +37,7 @@ from graphon.enums import WorkflowExecutionStatus, WorkflowType
 from models import Account
 from models.enums import WorkflowRunTriggeredFrom
 from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient
+from models.human_input_contracts import HumanInputFormRecord
 from models.human_input_entities import (
     FormDefinition,
     SelectInputConfig,
