@@ -142,11 +142,13 @@ function callFiles(files: NonNullable<ConsoleCallLogDetail['files']>): FileEntit
 
 export function SubagentCallDetail({
   detail,
+  subagentCalls,
   onOpenPreviousCall,
   onLoadMoreMessages,
   isLoadingMoreMessages,
 }: {
   detail: ConsoleCallLogDetail
+  subagentCalls?: ReactNode
   onOpenPreviousCall?: (callId: string) => void
   onLoadMoreMessages?: () => void
   isLoadingMoreMessages?: boolean
@@ -219,6 +221,7 @@ export function SubagentCallDetail({
           )}
         </CallDetailSection>
       )}
+      {subagentCalls}
       <CallDetailSection label={t(($) => $['meta.title'], { ns: 'runLog' })}>
         <CallMetadata detail={detail} />
       </CallDetailSection>

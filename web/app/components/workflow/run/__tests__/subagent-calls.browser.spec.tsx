@@ -38,6 +38,10 @@ const analyst = createAgentFixture({
   icon: '🗓️',
   icon_type: 'emoji',
 })
+const inventory = createAgentFixture({
+  id: '019a0000-0000-7000-8000-000000000012',
+  name: 'Inventory checker',
+})
 const successfulCall: ConsoleCallLogDetail = {
   call_id: '019a0000-0000-7000-8000-000000000006',
   target_id: analyst.id,
@@ -48,11 +52,28 @@ const successfulCall: ConsoleCallLogDetail = {
   reply_state: 'received',
   input: { task: 'Check the available supply.' },
   output: { text: 'There are 120 units available.' },
+  last_sequence: 1,
+  messages: [
+    { sequence: 1, type: 'progress', role: 'subagent', created_at: '2026-12-14T02:00:00Z' },
+  ],
   target_execution: {
     agent_id: analyst.id,
     conversation_id: '019a0000-0000-7000-8000-000000000010',
     execution_id: '019a0000-0000-7000-8000-000000000011',
     message_id: '019a0000-0000-7000-8000-000000000006',
+    status: 'succeeded',
+  },
+}
+const inventoryCall: ConsoleCallLogDetail = {
+  ...successfulCall,
+  call_id: '019a0000-0000-7000-8000-000000000013',
+  target_id: inventory.id,
+  output: 'Warehouse A has 120 units.',
+  target_execution: {
+    agent_id: inventory.id,
+    conversation_id: '019a0000-0000-7000-8000-000000000014',
+    execution_id: '019a0000-0000-7000-8000-000000000015',
+    message_id: '019a0000-0000-7000-8000-000000000013',
     status: 'succeeded',
   },
 }
@@ -66,6 +87,16 @@ const failedCall: ConsoleCallLogDetail = {
   reply_state: 'received',
   input: 'Check which suppliers can ship before Friday.',
   output: 'The first supplier can ship on Thursday.',
+  files: [
+    {
+      reference: 'quote',
+      name: 'quote.txt',
+      mime_type: 'text/plain',
+      size: 512,
+      download_url: '/console/api/quote.txt',
+    },
+    { reference: 'terms', name: 'terms.txt', mime_type: 'text/plain', size: 120 },
+  ],
   previous_call_id: successfulCall.call_id,
   previous_location: {
     surface: 'workflow',
@@ -82,7 +113,23 @@ const retainedPreviewCall: ConsoleCallLogDetail = {
 
 const fake = setupFakeApi({
   console: {
-    agent: { byAgentId: { get: () => analyst } },
+    agent: {
+      byAgentId: {
+        get: ({ params }) => (params.agent_id === inventory.id ? inventory : analyst),
+        logs: {
+          agentCalls: {
+            bySourceCallId: {
+              get: ({ params, query }) => {
+                if (params.source_call_id === inventoryCall.call_id) return { page: { items: [] } }
+                return query?.call_id
+                  ? { detail: inventoryCall }
+                  : { page: { items: [inventoryCall] } }
+              },
+            },
+          },
+        },
+      },
+    },
     apps: {
       byAppId: {
         workflows: {
@@ -219,6 +266,7 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
 
   await failed.click()
   await expect.element(screen.getByRole('status')).toHaveTextContent('Failed')
+  expect(fake.console.agent.byAgentId.logs.agentCalls.bySourceCallId.get).not.toHaveBeenCalled()
   const editors = screen.getByRole('code')
   await expect
     .element(editors.nth(0))
@@ -226,6 +274,9 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
   await expect
     .element(editors.nth(1))
     .toMatchTextContent(/The\s+first\s+supplier\s+can\s+ship\s+on\s+Thursday/)
+  await screen.getByRole('button', { name: 'Detail', exact: true }).click()
+  await expect.element(screen.getByRole('button', { name: 'Download quote.txt' })).toBeEnabled()
+  await expect.element(screen.getByRole('button', { name: 'Download terms.txt' })).toBeDisabled()
   expect(calls).toHaveBeenNthCalledWith(2, {
     params: callParams,
     query: expect.objectContaining({ call_id: failedCall.call_id }),
@@ -242,6 +293,55 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
     params: callParams,
     query: expect.objectContaining({ call_id: successfulCall.call_id }),
   })
+})
+
+it('opens nested calls under their own source execution and hides empty child lists', async () => {
+  const screen = await renderTracing({
+    workflowLogRun: { appId: TEST_APP_ID, workflowRunId },
+    list: [
+      createNodeTracing({
+        id: nodeExecutionId,
+        node_id: 'agent-node',
+        node_type: BlockEnum.Agent,
+        title: 'Research agent',
+        status: NodeRunningStatus.Succeeded,
+      }),
+    ],
+  })
+  await screen.getByRole('button', { name: /Research agent/i }).click()
+  await screen.getByRole('button', { name: /Subagent calls\s*2/i }).click()
+  await screen.getByRole('button', { name: /Schedule analyst.*Success/i }).click()
+
+  const nested = screen.getByRole('button', { name: /Subagent calls\s*1/i })
+  const messages = screen.getByRole('button', { name: /Messages\s*1/i })
+  const metadata = screen.getByRole('button', { name: /Metadata/i })
+  await expect.element(nested).toHaveAttribute('aria-expanded', 'false')
+  await expect.element(messages).toBeVisible()
+  await expect.element(metadata).toBeVisible()
+  const bounds = nested.element().getBoundingClientRect()
+  expect(bounds.top).toBeGreaterThanOrEqual(messages.element().getBoundingClientRect().bottom)
+  expect(bounds.bottom).toBeLessThanOrEqual(metadata.element().getBoundingClientRect().top)
+
+  const calls = fake.console.agent.byAgentId.logs.agentCalls.bySourceCallId.get
+  const params = { agent_id: analyst.id, source_call_id: successfulCall.call_id }
+  const query = expect.objectContaining({ historical: false, limit: 100 })
+  expect(calls).toHaveBeenCalledExactlyOnceWith({ params, query })
+  await nested.click()
+  await screen.getByRole('button', { name: /Inventory checker/i }).click()
+  await expect
+    .element(screen.getByRole('code').filter({ hasText: /Warehouse\s+A\s+has\s+120/ }))
+    .toBeVisible()
+  expect(calls).toHaveBeenCalledWith({
+    params,
+    query: expect.objectContaining({ call_id: inventoryCall.call_id }),
+  })
+  expect(calls).toHaveBeenCalledWith({
+    params: { agent_id: inventory.id, source_call_id: inventoryCall.call_id },
+    query,
+  })
+  await expect
+    .element(screen.getByRole('button', { name: /Subagent calls\s*0/i }))
+    .not.toBeInTheDocument()
 })
 
 it('updates a subagent call in place during editor preview and enriches it after the node finishes', async () => {

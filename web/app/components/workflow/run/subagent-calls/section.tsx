@@ -13,6 +13,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { consoleQuery } from '@/service/console'
+import { getHttpErrorStatus } from '@/service/http-error'
 import {
   tracingItemClassName,
   tracingItemHeaderClassName,
@@ -26,6 +27,7 @@ const workflowNodeCallLogs =
     .agentCalls.get
 const draftNodeCallLogs =
   consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls.get
+const nativeCallLogs = consoleQuery.agent.byAgentId.logs.agentCalls.bySourceCallId.get
 
 type CallLogSource =
   | {
@@ -33,6 +35,7 @@ type CallLogSource =
       params: { app_id: string; workflow_run_id: string; node_execution_id: string }
     }
   | { kind: 'draft'; params: { app_id: string; node_id: string; node_execution_id: string } }
+  | { kind: 'native'; params: { agent_id: string; source_call_id: string } }
 
 function CallLogLoadError({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation(['agentV2', 'common'])
@@ -139,17 +142,22 @@ function SubagentCallRow({
     retry: false,
   }
   const detailPages = useInfiniteQuery(
-    source?.kind === 'draft'
-      ? draftNodeCallLogs.infiniteOptions({
+    source?.kind === 'native'
+      ? nativeCallLogs.infiniteOptions({
           ...detailOptions,
           input: (cursor) => ({ params: source.params, query: detailQuery(cursor) }),
         })
-      : workflowNodeCallLogs.infiniteOptions({
-          ...detailOptions,
-          input: source
-            ? (cursor) => ({ params: source.params, query: detailQuery(cursor) })
-            : skipToken,
-        }),
+      : source?.kind === 'draft'
+        ? draftNodeCallLogs.infiniteOptions({
+            ...detailOptions,
+            input: (cursor) => ({ params: source.params, query: detailQuery(cursor) }),
+          })
+        : workflowNodeCallLogs.infiniteOptions({
+            ...detailOptions,
+            input: source
+              ? (cursor) => ({ params: source.params, query: detailQuery(cursor) })
+              : skipToken,
+          }),
   )
   const latestDetail = detailPages.data?.pages.at(-1)?.detail
   const detail = latestDetail
@@ -212,6 +220,19 @@ function SubagentCallRow({
           {detail && (
             <SubagentCallDetail
               detail={detail}
+              subagentCalls={
+                detail.target_execution && (
+                  <SubagentCallsSection
+                    source={{
+                      kind: 'native',
+                      params: {
+                        agent_id: detail.target_execution.agent_id,
+                        source_call_id: detail.call_id,
+                      },
+                    }}
+                  />
+                )
+              }
               onOpenPreviousCall={onOpenPreviousCall}
               onLoadMoreMessages={
                 detailPages.hasNextPage ? () => void detailPages.fetchNextPage() : undefined
@@ -268,20 +289,30 @@ export function SubagentCallsSection({
     retry: false,
   }
   const logs = useInfiniteQuery(
-    source?.kind === 'draft'
-      ? draftNodeCallLogs.infiniteOptions({
+    source?.kind === 'native'
+      ? nativeCallLogs.infiniteOptions({
           ...listOptions,
           input: (cursor) => ({ params: source.params, query: listQuery(cursor) }),
         })
-      : workflowNodeCallLogs.infiniteOptions({
-          ...listOptions,
-          input: source
-            ? (cursor) => ({ params: source.params, query: listQuery(cursor) })
-            : skipToken,
-        }),
+      : source?.kind === 'draft'
+        ? draftNodeCallLogs.infiniteOptions({
+            ...listOptions,
+            input: (cursor) => ({ params: source.params, query: listQuery(cursor) }),
+          })
+        : workflowNodeCallLogs.infiniteOptions({
+            ...listOptions,
+            input: source
+              ? (cursor) => ({ params: source.params, query: listQuery(cursor) })
+              : skipToken,
+          }),
   )
+  const nested = source?.kind === 'native'
+  if (nested && logs.isError) {
+    const status = getHttpErrorStatus(logs.error)
+    if (status === 403 || status === 404 || status === 410) return null
+  }
   if (source?.kind === 'workflow' && logs.isPending) return <CallLogLoading />
-  if (source?.kind === 'workflow' && logs.isError && !logs.data)
+  if ((source?.kind === 'workflow' || nested) && logs.isError && !logs.data)
     return <CallLogLoadError onRetry={() => void logs.refetch()} />
 
   const liveById = new Map(liveCalls?.map((call) => [call.call_id, call]))
@@ -296,41 +327,54 @@ export function SubagentCallsSection({
     <Collapsible
       className={({ open }) =>
         cn(
-          open &&
+          nested && 'rounded-[10px]',
+          !nested &&
+            open &&
             'rounded-xl border-[0.5px] border-components-panel-border-subtle bg-linear-to-r from-workflow-workflow-progress-bg-1 to-workflow-workflow-progress-bg-2',
         )
       }
     >
-      <CollapsibleTrigger
-        className={({ open }) =>
-          cn(
-            'group/subagent-calls flex w-full items-center gap-1 rounded-lg text-start text-text-secondary',
-            open
-              ? 'px-2.5 pt-2 pb-1.5 system-xs-medium hover:bg-state-base-hover'
-              : 'min-h-8 bg-components-button-tertiary-bg py-1.5 ps-3 pe-2 system-sm-medium hover:bg-components-button-tertiary-bg-hover',
-          )
-        }
-      >
-        <span
-          aria-hidden
-          className="me-0.5 i-ri-node-tree size-4 shrink-0 group-data-panel-open/subagent-calls:hidden"
-        />
-        {t(($) => $['subagentCalls.title'])}
-        <span className="group-data-panel-open/subagent-calls:hidden">
-          <Badge size="xs">{count}</Badge>
-        </span>
-        <span className="hidden system-xs-regular text-text-tertiary group-data-panel-open/subagent-calls:block">
-          {count}
-        </span>
-        <span
-          aria-hidden
-          className="ms-auto i-ri-arrow-right-line size-4 shrink-0 text-text-tertiary group-data-panel-open/subagent-calls:hidden"
-        />
-        <span
-          aria-hidden
-          className="ms-auto i-ri-arrow-down-s-line hidden size-4 shrink-0 text-text-quaternary group-data-panel-open/subagent-calls:block"
-        />
-      </CollapsibleTrigger>
+      {nested ? (
+        <CollapsibleTrigger className="group/nested-calls flex w-full items-center gap-1 rounded-[10px] px-3 py-2 text-start system-xs-semibold-uppercase text-text-secondary hover:bg-state-base-hover focus-visible:-outline-offset-2">
+          {t(($) => $['subagentCalls.title'])}
+          <span className="system-xs-regular text-text-tertiary">{count}</span>
+          <span
+            aria-hidden
+            className="ms-auto i-ri-arrow-right-line size-4 shrink-0 text-text-quaternary group-data-panel-open/nested-calls:i-ri-arrow-down-s-line"
+          />
+        </CollapsibleTrigger>
+      ) : (
+        <CollapsibleTrigger
+          className={({ open }) =>
+            cn(
+              'group/subagent-calls flex w-full items-center gap-1 rounded-lg text-start text-text-secondary',
+              open
+                ? 'px-2.5 pt-2 pb-1.5 system-xs-medium hover:bg-state-base-hover'
+                : 'min-h-8 bg-components-button-tertiary-bg py-1.5 ps-3 pe-2 system-sm-medium hover:bg-components-button-tertiary-bg-hover',
+            )
+          }
+        >
+          <span
+            aria-hidden
+            className="me-0.5 i-ri-node-tree size-4 shrink-0 group-data-panel-open/subagent-calls:hidden"
+          />
+          {t(($) => $['subagentCalls.title'])}
+          <span className="group-data-panel-open/subagent-calls:hidden">
+            <Badge size="xs">{count}</Badge>
+          </span>
+          <span className="hidden system-xs-regular text-text-tertiary group-data-panel-open/subagent-calls:block">
+            {count}
+          </span>
+          <span
+            aria-hidden
+            className="ms-auto i-ri-arrow-right-line size-4 shrink-0 text-text-tertiary group-data-panel-open/subagent-calls:hidden"
+          />
+          <span
+            aria-hidden
+            className="ms-auto i-ri-arrow-down-s-line hidden size-4 shrink-0 text-text-quaternary group-data-panel-open/subagent-calls:block"
+          />
+        </CollapsibleTrigger>
+      )}
       <CollapsiblePanel>
         <div className="flex flex-col gap-1 px-1 pb-1">
           {[...callsById.values()].map((call) => (

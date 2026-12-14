@@ -52,6 +52,7 @@ export type ResultPanelProps = {
   liveExternalWait?: boolean
   externalAgentCaptureSource?: ExternalAgentCaptureSource
   onOpenTracingTab?: () => void
+  afterStatus?: ReactNode
   renderFailureActions?: (runId: string) => ReactNode
   handleShowIterationResultList?: (detail: NodeTracing[][], iterDurationMap: any) => void
   handleShowLoopResultList?: (detail: NodeTracing[][], loopDurationMap: any) => void
@@ -87,6 +88,7 @@ const ResultPanel = ({
   liveExternalWait = true,
   externalAgentCaptureSource,
   onOpenTracingTab,
+  afterStatus,
   renderFailureActions,
   handleShowIterationResultList,
   handleShowLoopResultList,
@@ -129,6 +131,7 @@ const ResultPanel = ({
         <div className="flex items-start px-4 pb-3">{renderFailureActions(workflowRunId)}</div>
       )}
       <div className="flex flex-col gap-1 px-4">
+        {afterStatus}
         {isIterationNode && handleShowIterationResultList && (
           <IterationLogTrigger
             nodeInfo={nodeInfo}

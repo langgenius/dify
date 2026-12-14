@@ -13,6 +13,7 @@ import {
   isExternalAgentExecutionForBinding,
 } from '@/app/components/workflow/nodes/agent-v2/execution'
 import ResultPanel from '@/app/components/workflow/run/result-panel'
+import { SubagentCallsSection } from '@/app/components/workflow/run/subagent-calls/section'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { lastRunQueryOptions } from '@/service/workflow-queries'
 import NoData from './no-data'
@@ -161,6 +162,22 @@ const LastRun = ({
     resource.kind === 'app' && isBoundAgentV2Execution(lastRunNode) && lastRunNode.id
       ? { appId: resource.appId, kind: 'node' as const, nodeExecutionId: lastRunNode.id }
       : undefined
+  const subagentCallSource =
+    hasAuthoritativeLastRun &&
+    externalTrace &&
+    lastRunNode.node_id === nodeId &&
+    lastRunNode.status !== NodeRunningStatus.Running &&
+    lastRunNode.status !== NodeRunningStatus.Paused &&
+    !isFetching
+      ? {
+          kind: 'draft' as const,
+          params: {
+            app_id: externalTrace.appId,
+            node_id: nodeId,
+            node_execution_id: externalTrace.nodeExecutionId,
+          },
+        }
+      : undefined
 
   let resolvedStatus = (runResult as any).status || otherResultPanelProps.status
   if (isPaused || oneStepRunRunningStatus === NodeRunningStatus.Stopped)
@@ -230,6 +247,14 @@ const LastRun = ({
         }
         nodeInfo={runResult as NodeTracing}
         showSteps={false}
+        afterStatus={
+          subagentCallSource && (
+            <SubagentCallsSection
+              key={subagentCallSource.params.node_execution_id}
+              source={subagentCallSource}
+            />
+          )
+        }
         externalTrace={externalTrace}
         externalInvocationId={externalInvocationId}
         externalAgentCaptureSource={externalAgentCaptureSource}
