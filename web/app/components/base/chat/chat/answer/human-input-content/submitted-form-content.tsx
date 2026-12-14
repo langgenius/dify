@@ -1,6 +1,6 @@
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import type { HumanInputFormValue } from '@/types/workflow'
-import * as React from 'react'
+import { memo } from 'react'
 import SubmittedContentItem from './submitted-content-item'
 import { splitByOutputVar } from './utils'
 
@@ -31,4 +31,4 @@ const SubmittedFormContent = ({
   )
 }
 
-export default React.memo(SubmittedFormContent)
+export default memo(SubmittedFormContent)

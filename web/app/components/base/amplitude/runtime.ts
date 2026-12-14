@@ -4,7 +4,6 @@ import { sessionReplayPlugin } from '@amplitude/plugin-session-replay-browser'
 
 // Map URL pathname to English page name for consistent Amplitude tracking
 const getEnglishPageName = (pathname: string): string => {
-  // Remove leading slash and get the first segment
   const segments = pathname.replace(/^\//, '').split('/')
   const firstSegment = segments[0] || 'home'
 
@@ -12,6 +11,9 @@ const getEnglishPageName = (pathname: string): string => {
     '': 'Home',
     apps: 'Studio',
     agents: 'Agents',
+    'external-agent': 'External Agent',
+    'external-agent/overview': 'External Agent Overview',
+    'external-agent/monitoring': 'External Agent Monitoring',
     datasets: 'Knowledge',
     explore: 'Explore',
     tools: 'Tools',
@@ -20,7 +22,15 @@ const getEnglishPageName = (pathname: string): string => {
     signup: 'Sign Up',
   }
 
-  return pageNameMap[firstSegment] || firstSegment.charAt(0).toUpperCase() + firstSegment.slice(1)
+  const pageKey =
+    firstSegment === 'external-agent' && segments[2]
+      ? `${firstSegment}/${segments[2]}`
+      : firstSegment
+  return (
+    pageNameMap[pageKey] ||
+    pageNameMap[firstSegment] ||
+    firstSegment.charAt(0).toUpperCase() + firstSegment.slice(1)
+  )
 }
 
 // Enrichment plugin to override page title with English name for page view events
@@ -32,17 +42,19 @@ const createPageNameEnrichmentPlugin = (): Types.EnrichmentPlugin => {
     execute: async (event: Types.Event) => {
       // Only modify page view events
       if (event.event_type === '[Amplitude] Page Viewed' && event.event_properties) {
-        /* v8 ignore next @preserve */
-        const pathname = typeof window !== 'undefined' ? window.location.pathname : ''
-        event.event_properties['[Amplitude] Page Title'] = getEnglishPageName(pathname)
         const pageUrl = event.event_properties['[Amplitude] Page URL']
+        let eventPath: string | undefined
         if (typeof pageUrl === 'string') {
-          let eventPath: string
           try {
             eventPath = new URL(pageUrl).pathname
           } catch {
-            return event
+            // Fall back to the current path when the captured URL is invalid.
           }
+        }
+        /* v8 ignore next @preserve */
+        const pathname = typeof window !== 'undefined' ? window.location.pathname : ''
+        event.event_properties['[Amplitude] Page Title'] = getEnglishPageName(eventPath ?? pathname)
+        if (eventPath) {
           const appMatch = /\/app\/([^/]+)\/access-point\/?$/.exec(eventPath)
           if (appMatch) event.event_properties.app_id = appMatch[1]
           const agentMatch = /\/agents\/([^/]+)\/access\/?$/.exec(eventPath)

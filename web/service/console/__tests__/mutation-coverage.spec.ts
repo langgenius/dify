@@ -14,7 +14,12 @@ function collectProcedures(node: unknown, path: string[] = []): Procedure[] {
   if (!isTree(node)) return []
   const definition = node['~orpc']
   if (isTree(definition) && isTree(definition.route))
-    return [{ path, method: String(definition.route.method ?? 'POST') }]
+    return [
+      {
+        path,
+        method: typeof definition.route.method === 'string' ? definition.route.method : 'POST',
+      },
+    ]
   return Object.entries(node).flatMap(([segment, child]) =>
     collectProcedures(child, [...path, segment]),
   )
@@ -34,9 +39,7 @@ type MutationPolicy = {
 function mutationPolicyOf(path: string[]): MutationPolicy | undefined {
   let node: unknown = policies
   for (const segment of path) node = isTree(node) ? node[segment] : undefined
-  return isTree(node) && isTree(node.mutationOptions)
-    ? (node.mutationOptions as MutationPolicy)
-    : undefined
+  return isTree(node) && isTree(node.mutationOptions) ? node.mutationOptions : undefined
 }
 
 const startsWith = (path: string[], prefix: string) => {
@@ -57,6 +60,12 @@ const WRITES_NAMED_LIKE_READS = new Set<string>([
   // Retrieval tests are recorded in the dataset's query history.
   'datasets.byDatasetId.hitTesting.post',
   'datasets.byDatasetId.externalHitTesting.post',
+  // External-agent tests start or cancel invocations and change temporary file leases.
+  'externalAgents.byAgentId.testFiles.post',
+  'externalAgents.byAgentId.testFiles.pasteLink.post',
+  'externalAgents.byAgentId.testFiles.byLeaseId.delete',
+  'externalAgents.byAgentId.tests.post',
+  'externalAgents.byAgentId.tests.byInvocationId.cancel.post',
   // Preview jobs, research tasks and archive downloads are created and listed as tasks.
   'knowledgeFs.sourceProviderPreview.jobs.post',
   'knowledgeFs.sourceProviderPreview.jobs.byJobId.delete',

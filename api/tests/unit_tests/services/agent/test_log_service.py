@@ -37,7 +37,6 @@ from models.model import (
 from models.tools import ApiToolProvider, ToolFile
 from services.agent.log_contracts import AgentLogAppNotFoundError, AgentLogConfigurationError, AgentLogNotFoundError
 from services.agent.log_service import AgentLogService
-from services.workflow.variable_contracts import WorkflowExecutionVariables
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message, make_upload_file
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
@@ -89,9 +88,7 @@ def _provide_app_context() -> None:
 
 
 @pytest.fixture
-def store(
-    monkeypatch: pytest.MonkeyPatch, workflow_variables: WorkflowExecutionVariables, rbac_domain: RBACDomain
-) -> Iterator[AgentLogStore]:
+def store(monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain) -> Iterator[AgentLogStore]:
     engine = create_engine("sqlite://", poolclass=QueuePool)
     tables: list[Table] = []
     for model in (
@@ -201,11 +198,16 @@ def store(
                 message_files='["generated-file"]',
             )
         )
+    from repositories.file.file_grant_repository import FileGrantRepository
+    from services.app_generate_service import AppGenerateService
+    from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+
     service = build_agent_app_services(
+        app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
+        config_files=FileGrantRepository(session_factory=sessions),
         database_client=sessions,
         rbac_members=rbac_domain.rbac.members,
         apps=build_agent_app_repository(database_client=sessions),
-        variables=workflow_variables,
     ).logs
     try:
         yield sessions, service

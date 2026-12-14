@@ -30,7 +30,7 @@ def test_get_pipeline_config(mocker: MockerFixture) -> None:
 
     mocker.patch.object(
         module.WorkflowVariablesConfigManager,
-        "convert_rag_pipeline_variable",
+        "convert_pipeline_inputs",
         return_value=["var1"],
     )
     mocker.patch.object(module, "PipelineConfig", side_effect=lambda **kwargs: SimpleNamespace(**kwargs))

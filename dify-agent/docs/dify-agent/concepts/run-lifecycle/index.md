@@ -48,8 +48,14 @@ A missing tool result leaves its reservation unconfirmed rather than refunded.
 Late tasks cannot change the sealed summary or reserve again.
 
 The supervisor releases its runner and counter store on exit; there is no
-server-wide counter registry. A new run receives fresh counters even when it
-restores conversation history. Redis retains normal run status, events, cancel
-intents and idempotent create-run claims. A replay returns the existing record
+server-wide counter registry. A new run receives fresh counters by default even
+when it restores conversation history. A caller continuing the same logical
+execution (such as a Workflow node's output-validation retry) can explicitly
+provide the previous terminal `tool_call_limits` as `initial_tool_call_limits`
+on CreateRunRequest. Reservations retain their frozen limits and ordinals;
+conflicting configured limits fail validation before model execution. Even a
+run with no further limited calls returns the inherited reservations. The
+`session_snapshot` itself never contains these counters. Redis retains normal
+run status, events, cancel intents and idempotent create-run claims. A replay returns the existing record
 without restarting execution. Process crashes do not recover active runs or
 counters, and rolling deployment must drain active runs first.

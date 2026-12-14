@@ -13,7 +13,6 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.app.entities.queue_entities import NodeExecutionSnapshot
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.repositories.factory import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.nodes.human_input.pause_reason import PauseReason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
@@ -21,11 +20,14 @@ from graphon.engine import Engine
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.layer import Layer
 from graphon.engine_events import EngineEvent
+
+# pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.entities.pause_reason import HitlRequired
 from graphon.enums import WorkflowType
 from models.human_input_contracts import HumanInputFormRecord
 from services.human_input.ports import HumanInputFormReader
 from services.workflow.execution.adapters.workflow_tool_container_handler import WorkflowToolEventListenerFactory
+from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 
 
 class WorkflowRunEntry(Protocol):
@@ -65,6 +67,7 @@ class WorkflowRunRunner(Protocol):
     def publish_human_input_results(
         self,
         workflow_entry: WorkflowRunEntry,
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         pending_forms: Mapping[str, HitlRequired],
         forms: Mapping[str, HumanInputFormRecord],
         published_form_ids: set[str],

@@ -18,21 +18,19 @@ from extensions.ext_redis import RedisClientWrapper
 from models.agent_runtime_contracts import WorkflowAgentRuntimeBindings
 from models.annotation_reply import AnnotationReplies
 from models.human_input_contracts import HumanInputFormFactory
-from models.model import Message
+from models.model import App, Message
 from models.tool_runtime_contracts import WorkflowToolQueries
-from repositories.knowledge.retrieval_repository import KnowledgeRetrievalRepository
 from services.agent.chat.ports import AgentDatasetTools, AgentToolInvoker
 from services.app.generation.agent_config import AgentAppConfigurations
 from services.app.generation.ports import MessageFileWriter
 from services.human_input.ports import HumanInputFormReader
-from services.knowledge.retrieval.ports import DatasetRetrievalFactory
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rbac.members import MemberService
 from services.tools.provider_queries import ToolProviders
 from services.tools.tool_engine import ToolEngine
 from services.trigger.debug_service import TriggerDebugService
 from services.workflow.contracts import WorkflowSnapshot
 from services.workflow.execution.chatflow_ports import ChatflowRecords, ConversationVariables
-from services.workflow.execution.contracts import WorkflowRunDriver
 from services.workflow.execution.node_queries import ConversationHistory, DatasourceCredentials, RetrieverAttachments
 from services.workflow.execution.ports import (
     ExecutionContexts,
@@ -43,6 +41,10 @@ from services.workflow.execution.ports import (
     WorkflowToolInvoker,
 )
 from services.workflow.variable_contracts import WorkflowExecutionVariables
+
+if TYPE_CHECKING:
+    from services.file_service import FileService
+    from services.workflow.execution.contracts import WorkflowRunDriver
 
 
 class _SessionBoundWorkflowToolInvoker(WorkflowToolInvoker):
@@ -126,6 +128,7 @@ class _SessionBoundAgentToolInvoker(AgentToolInvoker):
 
 @dataclass(frozen=True)
 class WorkflowExecutionDependencies:
+    files: FileService
     execution_driver: WorkflowRunDriver
     history: ConversationHistory
     attachments: RetrieverAttachments
@@ -135,8 +138,8 @@ class WorkflowExecutionDependencies:
     tools: WorkflowToolQueries
     tool_file_mimetype: Callable[[str, str], str | None]
     tool_providers: ToolProviders
-    tool_invoker: WorkflowToolInvoker
     agent_tool_invoker: AgentToolInvoker
+    tool_invoker: WorkflowToolInvoker
     agent_bindings: WorkflowAgentRuntimeBindings
     chat_records: ChatflowRecords
     annotation_replies: AnnotationReplies
@@ -149,16 +152,17 @@ class WorkflowExecutionDependencies:
     notify_pause: Callable[[Sequence[object]], None]
     agent_configs: AgentAppConfigurations
     dataset_tools: AgentDatasetTools
-    retrieval: DatasetRetrievalFactory
+    retrieval: KnowledgeRetriever
 
 
-def build_workflow_execution_dependencies(database_client: sessionmaker[Session]) -> WorkflowExecutionDependencies:
+def build_workflow_execution_dependencies(
+    database_client: sessionmaker[Session], *, retrieval: KnowledgeRetriever
+) -> WorkflowExecutionDependencies:
     from functools import partial
 
-    from core.repositories import DifyCoreRepositoryFactory
+    from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool
     from extensions.application_services.annotation import build_annotation_replies
     from extensions.application_services.data_sources import build_data_source_credentials
-    from extensions.application_services.retrieval import build_dataset_retrieval
     from repositories.agent.app_execution_repository import AgentAppExecutionRepository
     from repositories.agent.runtime_repository import WorkflowAgentBindingResolver
     from repositories.app.generation_repository import AppGenerationRepository
@@ -171,17 +175,19 @@ def build_workflow_execution_dependencies(database_client: sessionmaker[Session]
     from repositories.tools.workflow_repository import WorkflowToolRepository
     from repositories.workflow.app_log_repository import WorkflowAppLogRepository
     from repositories.workflow.conversation_variable_repository import WorkflowConversationVariableRepository
+    from repositories.workflow.factory import WorkflowRepositoryFactory
     from repositories.workflow.runtime_context_repository import WorkflowRuntimeContextRepository
-    from services.tools.dataset.tool import DatasetRetrieverTool
+    from services.file_adapters import build_file_service
     from services.workflow.execution.adapters.events import enqueue_human_input_notifications
     from services.workflow.execution.adapters.human_input_events import enrich_graph_pause_reasons
     from services.workflow_run_agg import WorkflowRunAgg
 
-    retrieval = build_dataset_retrieval(database_client)
+    files = build_file_service(session_factory=database_client)
     records = AppGenerationRepository(database_client)
     human_form_reader = HumanInputFormSubmissionRepository(sessions=database_client)
     workflow_tools = WorkflowToolRepository(database_client)
     return WorkflowExecutionDependencies(
+        files=files,
         execution_driver=WorkflowRunAgg.run,
         history=records,
         attachments=SQLAlchemySegmentRepository(session_factory=database_client),
@@ -193,15 +199,14 @@ def build_workflow_execution_dependencies(database_client: sessionmaker[Session]
         agent_configs=AgentAppExecutionRepository(database_client),
         dataset_tools=partial(
             DatasetRetrieverTool.get_dataset_tools,
-            records=KnowledgeRetrievalRepository(database_client),
-            retrieval=retrieval,
+            knowledge_retrieval=retrieval,
         ),
         retrieval=retrieval,
         tools=workflow_tools,
         tool_file_mimetype=workflow_tools.tool_file_mimetype,
         tool_providers=ToolProviderRepository(database_client),
-        tool_invoker=_SessionBoundWorkflowToolInvoker(database_client),
         agent_tool_invoker=_SessionBoundAgentToolInvoker(database_client),
+        tool_invoker=_SessionBoundWorkflowToolInvoker(database_client),
         agent_bindings=WorkflowAgentBindingResolver(database_client),
         chat_records=records,
         annotation_replies=build_annotation_replies(database_client),
@@ -211,17 +216,29 @@ def build_workflow_execution_dependencies(database_client: sessionmaker[Session]
         resolve_pause=partial(enrich_graph_pause_reasons, form_repository=human_form_reader),
         notify_pause=enqueue_human_input_notifications,
         execution_writer=partial(
-            DifyCoreRepositoryFactory.create_workflow_execution_repository, session_factory=database_client
+            WorkflowRepositoryFactory.create_workflow_execution_repository, session_factory=database_client
         ),
         node_writer=partial(
-            DifyCoreRepositoryFactory.create_workflow_node_execution_repository, session_factory=database_client
+            WorkflowRepositoryFactory.create_workflow_node_execution_repository,
+            session_factory=database_client,
+            files=files,
         ),
+    )
+
+
+def build_workflow_suggestions(database_client: sessionmaker[Session]):
+    from core.workflow.generator.tool_catalogue import build_tool_catalogue, format_tool_catalogue
+    from repositories.knowledge.dataset_repository import SuggestionDatasetRepository
+    from services.workflow.generation.suggestions import WorkflowInstructionSuggestions
+
+    return WorkflowInstructionSuggestions(
+        datasets=SuggestionDatasetRepository(session_factory=database_client),
+        tools=lambda tenant_id: format_tool_catalogue(build_tool_catalogue(tenant_id)),
     )
 
 
 if TYPE_CHECKING:
     from services.agent.workflow_contracts import WorkflowAgentBindingStore
-    from services.app_dsl_service import AppDslService
     from services.workflow.console_service import ConsoleWorkflowService
     from services.workflow.debug_reservation_service import WorkflowDebugReservationService
     from services.workflow.definition_gateway import (
@@ -233,21 +250,12 @@ if TYPE_CHECKING:
     from services.workflow_service import WorkflowService
 
 
-def _sync_publication_knowledge_spaces(
-    *,
-    session: Session,
-    session_maker: sessionmaker[Session],
-    workflow: WorkflowSnapshot,
-) -> None:
-    """Bind the KnowledgeFS publication effect without reversing repository dependencies."""
+def _sync_publication_knowledge_spaces(*, session: Session, app: App, workflow: WorkflowSnapshot) -> None:
+    """Run the existing KnowledgeFS publication handler in the caller's transaction."""
+    from events.event_handlers.sync_knowledge_fs_bindings_when_app_published_workflow_updated import handle
     from repositories.workflow.definition_repository import workflow_from_snapshot
-    from services.agent.knowledge_spaces import sync_workflow_app_knowledge_bindings
 
-    sync_workflow_app_knowledge_bindings(
-        session=session,
-        session_maker=session_maker,
-        workflow=workflow_from_snapshot(workflow),
-    )
+    handle(app, session=session, published_workflow=workflow_from_snapshot(workflow))
 
 
 def build_console_workflow_service(
@@ -256,6 +264,7 @@ def build_console_workflow_service(
     redis: RedisClientWrapper,
     variables: WorkflowExecutionVariables,
     rbac_members: MemberService,
+    runtime: WorkflowExecutionDependencies,
     trigger_debug: Callable[[], TriggerDebugService],
 ) -> ConsoleWorkflowService[WorkflowAgentBindingStore]:
     from core.app.file_access import DatabaseFileAccessController
@@ -268,7 +277,7 @@ def build_console_workflow_service(
     from repositories.workflow.definition_repository import WorkflowDefinitionRepository
     from repositories.workflow.draft_repository import WorkflowDraftRepository
     from repositories.workflow.node_execution_repository import WorkflowNodeExecutionRepository
-    from services.agent.workflow_publish_service import WorkflowAgentPublishService
+    from services.agent.workflow_binding_service import WorkflowAgentPublishService
     from services.app.console_gateway import EnterpriseConsoleAppAccess
     from services.app_generate_service import AppGenerateService
     from services.app_service import AppService
@@ -277,12 +286,10 @@ def build_console_workflow_service(
     from services.workflow.console_service import ConsoleWorkflowService
     from services.workflow.conversion_service import WorkflowConversionService
     from services.workflow.runtime_gateway import WorkflowRuntimeGateway
-    from services.workflow.workflow_converter import WorkflowConverter
+    from services.workflow.snapshot_converter import WorkflowConverter
     from services.workflow_service import WorkflowService
 
-    workflows = WorkflowService(
-        session_maker=database_client, runtime=build_workflow_execution_dependencies(database_client)
-    )
+    workflows = WorkflowService(session_maker=database_client)
 
     definitions = WorkflowDefinitionRepository(
         session_factory=database_client,
@@ -305,7 +312,7 @@ def build_console_workflow_service(
         lifecycle=lifecycle,
         runtime=WorkflowRuntimeGateway(
             trigger_debug=trigger_debug,
-            runtime=build_workflow_execution_dependencies(database_client),
+            runtime=runtime,
             variables=variables,
             session_factory=database_client,
             workflows=workflows,
@@ -325,18 +332,6 @@ def build_console_workflow_service(
     )
 
 
-def build_app_dsl_service(session: Session) -> AppDslService:
-    from repositories.app.dsl_repository import AppDslOverwriteRepository
-    from services.app_dsl_service import AppDslService
-
-    sessions = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-    return AppDslService(
-        session,
-        drafts=build_workflow_drafts(sessions, import_session=session),
-        overwrites=AppDslOverwriteRepository(sessions=sessions, import_session=session),
-    )
-
-
 def build_workflow_definition_gateway(
     database_client: sessionmaker[Session],
     definitions: WorkflowDefinitionReader,
@@ -344,7 +339,6 @@ def build_workflow_definition_gateway(
     *,
     drafts: WorkflowDraftReader,
 ) -> WorkflowDefinitionGateway:
-    from repositories.credentials.query_repository import CredentialQueryRepository
     from services.agent.workflow_resources_gateway import WorkflowAgentSkillReader
     from services.skill_management_service import SkillManagementService
     from services.workflow.definition_gateway import WorkflowDefinitionGateway
@@ -354,7 +348,6 @@ def build_workflow_definition_gateway(
         definitions=definitions,
         drafts=drafts,
         workflows=workflows,
-        credentials=CredentialQueryRepository(session_factory=database_client),
         skills=WorkflowAgentSkillReader(SkillManagementService(session_maker=database_client)),
     )
 
@@ -362,9 +355,9 @@ def build_workflow_definition_gateway(
 def build_workflow_draft_service(
     definitions: DraftDefinitions[WorkflowAgentBindingStore], lifecycle: DraftLifecycle, sessions: sessionmaker[Session]
 ) -> WorkflowDraftService[WorkflowAgentBindingStore]:
-    from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
-    from services.agent.retirement_service import WorkflowAgentRetirementService
-    from services.agent.workflow_publish_service import WorkflowAgentPublishService
+    from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
+    from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
+    from services.agent.workflow_binding_service import WorkflowAgentPublishService
     from services.workflow.draft_creation_lock import lock_draft_creation
     from services.workflow.draft_service import WorkflowDraftService
 
@@ -373,21 +366,25 @@ def build_workflow_draft_service(
         agent_services=WorkflowAgentPublishService,
         definitions=definitions,
         lifecycle=lifecycle,
-        retirement=WorkflowAgentRetirementService(WorkflowAgentRetirementRepository(sessions)),
+        retirement=build_workflow_agent_retirement_service(
+            store=AgentResourceCollectionRepository(session_factory=sessions)
+        ),
     )
 
 
 def build_workflow_debug_recovery_service(database_client: sessionmaker[Session]) -> WorkflowDebugReservationService:
-    from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
+    from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
+    from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
     from repositories.agent.runtime_repository import WorkflowAgentExecutionRepository
     from repositories.workflow.debug_reservation_repository import WorkflowDebugReservationRepository
-    from services.agent.retirement_service import WorkflowAgentRetirementService
     from services.workflow.debug_reservation_service import WorkflowDebugReservationService
 
     return WorkflowDebugReservationService(
         WorkflowDebugReservationRepository(database_client),
         WorkflowAgentExecutionRepository(database_client),
-        WorkflowAgentRetirementService(WorkflowAgentRetirementRepository(database_client)),
+        build_workflow_agent_retirement_service(
+            store=AgentResourceCollectionRepository(session_factory=database_client)
+        ),
     )
 
 
@@ -407,18 +404,7 @@ def build_workflow_drafts(
     lifecycle = build_workflow_definition_gateway(
         database_client,
         definitions,
-        WorkflowService(database_client, runtime=build_workflow_execution_dependencies(database_client)),
+        WorkflowService(database_client),
         drafts=drafts,
     )
     return build_workflow_draft_service(drafts, lifecycle, database_client)
-
-
-def build_workflow_suggestions(database_client: sessionmaker[Session]):
-    from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-    from services.workflow.generation.suggestions import WorkflowInstructionSuggestions
-    from services.workflow.generation.tool_catalogue import build_tool_catalogue, format_tool_catalogue
-
-    return WorkflowInstructionSuggestions(
-        datasets=SQLAlchemyDatasetRepository(session_factory=database_client),
-        tools=lambda tenant_id: format_tool_catalogue(build_tool_catalogue(tenant_id)),
-    )

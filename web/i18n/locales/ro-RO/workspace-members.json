@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "Îți vom trimite un cod temporar de verificare pe acest email pentru reautentificare.",
   "members.transferModal.verifyEmail": "Verifică-ți adresa de email curentă",
   "members.transferModal.warning": "Ești pe cale să transferi proprietatea „{{workspace}}”. Acest lucru va avea efect imediat și nu poate fi desfăcut.",
-  "members.transferModal.warningTip": "Vei deveni membru administrator, iar noul proprietar va avea control total.",
+  "members.transferModal.warningTip": "După transfer, nu vei mai avea permisiuni de proprietar pentru acest spațiu de lucru. Persoana care primește spațiul de lucru va prelua rolul de proprietar.",
   "members.transferOwnership": "Transferați proprietatea",
   "members.you": "(Dvs.)"
 }

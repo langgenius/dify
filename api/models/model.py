@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import field
 from datetime import datetime
 from decimal import Decimal
-from enum import StrEnum, auto
+from enum import StrEnum
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict, cast, override
 from uuid import uuid4
@@ -15,11 +15,14 @@ from uuid import uuid4
 import sqlalchemy as sa
 from flask import request
 from flask_login import UserMixin  # type: ignore[import-untyped]
-from sqlalchemy import Float, Index, PrimaryKeyConstraint, String, exists, func, select
+from pydantic import JsonValue, TypeAdapter, ValidationError
+from sqlalchemy import Float, Index, PrimaryKeyConstraint, String, exists, func, select, text
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship, scoped_session, validates
 
 from configs import dify_config
 from constants import DEFAULT_FILE_NUMBER_LIMITS
+from enums import IconType
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from factories.file_url_factory import re_sign_file_urls
 from graphon.enums import WorkflowExecutionStatus
@@ -38,7 +41,6 @@ from .enums import (
     BannerStatus,
     ConversationFromSource,
     ConversationStatus,
-    CreatorUserRole,
     CustomizeTokenStrategy,
     EndUserType,
     FeedbackFromSource,
@@ -50,6 +52,7 @@ from .enums import (
     PromptType,
     TagType,
 )
+from .provider_ids import GenericProviderID
 from .types import EnumText, LongText, StringUUID
 
 if TYPE_CHECKING:
@@ -166,6 +169,12 @@ class ImageUploadConfig(TypedDict):
 
 class FileUploadConfig(TypedDict):
     image: ImageUploadConfig
+
+
+class DeletedToolInfo(TypedDict):
+    type: str
+    tool_name: str
+    provider_id: str
 
 
 class ExternalDataToolConfig(TypedDict):
@@ -404,12 +413,6 @@ class AppMode(StrEnum):
         raise ValueError(f"invalid mode value {value}")
 
 
-class IconType(StrEnum):
-    IMAGE = auto()
-    EMOJI = auto()
-    LINK = auto()
-
-
 class App(TypeBase):
     __tablename__ = "apps"
     __table_args__ = (
@@ -570,6 +573,118 @@ class App(TypeBase):
             return AppMode.AGENT_CHAT
 
         return str(self.mode)
+
+    def deleted_tools_with_session(self, *, session: Session) -> list[DeletedToolInfo]:
+        from core.plugin.plugin_service import PluginService
+        from core.tools.tool_manager import ToolManager, ToolProviderType
+
+        # get agent mode tools
+        app_model_config = self.app_model_config_with_session(session=session)
+        if not app_model_config:
+            return []
+
+        if not app_model_config.agent_mode:
+            return []
+
+        agent_mode = app_model_config.agent_mode_dict
+        tools = agent_mode.get("tools", [])
+
+        api_provider_ids: list[str] = []
+
+        builtin_provider_ids: list[GenericProviderID] = []
+
+        for tool in tools:
+            keys = list(tool.keys())
+            if len(keys) >= 4:
+                provider_type = tool.get("provider_type", "")
+                provider_id = tool.get("provider_id", "")
+                if provider_type == ToolProviderType.API:
+                    try:
+                        uuid.UUID(provider_id)
+                    except Exception:
+                        continue
+                    api_provider_ids.append(provider_id)
+                if provider_type == ToolProviderType.BUILT_IN:
+                    try:
+                        # check if it's hardcoded
+                        try:
+                            ToolManager.get_hardcoded_provider(provider_id)
+                            is_hardcoded = True
+                        except Exception:
+                            is_hardcoded = False
+
+                        provider_id = GenericProviderID(provider_id, is_hardcoded)
+                    except Exception:
+                        continue
+
+                    builtin_provider_ids.append(provider_id)
+
+        if not api_provider_ids and not builtin_provider_ids:
+            return []
+
+        if api_provider_ids:
+            existing_api_providers = [
+                str(api_provider.id)
+                for api_provider in session.execute(
+                    text("SELECT id FROM tool_api_providers WHERE id IN :provider_ids"),
+                    {"provider_ids": tuple(api_provider_ids)},
+                ).fetchall()
+            ]
+        else:
+            existing_api_providers = []
+
+        if builtin_provider_ids:
+            # get the non-hardcoded builtin providers
+            non_hardcoded_builtin_providers = [
+                provider_id for provider_id in builtin_provider_ids if not provider_id.is_hardcoded
+            ]
+            if non_hardcoded_builtin_providers:
+                existence = list(PluginService.check_tools_existence(self.tenant_id, non_hardcoded_builtin_providers))
+            else:
+                existence = []
+            # add the hardcoded builtin providers
+            existence.extend([True] * (len(builtin_provider_ids) - len(non_hardcoded_builtin_providers)))
+            builtin_provider_ids = non_hardcoded_builtin_providers + [
+                provider_id for provider_id in builtin_provider_ids if provider_id.is_hardcoded
+            ]
+        else:
+            existence = []
+
+        existing_builtin_providers = {
+            provider_id.provider_name: existence[i] for i, provider_id in enumerate(builtin_provider_ids)
+        }
+
+        deleted_tools: list[DeletedToolInfo] = []
+
+        for tool in tools:
+            keys = list(tool.keys())
+            if len(keys) >= 4:
+                provider_type = tool.get("provider_type", "")
+                provider_id = tool.get("provider_id", "")
+
+                if provider_type == ToolProviderType.API:
+                    if provider_id not in existing_api_providers:
+                        deleted_tools.append(
+                            {
+                                "type": ToolProviderType.API,
+                                "tool_name": tool["tool_name"],
+                                "provider_id": provider_id,
+                            }
+                        )
+
+                if provider_type == ToolProviderType.BUILT_IN:
+                    generic_provider_id = GenericProviderID(provider_id)
+
+                    if not existing_builtin_providers[generic_provider_id.provider_name]:
+                        deleted_tools.append(
+                            {
+                                "type": ToolProviderType.BUILT_IN,
+                                "tool_name": tool["tool_name"],
+                                "provider_id": provider_id,  # use the original one
+                            }
+                        )
+
+        return deleted_tools
 
     def tags_with_session(self, *, session: Session) -> Sequence[Tag]:
         tags = session.scalars(
@@ -1361,6 +1476,7 @@ class Message(TypeBase):
         Index("message_end_user_idx", "app_id", "from_source", "from_end_user_id"),
         Index("message_account_idx", "app_id", "from_source", "from_account_id"),
         Index("message_workflow_run_id_idx", "conversation_id", "workflow_run_id"),
+        Index("message_app_workflow_run_idx", "app_id", "workflow_run_id", "conversation_id"),
         Index("message_app_mode_idx", "app_mode"),
         Index("message_created_at_id_idx", "created_at", "id"),
     )
@@ -1922,6 +2038,8 @@ class EndUser(UserMixin, TypeBase):
         sa.PrimaryKeyConstraint("id", name="end_user_pkey"),
         sa.Index("end_user_session_id_idx", "session_id", "type"),
         sa.Index("end_user_tenant_session_id_idx", "tenant_id", "session_id", "type"),
+        sa.UniqueConstraint("tenant_id", "app_id", "type", "account_id", name="end_user_app_account_key"),
+        sa.Index("end_user_account_apps_idx", "account_id", "type", "tenant_id", "app_id", "id"),
     )
 
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False, default=None)
@@ -1938,6 +2056,8 @@ class EndUser(UserMixin, TypeBase):
     _is_anonymous: Mapped[bool] = mapped_column(
         "is_anonymous", sa.Boolean, nullable=False, server_default=sa.true(), default=True
     )
+    # Internal identity link; never include it in public DTOs or Passport claims.
+    account_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
 
     @property
     @override
@@ -2093,7 +2213,7 @@ class ApiToken(TypeBase):
       expressed with ``DatasetApiTokenBinding`` rows (a key with no binding rows can
       reach every dataset in the tenant — the default and the pre-scoping behavior; a
       key with binding rows is limited to exactly those datasets). Enforcement lives in
-      ``validate_dataset_token`` (controllers/service_api/wraps.py).
+      the dataset Service API admission service.
 
     """
 
@@ -2185,7 +2305,7 @@ class UploadFile(TypeBase):
     __tablename__ = "upload_files"
     __table_args__ = (
         sa.PrimaryKeyConstraint("id", name="upload_file_pkey"),
-        sa.Index("upload_file_tenant_idx", "tenant_id"),
+        sa.Index("upload_file_owner_idx", "tenant_id", "created_by_role", "created_by"),
     )
 
     # NOTE: The `id` field is generated within the application to minimize extra roundtrips
@@ -2202,7 +2322,7 @@ class UploadFile(TypeBase):
     size: Mapped[int] = mapped_column(sa.Integer, nullable=False)
     extension: Mapped[str] = mapped_column(String(255), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(255), nullable=True)
-    # The `created_by` field stores the ID of the entity that created this upload file.
+    # The `created_by` field stores the current owner; Guest migration can update this ID.
     #
     # If `created_by_role` is `ACCOUNT`, it corresponds to `Account.id`.
     # `END_USER` corresponds to `EndUser.id`; `DATASET_API_KEY` corresponds to `ApiToken.id`.
@@ -2310,6 +2430,25 @@ class MessageChain(TypeBase):
     )
 
 
+class AgentToolCall(TypedDict):
+    """One invocation in model order. Output is absent until execution completes."""
+
+    tool_call_id: str
+    tool_name: str
+    input: JsonValue
+    output: str | None
+    meta: Mapping[str, Any]
+
+
+class AgentToolCallData(TypedDict):
+    """Private process data for classic function calls with repeated names."""
+
+    fc_tool_calls_v1: list[AgentToolCall]
+
+
+_agent_tool_call_data = TypeAdapter(AgentToolCallData)
+
+
 class MessageAgentThought(TypeBase):
     __tablename__ = "message_agent_thoughts"
     __table_args__ = (
@@ -2361,6 +2500,22 @@ class MessageAgentThought(TypeBase):
     @property
     def tools(self) -> list[str]:
         return self.tool.split(";") if self.tool else []
+
+    @property
+    def ordered_tool_calls(self) -> list[AgentToolCall] | None:
+        """Read complete, aligned call records or fall back to legacy fields as a unit.
+
+        Process data is private. Unknown formats, partial records and mismatched
+        names cannot override the name-keyed projections or shift call positions.
+        """
+        if not self.tool_process_data:
+            return None
+        try:
+            data = _agent_tool_call_data.validate_json(self.tool_process_data, strict=True, extra="forbid")
+        except ValidationError:
+            return None
+        calls = data["fc_tool_calls_v1"]
+        return calls if calls and [call["tool_name"] for call in calls] == self.tools else None
 
     @property
     def tool_labels(self) -> dict[str, Any]:

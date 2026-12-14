@@ -1,7 +1,7 @@
 import json
 from collections.abc import Generator
-from dataclasses import dataclass
 from typing import cast
+from unittest.mock import create_autospec
 
 import pytest
 from pydantic import BaseModel
@@ -11,26 +11,18 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.plugin.backwards_invocation.base import BaseBackwardsInvocation
-from extensions.application_services.workflow import WorkflowExecutionDependencies
 from models import Account, Tenant, TenantAccountJoin
-from models.annotation_reply import AnnotationReplies
 from models.enums import EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser
 from models.workflow import Workflow
-from repositories.app.generation_repository import AppGenerationRepository
-from repositories.workflow.definition_repository import workflow_snapshot
-from services.app.generation.runtime import AppGenerationRuntime
-from services.plugin.app_invocation import PluginAppBackwardsInvocation
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.plugin.app_invocation import PluginAppInvocationService
+from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.model_factories import make_app, make_end_user, make_workflow
 
 
 class _Chunk(BaseModel):
     value: int
-
-
-@dataclass(eq=False, repr=False)
-class _DatabaseWithEngine:
-    engine: Engine
 
 
 class _EndUserProvisioner:
@@ -116,11 +108,17 @@ class TestBaseBackwardsInvocation:
         assert payload["error"] == ""
 
 
-class TestPluginAppBackwardsInvocation:
+class TestPluginAppInvocationService:
+    session: Session
+    session_factory: sessionmaker[Session]
+    sqlite_engine: Engine
+    end_users: _EndUserProvisioner
+    knowledge_retrieval: KnowledgeRetriever
+    service: PluginAppInvocationService
+
     @pytest.fixture(autouse=True)
     def _real_sessions(
         self,
-        mocker: MockerFixture,
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
         sqlite_engine: Engine,
@@ -129,7 +127,13 @@ class TestPluginAppBackwardsInvocation:
         self.session_factory = sqlite_session_factory
         self.sqlite_engine = sqlite_engine
         self.end_users = _EndUserProvisioner()
-        mocker.patch("services.plugin.app_invocation.create_session", side_effect=sqlite_session_factory)
+        self.knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
+        self.service = PluginAppInvocationService(
+            session_factory=sqlite_session_factory,
+            execution_driver=WorkflowRunAgg.run,
+            end_users=self.end_users,
+            knowledge_retrieval=self.knowledge_retrieval,
+        )
 
     def test_fetch_app_info_workflow_path(self, mocker: MockerFixture) -> None:
         variable = {"type": "text-input", "variable": "foo", "label": "Foo", "required": False}
@@ -137,14 +141,14 @@ class TestPluginAppBackwardsInvocation:
         workflow.features = json.dumps({"feature": "v"})
         workflow.graph = json.dumps({"nodes": [{"data": {"type": "start", "variables": [variable]}}]})
         app = _app(mode=AppMode.WORKFLOW)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_app", return_value=app)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_workflow", return_value=workflow)
+        mocker.patch.object(self.service, "_get_app", return_value=app)
+        mocker.patch.object(self.service, "_get_workflow", return_value=workflow)
         mapper = mocker.patch(
             "services.plugin.app_invocation.get_parameters_from_feature_dict",
             return_value={"mapped": True},
         )
 
-        result = PluginAppBackwardsInvocation.fetch_app_info("app-1", "tenant-1")
+        result = self.service.fetch_app_info("app-1", "tenant-1")
 
         assert result == {"data": {"mapped": True}}
         mapper.assert_called_once_with(features_dict={"feature": "v"}, user_input_form=[{"text-input": variable}])
@@ -152,14 +156,14 @@ class TestPluginAppBackwardsInvocation:
     def test_fetch_app_info_model_config_path(self, mocker: MockerFixture) -> None:
         model_config_dict = {"user_input_form": [{"name": "bar"}], "k": "v"}
         app = _app(mode=AppMode.COMPLETION)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_app", return_value=app)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_app_model_config_dict", return_value=model_config_dict)
+        mocker.patch.object(self.service, "_get_app", return_value=app)
+        mocker.patch.object(self.service, "_get_app_model_config_dict", return_value=model_config_dict)
         mocker.patch(
             "services.plugin.app_invocation.get_parameters_from_feature_dict",
             return_value={"mapped": True},
         )
 
-        result = PluginAppBackwardsInvocation.fetch_app_info("app-1", "tenant-1")
+        result = self.service.fetch_app_info("app-1", "tenant-1")
 
         assert result["data"] == {"mapped": True}
 
@@ -173,18 +177,16 @@ class TestPluginAppBackwardsInvocation:
             (AppMode.COMPLETION, "invoke_completion_app"),
         ],
     )
-    def test_invoke_app_routes_by_mode(
-        self, mocker: MockerFixture, mode: AppMode, route_method: str, *, workflow_runtime: AppGenerationRuntime
-    ) -> None:
+    def test_invoke_app_routes_by_mode(self, mocker: MockerFixture, mode: AppMode, route_method: str) -> None:
         app = _app(mode=mode)
         user = _end_user()
         workflow = _workflow()
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_app", return_value=app)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_user", return_value=user)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_workflow", return_value=workflow)
-        route = mocker.patch.object(PluginAppBackwardsInvocation, route_method, return_value={"routed": True})
+        mocker.patch.object(self.service, "_get_app", return_value=app)
+        mocker.patch.object(self.service, "_get_user", return_value=user)
+        mocker.patch.object(self.service, "_get_workflow", return_value=workflow)
+        route = mocker.patch.object(self.service, route_method, return_value={"routed": True})
 
-        result = PluginAppBackwardsInvocation.invoke_app(
+        result = self.service.invoke_app(
             app_id="app",
             user_id="user",
             tenant_id="tenant",
@@ -194,25 +196,22 @@ class TestPluginAppBackwardsInvocation:
             inputs={"x": 1},
             files=[],
             session=self.session,
-            end_users=self.end_users,
-            runtime=workflow_runtime,
         )
 
         assert result == {"routed": True}
         assert route.call_count == 1
+        assert self.service._knowledge_retrieval is self.knowledge_retrieval
 
-    def test_invoke_app_uses_end_user_when_user_id_missing(
-        self, mocker: MockerFixture, *, workflow_runtime: AppGenerationRuntime
-    ) -> None:
+    def test_invoke_app_uses_end_user_when_user_id_missing(self, mocker: MockerFixture) -> None:
         app = _app(mode=AppMode.WORKFLOW)
         end_user = _end_user()
         workflow = _workflow()
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_app", return_value=app)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_workflow", return_value=workflow)
+        mocker.patch.object(self.service, "_get_app", return_value=app)
+        mocker.patch.object(self.service, "_get_workflow", return_value=workflow)
         self.end_users.result = end_user
-        route = mocker.patch.object(PluginAppBackwardsInvocation, "invoke_workflow_app", return_value={"ok": True})
+        route = mocker.patch.object(self.service, "invoke_workflow_app", return_value={"ok": True})
 
-        result = PluginAppBackwardsInvocation.invoke_app(
+        result = self.service.invoke_app(
             app_id="app",
             user_id="",
             tenant_id="tenant",
@@ -222,8 +221,6 @@ class TestPluginAppBackwardsInvocation:
             inputs={},
             files=[],
             session=self.session,
-            end_users=self.end_users,
-            runtime=workflow_runtime,
         )
 
         assert result == {"ok": True}
@@ -231,14 +228,12 @@ class TestPluginAppBackwardsInvocation:
         assert route.call_args.args[1] is workflow
         assert route.call_args.args[2] is end_user
 
-    def test_invoke_app_missing_query_for_chat_raises(
-        self, mocker: MockerFixture, *, workflow_runtime: AppGenerationRuntime
-    ) -> None:
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_app", return_value=_app(mode=AppMode.CHAT))
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_user", return_value=_end_user())
+    def test_invoke_app_missing_query_for_chat_raises(self, mocker: MockerFixture) -> None:
+        mocker.patch.object(self.service, "_get_app", return_value=_app(mode=AppMode.CHAT))
+        mocker.patch.object(self.service, "_get_user", return_value=_end_user())
 
         with pytest.raises(ValueError, match="missing query"):
-            PluginAppBackwardsInvocation.invoke_app(
+            self.service.invoke_app(
                 app_id="app",
                 user_id="user",
                 tenant_id="tenant",
@@ -248,22 +243,18 @@ class TestPluginAppBackwardsInvocation:
                 inputs={},
                 files=[],
                 session=self.session,
-                end_users=self.end_users,
-                runtime=workflow_runtime,
             )
 
-    def test_invoke_app_unexpected_mode_raises(
-        self, mocker: MockerFixture, *, workflow_runtime: AppGenerationRuntime
-    ) -> None:
+    def test_invoke_app_unexpected_mode_raises(self, mocker: MockerFixture) -> None:
         mocker.patch.object(
-            PluginAppBackwardsInvocation,
+            self.service,
             "_get_app",
             return_value=_app(mode=cast(AppMode, "other")),
         )
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_user", return_value=_end_user())
+        mocker.patch.object(self.service, "_get_user", return_value=_end_user())
 
         with pytest.raises(ValueError, match="unexpected app type"):
-            PluginAppBackwardsInvocation.invoke_app(
+            self.service.invoke_app(
                 app_id="app",
                 user_id="user",
                 tenant_id="tenant",
@@ -273,30 +264,31 @@ class TestPluginAppBackwardsInvocation:
                 inputs={},
                 files=[],
                 session=self.session,
-                end_users=self.end_users,
-                runtime=workflow_runtime,
             )
 
     @pytest.mark.parametrize(
-        ("mode", "generator_path"),
+        ("mode", "generator_path", "expected_constructor_kwargs"),
         [
-            (AppMode.AGENT_CHAT, "services.plugin.app_invocation.AgentChatAppGenerator.generate"),
-            (AppMode.CHAT, "services.plugin.app_invocation.ChatAppGenerator.generate"),
+            (
+                AppMode.AGENT_CHAT,
+                "services.plugin.app_invocation.AgentChatAppGenerator",
+                {"execution_driver": WorkflowRunAgg.run},
+            ),
+            (AppMode.CHAT, "services.plugin.app_invocation.ChatAppGenerator", {}),
         ],
     )
     def test_invoke_chat_app_agent_and_chat(
-        self, mocker: MockerFixture, mode: AppMode, generator_path: str, *, workflow_runtime: AppGenerationRuntime
+        self,
+        mocker: MockerFixture,
+        mode: AppMode,
+        generator_path: str,
+        expected_constructor_kwargs: dict[str, object],
     ) -> None:
         app = _app(mode=mode)
-        agent_generator = None
-        if mode is AppMode.AGENT_CHAT:
-            agent_generator = mocker.patch("services.plugin.app_invocation.AgentChatAppGenerator")
-            spy = agent_generator.return_value.generate
-            spy.return_value = {"result": "ok"}
-        else:
-            spy = mocker.patch(generator_path, return_value={"result": "ok"})
+        generator = mocker.patch(generator_path)
+        generator.return_value.generate.return_value = {"result": "ok"}
 
-        result = PluginAppBackwardsInvocation.invoke_chat_app(
+        result = self.service.invoke_chat_app(
             app=app,
             user=_end_user(),
             conversation_id="conv-1",
@@ -305,33 +297,27 @@ class TestPluginAppBackwardsInvocation:
             inputs={"k": "v"},
             files=[],
             session=self.session,
-            runtime=workflow_runtime,
         )
 
         assert result == {"result": "ok"}
-        assert spy.call_count == 1
-        if agent_generator is not None:
-            assert agent_generator.call_args.kwargs["tool_invoker"] is workflow_runtime.agent_tool_invoker
+        generator.assert_called_once_with(
+            **expected_constructor_kwargs,
+            knowledge_retrieval=self.knowledge_retrieval,
+        )
+        generator.return_value.generate.assert_called_once()
 
-    def test_invoke_chat_app_advanced_chat_injects_pause_state_config(
-        self, mocker: MockerFixture, *, workflow_runtime: AppGenerationRuntime
-    ) -> None:
+    def test_invoke_chat_app_advanced_chat_injects_pause_state_config(self, mocker: MockerFixture) -> None:
         workflow = _workflow()
         workflow.created_by = "owner-id"
 
         app = _app(mode=AppMode.ADVANCED_CHAT)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_workflow", return_value=workflow)
+        mocker.patch.object(self.service, "_get_workflow", return_value=workflow)
 
-        mocker.patch(
-            "services.plugin.app_invocation.db",
-            _DatabaseWithEngine(self.sqlite_engine),
-        )
-        generator_factory = mocker.patch("services.plugin.app_invocation.AdvancedChatAppGenerator")
-        generator_spy = generator_factory.return_value.generate
-        generator_spy.return_value = {"result": "ok"}
+        generator = mocker.patch("services.plugin.app_invocation.AdvancedChatAppGenerator")
+        generator.return_value.generate.return_value = {"result": "ok"}
         session = self.session
 
-        result = PluginAppBackwardsInvocation.invoke_chat_app(
+        result = self.service.invoke_chat_app(
             app=app,
             user=_end_user(),
             conversation_id="conv-1",
@@ -340,25 +326,25 @@ class TestPluginAppBackwardsInvocation:
             inputs={"k": "v"},
             files=[],
             session=session,
-            runtime=workflow_runtime,
         )
 
         assert result == {"result": "ok"}
-        assert generator_factory.call_args.kwargs["runtime"] is workflow_runtime
-        assert generator_factory.call_args.kwargs["execution_driver"] is workflow_runtime.execution_driver
-        call_kwargs = generator_spy.call_args.kwargs
-        assert "session" not in call_kwargs
+        generator.assert_called_once_with(
+            execution_driver=WorkflowRunAgg.run,
+            knowledge_retrieval=self.knowledge_retrieval,
+        )
+        call_kwargs = generator.return_value.generate.call_args.kwargs
+        assert call_kwargs["session"] is session
         pause_state_config = call_kwargs.get("pause_state_config")
         assert isinstance(pause_state_config, PauseStateLayerConfig)
+        assert pause_state_config.session_factory is self.session_factory
         assert pause_state_config.state_owner_user_id == "owner-id"
 
-    def test_invoke_chat_app_advanced_chat_without_workflow_raises(
-        self, mocker: MockerFixture, *, workflow_runtime: AppGenerationRuntime
-    ) -> None:
+    def test_invoke_chat_app_advanced_chat_without_workflow_raises(self, mocker: MockerFixture) -> None:
         app = _app(mode=AppMode.ADVANCED_CHAT)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_workflow", return_value=None)
+        mocker.patch.object(self.service, "_get_workflow", return_value=None)
         with pytest.raises(ValueError, match="unexpected app type"):
-            PluginAppBackwardsInvocation.invoke_chat_app(
+            self.service.invoke_chat_app(
                 app=app,
                 user=_end_user(),
                 conversation_id="conv-1",
@@ -367,13 +353,12 @@ class TestPluginAppBackwardsInvocation:
                 inputs={},
                 files=[],
                 session=self.session,
-                runtime=workflow_runtime,
             )
 
-    def test_invoke_chat_app_unexpected_mode_raises(self, *, workflow_runtime: AppGenerationRuntime) -> None:
+    def test_invoke_chat_app_unexpected_mode_raises(self) -> None:
         app = _app(mode=cast(AppMode, "invalid"))
         with pytest.raises(ValueError, match="unexpected app type"):
-            PluginAppBackwardsInvocation.invoke_chat_app(
+            self.service.invoke_chat_app(
                 app=app,
                 user=_end_user(),
                 conversation_id="conv-1",
@@ -382,52 +367,44 @@ class TestPluginAppBackwardsInvocation:
                 inputs={},
                 files=[],
                 session=self.session,
-                runtime=workflow_runtime,
             )
 
-    def test_invoke_workflow_app_injects_pause_state_config(
-        self, mocker: MockerFixture, *, workflow_runtime: AppGenerationRuntime
-    ) -> None:
+    def test_invoke_workflow_app_injects_pause_state_config(self, mocker: MockerFixture) -> None:
         workflow = _workflow()
         workflow.created_by = "owner-id"
 
         app = _app(mode=AppMode.WORKFLOW)
 
-        mocker.patch(
-            "services.plugin.app_invocation.db",
-            _DatabaseWithEngine(self.sqlite_engine),
-        )
-        generator_factory = mocker.patch("services.plugin.app_invocation.WorkflowAppGenerator")
-        generator_spy = generator_factory.return_value.generate
-        generator_spy.return_value = {"result": "ok"}
+        generator = mocker.patch("services.plugin.app_invocation.WorkflowAppGenerator")
+        generator.return_value.generate.return_value = {"result": "ok"}
 
-        result = PluginAppBackwardsInvocation.invoke_workflow_app(
+        result = self.service.invoke_workflow_app(
             app=app,
-            workflow=workflow_snapshot(workflow),
+            workflow=workflow,
             user=_end_user(),
             stream=False,
             inputs={"k": "v"},
             files=[],
-            runtime=workflow_runtime,
         )
 
         assert result == {"result": "ok"}
-        assert generator_factory.call_args.kwargs["runtime"] is workflow_runtime
-        assert generator_factory.call_args.kwargs["execution_driver"] is workflow_runtime.execution_driver
-        call_kwargs = generator_spy.call_args.kwargs
+        generator.assert_called_once_with(
+            execution_driver=WorkflowRunAgg.run,
+            knowledge_retrieval=self.knowledge_retrieval,
+        )
+        call_kwargs = generator.return_value.generate.call_args.kwargs
         pause_state_config = call_kwargs.get("pause_state_config")
         assert isinstance(pause_state_config, PauseStateLayerConfig)
+        assert pause_state_config.session_factory is self.session_factory
         assert pause_state_config.state_owner_user_id == "owner-id"
 
-    def test_invoke_app_workflow_without_workflow_raises(
-        self, mocker: MockerFixture, *, workflow_runtime: AppGenerationRuntime
-    ) -> None:
+    def test_invoke_app_workflow_without_workflow_raises(self, mocker: MockerFixture) -> None:
         app = _app(mode=AppMode.WORKFLOW)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_app", return_value=app)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_user", return_value=_end_user())
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_workflow", return_value=None)
+        mocker.patch.object(self.service, "_get_app", return_value=app)
+        mocker.patch.object(self.service, "_get_user", return_value=_end_user())
+        mocker.patch.object(self.service, "_get_workflow", return_value=None)
         with pytest.raises(ValueError, match="unexpected app type"):
-            PluginAppBackwardsInvocation.invoke_app(
+            self.service.invoke_app(
                 app_id="app",
                 user_id="user",
                 tenant_id="tenant",
@@ -437,34 +414,25 @@ class TestPluginAppBackwardsInvocation:
                 inputs={},
                 files=[],
                 session=self.session,
-                end_users=self.end_users,
-                runtime=workflow_runtime,
             )
 
-    def test_invoke_completion_app(
-        self,
-        workflow_runtime: WorkflowExecutionDependencies,
-        mocker: MockerFixture,
-        app_records: AppGenerationRepository,
-        annotation_replies: AnnotationReplies,
-    ) -> None:
-        spy = mocker.patch("services.plugin.app_invocation.CompletionAppGenerator.generate", return_value={"ok": 1})
+    def test_invoke_completion_app(self, mocker: MockerFixture) -> None:
+        generator = mocker.patch("services.plugin.app_invocation.CompletionAppGenerator")
+        generator.return_value.generate.return_value = {"ok": 1}
         app = _app(mode=AppMode.COMPLETION)
 
-        result = PluginAppBackwardsInvocation.invoke_completion_app(
+        result = self.service.invoke_completion_app(
             app,
             _end_user(),
             False,
             {"x": 1},
             [],
             self.session,
-            records=app_records,
-            annotations=annotation_replies,
-            retrieval=workflow_runtime.retrieval,
         )
 
         assert result == {"ok": 1}
-        assert spy.call_count == 1
+        generator.assert_called_once_with(knowledge_retrieval=self.knowledge_retrieval)
+        generator.return_value.generate.assert_called_once()
 
     def test_get_user_returns_end_user(self) -> None:
         app = _app()
@@ -480,7 +448,7 @@ class TestPluginAppBackwardsInvocation:
         self.session.add(end_user)
         self.session.commit()
 
-        user = PluginAppBackwardsInvocation._get_user("uid", app)
+        user = self.service._get_user("uid", app)
 
         assert isinstance(user, EndUser)
         assert user.id == "uid"
@@ -501,7 +469,7 @@ class TestPluginAppBackwardsInvocation:
         self.session.add(end_user)
         self.session.commit()
 
-        user = PluginAppBackwardsInvocation._get_user("wecom-sender-1", app)
+        user = self.service._get_user("wecom-sender-1", app)
 
         assert user.id == "session-user"
 
@@ -520,7 +488,7 @@ class TestPluginAppBackwardsInvocation:
         self.session.commit()
 
         with pytest.raises(ValueError, match="user not found"):
-            PluginAppBackwardsInvocation._get_user("uid", app)
+            self.service._get_user("uid", app)
 
     def test_get_user_rejects_nonmatching_session_id(self) -> None:
         app = _app()
@@ -537,7 +505,7 @@ class TestPluginAppBackwardsInvocation:
         self.session.commit()
 
         with pytest.raises(ValueError, match="user not found"):
-            PluginAppBackwardsInvocation._get_user("wecom-sender-1", app)
+            self.service._get_user("wecom-sender-1", app)
 
     def test_get_user_falls_back_to_account_user(self) -> None:
         app = _app()
@@ -549,7 +517,7 @@ class TestPluginAppBackwardsInvocation:
         self.session.add_all([tenant, account, membership])
         self.session.commit()
 
-        user = PluginAppBackwardsInvocation._get_user(account.id, app)
+        user = self.service._get_user(account.id, app)
 
         assert user.id == "account-user"
 
@@ -564,7 +532,7 @@ class TestPluginAppBackwardsInvocation:
         self.session.commit()
 
         with pytest.raises(ValueError, match="user not found"):
-            PluginAppBackwardsInvocation._get_user(account.id, app)
+            self.service._get_user(account.id, app)
 
     def test_get_user_raises_when_user_not_found(self) -> None:
         app = _app()
@@ -581,21 +549,19 @@ class TestPluginAppBackwardsInvocation:
         self.session.commit()
 
         with pytest.raises(ValueError, match="user not found"):
-            PluginAppBackwardsInvocation._get_user("uid", app)
+            self.service._get_user("uid", app)
 
-    def test_invoke_app_creates_end_user_for_unknown_external_user_id(
-        self, mocker: MockerFixture, *, workflow_runtime: AppGenerationRuntime
-    ) -> None:
+    def test_invoke_app_creates_end_user_for_unknown_external_user_id(self, mocker: MockerFixture) -> None:
         app = _app(mode=AppMode.WORKFLOW)
         end_user = _end_user(session_id="wecom-sender-1")
         workflow = _workflow()
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_app", return_value=app)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_workflow", return_value=workflow)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_user", side_effect=ValueError("user not found"))
+        mocker.patch.object(self.service, "_get_app", return_value=app)
+        mocker.patch.object(self.service, "_get_workflow", return_value=workflow)
+        mocker.patch.object(self.service, "_get_user", side_effect=ValueError("user not found"))
         self.end_users.result = end_user
-        route = mocker.patch.object(PluginAppBackwardsInvocation, "invoke_workflow_app", return_value={"ok": True})
+        route = mocker.patch.object(self.service, "invoke_workflow_app", return_value={"ok": True})
 
-        result = PluginAppBackwardsInvocation.invoke_app(
+        result = self.service.invoke_app(
             app_id="app",
             user_id="wecom-sender-1",
             tenant_id="tenant",
@@ -605,8 +571,6 @@ class TestPluginAppBackwardsInvocation:
             inputs={},
             files=[],
             session=self.session,
-            end_users=self.end_users,
-            runtime=workflow_runtime,
         )
 
         assert result == {"ok": True}
@@ -618,7 +582,7 @@ class TestPluginAppBackwardsInvocation:
         self.session.add(app_obj)
         self.session.commit()
 
-        result = PluginAppBackwardsInvocation._get_app("app", "tenant")
+        result = self.service._get_app("app", "tenant")
         assert result.id == app_obj.id
         assert result.tenant_id == app_obj.tenant_id
 
@@ -627,16 +591,16 @@ class TestPluginAppBackwardsInvocation:
         self.session.commit()
 
         with pytest.raises(ValueError, match="app not found"):
-            PluginAppBackwardsInvocation._get_app("app", "tenant")
+            self.service._get_app("app", "tenant")
 
     def test_get_app_raises_when_query_fails(self) -> None:
-        def fail_query(*_args, **_kwargs) -> None:
+        def fail_query(*_args: object, **_kwargs: object) -> None:
             raise RuntimeError("db down")
 
         event.listen(self.sqlite_engine, "before_cursor_execute", fail_query, once=True)
 
         with pytest.raises(ValueError, match="app not found"):
-            PluginAppBackwardsInvocation._get_app("app", "tenant")
+            self.service._get_app("app", "tenant")
 
     def test_get_workflow_stays_inside_app_boundary(self) -> None:
         workflow = _workflow()
@@ -645,7 +609,7 @@ class TestPluginAppBackwardsInvocation:
         self.session.commit()
         app = _app(workflow_id="workflow-1")
 
-        result = PluginAppBackwardsInvocation._get_workflow(app)
+        result = self.service._get_workflow(app)
         assert result is not None
         assert result.id == workflow.id
         assert result.tenant_id == app.tenant_id
@@ -656,7 +620,7 @@ class TestPluginAppBackwardsInvocation:
         self.session.commit()
         app = _app(app_id=workflow.app_id, tenant_id="tenant-1", workflow_id=workflow.id)
 
-        assert PluginAppBackwardsInvocation._get_workflow(app) is None
+        assert self.service._get_workflow(app) is None
 
     def test_get_workflow_rejects_workflow_from_another_app(self) -> None:
         workflow = _workflow(app_id="other-app")
@@ -664,7 +628,7 @@ class TestPluginAppBackwardsInvocation:
         self.session.commit()
         app = _app(app_id="app-1", tenant_id=workflow.tenant_id, workflow_id=workflow.id)
 
-        assert PluginAppBackwardsInvocation._get_workflow(app) is None
+        assert self.service._get_workflow(app) is None
 
     def test_get_app_model_config_dict_uses_explicit_session_for_annotation_reply(self, mocker: MockerFixture) -> None:
         annotation_reply = {"enabled": False}
@@ -678,7 +642,7 @@ class TestPluginAppBackwardsInvocation:
         )
         app = _app(app_model_config_id="config-1")
 
-        result = PluginAppBackwardsInvocation._get_app_model_config_dict(app)
+        result = self.service._get_app_model_config_dict(app)
 
         assert result is not None
         assert result["user_input_form"] == [{"name": "bar"}]
@@ -694,4 +658,4 @@ class TestPluginAppBackwardsInvocation:
         self.session.commit()
         app = _app(app_model_config_id=app_model_config.id)
 
-        assert PluginAppBackwardsInvocation._get_app_model_config_dict(app) is None
+        assert self.service._get_app_model_config_dict(app) is None

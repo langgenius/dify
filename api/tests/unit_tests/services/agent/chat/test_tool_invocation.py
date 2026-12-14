@@ -9,6 +9,12 @@ from dify_trace_sdk.events import ToolInvoked, TraceCorrelation, TraceEvent
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.entities import AgentScratchpadUnit
+from core.app.app_config.entities import (
+    EasyUIBasedAppConfig,
+    EasyUIBasedAppModelConfigFrom,
+    ModelConfigEntity,
+    PromptTemplateEntity,
+)
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, InvokeFrom
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
@@ -22,9 +28,9 @@ from core.tools.entities.tool_entities import (
     ToolInvokeMeta,
     ToolProviderType,
 )
-from extensions.application_services.workflow import build_workflow_execution_dependencies
+from extensions.application_services.workflow import _SessionBoundAgentToolInvoker
 from graphon.model_runtime.entities import PromptMessage
-from models.model import Message
+from models.model import AppMode, Message
 from services.agent.chat.cot_runner import CotAgentRunner
 from services.agent.chat.ports import AgentToolInvoker
 from services.app.generation.ports import AgentMessageRecords, MessageFileWriter
@@ -120,7 +126,7 @@ def test_session_bound_invoker_consumes_lazy_messages_before_closing_session(
     fail_after_first_message: bool,
 ) -> None:
     tool_sessions: sessionmaker[Session] = sessionmaker(class_=_TrackingSession)
-    invoker = build_workflow_execution_dependencies(tool_sessions).agent_tool_invoker
+    invoker = _SessionBoundAgentToolInvoker(tool_sessions)
     tool = _LazyTool(fail_after_first_message=fail_after_first_message)
     emitter = _RecordingEmitter()
 
@@ -243,6 +249,15 @@ def test_cot_runner_invokes_tool_through_injected_port() -> None:
     records: AgentMessageRecords = create_autospec(AgentMessageRecords, instance=True, spec_set=True)
     queue_manager: AppQueueManager = create_autospec(AppQueueManager, instance=True, spec_set=True)
     application_generate_entity = AgentChatAppGenerateEntity(
+        app_config=EasyUIBasedAppConfig(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            app_mode=AppMode.AGENT_CHAT,
+            app_model_config_from=EasyUIBasedAppModelConfigFrom.ARGS,
+            app_model_config_dict={},
+            model=ModelConfigEntity(provider="openai", model="gpt-4o-mini"),
+            prompt_template=PromptTemplateEntity(prompt_type=PromptTemplateEntity.PromptType.SIMPLE),
+        ),
         model_conf=make_model_config(provider="openai", model="gpt-4o-mini", mode="chat"),
         task_id="task-1",
         inputs={},

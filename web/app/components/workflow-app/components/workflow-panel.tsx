@@ -1,16 +1,27 @@
 import type { PanelProps } from '@/app/components/workflow/panel'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useAtomValue, useSetAtom } from 'jotai'
 import dynamic from 'next/dynamic'
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useState } from 'react'
+import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
+import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
 import {
   isChatflowAtom,
   workflowAppIdentityAtom,
 } from '@/app/components/workflow/editor-resource/state'
 import Panel from '@/app/components/workflow/panel'
 import CommentsPanel from '@/app/components/workflow/panel/comments-panel'
-import { useStore } from '@/app/components/workflow/store'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { userProfileQueryOptions } from '@/features/account-profile/client'
+import BuilderFixButton from '@/features/dify-builder/fix-button'
+import {
+  difyBuilderAvailableAtom,
+  difyBuilderCanStartFixAtom,
+  difyBuilderStartRunFixAtom,
+} from '@/features/dify-builder/state'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
+import { getAppACLCapabilities } from '@/utils/permission'
 
 const MessageLogModal = dynamic(() => import('@/app/components/base/message-log-modal'), {
   ssr: false,
@@ -43,21 +54,59 @@ const GlobalVariablePanel = dynamic(
 const WorkflowPanelOnLeft = ({ appId }: { appId: string }) => {
   const messageLogItem = useStore((state) => state.messageLogItem)
   const setMessageLogItem = useStore((state) => state.setMessageLogItem)
-  return (
-    <>
-      {messageLogItem && (
-        <MessageLogModal
-          appId={appId}
-          fixedWidth
-          width={400}
-          currentLogItem={messageLogItem}
-          onCancel={() => setMessageLogItem(undefined)}
-        />
-      )}
-    </>
-  )
+  const [hasOpenedMessageLog, setHasOpenedMessageLog] = useState(() => Boolean(messageLogItem))
+
+  if (messageLogItem && !hasOpenedMessageLog) setHasOpenedMessageLog(true)
+
+  return hasOpenedMessageLog ? (
+    <MessageLogModal
+      open={Boolean(messageLogItem)}
+      appId={appId}
+      fixedWidth
+      width={400}
+      currentLogItem={messageLogItem}
+      onCancel={() => setMessageLogItem(undefined)}
+    />
+  ) : null
 }
-const WorkflowPanelOnRight = () => {
+// Mirrors the Evaluation entry in the app sidebar, minus Custom Evaluator workflows.
+const useEvaluationHref = (appId: string) => {
+  const { data: appDetail } = useSuspenseQuery(
+    consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
+  )
+  const { data: isEvaluationVisible = false } = useQuery(
+    consoleQuery.features.get.queryOptions({ select: selectEvaluationEntryVisible }),
+  )
+  const { data: currentUserId } = useQuery({
+    ...userProfileQueryOptions(),
+    select: (data) => data.profile.id,
+  })
+  const { data: isRbacEnabled } = useQuery({
+    ...systemFeaturesQueryOptions(),
+    select: (data) => data.rbac_enabled,
+  })
+  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  // Test Run only needs canTestAndRun, but the Evaluation page requires canViewLayout.
+  const { canViewLayout } = getAppACLCapabilities(appDetail.permission_keys, {
+    currentUserId,
+    resourceMaintainer: appDetail.maintainer,
+    workspacePermissionKeys,
+    isRbacEnabled,
+  })
+  const canGuideToEvaluation =
+    appDetail.mode === 'workflow' &&
+    appDetail.workflow_kind !== 'evaluation' &&
+    isEvaluationVisible &&
+    canViewLayout
+
+  return canGuideToEvaluation ? `/app/${appId}/evaluation` : undefined
+}
+
+const WorkflowPanelOnRight = ({ appId }: { appId: string }) => {
+  const evaluationHref = useEvaluationHref(appId)
+  const difyBuilderAvailable = useAtomValue(difyBuilderAvailableAtom)
+  const canStartFix = useAtomValue(difyBuilderCanStartFixAtom)
+  const startRunFix = useSetAtom(difyBuilderStartRunFixAtom)
   const isChatflow = useAtomValue(isChatflowAtom)
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
   const showDebugAndPreviewPanel = useStore((s) => s.showDebugAndPreviewPanel)
@@ -70,7 +119,21 @@ const WorkflowPanelOnRight = () => {
       {historyWorkflowData && !isChatflow && <Record />}
       {historyWorkflowData && isChatflow && <ChatRecord />}
       {showDebugAndPreviewPanel && isChatflow && <DebugAndPreview />}
-      {showDebugAndPreviewPanel && !isChatflow && <WorkflowPreview />}
+      {showDebugAndPreviewPanel && !isChatflow && (
+        <WorkflowPreview
+          evaluationHref={evaluationHref}
+          renderFailureActions={
+            difyBuilderAvailable && !historyWorkflowData
+              ? (runId) => (
+                  <BuilderFixButton
+                    disabled={!canStartFix}
+                    onClick={() => void startRunFix(runId)}
+                  />
+                )
+              : undefined
+          }
+        />
+      )}
       {showChatVariablePanel && isChatflow && <ChatVariablePanel />}
       {showGlobalVariablePanel && <GlobalVariablePanel />}
       {controlMode === 'comment' && <CommentsPanel />}
@@ -92,7 +155,7 @@ const WorkflowPanel = () => {
     return {
       components: {
         left: <WorkflowPanelOnLeft appId={appId} />,
-        right: <WorkflowPanelOnRight />,
+        right: <WorkflowPanelOnRight appId={appId} />,
       },
       versionHistoryPanelProps,
     }

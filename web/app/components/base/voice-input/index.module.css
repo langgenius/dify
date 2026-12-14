@@ -10,3 +10,9 @@
   background-clip: text;
   color: transparent;
 }
+
+:global(html[data-theme='dark']) .convert {
+  background: linear-gradient(91.92deg, #6694ff -1.74%, #36bffa 75.74%);
+  background-clip: text;
+  color: transparent;
+}

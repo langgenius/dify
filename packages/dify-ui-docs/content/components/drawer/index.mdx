@@ -1,0 +1,98 @@
+---
+title: Drawer
+description: A panel that slides in from a screen edge and dismisses with a swipe.
+---
+
+import { DrawerBottomSheetDemo } from './demos/bottom-sheet'
+import { DrawerHeroDemo } from './demos/hero'
+import { DrawerNonModalDemo } from './demos/non-modal'
+import { DrawerPayloadDemo } from './demos/payload'
+
+<Demo preview={<DrawerHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Drawer` for a side panel or bottom sheet that follows the drawer model: it slides in from an edge and the user can swipe it away. A centered modal task uses `Dialog`.
+- Set `swipeDirection` to the edge the drawer dismisses toward. It defaults to `down` for a bottom sheet; `right` and `left` make full-height side panels, and `DrawerPopup` styles each direction from `data-swipe-direction`.
+- Compose `DrawerPortal`, `DrawerBackdrop`, `DrawerViewport` and `DrawerPopup` explicitly. Put the panel's content in `DrawerContent`, which scrolls and lets mouse users select text without starting a swipe.
+- Every drawer has a `DrawerTitle`, which names it. Add a `DrawerDescription` when a sentence of context helps.
+- `DrawerClose` is unstyled. Compose it with `IconButton` and an `aria-label` for the corner close icon of a side panel, or with `Button` for a footer action. A bottom sheet with a handle needs no visible close icon; keep a visually hidden `DrawerClose` so screen reader users, who cannot swipe, still have a way out.
+- Use `DrawerTrigger` under the root for a dedicated button. Items of a list open one drawer at the list by passing `payload`; a trigger outside the root connects through `createDrawerHandle`, and controlled `open` is for open state another owner must observe.
+- Set `modal={false}` for a panel the user works beside, such as a detail view next to the page. Pair it with `disablePointerDismissal` when clicks on the page should not close it.
+
+## Anatomy
+
+```tsx
+import {
+  Drawer,
+  DrawerBackdrop,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerPopup,
+  DrawerPortal,
+  DrawerTitle,
+  DrawerTrigger,
+  DrawerViewport,
+} from '@langgenius/dify-ui/drawer'
+```
+
+```tsx
+<Drawer>
+  <DrawerTrigger />
+  <DrawerPortal>
+    <DrawerBackdrop />
+    <DrawerViewport>
+      <DrawerPopup>
+        <DrawerContent>
+          <DrawerTitle />
+          <DrawerDescription />
+          <DrawerClose />
+        </DrawerContent>
+      </DrawerPopup>
+    </DrawerViewport>
+  </DrawerPortal>
+</Drawer>
+```
+
+`DrawerSwipeArea`, `DrawerProvider`, `DrawerIndent`, `DrawerIndentBackground` and `DrawerVirtualKeyboardProvider` add swipe-to-open, the indent effect and software keyboard handling from Base UI.
+
+## Examples
+
+### Bottom sheet
+
+Without `swipeDirection`, the drawer is a bottom sheet that the user swipes down to dismiss. A decorative handle at the top hints at the gesture, so the visible close icon is dropped and a visually hidden `DrawerClose` remains for screen readers.
+
+<Demo preview={<DrawerBottomSheetDemo />}>
+  <include meta='title="bottom-sheet.tsx"'>./demos/bottom-sheet.tsx</include>
+</Demo>
+
+### One drawer for a list of items
+
+A list whose items open the same drawer renders one `Drawer` around the list. Each `DrawerTrigger` carries its item as `payload`, and the drawer reads the payload of the trigger that opened it.
+
+<Demo preview={<DrawerPayloadDemo />}>
+  <include meta='title="payload.tsx"'>./demos/payload.tsx</include>
+</Demo>
+
+### Non-modal panel
+
+With `modal={false}` and `disablePointerDismissal`, the page behind stays interactive and clicks on it leave the panel open. Without a backdrop, the viewport passes pointer events through to the page.
+
+<Demo preview={<DrawerNonModalDemo />}>
+  <include meta='title="non-modal.tsx"'>./demos/non-modal.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                    | Action                                                                                         |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `Enter`, `Space`       | Opens the drawer from a focused trigger.                                                       |
+| `Tab`, `Shift` + `Tab` | Moves focus between the drawer's controls. Focus stays inside a modal drawer while it is open. |
+| `Escape`               | Closes the drawer and returns focus to the trigger.                                            |
+
+## API reference
+
+<ApiReference module="drawer" />

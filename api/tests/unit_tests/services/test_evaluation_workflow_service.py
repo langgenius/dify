@@ -16,9 +16,8 @@ from graphon.enums import BuiltinNodeTypes
 from models.enums import AppStatus
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowKind, WorkflowType
-from repositories.credentials.query_repository import CredentialQueryRepository
-from repositories.workflow.definition_repository import WorkflowDefinitionStore
 from services.app.access import AppRunAccessFilter
+from services.billing_client import billing
 from services.errors.app import WorkflowNotFoundError
 from services.errors.billing import BillingUpstreamUnavailableError
 from services.errors.evaluation import (
@@ -26,7 +25,9 @@ from services.errors.evaluation import (
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
+from services.feature_service import WorkflowPublishEntitlement
 from services.workflow_service import WorkflowService
+from tests.helpers import billing_builders as builders
 from tests.helpers.unit.model_factories import make_account, make_app
 
 
@@ -123,7 +124,7 @@ def test_ordinary_publish_preserves_active_evaluation_kind(sqlite_session: Sessi
     sqlite_session.add_all([app, active_workflow])
     sqlite_session.flush()
 
-    kind = WorkflowDefinitionStore.resolve_publish_workflow_kind(
+    kind = WorkflowService._resolve_publish_workflow_kind(
         session=sqlite_session,
         app_model=app,
         requested_kind=None,
@@ -136,15 +137,13 @@ def test_publish_kind_uses_explicit_request_or_standard_default(sqlite_session: 
     app = App(id=str(uuid4()), tenant_id=str(uuid4()), mode=AppMode.WORKFLOW)
 
     assert (
-        WorkflowDefinitionStore.resolve_publish_workflow_kind(
+        WorkflowService._resolve_publish_workflow_kind(
             session=sqlite_session, app_model=app, requested_kind=WorkflowKind.EVALUATION
         )
         == WorkflowKind.EVALUATION
     )
     assert (
-        WorkflowDefinitionStore.resolve_publish_workflow_kind(
-            session=sqlite_session, app_model=app, requested_kind=None
-        )
+        WorkflowService._resolve_publish_workflow_kind(session=sqlite_session, app_model=app, requested_kind=None)
         == WorkflowKind.STANDARD
     )
 
@@ -185,32 +184,99 @@ def test_cloud_cannot_publish_an_unavailable_evaluation_workflow(
         version=Workflow.VERSION_DRAFT,
     )
     sqlite_session.add_all([app, active, draft])
-    sqlite_session.flush()
+    # Commit: publish first prepares Tool setup from the draft in its own clean read session.
+    sqlite_session.commit()
 
-    sessions = sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
     with (
         patch(
-            "services.workflow_service.FeatureService.get_workspace_plan",
-            return_value=plan,
-        ) as get_workspace_plan,
+            "services.workflow_service.FeatureService.get_workflow_publish_entitlement",
+            return_value=WorkflowPublishEntitlement(
+                plan=plan,
+                workflow_max_tree_depth=30 if plan == CloudPlan.SANDBOX else 100,
+            ),
+        ) as get_entitlement,
         pytest.raises(error),
     ):
-        WorkflowService(sessions).publish_workflow(
-            session=sqlite_session,
-            app_model=app,
-            account=make_account(),
-            workflow_kind=requested_kind,
-            credentials=CredentialQueryRepository(session_factory=sessions),
+        WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)).publish_workflow(
+            session=sqlite_session, app_model=app, account=make_account(), workflow_kind=requested_kind
         )
 
     if enabled:
-        get_workspace_plan.assert_called_once_with(tenant_id)
+        get_entitlement.assert_called_once_with(tenant_id)
     else:
-        get_workspace_plan.assert_not_called()
+        get_entitlement.assert_not_called()
     assert {workflow.id for workflow in sqlite_session.scalars(select(Workflow).where(Workflow.app_id == app_id))} == {
         active.id,
         draft.id,
     }
+
+
+def test_cloud_evaluation_publish_reads_subscription_once_and_maps_billing_errors(
+    sqlite_session: Session,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_EVALUATION=True)
+    tenant_id = str(uuid4())
+    app = make_app(app_id=str(uuid4()), tenant_id=tenant_id, mode=AppMode.WORKFLOW)
+    draft = _workflow(
+        workflow_id=str(uuid4()),
+        tenant_id=tenant_id,
+        app_id=app.id,
+        kind=WorkflowKind.STANDARD,
+        version=Workflow.VERSION_DRAFT,
+        nodes=[
+            {"id": "start", "data": {"type": BuiltinNodeTypes.START}},
+            {
+                "id": "end",
+                "data": {
+                    "type": BuiltinNodeTypes.END,
+                    "outputs": [{"variable": "score", "value_selector": ["start", "q"]}],
+                },
+            },
+        ],
+    )
+    draft.graph = json.dumps(
+        {
+            "nodes": json.loads(draft.graph)["nodes"],
+            "edges": [{"source": "start", "target": "end"}],
+        }
+    )
+    sqlite_session.add_all([app, draft])
+    sqlite_session.flush()
+    service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
+
+    with (
+        patch.object(
+            billing,
+            "subscription_get_subscription_info",
+            side_effect=BillingUpstreamUnavailableError("billing down"),
+        ),
+        pytest.raises(EvaluationEntitlementUnavailableError),
+    ):
+        service.publish_workflow(
+            session=sqlite_session,
+            app_model=app,
+            account=make_account(),
+            workflow_kind=WorkflowKind.EVALUATION,
+        )
+
+    with (
+        patch.object(
+            billing,
+            "subscription_get_subscription_info",
+            return_value=builders.subscription_info("professional", workflow_max_tree_depth=2),
+        ) as read_subscription,
+        patch("services.workflow_service.app_published_workflow_was_updated.send"),
+    ):
+        published = service.publish_workflow(
+            session=sqlite_session,
+            app_model=app,
+            account=make_account(),
+            workflow_kind=WorkflowKind.EVALUATION,
+        )
+
+    assert published.resolved_kind == WorkflowKind.EVALUATION
+    read_subscription.assert_called_once_with(tenant_id=tenant_id, exclude_vector_space=True)
 
 
 def test_list_evaluation_workflows_returns_only_each_apps_active_version(sqlite_session: Session) -> None:

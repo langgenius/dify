@@ -1,33 +1,28 @@
 'use client'
 import type { OnMount } from '@monaco-editor/react'
-import type { FC } from 'react'
+import type { JSX, ReactNode } from 'react'
+import type { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import Editor, { loader } from '@monaco-editor/react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { getFilesInLogs } from '@/app/components/base/file-uploader/utils'
-import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import { basePath } from '@/utils/var'
 import Base from '../base'
-import { serializeCodeEditorValue } from './utils'
+import LazyMonacoEditor from './lazy-monaco-editor'
+import { languageMap, serializeCodeEditorValue } from './utils'
 import './style.css'
-
-// load file from local instead of cdn https://github.com/suren-atoyan/monaco-react/issues/482
-if (typeof window !== 'undefined')
-  loader.config({ paths: { vs: `${window.location.origin}${basePath}/vs` } })
 
 const CODE_EDITOR_LINE_HEIGHT = 18
 
-export type Props = Readonly<{
+export type Props = {
   nodeId?: string
   value?: string | object
-  placeholder?: React.JSX.Element | string
+  placeholder?: JSX.Element | string
   onChange?: (value: string) => void
-  title?: string | React.JSX.Element
+  title?: string | JSX.Element
   language: CodeLanguage
-  headerRight?: React.JSX.Element
+  headerRight?: JSX.Element
   readOnly?: boolean
   isJSONStringifyBeauty?: boolean
   height?: number
@@ -39,17 +34,11 @@ export type Props = Readonly<{
   onGenerated?: (value: string) => void
   showCodeGenerator?: boolean
   className?: string
-  tip?: React.JSX.Element
-  footer?: React.ReactNode
-}>
-
-export const languageMap = {
-  [CodeLanguage.javascript]: 'javascript',
-  [CodeLanguage.python3]: 'python',
-  [CodeLanguage.json]: 'json',
+  tip?: JSX.Element
+  footer?: ReactNode
 }
 
-const CodeEditor: FC<Props> = ({
+const CodeEditor = ({
   nodeId,
   value = '',
   placeholder = '',
@@ -70,9 +59,9 @@ const CodeEditor: FC<Props> = ({
   className,
   tip,
   footer,
-}) => {
-  const [isFocus, setIsFocus] = React.useState(false)
-  const [isMounted, setIsMounted] = React.useState(false)
+}: Props) => {
+  const [isFocus, setIsFocus] = useState(false)
+  const [isMounted, setIsMounted] = useState(false)
   const minHeight = height || 200
   const [editorContentHeight, setEditorContentHeight] = useState(56)
   const appTheme = useResolvedTheme()
@@ -86,14 +75,8 @@ const CodeEditor: FC<Props> = ({
     return []
   }, [value])
 
-  const editorRef = useRef<Parameters<OnMount>[0] | null>(null)
-  const resizeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => {
-    return () => {
-      clearTimeout(resizeTimer.current)
-      resizeTimer.current = undefined
-    }
-  }, [])
+  const editorRef = useRef<{ getContentHeight: () => number } | null>(null)
+  const resizeTimeout = useTimeout()
 
   const resizeEditorToContent = () => {
     if (editorRef.current) {
@@ -103,12 +86,7 @@ const CodeEditor: FC<Props> = ({
   }
 
   const handleEditorChange = (value: string | undefined) => {
-    if (resizeTimer.current === undefined) {
-      resizeTimer.current = setTimeout(() => {
-        resizeTimer.current = undefined
-        resizeEditorToContent()
-      }, 10)
-    }
+    if (!resizeTimeout.isStarted()) resizeTimeout.start(10, resizeEditorToContent)
     onChange(value || '')
   }
 
@@ -139,13 +117,12 @@ const CodeEditor: FC<Props> = ({
   const main = (
     <>
       {/* https://www.npmjs.com/package/@monaco-editor/react */}
-      <Editor
+      <LazyMonacoEditor
         // className='min-h-full' // h-full
         // language={language === CodeLanguage.javascript ? 'javascript' : 'python'}
         language={languageMap[language] || 'javascript'}
         theme={isMounted ? theme : 'default-theme'} // sometimes not load the default theme
         value={outPutValue}
-        loading={<span className="text-text-primary">Loading...</span>}
         onChange={handleEditorChange}
         // https://microsoft.github.io/monaco-editor/typedoc/interfaces/editor.IEditorOptions.html
         options={{
@@ -210,4 +187,4 @@ const CodeEditor: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(CodeEditor)
+export default memo(CodeEditor)

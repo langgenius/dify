@@ -11,7 +11,7 @@ import answerDefault from '@/app/components/workflow/nodes/answer/default'
 import llmDefault from '@/app/components/workflow/nodes/llm/default'
 import startPlaceholderDefault from '@/app/components/workflow/nodes/start-placeholder/default'
 import startDefault from '@/app/components/workflow/nodes/start/default'
-import { generateNewNode } from '@/app/components/workflow/utils'
+import { generateNewNode } from '@/app/components/workflow/utils/node'
 import { consoleQuery } from '@/service/console'
 
 export const useWorkflowTemplate = () => {

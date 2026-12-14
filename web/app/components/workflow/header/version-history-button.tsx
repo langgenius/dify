@@ -6,7 +6,7 @@ import { VERSION_HISTORY_HOTKEY } from '../hotkeys'
 import { ShortcutKbd } from '../shortcuts/shortcut-kbd'
 
 type VersionHistoryButtonProps = {
-  onClick: () => Promise<unknown> | unknown
+  onClick: () => unknown
 }
 
 export function VersionHistoryButton({ onClick }: VersionHistoryButtonProps) {
@@ -49,12 +49,7 @@ export function VersionHistoryButton({ onClick }: VersionHistoryButtonProps) {
       />
       <TooltipContent className="flex items-center gap-1">
         <span className="px-0.5">{label}</span>
-        <ShortcutKbd
-          hotkey={VERSION_HISTORY_HOTKEY}
-
-          bgColor="gray"
-          textColor="secondary"
-        />
+        <ShortcutKbd hotkey={VERSION_HISTORY_HOTKEY} bgColor="gray" />
       </TooltipContent>
     </Tooltip>
   )

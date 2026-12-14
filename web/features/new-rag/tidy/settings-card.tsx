@@ -7,6 +7,7 @@ import type {
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { I18nKeysWithoutVariables } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
+import { Progress, ProgressIndicator, ProgressTrack } from '@langgenius/dify-ui/progress'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -123,19 +124,11 @@ export function SettingsCard({
                 )}
               </p>
               {progress.active && (
-                <div
-                  role="progressbar"
-                  aria-label={t(($) => $['tidy.progress'])}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={progress.percent}
-                  className="h-1 overflow-hidden rounded-full bg-components-progress-bar-bg"
-                >
-                  <div
-                    className="h-full rounded-full bg-components-progress-bar-progress-solid"
-                    style={{ width: `${progress.percent}%` }}
-                  />
-                </div>
+                <Progress value={progress.percent} aria-label={t(($) => $['tidy.progress'])}>
+                  <ProgressTrack>
+                    <ProgressIndicator />
+                  </ProgressTrack>
+                </Progress>
               )}
               {progress.active && progress.current && progress.current.passagesTotal > 0 && (
                 <p className="truncate body-xs-regular text-text-tertiary tabular-nums">

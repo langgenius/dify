@@ -56,9 +56,9 @@ func NewKnowledgeCommandID() (string, error) {
 
 // RunKnowledge emits only complete bounded JSON. The request has no privileged
 // routing fields. Context cancellation closes the request and cancels the Stub
-// operation; redirects never forward the sandbox bearer token.
+// operation; redirects never forward credentials.
 func RunKnowledge(ctx context.Context, env *Environment, payload map[string]any, output io.Writer) error {
-	endpoint, err := ParseEndpoint(env.URL)
+	endpoint, err := env.resolveEndpoint()
 	if err != nil {
 		return err
 	}
@@ -76,10 +76,9 @@ func RunKnowledge(ctx context.Context, env *Environment, payload map[string]any,
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+env.AuthJWE)
-	client := &http.Client{Timeout: 65 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+	client := newControlPlaneHTTPClient(env, endpoint, 65*time.Second, func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
-	}}
+	})
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("knowledge command transport unavailable or cancelled")

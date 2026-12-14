@@ -6,16 +6,25 @@ from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
 
 from controllers.common.controller_schemas import WorkflowUpdatePayload
-from controllers.common.errors import InternalServerError, InvalidArgumentError, InvalidRequestError, NotFoundError
+from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import GeneratedAppResponse, SimpleResultResponse
 from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.app.workflow import (
+    RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE,
+    DefaultBlockConfigsResponse,
+    WorkflowPaginationResponse,
+    WorkflowPublishResponse,
+    WorkflowResponse,
+    WorkflowResponseSource,
+    WorkflowRestoreResponse,
+)
 from controllers.console.snippets.payloads import (
     SnippetDraftNodeRunPayload,
     SnippetDraftRunPayload,
@@ -33,21 +42,11 @@ from controllers.console.wraps import (
     model_validate,
     rbac_permission_required,
     setup_required,
-    validate_request,
     with_current_user,
 )
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import session_factory
-from enums.account import TenantAccountRole
-from extensions.application_services.snippets import build_snippet_service
 from extensions.ext_application_services import application_services
-from fields.workflow_fields import (
-    DefaultBlockConfigsResponse,
-    WorkflowPaginationResponse,
-    WorkflowPublishResponse,
-    WorkflowResponse,
-    WorkflowRestoreResponse,
-)
 from fields.workflow_run_fields import (
     WorkflowRunDetailResponse,
     WorkflowRunNodeExecutionListResponse,
@@ -61,21 +60,15 @@ from libs import helper
 from libs.external_api import error_responses
 from libs.helper import TimestampField
 from libs.login import current_account_with_tenant, login_required
-from machinery.context import RequestContext
 from models import Account
 from models.model import AppMode
 from models.snippet import CustomizedSnippet
+from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from services.snippet_generate_service import SnippetGenerateService
 from services.snippet_service import SnippetService
-from services.workflow.contracts import (
-    RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE,
-    DraftSyncCommand,
-    WorkflowOwner,
-    WorkflowOwnerKind,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +76,7 @@ logger = logging.getLogger(__name__)
 
 
 def _snippet_service() -> SnippetService:
-    return build_snippet_service(session_factory.get_session_maker())
+    return application_services().snippets
 
 
 class SnippetWorkflowResponse(WorkflowResponse):
@@ -157,7 +150,7 @@ def get_snippet[**P, R](view_func: Callable[P, R]) -> Callable[P, R]:
         )
 
         if not snippet:
-            raise NotFoundError("Snippet not found")
+            raise NotFound("Snippet not found")
 
         kwargs["snippet"] = snippet
 
@@ -185,12 +178,19 @@ class SnippetDraftWorkflowApi(Resource):
     def get(self, session: Session, snippet: CustomizedSnippet):
         """Get draft workflow for snippet."""
         snippet_service = _snippet_service()
-        workflow = snippet_service.get_draft_workflow_record(snippet=snippet)
+        workflow = snippet_service.get_draft_workflow(snippet=snippet)
 
         if not workflow:
             raise DraftWorkflowNotExist()
 
-        response = SnippetWorkflowResponse.model_validate(workflow, from_attributes=True).model_dump(mode="json")
+        workflow.conversation_variables = []
+        response = SnippetWorkflowResponse.model_validate(
+            WorkflowResponseSource(workflow, session=session), from_attributes=True
+        ).model_dump(mode="json")
+        response["graph"] = WorkflowAgentPublishService.project_draft_bindings_to_graph(
+            session=session,
+            draft_workflow=workflow,
+        )
         response["input_fields"] = snippet.input_fields_list
         return response
 
@@ -203,31 +203,26 @@ class SnippetDraftWorkflowApi(Resource):
         console_ns.models[WorkflowRestoreResponse.__name__],
     )
     @console_ns.response(400, "Hash mismatch")
-    @console_account_admission(
-        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
-        rbac_checks=[RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace())],
-    )
-    def post(self, context: RequestContext, snippet_id: str):
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    @get_snippet
+    @edit_permission_required
+    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @model_validate(SnippetDraftSyncPayload)
+    def post(self, req_data: SnippetDraftSyncPayload, current_user: Account, snippet: CustomizedSnippet):
         """Sync draft workflow for snippet."""
-        req_data = validate_request(SnippetDraftSyncPayload)
+
         try:
-            workflow = application_services().workflow_drafts.sync(
-                context,
-                WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET),
-                DraftSyncCommand(
-                    graph=req_data.graph,
-                    features={},
-                    unique_hash=req_data.hash,
-                    is_collaborative=False,
-                    environment_upserts=None,
-                    environment_deletions=[],
-                    environment_variables=[],
-                    conversation_variables=[],
-                    input_fields=req_data.input_fields,
-                ),
+            snippet_service = _snippet_service()
+            workflow = snippet_service.sync_draft_workflow(
+                snippet=snippet,
+                graph=req_data.graph,
+                unique_hash=req_data.hash,
+                account=current_user,
+                input_fields=req_data.input_fields,
             )
-        except WorkflowNotFoundError as exc:
-            raise NotFoundError(str(exc)) from exc
         except WorkflowHashNotEqualError as caught_error:
             raise DraftWorkflowNotSync() from caught_error
         except ValueError as e:
@@ -235,7 +230,7 @@ class SnippetDraftWorkflowApi(Resource):
 
         return {
             "result": "success",
-            "hash": workflow.hash,
+            "hash": workflow.unique_hash,
             "updated_at": TimestampField().format(workflow.updated_at or workflow.created_at),
         }
 
@@ -281,12 +276,14 @@ class SnippetPublishedWorkflowApi(Resource):
             return None
 
         snippet_service = _snippet_service()
-        workflow = snippet_service.get_published_workflow_record(snippet=snippet)
+        workflow = snippet_service.get_published_workflow(snippet=snippet)
 
         if not workflow:
             return None
 
-        response = SnippetWorkflowResponse.model_validate(workflow, from_attributes=True).model_dump(mode="json")
+        response = SnippetWorkflowResponse.model_validate(
+            WorkflowResponseSource(workflow, session=session), from_attributes=True
+        ).model_dump(mode="json")
         response["input_fields"] = snippet.input_fields_list
         return response
 
@@ -298,22 +295,26 @@ class SnippetPublishedWorkflowApi(Resource):
     @login_required
     @account_initialization_required
     @with_current_user
+    @with_session
     @get_snippet
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
-    def post(self, current_user: Account, snippet: CustomizedSnippet):
+    def post(self, session: Session, current_user: Account, snippet: CustomizedSnippet):
         """Publish snippet workflow."""
         snippet_service = _snippet_service()
 
+        snippet = session.merge(snippet)
         try:
             workflow = snippet_service.publish_workflow(
+                session=session,
                 snippet=snippet,
                 account=current_user,
             )
             workflow_created_at = TimestampField().format(workflow.created_at)
-        except WorkflowHashNotEqualError as e:
-            raise DraftWorkflowNotSync() from e
         except ValueError as e:
+            # This domain validation remains a 400 response, so it cannot escape to
+            # the request-session decorator that normally owns rollback-on-error.
+            session.rollback()  # guard-ignore: no-new-controller-sqlalchemy -- translated validation response
             raise InvalidArgumentError(str(e)) from e
 
         return {
@@ -378,7 +379,7 @@ class SnippetPublishedAllWorkflowApi(Resource):
 
         response = SnippetWorkflowPaginationResponse.model_validate(
             {
-                "items": workflows,
+                "items": [WorkflowResponseSource(workflow, session=session) for workflow in workflows],
                 "page": req_data.page,
                 "limit": req_data.limit,
                 "has_more": has_more,
@@ -398,31 +399,33 @@ class SnippetDraftWorkflowRestoreApi(Resource):
     @console_ns.response(200, "Workflow restored successfully", console_ns.models[WorkflowRestoreResponse.__name__])
     @console_ns.response(400, "Source workflow must be published")
     @console_ns.response(404, "Workflow not found")
-    @console_account_admission(
-        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
-        rbac_checks=[RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace())],
-    )
-    def post(self, context: RequestContext, snippet_id: str, workflow_id: str):
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    @get_snippet
+    @edit_permission_required
+    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    def post(self, current_user: Account, snippet: CustomizedSnippet, workflow_id: str):
         """Restore a published snippet workflow version into the draft workflow."""
+        snippet_service = _snippet_service()
 
         try:
-            workflow = application_services().workflow_drafts.restore(
-                context,
-                WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET),
-                workflow_id,
+            workflow = snippet_service.restore_published_workflow_to_draft(
+                snippet=snippet,
+                workflow_id=workflow_id,
+                account=current_user,
             )
-        except WorkflowHashNotEqualError as exc:
-            raise DraftWorkflowNotSync() from exc
         except IsDraftWorkflowError as exc:
-            raise InvalidRequestError(RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE) from exc
+            raise BadRequest(RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE) from exc
         except WorkflowNotFoundError as exc:
-            raise NotFoundError(str(exc)) from exc
+            raise NotFound(str(exc)) from exc
         except ValueError as exc:
-            raise InvalidRequestError(str(exc)) from exc
+            raise BadRequest(str(exc)) from exc
 
         return {
             "result": "success",
-            "hash": workflow.hash,
+            "hash": workflow.unique_hash,
             "updated_at": TimestampField().format(workflow.updated_at or workflow.created_at),
         }
 
@@ -468,9 +471,11 @@ class SnippetWorkflowByIdApi(Resource):
             data=update_data,
         )
         if not workflow:
-            raise NotFoundError("Workflow not found")
+            raise NotFound("Workflow not found")
 
-        response = SnippetWorkflowResponse.model_validate(workflow, from_attributes=True).model_dump(mode="json")
+        response = SnippetWorkflowResponse.model_validate(
+            WorkflowResponseSource(workflow, session=session), from_attributes=True
+        ).model_dump(mode="json")
         response["input_fields"] = snippet.input_fields_list
         return response
 
@@ -480,20 +485,29 @@ class SnippetWorkflowByIdApi(Resource):
     @console_ns.response(204, "Workflow deleted successfully")
     @console_ns.response(400, "Workflow is in use")
     @console_ns.response(404, "Workflow not found")
-    @console_account_admission(
-        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
-        rbac_checks=[RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace())],
-    )
-    def delete(self, context: RequestContext, snippet_id: str, workflow_id: str):
-        """Delete a version and retire its unowned Agents through the shared use case."""
-        try:
-            application_services().console_workflows.delete(
-                context, WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET), str(workflow_id)
-            )
-        except (WorkflowInUseError, DraftWorkflowDeletionError) as error:
-            raise InvalidRequestError(str(error)) from error
-        except WorkflowNotFoundError as error:
-            raise NotFoundError(str(error)) from error
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @get_snippet
+    @edit_permission_required
+    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    def delete(self, snippet: CustomizedSnippet, workflow_id: str):
+        """Delete a published snippet workflow version."""
+        snippet_service = _snippet_service()
+        with session_factory.get_session_maker().begin() as session:
+            try:
+                snippet_service.delete_workflow(
+                    session=session,
+                    snippet=snippet,
+                    workflow_id=workflow_id,
+                )
+            except WorkflowInUseError as e:
+                raise BadRequest(str(e)) from e
+            except DraftWorkflowDeletionError as e:
+                raise BadRequest(str(e)) from e
+            except ValueError as e:
+                raise NotFound(str(e)) from e
+
         return None, 204
 
 
@@ -554,7 +568,7 @@ class SnippetWorkflowRunDetailApi(Resource):
         workflow_run = snippet_service.get_snippet_workflow_run(snippet=snippet, run_id=run_id)
 
         if not workflow_run:
-            raise NotFoundError("Workflow run not found")
+            raise NotFound("Workflow run not found")
 
         return WorkflowRunDetailResponse.model_validate(
             workflow_run_response_source(workflow_run, session=session), from_attributes=True
@@ -579,7 +593,8 @@ class SnippetWorkflowRunNodeExecutionsApi(Resource):
 
         snippet_service = _snippet_service()
         node_executions = snippet_service.get_snippet_workflow_run_node_executions(
-            snippet=snippet, run_id=run_id, tool_providers=application_services().tools.tool_providers
+            snippet=snippet,
+            run_id=run_id,
         )
 
         return WorkflowRunNodeExecutionListResponse.model_validate(
@@ -624,7 +639,7 @@ class SnippetDraftNodeRunApi(Resource):
         snippet_service = _snippet_service()
         draft_workflow = snippet_service.get_draft_workflow(snippet=snippet)
         if not draft_workflow:
-            raise NotFoundError("Draft workflow not found")
+            raise NotFound("Draft workflow not found")
 
         files = SnippetGenerateService.parse_files(draft_workflow, req_data.files)
 
@@ -639,10 +654,7 @@ class SnippetDraftNodeRunApi(Resource):
 
         with session_factory.create_session() as session:
             return WorkflowRunNodeExecutionResponse.model_validate(
-                node_execution_response_source(
-                    workflow_node_execution, session=session, tool_providers=application_services().tools.tool_providers
-                ),
-                from_attributes=True,
+                node_execution_response_source(workflow_node_execution, session=session), from_attributes=True
             ).model_dump(mode="json")
 
 
@@ -669,7 +681,7 @@ class SnippetDraftNodeLastRunApi(Resource):
         snippet_service = _snippet_service()
         draft_workflow = snippet_service.get_draft_workflow(snippet=snippet)
         if not draft_workflow:
-            raise NotFoundError("Draft workflow not found")
+            raise NotFound("Draft workflow not found")
 
         node_exec = snippet_service.get_snippet_node_last_run(
             snippet=snippet,
@@ -677,14 +689,11 @@ class SnippetDraftNodeLastRunApi(Resource):
             node_id=node_id,
         )
         if node_exec is None:
-            raise NotFoundError("Node last run not found")
+            raise NotFound("Node last run not found")
 
         with session_factory.create_session() as session:
             return WorkflowRunNodeExecutionResponse.model_validate(
-                node_execution_response_source(
-                    node_exec, session=session, tool_providers=application_services().tools.tool_providers
-                ),
-                from_attributes=True,
+                node_execution_response_source(node_exec, session=session), from_attributes=True
             ).model_dump(mode="json")
 
 
@@ -777,7 +786,7 @@ class SnippetDraftRunLoopNodeApi(Resource):
                 snippet=snippet,
                 user=current_user,
                 node_id=node_id,
-                args=req_data.model_dump(),
+                args=req_data,
                 streaming=True,
             )
 

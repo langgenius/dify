@@ -1,11 +1,9 @@
-/* oxlint-disable vitest/no-import-node-test -- Verify the repository editor setup through the native language server. */
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { rpcProcess } from '../test/rpc.mjs'
-/* oxlint-enable vitest/no-import-node-test */
 
 const root = resolve(import.meta.dirname, '..')
 const repo = resolve(root, '../..')

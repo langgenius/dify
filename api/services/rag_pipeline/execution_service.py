@@ -22,7 +22,6 @@ from core.rag.entities import (
     DatasourceErrorEvent,
     DatasourceProcessingEvent,
 )
-from core.repositories.factory import WorkflowNodeExecutionRepository
 from core.workflow.system_variables import (
     SystemVariableKey,
     build_bootstrap_variables,
@@ -59,7 +58,8 @@ from repositories.workflow.definition_repository import workflow_snapshot
 from services.data_source.provider_service import DatasourceProviderService
 from services.workflow.execution.adapters.workflow_entry import WorkflowEntry
 from services.workflow.execution.ports import WorkflowRuntime
-from services.workflow.variable_contracts import WorkflowExecutionVariables, environment_variable_values
+from services.workflow.persistence import WorkflowNodeExecutionRepository
+from services.workflow.variable_contracts import WorkflowExecutionVariables
 
 logger = logging.getLogger(__name__)
 
@@ -166,10 +166,9 @@ class RagPipelineExecutionService:
         Run draft workflow node
         """
         # fetch draft workflow by app_model
-        draft_workflow_model = self._workflows.get_draft_workflow(pipeline=pipeline)
-        if not draft_workflow_model:
+        draft_workflow = self._workflows.get_draft_workflow(pipeline=pipeline)
+        if not draft_workflow:
             raise ValueError("Workflow not initialized")
-        draft_workflow = workflow_snapshot(draft_workflow_model)
 
         # run draft workflow node
         start_at = time.perf_counter()
@@ -181,21 +180,22 @@ class RagPipelineExecutionService:
         else:
             enclosing_node_id = None
 
+        snapshot = workflow_snapshot(draft_workflow)
         run = WorkflowEntry.single_step_run(
             agent_binding_resolver=self._runtime.agent_bindings,
             workflow_runtime=self._runtime,
             draft_variable_saver=self._variables.saver_factory,
-            workflow=draft_workflow,
+            workflow=snapshot,
             node_id=node_id,
             user_inputs=user_inputs,
             user_id=account.id,
             variable_pool=_build_seeded_variable_pool(
                 build_bootstrap_variables(
                     system_variables=default_system_variables(),
-                    environment_variables=environment_variable_values(draft_workflow),
+                    environment_variables=draft_workflow.environment_variables,
                 )
             ),
-            variable_loader=self._variables.workflow_loader(draft_workflow, account.id),
+            variable_loader=self._variables.workflow_loader(snapshot, account.id),
         )
 
         repository = self._writer_factory(
@@ -692,10 +692,9 @@ class RagPipelineExecutionService:
         """
 
         # fetch draft workflow by app_model
-        draft_workflow_model = self._workflows.get_draft_workflow(pipeline=pipeline)
-        if not draft_workflow_model:
+        draft_workflow = self._workflows.get_draft_workflow(pipeline=pipeline)
+        if not draft_workflow:
             raise ValueError("Workflow not initialized")
-        draft_workflow = workflow_snapshot(draft_workflow_model)
 
         # run draft workflow node
         start_at = time.perf_counter()
@@ -715,11 +714,12 @@ class RagPipelineExecutionService:
             datasource_info=args.get("datasource_info", {}),
         )
 
+        snapshot = workflow_snapshot(draft_workflow)
         run = WorkflowEntry.single_step_run(
             agent_binding_resolver=self._runtime.agent_bindings,
             workflow_runtime=self._runtime,
             draft_variable_saver=self._variables.saver_factory,
-            workflow=draft_workflow,
+            workflow=snapshot,
             node_id=node_id,
             user_inputs={},
             user_id=current_user.id,
@@ -729,7 +729,7 @@ class RagPipelineExecutionService:
                     rag_pipeline_variables=(),
                 )
             ),
-            variable_loader=self._variables.workflow_loader(draft_workflow, current_user.id),
+            variable_loader=self._variables.workflow_loader(snapshot, current_user.id),
         )
 
         repository = self._writer_factory(

@@ -22,7 +22,7 @@ from enums.human_input import (
     TimeoutUnit,
     ValueSourceType,
 )
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.runtime import RuntimeState, VariablePool
 from models.human_input_contracts import HumanInputFormRecord
 from models.human_input_entities import (
@@ -127,6 +127,7 @@ def test_enrich_graph_pause_reasons_raises_when_hitl_form_record_is_missing(
 
     with pytest.raises(LookupError, match="form-123"):
         enrich_graph_pause_reasons(
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             reasons=[HitlRequired(session_id="form-123", node_id="node-1", node_title="Ask Name")],
             form_repository=form_repository,
             variable_pool=None,
@@ -179,6 +180,7 @@ def test_build_pause_reason_keeps_constant_options_from_child_form() -> None:
     parent_pool.add(("start", "options"), ["wrong"])
 
     reason = build_human_input_pause_reason(
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         reason=HitlRequired(session_id="form-123", node_id="human-input", node_title="Choose"),
         record=record,
         variable_pool=parent_pool,
@@ -198,6 +200,7 @@ def test_child_forms_keep_distinct_identity_when_projected_to_the_same_visible_t
     )
     state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
     reasons = [
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         HitlRequired(session_id=form_id, node_id="source-human", node_title="Approval")
         for form_id in ("form-a", "form-b")
     ]

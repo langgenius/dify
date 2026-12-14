@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type {
   FormValue,
   ModelFeatureEnum,
@@ -7,7 +6,7 @@ import type { ModelSelectorValue } from '@/app/components/header/account-setting
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent } from '@langgenius/dify-ui/popover'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ModelStatusEnum,
@@ -42,7 +41,7 @@ type PluginModelValue = Record<string, unknown> & {
   voice?: string
 }
 
-const ModelParameterModal: FC<ModelParameterModalProps> = ({
+const ModelParameterModal = ({
   popupClassName,
   isAdvancedMode,
   value,
@@ -50,9 +49,8 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
   readonly,
   isInWorkflow,
   scope = ModelTypeEnum.textGeneration,
-}) => {
+}: ModelParameterModalProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
-  const [open, setOpen] = useState(false)
   const scopeArray = scope.split('&')
   const scopeFeatures = useMemo((): ModelFeatureEnum[] => {
     if (scopeArray.includes('all')) return []
@@ -186,7 +184,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
       model_type,
       ...(model_type === ModelTypeEnum.textGeneration
         ? {
-            mode: targetModelItem?.model_properties.mode as string,
+            mode: targetModelItem?.model_properties.mode,
             completion_params: nextCompletionParams,
           }
         : {}),
@@ -216,13 +214,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
     value?.provider && value.model ? { provider: value.provider, model: value.model } : undefined
   const hasSelectedModel = !!selectedModel
   return (
-    <Popover
-      open={open}
-      onOpenChange={(newOpen) => {
-        if (readonly && newOpen) return
-        setOpen(newOpen)
-      }}
-    >
+    <Popover>
       <div className="relative">
         <div className="isolate flex h-8 min-w-74 items-center gap-px rounded-lg">
           <SplitModelSelector

@@ -139,6 +139,7 @@ async function setup(ids: string[]) {
   }
 }
 describe('Knowledge document deletion', () => {
+  // spec: knowledge-documents/document-was-already-removed-elsewhere
   it('closes safely if the document was removed elsewhere while confirmation was open', async () => {
     const { screen, open, remove, removeElsewhere } = await setup(['Alpha'])
     await open('Alpha')

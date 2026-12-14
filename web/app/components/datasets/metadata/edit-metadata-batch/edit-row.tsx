@@ -1,10 +1,8 @@
 'use client'
-import type { FC } from 'react'
 import type { MetadataItemWithEdit } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useId } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { UpdateType } from '../types'
 import EditedBeacon from './edited-beacon'
@@ -12,14 +10,14 @@ import InputCombined from './input-combined'
 import InputHasSetMultipleValue from './input-has-set-multiple-value'
 import Label from './label'
 
-type Props = Readonly<{
+type Props = {
   payload: MetadataItemWithEdit
   onChange: (payload: MetadataItemWithEdit) => void
   onRemove: (id: string) => void
   onReset: (id: string) => void
-}>
+}
 
-const EditMetadatabatchItem: FC<Props> = ({ payload, onChange, onRemove, onReset }) => {
+const EditMetadatabatchItem = ({ payload, onChange, onRemove, onReset }: Props) => {
   const { t } = useTranslation(['common'])
   const fieldId = useId()
   const actionId = useId()
@@ -63,4 +61,4 @@ const EditMetadatabatchItem: FC<Props> = ({ payload, onChange, onRemove, onReset
     </div>
   )
 }
-export default React.memo(EditMetadatabatchItem)
+export default memo(EditMetadatabatchItem)

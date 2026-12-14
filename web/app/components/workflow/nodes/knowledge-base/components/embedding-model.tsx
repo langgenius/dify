@@ -8,7 +8,7 @@ import {
 } from '@/app/components/datasets/common/multimodal-retrieval-guidance'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
-import { Field } from '@/app/components/workflow/nodes/_base/components/layout'
+import { Field } from '@/app/components/workflow/nodes/_base/components/layout/field'
 import { consoleQuery } from '@/service/console'
 
 type EmbeddingModelProps = {

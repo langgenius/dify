@@ -5,20 +5,23 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 import pytest
-from dify_agent.layers.config import DifyConfigLayerConfig, DifyConfigSkillConfig
+from dify_agent.layers.config import DifyConfigLayerConfig
 from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolsLayerConfig
 from dify_agent.layers.dify_plugin import DifyPluginLLMLayerConfig, DifyPluginToolConfig, DifyPluginToolsLayerConfig
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
 from dify_agent.layers.user_prompt import DifyUserPromptLayerConfig
 from dify_agent.layers.user_prompt import layer as user_prompt_layer
+from dify_agent.protocol import CreateRunRequest
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_trace_sdk.events import TraceEvent
 from flask import Flask
 from pydantic import ValidationError
 from pydantic_ai.messages import BinaryContent, ImageUrl
+from pytest_mock import MockerFixture
 
 from clients.agent_backend import (
     DIFY_CONFIG_LAYER_ID,
@@ -29,27 +32,28 @@ from clients.agent_backend import (
     AgentBackendRunRequestBuilder,
 )
 from clients.agent_backend.request_builder import DIFY_SHELL_LAYER_ID
+from core.app.apps.agent_app.runtime_request_builder import (
+    AgentAppRuntimeBuildContext,
+    AgentAppRuntimeRequestBuilder,
+    AgentAppRuntimeRequestBuildError,
+)
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject
 from core.workflow.file_reference import build_file_reference
+from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder, WorkflowAgentToolLayers
 from extensions.tracing import bind_tracing
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from graphon.model_runtime.entities.model_entities import ModelFeature
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AppVariableConfig
-from services.agent.agent_config_contracts import AgentConfigVersionKind
-from services.app.generation.adapters.agent_request_builder import (
-    AgentAppRuntimeBuildContext,
-    AgentAppRuntimeRequestBuilder,
-    AgentAppRuntimeRequestBuildError,
-)
-from services.workflow.execution.adapters.agent_v2.dify_tools_builder import (
-    WorkflowAgentToolLayers,
-)
+from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill, make_test_agent
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 
 @dataclass(frozen=True)
@@ -67,12 +71,19 @@ class _TraceRecorder:
         self.events.append(event)
 
 
+@pytest.fixture
+def use_real_skill_bindings() -> bool:
+    """Only tests that seed workspace Skills opt into the binding query."""
+    return False
+
+
 @pytest.fixture(autouse=True)
-def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        "services.app.generation.adapters.agent_request_builder.load_runtime_agent_skill_configs",
-        lambda **_kwargs: [],
-    )
+def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch, use_real_skill_bindings: bool) -> None:
+    if not use_real_skill_bindings:
+        monkeypatch.setattr(
+            "core.app.apps.agent_app.runtime_request_builder.load_runtime_agent_skill_configs",
+            lambda **_kwargs: [],
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -166,7 +177,7 @@ def test_builder_carries_application_trace_context_but_redacts_it_from_request_l
     )
 
     with app.app_context():
-        result = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder()).build(context)  # type: ignore[arg-type]
+        result = AgentAppRuntimeRequestBuilder(dify_tools_builder=WorkflowAgentDifyToolsBuilder()).build(context)
     layer = next(item for item in result.request.composition.layers if item.name == "execution_context")
     assert DifyExecutionContextLayerConfig.model_validate(layer.config).tracing == tracing
     redacted = next(
@@ -245,6 +256,7 @@ def _ctx(
     files: tuple[File, ...] = (),
     image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
     capture_available_tools: bool = False,
+    difyctl_pat_encrypted: str | None = None,
 ) -> AgentAppRuntimeBuildContext:
     dify_context = DifyRunContext(
         tenant_id="tenant-1",
@@ -264,11 +276,12 @@ def _ctx(
         idempotency_key="msg-1",
         binding_id="binding-1",
         backend_binding_ref="binding-ref-1",
-        agent_config_version_kind=AgentConfigVersionKind(agent_config_version_kind),
+        agent_config_version_kind=agent_config_version_kind,  # type: ignore[arg-type]
         session_snapshot=session_snapshot,
         files=files,
         image_detail_config=image_detail_config,
         capture_available_tools=capture_available_tools,
+        difyctl_pat_encrypted=difyctl_pat_encrypted,
     )
 
 
@@ -316,6 +329,17 @@ def _snapshot_for_layer_names(layer_names: list[str]) -> SessionSnapshot:
 
 
 class TestAgentAppRuntimeRequestBuilder:
+    def test_redaction_reads_current_request_without_changing_it(self, mocker: MockerFixture) -> None:
+        """Skip serialization during preparation and mask credentials when diagnostics are requested."""
+        serialize = mocker.spy(CreateRunRequest, "model_dump")
+        result = AgentAppRuntimeRequestBuilder().build(_ctx(_soul_with_model()))
+        serialize.assert_not_called()
+        result.request.metadata["access_token"] = "private"
+
+        assert result.redacted_request["metadata"]["access_token"] == "[REDACTED]"
+        serialize.assert_called_once()
+        assert result.request.metadata["access_token"] == "private"
+
     def test_build_maps_soul_to_run_request(self, model_context_window_calls: list[tuple[object, str, str]]):
         builder = AgentAppRuntimeRequestBuilder(
             dify_tools_builder=_NoToolsBuilder(),  # type: ignore[arg-type]
@@ -385,7 +409,7 @@ class TestAgentAppRuntimeRequestBuilder:
             )
 
         monkeypatch.setattr(
-            "services.app.generation.adapters.agent_request_builder.file_manager.to_prompt_message_content",
+            "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content",
             to_prompt_message_content,
         )
         builder = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder())  # type: ignore[arg-type]
@@ -456,8 +480,7 @@ class TestAgentAppRuntimeRequestBuilder:
             )
 
         monkeypatch.setattr(
-            "services.app.generation.adapters.agent_request_builder.file_manager.to_prompt_message_content",
-            image_content,
+            "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content", image_content
         )
         soul = _soul_with_model()
         soul.knowledge = AgentSoulConfig.model_validate(
@@ -523,7 +546,7 @@ class TestAgentAppRuntimeRequestBuilder:
             lambda **_kwargs: ModelRuntimeProfile(32_768, ["vision"]),
         )
         monkeypatch.setattr(
-            "services.app.generation.adapters.agent_request_builder.file_manager.to_prompt_message_content",
+            "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content",
             lambda *_args, **_kwargs: ImagePromptMessageContent(
                 format="png",
                 base64_data="aW1hZ2UtYnl0ZXM=",
@@ -549,7 +572,7 @@ class TestAgentAppRuntimeRequestBuilder:
             lambda **_kwargs: ModelRuntimeProfile(32_768, ["vision"]),
         )
         monkeypatch.setattr(
-            "services.app.generation.adapters.agent_request_builder.file_manager.to_prompt_message_content",
+            "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content",
             lambda *_args, **_kwargs: ImagePromptMessageContent(
                 format="png",
                 url="https://files.example.com/earth.png",
@@ -844,7 +867,7 @@ class TestAgentAppRuntimeRequestBuilder:
             builder.build(_ctx(AgentSoulConfig()))
         assert exc.value.error_code == "agent_model_not_configured"
 
-    def test_build_maps_agent_soul_shell_settings_to_shell_layer(self, monkeypatch: pytest.MonkeyPatch):
+    def test_build_maps_agent_soul_shell_settings_to_shell_layer(self, monkeypatch: pytest.MonkeyPatch) -> None:
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
         soul = AgentSoulConfig.model_validate(
             {
@@ -853,8 +876,19 @@ class TestAgentAppRuntimeRequestBuilder:
                     "model_provider": "langgenius/openai/openai",
                     "model": "gpt-4o-mini",
                 },
-                "tools": {"cli_tools": [{"name": "ripgrep", "install_command": "apt-get install -y ripgrep"}]},
-                "env": {"variables": [{"name": "PROJECT_NAME", "value": "demo"}]},
+                "tools": {
+                    "cli_tools": [
+                        {
+                            "name": "ripgrep",
+                            "install_command": "apt-get install -y ripgrep",
+                            "env": {"secret_refs": [{"name": "RG_AUTH", "value": "tool-inline-secret"}]},
+                        }
+                    ]
+                },
+                "env": {
+                    "variables": [{"name": "PROJECT_NAME", "value": "demo"}],
+                    "secret_refs": [{"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"}],
+                },
                 "sandbox": {"provider": "independent", "config": {"cpu": 2}},
             }
         )
@@ -869,8 +903,23 @@ class TestAgentAppRuntimeRequestBuilder:
             "config"
         ]
         assert shell_config["cli_tools"][0]["install_commands"] == ["apt-get install -y ripgrep"]
-        assert shell_config["env"][0] == {"name": "PROJECT_NAME", "value": "demo"}
+        assert shell_config["env"] == [
+            {"name": "PROJECT_NAME", "value": "demo"},
+            {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+        ]
+        assert shell_config["cli_tools"][0]["env"] == [{"name": "RG_AUTH", "value": "tool-inline-secret"}]
         assert "sandbox" not in shell_config
+        redacted_shell_config = {layer["name"]: layer for layer in result.redacted_request["composition"]["layers"]}[
+            DIFY_SHELL_LAYER_ID
+        ]["config"]
+        assert redacted_shell_config["env"] == [
+            {"name": "PROJECT_NAME", "value": "[REDACTED]"},
+            {"name": "DATABASE_URL", "value": "[REDACTED]"},
+        ]
+        assert redacted_shell_config["cli_tools"][0]["env"] == [{"name": "RG_AUTH", "value": "[REDACTED]"}]
+        serialized_redacted = json.dumps(result.redacted_request)
+        assert "postgres://user:pass@db/app" not in serialized_redacted
+        assert "tool-inline-secret" not in serialized_redacted
         assert result.metadata["agent_tools"] == {
             "dify_tool_count": 0,
             "dify_tool_names": [],
@@ -1039,33 +1088,35 @@ class TestAgentAppConfigLayer:
             "mentioned_file_names": [],
         }
 
-    def test_config_layer_includes_bound_workspace_skills(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(
-            "services.app.generation.adapters.agent_request_builder.load_runtime_agent_skill_configs",
-            lambda **_kwargs: [
-                DifyConfigSkillConfig(
-                    name="workspace-skill",
-                    description="Bound workspace skill.",
-                    size=123,
-                    mime_type="application/zip",
-                )
-            ],
+    # spec: agent-v2-skills/use-an-earlier-snapshot-after-publishing-different-bindings
+    # spec: agent-v2-skills/use-draft-bindings-before-publishing
+    @pytest.mark.parametrize("use_real_skill_bindings", [True])
+    @pytest.mark.parametrize("kind", ["snapshot", "draft", "build_draft"])
+    def test_config_layer_uses_selected_workspace_skill_bindings(self, sqlite_session: Session, kind: str) -> None:
+        """Resolve the prompt and the advertised Skill from the same conversation or draft configuration."""
+        agent = make_test_agent()
+        agent.active_config_snapshot_id = "snap-2"
+        sqlite_session.add(agent)
+        add_bound_workspace_skill(sqlite_session, agent=agent, snapshot_id="snap-2", name="active-only")
+        add_bound_workspace_skill(
+            sqlite_session, agent=agent, snapshot_id="snap-1" if kind == "snapshot" else None, name="workspace-skill"
         )
+        sqlite_session.commit()
         soul = _soul_with_model()
         soul.prompt.system_prompt = "Use [§skill:workspace-skill:Workspace Skill§]."
-        builder = AgentAppRuntimeRequestBuilder(
-            dify_tools_builder=_NoToolsBuilder(),  # type: ignore[arg-type]
-        )
 
-        result = builder.build(_ctx(soul))
+        result = AgentAppRuntimeRequestBuilder().build(_ctx(soul, agent_config_version_kind=kind))
 
         config = next(layer for layer in result.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID)
-        assert [skill.name for skill in DifyConfigLayerConfig.model_validate(config.config).skills] == [
-            "workspace-skill"
+        layer = DifyConfigLayerConfig.model_validate(config.config)
+        assert [(skill.name, skill.description) for skill in layer.skills] == [
+            ("workspace-skill", "Published description")
         ]
-        assert DifyConfigLayerConfig.model_validate(config.config).mentioned_skill_names == ["workspace-skill"]
+        assert layer.mentioned_skill_names == ["workspace-skill"]
         prompt_layer = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
-        assert PromptConfig.model_validate(prompt_layer.config).prefix == "Use workspace-skill."
+        prefix = PromptConfig.model_validate(prompt_layer.config).prefix
+        assert isinstance(prefix, str)
+        assert "Use workspace-skill." in prefix.splitlines()
 
     @pytest.mark.parametrize(
         ("system_prompt", "expected_prefix"),
@@ -1120,3 +1171,42 @@ class TestAgentAppConfigLayer:
             "mention_target_missing",
             "mention_target_missing",
         ]
+
+    def test_agent_app_runtime_decrypts_difyctl_pat_into_shell_layer_and_omits_when_none(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        decrypt_calls: list[tuple[str, str]] = []
+
+        def fake_decrypt(tenant_id: str, ciphertext: str) -> str:
+            decrypt_calls.append((tenant_id, ciphertext))
+            return "dpat_agent_app_decrypted_secret"
+
+        monkeypatch.setattr(
+            "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
+            fake_decrypt,
+        )
+        builder = AgentAppRuntimeRequestBuilder(
+            dify_tools_builder=_NoToolsBuilder(),  # type: ignore[arg-type]
+        )
+
+        without_pat = builder.build(_ctx(_soul_with_model(), difyctl_pat_encrypted=None))
+        shell_without = next(
+            layer.config for layer in without_pat.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+        )
+        assert "difyctl_token" not in shell_without
+        assert decrypt_calls == []
+
+        with_pat = builder.build(_ctx(_soul_with_model(), difyctl_pat_encrypted="enc:agent-app-pat"))
+        shell_with = next(
+            layer.config for layer in with_pat.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+        )
+        assert decrypt_calls == [("tenant-1", "enc:agent-app-pat")]
+        assert shell_with["difyctl_token"] == "dpat_agent_app_decrypted_secret"
+        redacted_shell = next(
+            layer["config"]
+            for layer in with_pat.redacted_request["composition"]["layers"]
+            if layer["name"] == DIFY_SHELL_LAYER_ID
+        )
+        assert redacted_shell["difyctl_token"] == "[REDACTED]"
+        assert "dpat_agent_app_decrypted_secret" not in json.dumps(with_pat.redacted_request)

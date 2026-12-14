@@ -55,33 +55,39 @@ it('opens selected link controls, honors dismissal, and clears them when selecti
   )
 })
 
-it.each([{}, { ctrlKey: true }, { metaKey: true }])(
-  'handles clicks on nested link content: %o',
+async function clickNestedLinkSpan(modifiers: { ctrlKey?: boolean; metaKey?: boolean } = {}) {
+  const hook = await renderNoteHook(useOpenLink)
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  const anchor = document.createElement('a')
+  anchor.className = 'note-editor-theme_link'
+  anchor.href = 'https://dify.ai/clicked'
+  const text = document.createElement('span')
+  anchor.append(text)
+  const event = new MouseEvent('click', { bubbles: true, ...modifiers })
+  text.dispatchEvent(event)
+  act(() => {
+    hook.editor.dispatchCommand(CLICK_COMMAND, event)
+  })
+  return { hook, open, anchor }
+}
+
+it('opens the link editor toolbar on plain click on nested link content', async () => {
+  const { hook, open, anchor } = await clickNestedLinkSpan()
+  await waitFor(() =>
+    expect(hook.store.getState()).toMatchObject({
+      selectedLinkUrl: 'https://dify.ai/clicked',
+      linkAnchorElement: anchor,
+      linkOperatorShow: true,
+    }),
+  )
+  expect(open).not.toHaveBeenCalled()
+})
+
+it.each([{ ctrlKey: true }, { metaKey: true }])(
+  'opens the URL in a new tab on modified click on nested link content: %o',
   async (modifiers) => {
-    const hook = await renderNoteHook(useOpenLink)
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
-    const anchor = document.createElement('a')
-    anchor.className = 'note-editor-theme_link'
-    anchor.href = 'https://dify.ai/clicked'
-    const text = document.createElement('span')
-    anchor.append(text)
-    const event = new MouseEvent('click', { bubbles: true, ...modifiers })
-    text.dispatchEvent(event)
-    act(() => {
-      hook.editor.dispatchCommand(CLICK_COMMAND, event)
-    })
-    if ('ctrlKey' in modifiers || 'metaKey' in modifiers) {
-      await waitFor(() => expect(open).toHaveBeenCalledWith('https://dify.ai/clicked', '_blank'))
-    } else {
-      await waitFor(() =>
-        expect(hook.store.getState()).toMatchObject({
-          selectedLinkUrl: 'https://dify.ai/clicked',
-          linkAnchorElement: anchor,
-          linkOperatorShow: true,
-        }),
-      )
-      expect(open).not.toHaveBeenCalled()
-    }
+    const { open } = await clickNestedLinkSpan(modifiers)
+    await waitFor(() => expect(open).toHaveBeenCalledWith('https://dify.ai/clicked', '_blank'))
   },
 )
 
