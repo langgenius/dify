@@ -21,7 +21,14 @@ from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from models.agent import Agent
-from models.agent_call import AgentCall, AgentCallContext, AgentCallExecutionUsage, AgentCallFile, AgentCallParentRun
+from models.agent_call import (
+    AgentCall,
+    AgentCallContext,
+    AgentCallExecutionUsage,
+    AgentCallFile,
+    AgentCallMessage,
+    AgentCallParentRun,
+)
 from models.enums import ConversationFromSource, WorkflowRunTriggeredFrom
 from models.external_agent import ExternalAgentHead, ExternalAgentInvocation
 from models.external_agent_trace import ExternalAgentTraceRecord, ExternalAgentTraceStep
@@ -36,7 +43,7 @@ from models.workflow import (
     WorkflowType,
 )
 from repositories.agent_calls.runtime_registration import agent_app_call_root_id
-from services.agent_calls.contracts import CallStatus, ParentSurface, PrincipalKind, TargetKind
+from services.agent_calls.contracts import CallStatus, MessageKind, ParentSurface, PrincipalKind, TargetKind
 from services.enterprise.base import EnterpriseRequest
 from services.external_agents.agent_call_trace import CALL_TRACE_CONTENT_KEY
 from services.external_agents.traceability import TraceState
@@ -46,6 +53,8 @@ from tests.helpers.unit.rbac_fakes import RBACDomain
 from tests.unit_tests.controllers.console.agent.test_api_access import Harness
 
 pytest_plugins = ("tests.unit_tests.controllers.console.agent.test_api_access",)
+
+_TIMEOUT_MESSAGE = "Model provider request timed out. The Agent execution terminated."
 
 
 @pytest.fixture
@@ -134,6 +143,13 @@ def _call(parent: AgentCallParentRun, *, target_id: str, result: str, context_id
     )
 
 
+def _record_provider_timeout(call: AgentCall) -> None:
+    """Mark a terminal native Call as failed while retaining any delivered output."""
+    call.status = CallStatus.FAILED
+    call.terminal_reason = "native_model_provider_timeout"
+    call.last_execution_state = "failed"
+
+
 def _context(parent: AgentCallParentRun, call: AgentCall) -> AgentCallContext:
     assert call.context_id is not None
     return AgentCallContext(
@@ -173,6 +189,103 @@ def _message(harness: Harness, app_id: str, conversation_id: str, message_id: st
         from_source=ConversationFromSource.CONSOLE,
         from_account_id=harness.account_id,
     )
+
+
+# spec: agent-v2-conversation-runtime/show-only-the-selected-call-failure
+def test_agent_log_error_belongs_only_to_the_admitted_failed_call(
+    harness: Harness, grant_log_permissions: set[tuple[str, str]]
+) -> None:
+    """Only a reader of the selected Call can see its failure, independently of message pagination."""
+    agent_id, app_id = harness.create_agent(name="Parent")
+    conversation = _conversation(harness, app_id)
+    message_id = _id()
+    root_id = agent_app_call_root_id(app_id, message_id)
+    parent = _parent(
+        harness,
+        parent_id=root_id,
+        app_id=app_id,
+        agent_id=agent_id,
+        root_run_id=root_id,
+        surface=ParentSurface.AGENT_APP,
+        conversation_id=conversation.id,
+        source_message_id=message_id,
+    )
+    target_id = _id()
+    failed = _call(parent, target_id=target_id, result="Partial reply")
+    _record_provider_timeout(failed)
+    failed.terminal_message_sequence = 1
+    external = _call(parent, target_id=_id(), result="Retained artifact")
+    external.target_kind = TargetKind.EXTERNAL
+    external.status = CallStatus.FAILED
+    external.last_execution_state = "failed"
+    external.terminal_reason = "external_task_failed"
+    succeeded = _call(parent, target_id=target_id, result="Recovered reply", context_id=failed.context_id)
+    succeeded.previous_call_id = failed.id
+    legacy = _call(parent, target_id=target_id, result="")
+    legacy.status = CallStatus.FAILED
+    legacy.output_data = None
+    active = _call(parent, target_id=target_id, result="")
+    active.status = CallStatus.RUNNING
+    active.terminal_at = None
+    active.output_data = None
+    active.wait_ended_at = naive_utc_now()
+    active.wait_ended_reason = "deadline_exceeded"
+    stopped = _call(parent, target_id=target_id, result="Partial work before cancellation")
+    stopped.status = CallStatus.STOPPED
+    stopped.stop_requested_reason = "deadline_exceeded"
+    calls = (failed, external, succeeded, legacy, active, stopped)
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, agent_id).created_by = _id()
+        session.add_all([conversation, _message(harness, app_id, conversation.id, message_id), parent, *calls])
+        session.add_all(_context(parent, call) for call in calls if call is not succeeded)
+        session.add(
+            AgentCallMessage(
+                id=_id(),
+                tenant_id=parent.tenant_id,
+                call_id=failed.id,
+                sequence=1,
+                message_key=_id(),
+                message_key_digest=_id(),
+                fingerprint=_id(),
+                kind=MessageKind.PROGRESS,
+                payload={"text": "Observed progress", "token": "private"},
+            )
+        )
+
+    path = f"/console/api/agent/{agent_id}/logs/{conversation.id}/messages/{message_id}/agent-calls"
+
+    def read(call: AgentCall, after: int = 0) -> TestResponse:
+        """Fetch one actual detail through Console authorization."""
+        return harness.client.get(
+            path, headers=harness.headers, query_string={"call_id": call.id, "after_sequence": after}
+        )
+
+    grant_log_permissions.add(("agent_log_manage", agent_id))
+    listing = harness.client.get(path, headers=harness.headers, query_string={"historical": "false"}).get_json()[
+        "page"
+    ]["items"]
+    assert {item["call_id"] for item in listing} == {call.id for call in calls}
+    assert all("error_message" not in item for item in listing)
+    detail = read(failed).get_json()["detail"]
+    assert detail["error_message"] == _TIMEOUT_MESSAGE
+    assert detail["status_details"]["reason"] == "native_model_provider_timeout"
+    assert detail["output"] == "Partial reply"
+    assert detail["messages"][0]["payload"] == {"text": "Observed progress", "token": "[redacted]"}
+    next_page = read(failed, after=1).get_json()["detail"]
+    assert next_page["messages"] == []
+    assert next_page["error_message"] == _TIMEOUT_MESSAGE
+    external_detail = read(external).get_json()["detail"]
+    assert external_detail["error_message"] == "The external Agent reported that the task failed."
+    assert external_detail["output"] == "Retained artifact"
+    continuation = read(succeeded).get_json()["detail"]
+    assert continuation["previous_location"]["call_id"] == failed.id
+    assert "error_message" not in continuation
+    for other in (legacy, active, stopped):
+        assert "error_message" not in read(other).get_json()["detail"]
+    grant_log_permissions.clear()
+    denied = read(failed)
+    assert denied.status_code == HTTPStatus.FORBIDDEN
+    assert _TIMEOUT_MESSAGE.encode() not in denied.data
 
 
 @pytest.mark.parametrize("capture_content", [False, True])
@@ -273,12 +386,14 @@ def test_console_trace_checks_target_grant_and_frozen_content_capture_on_every_r
     detail = get().get_json()["detail"]
     assert detail["output"] == "Actual business reply"
     assert detail["internal_trace"]["state"] == "permission_denied"
+    assert "error_message" not in detail
     assert get(view=trace_view).status_code == HTTPStatus.FORBIDDEN
     assert get(view=raw_view, step_key=step_key).status_code == HTTPStatus.FORBIDDEN
 
     grant_log_permissions.add(("agent_log_manage", external_agent_id))
     assert get().get_json()["detail"]["internal_trace"]["state"] == "available"
     trace = get(view=trace_view, revision=2).get_json()["trace"]
+    assert "error_message" not in trace
     assert trace["invocation_id"] == call.id
     assert trace["steps"][0]["key"] == step_key
     assert "raw_data" not in trace["steps"][0]
@@ -382,6 +497,7 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
         native_run_id=native_b,
     )
     handoff_bc = _call(parent_b, target_id=agent_c, result="Private B to C exchange")
+    _record_provider_timeout(handoff_bc)
     handoff_bc.execution_ref = native_c
     log_b = _message(harness, app_b, conversation_b.id, handoff_ab.id)
     log_b.message_metadata = json.dumps(
@@ -477,6 +593,7 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     assert detail_response.status_code == HTTPStatus.OK
     detail = detail_response.get_json()["detail"]
     assert detail["output"] == "A and B exchanged this"
+    assert "error_message" not in detail
     assert detail["usage"]["total_tokens"] == 23
     assert "target_execution" not in detail
     assert detail["previous_location"]["call_id"] == first_ab.id
@@ -501,8 +618,10 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     assert target["target_execution"] == detail["target_execution"]
     assert target["target_execution"]["usage"] == detail["usage"]
     assert [item["call_id"] for item in target["page"]["items"]] == [handoff_bc.id]
+    assert "error_message" not in target["page"]["items"][0]
     descendant = harness.client.get(b_path, query_string={"call_id": handoff_bc.id}, headers=harness.headers).get_json()
     assert descendant["detail"]["output"] == "Private B to C exchange"
+    assert descendant["detail"]["error_message"] == _TIMEOUT_MESSAGE
     [delivered] = descendant["detail"]["files"]
     assert delivered["availability"] == "available"
     assert delivered["download_url"] == nested_file
@@ -593,6 +712,8 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
 
     parents = [parent(node) for node in (published_node, published_node, other_node, debug_node, non_agent_node)]
     calls = [_call(owner, target_id=target_id, result=f"Attempt {index}") for index, owner in enumerate(parents)]
+    _record_provider_timeout(calls[0])
+    _record_provider_timeout(calls[3])
     with harness.sessions.begin() as session:
         session.add_all(
             [
@@ -660,6 +781,10 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
         path, query_string={"limit": 1, "after_call_id": first["page"]["next_call_id"]}, headers=harness.headers
     ).get_json()
     assert {page["page"]["items"][0]["call_id"] for page in (first, second)} == {calls[0].id, calls[1].id}
+    failed = harness.client.get(path, query_string={"call_id": calls[0].id}, headers=harness.headers)
+    assert failed.get_json()["detail"]["error_message"] == _TIMEOUT_MESSAGE
+    other = harness.client.get(path, query_string={"call_id": calls[1].id}, headers=harness.headers)
+    assert "error_message" not in other.get_json()["detail"]
     assert harness.client.get(path, query_string={"call_id": calls[2].id}, headers=harness.headers).status_code == 404
     assert (
         harness.client.get(path.replace(published_node.id, debug_node.id), headers=harness.headers).status_code == 404
@@ -682,4 +807,6 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
     grant_log_permissions.add(("app_view_layout", app.id))
     result = harness.client.get(last_run, headers=harness.headers).get_json()
     assert [item["call_id"] for item in result["page"]["items"]] == [calls[3].id]
+    draft_detail = harness.client.get(last_run, query_string={"call_id": calls[3].id}, headers=harness.headers)
+    assert draft_detail.get_json()["detail"]["error_message"] == _TIMEOUT_MESSAGE
     assert harness.client.get(last_run.replace("agent-node", "other-node"), headers=harness.headers).status_code == 404

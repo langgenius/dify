@@ -28116,6 +28116,7 @@ The connection requirements changed. Refresh and confirm again.
 | call_id | string |  | Yes |
 | context_id | string |  | No |
 | created_at | dateTime |  | Yes |
+| error_message | string | A safe explanation of the selected failed Call when its cause is known. | No |
 | files | [ [ConsoleCallLogFile](#consolecalllogfile) ] |  | No |
 | has_more | boolean |  | No |
 | input | [JsonValue](#jsonvalue) |  | No |

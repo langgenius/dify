@@ -1410,7 +1410,7 @@ def test_supplement_trace_is_observational_when_unparseable_or_after_tracking_ex
     failed = task(
         status={
             "state": "TASK_STATE_FAILED",
-            "message": _part_message("peer returned failure details", task_id=_TASK),
+            "message": _part_message("Traceback: Bearer private-provider-response", task_id=_TASK),
         }
     )
     supplement_task = _task_with_internal_trace("TASK_STATE_WORKING", step_id="late" if expired_tracking else None)
@@ -1447,7 +1447,7 @@ def test_supplement_trace_is_observational_when_unparseable_or_after_tracking_ex
     assert completed.state == ExternalCallState.FAILED
     assert completed.execution_state == "failed"
     assert completed.reason == "external_task_failed"
-    assert completed.output == {"partial_output": "safe partial", "detail": "peer returned failure details"}
+    assert completed.output == "safe partial"
     assert tracing.adapter.recover(scope, call_id) == completed
     capability = tracing.trace.status(tracing.viewer_context, scope, call_id)
     assert capability.reason == ("trace_not_returned" if expired_tracking else "trace_unavailable")

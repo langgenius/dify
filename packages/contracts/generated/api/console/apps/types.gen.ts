@@ -2809,6 +2809,7 @@ export type ConsoleCallLogDetail = {
   call_id: string
   context_id?: string | null
   created_at: string
+  error_message?: string | null
   files?: Array<ConsoleCallLogFile>
   has_more?: boolean
   input?: JsonValue

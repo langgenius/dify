@@ -12,7 +12,7 @@ from core.workflow.file_reference import build_file_reference
 from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, MessageKind, ParentScope, TargetKind
 from services.agent_calls.files import CallFileSlot
-from services.agent_calls.log_privacy import log_reason, sanitize_log_payload
+from services.agent_calls.log_privacy import log_reason, partial_log_output, sanitize_log_payload
 from services.agent_calls.logs import (
     CallLogAuthorization,
     CallLogDetail,
@@ -46,6 +46,36 @@ def _utc(timestamp: datetime | None) -> datetime | None:
 def _content(safe: JsonValue, legacy: JsonValue) -> JsonValue:
     """Reapply redaction when reading prior or newly projected history."""
     return sanitize_log_payload(legacy if safe is None else safe)
+
+
+def _output(session: Session, call: AgentCall) -> JsonValue:
+    """Keep the recorded result, or show a failed Native Call's visible text up to its terminal cutoff.
+
+    The fallback is independent of the current message page. It cannot turn a
+    progress update into a terminal reply or change the result sent to the Parent.
+    """
+    output = _content(call.log_output, call.output_data)
+    if (
+        output is not None
+        or call.status != CallStatus.FAILED
+        or call.target_kind not in (TargetKind.DIFY, TargetKind.TEMPORARY)
+        or not call.terminal_message_sequence
+    ):
+        return output
+    progress = (
+        select(AgentCallMessage.log_payload)
+        .where(
+            AgentCallMessage.tenant_id == call.tenant_id,
+            AgentCallMessage.call_id == call.id,
+            AgentCallMessage.kind == MessageKind.PROGRESS,
+            AgentCallMessage.message_key.startswith("native-progress:"),
+            AgentCallMessage.sequence <= call.terminal_message_sequence,
+        )
+        .order_by(AgentCallMessage.sequence)
+        .execution_options(yield_per=32)
+    )
+    with session.scalars(progress) as entries:
+        return partial_log_output(entries)
 
 
 def _safe_path(value: JsonValue) -> str | None:
@@ -310,6 +340,7 @@ class SQLAlchemyAgentCallLogs:
                     authorization = _action(_content(auth_row.log_payload, auth_row.payload))
             last_sequence = session.scalar(select(func.max(AgentCallMessage.sequence)).where(*owned)) or 0
             summary = _summary(call, authorization=authorization, last_sequence=last_sequence)
+            output = _output(session, call)
             files = session.scalars(
                 select(AgentCallFile)
                 .where(AgentCallFile.tenant_id == scope.tenant_id, AgentCallFile.call_id == call.id)
@@ -319,7 +350,7 @@ class SQLAlchemyAgentCallLogs:
             return CallLogDetail(
                 **summary.model_dump(),
                 input=_content(call.log_input, call.input_data),
-                output=_content(call.log_output, call.output_data),
+                output=output,
                 messages=[_message(event, kind) for event in page],
                 files=_output_files(call, files),
                 has_more=len(events) > limit,

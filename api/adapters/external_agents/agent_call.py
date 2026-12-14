@@ -745,9 +745,9 @@ class ExternalAgentCallAdapter:
         value = output.value if output.value is not None else current.output
         reason = "unowned_file_output" if output.files_quarantined else None
         if state == ExternalCallState.FAILED:
+            # A remote status message is an untrusted diagnostic. Retain only
+            # business artifacts (including an earlier partial result).
             reason = "external_task_rejected" if remote_state == "rejected" else "external_task_failed"
-            if text:
-                value = {"partial_output": value, "detail": text}
         return ExternalCallSnapshot(
             current.invocation_id,
             state,

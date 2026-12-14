@@ -33,6 +33,23 @@ type NativeTerminal = RunSucceededEvent | RunFailedEvent | RunCancelledEvent
 _UNCERTAIN = (CallStatus.OUTCOME_UNKNOWN, CallStatus.STOP_UNCONFIRMED)
 _OBSERVABLE = (CallStatus.RUNNING, *_UNCERTAIN)
 
+# Only normalized runtime codes can enter the durable reason and the Parent's delivery.
+_NATIVE_FAILURE_REASONS = {
+    "InvokeTimeoutError": "native_model_provider_timeout",
+    "InvokeRateLimitError": "native_model_rate_limited",
+    "AgentLLMQuotaExceededError": "native_model_quota_exceeded",
+    "QuotaExceededError": "native_model_quota_exceeded",
+    "InvokeAuthorizationError": "native_model_authorization_failed",
+    "PluginDaemonUnauthorizedError": "native_model_authorization_failed",
+    "PluginPermissionDeniedError": "native_model_authorization_failed",
+    "CredentialsValidateFailedError": "native_model_authorization_failed",
+    "InvokeServerUnavailableError": "native_model_unavailable",
+    "AgentLLMModelNotFoundError": "native_model_not_found",
+    "InvokeConnectionError": "native_model_connection_failed",
+    "InvokeBadRequestError": "native_model_request_invalid",
+    "binding_lost": "native_binding_lost",
+}
+
 
 class NativeChildUnavailableError(AgentCallError):
     """Preparation failed before submitting a native run."""
@@ -317,5 +334,9 @@ def _terminal(event: NativeTerminal, *, expected_output_format: OutputFormat | N
             confirmation_source="native_run_event",
             execution_state="cancelled",
         )
-    reason = f"native_{event.data.error_type.value}" if event.data.error_type is not None else "native_execution_failed"
+    reason = (
+        f"native_{event.data.error_type.value}"
+        if event.data.error_type is not None
+        else _NATIVE_FAILURE_REASONS.get(event.data.reason or "", "native_execution_failed")
+    )
     return TerminalResult(key, CallStatus.FAILED, reason=reason)

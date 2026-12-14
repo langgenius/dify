@@ -3,6 +3,7 @@
 import json
 import math
 import re
+from collections.abc import Iterable
 
 from pydantic import JsonValue
 
@@ -97,6 +98,20 @@ def sanitize_log_payload(value: JsonValue, *, depth: int = 0) -> JsonValue:
     if isinstance(value, float) and not math.isfinite(value):
         return None
     return value
+
+
+def partial_log_output(progress: Iterable[JsonValue]) -> JsonValue:
+    """Join visible text in delivery order and redact again across message boundaries within the log budget."""
+    chunks: list[str] = []
+    # Read one extra character so the standard redactor can flag truncation.
+    remaining = _MAX_TEXT + 1
+    for payload in progress:
+        if isinstance(payload, dict) and isinstance(text := payload.get("text"), str) and text:
+            chunks.append(text[:remaining])
+            remaining -= len(text)
+            if remaining <= 0:
+                return {"text": _safe_text("".join(chunks), 0)}
+    return {"text": _safe_text("".join(chunks), 0)} if chunks else None
 
 
 def temporary_task_name(value: str) -> str | None:

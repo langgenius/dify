@@ -3541,6 +3541,7 @@ export const zConsoleCallLogDetail = z.object({
   call_id: z.string(),
   context_id: z.string().nullish(),
   created_at: z.iso.datetime(),
+  error_message: z.string().nullish(),
   files: z.array(zConsoleCallLogFile).optional(),
   has_more: z.boolean().optional().default(false),
   input: zJsonValue.optional(),

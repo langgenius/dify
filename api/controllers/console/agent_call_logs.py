@@ -30,7 +30,7 @@ from repositories.agent_calls.log_sources import NativeLogTarget
 from repositories.agent_calls.tracing import usage_id
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, InvalidAgentCallError, ParentScope, TargetKind
 from services.agent_calls.files import CallLogFileAvailability
-from services.agent_calls.logs import CallLogExchange, CallLogFile, CallLogPage
+from services.agent_calls.logs import CallLogExchange, CallLogFile, CallLogPage, call_error_message
 from services.agent_calls.trace_facts import AgentCallTraceLink, AgentCallUsageSummary, AgentCallUsageView
 from services.app.console_service import ConsoleAppNotFoundError
 from services.external_agents.observability import (
@@ -115,6 +115,11 @@ class ConsoleCallLogFile(CallLogFile, ResponseModel):
 
 
 class ConsoleCallLogDetail(CallLogExchange, ResponseModel):
+    error_message: str | None = Field(
+        default=None,
+        description="A safe explanation of the selected failed Call when its cause is known.",
+        exclude_if=lambda value: value is None,
+    )
     files: list[ConsoleCallLogFile] = Field(default_factory=list)
     usage: AgentCallUsageView | None = None
     third_party_trace: AgentCallTraceLink | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -452,6 +457,7 @@ def _read_log(
                     scope, call_id, after_sequence=query.after_sequence, limit=query.limit or 100
                 )
                 enriched = ConsoleCallLogDetail.model_validate(detail.model_dump(exclude={"files"}))
+                enriched.error_message = call_error_message(detail)
                 enriched.files = _log_files(origin, scope, context.account_id, call_id, detail.files)
                 enriched.previous_location = _previous_location(context, origin, scope, detail)
                 if detail.target_kind == TargetKind.DIFY:
