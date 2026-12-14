@@ -13,12 +13,14 @@ import { useAccessPointStatusLabel } from '../shared/use-access-point-status-lab
 type EnvironmentProps = {
   appId: string
   environmentId: string
+  environmentName?: string
   canManageAccessPoint: boolean
 }
 
 function EnvironmentTriggerItem({
   appId,
   environmentId,
+  environmentName,
   canManageAccessPoint,
   paused = false,
   trigger,
@@ -44,6 +46,8 @@ function EnvironmentTriggerItem({
       title={trigger.title}
       triggerType={trigger.trigger_type}
       providerName={trigger.provider_name}
+      webhookUrl={trigger.webhook_url || undefined}
+      environmentName={environmentName}
       enabled={status === 'enabled'}
       paused={paused}
       canManageAccessPoint={canManageAccessPoint}
@@ -61,6 +65,7 @@ function EnvironmentTriggerItem({
 export function EnvironmentTriggerCard({
   appId,
   environmentId,
+  environmentName,
   canManageAccessPoint,
   highlighted,
   paused = false,
@@ -103,9 +108,10 @@ export function EnvironmentTriggerCard({
       >
         {triggers.map((trigger) => (
           <EnvironmentTriggerItem
-            key={trigger.node_id}
+            key={`${environmentId}:${trigger.node_id}`}
             appId={appId}
             environmentId={environmentId}
+            environmentName={environmentName}
             canManageAccessPoint={canManageAccessPoint}
             paused={paused}
             trigger={trigger}

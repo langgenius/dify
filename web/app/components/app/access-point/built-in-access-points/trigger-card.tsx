@@ -20,12 +20,14 @@ import { useAccessPointStatusLabel } from '../shared/use-access-point-status-lab
 function TriggerAccessPointItem({
   appId,
   canManageAccessPoint,
+  environmentName,
   paused = false,
   trigger,
   triggerPlugins,
 }: {
   appId: string
   canManageAccessPoint: boolean
+  environmentName?: string
   paused?: boolean
   trigger: WorkflowTriggerResponse
   triggerPlugins: TriggerWithProvider[]
@@ -67,6 +69,8 @@ function TriggerAccessPointItem({
       title={trigger.title}
       triggerType={trigger.trigger_type}
       providerName={trigger.provider_name ?? undefined}
+      webhookUrl={trigger.webhook_url || undefined}
+      environmentName={environmentName}
       enabled={enabled}
       paused={paused}
       canManageAccessPoint={canManageAccessPoint}
@@ -80,6 +84,7 @@ type TriggerAccessPointCardProps = {
   appInfo: AppDetailWithSite
   availability: 'available' | 'loading' | 'unavailable'
   canManageAccessPoint: boolean
+  environmentName?: string
   highlighted?: boolean
   paused?: boolean
 }
@@ -88,6 +93,7 @@ export function TriggerAccessPointCard({
   appInfo,
   availability,
   canManageAccessPoint,
+  environmentName,
   highlighted,
   paused = false,
 }: TriggerAccessPointCardProps) {
@@ -145,6 +151,7 @@ export function TriggerAccessPointCard({
             key={trigger.id}
             appId={appInfo.id}
             canManageAccessPoint={canManageAccessPoint}
+            environmentName={environmentName}
             paused={paused}
             trigger={trigger}
             triggerPlugins={triggerPlugins}

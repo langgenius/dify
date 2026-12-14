@@ -8,7 +8,7 @@ import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type CopyFeedbackProps = Readonly<
-  Pick<IconButtonProps, 'ref'> & {
+  Pick<IconButtonProps, 'ref' | 'size'> & {
     content: string
     className?: string
     copiedLabel?: string
@@ -19,6 +19,7 @@ type CopyFeedbackProps = Readonly<
 
 export function CopyFeedback({
   ref,
+  size,
   content,
   className,
   copiedLabel,
@@ -36,6 +37,7 @@ export function CopyFeedback({
     : (copyLabel ?? t(($) => $['operation.copy'], { ns: 'common' }))
   /* v8 ignore next -- i18n test mock always returns a non-empty string; runtime fallback is defensive. -- @preserve */
   const safeText = tooltipText || ''
+  const iconSizeClass = size === 'xs' || size === 'sm' ? 'size-3.5' : 'size-4'
 
   const handleCopy = useCallback(() => {
     copy(content)
@@ -46,10 +48,16 @@ export function CopyFeedback({
       <TooltipTrigger
         closeOnClick={false}
         render={
-          <IconButton ref={ref} aria-label={safeText} className={className} onClick={handleCopy}>
+          <IconButton
+            ref={ref}
+            size={size}
+            aria-label={safeText}
+            className={className}
+            onClick={handleCopy}
+          >
             <span
               aria-hidden="true"
-              className={cn('size-4', copied ? 'i-ri-clipboard-fill' : 'i-ri-clipboard-line')}
+              className={cn(iconSizeClass, copied ? 'i-ri-clipboard-fill' : 'i-ri-clipboard-line')}
             />
           </IconButton>
         }

@@ -16,6 +16,7 @@ import { EnvironmentWebAppCard } from './environment-web-app-card'
 type DeployedEnvironmentAccessPointsProps = {
   appId: string
   environmentId: string
+  environmentName?: string
   canManageAccessPoint: boolean
   canDeploy?: boolean
   highlightedAccessPoint?: AccessPoint | null
@@ -24,6 +25,7 @@ type DeployedEnvironmentAccessPointsProps = {
 export function DeployedEnvironmentAccessPoints({
   appId,
   environmentId,
+  environmentName,
   canManageAccessPoint,
   canDeploy = false,
   highlightedAccessPoint,
@@ -74,6 +76,7 @@ export function DeployedEnvironmentAccessPoints({
         <EnvironmentTriggerCard
           appId={appId}
           environmentId={environmentId}
+          environmentName={environmentName}
           canManageAccessPoint={canManageAccessPoint}
           highlighted={highlightedAccessPoint === 'trigger'}
           paused={paused}

@@ -14,7 +14,6 @@ from core.tools.tool_file_manager import ToolFileManager
 from enums import QuotaType
 from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import storage
-from libs.datetime_utils import naive_utc_now
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.sqlalchemy_workflow_trigger_log_repository import (
     SQLAlchemyWorkflowTriggerExecutionRepository,
@@ -29,7 +28,6 @@ from repositories.trigger.subscription_repository import (
     RedisTriggerSubscriptionRefreshReservations,
     TriggerSubscriptionRepository,
 )
-from repositories.trigger.webhook_broadcast_repository import SQLAlchemyWebhookBroadcastRepository
 from services.async_workflow_service import AsyncWorkflowService, TriggerWorkflowQuery
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService
@@ -71,13 +69,6 @@ from services.trigger.subscription_renewal_service import TriggerSubscriptionRen
 from services.trigger.subscription_service import TriggerSubscriptionService
 from services.trigger.trigger_request_service import TriggerHttpRequestCachingService
 from services.trigger.trigger_subscription_builder_service import TriggerSubscriptionBuilderService
-from services.trigger.webhook_broadcast_gateway import (
-    WebhookBroadcastGateway,
-    admit_builtin_webhook,
-    discover_webhook_targets,
-    wake_webhook_delivery,
-)
-from services.trigger.webhook_broadcast_service import WebhookBroadcastService
 from services.trigger.webhook_gateway import ToolWebhookFiles
 from services.trigger.webhook_service import (
     WebhookBindingService,
@@ -106,10 +97,9 @@ class TriggerServices:
     executions: TriggerExecutionService
     execution_logs: TriggerExecutionStore
     webhooks: WebhookService
-    webhook_broadcast: WebhookBroadcastService
     webhook_files: WebhookFiles
     webhook_draft_bindings: WebhookBindingService
-    create_webhook_publication_service: Callable[[Session, str], WebhookBindingService]
+    create_webhook_publication_service: Callable[[Session], WebhookBindingService]
     plugin_workflow_dispatch: PluginTriggerWorkflowDispatchService
     schedules: TriggerScheduleService
     create_schedule_publication_service: Callable[[Session], SchedulePublicationService]
@@ -187,24 +177,6 @@ def build_trigger_services(
     )
     app_triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
     schedules = TriggerScheduleRepository(session_factory=database_client)
-    webhooks = WebhookService(
-        webhooks=app_triggers,
-        end_users=trigger_end_users,
-        dispatch=workflow_dispatch,
-        reserve_quota=QuotaService.reserve,
-        mark_rate_limited=mark_rate_limited,
-    )
-    webhook_files = ToolWebhookFiles(manager=ToolFileManager(), access=DatabaseFileAccessController())
-    webhook_query = app_triggers.get_logical_webhook
-    webhook_gateway = WebhookBroadcastGateway(
-        files=webhook_files,
-        webhooks=webhooks,
-        logs=execution_logs,
-        queues=queues,
-        query=webhook_query,
-        reserve_quota=QuotaService.reserve,
-        mark_rate_limited=mark_rate_limited,
-    )
     return TriggerServices(
         providers=trigger_providers,
         subscriptions=trigger_subscriptions,
@@ -224,22 +196,18 @@ def build_trigger_services(
         workflow_dispatch=workflow_dispatch,
         executions=TriggerExecutionService(logs=execution_logs, run=execution_runtime.run),
         execution_logs=execution_logs,
-        webhooks=webhooks,
-        webhook_broadcast=WebhookBroadcastService(
-            store=SQLAlchemyWebhookBroadcastRepository(session_factory=database_client),
-            query=webhook_query,
-            admit_builtin=admit_builtin_webhook,
-            targets=discover_webhook_targets,
-            deliver=webhook_gateway.deliver,
-            wake=wake_webhook_delivery,
-            now=naive_utc_now,
-            retention_days=dify_config.WORKFLOW_LOG_RETENTION_DAYS,
+        webhooks=WebhookService(
+            webhooks=app_triggers,
+            end_users=trigger_end_users,
+            dispatch=workflow_dispatch,
+            reserve_quota=QuotaService.reserve,
+            mark_rate_limited=mark_rate_limited,
         ),
-        webhook_files=webhook_files,
+        webhook_files=ToolWebhookFiles(manager=ToolFileManager(), access=DatabaseFileAccessController()),
         webhook_draft_bindings=WebhookBindingService(sync_bindings=app_triggers.sync_draft_webhooks),
         # Publish binding changes atomically with the workflow that owns them.
-        create_webhook_publication_service=lambda session, workflow_id: WebhookBindingService(
-            sync_bindings=partial(app_triggers.sync_webhooks, session=session, workflow_id=workflow_id)
+        create_webhook_publication_service=lambda session: WebhookBindingService(
+            sync_bindings=partial(app_triggers.sync_webhooks, session=session, remove_stale=True)
         ),
         plugin_workflow_dispatch=PluginTriggerWorkflowDispatchService(
             workflows=workflow_queries,

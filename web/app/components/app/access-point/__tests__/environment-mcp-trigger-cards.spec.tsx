@@ -149,7 +149,14 @@ describe('EnvironmentMcpCard', () => {
 })
 
 describe('EnvironmentTriggerCard', () => {
-  it('lists triggers like Built-in and switches each node without URLs or a card toggle', async () => {
+  it('lists triggers like Built-in, shows inline and expandable webhook URLs, and switches each node without a card toggle', async () => {
+    const webhookUrl = 'https://trigger.test/environment/trigger/webhook/1234567890abcdef'
+    const inlineUrl = 'trigger.test/environment/trigger/webhook/1234567890abcdef'
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
     triggers = [
       {
         node_id: 'hook',
@@ -157,6 +164,7 @@ describe('EnvironmentTriggerCard', () => {
         trigger_type: 'trigger-webhook',
         status: 'enabled',
         native_enabled: true,
+        webhook_url: webhookUrl,
       },
       {
         node_id: '1794983262004',
@@ -173,7 +181,12 @@ describe('EnvironmentTriggerCard', () => {
       },
     ]
     renderCard(
-      <EnvironmentTriggerCard appId="app-1" environmentId="staging" canManageAccessPoint />,
+      <EnvironmentTriggerCard
+        appId="app-1"
+        environmentId="staging"
+        environmentName="AppRunner Phase II Test"
+        canManageAccessPoint
+      />,
     )
     const nightly = await screen.findByRole('switch', { name: 'Nightly' })
     expect(
@@ -183,13 +196,30 @@ describe('EnvironmentTriggerCard', () => {
     expect(screen.getByText('github')).toBeInTheDocument()
     expect(screen.queryByText('1794983262004')).not.toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Order webhook' })).toBeChecked()
-    expect(screen.getAllByRole('switch')).toHaveLength(3)
-    expect(screen.queryByRole('button', { name: 'common.operation.copy' })).not.toBeInTheDocument()
-    expect(
-      screen.getByText(
-        'deployments.studio.accessPoint.triggerEnabledCount:{"enabled":2,"total":3}',
-      ),
-    ).toBeInTheDocument()
+    // Collapsed inline URL strips the scheme and avoids a native hover title.
+    const urlElement = screen.getByText(
+      (_, element) => element?.tagName === 'SPAN' && element.textContent === inlineUrl,
+    )
+    expect(urlElement).toBeInTheDocument()
+    expect(urlElement).not.toHaveAttribute('title')
+
+    const copyButton = screen.getByRole('button', {
+      name: 'deployments.studio.accessPoint.copyWebhookUrl',
+    })
+    await userEvent.click(copyButton)
+    expect(writeText).toHaveBeenCalledWith(webhookUrl)
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: /deployments\.studio\.accessPoint\.copiedWebhookUrlForEnvironment/,
+        }),
+      ).toBeInTheDocument()
+    })
+
+    // Expanding the row reveals the full URL and environment name.
+    await userEvent.click(screen.getByRole('button', { name: 'Order webhook' }))
+    expect(screen.getByText('AppRunner Phase II Test')).toBeInTheDocument()
+    expect(screen.getByText(webhookUrl)).toBeInTheDocument()
 
     await userEvent.click(nightly)
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Nightly' })).toBeChecked())
@@ -204,6 +234,7 @@ describe('EnvironmentTriggerCard', () => {
         title: 'Order webhook',
         trigger_type: 'trigger-webhook',
         status: 'enabled',
+        webhook_url: 'https://trigger.test/environment/trigger/webhook/1234567890abcdef',
       },
     ]
     renderCard(

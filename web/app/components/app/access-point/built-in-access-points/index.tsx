@@ -31,6 +31,7 @@ type BuiltInAccessPointsProps = {
   canDeploy: boolean
   canManageAccessPoint: boolean
   canReleaseAndVersion: boolean
+  environmentName?: string
   highlightedAccessPoint?: AccessPoint | null
   showEnvironmentTabs?: boolean
 }
@@ -41,6 +42,7 @@ export function BuiltInAccessPoints({
   canDeploy,
   canManageAccessPoint,
   canReleaseAndVersion,
+  environmentName,
   highlightedAccessPoint,
   showEnvironmentTabs = false,
 }: BuiltInAccessPointsProps) {
@@ -196,6 +198,7 @@ export function BuiltInAccessPoints({
             appInfo={appInfo}
             availability={triggerAvailability}
             canManageAccessPoint={canManageAccessPoint}
+            environmentName={environmentName}
             highlighted={highlightedAccessPoint === 'trigger'}
             paused={paused}
           />
