@@ -141,7 +141,7 @@
   "export.upgradeTitle": "Перейдите на более высокий тариф, чтобы экспортировать журналы.",
   "export.viewProgress": "Посмотреть ход экспорта",
   "filter.annotation.all": "Все",
-  "filter.annotation.annotated": "Аннотированные улучшения ({{count}} элементов)",
+  "filter.annotation.annotated": "Аннотировано ({{count}})",
   "filter.annotation.not_annotated": "Не аннотировано",
   "filter.period.allTime": "Все время",
   "filter.period.custom": "Кастомный",

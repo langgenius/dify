@@ -129,7 +129,7 @@
   "export.upgradeTitle": "Jurnalları ixrac etmək üçün planınızı yüksəldin.",
   "export.viewProgress": "Gedişə bax",
   "filter.annotation.all": "Hamısı",
-  "filter.annotation.annotated": "Qeydlə işarələnmiş təkmilləşdirmələr ({{count}} element)",
+  "filter.annotation.annotated": "Qeyd edilib ({{count}})",
   "filter.annotation.not_annotated": "Qeyd edilməyib",
   "filter.period.allTime": "Bütün vaxtlar",
   "filter.period.custom": "Fərdi",

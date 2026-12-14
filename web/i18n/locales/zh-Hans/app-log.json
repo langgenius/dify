@@ -129,7 +129,7 @@
   "export.upgradeTitle": "请升级套餐以导出日志。",
   "export.viewProgress": "查看进度",
   "filter.annotation.all": "全部",
-  "filter.annotation.annotated": "已标注改进（{{count}} 项）",
+  "filter.annotation.annotated": "已标注（{{count}}）",
   "filter.annotation.not_annotated": "未标注",
   "filter.period.allTime": "所有时间",
   "filter.period.custom": "自定义",

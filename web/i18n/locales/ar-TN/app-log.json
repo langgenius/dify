@@ -153,7 +153,7 @@
   "export.upgradeTitle": "رقِّ خطتك لتصدير السجلات.",
   "export.viewProgress": "عرض التقدّم",
   "filter.annotation.all": "الكل",
-  "filter.annotation.annotated": "تحسينات موصوفة ({{count}})",
+  "filter.annotation.annotated": "موصوفة ({{count}})",
   "filter.annotation.not_annotated": "غير موصوفة",
   "filter.period.allTime": "كل الوقت",
   "filter.period.custom": "مخصص",

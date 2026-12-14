@@ -129,7 +129,7 @@
   "export.upgradeTitle": "로그를 내보내려면 요금제를 업그레이드하세요.",
   "export.viewProgress": "진행 상황 보기",
   "filter.annotation.all": "모두",
-  "filter.annotation.annotated": "향상 주석 ({{count}} 개 항목)",
+  "filter.annotation.annotated": "주석 있음 ({{count}})",
   "filter.annotation.not_annotated": "주석 없음",
   "filter.period.allTime": "모든 기간",
   "filter.period.custom": "사용자 정의",

@@ -141,7 +141,7 @@
   "export.upgradeTitle": "Przejdź na wyższy plan, aby eksportować dzienniki.",
   "export.viewProgress": "Zobacz postęp",
   "filter.annotation.all": "Wszystkie",
-  "filter.annotation.annotated": "Zanotowane usprawnienia ({{count}} elementów)",
+  "filter.annotation.annotated": "Zanotowane ({{count}})",
   "filter.annotation.not_annotated": "Nie zanotowane",
   "filter.period.allTime": "Cały czas",
   "filter.period.custom": "Niestandardowy",

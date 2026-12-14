@@ -129,7 +129,7 @@
   "export.upgradeTitle": "ອັບເກຣດແຜນຂອງທ່ານເພື່ອສົ່ງອອກບັນທຶກ.",
   "export.viewProgress": "ເບິ່ງຄວາມຄືບໜ້າ",
   "filter.annotation.all": "ທັງໝົດ",
-  "filter.annotation.annotated": "ການປັບປຸງທີ່ໝາຍເຫດໄວ້ ({{count}} ລາຍການ)",
+  "filter.annotation.annotated": "ໝາຍເຫດໄວ້ ({{count}})",
   "filter.annotation.not_annotated": "ຍັງບໍ່ໄດ້ໝາຍເຫດ",
   "filter.period.allTime": "ທັງໝົດ",
   "filter.period.custom": "ກຳນົດເອງ",

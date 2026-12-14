@@ -139,7 +139,6 @@ it('changes period and annotation through real selectors while preserving the ot
     'true',
   )
   const annotated = await screen.findByRole('option', { name: /annotation.annotated.*10/ })
-  const annotatedText = annotated.textContent
   await user.click(annotated)
   expect(onChange).toHaveBeenLastCalledWith({
     ...initialQuery,
@@ -147,8 +146,8 @@ it('changes period and annotation through real selectors while preserving the ot
     annotation_status: 'annotated',
   })
   expect(screen.queryByRole('button', { name: /operation.clear/ })).not.toBeInTheDocument()
-  expect(annotation).toHaveAccessibleName(/annotationStatus.*annotation.annotated.*10/)
-  expect(annotation.textContent).toBe(annotatedText)
+  expect(annotation).toHaveAccessibleName('appLog.export.annotationStatus appLog.export.annotated')
+  expect(annotation.textContent).toBe('appLog.export.annotated')
   await user.click(annotation)
   await user.click(await screen.findByRole('option', { name: /annotation.all/ }))
   expect(onChange).toHaveBeenLastCalledWith({ ...initialQuery, period: '9' })

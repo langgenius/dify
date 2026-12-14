@@ -140,6 +140,10 @@ it('keeps custom date controls and filter values aligned inside a narrow export 
   )
 
   await status.click()
+  await page.getByRole('option', { name: 'Annotated (0)' }).click()
+  await expect.element(status).toHaveTextContent('Annotated')
+
+  await status.click()
   const notAnnotated = appLog['filter.annotation.not_annotated']
   await page.getByRole('option', { name: notAnnotated, exact: true }).click()
   await expect.element(status).toHaveTextContent(notAnnotated)

@@ -129,7 +129,7 @@
   "export.upgradeTitle": "อัปเกรดแพ็กเกจของคุณเพื่อส่งออกบันทึก.",
   "export.viewProgress": "ดูความคืบหน้า",
   "filter.annotation.all": "ทั้งหมด",
-  "filter.annotation.annotated": "การปรับปรุงที่มีคําอธิบายประกอบ ({{count}} รายการ)",
+  "filter.annotation.annotated": "มีคำอธิบายประกอบ ({{count}})",
   "filter.annotation.not_annotated": "ไม่มีคําอธิบายประกอบ",
   "filter.period.allTime": "ตลอดเวลา",
   "filter.period.custom": "กำหนดเอง",

@@ -141,7 +141,7 @@
   "export.upgradeTitle": "Nadgradi svoj paket, da lahko izvoziš dnevnike.",
   "export.viewProgress": "Prikaži napredek",
   "filter.annotation.all": "Vse",
-  "filter.annotation.annotated": "Označene izboljšave ({{count}} elementov)",
+  "filter.annotation.annotated": "Označene ({{count}})",
   "filter.annotation.not_annotated": "Neoznačene",
   "filter.period.allTime": "Vse obdobje",
   "filter.period.custom": "Po meri",

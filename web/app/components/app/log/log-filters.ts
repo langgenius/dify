@@ -38,13 +38,21 @@ export function useLogFilterOptions(appId: string, planState: CloudSandboxPlanSt
     { value: 'all', label: t(($) => $['filter.annotation.all'], { ns: 'appLog' }) },
     {
       value: 'annotated',
-      label: t(($) => $['filter.annotation.annotated'], { ns: 'appLog', count: data?.count ?? 0 }),
+      label: t(($) => $['export.annotated'], { ns: 'appLog' }),
+      menuLabel: t(($) => $['filter.annotation.annotated'], {
+        ns: 'appLog',
+        count: data?.count ?? 0,
+      }),
     },
     {
       value: 'not_annotated',
       label: t(($) => $['filter.annotation.not_annotated'], { ns: 'appLog' }),
     },
-  ] satisfies { value: NonNullable<QueryParam['annotation_status']>; label: string }[]
+  ] satisfies {
+    value: NonNullable<QueryParam['annotation_status']>
+    label: string
+    menuLabel?: string
+  }[]
 
   return {
     ...time,

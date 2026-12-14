@@ -129,7 +129,7 @@
   "export.upgradeTitle": "लॉग निर्यात करने के लिए अपना प्लान अपग्रेड करें।",
   "export.viewProgress": "प्रगति देखें",
   "filter.annotation.all": "सभी",
-  "filter.annotation.annotated": "एनोटेट किए गए सुधार ({{count}} आइटम)",
+  "filter.annotation.annotated": "एनोटेट किया गया ({{count}})",
   "filter.annotation.not_annotated": "एनोटेट नहीं किया गया",
   "filter.period.allTime": "सभी समय",
   "filter.period.custom": "कस्टम",

@@ -129,7 +129,7 @@
   "export.upgradeTitle": "Führe ein Upgrade für deinen Tarif durch, um Protokolle zu exportieren.",
   "export.viewProgress": "Fortschritt anzeigen",
   "filter.annotation.all": "Alle",
-  "filter.annotation.annotated": "Markierte Verbesserungen ({{count}} Elemente)",
+  "filter.annotation.annotated": "Annotiert ({{count}})",
   "filter.annotation.not_annotated": "Nicht annotiert",
   "filter.period.allTime": "Gesamte Zeit",
   "filter.period.custom": "Benutzerdefiniert",

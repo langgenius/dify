@@ -129,7 +129,7 @@
   "export.upgradeTitle": "ログをエクスポートするには、プランをアップグレードしてください。",
   "export.viewProgress": "進捗を表示",
   "filter.annotation.all": "すべて",
-  "filter.annotation.annotated": "注釈付きの改善 ({{count}} アイテム)",
+  "filter.annotation.annotated": "注釈あり（{{count}}）",
   "filter.annotation.not_annotated": "注釈なし",
   "filter.period.allTime": "すべての期間",
   "filter.period.custom": "カスタム",

@@ -129,7 +129,7 @@
   "export.upgradeTitle": "برای خروجی گرفتن از گزارش‌ها، طرح خود را ارتقا دهید.",
   "export.viewProgress": "مشاهده پیشرفت",
   "filter.annotation.all": "همه",
-  "filter.annotation.annotated": "بهبودهای حاشیه‌نویسی شده ({{count}} آیتم)",
+  "filter.annotation.annotated": "حاشیه‌نویسی شده ({{count}})",
   "filter.annotation.not_annotated": "حاشیه‌نویسی نشده",
   "filter.period.allTime": "همه زمان‌ها",
   "filter.period.custom": "سفارشی",

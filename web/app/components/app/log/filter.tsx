@@ -55,7 +55,11 @@ const Filter = ({
             annotation_status: item.value,
           })
         }}
-        items={annotations.map(({ value, label }) => ({ value, name: label }))}
+        items={annotations.map(({ value, label, menuLabel }) => ({
+          value,
+          name: menuLabel ?? label,
+          triggerName: label,
+        }))}
       />
       {identityOptions && (
         <LogIdentityField

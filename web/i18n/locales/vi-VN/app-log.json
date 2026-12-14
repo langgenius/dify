@@ -129,7 +129,7 @@
   "export.upgradeTitle": "Nâng cấp gói của bạn để xuất nhật ký.",
   "export.viewProgress": "Xem tiến độ",
   "filter.annotation.all": "Tất cả",
-  "filter.annotation.annotated": "Đã chú thích ({{count}} mục)",
+  "filter.annotation.annotated": "Đã chú thích ({{count}})",
   "filter.annotation.not_annotated": "Chưa chú thích",
   "filter.period.allTime": "Tất cả thời gian",
   "filter.period.custom": "Tùy chỉnh",

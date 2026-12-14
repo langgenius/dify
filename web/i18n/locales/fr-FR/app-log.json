@@ -135,7 +135,7 @@
   "export.upgradeTitle": "Passez à un forfait supérieur pour exporter les journaux.",
   "export.viewProgress": "Voir la progression",
   "filter.annotation.all": "Tous",
-  "filter.annotation.annotated": "Améliorations annotées ({{count}} éléments)",
+  "filter.annotation.annotated": "Annoté ({{count}})",
   "filter.annotation.not_annotated": "Non annoté",
   "filter.period.allTime": "Tout le temps",
   "filter.period.custom": "Personnalisé",
