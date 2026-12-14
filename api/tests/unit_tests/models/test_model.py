@@ -21,6 +21,7 @@ from models.enums import (
     CollectionBindingType,
     ConversationFromSource,
     ConversationStatus,
+    CreatorUserRole,
     CustomizeTokenStrategy,
     EndUserType,
     FeedbackFromSource,
@@ -43,6 +44,7 @@ from models.model import (
     IconType,
     InstalledApp,
     Message,
+    MessageAgentThought,
     MessageAnnotation,
     MessageFeedback,
     RecommendedApp,
@@ -2385,6 +2387,54 @@ class TestRecommendedAppSessionAccessorsCases:
             record = _persist_trial_record(sqlite_session, account_id=str(uuid4()), app_id=str(uuid4()))
 
             assert record.user(session=sqlite_session) is None
+
+
+def test_empty_process_data_does_not_create_calls_for_a_thought_without_tools() -> None:
+    thought = MessageAgentThought(
+        message_id="message",
+        position=1,
+        created_by="user",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        tool="",
+        tool_process_data='{"fc_tool_calls_v1": []}',
+    )
+
+    assert thought.ordered_tool_calls is None
+
+
+@pytest.mark.parametrize("invalid", ["foreign", "truncated", "misaligned", "invalid-meta", "missing-id"])
+def test_ordered_tool_calls_reject_unrelated_or_partial_process_data(invalid: str) -> None:
+    record: dict[str, object] = {
+        "tool_call_id": "a",
+        "tool_name": "x",
+        "input": [1],
+        "output": "",
+        "meta": {"time_cost": 1},
+    }
+    other = {**record, "tool_call_id": "b"}
+    if invalid == "misaligned":
+        other["tool_name"] = "y"
+    elif invalid == "invalid-meta":
+        other["meta"] = ["invalid"]
+    elif invalid == "missing-id":
+        del other["tool_call_id"]
+    key = "calls" if invalid == "foreign" else "fc_tool_calls_v1"
+    thought = MessageAgentThought(
+        message_id="message",
+        position=1,
+        created_by="user",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        tool="x;x",
+        tool_input='{"x": [1, 2]}',
+        observation='{"x": "result"}',
+        tool_meta_str='{"x": {"time_cost": 1}}',
+        tool_process_data=json.dumps({key: [record] if invalid == "truncated" else [record, other]}),
+    )
+
+    assert thought.ordered_tool_calls is None
+    assert thought.tool_inputs_dict == {"x": [1, 2]}
+    assert thought.tool_outputs_dict == {"x": "result"}
+    assert thought.tool_meta == {"x": {"time_cost": 1}}
 
 
 TARGET_MODELS = (App, AppStar, Conversation, Message, EndUser, ApiToken)

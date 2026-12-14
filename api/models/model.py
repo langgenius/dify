@@ -15,6 +15,7 @@ from uuid import uuid4
 import sqlalchemy as sa
 from flask import request
 from flask_login import UserMixin  # type: ignore[import-untyped]
+from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy import BigInteger, Float, Index, PrimaryKeyConstraint, String, exists, func, select, text
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship, scoped_session, validates
 
@@ -2430,6 +2431,25 @@ class MessageChain(TypeBase):
     )
 
 
+class AgentToolCall(TypedDict):
+    """One invocation in model order. Output is absent until execution completes."""
+
+    tool_call_id: str
+    tool_name: str
+    input: JsonValue
+    output: str | None
+    meta: Mapping[str, Any]
+
+
+class AgentToolCallData(TypedDict):
+    """Private process data for classic function calls with repeated names."""
+
+    fc_tool_calls_v1: list[AgentToolCall]
+
+
+_agent_tool_call_data = TypeAdapter(AgentToolCallData)
+
+
 class MessageAgentThought(TypeBase):
     __tablename__ = "message_agent_thoughts"
     __table_args__ = (
@@ -2481,6 +2501,22 @@ class MessageAgentThought(TypeBase):
     @property
     def tools(self) -> list[str]:
         return self.tool.split(";") if self.tool else []
+
+    @property
+    def ordered_tool_calls(self) -> list[AgentToolCall] | None:
+        """Read complete, aligned call records or fall back to legacy fields as a unit.
+
+        Process data is private. Unknown formats, partial records and mismatched
+        names cannot override the name-keyed projections or shift call positions.
+        """
+        if not self.tool_process_data:
+            return None
+        try:
+            data = _agent_tool_call_data.validate_json(self.tool_process_data, strict=True, extra="forbid")
+        except ValidationError:
+            return None
+        calls = data["fc_tool_calls_v1"]
+        return calls if calls and [call["tool_name"] for call in calls] == self.tools else None
 
     @property
     def tool_labels(self) -> dict[str, Any]:
