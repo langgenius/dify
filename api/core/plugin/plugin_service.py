@@ -734,20 +734,6 @@ class PluginService:
         return permission
 
     @staticmethod
-    def _check_marketplace_signature(plugin_verification: PluginVerification | None) -> None:
-        """Require a verified signature on packages fetched, installed, or upgraded via Marketplace on Cloud.
-
-        Preconditions: ``plugin_verification`` was returned by ``PluginInstaller.upload_pkg``
-        (called with ``verify_signature=True``) or ``PluginInstaller.decode_plugin_from_identifier``.
-        Postconditions: returns ``None`` when ``plugin_verification`` is present; raises
-        ``PluginInstallationForbiddenError`` when ``plugin_verification`` is ``None`` so unsigned
-        packages (including locally uploaded packages cached by the daemon) cannot bypass
-        Cloud restrictions through Marketplace routes.
-        """
-        if plugin_verification is None:
-            raise PluginInstallationForbiddenError("Marketplace plugin signature verification failed")
-
-    @staticmethod
     def _check_plugin_installation_scope(plugin_verification: PluginVerification | None) -> None:
         """
         Check the plugin installation scope
@@ -1099,7 +1085,6 @@ class PluginService:
         manager = PluginInstaller()
 
         permission = PluginService._get_plugin_installation_permission()
-        require_marketplace_signature = SystemFeatureService.requires_marketplace_plugin_signature_verification()
 
         try:
             manager.fetch_plugin_manifest(tenant_id, new_plugin_unique_identifier)
@@ -1109,18 +1094,14 @@ class PluginService:
             response = manager.upload_pkg(
                 tenant_id,
                 pkg,
-                verify_signature=require_marketplace_signature or permission.restrict_to_marketplace_only,
+                verify_signature=permission.restrict_to_marketplace_only,
             )
 
-            if require_marketplace_signature:
-                PluginService._check_marketplace_signature(response.verification)
             # check if the plugin is available to install
             PluginService._check_plugin_installation_scope(response.verification)
         else:
             # already downloaded, the cached pkg still has to satisfy the installation scope
             decode_response = manager.decode_plugin_from_identifier(tenant_id, new_plugin_unique_identifier)
-            if require_marketplace_signature:
-                PluginService._check_marketplace_signature(decode_response.verification)
             PluginService._check_plugin_installation_scope(decode_response.verification)
             marketplace.record_install_plugin_event(new_plugin_unique_identifier)
 
@@ -1292,7 +1273,6 @@ class PluginService:
             raise ValueError("marketplace is not enabled")
 
         permission = PluginService._get_plugin_installation_permission()
-        require_marketplace_signature = SystemFeatureService.requires_marketplace_plugin_signature_verification()
 
         manager = PluginInstaller()
         try:
@@ -1302,18 +1282,11 @@ class PluginService:
             response = manager.upload_pkg(
                 tenant_id,
                 pkg,
-                verify_signature=require_marketplace_signature or permission.restrict_to_marketplace_only,
+                verify_signature=permission.restrict_to_marketplace_only,
             )
-            if require_marketplace_signature:
-                PluginService._check_marketplace_signature(response.verification)
             # check if the plugin is available to install
             PluginService._check_plugin_installation_scope(response.verification)
             declaration = response.manifest
-        else:
-            if require_marketplace_signature:
-                decode_response = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
-                PluginService._check_marketplace_signature(decode_response.verification)
-                PluginService._check_plugin_installation_scope(decode_response.verification)
 
         return declaration
 
@@ -1332,7 +1305,6 @@ class PluginService:
         actual_plugin_unique_identifiers = []
         metas = []
         permission = PluginService._get_plugin_installation_permission()
-        require_marketplace_signature = SystemFeatureService.requires_marketplace_plugin_signature_verification()
 
         # check if already downloaded
         for plugin_unique_identifier in plugin_unique_identifiers:
@@ -1344,10 +1316,8 @@ class PluginService:
                 response = manager.upload_pkg(
                     tenant_id,
                     pkg,
-                    verify_signature=require_marketplace_signature or permission.restrict_to_marketplace_only,
+                    verify_signature=permission.restrict_to_marketplace_only,
                 )
-                if require_marketplace_signature:
-                    PluginService._check_marketplace_signature(response.verification)
                 # check if the plugin is available to install
                 PluginService._check_plugin_installation_scope(response.verification)
                 # use response plugin_unique_identifier
@@ -1356,8 +1326,6 @@ class PluginService:
             else:
                 # already downloaded, the cached pkg still has to satisfy the installation scope
                 plugin_decode_response = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
-                if require_marketplace_signature:
-                    PluginService._check_marketplace_signature(plugin_decode_response.verification)
                 PluginService._check_plugin_installation_scope(plugin_decode_response.verification)
                 actual_plugin_unique_identifiers.append(plugin_unique_identifier)
                 metas.append({"plugin_unique_identifier": plugin_unique_identifier})

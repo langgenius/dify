@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import Forbidden
+from werkzeug.test import TestResponse
 
 from constants import HEADER_NAME_CSRF_TOKEN
 from controllers.console.workspace.plugin import (
@@ -1735,7 +1736,7 @@ _LOCAL_PLUGIN_PACKAGE_ROUTES = (
 
 
 class TestLocalPluginPackagePaidPlanRoutes:
-    def _request_local_plugin_route(self, harness: _PluginSessionHarness, route: str):
+    def _request_local_plugin_route(self, harness: _PluginSessionHarness, route: str) -> TestResponse:
         if route == "/console/api/workspaces/current/plugin/debugging-key":
             return harness.client.get(route, headers=harness.headers)
         if route == "/console/api/workspaces/current/plugin/upload/pkg":

@@ -152,16 +152,6 @@ class SystemFeatureService:
         """Return whether Enterprise plugin credential policies must be enforced."""
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
 
-    @staticmethod
-    def requires_marketplace_plugin_signature_verification() -> bool:
-        """Require verified plugin signatures on all Marketplace routes on Cloud deployments.
-
-        Preconditions: ``dify_config.DEPLOYMENT_EDITION`` is configured for the running deployment.
-        Postconditions: returns ``True`` only on Cloud; Community and Enterprise return ``False``
-        so they keep their existing ``restrict_to_marketplace_only`` and installation-scope behavior.
-        """
-        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
-
     @classmethod
     def get_plugin_installation_permission(cls) -> feature_entities.PluginInstallationPermissionModel:
         """Resolve the validated deployment-wide plugin installation policy."""
