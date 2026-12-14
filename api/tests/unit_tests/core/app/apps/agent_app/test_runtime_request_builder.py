@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 import pytest
-from dify_agent.layers.config import DifyConfigLayerConfig, DifyConfigSkillConfig
+from dify_agent.layers.config import DifyConfigLayerConfig
 from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolsLayerConfig
 from dify_agent.layers.dify_plugin import DifyPluginLLMLayerConfig, DifyPluginToolConfig, DifyPluginToolsLayerConfig
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
@@ -46,9 +47,13 @@ from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from graphon.model_runtime.entities.model_entities import ModelFeature
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AppVariableConfig
+from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill, make_test_agent
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 
 @dataclass(frozen=True)
@@ -66,12 +71,19 @@ class _TraceRecorder:
         self.events.append(event)
 
 
+@pytest.fixture
+def use_real_skill_bindings() -> bool:
+    """Only tests that seed workspace Skills opt into the binding query."""
+    return False
+
+
 @pytest.fixture(autouse=True)
-def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        "core.app.apps.agent_app.runtime_request_builder.load_runtime_agent_skill_configs",
-        lambda **_kwargs: [],
-    )
+def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch, use_real_skill_bindings: bool) -> None:
+    if not use_real_skill_bindings:
+        monkeypatch.setattr(
+            "core.app.apps.agent_app.runtime_request_builder.load_runtime_agent_skill_configs",
+            lambda **_kwargs: [],
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -1076,33 +1088,35 @@ class TestAgentAppConfigLayer:
             "mentioned_file_names": [],
         }
 
-    def test_config_layer_includes_bound_workspace_skills(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(
-            "core.app.apps.agent_app.runtime_request_builder.load_runtime_agent_skill_configs",
-            lambda **_kwargs: [
-                DifyConfigSkillConfig(
-                    name="workspace-skill",
-                    description="Bound workspace skill.",
-                    size=123,
-                    mime_type="application/zip",
-                )
-            ],
+    # spec: agent-v2-skills/use-an-earlier-snapshot-after-publishing-different-bindings
+    # spec: agent-v2-skills/use-draft-bindings-before-publishing
+    @pytest.mark.parametrize("use_real_skill_bindings", [True])
+    @pytest.mark.parametrize("kind", ["snapshot", "draft", "build_draft"])
+    def test_config_layer_uses_selected_workspace_skill_bindings(self, sqlite_session: Session, kind: str) -> None:
+        """Resolve the prompt and the advertised Skill from the same conversation or draft configuration."""
+        agent = make_test_agent()
+        agent.active_config_snapshot_id = "snap-2"
+        sqlite_session.add(agent)
+        add_bound_workspace_skill(sqlite_session, agent=agent, snapshot_id="snap-2", name="active-only")
+        add_bound_workspace_skill(
+            sqlite_session, agent=agent, snapshot_id="snap-1" if kind == "snapshot" else None, name="workspace-skill"
         )
+        sqlite_session.commit()
         soul = _soul_with_model()
         soul.prompt.system_prompt = "Use [§skill:workspace-skill:Workspace Skill§]."
-        builder = AgentAppRuntimeRequestBuilder(
-            dify_tools_builder=_NoToolsBuilder(),  # type: ignore[arg-type]
-        )
 
-        result = builder.build(_ctx(soul))
+        result = AgentAppRuntimeRequestBuilder().build(_ctx(soul, agent_config_version_kind=kind))
 
         config = next(layer for layer in result.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID)
-        assert [skill.name for skill in DifyConfigLayerConfig.model_validate(config.config).skills] == [
-            "workspace-skill"
+        layer = DifyConfigLayerConfig.model_validate(config.config)
+        assert [(skill.name, skill.description) for skill in layer.skills] == [
+            ("workspace-skill", "Published description")
         ]
-        assert DifyConfigLayerConfig.model_validate(config.config).mentioned_skill_names == ["workspace-skill"]
+        assert layer.mentioned_skill_names == ["workspace-skill"]
         prompt_layer = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
-        assert PromptConfig.model_validate(prompt_layer.config).prefix == "Use workspace-skill."
+        prefix = PromptConfig.model_validate(prompt_layer.config).prefix
+        assert isinstance(prefix, str)
+        assert "Use workspace-skill." in prefix.splitlines()
 
     @pytest.mark.parametrize(
         ("system_prompt", "expected_prefix"),

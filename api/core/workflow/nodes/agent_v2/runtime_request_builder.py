@@ -242,6 +242,7 @@ class WorkflowAgentRuntimeRequestBuilder:
         runtime_config_skills = load_runtime_agent_skill_configs(
             tenant_id=context.dify_context.tenant_id,
             agent_id=context.agent.id,
+            config_snapshot_id=context.snapshot.id,
         )
         config_layer_config, config_warnings = build_config_layer_config(
             agent_soul,
@@ -1087,12 +1088,19 @@ def build_config_aware_soul_mention_resolver(
     return _resolve
 
 
-def load_runtime_agent_skill_configs(*, tenant_id: str, agent_id: str) -> list[DifyConfigSkillConfig]:
-    """Return workspace-bound Skills as prompt-safe runtime config skills."""
+def load_runtime_agent_skill_configs(
+    *, tenant_id: str, agent_id: str, config_snapshot_id: str | None
+) -> list[DifyConfigSkillConfig]:
+    """Describe Skills for the selected snapshot. Pass None for shared and personal Build Draft runs."""
     from services.skill_management_service import SkillManagementService
 
     try:
-        runtime_skills = SkillManagementService().list_runtime_agent_skills(tenant_id=tenant_id, agent_id=agent_id)
+        runtime_skills = SkillManagementService().list_runtime_agent_skills(
+            tenant_id=tenant_id,
+            agent_id=agent_id,
+            include_draft=config_snapshot_id is None,
+            config_snapshot_id=config_snapshot_id,
+        )
     except OperationalError as exc:
         if "no such table: agent_skill_bindings" not in str(exc.orig):
             raise

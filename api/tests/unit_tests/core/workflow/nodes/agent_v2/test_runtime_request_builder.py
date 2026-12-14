@@ -69,18 +69,26 @@ from models.agent_config_entities import (
 )
 from models.workflow import Workflow
 from services.tracing.adapters import CeleryTraceEmitter
+from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
+@pytest.fixture
+def use_real_skill_bindings() -> bool:
+    """Only tests that seed workspace Skills opt into the binding query."""
+    return False
+
+
 @pytest.fixture(autouse=True)
-def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        "core.workflow.nodes.agent_v2.runtime_request_builder.load_runtime_agent_skill_configs",
-        lambda **_kwargs: [],
-    )
+def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch, use_real_skill_bindings: bool) -> None:
+    if not use_real_skill_bindings:
+        monkeypatch.setattr(
+            "core.workflow.nodes.agent_v2.runtime_request_builder.load_runtime_agent_skill_configs",
+            lambda **_kwargs: [],
+        )
 
 
 class FakeCredentialsProvider:
@@ -2188,19 +2196,18 @@ def test_workflow_run_request_contains_config_layer():
     assert warnings == []
 
 
-def test_workflow_run_request_includes_bound_workspace_skills(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        "core.workflow.nodes.agent_v2.runtime_request_builder.load_runtime_agent_skill_configs",
-        lambda **_kwargs: [
-            DifyConfigSkillConfig(
-                name="workspace-skill",
-                description="Bound workspace skill.",
-                size=123,
-                mime_type="application/zip",
-            )
-        ],
-    )
+# spec: agent-v2-skills/use-an-earlier-snapshot-after-publishing-different-bindings
+@pytest.mark.parametrize("use_real_skill_bindings", [True])
+def test_workflow_run_request_uses_pinned_workspace_skills(sqlite_session: Session) -> None:
+    """Keep the selected node snapshot's Skill and prompt mention when the Agent publishes a different set."""
     context = _context()
+    context.agent.active_config_snapshot_id = "snapshot-2"
+    sqlite_session.add(context.agent)
+    add_bound_workspace_skill(sqlite_session, agent=context.agent, snapshot_id="snapshot-2", name="active-only")
+    add_bound_workspace_skill(
+        sqlite_session, agent=context.agent, snapshot_id=context.snapshot.id, name="workspace-skill"
+    )
+    sqlite_session.commit()
     context.snapshot.config_snapshot = AgentSoulConfig(
         prompt={"system_prompt": "Use [§skill:workspace-skill:Workspace Skill§]."},
         model=AgentSoulModelConfig(plugin_id="langgenius/openai", model_provider="openai", model="gpt-test"),
