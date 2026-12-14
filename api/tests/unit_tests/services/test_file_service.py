@@ -200,12 +200,53 @@ class TestFileServiceCases:
                     filename="test.jpg", content=b"", mimetype="image/jpeg", user=_account(), source="datasets"
                 )
 
-        def test_upload_file_too_large(self, file_service, config_overrides: Callable[..., None]):
-            # 16MB file for an image with 15MB limit
-            content = b"a" * (16 * 1024 * 1024)
-            config_overrides(UPLOAD_IMAGE_FILE_SIZE_LIMIT=15)
-            with pytest.raises(FileTooLargeError):
-                file_service.upload_file(filename="test.jpg", content=content, mimetype="image/jpeg", user=_account())
+        @pytest.mark.parametrize(
+            ("filename", "override", "limit_mib"),
+            [
+                ("notes.pdf", None, 4),
+                ("notes.pdf", 5, 5),
+                ("notes.pdf", 0, 0),
+                ("photo.JPG", 5, 1),
+                ("video.mp4", 5, 2),
+                ("audio.mp3", 5, 3),
+            ],
+        )
+        def test_upload_file_size_boundary(
+            self,
+            file_service: FileService,
+            config_overrides: Callable[..., None],
+            monkeypatch: pytest.MonkeyPatch,
+            filename: str,
+            override: int | None,
+            limit_mib: int,
+        ) -> None:
+            """Accept the exact limit and reject one byte more before writing another file."""
+            config_overrides(
+                UPLOAD_IMAGE_FILE_SIZE_LIMIT=1,
+                UPLOAD_VIDEO_FILE_SIZE_LIMIT=2,
+                UPLOAD_AUDIO_FILE_SIZE_LIMIT=3,
+                UPLOAD_FILE_SIZE_LIMIT=4,
+            )
+            saved: dict[str, bytes] = {}
+            monkeypatch.setattr(storage, "save", saved.__setitem__)
+
+            def upload(size: int) -> UploadFile:
+                return file_service.upload_file(
+                    filename=filename,
+                    content=b"x" * size,
+                    mimetype="application/octet-stream",
+                    user=_account(),
+                    tenant_id="tenant-id",
+                    default_file_size_limit=override,
+                    source_url="https://example.com/file",
+                )
+
+            limit_bytes = limit_mib * 1024 * 1024
+            assert upload(limit_bytes).size == limit_bytes
+            with pytest.raises(FileTooLargeError) as raised:
+                upload(limit_bytes + 1)
+            assert raised.value.description == f"File size exceeded. The limit is {limit_mib} MiB."
+            assert len(saved) == 1
 
         def test_upload_file_end_user(self, file_service: FileService, db_session: Session):
             user = EndUser(

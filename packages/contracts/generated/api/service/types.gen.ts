@@ -5024,7 +5024,7 @@ export type PostCompletionMessagesErrors = {
     | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
-  429: ErrorResponse
+  429: RateLimitError | ErrorResponse
   500: ErrorResponse
   default: ErrorResponse
 }

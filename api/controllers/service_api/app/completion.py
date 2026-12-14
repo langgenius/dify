@@ -178,6 +178,7 @@ class CompletionApi(Resource):
     @error_responses(
         AppUnavailableError,
         CompletionRequestError,
+        InvokeRateLimitHttpError,
         ProviderModelCurrentlyNotSupportError,
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
@@ -203,7 +204,10 @@ class CompletionApi(Resource):
                 "- `model_currently_not_support` : Current model unavailable.\n"
                 "- `completion_request_error` : Text generation failed."
             ),
-            429: "`too_many_requests` : Too many concurrent requests for this app.",
+            429: (
+                "- `too_many_requests` : Too many concurrent requests for this app.\n"
+                "- `rate_limit_error` : The Dify Cloud workflow execution quota for this workspace has been reached."
+            ),
             500: "`internal_server_error` : Internal server error.",
         },
     )
@@ -216,6 +220,7 @@ class CompletionApi(Resource):
             200: "Completion created successfully",
             400: "Bad request - invalid parameters",
             401: "Unauthorized - invalid API token",
+            429: "Rate limit exceeded",
             500: "Internal server error",
         }
     )
@@ -229,8 +234,9 @@ class CompletionApi(Resource):
     def post(self, session: Session, app_model: App, end_user: EndUser):
         """Create a completion for the given prompt.
 
-        This endpoint generates a completion based on the provided inputs and query.
-        Supports both blocking and streaming response modes.
+        For a completion app, return a blocking response or an event stream.
+        Before either response starts, workspace quota exhaustion returns 429
+        and model provider invocation failures return 400.
         """
         if app_model.mode != AppMode.COMPLETION:
             raise AppUnavailableError()
@@ -277,6 +283,8 @@ class CompletionApi(Resource):
             raise ProviderQuotaExceededError() from caught_error
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
+        except InvokeRateLimitError as ex:
+            raise InvokeRateLimitHttpError(ex.description or None) from ex
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except ValueError as e:

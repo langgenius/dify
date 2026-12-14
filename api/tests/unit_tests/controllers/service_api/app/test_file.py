@@ -13,6 +13,7 @@ Focus on:
 """
 
 import uuid
+from functools import wraps
 
 # =============================================================================
 # API Endpoint Tests
@@ -26,6 +27,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from flask import Flask
+from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.common.errors import (
     BlockedFileExtensionError,
@@ -35,10 +37,17 @@ from controllers.common.errors import (
     TooManyFilesError,
     UnsupportedFileTypeError,
 )
+from controllers.common.schema import JsonResponseWithStatus
+from controllers.service_api import bp
+from enums import DeploymentEdition
+from extensions.ext_application_services import build_application_services
+from extensions.ext_redis import redis_client
+from extensions.ext_storage import storage
 from fields.file_fields import FileResponse
 from models import App, EndUser
 from models.enums import CreatorUserRole
 from services.file_service import FileService
+from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_upload_file
 
 
@@ -355,6 +364,53 @@ class TestFileApiPost:
             api = FileApi()
             with pytest.raises(FilenameNotExistsError):
                 unwrap(api.post)(api, app_model=mock_app_model, end_user=mock_end_user)
+
+    def test_upload_exceeding_image_limit_returns_413(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        mock_app_model: App,
+        mock_end_user: EndUser,
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        """A multipart image one byte over its limit must report that limit even if the general limit is higher."""
+        from io import BytesIO
+
+        from controllers.service_api.app.file import FileApi
+
+        apply_config_overrides(monkeypatch, UPLOAD_IMAGE_FILE_SIZE_LIMIT=1, UPLOAD_FILE_SIZE_LIMIT=5)
+        saved: dict[str, bytes] = {}
+        monkeypatch.setattr(storage, "save", saved.__setitem__)
+        app.extensions["application_services"] = build_application_services(
+            database_client=sqlite_session_factory,
+            deployment_edition=DeploymentEdition.CLOUD,
+            initialization_password="",
+            redis=redis_client,
+        )
+        handler = unwrap(FileApi.post)
+
+        @wraps(FileApi.post)
+        def admitted_post(api: FileApi) -> JsonResponseWithStatus:
+            return handler(api, app_model=mock_app_model, end_user=mock_end_user)
+
+        monkeypatch.setattr(FileApi, "post", admitted_post)
+        app.register_blueprint(bp)
+        limit = 1024 * 1024
+        data = {"file": (BytesIO(b"x" * limit), "photo.jpg", "image/jpeg")}
+        accepted = app.test_client().post("/v1/files/upload", data=data)
+        assert accepted.status_code == 201
+        assert accepted.get_json()["size"] == limit
+
+        data = {"file": (BytesIO(b"x" * (limit + 1)), "photo.jpg", "image/jpeg")}
+        response = app.test_client().post("/v1/files/upload", data=data)
+
+        assert len(saved) == 1
+        assert response.status_code == 413
+        assert response.get_json() == {
+            "status": 413,
+            "code": "file_too_large",
+            "message": "File size exceeded. The limit is 1 MiB.",
+        }
 
     @patch("controllers.service_api.app.file.application_services")
     def test_upload_file_too_large(

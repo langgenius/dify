@@ -1459,14 +1459,23 @@ class TestTrialFileUploadCases:
         assert harness.usage() is None
 
     @staticmethod
-    @pytest.mark.parametrize(("source", "filename"), [("datasets", "trial.txt"), ("knowledge_pipeline", "trial.png")])
+    @pytest.mark.parametrize(
+        ("source", "filename", "expected_message"),
+        [
+            ("datasets", "trial.txt", "File size exceeded. The limit is 0 MiB."),
+            # The pipeline rejects the bounded read before the shared upload policy runs.
+            ("knowledge_pipeline", "trial.png", "File size exceeded."),
+        ],
+    )
     def test_knowledge_file_size_limit_comes_from_app_owner_tenant(
         harness: _TrialFileUploadHarness,
         monkeypatch: pytest.MonkeyPatch,
         config_overrides: Callable[..., None],
         source: str,
         filename: str,
+        expected_message: str,
     ) -> None:
+        """Both upload paths must enforce the owner's zero limit before writing any file."""
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         quota_tenants: list[str] = []
         size_limit_tenants: list[str | None] = []
@@ -1489,7 +1498,7 @@ class TestTrialFileUploadCases:
         )
 
         _trial_file_upload_assert_error(response, 413, "file_too_large")
-        assert response.get_json()["message"] == "File size exceeded."
+        assert response.get_json()["message"] == expected_message
         assert quota_tenants == [harness.account.current_tenant_id]
         assert size_limit_tenants == [harness.target.tenant_id]
         assert harness.io.saved == {}

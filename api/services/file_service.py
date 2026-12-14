@@ -36,6 +36,7 @@ from models.model import EndUser, UploadFile
 from .errors.file import BlockedFileExtensionError, FileNotExistsError, FileTooLargeError, UnsupportedFileTypeError
 
 PREVIEW_WORDS_LIMIT = 3000
+_BYTES_PER_MIB = 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +94,7 @@ class FileService:
         default_file_size_limit is the non-media limit in MiB; None uses
         dify_config.UPLOAD_FILE_SIZE_LIMIT, and 0 permits only empty files.
         Images, video and audio always use their dedicated configured limits.
+        Files above the inclusive limit raise FileTooLargeError before any storage or database write.
         """
         if isinstance(user, FileUploadActor) and tenant_id is None:
             raise TypeError("tenant_id is required when uploading with FileUploadActor")
@@ -118,13 +120,11 @@ class FileService:
         # get file size
         file_size = len(content)
 
-        # check if the file size is exceeded
-        if not FileService.is_file_size_within_limit(
-            extension=extension,
-            file_size=file_size,
-            default_file_size_limit=default_file_size_limit,
-        ):
-            raise FileTooLargeError
+        limit_mib = FileService._file_size_limit_mib(
+            extension=extension, default_file_size_limit=default_file_size_limit
+        )
+        if file_size > limit_mib * _BYTES_PER_MIB:
+            raise FileTooLargeError(f"File size exceeded. The limit is {limit_mib} MiB.")
 
         # generate file key
         file_uuid = str(uuid.uuid4())
@@ -233,19 +233,21 @@ class FileService:
         override.
         """
 
-        if extension in IMAGE_EXTENSIONS:
-            file_size_limit = dify_config.UPLOAD_IMAGE_FILE_SIZE_LIMIT
-        elif extension in VIDEO_EXTENSIONS:
-            file_size_limit = dify_config.UPLOAD_VIDEO_FILE_SIZE_LIMIT
-        elif extension in AUDIO_EXTENSIONS:
-            file_size_limit = dify_config.UPLOAD_AUDIO_FILE_SIZE_LIMIT
-        else:
-            # Context-specific uploads may override the default limit without changing media-specific limits.
-            file_size_limit = (
-                default_file_size_limit if default_file_size_limit is not None else dify_config.UPLOAD_FILE_SIZE_LIMIT
-            )
+        limit_mib = FileService._file_size_limit_mib(
+            extension=extension, default_file_size_limit=default_file_size_limit
+        )
+        return limit_mib * _BYTES_PER_MIB
 
-        return file_size_limit * 1024 * 1024
+    @staticmethod
+    def _file_size_limit_mib(*, extension: str, default_file_size_limit: int | None) -> int:
+        """For a normalized extension, return the media limit or non-media override, preserving zero."""
+        if extension in IMAGE_EXTENSIONS:
+            return dify_config.UPLOAD_IMAGE_FILE_SIZE_LIMIT
+        if extension in VIDEO_EXTENSIONS:
+            return dify_config.UPLOAD_VIDEO_FILE_SIZE_LIMIT
+        if extension in AUDIO_EXTENSIONS:
+            return dify_config.UPLOAD_AUDIO_FILE_SIZE_LIMIT
+        return dify_config.UPLOAD_FILE_SIZE_LIMIT if default_file_size_limit is None else default_file_size_limit
 
     def get_file_base64(self, file_id: str) -> str:
         with self._session_maker(expire_on_commit=False) as session:
