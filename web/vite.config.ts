@@ -36,7 +36,7 @@ const forceRerunTriggers = [
   '**/packages/dify-ui/src/{styles,themes,plugins}/**',
 ]
 
-export default defineConfig(({ command, mode, isPreview }) => {
+export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
 
   return {
@@ -55,14 +55,6 @@ export default defineConfig(({ command, mode, isPreview }) => {
           import('vinext'),
           import('vite-plugin-inspect'),
         ])
-
-      const inspector =
-        command === 'serve' && isPreview !== true
-          ? (await import('code-inspector-plugin')).codeInspectorPlugin({
-              bundler: 'vite',
-              behavior: { locate: true, defaultAction: 'locate' },
-            })
-          : undefined
 
       return [
         openapi(),
@@ -85,7 +77,6 @@ export default defineConfig(({ command, mode, isPreview }) => {
           ],
         }),
         Inspect(),
-        inspector,
         tailwindcss(),
         react(),
         vinext({ react: false }),
