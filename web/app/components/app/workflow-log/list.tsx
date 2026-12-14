@@ -15,11 +15,11 @@ import {
   DrawerTrigger,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
-import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmptyElement from '@/app/components/app/log/empty-element'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { LogRunStatus } from '@/features/logs/log-run-status'
 import {
   LogCellPlaceholder,
   LogCellText,
@@ -49,80 +49,6 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
   const [currentLog, setCurrentLog] = useState<WorkflowAppLogPartialResponse | undefined>()
 
   const isWorkflow = appDetail?.mode === 'workflow'
-
-  const statusTdRender = (status?: string | null) => {
-    if (status === 'succeeded') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="success" />
-          <span className="text-util-colors-green-green-600">
-            {t(($) => $['status.succeeded'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'failed') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="error" />
-          <span className="text-util-colors-red-red-600">
-            {t(($) => $['status.failed'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'stopped') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="warning" />
-          <span className="text-util-colors-warning-warning-600">
-            {t(($) => $['status.stopped'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'paused') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="warning" />
-          <span className="text-util-colors-warning-warning-600">
-            {t(($) => $['status.paused'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'scheduled') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="disabled" />
-          <span className="text-text-secondary">
-            {t(($) => $['status.scheduled'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'running') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="normal" />
-          <span className="text-util-colors-blue-light-blue-light-600">
-            {t(($) => $['status.running'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'partial-succeeded') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="success" />
-          <span className="text-util-colors-green-green-600">
-            {t(($) => $['status.partial-succeeded'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    return <LogCellPlaceholder />
-  }
 
   const onCloseDrawer = () => {
     onRefresh()
@@ -217,7 +143,9 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
                       )}
                     </DrawerTrigger>
                   </td>
-                  <td>{statusTdRender(run?.status)}</td>
+                  <td>
+                    <LogRunStatus status={run?.status} />
+                  </td>
                   <td className="whitespace-nowrap tabular-nums">
                     {run?.elapsed_time == null ? (
                       <LogCellPlaceholder />

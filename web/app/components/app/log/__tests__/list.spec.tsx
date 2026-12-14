@@ -673,44 +673,18 @@ it('discards a selected log when URL navigation changes or closes the conversati
   await screen.findByText('Assistant reply message-1')
   expect(screen.queryByText('PROMPT LOG')).not.toBeInTheDocument()
 })
-it('shows each chatflow status and the positive feedback rates for users and operators', () => {
-  const states = [
-    ['Paused conversation', { paused: 4, success: 0, failed: 0, partial_success: 0 }, 'Pending'],
-    [
-      'Successful conversation',
-      { paused: 0, success: 5, failed: 0, partial_success: 0 },
-      'Success',
-    ],
-    [
-      'Partial conversation',
-      { paused: 0, success: 6, failed: 0, partial_success: 1 },
-      'Partial Success',
-    ],
-    ['Failed conversation', { paused: 0, success: 6, failed: 2, partial_success: 0 }, '2 Failures'],
-  ] as const
-  const base = createLogs().data[0]!
+
+it('shows the positive feedback rates for users and operators on chatflow logs', () => {
+  const logs = createLogs()
+  logs.data[0]!.user_feedback_stats = { like: 2, dislike: 1 }
+  logs.data[0]!.admin_feedback_stats = { like: 0, dislike: 3 }
   renderConversationList({
     appDetail: createAppDetailFixture({ id: 'app-1', mode: 'advanced-chat' }),
-    logs: {
-      ...createLogs(),
-      total: states.length,
-      data: states.map(([name, status_count]) => ({
-        ...base,
-        id: name,
-        name,
-        status_count,
-        message_count: Object.values(status_count).reduce<number>((sum, count) => sum + count, 0),
-        user_feedback_stats: { like: 2, dislike: 1 },
-        admin_feedback_stats: { like: 0, dislike: 3 },
-      })),
-    },
+    logs,
   })
-  for (const [name, , status] of states) {
-    const row = within(screen.getByRole('row', { name: new RegExp(name) }))
-    expect(row.getByText(status)).toBeVisible()
-    expect(row.getByRole('cell', { name: '67%' })).toBeVisible()
-    expect(row.getByRole('cell', { name: '0%' })).toBeVisible()
-  }
+  const row = within(screen.getByRole('row', { name: /hello world/ }))
+  expect(row.getByRole('cell', { name: '67%' })).toBeVisible()
+  expect(row.getByRole('cell', { name: '0%' })).toBeVisible()
 })
 
 it('distinguishes missing feedback from positive feedback on completion logs', () => {

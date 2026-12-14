@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "Chi tiết nhật ký",
   "status.all": "Tất cả",
   "status.failed": "Thất bại",
+  "status.failureCount_one": "{{count, number}} lần thất bại",
+  "status.failureCount_other": "{{count, number}} lần thất bại",
   "status.partial-succeeded": "Thành công một phần",
   "status.paused": "Đã tạm dừng",
   "status.running": "Đang chạy",

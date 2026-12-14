@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "Protokolldetail",
   "status.all": "Alle",
   "status.failed": "Fehlgeschlagen",
+  "status.failureCount_one": "{{count, number}} Fehler",
+  "status.failureCount_other": "{{count, number}} Fehler",
   "status.partial-succeeded": "Teilweise erfolgreich",
   "status.paused": "Pausiert",
   "status.running": "Wird ausgeführt",

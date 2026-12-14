@@ -7,6 +7,7 @@ import type {
   ConversationWithSummary,
   ConversationWithSummaryPagination,
   FeedbackStat,
+  StatusCount,
 } from '@dify/contracts/api/console/apps/types.gen'
 import {
   Dialog,
@@ -16,11 +17,11 @@ import {
   DialogTrigger,
   DialogViewport,
 } from '@langgenius/dify-ui/dialog'
-import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { parseAsString, useQueryState } from 'nuqs'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LogRunStatus } from '@/features/logs/log-run-status'
 import {
   LogCellPlaceholder,
   LogCellText,
@@ -46,53 +47,17 @@ type IConversationList = {
   onRefresh: () => void
 }
 
-type StatusCount = {
-  paused: number
-  success: number
-  failed: number
-  partial_success: number
-}
-
 function positiveFeedbackRate(stats: FeedbackStat | null | undefined) {
   if (!stats) return null
   const total = stats.like + stats.dislike
   return total ? stats.like / total : null
 }
 
-const statusTdRender = (statusCount: StatusCount | null | undefined) => {
-  if (!statusCount) return <LogCellPlaceholder />
-
-  if (statusCount.paused > 0) {
-    return (
-      <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-        <StatusDot status="warning" />
-        <span className="text-util-colors-warning-warning-600">Pending</span>
-      </div>
-    )
-  } else if (statusCount.partial_success + statusCount.failed === 0) {
-    return (
-      <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-        <StatusDot status="success" />
-        <span className="text-util-colors-green-green-600">Success</span>
-      </div>
-    )
-  } else if (statusCount.failed === 0) {
-    return (
-      <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-        <StatusDot status="success" />
-        <span className="text-util-colors-green-green-600">Partial Success</span>
-      </div>
-    )
-  } else {
-    return (
-      <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-        <StatusDot status="error" />
-        <span className="text-util-colors-red-red-600">
-          {statusCount.failed} {`${statusCount.failed > 1 ? 'Failures' : 'Failure'}`}
-        </span>
-      </div>
-    )
-  }
+function ChatflowRunStatus({ counts }: { counts?: StatusCount | null }) {
+  if (!counts) return <LogCellPlaceholder />
+  if (counts.paused > 0) return <LogRunStatus status="paused" />
+  if (counts.failed > 0) return <LogRunStatus status="failed" failureCount={counts.failed} />
+  return <LogRunStatus status={counts.partial_success > 0 ? 'partial-succeeded' : 'succeeded'} />
 }
 
 /**
@@ -144,7 +109,7 @@ const ConversationList = ({
             <col className="w-5" />
             <col />
             <col />
-            {isChatflow && <col className="w-36" />}
+            {isChatflow && <col className="w-40" />}
             <col className={isChatMode ? 'w-26' : undefined} />
             <col className="w-24" />
             <col className="w-20" />
@@ -224,7 +189,11 @@ const ConversationList = ({
                     <LogCellText value={endUser} />
                   </td>
                   {isChatflow && (
-                    <td>{statusTdRender('status_count' in log ? log.status_count : undefined)}</td>
+                    <td>
+                      <ChatflowRunStatus
+                        counts={'status_count' in log ? log.status_count : undefined}
+                      />
+                    </td>
                   )}
                   <td>
                     <LogCellText

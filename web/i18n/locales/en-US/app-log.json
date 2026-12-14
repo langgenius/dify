@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "Log Detail",
   "status.all": "All",
   "status.failed": "Failure",
+  "status.failureCount_one": "{{count, number}} Failure",
+  "status.failureCount_other": "{{count, number}} Failures",
   "status.partial-succeeded": "Partial Success",
   "status.paused": "Paused",
   "status.running": "Running",

@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "Jurnal təfərrüatları",
   "status.all": "Hamısı",
   "status.failed": "Uğursuz",
+  "status.failureCount_one": "{{count, number}} uğursuzluq",
+  "status.failureCount_other": "{{count, number}} uğursuzluq",
   "status.partial-succeeded": "Qismən uğurlu",
   "status.paused": "Fasilə verildi",
   "status.running": "İcra olunur",

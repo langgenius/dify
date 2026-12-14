@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "लॉग विवरण",
   "status.all": "सभी",
   "status.failed": "विफल",
+  "status.failureCount_one": "{{count, number}} विफलता",
+  "status.failureCount_other": "{{count, number}} विफलताएँ",
   "status.partial-succeeded": "आंशिक सफलता",
   "status.paused": "विराम दिया गया",
   "status.running": "चल रहा है",

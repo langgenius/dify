@@ -1927,6 +1927,7 @@ export default interface Resources {
     'runDetail.workflowTitle': 'Log Detail'
     'status.all': 'All'
     'status.failed': 'Failure'
+    'status.failureCount': '{{count, number}} Failure' | '{{count, number}} Failures'
     'status.partial-succeeded': 'Partial Success'
     'status.paused': 'Paused'
     'status.running': 'Running'

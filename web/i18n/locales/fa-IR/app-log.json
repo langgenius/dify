@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "جزئیات لاگ",
   "status.all": "همه",
   "status.failed": "ناموفق",
+  "status.failureCount_one": "{{count, number}} شکست",
+  "status.failureCount_other": "{{count, number}} شکست",
   "status.partial-succeeded": "موفقیت جزئی",
   "status.paused": "موقتاً متوقف‌شده",
   "status.running": "در حال اجرا",

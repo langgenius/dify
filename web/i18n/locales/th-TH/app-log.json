@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "รายละเอียดบันทึก",
   "status.all": "ทั้งหมด",
   "status.failed": "ล้มเหลว",
+  "status.failureCount_one": "ล้มเหลว {{count, number}} ครั้ง",
+  "status.failureCount_other": "ล้มเหลว {{count, number}} ครั้ง",
   "status.partial-succeeded": "สำเร็จบางส่วน",
   "status.paused": "หยุดชั่วคราว",
   "status.running": "กำลังทำงาน",

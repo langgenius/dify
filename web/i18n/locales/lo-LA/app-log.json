@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "ລາຍລະອຽດບັນທຶກ",
   "status.all": "ທັງໝົດ",
   "status.failed": "ລົ້ມເຫຼວ",
+  "status.failureCount_one": "ລົ້ມເຫຼວ {{count, number}} ຄັ້ງ",
+  "status.failureCount_other": "ລົ້ມເຫຼວ {{count, number}} ຄັ້ງ",
   "status.partial-succeeded": "ສຳເລັດບາງສ່ວນ",
   "status.paused": "ຢຸດຊົ່ວຄາວ",
   "status.running": "ກຳລັງເຮັດວຽກ",

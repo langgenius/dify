@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "日志详情",
   "status.all": "全部",
   "status.failed": "失败",
+  "status.failureCount_one": "{{count, number}} 次失败",
+  "status.failureCount_other": "{{count, number}} 次失败",
   "status.partial-succeeded": "部分成功",
   "status.paused": "已暂停",
   "status.running": "运行中",

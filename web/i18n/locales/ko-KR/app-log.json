@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "로그 세부 정보",
   "status.all": "전체",
   "status.failed": "실패",
+  "status.failureCount_one": "실패 {{count, number}}회",
+  "status.failureCount_other": "실패 {{count, number}}회",
   "status.partial-succeeded": "부분 성공",
   "status.paused": "일시 중지됨",
   "status.running": "실행 중",

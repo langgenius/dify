@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "Log Detail",
   "status.all": "Semua",
   "status.failed": "Gagal",
+  "status.failureCount_one": "{{count, number}} kegagalan",
+  "status.failureCount_other": "{{count, number}} kegagalan",
   "status.partial-succeeded": "Berhasil sebagian",
   "status.paused": "Dijeda",
   "status.running": "Berjalan",

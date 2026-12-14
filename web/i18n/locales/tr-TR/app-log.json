@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "Günlük Detayı",
   "status.all": "Tümü",
   "status.failed": "Başarısız",
+  "status.failureCount_one": "{{count, number}} başarısız işlem",
+  "status.failureCount_other": "{{count, number}} başarısız işlem",
   "status.partial-succeeded": "Kısmen başarılı",
   "status.paused": "Duraklatıldı",
   "status.running": "Çalışıyor",

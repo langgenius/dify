@@ -152,6 +152,8 @@
   "runDetail.workflowTitle": "ログの詳細",
   "status.all": "すべて",
   "status.failed": "失敗",
+  "status.failureCount_one": "{{count, number}} 回失敗",
+  "status.failureCount_other": "{{count, number}} 回失敗",
   "status.partial-succeeded": "一部成功",
   "status.paused": "一時停止",
   "status.running": "実行中",
