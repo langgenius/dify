@@ -173,7 +173,11 @@ it('retains ordered subagent exchanges for the exact attempt after its node fini
   }
   for (const snapshot of [
     { ...runningCall, messages: [callMessage(1), callMessage(2)] },
-    { ...terminalCall, messages: [callMessage(3), callMessage(2)] },
+    {
+      ...terminalCall,
+      messages: [callMessage(3), callMessage(2)],
+      files: [{ reference: 'file-1', name: 'quote.txt', mime_type: 'text/plain', size: 24 }],
+    },
   ]) {
     recordAgentTraceLog(
       tracing,
@@ -191,6 +195,7 @@ it('retains ordered subagent exchanges for the exact attempt after its node fini
   )
 
   expect(tracing[0]?.subagentCalls).toBeUndefined()
+  expect(tracing[1]?.subagentCalls?.[0]?.files).toBeUndefined()
   expect(tracing[1]?.execution_metadata?.agent_log).toBeUndefined()
   expect(tracing[1]?.subagentCalls).toEqual([
     expect.objectContaining({
@@ -198,6 +203,31 @@ it('retains ordered subagent exchanges for the exact attempt after its node fini
       messages: [callMessage(1), callMessage(2), callMessage(3)],
     }),
   ])
+})
+
+it('keeps viewer-scoped files and the failure message on a live call', () => {
+  const trace = createNodeTracing({ id: 'execution-1', node_id: 'n1' })
+  const call: ConsoleCallLogDetail = {
+    ...runningCall,
+    status: 'failed',
+    status_details: { lifecycle_status: 'failed' },
+    error_message: 'Request timed out.',
+    files: [
+      {
+        reference: 'file-1',
+        name: 'quote.txt',
+        mime_type: 'text/plain',
+        size: 24,
+        availability: 'deleted',
+      },
+    ],
+  }
+  recordAgentTraceLog(
+    [trace],
+    event(call.call_id, { metadata: { type: 'agent_call' }, data: call }).data,
+  )
+
+  expect(trace.subagentCalls?.[0]).toMatchObject(call)
 })
 
 it('does not treat a malformed subagent call frame as tool activity', () => {

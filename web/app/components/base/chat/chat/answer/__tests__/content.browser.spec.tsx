@@ -205,7 +205,10 @@ it('updates an expanded delegated Agent call while the turn runs and hides its s
         name: 'delivery-evidence.csv',
         mime_type: 'text/csv',
         size: 38,
-        source_url: 'https://example.com/delivery-evidence.csv',
+        availability: 'available',
+        download_url: 'https://example.com/delivery-evidence.csv',
+        variable_name: 'evidence',
+        variable_type: 'array[file]',
       },
     ],
     messages: [
@@ -225,6 +228,7 @@ it('updates an expanded delegated Agent call while the turn runs and hides its s
   await expect.element(page.getByText('Follow-up', { exact: true })).toBeVisible()
   await expect.element(page.getByText('Also check air freight.')).toBeVisible()
   await expect.element(page.getByText('The remaining units arrive in week 8.')).toBeVisible()
+  await expect.element(page.getByText('array[file]', { exact: true })).toBeVisible()
   await expect
     .element(page.getByRole('link', { name: 'Download delivery-evidence.csv' }))
     .toHaveAttribute('href', 'https://example.com/delivery-evidence.csv')
@@ -259,6 +263,7 @@ it('shows failed native calls during the turn and leaves successful calls unlabe
     reply_state: 'no_reply',
     status: 'failed',
     status_details: { lifecycle_status: 'failed' },
+    error_message: 'The model provider rate limit was reached.',
     input: 'Check inventory levels.',
   }
   const succeededCall: ConsoleCallLogDetail = {
@@ -292,4 +297,6 @@ it('shows failed native calls during the turn and leaves successful calls unlabe
 
   await expect.element(page.getByRole('button', { name: /inventory-agent Failed/ })).toBeVisible()
   await expect.element(page.getByRole('button', { name: /ordering-agent$/ })).toBeVisible()
+  await page.getByRole('button', { name: /inventory-agent Failed/ }).click()
+  await expect.element(page.getByText('The model provider rate limit was reached.')).toBeVisible()
 })

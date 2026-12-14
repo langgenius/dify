@@ -6,6 +6,11 @@ import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 
+// Live files can lack viewer permissions. Keep the call and defer those files to the detail query.
+const liveCallSchema = zConsoleCallLogDetail.extend({
+  files: zConsoleCallLogDetail.shape.files.catch(undefined),
+})
+
 const isEmoji = (value: unknown): value is Emoji =>
   typeof value === 'object' &&
   value !== null &&
@@ -62,7 +67,7 @@ export function recordAgentTraceLog(tracing: NodeTracing[], data: AgentLogStream
   if (!trace) return
 
   if (data.metadata?.type === 'agent_call') {
-    const snapshot = zConsoleCallLogDetail.safeParse(data.data)
+    const snapshot = liveCallSchema.safeParse(data.data)
     if (snapshot.success) recordSubagentCall(trace, snapshot.data)
     return
   }

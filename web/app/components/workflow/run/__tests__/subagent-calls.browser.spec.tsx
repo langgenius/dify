@@ -68,34 +68,72 @@ const inventoryCall: ConsoleCallLogDetail = {
   ...successfulCall,
   call_id: '019a0000-0000-7000-8000-000000000013',
   target_id: inventory.id,
+  status: 'failed',
+  status_details: { lifecycle_status: 'failed' },
   output: 'Warehouse A has 120 units.',
+  files: [
+    {
+      reference: 'inventory',
+      name: 'inventory.csv',
+      mime_type: 'text/csv',
+      size: 512,
+      availability: 'available',
+      download_url: '/console/api/inventory.csv',
+    },
+  ],
   target_execution: {
     agent_id: inventory.id,
     conversation_id: '019a0000-0000-7000-8000-000000000014',
     execution_id: '019a0000-0000-7000-8000-000000000015',
     message_id: '019a0000-0000-7000-8000-000000000013',
-    status: 'succeeded',
+    status: 'failed',
   },
 }
+const timeoutMessage = 'Model provider request timed out. The Agent execution terminated.'
 const failedCall: ConsoleCallLogDetail = {
   call_id: '019a0000-0000-7000-8000-000000000008',
   target_id: analyst.id,
   target_kind: 'dify',
   created_at: '2026-12-14T02:00:02Z',
   status: 'failed',
-  status_details: { lifecycle_status: 'failed', terminal_at: '2026-12-14T02:00:04Z' },
+  status_details: {
+    lifecycle_status: 'failed',
+    terminal_at: '2026-12-14T02:00:04Z',
+    reason: 'native_model_provider_timeout',
+  },
+  error_message: timeoutMessage,
   reply_state: 'received',
   input: 'Check which suppliers can ship before Friday.',
   output: 'The first supplier can ship on Thursday.',
   files: [
     {
+      reference: 'comparison',
+      name: 'comparison.csv',
+      mime_type: 'text/csv',
+      size: 1200,
+      variable_name: 'comparison',
+      variable_type: 'file',
+      availability: 'available',
+      download_url: '/console/api/comparison.csv',
+    },
+    {
       reference: 'quote',
       name: 'quote.txt',
       mime_type: 'text/plain',
       size: 512,
-      download_url: '/console/api/quote.txt',
+      variable_name: 'evidence',
+      variable_type: 'array[file]',
+      availability: 'permission_denied',
     },
-    { reference: 'terms', name: 'terms.txt', mime_type: 'text/plain', size: 120 },
+    {
+      reference: 'terms',
+      name: 'terms.txt',
+      mime_type: 'text/plain',
+      size: 120,
+      variable_name: 'evidence',
+      variable_type: 'array[file]',
+      availability: 'deleted',
+    },
   ],
   previous_call_id: successfulCall.call_id,
   previous_location: {
@@ -213,6 +251,10 @@ async function renderTracing(props: ComponentProps<typeof TracingPanel>) {
   return await render(<TracingPanel {...props} />, { wrapper: Wrapper })
 }
 
+// spec: agent-v2-conversation-runtime/show-only-the-selected-call-failure
+// spec: agent-v2-conversation-runtime/keep-partial-results-visible-on-failure
+// spec: agent-v2-conversation-runtime/read-grouped-file-deliveries
+// spec: agent-v2-conversation-runtime/check-each-output-file-for-the-current-viewer
 it('opens a failed subagent call for the exact recorded Agent node execution', async () => {
   const screen = await renderTracing({
     workflowLogRun: { appId: TEST_APP_ID, workflowRunId },
@@ -265,7 +307,13 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
   expect(calls).toHaveBeenCalledTimes(1)
 
   await failed.click()
-  await expect.element(screen.getByRole('status')).toHaveTextContent('Failed')
+  const error = screen.getByRole('status')
+  await expect.element(error).toHaveTextContent(timeoutMessage)
+  const input = screen.getByText('Input', { exact: true })
+  await expect.element(input).toBeVisible()
+  expect(error.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    input.element().getBoundingClientRect().top,
+  )
   expect(fake.console.agent.byAgentId.logs.agentCalls.bySourceCallId.get).not.toHaveBeenCalled()
   const editors = screen.getByRole('code')
   await expect
@@ -274,9 +322,21 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
   await expect
     .element(editors.nth(1))
     .toMatchTextContent(/The\s+first\s+supplier\s+can\s+ship\s+on\s+Thursday/)
-  await screen.getByRole('button', { name: 'Detail', exact: true }).click()
-  await expect.element(screen.getByRole('button', { name: 'Download quote.txt' })).toBeEnabled()
-  await expect.element(screen.getByRole('button', { name: 'Download terms.txt' })).toBeDisabled()
+  await screen.getByRole('button', { name: 'comparison.csv', exact: true }).click()
+  await expect.element(screen.getByText('comparison', { exact: true })).toBeVisible()
+  await expect.element(screen.getByText('File', { exact: true })).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: 'Download comparison.csv' }))
+    .toBeEnabled()
+  await expect.element(screen.getByText('evidence', { exact: true })).toBeVisible()
+  await expect.element(screen.getByText('array[file]', { exact: true })).toBeVisible()
+  await expect.element(screen.getByText('quote.txt', { exact: true })).toBeVisible()
+  await expect.element(screen.getByText('Permission denied')).toBeVisible()
+  await expect.element(screen.getByText('terms.txt', { exact: true })).toBeVisible()
+  await expect.element(screen.getByText('File deleted')).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: /Download (quote|terms)\.txt/ }))
+    .not.toBeInTheDocument()
   expect(calls).toHaveBeenNthCalledWith(2, {
     params: callParams,
     query: expect.objectContaining({ call_id: failedCall.call_id }),
@@ -286,6 +346,7 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
   await expect.element(successful).toHaveFocus()
   await expect.element(successful).toHaveAttribute('aria-expanded', 'true')
   await expect.element(failed).toHaveAttribute('aria-expanded', 'false')
+  await expect.element(screen.getByText(timeoutMessage)).not.toBeInTheDocument()
   await expect
     .element(screen.getByRole('link', { name: 'Open agent logs' }))
     .toHaveAttribute('href', `/agents/${analyst.id}/logs`)
@@ -328,6 +389,7 @@ it('opens nested calls under their own source execution and hides empty child li
   expect(calls).toHaveBeenCalledExactlyOnceWith({ params, query })
   await nested.click()
   await screen.getByRole('button', { name: /Inventory checker/i }).click()
+  await expect.element(screen.getByRole('status')).toHaveTextContent('Failed')
   await expect
     .element(screen.getByRole('code').filter({ hasText: /Warehouse\s+A\s+has\s+120/ }))
     .toBeVisible()
@@ -342,6 +404,8 @@ it('opens nested calls under their own source execution and hides empty child li
   await expect
     .element(screen.getByRole('button', { name: /Subagent calls\s*0/i }))
     .not.toBeInTheDocument()
+  await screen.getByRole('button', { name: 'Detail', exact: true }).click()
+  await expect.element(screen.getByRole('button', { name: 'Download inventory.csv' })).toBeEnabled()
 })
 
 it('updates a subagent call in place during editor preview and enriches it after the node finishes', async () => {

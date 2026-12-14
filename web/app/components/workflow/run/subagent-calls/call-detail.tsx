@@ -3,18 +3,14 @@ import type {
   ConsoleCallLogDetail,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
-import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useTranslation } from 'react-i18next'
-import FileListInLog from '@/app/components/base/file-uploader/file-list-in-log'
-import { getSupportFileType } from '@/app/components/base/file-uploader/utils'
+import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-files'
 import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
-import { API_PREFIX } from '@/config'
 import useTimestamp from '@/hooks/use-timestamp'
-import { TransferMethod } from '@/types/app'
 import { MetaDataRow } from '../meta'
 import StatusContainer from '../status-container'
 
@@ -124,22 +120,6 @@ function CallMetadata({ detail }: { detail: ConsoleCallLogDetail }) {
   )
 }
 
-function callFiles(files: NonNullable<ConsoleCallLogDetail['files']>): FileEntity[] {
-  return files.map((file) => ({
-    id: file.reference,
-    name: file.name,
-    size: file.size,
-    type: file.mime_type,
-    progress: 100,
-    transferMethod: TransferMethod.remote_url,
-    supportFileType: getSupportFileType(file.name, file.mime_type),
-    url:
-      file.download_url && URL.canParse(API_PREFIX)
-        ? new URL(file.download_url, API_PREFIX).href
-        : (file.download_url ?? file.source_url ?? undefined),
-  }))
-}
-
 export function SubagentCallDetail({
   detail,
   subagentCalls,
@@ -163,18 +143,16 @@ export function SubagentCallDetail({
   const messages = detail.messages ?? []
   const messageCount = detail.last_sequence ?? messages.length
   const files = detail.files ?? []
-  const fileList =
-    files.length > 0 ? (
-      <FileListInLog fileList={[{ varName: '', list: callFiles(files) }]} />
-    ) : undefined
+  const fileList = files.length > 0 ? <AgentCallFiles files={files} /> : undefined
 
   return (
     <div className="flex flex-col gap-1 px-1 pb-1">
       {status === 'failed' && (
         <StatusContainer status="failed" announceChanges={false}>
-          {statusDetails.reason === 'native_agent_run_limit_exceeded'
-            ? t(($) => $['agentDetail.configure.preview.errors.agentRunLimitExceeded'])
-            : t(($) => $['tracing.status.failed'], { ns: 'workflow' })}
+          {detail.error_message?.trim() ||
+            (statusDetails.reason === 'native_agent_run_limit_exceeded'
+              ? t(($) => $['agentDetail.configure.preview.errors.agentRunLimitExceeded'])
+              : t(($) => $['tracing.status.failed'], { ns: 'workflow' }))}
         </StatusContainer>
       )}
       {previousCallId && (

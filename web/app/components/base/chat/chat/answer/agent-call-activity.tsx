@@ -1,7 +1,6 @@
 import type {
   CallLogMessage,
   ConsoleCallLogDetail,
-  ConsoleCallLogFile,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { AppIconProps } from '@/app/components/base/app-icon'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -9,7 +8,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import { formatFileSize } from '@/utils/format'
+import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-files'
 
 type AgentCallActivityProps = {
   calls: ConsoleCallLogDetail[]
@@ -66,41 +65,6 @@ function getExchangeMessages(call: ConsoleCallLogDetail) {
     entries.pop()
 
   return entries
-}
-
-function AgentCallFiles({ files }: { files: ConsoleCallLogFile[] }) {
-  const { t } = useTranslation(['common'])
-
-  return (
-    <ul className="flex flex-col gap-1">
-      {files.map((file) => {
-        const href = file.download_url || file.source_url
-        return (
-          <li
-            key={file.reference}
-            className="flex min-h-7 items-center gap-1 rounded-lg bg-background-default px-2 py-1 system-xs-regular text-text-secondary shadow-xs"
-          >
-            <span aria-hidden className="i-ri-file-text-line size-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 system-xs-medium wrap-break-word">{file.name}</span>
-            {href ? (
-              <a
-                href={href}
-                download={file.download_url ? file.name : undefined}
-                target={file.download_url ? undefined : '_blank'}
-                rel="noreferrer"
-                aria-label={`${t(($) => $['operation.download'])} ${file.name}`}
-                className="flex size-4 shrink-0 items-center justify-center rounded-sm text-text-tertiary outline-state-accent-solid hover:text-text-primary focus-visible:outline-2 focus-visible:outline-solid"
-              >
-                <span aria-hidden className="i-ri-download-line size-3.5" />
-              </a>
-            ) : (
-              <span className="shrink-0 text-text-tertiary">{formatFileSize(file.size)}</span>
-            )}
-          </li>
-        )
-      })}
-    </ul>
-  )
 }
 
 function ExchangeText({
@@ -172,6 +136,9 @@ function AgentCallExchange({
 
   return (
     <div className="flex flex-col gap-1">
+      {call.status === 'failed' && !!call.error_message?.trim() && (
+        <ExchangeText text={call.error_message} className="text-text-destructive" />
+      )}
       {!!input?.trim() && (
         <ExchangeText
           className={isFollowUp ? undefined : 'text-text-tertiary'}
@@ -192,7 +159,7 @@ function AgentCallExchange({
         </div>
       ))}
       <ExchangeText text={exchangeText(call.output)} />
-      {!!call.files?.length && <AgentCallFiles files={call.files} />}
+      {!!call.files?.length && <AgentCallFiles files={call.files} compact />}
     </div>
   )
 }
