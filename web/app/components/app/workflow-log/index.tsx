@@ -20,6 +20,7 @@ import {
   PaginationPrevious,
 } from '@/app/components/base/pagination'
 import { APP_PAGE_LIMIT } from '@/config'
+import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
@@ -49,6 +50,7 @@ export type ILogsProps = {
 const Logs = ({ appDetail }: ILogsProps) => {
   const { t } = useTranslation(['appLog', 'common'])
   useLogExportDownloadErrorNotice()
+  const docLink = useDocLink()
   const timezone = useDisplayTimezone()
   const [queryParams, setQueryParams] = useState<WorkflowLogQuery>(defaultWorkflowLogQueryParams)
   const [currPage, setCurrPage] = useState<number>(0)
@@ -121,6 +123,8 @@ const Logs = ({ appDetail }: ILogsProps) => {
       <PageTitle
         title={t(($) => $.workflowTitle, { ns: 'appLog' })}
         description={t(($) => $.workflowSubtitle, { ns: 'appLog' })}
+        learnMoreHref={docLink('/use-dify/monitor/logs')}
+        learnMoreLabel={t(($) => $['operation.learnMore'], { ns: 'common' })}
       />
       <div className="flex max-h-[calc(100%-16px)] flex-1 flex-col py-4">
         <div className="mb-2 flex flex-wrap items-center gap-2">

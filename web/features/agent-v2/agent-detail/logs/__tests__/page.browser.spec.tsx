@@ -120,6 +120,7 @@ it('keeps log filters and pagination reachable at a 320 by 256 viewport', async 
     )
 
     await expect.element(screen.getByText('No logs found')).toBeVisible()
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Logs' })).toBeVisible()
     await expect
       .element(screen.getByRole('link', { name: 'Learn more (opens in new tab)' }))
       .toHaveAttribute('href', 'https://docs.dify.ai/en/self-host/use-dify/monitor/logs')

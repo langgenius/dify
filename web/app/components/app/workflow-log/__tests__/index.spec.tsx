@@ -439,7 +439,7 @@ describe('Logs Container', () => {
   })
 
   describe('List Rendering', () => {
-    it('should display log data in table', async () => {
+    it('shows the logs documentation link alongside the workflow results', async () => {
       mockedUseWorkflowLogs.mockResolvedValue(
         createMockLogsResponse(
           [
@@ -458,6 +458,10 @@ describe('Logs Container', () => {
 
       expect(await screen.findByText('appLog.status.succeeded')).toBeInTheDocument()
       expect(await screen.findByText('500')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: /common\.operation\.learnMore/ })).toHaveAttribute(
+        'href',
+        expect.stringMatching(/\/use-dify\/monitor\/logs$/),
+      )
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     })
   })

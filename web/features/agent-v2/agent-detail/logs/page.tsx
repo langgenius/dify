@@ -15,6 +15,7 @@ import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import PageTitle from '@/app/components/app/log-annotation/page-title'
 import {
   Pagination,
   PaginationContent,
@@ -27,7 +28,6 @@ import {
 } from '@/app/components/base/pagination'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
-import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
@@ -144,19 +144,12 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
       <header className="shrink-0 px-3 pt-3 pb-2 lg:px-6">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="system-xl-semibold text-text-primary">
-              {t(($) => $['agentDetail.logs.title'])}
-            </h2>
-            <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-0.5 system-xs-regular text-text-tertiary">
-              <span>{t(($) => $['agentDetail.logs.description'])}</span>
-              <TextLink
-                href={docLink('/use-dify/monitor/logs')}
-                target="_blank"
-                className="shrink-0"
-              >
-                {t(($) => $['agentDetail.logs.learnMore'])}
-              </TextLink>
-            </p>
+            <PageTitle
+              title={t(($) => $['agentDetail.logs.title'])}
+              description={t(($) => $['agentDetail.logs.description'])}
+              learnMoreHref={docLink('/use-dify/monitor/logs')}
+              learnMoreLabel={t(($) => $['agentDetail.logs.learnMore'])}
+            />
           </div>
           {canExportLogs && timezone && (
             <AgentLogExportDialog
@@ -170,7 +163,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
           )}
         </div>
 
-        <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+        <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2">
           {timezone && (
             <LogTimeRangePicker
               variant="toolbar"
