@@ -45,7 +45,6 @@ function AppTypeItem({
       }}
     >
       <TooltipTrigger
-        delay={200}
         render={
           <MenuItem
             nativeButton

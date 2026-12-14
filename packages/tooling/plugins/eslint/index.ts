@@ -11,6 +11,7 @@ import noFocusRing from './rules/no-focus-ring.ts'
 import noManualQueryKeyConcat from './rules/no-manual-query-key-concat.ts'
 import noModuleScopeClock from './rules/no-module-scope-clock.ts'
 import noMutationPolicyBypass from './rules/no-mutation-policy-bypass.ts'
+import noOverlayDelayOverride from './rules/no-overlay-delay-override.ts'
 import noQueryDataTypeParameters from './rules/no-query-data-type-parameters.ts'
 import noRawReactflowGraphWrite from './rules/no-raw-reactflow-graph-write.ts'
 import noRedundantCursorPointer from './rules/no-redundant-cursor-pointer.ts'
@@ -46,6 +47,7 @@ const plugin: ESLint.Plugin = {
     'no-manual-query-key-concat': noManualQueryKeyConcat,
     'no-module-scope-clock': noModuleScopeClock,
     'no-mutation-policy-bypass': noMutationPolicyBypass,
+    'no-overlay-delay-override': noOverlayDelayOverride,
     'no-query-data-type-parameters': noQueryDataTypeParameters,
     'no-raw-reactflow-graph-write': noRawReactflowGraphWrite,
     'no-redundant-cursor-pointer': noRedundantCursorPointer,
