@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -14,7 +15,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
 from commands import vector
-from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory
+from core.rag.datasource.vdb import vector_factory
+from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory, Vector
 from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.entities import ParentMode
 from core.rag.index_processor.constant.index_type import IndexStructureType
@@ -30,7 +32,6 @@ from models.enums import (
     ProcessRuleMode,
     SegmentStatus,
 )
-from services.knowledge.indexing.adapters import vector_migration
 
 _KNOWLEDGE_DONE = "Migration complete. Created 0 dataset indexes. Skipped 0 datasets."
 _ANNOTATION_DONE = "Migration complete. Created 0 app annotation indexes. Skipped 0 apps."
@@ -108,93 +109,105 @@ def _dataset(number: int) -> Dataset:
     return row
 
 
-def test_retry_only_failed_dataset_across_pages(
-    sqlite_session_factory: sessionmaker[Session],
-    config_overrides: Callable[..., None],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    config_overrides(VECTOR_STORE="milvus")
-    with sqlite_session_factory.begin() as session:
-        rows = [_dataset(i) for i in range(1, 52)]
-        rows[0].index_struct = '{"type":"milvus"}'
-        session.add_all(rows)
-        session.connection().exec_driver_sql(
-            """CREATE TRIGGER reject_index BEFORE UPDATE OF index_struct ON datasets
-            WHEN NEW.id = '50' BEGIN SELECT RAISE(ABORT, 'write rejected'); END"""
-        )
-
-    deleted: list[str] = []
-
-    class EmptyIndex:
-        def __init__(self, dataset: Dataset, *, session: Session) -> None:
-            self.id = dataset.id
-            self.session = session
-
-        def delete(self) -> None:
-            assert not self.session.in_transaction()
-            deleted.append(self.id)
-
-    monkeypatch.setattr(vector_migration, "Vector", EmptyIndex)
-    first = CliRunner().invoke(vector.vdb_migrate, ["--scope", "knowledge"], catch_exceptions=False)
-    assert first.exit_code == 0
-    assert first.output.count("Error creating dataset index: IntegrityError") == 1
-    assert first.output.endswith("Migration complete. Created 49 dataset indexes. Skipped 1 datasets.\n")
-    assert deleted == [str(i) for i in range(2, 52)]
-    with sqlite_session_factory.begin() as session:
-        assert list(session.scalars(select(Dataset.id).where(Dataset.index_struct.is_(None)))) == ["50"]
-        session.connection().exec_driver_sql("DROP TRIGGER reject_index")
-
-    deleted.clear()
-    retry = CliRunner().invoke(vector.vdb_migrate, ["--scope", "knowledge"], catch_exceptions=False)
-    assert retry.exit_code == 0
-    assert retry.output.endswith("Migration complete. Created 1 dataset indexes. Skipped 50 datasets.\n")
-    assert deleted == ["50"]
-    with sqlite_session_factory() as session:
-        assert all(
-            row.index_struct_dict and row.index_struct_dict["type"] == "milvus"
-            for row in session.scalars(select(Dataset))
-        )
-
-
-def test_empty_dataset_clears_only_its_own_local_qdrant_points(
-    tmp_path: Path, sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
-) -> None:
+@pytest.fixture
+def local_qdrant(tmp_path: Path, config_overrides: Callable[..., None]) -> str:
+    """Route migrations to a private on-disk Qdrant collection seeded with one point per dataset."""
     pytest.importorskip("dify_vdb_qdrant.qdrant_vector")
     from qdrant_client import QdrantClient, models
 
     path = str(tmp_path / "qdrant")
     config_overrides(VECTOR_STORE="qdrant", QDRANT_URL=f"path:{path}")
-    with sqlite_session_factory.begin() as session:
-        binding = DatasetCollectionBinding(
-            provider_name="test", model_name="model", type=CollectionBindingType.DATASET, collection_name="shared"
-        )
-        dataset = _dataset(1)
-        dataset.collection_binding_id = binding.id
-        session.add_all([dataset, binding])
-
-    client = QdrantClient(path=path)
-    try:
+    with closing(QdrantClient(path=path)) as client:
         client.create_collection("shared", vectors_config=models.VectorParams(size=1, distance=models.Distance.COSINE))
+    return path
+
+
+def _seed_points(path: str, ids: range) -> None:
+    """Insert points in separate dataset groups and release the local storage lock before the CLI runs."""
+    from qdrant_client import QdrantClient, models
+
+    with closing(QdrantClient(path=path)) as client:
         client.upsert(
-            "shared", points=[models.PointStruct(id=i, vector=[1.0], payload={"group_id": str(i)}) for i in (1, 2)]
+            "shared", points=[models.PointStruct(id=i, vector=[1.0], payload={"group_id": str(i)}) for i in ids]
         )
-    finally:
-        client.close()
+
+
+def _remaining_points(path: str) -> set[int | str]:
+    """Read all surviving points from the small shared collection after migration."""
+    from qdrant_client import QdrantClient
+
+    with closing(QdrantClient(path=path)) as client:
+        points, cursor = client.scroll("shared", limit=100)
+        assert cursor is None
+        return {point.id for point in points}
+
+
+def _bind_datasets(session: Session, datasets: list[Dataset]) -> None:
+    """Bind the supplied datasets to a single collection in the caller's transaction."""
+    binding = DatasetCollectionBinding(
+        provider_name="test", model_name="model", type=CollectionBindingType.DATASET, collection_name="shared"
+    )
+    session.add(binding)
+    for dataset in datasets:
+        dataset.collection_binding_id = binding.id
+    session.add_all(datasets)
+
+
+def test_retry_only_failed_dataset_across_pages(
+    sqlite_session_factory: sessionmaker[Session], local_qdrant: str
+) -> None:
+    """Reject dataset 50's route after deletion, then verify the retry affects only its group."""
+    ids = range(1, 52)
+    _seed_points(local_qdrant, ids)
+    route = AbstractVectorFactory.gen_index_struct_dict(VectorType.QDRANT, "shared")
+    with sqlite_session_factory.begin() as session:
+        rows = [_dataset(i) for i in ids]
+        rows[0].index_struct = json.dumps(route)
+        _bind_datasets(session, rows)
+        session.connection().exec_driver_sql(
+            """CREATE TRIGGER reject_index BEFORE UPDATE OF index_struct ON datasets
+            WHEN NEW.id = '50' BEGIN SELECT RAISE(ABORT, 'write rejected'); END"""
+        )
+
+    first = CliRunner().invoke(vector.vdb_migrate, ["--scope", "knowledge"], catch_exceptions=False)
+    assert first.exit_code == 0
+    assert first.output.count("Error creating dataset index: IntegrityError") == 1
+    assert first.output.endswith("Migration complete. Created 49 dataset indexes. Skipped 1 datasets.\n")
+    assert [line for line in first.output.splitlines() if line.startswith("Deleted vector index")] == [
+        f"Deleted vector index shared for dataset {i}." for i in range(2, 52)
+    ]
+    assert _remaining_points(local_qdrant) == {1}
+    with sqlite_session_factory.begin() as session:
+        assert list(session.scalars(select(Dataset.id).where(Dataset.index_struct.is_(None)))) == ["50"]
+        session.connection().exec_driver_sql("DROP TRIGGER reject_index")
+
+    _seed_points(local_qdrant, ids)
+    retry = CliRunner().invoke(vector.vdb_migrate, ["--scope", "knowledge"], catch_exceptions=False)
+    assert retry.exit_code == 0
+    assert retry.output.endswith("Migration complete. Created 1 dataset indexes. Skipped 50 datasets.\n")
+    assert _remaining_points(local_qdrant) == set(ids) - {50}
+    with sqlite_session_factory() as session:
+        assert all(row.index_struct_dict == route for row in session.scalars(select(Dataset)))
+
+
+def test_empty_dataset_clears_only_its_own_local_qdrant_points(
+    local_qdrant: str, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Migrating an empty dataset must leave other groups in its collection intact."""
+    _seed_points(local_qdrant, range(1, 3))
+    with sqlite_session_factory.begin() as session:
+        _bind_datasets(session, [_dataset(1)])
 
     result = CliRunner().invoke(vector.vdb_migrate, ["--scope", "knowledge"], catch_exceptions=False)
     assert result.exit_code == 0
     assert "Successfully migrated dataset 1." in result.output
-    client = QdrantClient(path=path)
-    try:
-        assert [point.id for point in client.retrieve("shared", ids=[1, 2])] == [2]
-    finally:
-        client.close()
+    assert _remaining_points(local_qdrant) == {2}
 
 
 def _seed_documents(session: Session, *, doc_form: IndexStructureType, with_children: bool) -> None:
     previous = _dataset(1)
     previous.index_struct = json.dumps(AbstractVectorFactory.gen_index_struct_dict(VectorType.MILVUS, "previous"))
-    session.add_all([previous, _dataset(2)])
+    _bind_datasets(session, [previous, _dataset(2)])
     rule = DatasetProcessRule(
         dataset_id="1",
         mode=ProcessRuleMode.HIERARCHICAL,
@@ -271,13 +284,14 @@ def _seed_documents(session: Session, *, doc_form: IndexStructureType, with_chil
 def test_rebuild_releases_connections(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
-    config_overrides: Callable[..., None],
+    local_qdrant: str,
     monkeypatch: pytest.MonkeyPatch,
     failure: str | None,
     doc_form: IndexStructureType,
     with_children: bool,
 ) -> None:
-    config_overrides(VECTOR_STORE="chroma")
+    """Rebuild through the real vector client, observing connection leases and injecting one failure."""
+    _seed_points(local_qdrant, range(1, 3))
     with sqlite_session_factory.begin() as session:
         _seed_documents(session, doc_form=doc_form, with_children=with_children)
 
@@ -293,29 +307,44 @@ def test_rebuild_releases_connections(
     def checkin(_connection: DBAPIConnection | None, record: ConnectionPoolEntry) -> None:
         leases.remove(record)
 
-    class RecordingVector:
-        def __init__(self, dataset: Dataset, *, session: Session) -> None:
-            self.id = dataset.id
-            self.session = session
+    def record(client: Vector, operation: str) -> None:
+        assert not leases
+        assert client._session is not None
+        assert not client._session.in_transaction()
+        calls.append(f"{client._dataset.id}:{operation}")
+        if client._dataset.id == "1" and operation == failure:
+            raise OSError("offline")
 
-        def record(self, operation: str) -> None:
-            assert not leases
-            assert not self.session.in_transaction()
-            calls.append(self.id + ":" + operation)
-            if self.id == "1" and operation == failure:
-                raise OSError("offline")
+    delete = Vector.delete
+    create = Vector.create
 
-        def delete(self) -> None:
-            self.record("delete")
+    def checked_delete(client: Vector) -> None:
+        record(client, "delete")
+        delete(client)
 
-        def create(self, documents: list[VectorDocument | ChildDocument]) -> None:
-            batches.append(documents)
-            self.record("parents" if isinstance(documents[0], VectorDocument) else "children")
+    def checked_create(client: Vector, documents: list[VectorDocument | ChildDocument]) -> None:
+        batches.append(documents)
+        record(client, "parents" if isinstance(documents[0], VectorDocument) else "children")
+        create(client, documents)
 
-    monkeypatch.setattr(vector_migration, "Vector", RecordingVector)
+    def embed(_model: vector_factory._LazyEmbeddings, texts: list[str]) -> list[list[float]]:
+        return [[1.0] for _ in texts]
+
+    monkeypatch.setattr(vector_factory._LazyEmbeddings, "embed_documents", embed)
+    monkeypatch.setattr(Vector, "delete", checked_delete)
+    monkeypatch.setattr(Vector, "create", checked_create)
     result = CliRunner().invoke(vector.vdb_migrate, ["--scope", "knowledge"], catch_exceptions=False)
     assert result.exit_code == 0
     assert not leases
+    remaining = _remaining_points(local_qdrant)
+    assert 2 not in remaining
+    if failure == "delete":
+        assert remaining == {1}
+    elif failure == "parents":
+        assert remaining == set()
+    else:
+        assert 1 not in remaining
+        assert len(remaining) == (3 if with_children and not failure else 1)
     steps = ["1:delete", "1:parents"]
     if with_children:
         steps.append("1:children")
@@ -328,8 +357,7 @@ def test_rebuild_releases_connections(
             if failure and dataset_id == "1":
                 expected = AbstractVectorFactory.gen_index_struct_dict(VectorType.MILVUS, "previous")
             else:
-                name = Dataset.gen_collection_name_by_id(dataset_id).lower()
-                expected = AbstractVectorFactory.gen_index_struct_dict(VectorType.CHROMA, name)
+                expected = AbstractVectorFactory.gen_index_struct_dict(VectorType.QDRANT, "shared")
             assert dataset.index_struct_dict == expected
     if not with_children:
         assert len(batches) == 1

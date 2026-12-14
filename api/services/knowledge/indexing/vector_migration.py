@@ -71,7 +71,8 @@ class VectorMigration:
                     if route and route["type"] == self.target:
                         skipped += 1
                     else:
-                        self._rebuild(dataset.ref, report)
+                        index_struct = self._rebuild(dataset.ref, report)
+                        self.store.save_vector_index(dataset.ref, index_struct)
                         created += 1
                         report(f"Successfully migrated dataset {dataset_id}.", Progress.INFO)
                 except Exception as exc:
@@ -79,8 +80,8 @@ class VectorMigration:
             page += 1
         report(f"Migration complete. Created {created} dataset indexes. Skipped {skipped} datasets.", Progress.SUCCESS)
 
-    def _rebuild(self, ref: DatasetRef, report: Reporter) -> None:
-        """Publish the target route only after all external operations succeed.
+    def _rebuild(self, ref: DatasetRef, report: Reporter) -> str:
+        """Return the route after rebuilding so a failed database write cannot retain the vector client.
 
         Deleting the previous target is irreversible. On failure the database keeps
         the original route so a later run can retry the dataset.
@@ -112,4 +113,4 @@ class VectorMigration:
                 report(f"Failed to created vector index for dataset {ref.dataset_id}.", Progress.ERROR)
                 raise
             report(f"Created vector index for dataset {ref.dataset_id}.", Progress.SUCCESS)
-        self.store.save_vector_index(ref, index.index_struct)
+        return index.index_struct
