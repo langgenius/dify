@@ -630,6 +630,7 @@ class TestCelerySslCases:
             mock_config.external_agents_control_queue = "external_agents"
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
+            mock_config.WORKFLOW_DRAFT_FILE_CLEANUP_INTERVAL = 5
             mock_config.ENABLE_WORKFLOW_DRAFT_FILE_CLEANUP_TASK = False
             mock_config.ENABLE_DIFY_BUILDER_RECONCILER = False
             mock_config.ENABLE_CONVERSATION_CLEANUP_TASK = False
@@ -696,6 +697,7 @@ class TestCelerySslCases:
             mock_config.external_agents_control_queue = "external_agents"
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
+            mock_config.WORKFLOW_DRAFT_FILE_CLEANUP_INTERVAL = 5
             mock_config.ENABLE_WORKFLOW_DRAFT_FILE_CLEANUP_TASK = draft_cleanup_enabled
             mock_config.ENABLE_EVALUATION_RUN_RECONCILER = True
             mock_config.ENABLE_DIFY_BUILDER_RECONCILER = True

@@ -1629,6 +1629,10 @@ class CeleryScheduleTasksConfig(BaseSettings):
         description="Enable recovery of persisted workflow draft upload cleanup requests",
         default=True,
     )
+    WORKFLOW_DRAFT_FILE_CLEANUP_INTERVAL: PositiveInt = Field(
+        description="Workflow draft upload cleanup recovery interval in minutes",
+        default=5,
+    )
     ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK: bool = Field(
         description="Enable periodic recovery of log exports waiting for worker delivery",
         default=True,
