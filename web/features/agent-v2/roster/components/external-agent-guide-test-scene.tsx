@@ -1,6 +1,5 @@
 'use client'
 
-import type { ReactNode } from 'react'
 import type { SceneScript } from './external-agent-guide-scene-context'
 import type { ExternalAgentGuideSceneProps } from './external-agent-guide-scene-frame'
 import type { ExternalAgentListItem } from './external-agent-list'
@@ -12,48 +11,40 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useTimeline } from '@/app/components/base/timeline/use-timeline'
 import { ExternalAgentIdentity } from '@/features/agent-v2/external-agent/overview/identity'
 import { TestAgentResults } from '@/features/agent-v2/external-agent/overview/test-run/results'
 import { sampleAgent } from './external-agent-guide-sample'
 import {
   sceneFocusRingClassName,
   sceneHoverClassName,
-  useScene,
+  useSceneBeat,
   useSceneHovered,
   useSceneTarget,
-  useSceneWrite,
-  within,
 } from './external-agent-guide-scene-context'
 import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
 
-const drawerOpensAt = 1
-const zoomFrom = 1.4
-const filledAt = 2.7
-const toRunFrom = 3
-const runFrom = 4.05
-const succeededFrom = 5.15
-/** The pan to the result waits a beat, so the switch to success reads before the camera moves. */
-const toResultsFrom = 5.5
-const cutSeconds = 0.6
-/** A 16:9 browser viewport at real size; the camera supplies the close-ups. */
-const stage = { width: 1280, height: 720 }
-const zoom = 2.2
-const script: SceneScript<'test' | 'example' | 'run'> = {
-  stage,
+const beats = { drawer: 1, filled: 2.7, running: 4.05, succeeded: 5.15 }
+const closeUp = 2.2
+const script: SceneScript<keyof typeof beats, 'test' | 'example' | 'run' | 'drawer'> = {
   duration: 7.8,
+  beats,
   path: [
     [0, { x: 0.5, y: 0.72 }],
     [0.75, 'test'],
-    [drawerOpensAt, 'test'],
+    [beats.drawer, 'test'],
     [1.7, { x: 0.08, y: 0.55 }],
     [2.5, 'example'],
-    [filledAt, 'example'],
+    [beats.filled, 'example'],
     [3.8, 'run'],
-    [runFrom, 'run'],
+    [beats.running, 'run'],
     [4.6, { x: 0.07, y: 0.7 }],
+  ],
+  shots: [
+    [0, { zoom: 1 }],
+    [1.4, { zoom: closeUp, x: { on: 'drawer' }, y: { on: 'drawer', edge: 'start', at: 0.04 } }],
+    [3, { zoom: closeUp, x: { on: 'drawer' }, y: { on: 'run', at: 0.62 } }],
+    [5.5, { zoom: closeUp, x: { on: 'drawer' }, y: { on: 'run', edge: 'start', at: 0.05 } }],
   ],
 }
 
@@ -98,17 +89,6 @@ const succeededRun: TestAgentRun = {
   tracing: false,
 }
 
-const easeInOut = (p: number) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2)
-
-/** Where the camera points: the whole page, or a close-up on part of the drawer. */
-type Shot = 'wide' | 'task' | 'run' | 'results'
-const shots: readonly (readonly [seconds: number, shot: Shot])[] = [
-  [0, 'wide'],
-  [zoomFrom, 'task'],
-  [toRunFrom, 'run'],
-  [toResultsFrom, 'results'],
-]
-
 /**
  * Opening the test drawer from an agent's Overview, filling the task from a sample request, then
  * scrolling to send it and landing on the sample agent's response.
@@ -123,67 +103,9 @@ export function ExternalAgentGuideTestScene({
       playback={playback}
       onPlaybackChange={onPlaybackChange}
     >
-      <Camera>
-        <OverviewOutline />
-        <TestDrawer />
-      </Camera>
+      <OverviewOutline />
+      <TestDrawer />
     </ExternalAgentGuideSceneFrame>
-  )
-}
-
-/**
- * Pushes in on the drawer once it opens, then pans down it: to the task, the run button, and the
- * result. Each close-up is measured from the laid-out drawer, so copy and locale never cut it, and
- * stays within the stage, so nothing outside the page shows.
- */
-function Camera({ children }: { children: ReactNode }) {
-  const { targets } = useScene()
-  const ref = useRef<HTMLDivElement>(null)
-
-  useSceneWrite(({ seconds }) => {
-    const camera = ref.current
-    const drawer = targets.get('drawer')
-    const run = targets.get('run')
-    if (!camera || !drawer || !run) return
-    const cameraRect = camera.getBoundingClientRect()
-    if (!cameraRect.width) return
-    const k = cameraRect.width / camera.offsetWidth
-    const top = (element: HTMLElement) => (element.getBoundingClientRect().top - cameraRect.top) / k
-    const drawerRect = drawer.getBoundingClientRect()
-    const drawerCenter = (drawerRect.left - cameraRect.left + drawerRect.width / 2) / k
-    const viewHeight = stage.height / zoom
-    const place = (shot: Shot) => {
-      if (shot === 'wide') return { scale: 1, x: 0, y: 0 }
-      const focus =
-        shot === 'task'
-          ? top(drawer) - 12
-          : shot === 'run'
-            ? top(run) + run.offsetHeight / 2 - viewHeight * 0.62
-            : top(run) - 16
-      const y = Math.min(Math.max(focus, 0), stage.height - viewHeight)
-      const x = Math.min(
-        Math.max(stage.width / 2 - zoom * drawerCenter, stage.width * (1 - zoom)),
-        0,
-      )
-      return { scale: zoom, x, y: -zoom * y }
-    }
-    let index = 0
-    shots.forEach(([at], i) => {
-      if (at <= seconds) index = i
-    })
-    const [at, shot] = shots[index]!
-    const from = place(shots[Math.max(0, index - 1)]![1])
-    const to = place(shot)
-    const p = index === 0 ? 1 : easeInOut(Math.min(1, (seconds - at) / cutSeconds))
-    const mix = (a: number, b: number) => a + (b - a) * p
-    camera.style.scale = String(mix(from.scale, to.scale))
-    camera.style.translate = `${mix(from.x, to.x)}px ${mix(from.y, to.y)}px`
-  })
-
-  return (
-    <div ref={ref} className="absolute inset-0 origin-top-left">
-      {children}
-    </div>
   )
 }
 
@@ -257,10 +179,11 @@ function OverviewOutline() {
 
 function TestDrawer() {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const open = useTimeline(within(drawerOpensAt))
-  const filled = useTimeline(within(filledAt))
-  const running = useTimeline(within(runFrom, succeededFrom))
-  const succeeded = useTimeline(within(succeededFrom))
+  const beat = useSceneBeat()
+  const open = beat >= beats.drawer
+  const filled = beat >= beats.filled
+  const running = beat >= beats.running && beat < beats.succeeded
+  const succeeded = beat >= beats.succeeded
   const exampleRef = useSceneTarget('example')
   const exampleHovered = useSceneHovered('example')
   const drawerRef = useSceneTarget('drawer')

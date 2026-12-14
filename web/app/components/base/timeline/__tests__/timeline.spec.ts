@@ -109,3 +109,16 @@ it('replays from the start when a skipped loop plays again', () => {
   expect(timeline.getState().seconds).toBeCloseTo(0.08)
   expect(timeline.getState().playing).toBe(true)
 })
+
+it('seeks within its duration and keeps playing from there', () => {
+  const timeline = createTimeline(1)
+  timeline.seek(2)
+  expect(timeline.getState()).toEqual({ seconds: 1, duration: 1, playing: false })
+
+  timeline.seek(0.5)
+  timeline.play()
+  nextFrame(80)
+
+  expect(timeline.getState().seconds).toBeCloseTo(0.58)
+  expect(timeline.getState().playing).toBe(true)
+})

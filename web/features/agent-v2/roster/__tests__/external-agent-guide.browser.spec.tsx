@@ -2,7 +2,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
-import { apiError } from '@/test/fake-api'
+import { apiError, hold } from '@/test/fake-api'
 import {
   renderExternalRoster as render,
   server,
@@ -21,6 +21,23 @@ const setup = (options: Parameters<typeof render>[0] = {}) =>
 const guide = () => page.getByRole('dialog')
 const headerTrigger = () => page.getByRole('button', { name: 'Quick guide', exact: true })
 const next = () => page.getByRole('button', { name: 'Next', exact: true })
+/** Whether the demo shows `text` on screen: inside its frame and on an opaque stage. */
+const demoShows = (text: string) => {
+  const frame = guide().element().querySelector<HTMLElement>('[style*="aspect-ratio"]')
+  const stage = frame?.firstElementChild
+  const element = [...(frame?.querySelectorAll('p, span') ?? [])].find((node) =>
+    node.textContent?.startsWith(text),
+  )
+  if (!frame || !stage || !element || getComputedStyle(stage).opacity !== '1') return false
+  const bounds = frame.getBoundingClientRect()
+  const rect = element.getBoundingClientRect()
+  return (
+    rect.top >= bounds.top &&
+    rect.top < bounds.bottom &&
+    rect.left >= bounds.left &&
+    rect.right <= bounds.right + 1
+  )
+}
 const guideEvents = () =>
   vi
     .mocked(trackEvent)
@@ -134,7 +151,7 @@ it('clears a guide parameter that is not true without opening the guide', async 
 it('holds the demo on its final frame under reduced motion until played', async () => {
   await setup({ pageOwner: true, searchParams: '?agent_type=external&guide=true' })
 
-  await expect.element(guide().getByText('A2A 1.0', { exact: true })).toBeInTheDocument()
+  await expect.poll(() => demoShows('A2A 1.0')).toBe(true)
   await expect.element(guide().getByText('Verify connection')).not.toBeInTheDocument()
   const play = guide().getByRole('button', { name: 'Play demo', exact: true })
   await expect.element(play).toBeVisible()
@@ -187,10 +204,32 @@ it('keeps a pause across steps and shows the next demo at its final frame', asyn
   await expect
     .element(guide().getByRole('button', { name: 'Play demo', exact: true }))
     .toBeVisible()
-  await expect
-    .poll(() => guide().element().querySelector('textarea')?.value)
-    .toContain('Sarah Chen')
-  expect(guide().element().textContent).toContain('B2B Lead Qualification Report')
+  await expect.poll(() => demoShows('### B2B Lead Qualification Report')).toBe(true)
+
+  await next().click()
+
+  await expect.element(guide().getByText('Step 3 of 3')).toBeVisible()
+  await expect.poll(() => demoShows('B2B Lead Scoring Agent')).toBe(true)
+})
+
+it('does not hand off again when a guide reopened after a hand-off is skipped', async () => {
+  await setup({ pageOwner: true, searchParams: '?agent_type=external' })
+  await headerTrigger().click()
+  await next().click()
+  await next().click()
+  await guide().getByRole('button', { name: 'Connect external agent', exact: true }).click()
+  const connectDialog = page.getByRole('dialog', { name: 'Connect external agent' })
+  await expect.element(connectDialog).toBeVisible()
+  await connectDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect.element(connectDialog).not.toBeInTheDocument()
+
+  await headerTrigger().click()
+  await expect.element(next()).toBeVisible()
+  await page.getByRole('button', { name: 'Skip', exact: true }).click()
+
+  await expect.element(guide()).not.toBeInTheDocument()
+  await expect.element(headerTrigger()).toHaveFocus()
+  await expect.element(connectDialog).not.toBeInTheDocument()
 })
 
 it('starts a fresh session each time the guide reopens', async () => {
@@ -254,7 +293,7 @@ it('hands focus to the connect dialog when the guide was opened from the header'
   expect(document.activeElement).toBe(endpoint.element())
 })
 
-it('closes for an editor with the admin note and no template actions', async () => {
+it('closes for an editor with the admin note', async () => {
   await setup({
     pageOwner: true,
     role: 'editor',
@@ -265,7 +304,6 @@ it('closes for an editor with the admin note and no template actions', async () 
   await next().click()
 
   await expect.element(guide().getByText(/connects external agents/)).toBeVisible()
-  await expect.element(guide().getByRole('link')).not.toBeInTheDocument()
   await expect
     .element(guide().getByRole('button', { name: 'Connect external agent' }))
     .not.toBeInTheDocument()
@@ -322,6 +360,17 @@ it('offers the guide and connection from the unfiltered empty state only', async
   await expect.element(page.getByRole('dialog', { name: 'Connect external agent' })).toBeVisible()
 })
 
+it('disables connecting from the empty state when execution is disabled', async () => {
+  requests.capabilities.mockResolvedValue(createExternalAgentCapabilities({ enabled: false }))
+  server.assets = []
+  await setup()
+  const connect = page.getByRole('button', { name: 'Connect external agent', exact: true })
+  await expect.poll(() => connect.all().length).toBe(2)
+
+  await expect.element(connect.nth(0)).toBeDisabled()
+  await expect.element(connect.nth(1)).toBeDisabled()
+})
+
 it('leaves connection out of the empty state for an editor', async () => {
   server.assets = []
   await setup({ role: 'editor' })
@@ -347,20 +396,14 @@ it('explains a disabled connection to an owner instead of offering it', async ()
 })
 
 it('keeps the guide on its step when the roster turns out to be inaccessible', async () => {
-  let rejectList: (reason: unknown) => void = () => {}
-  requests.list.mockImplementation(
-    () =>
-      new Promise((_, reject) => {
-        rejectList = reject
-      }),
-  )
+  const list = hold(requests.list)
   await setup({ pageOwner: true, searchParams: '?agent_type=external&guide=true' })
   await next().click()
   await expect
     .element(guide().getByRole('heading', { name: 'Test before using in apps' }))
     .toBeVisible()
 
-  rejectList(
+  list.reject(
     apiError({ status: 403, code: 'forbidden', message: 'Workspace membership is required.' }),
   )
 

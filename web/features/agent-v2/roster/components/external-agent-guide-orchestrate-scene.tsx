@@ -6,25 +6,32 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import { useTimeline } from '@/app/components/base/timeline/use-timeline'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { sampleAgent, sampleDifyAgents } from './external-agent-guide-sample'
-import { useSceneHovered, useSceneTarget, within } from './external-agent-guide-scene-context'
+import {
+  sceneFocusRingClassName,
+  useSceneBeat,
+  useSceneHovered,
+  useSceneTarget,
+} from './external-agent-guide-scene-context'
 import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
 
-const selectorOpensAt = 1.1
-const externalFrom = 2
-const script: SceneScript<'agent' | 'external' | 'row'> = {
-  stage: { width: 709, height: 399 },
-  duration: 3.9,
+const beats = { selector: 1.9, external: 2.8 }
+const script: SceneScript<keyof typeof beats, 'agent' | 'external' | 'row' | 'menus'> = {
+  duration: 4.9,
+  beats,
   path: [
     [0, { x: 0.3, y: 0.92 }],
-    [0.8, 'agent'],
-    [1.4, 'agent'],
-    [1.9, 'external'],
-    [2.2, 'external'],
-    [2.6, 'row'],
+    [1.6, 'agent'],
+    [2.4, 'agent'],
+    [2.6, 'external'],
+    [beats.external, 'external'],
+    [3.4, 'row'],
+  ],
+  shots: [
+    [0, { zoom: 1 }],
+    [0.8, { zoom: 1.6, x: { on: 'menus' }, y: { on: 'menus' } }],
   ],
 }
 const blockGroups = [
@@ -58,10 +65,40 @@ export function ExternalAgentGuideOrchestrateScene({
           backgroundSize: '14px 14px',
         }}
       >
-        <BlockMenu />
-        <AgentSelector />
+        <StartNode />
+        <Menus />
       </div>
     </ExternalAgentGuideSceneFrame>
+  )
+}
+
+/** The node the menu adds after, so the wide shot reads as a workflow canvas. */
+function StartNode() {
+  const { t } = useTranslation(['workflow'])
+  return (
+    <div className="absolute inset-s-20 top-40 flex w-60 items-center gap-2 rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg px-3 py-3 shadow-xs">
+      <BlockIcon className="shrink-0" type={BlockEnum.Start} />
+      <span className="truncate system-sm-semibold text-text-primary">
+        {t(($) => $['blocks.start'], { ns: 'workflow' })}
+      </span>
+      <span
+        aria-hidden
+        className="absolute -inset-e-2.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full bg-components-button-primary-bg text-text-primary-on-surface"
+      >
+        <span className="i-ri-add-line size-3" />
+      </span>
+    </div>
+  )
+}
+
+/** The add-node menu and the agent selector it opens, placed as the canvas shows them. */
+function Menus() {
+  const menusRef = useSceneTarget('menus')
+  return (
+    <div ref={menusRef} className="absolute inset-s-80 top-30 h-108 w-195.5">
+      <BlockMenu />
+      <AgentSelector />
+    </div>
   )
 }
 
@@ -69,10 +106,10 @@ function BlockMenu() {
   const { t } = useTranslation(['workflow'])
   const agentRef = useSceneTarget('agent')
   const agentHovered = useSceneHovered('agent')
-  const selectorOpen = useTimeline(within(selectorOpensAt))
+  const selectorOpen = useSceneBeat() >= beats.selector
 
   return (
-    <div className="absolute inset-s-2.5 top-4 w-100 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg">
+    <div className="absolute inset-s-0 top-0 w-100 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg">
       <div className="flex w-full min-w-0 bg-background-section-burn ps-1 pt-1">
         {blockTabs.map((tab, index) => (
           <span
@@ -137,8 +174,9 @@ function BlockMenu() {
 
 function AgentSelector() {
   const { t } = useTranslation(['agentRoster', 'navigation'])
-  const open = useTimeline(within(selectorOpensAt))
-  const externalTab = useTimeline(within(externalFrom))
+  const beat = useSceneBeat()
+  const open = beat >= beats.selector
+  const externalTab = beat >= beats.external
   const externalRef = useSceneTarget('external')
   const externalHovered = useSceneHovered('external')
   const rowRef = useSceneTarget('row')
@@ -147,7 +185,7 @@ function AgentSelector() {
   return (
     <div
       className={cn(
-        'absolute inset-s-103.5 top-[105px] flex w-92 origin-top-left flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg rtl:origin-top-right',
+        'absolute inset-s-101.5 top-[89px] flex w-92 origin-top-left flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg rtl:origin-top-right',
         open
           ? 'scale-100 opacity-100 duration-150 motion-safe:transition-[opacity,scale]'
           : 'scale-95 opacity-0',
@@ -157,7 +195,8 @@ function AgentSelector() {
         <div
           className={cn(
             searchControlClassName,
-            'bg-components-input-bg-active outline-2 outline-state-accent-solid outline-solid',
+            sceneFocusRingClassName,
+            'outline-state-accent-solid',
           )}
         >
           <span aria-hidden className="i-ri-search-line size-4 shrink-0" />

@@ -1,30 +1,45 @@
 import type { TimelineState } from '@/app/components/base/timeline/timeline'
-import { createContext, use, useEffect, useEffectEvent } from 'react'
-import {
-  TimelineContext,
-  useTimeline,
-  useTimelineWrite,
-} from '@/app/components/base/timeline/use-timeline'
+import { createContext, use } from 'react'
+import { useTimeline, useTimelineWrite } from '@/app/components/base/timeline/use-timeline'
 
 /** `auto` plays unless the user prefers reduced motion; the others are the user's choice. */
 export type ExternalAgentGuidePlayback = 'auto' | 'paused' | 'playing'
 
+/** Every scene films a 16:9 browser viewport at real size; the camera supplies the close-ups. */
+export const sceneStage = { width: 1280, height: 720 } as const
+
+/** A point on the stage, as fractions of its width and height. */
 export type Point = { x: number; y: number }
 
-/** A cursor waypoint: at `seconds` the pointer reaches a registered target or a stage point. */
-type SceneWaypoint<Target extends string> = readonly [seconds: number, target: Target | Point]
+/** Lines up a target's edge with a fraction of the camera's view along one axis. */
+export type SceneFocus<Target extends string> = {
+  on: Target
+  edge?: 'start' | 'center'
+  at?: number
+}
 
-export type SceneScript<Target extends string> = {
-  stage: { width: number; height: number }
+/** What the camera frames: its zoom, and the target it lines up on each axis, else the centre. */
+export type SceneShot<Target extends string> = {
+  zoom: number
+  x?: SceneFocus<Target>
+  y?: SceneFocus<Target>
+}
+
+/**
+ * A scene as data. `beats` name every moment its view changes: parts read them through
+ * `useSceneBeat`, and the camera and cursor redraw once each beat's view is laid out. `path`
+ * moves the cursor from waypoint to waypoint; `shots` cut the camera from shot to shot.
+ */
+export type SceneScript<Beat extends string, Target extends string> = {
   duration: number
-  path: readonly SceneWaypoint<Target>[]
+  beats: Readonly<Record<Beat, number>>
+  path: readonly (readonly [seconds: number, target: Target | Point])[]
+  shots: readonly (readonly [seconds: number, shot: SceneShot<Target>])[]
 }
 
 export type SceneContextValue = {
-  script: SceneScript<string>
+  script: SceneScript<string, string>
   targets: Map<string, HTMLElement>
-  /** Called when the frame's size changes, so layout-dependent writes run again. */
-  layoutListeners: Set<() => void>
 }
 
 export const SceneContext = createContext<SceneContextValue | null>(null)
@@ -49,7 +64,7 @@ export const sceneHoverClassName = {
  * one, or resting on the last waypoint once the path ends.
  */
 export function segmentAt<Target extends string>(
-  path: readonly SceneWaypoint<Target>[],
+  path: SceneScript<string, Target>['path'],
   seconds: number,
 ) {
   const next = path.findIndex(([at]) => at > seconds)
@@ -58,39 +73,33 @@ export function segmentAt<Target extends string>(
   return { fromAt, from, toAt, to }
 }
 
-export const within =
-  (from: number, to = Number.POSITIVE_INFINITY) =>
-  (state: { seconds: number }) =>
-    state.seconds >= from && state.seconds < to
-
-/** Registers an element as a cursor target and returns its ref callback. */
-export function useSceneTarget(target: string) {
-  const scene = useScene()
-  return (element: HTMLElement | null) => {
-    if (element) scene.targets.set(target, element)
-    else scene.targets.delete(target)
-  }
+/** The time of the latest beat reached; a part compares it with its script's beats. */
+export function useSceneBeat() {
+  const { beats } = useScene().script
+  return useTimeline(({ seconds }) =>
+    Object.values(beats).reduce((latest, at) => (at <= seconds && at > latest ? at : latest), 0),
+  )
 }
 
 /**
- * Runs a write that measures layout on every tick and render, and again whenever the frame's
- * size changes: a paused or reduced-motion scene has no ticks to catch up once it is laid out.
+ * Writes a layout-dependent style every frame, and again after each beat's view commits: the tick
+ * that crosses a beat runs before React lays the new view out.
  */
-export function useSceneWrite(write: (state: TimelineState) => void) {
-  const { layoutListeners } = useScene()
-  const timeline = use(TimelineContext)
-  const onLayout = useEffectEvent(() => {
-    if (timeline) write(timeline.getState())
-  })
-
+export function useSceneLayoutWrite(write: (state: TimelineState) => void) {
+  useSceneBeat()
   useTimelineWrite(write)
-  useEffect(() => {
-    const listener = () => onLayout()
-    layoutListeners.add(listener)
+}
+
+/** Registers an element the cursor or camera can find by name. */
+export function useSceneTarget(target: string) {
+  const { targets } = useScene()
+  return (element: HTMLElement | null) => {
+    if (!element) return
+    targets.set(target, element)
     return () => {
-      layoutListeners.delete(listener)
+      if (targets.get(target) === element) targets.delete(target)
     }
-  }, [layoutListeners])
+  }
 }
 
 /** Whether the pointer rests on `target`: it has arrived and stays there. */

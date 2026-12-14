@@ -16,6 +16,8 @@ export type Timeline = {
   pause: () => void
   skip: () => void
   restart: () => void
+  /** Moves to `seconds` within the timeline, keeping whether it plays. */
+  seek: (seconds: number) => void
 }
 
 /** The longest step one frame may take, so a hidden tab picks up where it was. */
@@ -80,6 +82,9 @@ export function createTimeline(duration: number, { loop = false } = {}): Timelin
       cancel()
       setState({ seconds: 0, duration, playing: false })
       play()
+    },
+    seek: (seconds) => {
+      setState({ ...state, seconds: Math.min(duration, Math.max(0, seconds)) })
     },
   }
 }

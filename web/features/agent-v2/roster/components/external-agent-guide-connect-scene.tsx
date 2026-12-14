@@ -1,9 +1,7 @@
 'use client'
 
-import type { ReactNode } from 'react'
 import type { SceneScript } from './external-agent-guide-scene-context'
 import type { ExternalAgentGuideSceneProps } from './external-agent-guide-scene-frame'
-import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
@@ -12,36 +10,37 @@ import { Input } from '@langgenius/dify-ui/input'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { Select, SelectLabel, SelectTrigger, SelectValue } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
-import AppIcon from '@/app/components/base/app-icon'
 import { useTimeline } from '@/app/components/base/timeline/use-timeline'
 import { sampleAgent } from './external-agent-guide-sample'
 import {
   sceneFocusRingClassName,
   sceneHoverClassName,
+  useSceneBeat,
   useSceneHovered,
   useSceneTarget,
-  within,
 } from './external-agent-guide-scene-context'
 import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
+import { ExternalAgentVerifiedCard } from './external-agent-verified-card'
 import { ExternalConnectionSteps } from './external-connection-steps'
 
-const dialogOpensAt = 1
-const zoomFrom = 1.2
+const beats = { dialog: 1, verifying: 3.55, details: 4.1 }
 const typing = [1.9, 2.9] as const
-const verifyingFrom = 3.55
-const detailsFrom = 4.1
-const script: SceneScript<'connect' | 'verify'> = {
-  stage: { width: 1064, height: 598 },
+const script: SceneScript<keyof typeof beats, 'connect' | 'verify' | 'dialog'> = {
   duration: 5.7,
+  beats,
   path: [
     [0, { x: 0.62, y: 0.78 }],
     [0.8, 'connect'],
-    [dialogOpensAt, 'connect'],
+    [beats.dialog, 'connect'],
     [2, { x: 0.7, y: 0.62 }],
     [3, { x: 0.7, y: 0.62 }],
     [3.4, 'verify'],
-    [detailsFrom, 'verify'],
+    [beats.details, 'verify'],
     [4.5, { x: 0.78, y: 0.26 }],
+  ],
+  shots: [
+    [0, { zoom: 1 }],
+    [1.2, { zoom: 1.7, x: { on: 'dialog' }, y: { on: 'dialog' } }],
   ],
 }
 
@@ -59,26 +58,9 @@ export function ExternalAgentGuideConnectScene({
       playback={playback}
       onPlaybackChange={onPlaybackChange}
     >
-      <Camera>
-        <AgentsPage />
-        <ConnectDialog />
-      </Camera>
+      <AgentsPage />
+      <ConnectDialog />
     </ExternalAgentGuideSceneFrame>
-  )
-}
-
-/** Pushes in on the dialog once it opens; the loop cuts back to the wide shot. */
-function Camera({ children }: { children: ReactNode }) {
-  const zoomed = useTimeline(within(zoomFrom))
-  return (
-    <div
-      className={cn(
-        'absolute inset-0 origin-center',
-        zoomed && 'scale-140 duration-600 ease-in-out motion-safe:transition-[scale]',
-      )}
-    >
-      {children}
-    </div>
   )
 }
 
@@ -158,7 +140,8 @@ function AgentsPage() {
 
 function ConnectDialog() {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const open = useTimeline(within(dialogOpensAt))
+  const open = useSceneBeat() >= beats.dialog
+  const dialogRef = useSceneTarget('dialog')
 
   return (
     <div
@@ -168,6 +151,7 @@ function ConnectDialog() {
       )}
     >
       <div
+        ref={dialogRef}
         className={cn(
           'relative flex w-150 flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg px-6 shadow-xl',
           open ? 'scale-100 duration-150 motion-safe:transition-[scale]' : 'scale-95',
@@ -189,13 +173,13 @@ function ConnectDialog() {
 }
 
 function ConnectBody() {
-  const details = useTimeline(within(detailsFrom))
+  const details = useSceneBeat() >= beats.details
   return details ? <VerifiedDetails /> : <ConnectionForm />
 }
 
 function ConnectionForm() {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const verifying = useTimeline(within(verifyingFrom))
+  const verifying = useSceneBeat() >= beats.verifying
   const verifyRef = useSceneTarget('verify')
   const verifyHovered = useSceneHovered('verify')
 
@@ -262,45 +246,17 @@ function TypedEndpoint({ focused }: { focused: boolean }) {
 }
 
 function VerifiedDetails() {
-  const { t } = useTranslation(['agentRoster', 'common'])
+  const { t } = useTranslation(['agentRoster'])
 
   return (
     <div className="space-y-4 py-3">
       <ExternalConnectionSteps step="details" />
-      <section className="space-y-3 rounded-[10px] bg-background-section px-4 py-3.5">
-        <div className="flex flex-wrap items-center gap-3">
-          <AppIcon
-            size="medium"
-            shape="circle"
-            fallback={{
-              content: '🔗',
-              background: 'var(--color-components-icon-bg-midnight-soft)',
-            }}
-          />
-          <div className="min-w-0 flex-1">
-            <p className="system-sm-semibold wrap-break-word text-text-primary">
-              {sampleAgent.name}
-            </p>
-            <p className="system-xs-regular text-text-tertiary">A2A 1.0</p>
-          </div>
-          <Badge tone="success" size="md">
-            {t(($) => $['external.connection.verified'])}
-          </Badge>
-        </div>
-        <p className="system-xs-regular text-text-secondary">
-          {t(($) => $['external.connection.authNotExercised'])}
-        </p>
-        <div className="h-px bg-divider-subtle" />
-        <div className="space-y-1.5">
-          <p className="system-xs-regular text-text-tertiary">
-            {t(($) => $['external.connection.skills'])}
-          </p>
-          <Badge size="md">
-            <span aria-hidden className="i-ri-box-3-line size-3 shrink-0" />
-            <span className="wrap-break-word">{sampleAgent.skill}</span>
-          </Badge>
-        </div>
-      </section>
+      <ExternalAgentVerifiedCard
+        name={sampleAgent.name}
+        protocol="1.0"
+        authCheck="not_exercised"
+        skills={[{ id: 'score-b2b-lead', name: sampleAgent.skill }]}
+      />
       <Field className="flex flex-col gap-1.5">
         <FieldLabel>{t(($) => $['roster.createForm.nameLabel'])}</FieldLabel>
         <Input readOnly value={sampleAgent.name} />

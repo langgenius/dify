@@ -6,13 +6,13 @@ import type {
   Point,
   SceneContextValue,
   SceneScript,
+  SceneShot,
 } from './external-agent-guide-scene-context'
-import type { Timeline } from '@/app/components/base/timeline/timeline'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createTimeline, isPlaying } from '@/app/components/base/timeline/timeline'
 import {
@@ -22,12 +22,19 @@ import {
 } from '@/app/components/base/timeline/use-timeline'
 import {
   SceneContext,
+  sceneStage,
   segmentAt,
   useScene,
-  useSceneWrite,
+  useSceneLayoutWrite,
 } from './external-agent-guide-scene-context'
 
 const easeOut = (p: number) => 1 - (1 - p) ** 4
+const easeInOut = (p: number) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2)
+const loopFadeOut = 0.3
+const loopFadeIn = 0.2
+const cutSeconds = 0.6
+/** The pointer's on-screen size relative to its 20×26 drawing, whatever the stage's scale. */
+const cursorScreenScale = 0.75
 
 /** What every guide scene takes from the dialog: the session's playback choice. */
 export type ExternalAgentGuideSceneProps = {
@@ -35,76 +42,59 @@ export type ExternalAgentGuideSceneProps = {
   onPlaybackChange: (playback: ExternalAgentGuidePlayback) => void
 }
 
-type ExternalAgentGuideSceneFrameProps<Target extends string> = ExternalAgentGuideSceneProps & {
-  script: SceneScript<Target>
+type ExternalAgentGuideSceneFrameProps<
+  Beat extends string,
+  Target extends string,
+> = ExternalAgentGuideSceneProps & {
+  script: SceneScript<Beat, Target>
   children: ReactNode
 }
 
-/** Plays only while the frame is visible and the viewer has not paused or asked for less motion. */
-function applyPlayback(
-  timeline: Timeline,
-  visible: boolean,
-  playback: ExternalAgentGuidePlayback,
-  reducedMotion: boolean,
-) {
-  if (visible && (playback === 'playing' || (playback === 'auto' && !reducedMotion)))
-    timeline.play()
-  else if (playback === 'auto' && reducedMotion) timeline.skip()
-  else timeline.pause()
-}
-
 /**
- * The frame every guide step shares: a real-size stage scaled to the frame's width, a looping
- * timeline that holds the last beat before replaying, a pause control whose choice lasts for the
- * guide session, and the final frame under reduced motion. The stage is decorative; the step's
- * text carries the same instructions.
+ * The frame every guide step shares. It films the scene's stage through one camera, moves one
+ * cursor, loops the timeline with a fade, and owns playback: it plays only while the frame has a
+ * size, holds the final frame under reduced motion or a pause, and keeps a pause control in view.
+ * The stage is decorative; the step's text carries the same instructions.
  */
-export function ExternalAgentGuideSceneFrame<Target extends string>({
+export function ExternalAgentGuideSceneFrame<Beat extends string, Target extends string>({
   script,
   playback,
   onPlaybackChange,
   children,
-}: ExternalAgentGuideSceneFrameProps<Target>) {
+}: ExternalAgentGuideSceneFrameProps<Beat, Target>) {
   const [timeline] = useState(() => {
     const created = createTimeline(script.duration, { loop: true })
     if (playback === 'paused') created.skip()
     return created
   })
-  const frameRef = useRef<HTMLDivElement>(null)
-  const [scene] = useState<SceneContextValue>(() => ({
-    script,
-    targets: new Map(),
-    layoutListeners: new Set(),
-  }))
+  const [scene] = useState<SceneContextValue>(() => ({ script, targets: new Map() }))
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', {})
+  const frameRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
-  const visibleRef = useRef(false)
-
-  const onResize = useEffectEvent(() =>
-    applyPlayback(timeline, visibleRef.current, playback, reducedMotion),
-  )
+  const [scale, setScale] = useState(0)
+  const visible = scale > 0
 
   useEffect(() => {
     const frame = frameRef.current
-    const stage = stageRef.current
-    if (!frame || !stage) return
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry?.contentRect.width ?? 0
-      stage.style.scale = String(width / script.stage.width)
-      visibleRef.current = width > 0
-      onResize()
-      scene.layoutListeners.forEach((listener) => listener())
-    })
+    if (!frame) return
+    const observer = new ResizeObserver(([entry]) =>
+      setScale((entry?.contentRect.width ?? 0) / sceneStage.width),
+    )
     observer.observe(frame)
-    return () => {
-      observer.disconnect()
-      timeline.pause()
-    }
-  }, [timeline, script.stage.width, scene])
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
-    applyPlayback(timeline, visibleRef.current, playback, reducedMotion)
-  }, [timeline, playback, reducedMotion])
+    if (!visible) return
+    if (playback === 'playing' || (playback === 'auto' && !reducedMotion)) {
+      const { seconds, duration } = timeline.getState()
+      if (seconds >= duration) timeline.seek(duration - loopFadeOut)
+      timeline.play()
+    } else if (playback === 'auto') {
+      timeline.skip()
+    }
+    return () => timeline.pause()
+  }, [timeline, visible, playback, reducedMotion])
 
   return (
     <TimelineContext value={timeline}>
@@ -114,18 +104,20 @@ export function ExternalAgentGuideSceneFrame<Target extends string>({
             ref={frameRef}
             aria-hidden
             inert
-            style={{ aspectRatio: `${script.stage.width} / ${script.stage.height}` }}
+            style={{ aspectRatio: `${sceneStage.width} / ${sceneStage.height}` }}
             className="relative w-full overflow-hidden rounded-xl border-[0.5px] border-divider-subtle select-none"
           >
-            <div
-              ref={stageRef}
-              style={{ width: script.stage.width, height: script.stage.height }}
-              className="absolute inset-s-0 top-0 origin-top-left rtl:origin-top-right"
-            >
-              {children}
-              <SceneCursor stageRef={stageRef} reducedMotion={reducedMotion} />
-              <LoopFade stageRef={stageRef} />
-            </div>
+            {visible && (
+              <div
+                ref={stageRef}
+                style={{ width: sceneStage.width, height: sceneStage.height, scale }}
+                className="absolute inset-s-0 top-0 origin-top-left rtl:origin-top-right"
+              >
+                <SceneCamera>{children}</SceneCamera>
+                <SceneCursor stageScale={scale} />
+                <LoopFade stageRef={stageRef} />
+              </div>
+            )}
           </div>
           <PlaybackControl onPlaybackChange={onPlaybackChange} />
         </div>
@@ -134,8 +126,66 @@ export function ExternalAgentGuideSceneFrame<Target extends string>({
   )
 }
 
-const loopFadeOut = 0.3
-const loopFadeIn = 0.2
+type Box = { x: number; y: number; width: number; height: number }
+
+/** Where a shot puts the camera: its targets lined up in the view, the view kept on the stage. */
+function framing(shot: SceneShot<string>, boxOf: (target: string) => Box | undefined) {
+  const origin = (axis: 'x' | 'y') => {
+    const focus = shot[axis]
+    const size = axis === 'x' ? sceneStage.width : sceneStage.height
+    const view = size / shot.zoom
+    const box = focus && boxOf(focus.on)
+    const edge = !box
+      ? size / 2
+      : (axis === 'x' ? box.x : box.y) +
+        (focus.edge === 'start' ? 0 : (axis === 'x' ? box.width : box.height) / 2)
+    const start = edge - (box ? (focus.at ?? 0.5) : 0.5) * view
+    return Math.min(Math.max(start, 0), size - view)
+  }
+  return { scale: shot.zoom, x: -shot.zoom * origin('x'), y: -shot.zoom * origin('y') }
+}
+
+/** Films the stage, easing from the previous shot to the one in force and measuring targets live. */
+function SceneCamera({ children }: { children: ReactNode }) {
+  const { script, targets } = useScene()
+  const ref = useRef<HTMLDivElement>(null)
+
+  useSceneLayoutWrite(({ seconds }) => {
+    const camera = ref.current
+    if (!camera) return
+    const bounds = camera.getBoundingClientRect()
+    if (!bounds.width) return
+    const k = bounds.width / camera.offsetWidth
+    const boxOf = (target: string) => {
+      const rect = targets.get(target)?.getBoundingClientRect()
+      return (
+        rect && {
+          x: (rect.left - bounds.left) / k,
+          y: (rect.top - bounds.top) / k,
+          width: rect.width / k,
+          height: rect.height / k,
+        }
+      )
+    }
+    let index = 0
+    script.shots.forEach(([at], i) => {
+      if (at <= seconds) index = i
+    })
+    const [at, shot] = script.shots[index]!
+    const to = framing(shot, boxOf)
+    const from = framing(script.shots[Math.max(0, index - 1)]![1], boxOf)
+    const p = index === 0 ? 1 : easeInOut(Math.min(1, (seconds - at) / cutSeconds))
+    const mix = (a: number, b: number) => a + (b - a) * p
+    camera.style.scale = String(mix(from.scale, to.scale))
+    camera.style.translate = `${mix(from.x, to.x)}px ${mix(from.y, to.y)}px`
+  })
+
+  return (
+    <div ref={ref} className="absolute inset-0 origin-top-left">
+      {children}
+    </div>
+  )
+}
 
 /** Fades the stage out at the end of a loop and in at its start, so the replay never jumps. */
 function LoopFade({ stageRef }: { stageRef: RefObject<HTMLDivElement | null> }) {
@@ -187,48 +237,42 @@ function PlaybackControl({
 }
 
 /**
- * The local user's pointer, drawn as the system arrow at the stage's scale and moved by writing
- * `translate` each frame. A press changes nothing on the pointer; the target shows its hover state.
+ * The local user's pointer, drawn as the system arrow at a constant on-screen size above the
+ * camera and moved by writing `translate`. A press changes nothing on the pointer; the target
+ * shows its hover state. A target that unmounts mid-path keeps its last measured position.
  */
-function SceneCursor({
-  stageRef,
-  reducedMotion,
-}: {
-  stageRef: RefObject<HTMLDivElement | null>
-  reducedMotion: boolean
-}) {
+function SceneCursor({ stageScale }: { stageScale: number }) {
   const { script, targets } = useScene()
   const ref = useRef<HTMLDivElement>(null)
   const lastPointsRef = useRef(new Map<string, Point>())
 
-  useSceneWrite(({ seconds }) => {
+  useSceneLayoutWrite(({ seconds }) => {
     const cursor = ref.current
-    const stage = stageRef.current
+    const stage = cursor?.parentElement
     if (!cursor || !stage) return
     const bounds = stage.getBoundingClientRect()
     if (!bounds.width) return
-    const scale = bounds.width / script.stage.width
+    const scale = bounds.width / sceneStage.width
     const pointOf = (target: string | Point): Point => {
       if (typeof target !== 'string')
-        return { x: script.stage.width * target.x, y: script.stage.height * target.y }
+        return { x: sceneStage.width * target.x, y: sceneStage.height * target.y }
       const rect = targets.get(target)?.getBoundingClientRect()
       if (!rect)
         return (
           lastPointsRef.current.get(target) ?? {
-            x: script.stage.width / 2,
-            y: script.stage.height / 2,
+            x: sceneStage.width / 2,
+            y: sceneStage.height / 2,
           }
         )
       const point = {
-        x: (rect.left - bounds.left + Math.min(rect.width * 0.5, 40)) / scale,
+        x: (rect.left - bounds.left + Math.min(rect.width * 0.5, 30)) / scale,
         y: (rect.top - bounds.top + rect.height * 0.55) / scale,
       }
       lastPointsRef.current.set(target, point)
       return point
     }
     const { fromAt, from, toAt, to } = segmentAt(script.path, seconds)
-    const linear = reducedMotion || toAt === fromAt ? 1 : (seconds - fromAt) / (toAt - fromAt)
-    const progress = easeOut(linear)
+    const progress = easeOut(toAt === fromAt ? 1 : (seconds - fromAt) / (toAt - fromAt))
     const start = pointOf(from)
     const end = pointOf(to)
     const arc = Math.sin(Math.PI * progress) * Math.hypot(end.x - start.x, end.y - start.y) * 0.06
@@ -244,8 +288,8 @@ function SceneCursor({
         width="20"
         height="26"
         overflow="visible"
-        style={{ left: -3, top: -3 }}
-        className="absolute drop-shadow-[0_1px_1.5px_rgb(0_0_0/0.4)]"
+        style={{ left: -3, top: -3, scale: cursorScreenScale / stageScale }}
+        className="absolute origin-[3px_3px] drop-shadow-[0_1px_1.5px_rgb(0_0_0/0.4)]"
       >
         <path
           d="M0 0V15.6L3.6 12.2L5.9 17.6L8.4 16.5L6.2 11.2H11.2Z"
