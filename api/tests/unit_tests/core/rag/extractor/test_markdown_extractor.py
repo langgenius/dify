@@ -113,6 +113,23 @@ after
         documents = MarkdownExtractor(file_path=str(markdown_file)).extract()
         assert [doc.page_content for doc in documents] == ["", "\n\nTitle\nIntro", "\n\nSection\nBody"]
 
+    def test_extract_reads_utf8_bom_file_as_utf8_when_locale_default_differs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        markdown_file = tmp_path / "bom.md"
+        markdown_file.write_bytes("~~~text\n# Example\n~~~\n\n## Details\nBody\n".encode("utf-8-sig"))
+        original_read_text = Path.read_text
+
+        def read_text_with_cp936_default(self: Path, encoding: str | None = None, errors: str | None = None) -> str:
+            # Simulates a Windows locale whose default encoding is cp936.
+            return original_read_text(self, encoding=encoding or "cp936", errors=errors)
+
+        monkeypatch.setattr(Path, "read_text", read_text_with_cp936_default)
+
+        tups = MarkdownExtractor(file_path=str(markdown_file)).parse_tups(str(markdown_file))
+
+        assert [header for header, _ in tups if header] == ["Details"]
+
     def test_parse_tups_autodetects_encoding_after_decode_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         extractor = MarkdownExtractor(file_path="dummy_path", autodetect_encoding=True)
 

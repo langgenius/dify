@@ -1,5 +1,6 @@
 """Abstract interface for document loader implementations."""
 
+import codecs
 import re
 from pathlib import Path
 from typing import override
@@ -109,11 +110,23 @@ class MarkdownExtractor(BaseExtractor):
         content = re.sub(pattern, r"\1", content)
         return content
 
+    @staticmethod
+    def _starts_with_utf8_bom(filepath: str) -> bool:
+        try:
+            with open(filepath, "rb") as f:
+                return f.read(len(codecs.BOM_UTF8)) == codecs.BOM_UTF8
+        except OSError:
+            return False
+
     def parse_tups(self, filepath: str) -> list[tuple[str | None, str]]:
         """Parse file into tuples."""
         content = ""
+        encoding = self._encoding
+        if encoding is None and self._starts_with_utf8_bom(filepath):
+            # The locale default (cp936, cp1252, ...) would decode the BOM as text.
+            encoding = "utf-8-sig"
         try:
-            content = Path(filepath).read_text(encoding=self._encoding)
+            content = Path(filepath).read_text(encoding=encoding)
         except UnicodeDecodeError as e:
             if self._autodetect_encoding:
                 detected_encodings = detect_file_encodings(filepath)
