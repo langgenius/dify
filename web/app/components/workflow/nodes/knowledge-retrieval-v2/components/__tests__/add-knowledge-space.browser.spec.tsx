@@ -176,6 +176,34 @@ it('recovers the initial catalog through its retry action', async () => {
   await expect.element(alert).not.toBeInTheDocument()
 })
 
+it('requests the next page only after the list scrolls near its end', async () => {
+  fake.console.knowledgeFs.spaces.get.mockImplementation((input) =>
+    input?.query?.page === 1
+      ? response(
+          Array.from({ length: 50 }, (_, index) =>
+            space(`space-${index + 1}`, `Space ${index + 1}`),
+          ),
+          1,
+          true,
+        )
+      : response([space('later', 'Later docs')], 2),
+  )
+  const requestedPages = () =>
+    fake.console.knowledgeFs.spaces.get.mock.calls.map(([input]) => input?.query?.page)
+  const { dialog } = await setup()
+  const lastOfFirstPage = dialog.getByRole('checkbox', { name: 'Space 50' })
+  await expect.element(lastOfFirstPage).toBeInTheDocument()
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  )
+  expect(requestedPages()).toEqual([1])
+
+  lastOfFirstPage.element().scrollIntoView({ block: 'end' })
+
+  await expect.element(dialog.getByRole('checkbox', { name: 'Later docs' })).toBeInTheDocument()
+  expect(requestedPages()).toEqual([1, 2])
+})
+
 it('retains the loaded page and its selection while retrying the failed next page', async () => {
   const requestedPages: unknown[] = []
   fake.use({

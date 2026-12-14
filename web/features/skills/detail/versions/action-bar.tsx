@@ -3,6 +3,7 @@
 import type { SkillVersionResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import { AlertDialog, AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation } from '@tanstack/react-query'
 import { useRef } from 'react'
@@ -46,9 +47,7 @@ export function SkillVersionActionBar({
             <span className="truncate system-sm-semibold text-text-primary">
               {getSkillVersionTitle(version)}
             </span>
-            <span className="border-state-accent-border shrink-0 rounded-[5px] border bg-state-accent-hover px-1.5 py-0.5 system-2xs-semibold-uppercase text-text-accent">
-              {t(($) => $['skillManagement.detail.viewOnly'])}
-            </span>
+            <Badge tone="accent">{t(($) => $['skillManagement.detail.viewOnly'])}</Badge>
           </div>
           <div className="mt-0.5 truncate system-xs-regular text-text-tertiary">
             {t(($) => $['skillManagement.detail.versionPublishedMeta'], {

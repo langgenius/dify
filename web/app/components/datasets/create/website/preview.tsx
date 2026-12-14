@@ -1,8 +1,6 @@
 'use client'
 import type { CrawlResultItem } from '@/models/datasets'
-import { XMarkIcon } from '@heroicons/react/20/solid'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import s from '../file-preview/index.module.css'
 
@@ -21,11 +19,11 @@ const WebsitePreview = ({ payload, hidePreview }: IProps) => {
           <span>{t(($) => $['stepOne.pagePreview'], { ns: 'datasetCreation' })}</span>
           <button
             type="button"
-            className="flex size-6 cursor-pointer items-center justify-center border-none bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex size-6 items-center justify-center border-none bg-transparent p-0 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={hidePreview}
           >
-            <XMarkIcon className="size-4" aria-hidden="true"></XMarkIcon>
+            <span aria-hidden="true" className="i-ri-close-line size-4" />
           </button>
         </div>
         <div className="title-sm-semi-bold wrap-break-word text-text-primary">{payload.title}</div>

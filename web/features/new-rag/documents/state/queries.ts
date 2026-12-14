@@ -73,6 +73,10 @@ export const documentsQueryIsPendingAtom = selectAtom(
   documentsQueryAtom,
   (query) => query.isPending,
 )
+export const documentsQueryIsPlaceholderDataAtom = selectAtom(
+  documentsQueryAtom,
+  (query) => query.isPlaceholderData,
+)
 export const documentsQueryIsRefetchingAtom = selectAtom(
   documentsQueryAtom,
   (query) => query.isRefetching,

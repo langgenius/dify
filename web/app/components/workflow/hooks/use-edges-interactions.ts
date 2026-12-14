@@ -2,7 +2,7 @@ import type { EdgeMouseHandler, OnEdgesChange } from 'reactflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import {
   applyConnectedHandleNodeData,
@@ -40,7 +40,7 @@ export const useEdgesInteractions = () => {
       if (
         clearEdgeMenuIfNeeded({
           contextMenuTarget: workflowStore.getState().contextMenuTarget,
-          edgeIds: [currentEdge!.id],
+          edgeIds: [currentEdge.id],
         })
       )
         workflowStore.setState({ contextMenuTarget: undefined })

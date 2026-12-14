@@ -1,18 +1,20 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from sqlalchemy import create_engine, event, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import QueuePool
 
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
-from core.app.apps.draft_variable_saver import NoopDraftVariableSaver
+from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
+from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
+    QueueAdvancedChatMessageEndEvent,
     QueueAgentLogEvent,
     QueueErrorEvent,
     QueueHumanInputFormFilledEvent,
@@ -51,21 +53,17 @@ from core.app.entities.task_entities import (
 )
 from core.base.tts.app_generator_tts_publisher import AudioTrunk
 from core.workflow.system_variables import build_system_variables, system_variables_to_mapping
-from extensions.application_services.workflow import build_workflow_execution_dependencies
 from extensions.ext_redis import RedisClientWrapper
 from graphon.entities import WorkflowStartReason
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.runtime import RuntimeState, VariablePool
 from libs.datetime_utils import naive_utc_now
-from models.base import TypeBase
+from models.account import Account
 from models.enums import CreatorUserRole
 from models.model import AppMode, EndUser
-from models.workflow import Workflow, WorkflowAppLog
-from repositories.workflow.definition_repository import workflow_snapshot
-from services.workflow.execution.adapters.workflow.app_queue_manager import WorkflowAppQueueManager
-from services.workflow.execution.adapters.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
-from tests.helpers.unit.model_factories import make_account, make_end_user, make_workflow
+from models.workflow import Workflow, WorkflowAppLog, WorkflowType
+from tests.helpers.unit.model_factories import make_end_user, make_workflow
 from tests.workflow_test_utils import build_test_variable_pool
 
 
@@ -78,150 +76,51 @@ def _build_workflow_app_config() -> WorkflowUIBasedAppConfig:
     )
 
 
-@pytest.fixture(autouse=True)
-def bind_queue_redis(monkeypatch: pytest.MonkeyPatch, redis_transport: tuple[RedisClientWrapper, MagicMock]) -> None:
-    monkeypatch.setattr("core.app.apps.base_app_queue_manager.redis_client", redis_transport[0])
-
-
-@pytest.fixture
-def log_store():
-    # This database is deliberately separate from the application's global database.
-    engine = create_engine("sqlite://", poolclass=QueuePool)
-    TypeBase.metadata.create_all(engine, tables=[WorkflowAppLog.__table__])
-    sessions = sessionmaker(engine, expire_on_commit=False)
-    try:
-        yield sessions, build_workflow_execution_dependencies(sessions)
-    finally:
-        engine.dispose()
-
-
-def build_pipeline(runtime, invoke_from, user, *, tool_providers, run_id: str = "run-id"):
-    workflow = make_workflow(workflow_id="workflow-id", app_id="app-id", tenant_id="tenant-id", features="{}")
-    entity = WorkflowAppGenerateEntity(
-        user_from=UserFrom.END_USER if isinstance(user, EndUser) else UserFrom.ACCOUNT,
+def _build_generate_entity(run_id: str) -> WorkflowAppGenerateEntity:
+    return WorkflowAppGenerateEntity(
+        user_from=UserFrom.END_USER,
         task_id="task-id",
-        app_config=WorkflowUIBasedAppConfig(
-            tenant_id=workflow.tenant_id,
-            app_id=workflow.app_id,
-            app_mode=AppMode.WORKFLOW,
-            workflow_id=workflow.id,
-        ),
+        app_config=_build_workflow_app_config(),
         inputs={},
         files=[],
-        user_id=user.id,
+        user_id="user-id",
         stream=False,
-        invoke_from=invoke_from,
+        invoke_from=InvokeFrom.SERVICE_API,
         workflow_execution_id=run_id,
     )
-    state = RuntimeState(
-        workflow_id=workflow.id,
-        variable_pool=build_test_variable_pool(variables=build_system_variables(workflow_execution_id=run_id)),
-        start_at=0,
-    )
+
+
+def _build_runtime_state(run_id: str) -> RuntimeState:
+    variable_pool = build_test_variable_pool(variables=build_system_variables(workflow_execution_id=run_id))
+    return RuntimeState(workflow_id="test-workflow", variable_pool=variable_pool, start_at=time.perf_counter())
+
+
+def _build_pipeline(run_id: str, unbound_session_factory: sessionmaker[Session]) -> WorkflowAppGenerateTaskPipeline:
     queue_manager = WorkflowAppQueueManager(
-        task_id=entity.task_id,
-        user_id=user.id,
-        invoke_from=invoke_from,
-        app_mode=AppMode.WORKFLOW,
+        task_id="task-id", user_id="user-id", invoke_from=InvokeFrom.SERVICE_API, app_mode=AppMode.WORKFLOW
     )
-    queue_manager.graph_runtime_state = state
-    return WorkflowAppGenerateTaskPipeline(
-        contexts=runtime.contexts,
-        logs=runtime.logs,
-        application_generate_entity=entity,
-        workflow=workflow_snapshot(workflow),
+    queue_manager.graph_runtime_state = _build_runtime_state(run_id)
+    workflow = Workflow(
+        id="workflow-id",
+        tenant_id="tenant-id",
+        app_id="app-id",
+        type=WorkflowType.WORKFLOW,
+        version=Workflow.VERSION_DRAFT,
+        graph="{}",
+        _features=json.dumps({}),
+        created_by="user-id",
+    )
+    user = Account(name="user", email="user@example.com")
+    pipeline = WorkflowAppGenerateTaskPipeline(
+        application_generate_entity=_build_generate_entity(run_id),
+        workflow=workflow,
         queue_manager=queue_manager,
         user=user,
         stream=False,
-        draft_var_saver_factory=lambda **_kwargs: NoopDraftVariableSaver(),
-        tool_providers=tool_providers,
+        draft_var_saver_factory=MagicMock(),
     )
-
-
-@pytest.mark.parametrize(
-    ("invoke_from", "created_from"),
-    [
-        (InvokeFrom.SERVICE_API, "service-api"),
-        (InvokeFrom.OPENAPI, "openapi"),
-        (InvokeFrom.EXPLORE, "installed-app"),
-        (InvokeFrom.WEB_APP, "web-app"),
-    ],
-)
-@pytest.mark.parametrize("account", [True, False])
-def test_start_commits_log_to_injected_database_before_response(
-    log_store, invoke_from, created_from, account, *, tool_providers
-):
-    sessions, runtime = log_store
-    user = make_account(account_id="user-id") if account else make_end_user(end_user_id="user-id")
-    pipeline = build_pipeline(runtime, invoke_from, user, tool_providers=tool_providers)
-    responses = pipeline._handle_workflow_started_event(QueueWorkflowStartedEvent(reason=WorkflowStartReason.INITIAL))
-
-    assert next(responses).workflow_run_id == "run-id"
-    assert sessions.kw["bind"].pool.checkedout() == 0
-    with sessions() as session:
-        log = session.scalars(select(WorkflowAppLog)).one()
-        assert (log.tenant_id, log.app_id, log.workflow_id, log.workflow_run_id) == (
-            "tenant-id",
-            "app-id",
-            "workflow-id",
-            "run-id",
-        )
-        assert log.created_from == created_from
-        assert log.created_by == user.id
-        assert log.created_by_role == (CreatorUserRole.ACCOUNT if account else CreatorUserRole.END_USER)
-    assert list(responses) == []
-
-    list(pipeline._handle_workflow_started_event(QueueWorkflowStartedEvent(reason=WorkflowStartReason.RESUMPTION)))
-    with sessions() as session:
-        assert session.scalars(select(WorkflowAppLog)).one().id == log.id
-
-
-@pytest.mark.parametrize(
-    "invoke_from", [InvokeFrom.DEBUGGER, InvokeFrom.TRIGGER, InvokeFrom.PUBLISHED_PIPELINE, InvokeFrom.VALIDATION]
-)
-def test_debug_and_pipeline_starts_do_not_create_application_logs(log_store, invoke_from, *, tool_providers):
-    sessions, runtime = log_store
-    pipeline = build_pipeline(runtime, invoke_from, make_account(account_id="user-id"), tool_providers=tool_providers)
-    assert len(list(pipeline._handle_workflow_started_event(QueueWorkflowStartedEvent()))) == 1
-    with sessions() as session:
-        assert session.scalar(select(WorkflowAppLog)) is None
-
-
-def test_log_failure_rolls_back_and_releases_connection_for_retry(log_store, *, tool_providers):
-    sessions, runtime = log_store
-    pipeline = build_pipeline(
-        runtime, InvokeFrom.SERVICE_API, make_account(account_id="user-id"), tool_providers=tool_providers
-    )
-
-    def fail_after_insert(session, _flush_context):
-        assert session.scalar(select(WorkflowAppLog)) is not None
-        raise RuntimeError("commit failed")
-
-    event.listen(sessions, "after_flush", fail_after_insert)
-    try:
-        with pytest.raises(RuntimeError, match="commit failed"):
-            list(pipeline._handle_workflow_started_event(QueueWorkflowStartedEvent()))
-    finally:
-        event.remove(sessions, "after_flush", fail_after_insert)
-
-    assert sessions.kw["bind"].pool.checkedout() == 0
-    with sessions() as session:
-        assert session.scalar(select(WorkflowAppLog)) is None
-
-    assert len(list(pipeline._handle_workflow_started_event(QueueWorkflowStartedEvent()))) == 1
-    with sessions() as session:
-        assert session.scalars(select(WorkflowAppLog)).one().workflow_run_id == "run-id"
-
-
-def _build_pipeline(run_id: str, unbound_session_factory: sessionmaker[Session]):
-    runtime = build_workflow_execution_dependencies(unbound_session_factory)
-    return build_pipeline(
-        runtime,
-        InvokeFrom.WEB_APP,
-        make_account(account_id="user-id"),
-        tool_providers=runtime.tool_providers,
-        run_id=run_id,
-    )
+    pipeline._database_session = unbound_session_factory
+    return pipeline
 
 
 class TestGenerateTaskPipelineCases:
@@ -269,46 +168,6 @@ def _end_user(*, end_user_id: str = "user", session_id: str = "session") -> EndU
     return make_end_user(end_user_id=end_user_id, tenant_id="tenant", app_id="app", session_id=session_id)
 
 
-class _DummyContexts:
-    pass
-
-
-class _DummyToolProviders:
-    pass
-
-
-@dataclass
-class _Call:
-    kwargs: dict[str, object]
-
-
-@dataclass
-class _CallArgs:
-    kwargs: dict[str, object]
-
-
-class _RecordMethod:
-    def __init__(self) -> None:
-        self.call_args_list: list[_Call] = []
-        self.call_args = None
-
-    @property
-    def call_count(self) -> int:
-        return len(self.call_args_list)
-
-    def assert_called_once(self) -> None:
-        assert len(self.call_args_list) == 1
-
-    def __call__(self, **kwargs) -> None:
-        self.call_args = _CallArgs(kwargs)
-        self.call_args_list.append(_Call(kwargs))
-
-
-class _ExecutionLogsRecorder:
-    def __init__(self) -> None:
-        self.record = _RecordMethod()
-
-
 def _make_pipeline():
     app_config = WorkflowUIBasedAppConfig(
         tenant_id="tenant",
@@ -331,7 +190,7 @@ def _make_pipeline():
         extras={},
         call_depth=0,
     )
-    workflow = workflow_snapshot(_workflow())
+    workflow = _workflow()
     user = _end_user()
 
     pipeline = WorkflowAppGenerateTaskPipeline(
@@ -341,9 +200,6 @@ def _make_pipeline():
         user=user,
         stream=False,
         draft_var_saver_factory=lambda **kwargs: None,
-        contexts=_DummyContexts(),
-        logs=_ExecutionLogsRecorder(),
-        tool_providers=_DummyToolProviders(),
     )
 
     return pipeline
@@ -451,7 +307,7 @@ class TestGenerateTaskPipelineCoreCases:
 
             assert isinstance(responses[0], ValueError)
 
-        def test_handle_workflow_started_event_sets_run_id(self, monkeypatch: pytest.MonkeyPatch):
+        def test_handle_workflow_started_event_sets_run_id(self, monkeypatch: pytest.MonkeyPatch, sqlite_engine):
             pipeline = _make_pipeline()
             pipeline._graph_runtime_state = RuntimeState(
                 workflow_id="test-workflow",
@@ -462,6 +318,10 @@ class TestGenerateTaskPipelineCoreCases:
             )
             pipeline._workflow_response_converter.workflow_start_to_stream_response = lambda **kwargs: "started"
 
+            monkeypatch.setattr(
+                "core.app.apps.workflow.generate_task_pipeline.db",
+                SimpleNamespace(engine=sqlite_engine),
+            )
             monkeypatch.setattr(pipeline, "_save_workflow_app_log", lambda **kwargs: None)
 
             responses = list(pipeline._handle_workflow_started_event(QueueWorkflowStartedEvent()))
@@ -601,16 +461,18 @@ class TestGenerateTaskPipelineCoreCases:
 
             assert responses == ["finish"]
 
-        def test_save_workflow_app_log_created_from(self):
+        @pytest.mark.parametrize("sqlite_session", [(WorkflowAppLog,)], indirect=True)
+        def test_save_workflow_app_log_created_from(self, sqlite_session: Session):
             pipeline = _make_pipeline()
             pipeline._application_generate_entity.invoke_from = InvokeFrom.SERVICE_API
             pipeline._user_id = "user"
-            pipeline._save_workflow_app_log(workflow_run_id="run-id")
+            pipeline._save_workflow_app_log(session=sqlite_session, workflow_run_id="run-id")
+            sqlite_session.flush()
 
-            pipeline._logs.record.assert_called_once()
-            saved_log = pipeline._logs.record.call_args.kwargs
-            assert saved_log["workflow_run_id"] == "run-id"
-            assert saved_log["created_from"] == "service-api"
+            saved_log = sqlite_session.scalar(select(WorkflowAppLog))
+            assert saved_log is not None
+            assert saved_log.workflow_run_id == "run-id"
+            assert saved_log.created_from == "service-api"
 
         def test_iteration_loop_and_human_input_handlers(self):
             pipeline = _make_pipeline()
@@ -741,7 +603,7 @@ class TestGenerateTaskPipelineCoreCases:
                     return None
 
             monkeypatch.setattr(
-                "services.workflow.execution.adapters.workflow.generate_task_pipeline.AppGeneratorTTSPublisher",
+                "core.app.apps.workflow.generate_task_pipeline.AppGeneratorTTSPublisher",
                 _Publisher,
             )
 
@@ -772,7 +634,7 @@ class TestGenerateTaskPipelineCoreCases:
                 extras={},
                 call_depth=0,
             )
-            workflow = workflow_snapshot(_workflow())
+            workflow = _workflow()
             queue_manager = SimpleNamespace(invoke_from=InvokeFrom.WEB_APP, graph_runtime_state=None)
             end_user = _end_user(end_user_id="end-user-id", session_id="session-id")
 
@@ -783,9 +645,6 @@ class TestGenerateTaskPipelineCoreCases:
                 user=end_user,
                 stream=False,
                 draft_var_saver_factory=lambda **kwargs: None,
-                contexts=_DummyContexts(),
-                logs=_ExecutionLogsRecorder(),
-                tool_providers=_DummyToolProviders(),
             )
 
             assert pipeline._created_by_role == CreatorUserRole.END_USER
@@ -897,7 +756,7 @@ class TestGenerateTaskPipelineCoreCases:
                     return None
 
             monkeypatch.setattr(
-                "services.workflow.execution.adapters.workflow.generate_task_pipeline.AppGeneratorTTSPublisher",
+                "core.app.apps.workflow.generate_task_pipeline.AppGeneratorTTSPublisher",
                 _Publisher,
             )
 
@@ -931,12 +790,36 @@ class TestGenerateTaskPipelineCoreCases:
                     return None
 
             monkeypatch.setattr(
-                "services.workflow.execution.adapters.workflow.generate_task_pipeline.AppGeneratorTTSPublisher",
+                "core.app.apps.workflow.generate_task_pipeline.AppGeneratorTTSPublisher",
                 _Publisher,
             )
 
             with pytest.raises(RuntimeError, match="tts failure"):
                 list(pipeline._wrapper_process_stream_response())
+
+        @pytest.mark.parametrize("sqlite_session", [(WorkflowAppLog,)], indirect=True)
+        def test_database_session_rolls_back_on_error(
+            self, monkeypatch: pytest.MonkeyPatch, sqlite_engine, sqlite_session: Session
+        ):
+            pipeline = _make_pipeline()
+            pipeline._application_generate_entity.invoke_from = InvokeFrom.SERVICE_API
+            pipeline._user_id = "user"
+            monkeypatch.setattr(
+                "core.app.apps.workflow.generate_task_pipeline.db",
+                SimpleNamespace(engine=sqlite_engine),
+            )
+
+            def persist_then_fail() -> None:
+                with pipeline._database_session() as session:
+                    pipeline._save_workflow_app_log(session=session, workflow_run_id="run-id")
+                    session.flush()
+                    raise RuntimeError("db error")
+
+            with pytest.raises(RuntimeError, match="db error"):
+                persist_then_fail()
+
+            sqlite_session.expire_all()
+            assert sqlite_session.scalar(select(WorkflowAppLog)) is None
 
         def test_node_retry_and_started_handlers_cover_none_and_value(self):
             pipeline = _make_pipeline()
@@ -1047,7 +930,7 @@ class TestGenerateTaskPipelineCoreCases:
                 "workflow-failed"
             ]
 
-            assert list(pipeline._dispatch_event(SimpleNamespace())) == []
+            assert list(pipeline._dispatch_event(QueueAdvancedChatMessageEndEvent())) == []
 
         def test_process_stream_response_main_match_paths_and_cleanup(self):
             pipeline = _make_pipeline()
@@ -1101,28 +984,30 @@ class TestGenerateTaskPipelineCoreCases:
             pipeline._handle_workflow_failed_and_stop_events = lambda event, **kwargs: iter(["stopped"])
             assert list(pipeline._process_stream_response()) == ["stopped"]
 
-        def test_save_workflow_app_log_covers_invoke_from_variants(self):
+        @pytest.mark.parametrize("sqlite_session", [(WorkflowAppLog,)], indirect=True)
+        def test_save_workflow_app_log_covers_invoke_from_variants(self, sqlite_session: Session):
             pipeline = _make_pipeline()
             pipeline._user_id = "user-id"
 
             pipeline._application_generate_entity.invoke_from = InvokeFrom.EXPLORE
-            pipeline._save_workflow_app_log(workflow_run_id="run-id")
+            pipeline._save_workflow_app_log(session=sqlite_session, workflow_run_id="run-id")
 
             pipeline._application_generate_entity.invoke_from = InvokeFrom.WEB_APP
-            pipeline._save_workflow_app_log(workflow_run_id="run-id-2")
-            assert [call.kwargs["created_from"] for call in pipeline._logs.record.call_args_list] == [
-                "installed-app",
-                "web-app",
-            ]
+            pipeline._save_workflow_app_log(session=sqlite_session, workflow_run_id="run-id-2")
+            sqlite_session.flush()
+            saved_logs = sqlite_session.scalars(select(WorkflowAppLog).order_by(WorkflowAppLog.workflow_run_id)).all()
+            assert [log.created_from for log in saved_logs] == ["installed-app", "web-app"]
 
-            count_before = pipeline._logs.record.call_count
+            count_before = len(saved_logs)
             pipeline._application_generate_entity.invoke_from = InvokeFrom.DEBUGGER
-            pipeline._save_workflow_app_log(workflow_run_id="run-id-3")
-            assert pipeline._logs.record.call_count == count_before
+            pipeline._save_workflow_app_log(session=sqlite_session, workflow_run_id="run-id-3")
+            sqlite_session.flush()
+            assert len(sqlite_session.scalars(select(WorkflowAppLog)).all()) == count_before
 
             pipeline._application_generate_entity.invoke_from = InvokeFrom.WEB_APP
-            pipeline._save_workflow_app_log(workflow_run_id=None)
-            assert pipeline._logs.record.call_count == count_before
+            pipeline._save_workflow_app_log(session=sqlite_session, workflow_run_id=None)
+            sqlite_session.flush()
+            assert len(sqlite_session.scalars(select(WorkflowAppLog)).all()) == count_before
 
         def test_save_output_for_event_writes_draft_variables(self):
             pipeline = _make_pipeline()

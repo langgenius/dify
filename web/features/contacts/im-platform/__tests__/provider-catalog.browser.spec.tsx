@@ -73,30 +73,51 @@ async function setup(hasActiveIM: boolean) {
   return client
 }
 
-describe.each([
-  { hasActiveIM: false, action: 'Connect' },
-  { hasActiveIM: true, action: 'Replace' },
-])('$action an IM provider from the catalog', ({ hasActiveIM, action }) => {
-  it.each([
-    { name: 'Microsoft Teams', fields: ['Tenant ID', 'Client ID', 'Client Secret'] },
-    { name: 'WeCom', fields: ['Corp ID', 'Agent ID', 'Secret'] },
-  ])('shows $name and opens its credential form', async ({ name, fields }) => {
-    const client = await setup(hasActiveIM)
-    try {
-      const provider = page.getByRole('group', { name, exact: true })
-      await expect.element(provider).toBeVisible()
-      await provider.getByRole('button', { name: `${name} — ${action}` }).click()
-      if (hasActiveIM) {
+const catalogProviders = [
+  { name: 'Microsoft Teams', fields: ['Tenant ID', 'Client ID', 'Client Secret'] },
+  { name: 'WeCom', fields: ['Corp ID', 'Agent ID', 'Secret'] },
+]
+
+async function expectCredentialFormOpensAndCloses(fields: string[]) {
+  const dialog = page.getByRole('dialog')
+  for (const field of fields) await expect.element(dialog.getByLabelText(field)).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+}
+
+describe('Connect an IM provider from the catalog', () => {
+  it.each(catalogProviders)(
+    'shows $name and opens its credential form',
+    async ({ name, fields }) => {
+      const client = await setup(false)
+      try {
+        const provider = page.getByRole('group', { name, exact: true })
+        await expect.element(provider).toBeVisible()
+        await provider.getByRole('button', { name: `${name} — Connect` }).click()
+        await expectCredentialFormOpensAndCloses(fields)
+      } finally {
+        client.clear()
+      }
+    },
+  )
+})
+
+describe('Replace an IM provider from the catalog', () => {
+  it.each(catalogProviders)(
+    'shows $name and opens its credential form',
+    async ({ name, fields }) => {
+      const client = await setup(true)
+      try {
+        const provider = page.getByRole('group', { name, exact: true })
+        await expect.element(provider).toBeVisible()
+        await provider.getByRole('button', { name: `${name} — Replace` }).click()
         const confirmation = page.getByRole('alertdialog', { name: `Replace Slack with ${name}?` })
         await expect.element(confirmation).toBeVisible()
         await confirmation.getByRole('button', { name: 'Replace', exact: true }).click()
+        await expectCredentialFormOpensAndCloses(fields)
+      } finally {
+        client.clear()
       }
-      const dialog = page.getByRole('dialog')
-      for (const field of fields) await expect.element(dialog.getByLabelText(field)).toBeVisible()
-      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
-      await expect.element(dialog).not.toBeInTheDocument()
-    } finally {
-      client.clear()
-    }
-  })
+    },
+  )
 })

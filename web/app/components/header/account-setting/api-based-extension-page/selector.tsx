@@ -55,7 +55,7 @@ export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtension
               className={cn('block w-full border-0 bg-transparent p-0 text-start', props.className)}
             >
               {currentItem ? (
-                <div className="flex h-9 cursor-pointer items-center justify-between rounded-lg bg-components-input-bg-normal ps-3 pe-2.5">
+                <div className="flex h-9 items-center justify-between rounded-lg bg-components-input-bg-normal ps-3 pe-2.5">
                   <div className="text-sm text-text-primary">{currentItem.name}</div>
                   <div className="flex items-center">
                     <div className="me-1.5 w-67.5 truncate text-end text-xs text-text-quaternary">
@@ -71,7 +71,7 @@ export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtension
                   </div>
                 </div>
               ) : (
-                <div className="flex h-9 cursor-pointer items-center justify-between rounded-lg bg-components-input-bg-normal ps-3 pe-2.5 text-sm text-text-quaternary">
+                <div className="flex h-9 items-center justify-between rounded-lg bg-components-input-bg-normal ps-3 pe-2.5 text-sm text-text-quaternary">
                   {t(($) => $['apiBasedExtension.selector.placeholder'], {
                     ns: 'common',
                   })}
@@ -98,7 +98,7 @@ export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtension
                     </div>
                     <button
                       type="button"
-                      className="flex cursor-pointer items-center border-none bg-transparent p-0 text-xs text-text-accent"
+                      className="flex items-center border-none bg-transparent p-0 text-xs text-text-accent"
                       onClick={() => {
                         setOpen(false)
                         setSettingsDestination('custom-endpoint')
@@ -116,7 +116,7 @@ export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtension
                       <button
                         type="button"
                         key={item.id}
-                        className="w-full cursor-pointer rounded-md border-none bg-transparent px-3 py-1.5 text-start hover:bg-state-base-hover"
+                        className="w-full rounded-md border-none bg-transparent px-3 py-1.5 text-start hover:bg-state-base-hover"
                         onClick={() => handleSelect(item.id)}
                       >
                         <div className="text-sm text-text-primary">{item.name}</div>
@@ -129,7 +129,7 @@ export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtension
                 <div className="p-1">
                   <button
                     type="button"
-                    className="flex h-8 w-full cursor-pointer items-center border-none bg-transparent px-3 text-start text-sm text-text-accent"
+                    className="flex h-8 w-full items-center border-none bg-transparent px-3 text-start text-sm text-text-accent"
                     onClick={() => {
                       setOpen(false)
                       setAddModalOpen(true)

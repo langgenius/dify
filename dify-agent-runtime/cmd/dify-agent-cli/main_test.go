@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -37,7 +38,7 @@ func TestCommandHelp(t *testing.T) {
 		{
 			name: "root",
 			args: []string{"--help"},
-			want: []string{"Usage:", "dify-agent", "config", "connect", "file"},
+			want: []string{"Usage:", "dify-agent", "config", "connect", "difyctl", "file"},
 		},
 		{
 			name: "connect",
@@ -228,5 +229,24 @@ func TestHiddenAliasesRemainHidden(t *testing.T) {
 		if strings.Contains(configHelp, unwanted) {
 			t.Errorf("config help unexpectedly lists hidden alias %q\n--- help output ---\n%s", unwanted, configHelp)
 		}
+	}
+}
+
+func TestRunCLIDifyctlForwardsArgsVerbatim(t *testing.T) {
+	orig := runDifyctl
+	t.Cleanup(func() { runDifyctl = orig })
+
+	var got []string
+	runDifyctl = func(args []string) error {
+		got = append([]string{}, args...)
+		return nil
+	}
+
+	if err := runCLI([]string{"difyctl", "help", "--json", "--help", "--unknown-flag=1"}); err != nil {
+		t.Fatalf("runCLI difyctl: %v", err)
+	}
+	want := []string{"help", "--json", "--help", "--unknown-flag=1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("forwarded args = %v, want %v", got, want)
 	}
 }

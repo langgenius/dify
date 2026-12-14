@@ -14,6 +14,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import Node from '../node'
 import { createProvider, createStrategy } from './strategy-fixture'
@@ -91,6 +92,7 @@ function renderNode(
       required: false,
     }),
   ],
+  toolProviders: Parameters<typeof seedToolProviders>[1] = {},
 ) {
   const { queryClient } = createConsoleQueryWrapper()
   seedModelProviderQueries(queryClient)
@@ -99,6 +101,7 @@ function renderNode(
     customTools: [],
     workflowTools: [],
     mcpTools: [],
+    ...toolProviders,
   })
   queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
   queryClient.setQueryData(
@@ -138,7 +141,8 @@ describe('agent/node', () => {
     expect(screen.getByText('workflow.nodes.agent.modelNotSelected')).toBeInTheDocument()
     expect(screen.getByText('gpt-4o')).toBeInTheDocument()
     expect(screen.getByText('workflowAgent.nodes.agent.toolbox')).toBeInTheDocument()
-    expect(screen.getAllByRole('img', { name: 'tool icon' })).toHaveLength(2)
+    expect(screen.getByRole('img', { name: 'tool-b' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'tool-c' })).toBeInTheDocument()
   })
 
   it('omits unconfigured optional models and tools', () => {
@@ -148,5 +152,58 @@ describe('agent/node', () => {
     expect(screen.getByText('React Agent')).toBeInTheDocument()
     expect(screen.queryByText('workflowAgent.nodes.agent.model')).not.toBeInTheDocument()
     expect(screen.queryByText('workflowAgent.nodes.agent.toolbox')).not.toBeInTheDocument()
+  })
+
+  it('resolves partial legacy entries from their saved references when their display names differ', () => {
+    renderNode(
+      createData({
+        agent_parameters: {
+          multiToolParam: {
+            type: VarKindType.constant,
+            value: [
+              { provider_name: 'removed-private', provider_show_name: 'jina' },
+              { provider_name: 'acme/search/tools', provider_show_name: 'Team Search' },
+            ],
+          },
+        },
+      }),
+      undefined,
+      {
+        builtInTools: [
+          createToolProviderFixture({
+            id: 'langgenius/jina_tool/jina',
+            name: 'jina',
+            icon: '/official.svg',
+          }),
+        ],
+      },
+    )
+    expect(screen.getByRole('img', { name: 'jina' }).querySelector('img')).toBeNull()
+    expect(
+      screen.getByRole('img', { name: 'Team Search' }).querySelector('img')?.getAttribute('src'),
+    ).toMatch(/\/plugins\/acme\/search\/icon$/)
+  })
+
+  it('keeps a missing MCP from the saved tool selector off the marketplace', () => {
+    renderNode(
+      createData({
+        agent_parameters: {
+          multiToolParam: {
+            type: VarKindType.constant,
+            value: [
+              {
+                type: 'mcp',
+                provider_name: 'jina',
+                provider_show_name: 'Private Jina',
+                plugin_id: 'langgenius/jina_tool',
+              },
+            ],
+          },
+        },
+      }),
+    )
+    const tile = screen.getByRole('img', { name: 'Private Jina' })
+    expect(tile.querySelector('img')).toBeNull()
+    expect(screen.getByText(/toolNotInstallTooltip/)).toBeInTheDocument()
   })
 })

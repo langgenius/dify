@@ -1,16 +1,22 @@
-from collections.abc import Callable
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from inspect import unwrap
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, create_autospec, patch
 
 import pytest
 from flask import Flask, g
-from sqlalchemy import select
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
+from controllers.common.fields import SimpleResultResponse
 from controllers.console.workspace.models import (
     DefaultModelApi,
+    LoadBalancingPayload,
+    ModelCredentialResponse,
     ModelProviderAvailableModelApi,
     ModelProviderModelApi,
     ModelProviderModelCredentialApi,
@@ -30,21 +36,175 @@ from controllers.console.workspace.models import (
     ParserSwitch,
     ParserValidate,
 )
+from controllers.console.wraps import _is_setup_completed
 from core.entities.model_entities import DefaultModelSetting
+from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
+from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration, SystemConfiguration
 from core.provider_manager import ProviderManager
 from core.rbac import RBACPermission
+from extensions import ext_redis
+from extensions.ext_key_provider import key_provider_manager
+from extensions.ext_storage import storage
+from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.model_runtime.entities.provider_entities import (
+    ConfigurateMethod,
+    CredentialFormSchema,
+    FormType,
+    ProviderCredentialSchema,
+    ProviderEntity,
+)
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
+from graphon.model_runtime.protocols.runtime import ModelRuntime
 from libs.login import AccountWithTenant
 from models import Account
-from models.account import TenantAccountRole
-from models.provider import TenantDefaultModel
+from models.account import Tenant, TenantAccountJoin, TenantAccountRole
+from models.engine import db
+from models.model import DifySetup
+from models.provider import (
+    LoadBalancingModelConfig,
+    ProviderCredential,
+    ProviderModelSetting,
+    ProviderType,
+    TenantDefaultModel,
+)
+from models.provider_ids import ModelProviderID
+from services.model_load_balancing_service import LoadBalancingCredentials, ModelLoadBalancingService
+from services.model_provider.service import ModelProviderService
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_account
 
 
 def _account() -> Account:
     return make_account(account_id="u1", name="Model User", email="model-user@example.com")
+
+
+@dataclass(frozen=True)
+class _ModelLoadBalancingFixture:
+    app: Flask
+    tenant: Tenant
+    account: Account
+    configuration: ProviderConfiguration
+    provider_service: ModelProviderService
+    lb_service: ModelLoadBalancingService
+    session_factory: sessionmaker[Session]
+    engine: Engine
+
+
+def _no_cooldown_ttl(_key: str) -> int:
+    return -2
+
+
+@contextmanager
+def _raise_on_lb_config_insert(engine: Engine) -> Generator[None]:
+    def raise_error(_conn, _cursor, statement: str, _parameters, _context, _executemany) -> None:
+        if statement.lstrip().upper().startswith("INSERT") and "load_balancing_model_configs" in statement:
+            raise RuntimeError("forced insert failure")
+
+    event.listen(engine, "before_cursor_execute", raise_error)
+    try:
+        yield
+    finally:
+        event.remove(engine, "before_cursor_execute", raise_error)
+
+
+@pytest.fixture
+def lb_fixture(
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[_ModelLoadBalancingFixture]:
+    previous_storage = storage.__dict__.copy()
+    previous_key_provider = key_provider_manager._provider
+    with (
+        TemporaryDirectory(prefix="model-lb-keys-") as storage_path,
+        config_overrides_context(
+            RBAC_ENABLED=False,
+            LOGIN_DISABLED=True,
+            KEY_PROVIDER_TYPE="local",
+            STORAGE_TYPE="opendal",
+            OPENDAL_SCHEME="fs",
+        ),
+    ):
+        monkeypatch.setenv("OPENDAL_FS_ROOT", storage_path)
+        test_app = Flask(__name__)
+        test_app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
+        db.init_app(test_app)
+        storage.init_app(test_app)
+        key_provider_manager.init_app(test_app)
+        monkeypatch.setattr(ext_redis.redis_client, "ttl", _no_cooldown_ttl)
+
+        with sqlite_session_factory.begin() as session:
+            tenant = Tenant(name="Model LB Workspace")
+            account = make_account(
+                account_id="lb-owner",
+                name="Model Owner",
+                email="lb-owner@example.com",
+                role=TenantAccountRole.OWNER,
+            )
+            session.add_all([DifySetup(version="test"), tenant, account])
+            session.flush()
+            tenant.encrypt_public_key = key_provider_manager.provider.generate_key_pair(tenant.id)
+            session.add(
+                TenantAccountJoin(
+                    tenant_id=tenant.id,
+                    account_id=account.id,
+                    role=TenantAccountRole.OWNER,
+                    current=True,
+                )
+            )
+            account._current_tenant = tenant
+
+        configuration = ProviderConfiguration(
+            tenant_id=tenant.id,
+            provider=ProviderEntity(
+                provider="openai",
+                label=I18nObject(en_US="OpenAI"),
+                supported_model_types=[ModelType.LLM],
+                configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
+                provider_credential_schema=ProviderCredentialSchema(
+                    credential_form_schemas=[
+                        CredentialFormSchema(
+                            variable="api_key",
+                            label=I18nObject(en_US="API Key"),
+                            type=FormType.SECRET_INPUT,
+                        )
+                    ]
+                ),
+            ),
+            preferred_provider_type=ProviderType.SYSTEM,
+            using_provider_type=ProviderType.SYSTEM,
+            system_configuration=SystemConfiguration(enabled=False),
+            custom_configuration=CustomConfiguration(provider=None, models=[]),
+            model_settings=[],
+        )
+        configurations = ProviderConfigurations(tenant_id=tenant.id)
+        configurations[str(ModelProviderID("openai"))] = configuration
+        manager = ProviderManager(
+            model_runtime=create_autospec(ModelRuntime, instance=True),
+            session_maker=sqlite_session_factory,
+        )
+        manager._configurations_cache[tenant.id] = configurations
+
+        try:
+            yield _ModelLoadBalancingFixture(
+                app=test_app,
+                tenant=tenant,
+                account=account,
+                configuration=configuration,
+                provider_service=ModelProviderService(provider_manager=manager),
+                lb_service=ModelLoadBalancingService(provider_manager=manager),
+                session_factory=sqlite_session_factory,
+                engine=sqlite_engine,
+            )
+        finally:
+            _is_setup_completed.reset_success()
+            with test_app.app_context():
+                db.session.remove()
+                db.engine.dispose()
+            storage.__dict__.clear()
+            storage.__dict__.update(previous_storage)
+            key_provider_manager._provider = previous_key_provider
 
 
 class TestDefaultModelApi:
@@ -214,27 +374,43 @@ class TestModelProviderModelApi:
 
         assert "data" in result
 
-    def test_post_models_success(self, app: Flask) -> None:
-        api = ModelProviderModelApi()
+    def test_post_models_success(self, sqlite_session: Session, lb_fixture: _ModelLoadBalancingFixture) -> None:
+        credential = ProviderCredential(
+            tenant_id=lb_fixture.tenant.id,
+            provider_name="openai",
+            credential_name="primary",
+            encrypted_config=LoadBalancingCredentials({"api_key": "enc-primary"}).model_dump_json(),
+        )
+        sqlite_session.add(credential)
+        sqlite_session.commit()
+
+        api = ModelProviderModelApi(model_load_balancing_service=lb_fixture.lb_service)
         method = unwrap(api.post)
+        req_data = ParserPostModels(
+            model="gpt-4",
+            model_type=ModelType.LLM,
+            config_from="predefined-model",
+            load_balancing=LoadBalancingPayload(
+                configs=[{"credential_id": credential.id, "enabled": True}],
+                enabled=False,
+            ),
+        )
 
-        payload = {
-            "model": "gpt-4",
-            "model_type": ModelType.LLM,
-            "load_balancing": {
-                "configs": [{"weight": 1}],
-                "enabled": True,
-            },
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.models.ModelProviderService"),
-            patch("controllers.console.workspace.models.ModelLoadBalancingService"),
-        ):
-            result, status = method(api, ParserPostModels.model_validate(payload), "tenant1", "openai")
+        with lb_fixture.app.test_request_context("/"):
+            result, status = method(api, sqlite_session, req_data, lb_fixture.tenant.id, "openai")
 
         assert status == 200
+        assert SimpleResultResponse.model_validate(result).result == "success"
+        persisted = sqlite_session.scalar(
+            select(LoadBalancingModelConfig).where(
+                LoadBalancingModelConfig.tenant_id == lb_fixture.tenant.id,
+                LoadBalancingModelConfig.provider_name == "openai",
+                LoadBalancingModelConfig.model_name == "gpt-4",
+            )
+        )
+        assert persisted is not None
+        assert persisted.name == "primary"
+        assert persisted.credential_id == credential.id
 
     def test_delete_model_success(self, app: Flask) -> None:
         api = ModelProviderModelApi()
@@ -286,40 +462,39 @@ class TestModelProviderModelApi:
 
 
 class TestModelProviderModelCredentialApi:
-    def test_get_credentials_success(self, app: Flask) -> None:
-        api = ModelProviderModelCredentialApi()
+    def test_get_credentials_success(self, sqlite_session: Session, lb_fixture: _ModelLoadBalancingFixture) -> None:
+        sqlite_session.add(
+            LoadBalancingModelConfig(
+                tenant_id=lb_fixture.tenant.id,
+                provider_name="openai",
+                model_name="gpt-4",
+                model_type=ModelType.LLM,
+                name="primary",
+                encrypted_config=LoadBalancingCredentials({"api_key": "enc-primary"}).model_dump_json(),
+            )
+        )
+        sqlite_session.commit()
+
+        api = ModelProviderModelCredentialApi(
+            model_provider_service=lb_fixture.provider_service,
+            model_load_balancing_service=lb_fixture.lb_service,
+        )
         method = unwrap(api.get)
 
-        with (
-            app.test_request_context(
-                "/",
-                query_string={
-                    "model": "gpt-4",
-                    "model_type": ModelType.LLM,
-                },
-            ),
-            patch("controllers.console.workspace.models.ModelProviderService") as provider_service,
-            patch("controllers.console.workspace.models.ModelLoadBalancingService") as lb_service,
-        ):
-            provider_service.return_value.get_model_credential.return_value = {
-                "credentials": dict[str, object](),
-                "current_credential_id": None,
-                "current_credential_name": None,
-            }
-            provider_service.return_value.provider_manager.get_provider_model_available_credentials.return_value = list[
-                object
-            ]()
-            lb_service.return_value.get_load_balancing_configs.return_value = (False, list[object]())
-
+        with lb_fixture.app.test_request_context("/"):
             result = method(
                 api,
+                sqlite_session,
                 ParserGetCredentials(model="gpt-4", model_type=ModelType.LLM),
-                "tenant1",
-                _account(),
+                lb_fixture.tenant.id,
+                lb_fixture.account,
                 "openai",
             )
 
-        assert "credentials" in result
+        response = ModelCredentialResponse.model_validate(result)
+        assert response.credentials == {}
+        assert response.load_balancing.enabled is False
+        assert [config.name for config in response.load_balancing.configs] == ["primary"]
 
     def test_create_credential_success(self, app: Flask) -> None:
         api = ModelProviderModelCredentialApi()
@@ -339,28 +514,27 @@ class TestModelProviderModelCredentialApi:
 
         assert status == 201
 
-    def test_get_empty_credentials(self, app: Flask) -> None:
-        api = ModelProviderModelCredentialApi()
+    def test_get_empty_credentials(self, sqlite_session: Session, lb_fixture: _ModelLoadBalancingFixture) -> None:
+        api = ModelProviderModelCredentialApi(
+            model_provider_service=lb_fixture.provider_service,
+            model_load_balancing_service=lb_fixture.lb_service,
+        )
         method = unwrap(api.get)
 
-        with (
-            app.test_request_context("/", query_string={"model": "gpt", "model_type": ModelType.LLM}),
-            patch("controllers.console.workspace.models.ModelProviderService") as service,
-            patch("controllers.console.workspace.models.ModelLoadBalancingService") as lb,
-        ):
-            service.return_value.get_model_credential.return_value = None
-            service.return_value.provider_manager.get_provider_model_available_credentials.return_value = list[object]()
-            lb.return_value.get_load_balancing_configs.return_value = (False, list[object]())
-
+        with lb_fixture.app.test_request_context("/"):
             result = method(
                 api,
+                sqlite_session,
                 ParserGetCredentials(model="gpt", model_type=ModelType.LLM),
-                "t1",
-                _account(),
+                lb_fixture.tenant.id,
+                lb_fixture.account,
                 "openai",
             )
 
-        assert result["credentials"] == {}
+        response = ModelCredentialResponse.model_validate(result)
+        assert response.credentials == {}
+        assert response.load_balancing.enabled is False
+        assert response.load_balancing.configs == []
 
     def test_delete_success(self, app: Flask) -> None:
         api = ModelProviderModelCredentialApi()
@@ -659,3 +833,141 @@ class TestParameterAndAvailableModels:
             result = method(api, "t1", ModelType.LLM)
 
         assert result["data"] == []
+
+
+class TestModelLoadBalancingSessionBoundary:
+    def test_post_commits_injected_session_on_success(self, lb_fixture: _ModelLoadBalancingFixture) -> None:
+        with lb_fixture.session_factory.begin() as seed_session:
+            credential = ProviderCredential(
+                tenant_id=lb_fixture.tenant.id,
+                provider_name="openai",
+                credential_name="primary",
+                encrypted_config=LoadBalancingCredentials({"api_key": "enc-primary"}).model_dump_json(),
+            )
+            seed_session.add(credential)
+            seed_session.flush()
+            credential_id = credential.id
+
+        req_payload = ParserPostModels(
+            model="gpt-4o",
+            model_type=ModelType.LLM,
+            config_from="predefined-model",
+            load_balancing=LoadBalancingPayload(
+                configs=[{"credential_id": credential_id, "enabled": True}],
+                enabled=False,
+            ),
+        ).model_dump(mode="json")
+
+        with lb_fixture.app.test_request_context("/", method="POST", json=req_payload):
+            g._login_user = lb_fixture.account
+            response = ModelProviderModelApi(
+                model_load_balancing_service=lb_fixture.lb_service,
+            ).post(provider="openai")
+
+        assert isinstance(response, tuple)
+        result, status = response
+        assert status == 200
+        assert SimpleResultResponse.model_validate(result).result == "success"
+        with lb_fixture.session_factory() as verify_session:
+            row = verify_session.scalar(
+                select(LoadBalancingModelConfig).where(
+                    LoadBalancingModelConfig.tenant_id == lb_fixture.tenant.id,
+                    LoadBalancingModelConfig.provider_name == "openai",
+                    LoadBalancingModelConfig.model_name == "gpt-4o",
+                )
+            )
+            assert row is not None
+            assert row.name == "primary"
+            assert row.credential_id == credential_id
+            setting = verify_session.scalar(
+                select(ProviderModelSetting).where(
+                    ProviderModelSetting.tenant_id == lb_fixture.tenant.id,
+                    ProviderModelSetting.provider_name == "openai",
+                    ProviderModelSetting.model_name == "gpt-4o",
+                )
+            )
+            assert setting is not None
+            assert setting.load_balancing_enabled is False
+
+    def test_post_rolls_back_injected_session_on_error(self, lb_fixture: _ModelLoadBalancingFixture) -> None:
+        with lb_fixture.session_factory.begin() as seed_session:
+            credential = ProviderCredential(
+                tenant_id=lb_fixture.tenant.id,
+                provider_name="openai",
+                credential_name="primary",
+                encrypted_config=LoadBalancingCredentials({"api_key": "enc-primary"}).model_dump_json(),
+            )
+            seed_session.add(credential)
+            seed_session.flush()
+            credential_id = credential.id
+
+        req_payload = ParserPostModels(
+            model="gpt-4o",
+            model_type=ModelType.LLM,
+            config_from="predefined-model",
+            load_balancing=LoadBalancingPayload(
+                configs=[{"credential_id": credential_id, "enabled": True}],
+                enabled=False,
+            ),
+        ).model_dump(mode="json")
+
+        with (
+            lb_fixture.app.test_request_context("/", method="POST", json=req_payload),
+            _raise_on_lb_config_insert(lb_fixture.engine),
+        ):
+            g._login_user = lb_fixture.account
+            with pytest.raises(RuntimeError, match="forced insert failure"):
+                ModelProviderModelApi(
+                    model_load_balancing_service=lb_fixture.lb_service,
+                ).post(provider="openai")
+
+        with lb_fixture.session_factory() as verify_session:
+            row = verify_session.scalar(
+                select(LoadBalancingModelConfig).where(LoadBalancingModelConfig.tenant_id == lb_fixture.tenant.id)
+            )
+            assert row is None
+
+    def test_get_credentials_commits_lazy_inherit_config_through_with_session(
+        self, lb_fixture: _ModelLoadBalancingFixture
+    ) -> None:
+        lb_fixture.configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={})
+
+        with lb_fixture.app.test_request_context("/", query_string={"model": "gpt-4o", "model_type": ModelType.LLM}):
+            g._login_user = lb_fixture.account
+            result = ModelProviderModelCredentialApi(
+                model_provider_service=lb_fixture.provider_service,
+                model_load_balancing_service=lb_fixture.lb_service,
+            ).get(provider="openai")
+
+        response = ModelCredentialResponse.model_validate(result)
+        assert response.credentials == {}
+        assert response.load_balancing.enabled is False
+        assert [config.name for config in response.load_balancing.configs] == ["__inherit__"]
+        with lb_fixture.session_factory() as verify_session:
+            row = verify_session.scalar(
+                select(LoadBalancingModelConfig).where(
+                    LoadBalancingModelConfig.tenant_id == lb_fixture.tenant.id,
+                    LoadBalancingModelConfig.name == "__inherit__",
+                )
+            )
+            assert row is not None
+
+    def test_get_credentials_rolls_back_injected_session_on_error(self, lb_fixture: _ModelLoadBalancingFixture) -> None:
+        lb_fixture.configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={})
+
+        with (
+            lb_fixture.app.test_request_context("/", query_string={"model": "gpt-4o", "model_type": ModelType.LLM}),
+            _raise_on_lb_config_insert(lb_fixture.engine),
+        ):
+            g._login_user = lb_fixture.account
+            with pytest.raises(RuntimeError, match="forced insert failure"):
+                ModelProviderModelCredentialApi(
+                    model_provider_service=lb_fixture.provider_service,
+                    model_load_balancing_service=lb_fixture.lb_service,
+                ).get(provider="openai")
+
+        with lb_fixture.session_factory() as verify_session:
+            row = verify_session.scalar(
+                select(LoadBalancingModelConfig).where(LoadBalancingModelConfig.tenant_id == lb_fixture.tenant.id)
+            )
+            assert row is None

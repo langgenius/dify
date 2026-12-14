@@ -61,7 +61,7 @@ export function TimezoneCombobox({ label, value, onValueChange, readOnly }: Time
         </ComboboxLabel>
         <ComboboxTrigger
           className={cn(
-            'group/select-trigger flex h-8 w-full items-center gap-0.5 rounded-lg border-0 bg-components-input-bg-normal py-2 ps-3 pe-2 text-start system-sm-regular text-components-input-text-filled',
+            'flex h-8 w-full items-center gap-0.5 rounded-lg border-0 bg-components-input-bg-normal py-2 ps-3 pe-2 text-start system-sm-regular text-components-input-text-filled',
             'hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt',
             'data-placeholder:text-components-input-text-placeholder',
             'data-readonly:not-data-disabled:cursor-default data-readonly:not-data-disabled:bg-components-input-bg-normal data-readonly:not-data-disabled:hover:bg-components-input-bg-normal',
@@ -74,7 +74,7 @@ export function TimezoneCombobox({ label, value, onValueChange, readOnly }: Time
               placeholder={t(($) => $['placeholder.select'], { ns: 'common' })}
             />
           </span>
-          <ComboboxIcon className="text-text-quaternary group-[:hover:not([data-disabled],[data-readonly])]/select-trigger:text-text-secondary data-popup-open:text-text-secondary" />
+          <ComboboxIcon />
         </ComboboxTrigger>
         <ComboboxPortal>
           <ComboboxPositioner>

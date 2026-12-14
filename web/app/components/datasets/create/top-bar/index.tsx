@@ -1,7 +1,5 @@
-import type { FC } from 'react'
 import type { StepperProps } from '../stepper'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowLeftLine } from '@remixicon/react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Link from '@/next/link'
@@ -18,7 +16,7 @@ const STEP_T_MAP = {
   3: 'steps.three',
 } as const
 
-export const TopBar: FC<TopBarProps> = (props) => {
+export const TopBar = (props: TopBarProps) => {
   const { className, datasetId, ...rest } = props
   const { t } = useTranslation(['datasetCreation'])
 
@@ -39,7 +37,7 @@ export const TopBar: FC<TopBarProps> = (props) => {
         className="inline-flex h-12 items-center justify-start gap-1 py-2 ps-2 pe-6"
       >
         <div className="p-2">
-          <RiArrowLeftLine className="size-4 text-text-primary" />
+          <span aria-hidden="true" className="i-ri-arrow-left-line size-4 text-text-primary" />
         </div>
         <p className="system-sm-semibold-uppercase text-text-primary">
           {t(($) => $['steps.header.fallbackRoute'], { ns: 'datasetCreation' })}

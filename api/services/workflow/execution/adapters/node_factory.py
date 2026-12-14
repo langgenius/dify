@@ -150,7 +150,7 @@ def register_nodes() -> None:
     )
     for module_name in (
         "services.workflow.execution.adapters.agent_node",
-        "services.workflow.execution.adapters.knowledge_retrieval",
+        "core.workflow.nodes.knowledge_retrieval.knowledge_retrieval_node",
         "services.workflow.execution.adapters.agent_v2.agent_node",
         "services.workflow.execution.adapters.trigger_webhook",
     ):
@@ -160,8 +160,8 @@ def register_nodes() -> None:
 
 def _adapter_node_classes() -> tuple[type[Node], ...]:
     """Return workflow adapter classes after legacy registry bootstrap completes."""
+    from core.workflow.nodes.knowledge_retrieval.knowledge_retrieval_node import KnowledgeRetrievalNode
     from services.workflow.execution.adapters.agent_node import AgentNode
-    from services.workflow.execution.adapters.knowledge_retrieval import KnowledgeRetrievalNode
     from services.workflow.execution.adapters.trigger_webhook import TriggerWebhookNode
 
     return AgentNode, DifyAgentNode, KnowledgeRetrievalNode, TriggerWebhookNode
@@ -609,7 +609,7 @@ class DifyNodeFactory(NodeFactory):
                 include_retriever_attachment_loader=False,
                 include_jinja2_template_renderer=False,
             ),
-            BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL: lambda: {"retrieval": self._require_runtime().retrieval()},
+            BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL: lambda: {"retrieval": self._require_runtime().retrieval},
             BuiltinNodeTypes.TOOL: lambda: {
                 "tool_file_manager": self._bound_tool_file_manager_factory(),
                 "runtime": self._tool_runtime,

@@ -1,35 +1,45 @@
 """Coordinate persistence and publication around a prepared workflow execution."""
 
 import logging
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import closing
+from dataclasses import replace
+from typing import cast
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
+from core.app.apps.pipeline.pipeline_runner import PipelineRunner
+from core.app.apps.workflow_app_runner import PreparedWorkflowRun, WorkflowBasedAppRunner
 from core.app.entities.app_invoke_entities import (
+    AdvancedChatAppGenerateEntity,
     RagPipelineGenerateEntity,
     WorkflowAppGenerateEntity,
 )
+from core.app.layers.conversation_variable_persist_layer import ConversationVariablePersistenceLayer
 from core.app.layers.pause_state_persist_layer import (
     PauseStateLayerConfig,
     WorkflowResumptionContext,
     _AdvancedChatAppGenerateEntityWrapper,
     _WorkflowGenerateEntityWrapper,
 )
+from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.db.session_factory import session_factory
-from core.repositories.factory import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
+from core.repositories.human_input_repository import HumanInputFormRecord, HumanInputFormSubmissionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.node_runtime import resolve_dify_run_context
+from core.workflow.node_runtime import DifyHumanInputNodeRuntime, resolve_dify_run_context
 from core.workflow.nodes.agent_v2.workspace_retirement_layer import build_workflow_agent_workspace_retirement_layer
+from core.workflow.nodes.human_input.boundary import build_human_input_pause_reason
 from core.workflow.nodes.human_input.pause_reason import PauseReason
 from core.workflow.nodes.human_input.session_binding import default_session_binding
 from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormRequiredEvent
 from core.workflow.nodes.human_input_v2.presentation import resolve_human_input_v2_pause_reason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from core.workflow.system_variables import SystemVariableKey, get_system_text
+from core.workflow.workflow_entry import WorkflowEntry
 from core.workflow.workflow_tool_container_types import WorkflowToolContainerPayload
+from enums.human_input import HumanInputFormStatus
 from extensions.otel import WorkflowAppRunnerHandler, trace_span
 from graphon.engine.layer import Layer
 from graphon.engine_events import (
@@ -40,23 +50,23 @@ from graphon.engine_events import (
     GraphRunPausedEvent,
     GraphRunStartedEvent,
     GraphRunSucceededEvent,
-    NodeEvent,
     NodeRunHumanInputFormFilledEvent,
     NodeRunHumanInputFormTimeoutEvent,
     NodeRunStartedEvent,
 )
 from graphon.entities import WorkflowNodeExecution
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file.runtime import use_workflow_file_runtime
 from graphon.runtime.container_state import CustomContainerRunState
-from models.human_input_contracts import HumanInputFormRecord
-from repositories.factory import DifyAPIRepositoryFactory
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.sqlalchemy_api_workflow_run_repository import WorkflowPauseStoppedError
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow_tool_source_repository import SQLAlchemyWorkflowToolSourceRepository
-from services.workflow.execution.adapters.human_input_events import build_human_input_pause_reason
-from services.workflow.execution.contracts import PreparedWorkflowRun, WorkflowRunRunner
+from services.conversation_variable_updater import ConversationVariableUpdater
+from services.workflow.execution.adapters.pipeline.pipeline_runner import PipelineRunner as AdapterPipelineRunner
+from services.workflow.execution.contracts import PreparedWorkflowRun as AdapterRun
+from services.workflow.execution.contracts import WorkflowRunRunner
+from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 from services.workflow_run_index import WorkflowRunIndex
 from services.workflow_tool_source_service import WorkflowToolSnapshot, WorkflowToolSourceService
@@ -71,8 +81,8 @@ class WorkflowRunAgg:
 
     def __init__(
         self,
-        prepared: PreparedWorkflowRun,
-        runner: WorkflowRunRunner,
+        prepared: PreparedWorkflowRun | AdapterRun,
+        runner: WorkflowBasedAppRunner | WorkflowRunRunner,
         pause_state_config: PauseStateLayerConfig | None,
         *,
         workflow_execution_repository: WorkflowExecutionRepository,
@@ -127,10 +137,12 @@ class WorkflowRunAgg:
         self._pending_forms = {
             default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)[1]: reason
             for reason in self._runtime_state.graph_execution.pause_reasons
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             if isinstance(reason, HitlRequired)
             and default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)[0] == "1"
         }
         self._published_form_ids: set[str] = set()
+        self._form_repository = HumanInputFormSubmissionRepository()
         self.pause_reasons: Sequence[PauseReason] = ()
         is_resuming = self._runtime_state.graph_execution.paused
         histories = (
@@ -154,6 +166,12 @@ class WorkflowRunAgg:
             self._persistence_layer,
             build_workflow_agent_workspace_retirement_layer(dify_run_context=self._run_context),
         ]
+        if isinstance(prepared, PreparedWorkflowRun) and isinstance(
+            prepared.generate_entity, AdvancedChatAppGenerateEntity
+        ):
+            application_layers.append(
+                ConversationVariablePersistenceLayer(ConversationVariableUpdater(session_factory.get_session_maker()))
+            )
         self._application_layers = (*application_layers, *prepared.application_layers)
         for layer in self._application_layers:
             self._entry.graph_engine.add_layer(layer)
@@ -176,11 +194,7 @@ class WorkflowRunAgg:
             self.index.seed_source(source.app_id, source.workflow_id, executions)
             source_histories[key] = executions
 
-        def source_listener(
-            source: WorkflowToolSource,
-            caller_workflow_id: str,
-            caller_node_execution_id: str,
-        ) -> Callable[[NodeEvent], None]:
+        def source_listener(source: WorkflowToolSource, caller_workflow_id: str, caller_node_execution_id: str):
             return self._persistence_layer.create_workflow_tool_event_listener(
                 source,
                 caller_workflow_id,
@@ -193,7 +207,7 @@ class WorkflowRunAgg:
     @staticmethod
     @trace_span(WorkflowAppRunnerHandler)
     def run(
-        runner: WorkflowRunRunner,
+        runner: WorkflowBasedAppRunner | WorkflowRunRunner,
         pause_state_config: PauseStateLayerConfig | None,
         workflow_execution_repository: WorkflowExecutionRepository,
         workflow_node_execution_repository: WorkflowNodeExecutionRepository,
@@ -210,19 +224,15 @@ class WorkflowRunAgg:
                 workflow_node_execution_repository=workflow_node_execution_repository,
             )
         except ValueError as error:
-            entity = prepared.generate_entity
-            if isinstance(entity, RagPipelineGenerateEntity) and entity.document_id is not None:
-                SQLAlchemyDocumentRepository(session_factory=session_factory.get_session_maker()).mark_failed(
-                    workspace_id=entity.app_config.tenant_id,
-                    dataset_id=entity.dataset_id,
-                    document_id=entity.document_id,
-                    error=str(error),
-                )
+            if isinstance(runner, (PipelineRunner, AdapterPipelineRunner)):
+                runner.report_preparation_failure(str(error))
             raise
         with closing(aggregate.iter_events()) as events:
             for event in events:
+                # Each entry is returned by the runner that receives it. The legacy
+                # runner requires the concrete entry behind the shared protocol.
                 runner.handle_event(
-                    prepared.entry,
+                    cast(WorkflowEntry, prepared.entry),
                     event,
                     node_run_index=aggregate.index.index_for(event.id) if isinstance(event, NodeRunStartedEvent) else 1,
                     node_execution_snapshots=aggregate.index.root_snapshots,
@@ -277,8 +287,26 @@ class WorkflowRunAgg:
                     aborted = GraphRunAbortedEvent(reason="User requested stop")
                     for layer in self._application_layers:
                         layer.on_event(aborted)
+                    # The first stop call can only arm a RUNNING execution. The
+                    # aborted persistence above makes it terminal; retry once so
+                    # pending forms and any unpublished pause remnants are cleaned.
+                    self._api_run_repository().stop_paused_workflow_task(
+                        tenant_id=self._run_context.tenant_id,
+                        app_id=self._prepared.generate_entity.app_config.app_id,
+                        task_id=self._prepared.generate_entity.task_id,
+                        owner=None,
+                    )
                     yield aborted
                 else:
+                    for layer in self._application_layers:
+                        if isinstance(layer, TriggerPostLayer):
+                            try:
+                                layer.publish_pending_terminal()
+                            except Exception:
+                                # Pause and its snapshot are already committed.
+                                # Keep the layer's pending event for the caller;
+                                # projection failure must not fail the execution.
+                                logger.exception("Failed to publish committed workflow pause to trigger log")
                     yield paused_event
         except Exception as error:
             logger.exception("Workflow run orchestration failed")
@@ -293,18 +321,15 @@ class WorkflowRunAgg:
             yield failed
 
     def _load_forms(self, form_ids: Sequence[str]) -> dict[str, HumanInputFormRecord]:
-        forms: dict[str, HumanInputFormRecord] = {}
+        forms = self._form_repository.get_by_form_ids(
+            form_ids,
+            tenant_id=self._run_context.tenant_id,
+            app_id=self._prepared.generate_entity.app_config.app_id,
+            workflow_run_id=self._run_id,
+        )
         for form_id in form_ids:
-            form = self._runner.human_form_reader.get_by_form_id(form_id)
-            if (
-                form is None
-                or form.form_id != form_id
-                or form.tenant_id != self._run_context.tenant_id
-                or form.app_id != self._prepared.generate_entity.app_config.app_id
-                or form.workflow_run_id != self._run_id
-            ):
+            if form_id not in forms:
                 raise ValueError(f"Human input form not found or does not belong to this workflow run: {form_id}")
-            forms[form_id] = form
         return forms
 
     def _api_run_repository(self):
@@ -312,19 +337,28 @@ class WorkflowRunAgg:
         factory = session_factory.get_session_maker() if config is None else config.session_factory
         if isinstance(factory, Engine):
             factory = sessionmaker(factory)
-        return DifyAPIRepositoryFactory.create_api_workflow_run_repository(factory)
+        return WorkflowRepositoryFactory.create_api_workflow_run_repository(factory)
 
     def _refresh_form_completions(self) -> None:
         pending = {key: reason for key, reason in self._pending_forms.items() if key not in self._published_form_ids}
         if not pending:
             return
         forms = self._load_forms(tuple(pending))
-        self._runner.publish_human_input_results(self._entry, pending, forms, self._published_form_ids)
+        for form_id, form in forms.items():
+            if form.status == HumanInputFormStatus.SUBMITTED:
+                restored = DifyHumanInputNodeRuntime(self._run_context).restore_submitted_data(
+                    inputs=form.definition.inputs, submitted_data=form.submitted_data or {}
+                )
+                forms[form_id] = replace(form, submitted_data=dict(restored))
+        self._runner.publish_human_input_results(
+            cast(WorkflowEntry, self._entry), pending, forms, self._published_form_ids
+        )
 
     def _persist_pause(self, event: GraphRunPausedEvent) -> None:
         form_ids = tuple(
             form_id
             for reason in event.reasons
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             if isinstance(reason, HitlRequired)
             for version, form_id in [
                 default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)
@@ -344,6 +378,7 @@ class WorkflowRunAgg:
                 if default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)[0] == "1"
                 else resolve_human_input_v2_pause_reason(reason=reason, forms=self._human_input_v2_forms)
             )
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             if isinstance(reason, HitlRequired)
             else reason
             for reason in event.reasons

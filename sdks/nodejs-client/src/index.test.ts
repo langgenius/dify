@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { BASE_URL, ChatClient, DifyClient, WorkflowClient, routes } from './index'
+import { BASE_URL, ChatClient, DifyClient, routes, WorkflowClient } from './index'
 
 const stubFetch = (): ReturnType<typeof vi.fn> => {
   const fetchMock = vi.fn()
@@ -8,13 +8,16 @@ const stubFetch = (): ReturnType<typeof vi.fn> => {
   return fetchMock
 }
 
+const toHeaderRecord = (headers: HeadersInit | undefined): Record<string, string> =>
+  Object.fromEntries(new Headers(headers).entries())
+
 const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
   new Response(JSON.stringify(body), {
     status: 200,
     ...init,
     headers: {
       'content-type': 'application/json',
-      ...init.headers,
+      ...toHeaderRecord(init.headers),
     },
   })
 
@@ -111,13 +114,13 @@ describe('File uploads', () => {
     } as unknown as typeof FormData
   })
 
-  afterAll(() => {
-    globalThis.FormData = OriginalFormData
-  })
-
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  afterAll(() => {
+    globalThis.FormData = OriginalFormData
   })
 
   it('does not override multipart boundary headers for legacy FormData', async () => {

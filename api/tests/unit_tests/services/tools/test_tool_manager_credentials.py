@@ -44,9 +44,9 @@ def test_builtin_runtime_uses_configured_serialized_credential_resolver() -> Non
         provider_id: str,
         workspace_id: str,
         credential_id: str | None,
-    ) -> tuple[dict[str, str], CredentialType]:
+    ) -> tuple[dict[str, str], CredentialType, str]:
         calls.append((controller, provider_id, workspace_id, credential_id))
-        return {"access_token": "refreshed"}, CredentialType.OAUTH2
+        return {"access_token": "refreshed"}, CredentialType.OAUTH2, "resolved-id"
 
     controller = _credentialed_controller(tool)
     ToolManager.configure_credential_resolver(resolver)
@@ -70,6 +70,7 @@ def test_builtin_runtime_uses_configured_serialized_credential_resolver() -> Non
     runtime = tool.fork_tool_runtime.call_args.kwargs["runtime"]
     assert runtime.credentials == {"access_token": "refreshed"}
     assert runtime.credential_type == CredentialType.OAUTH2
+    assert runtime.credential_id == "resolved-id"
     assert runtime.user_id == "user"
     assert runtime.invoke_from == InvokeFrom.WEB_APP
     assert runtime.tool_invoke_from == ToolInvokeFrom.WORKFLOW

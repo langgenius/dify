@@ -2,7 +2,7 @@
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CreateSubscriptionButton } from './create'
 import { CreateButtonType } from './create/types'
@@ -14,11 +14,11 @@ type SubscriptionListViewProps = {
   pluginDetail?: PluginDetail
 }
 
-export const SubscriptionListView: React.FC<SubscriptionListViewProps> = ({
+export const SubscriptionListView = ({
   showTopBorder = false,
   pluginDetail,
-}) => {
-  const titleId = React.useId()
+}: SubscriptionListViewProps) => {
+  const titleId = useId()
 
   const { t } = useTranslation(['pluginTrigger'])
   const { subscriptions } = useSubscriptionList()

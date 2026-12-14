@@ -21,7 +21,7 @@ export default function BreadcrumbItem({
           type="button"
           aria-current={current ? 'location' : undefined}
           className={cn(
-            'truncate rounded-md px-1.25 py-1 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            'truncate rounded-md px-1.25 py-1 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             current
               ? 'system-sm-medium text-text-secondary'
               : 'system-sm-regular text-text-tertiary hover:bg-state-base-hover',

@@ -27,7 +27,7 @@ function renderModal(
 }
 const input = () => page.getByRole('textbox', { name: 'common.tag.addNew' })
 const dialog = () => page.getByRole('dialog', { name: 'common.tag.manageTags' })
-const notifications = () => page.getByRole('region', { name: 'Notifications' })
+const notifications = () => page.getByRole('region', { name: 'common.toast.notifications' })
 const fake = setupFakeApi(() => ({
   console: {
     tags: {

@@ -86,6 +86,20 @@ beforeEach(() => {
 })
 afterEach(() => clients.splice(0).forEach((client) => client.clear()))
 
+it('keeps the sender and API key fields out of the account sign-in autofill', async () => {
+  renderEmail(null)
+
+  expect(await screen.findByLabelText('contacts.imPlatform.email.senderEmail')).toHaveAttribute(
+    'autocomplete',
+    'off',
+  )
+  expect(screen.getByLabelText('contacts.imPlatform.email.senderName')).toHaveAttribute(
+    'autocomplete',
+    'off',
+  )
+  expect(screen.getByLabelText(secretLabel)).toHaveAttribute('autocomplete', 'new-password')
+})
+
 it('tests a new Email draft without saving it, then creates the channel on save', async () => {
   const user = userEvent.setup()
   renderEmail(null)
