@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { ExternalContactDialog } from '../external-contact-dialog'
 import { alice } from './fixtures/data'
@@ -104,7 +105,7 @@ it('uses one field error for the duplicate-email 409 and keeps the draft for cor
   const email = screen.getByRole('textbox', { name: 'contacts.external.email' })
   expect(email).toHaveAttribute('aria-invalid', 'true')
   expect(email).toHaveAccessibleDescription('contacts.external.result.duplicate_external_contact')
-  expect(screen.getAllByText(duplicate.textContent!)).toHaveLength(1)
+  expect(screen.getAllByText(duplicate.textContent)).toHaveLength(1)
   expect(email).toHaveValue('alice@example.com')
   await user.clear(email)
   await user.type(email, 'corrected@example.com')
@@ -150,6 +151,21 @@ it('retains the draft through a failed save and starts a new form only after clo
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
+it('shows the add failure when saving fails with an unknown code', async () => {
+  const user = userEvent.setup()
+  api.create.mockRejectedValueOnce(
+    createHttpError(new Response(null, { status: 400 }), {
+      code: 'bad_request',
+      message: 'Server says why',
+    }),
+  )
+  setup()
+  await open(user)
+  await fill(user)
+  await user.click(screen.getByRole('button', { name: 'contacts.external.add' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('contacts.external.result.failed')
+})
+
 it('edits through the generated PATCH and preserves an intentional empty name as a validation failure', async () => {
   const user = userEvent.setup()
   setup(alice)
@@ -167,45 +183,47 @@ it('edits through the generated PATCH and preserves an intentional empty name as
   })
 })
 
-it.each(['create', 'edit'] as const)(
-  'rejects an overlong name before %s and allows correcting the Unicode boundary',
-  async (mode) => {
-    const user = userEvent.setup()
-    setup(mode === 'edit' ? alice : undefined)
-    await open(user)
-    const name = screen.getByRole('textbox', { name: 'contacts.external.name' })
-    const save = screen.getByRole('button', {
-      name: `contacts.external.${mode === 'edit' ? 'save' : 'add'}`,
-    })
-    if (mode === 'create')
-      await user.type(
-        screen.getByRole('textbox', { name: 'contacts.external.email' }),
-        alice.email!,
-      )
-    await user.clear(name)
-    await user.click(name)
-    await user.paste('中'.repeat(256))
-    await user.click(save)
+async function submitOverlongThenValidName(mode: 'create' | 'edit') {
+  const user = userEvent.setup()
+  setup(mode === 'edit' ? alice : undefined)
+  await open(user)
+  const name = screen.getByRole('textbox', { name: 'contacts.external.name' })
+  const save = screen.getByRole('button', {
+    name: `contacts.external.${mode === 'edit' ? 'save' : 'add'}`,
+  })
+  if (mode === 'create')
+    await user.type(screen.getByRole('textbox', { name: 'contacts.external.email' }), alice.email!)
+  await user.clear(name)
+  await user.click(name)
+  await user.paste('中'.repeat(256))
+  await user.click(save)
 
-    await waitFor(() => expect(name).toHaveFocus())
-    expect(name).toHaveAccessibleDescription(/contacts\.external\.validation\.name_too_long/)
-    expect(name).toHaveAttribute('aria-invalid', 'true')
-    expect(api.create).not.toHaveBeenCalled()
-    expect(api.update).not.toHaveBeenCalled()
+  await waitFor(() => expect(name).toHaveFocus())
+  expect(name).toHaveAccessibleDescription(/contacts\.external\.validation\.name_too_long/)
+  expect(name).toHaveAttribute('aria-invalid', 'true')
+  expect(api.create).not.toHaveBeenCalled()
+  expect(api.update).not.toHaveBeenCalled()
 
-    const validName = '😀'.repeat(255)
-    await user.clear(name)
-    await user.click(name)
-    await user.paste(`  ${validName}  `)
-    await user.click(save)
+  const validName = '😀'.repeat(255)
+  await user.clear(name)
+  await user.click(name)
+  await user.paste(`  ${validName}  `)
+  await user.click(save)
 
-    const body = { name: validName, email: alice.email }
-    await waitFor(() => {
-      if (mode === 'create') expect(api.create).toHaveBeenCalledWith({ body })
-      else expect(api.update).toHaveBeenCalledWith({ params: { contact_id: alice.id }, body })
-    })
-  },
-)
+  return { name: validName, email: alice.email }
+}
+
+it('rejects an overlong name before create and allows correcting the Unicode boundary', async () => {
+  const body = await submitOverlongThenValidName('create')
+  await waitFor(() => expect(api.create).toHaveBeenCalledWith({ body }))
+})
+
+it('rejects an overlong name before edit and allows correcting the Unicode boundary', async () => {
+  const body = await submitOverlongThenValidName('edit')
+  await waitFor(() =>
+    expect(api.update).toHaveBeenCalledWith({ params: { contact_id: alice.id }, body }),
+  )
+})
 
 it('uploads a valid avatar and submits its file ID without exposing the blob URL', async () => {
   const user = userEvent.setup()
@@ -221,6 +239,30 @@ it('uploads a valid avatar and submits its file ID without exposing the blob URL
       body: { name: 'Alice', email: 'alice@example.com', avatar: 'avatar-file' },
     }),
   )
+})
+
+it.each([
+  {
+    name: 'a blocked extension',
+    error: createHttpError(new Response(null, { status: 400 }), {
+      code: 'unsupported_file_type',
+      message: 'Blocked',
+    }),
+    expected: 'requestErrors.code.unsupported_file_type',
+  },
+  {
+    name: 'another failure',
+    error: new TypeError('Failed to fetch'),
+    expected: 'common.imageUploader.uploadFromComputerUploadError',
+  },
+])('explains an avatar upload rejected for $name', async ({ error, expected }) => {
+  const user = userEvent.setup()
+  api.upload.mockRejectedValueOnce(error)
+  setup()
+  const dialog = await open(user)
+  const upload = within(dialog).getByLabelText('common.imageUploader.imageUpload')
+  await user.upload(upload, new File(['image'], 'avatar.png', { type: 'image/png' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(expected)
 })
 
 it('keeps invalid avatar files local and blocks submit until reset', async () => {

@@ -26,6 +26,7 @@ const api = vi.hoisted(() => ({
   versions: vi.fn<() => Promise<PluginVersionsResponse>>(),
   releases: vi.fn<typeof fetch>(),
   autoUpgrade: vi.fn<typeof consoleClient.workspaces.current.plugin.autoUpgrade.fetch.get>(),
+  tasks: vi.fn<typeof consoleClient.workspaces.current.plugin.tasks.get>(),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -39,32 +40,23 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.plugin.uninstall.post': api.uninstall,
       'workspaces.current.models.modelTypes.byModelType.get': async () => ({ data: [] }),
       'workspaces.current.modelProviders.summary.get': async () => ({ data: [], plugins: {} }),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.plugin.uninstall.post': api.uninstall,
-      'workspaces.current.plugin.upgrade.marketplace.post': api.upgrade,
-      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: 'everyone',
         debug_permission: 'everyone',
       }),
       'workspaces.current.plugin.autoUpgrade.fetch.get': api.autoUpgrade,
+      // The upgrade dialog observes tasks through queryOptions, not consoleClient.
+      'workspaces.current.plugin.tasks.get': api.tasks,
+    }),
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.uninstall.post': api.uninstall,
+      'workspaces.current.plugin.upgrade.marketplace.post': api.upgrade,
     }),
   }
 })
 vi.mock('@/service/marketplace', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/marketplace')>()
-  const { createTanstackQueryUtils } = await import('@orpc/tanstack-query')
-  return {
-    ...actual,
-    marketplaceQuery: createTanstackQueryUtils(
-      {
-        ...actual.marketplaceClient,
-        pluginVersions: api.versions,
-      },
-      { path: ['marketplace'] },
-    ),
-  }
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), { pluginVersions: api.versions })
 })
 
 const identifier = (version: string) => `langgenius/plugin-entity:${version}@test`
@@ -129,6 +121,7 @@ const openActions = async (user: ReturnType<typeof userEvent.setup>) => {
   )
 }
 beforeEach(() => {
+  api.tasks.mockReset().mockResolvedValue({ tasks: [] })
   api.autoUpgrade.mockReset().mockResolvedValue({
     category: 'model',
     auto_upgrade: {
@@ -156,8 +149,9 @@ beforeEach(() => {
     },
   })
   api.releases.mockReset().mockImplementation(async (url) => {
-    if (url !== 'https://ungh.cc/repos/owner/repo/releases')
-      throw new Error(`Unexpected request: ${url}`)
+    const requestUrl = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+    if (requestUrl !== 'https://ungh.cc/repos/owner/repo/releases')
+      throw new Error(`Unexpected request: ${requestUrl}`)
     return Response.json({ releases: [{ tag: 'v1.0.0', assets: [] }] })
   })
   vi.stubGlobal('fetch', api.releases)
@@ -246,6 +240,7 @@ it('uses the latest summary package when the loaded detail still describes the i
   const dialog = await screen.findByRole('dialog', { name: 'plugin.upgrade.title' })
   await user.click(within(dialog).getByRole('button', { name: 'plugin.upgrade.upgrade' }))
   await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce())
+  expect(api.tasks).toHaveBeenCalledWith({ query: { page: 1, page_size: 100 } })
   expect(api.upgrade).toHaveBeenCalledExactlyOnceWith({
     body: {
       original_plugin_unique_identifier: installed.plugin_unique_identifier,
@@ -386,66 +381,81 @@ it('loads GitHub details before checking releases from the summary menu', async 
   ).toHaveAttribute('href', 'https://github.com/owner/repo')
 })
 
-it.each([PluginSource.marketplace, PluginSource.local])(
-  'offers a public detail link only for marketplace packages: %s',
-  async (source) => {
-    const { user } = setup({ detail: { ...normalizeInstalledPluginDetail(installed), source } })
-    await openActions(user)
-    const link = screen.queryByRole('menuitem', { name: 'plugin.detailPanel.operation.viewDetail' })
-    if (source === PluginSource.marketplace) {
-      expect(link).toBeInTheDocument()
-      const url = new URL(link!.getAttribute('href')!, window.location.origin)
-      expect(url.pathname).toBe('/plugins/Dify/plugin-entity')
-      expect(url.searchParams.get('language')).toBe('en-US')
-    } else expect(link).not.toBeInTheDocument()
-  },
-)
+it('offers a public detail link for marketplace packages', async () => {
+  const { user } = setup({
+    detail: { ...normalizeInstalledPluginDetail(installed), source: PluginSource.marketplace },
+  })
+  await openActions(user)
+  const link = screen.getByRole('menuitem', { name: 'plugin.detailPanel.operation.viewDetail' })
+  const url = new URL(link.getAttribute('href')!, window.location.origin)
+  expect(url.pathname).toBe('/plugins/Dify/plugin-entity')
+  expect(url.searchParams.get('language')).toBe('en-US')
+})
 
-it.each(['marketplace', 'github'] as const)(
-  'revokes mutation controls but preserves public plugin information for %s',
-  async (source) => {
-    api.detail.mockResolvedValue({ plugins: [source === 'github' ? github : installed] })
-    const { user, queryClient } = setup({
-      summary: summary({
-        source,
-        latestVersion: '2.0.0',
-        latestUniqueIdentifier: identifier('2.0.0'),
-      }),
-      providerLabel: 'Provider Plugin',
-    })
-    if (source === 'marketplace')
-      expect(await screen.findByRole('button', { name: '1.0.0' })).toBeEnabled()
-    expect(
-      screen.getByRole('button', { name: 'plugin.detailPanel.operation.update' }),
-    ).toBeInTheDocument()
-    await act(async () => seedWorkspacePermissionsQuery(queryClient, []))
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: '1.0.0' })).not.toBeInTheDocument(),
-    )
-    expect(
-      screen.queryByRole('button', { name: 'plugin.detailPanel.operation.update' }),
-    ).not.toBeInTheDocument()
-    await openActions(user)
-    expect(
-      screen.queryByRole('menuitem', { name: 'plugin.detailPanel.operation.remove' }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('menuitem', { name: 'plugin.detailPanel.operation.checkUpdate' }),
-    ).not.toBeInTheDocument()
-    if (source === 'github') {
-      await user.click(screen.getByRole('menuitem', { name: 'plugin.detailPanel.operation.info' }))
-      expect(
-        await screen.findByRole('dialog', { name: 'plugin.pluginInfoModal.title' }),
-      ).toBeInTheDocument()
-    } else {
-      expect(
-        screen.getByRole('menuitem', { name: 'plugin.detailPanel.operation.viewDetail' }),
-      ).toHaveAttribute('href', expect.stringContaining('/plugins/langgenius/plugin-entity'))
-    }
-    expect(api.upgrade).not.toHaveBeenCalled()
-    expect(api.uninstall).not.toHaveBeenCalled()
-  },
-)
+it('omits the public detail link for local packages', async () => {
+  const { user } = setup({
+    detail: { ...normalizeInstalledPluginDetail(installed), source: PluginSource.local },
+  })
+  await openActions(user)
+  expect(
+    screen.queryByRole('menuitem', { name: 'plugin.detailPanel.operation.viewDetail' }),
+  ).not.toBeInTheDocument()
+})
+
+async function revokePermissionsForSummary(
+  source: 'marketplace' | 'github',
+  onBeforeRevoke?: () => Promise<void>,
+) {
+  api.detail.mockResolvedValue({ plugins: [source === 'github' ? github : installed] })
+  const { user, queryClient } = setup({
+    summary: summary({
+      source,
+      latestVersion: '2.0.0',
+      latestUniqueIdentifier: identifier('2.0.0'),
+    }),
+    providerLabel: 'Provider Plugin',
+  })
+  if (onBeforeRevoke) await onBeforeRevoke()
+  expect(
+    screen.getByRole('button', { name: 'plugin.detailPanel.operation.update' }),
+  ).toBeInTheDocument()
+  await act(async () => seedWorkspacePermissionsQuery(queryClient, []))
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: '1.0.0' })).not.toBeInTheDocument(),
+  )
+  expect(
+    screen.queryByRole('button', { name: 'plugin.detailPanel.operation.update' }),
+  ).not.toBeInTheDocument()
+  await openActions(user)
+  expect(
+    screen.queryByRole('menuitem', { name: 'plugin.detailPanel.operation.remove' }),
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('menuitem', { name: 'plugin.detailPanel.operation.checkUpdate' }),
+  ).not.toBeInTheDocument()
+  return user
+}
+
+it('revokes mutation controls but preserves public plugin information for marketplace', async () => {
+  await revokePermissionsForSummary('marketplace', async () => {
+    expect(await screen.findByRole('button', { name: '1.0.0' })).toBeEnabled()
+  })
+  expect(
+    screen.getByRole('menuitem', { name: 'plugin.detailPanel.operation.viewDetail' }),
+  ).toHaveAttribute('href', expect.stringContaining('/plugins/langgenius/plugin-entity'))
+  expect(api.upgrade).not.toHaveBeenCalled()
+  expect(api.uninstall).not.toHaveBeenCalled()
+})
+
+it('revokes mutation controls but preserves public plugin information for github', async () => {
+  const user = await revokePermissionsForSummary('github')
+  await user.click(screen.getByRole('menuitem', { name: 'plugin.detailPanel.operation.info' }))
+  expect(
+    await screen.findByRole('dialog', { name: 'plugin.pluginInfoModal.title' }),
+  ).toBeInTheDocument()
+  expect(api.upgrade).not.toHaveBeenCalled()
+  expect(api.uninstall).not.toHaveBeenCalled()
+})
 
 it('waits for the auto-upgrade policy before offering a downgrade', async () => {
   const policy = createDeferred<Awaited<ReturnType<typeof api.autoUpgrade>>>()

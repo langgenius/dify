@@ -65,6 +65,7 @@ from core.app.entities.task_entities import (
 from core.base.tts.app_generator_tts_publisher import AudioTrunk
 from core.moderation.base import ModerationAction, ModerationOutputsResult
 from core.moderation.output_moderation import ModerationRule, OutputModeration
+from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.human_input.entities import UserActionConfig
 from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType, HumanInputRequired
 from core.workflow.system_variables import build_system_variables
@@ -78,7 +79,10 @@ from models.execution_extra_content import HumanInputContent
 from models.model import AppMode, EndUser, Message, MessageFile
 from models.workflow import WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
+from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from services.errors.file import UploadFileReferenceNotFoundError
+from tests.helpers.unit.model_factories import make_upload_file
 from tests.workflow_test_utils import build_test_variable_pool
 
 
@@ -147,20 +151,8 @@ def _build_message_pipeline(
     )
 
 
-def _build_pipeline() -> pipeline_module.AdvancedChatAppGenerateTaskPipeline:
-    pipeline = pipeline_module.AdvancedChatAppGenerateTaskPipeline.__new__(
-        pipeline_module.AdvancedChatAppGenerateTaskPipeline
-    )
-    pipeline._workflow_run_id = "run-1"
-    pipeline._message_id = "message-1"
-    pipeline._workflow_tenant_id = "tenant-1"
-    return pipeline
-
-
 def test_process_passes_message_id_to_conversation_name_generation() -> None:
-    pipeline = _build_pipeline()
-    pipeline._conversation_id = "conversation-1"
-    pipeline._application_generate_entity = _build_generate_entity()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
     pipeline._message_cycle_manager = mock.Mock()
     pipeline._base_task_pipeline = SimpleNamespace(stream=True)
     pipeline._wrapper_process_stream_response = mock.Mock(return_value=iter(()))
@@ -185,7 +177,8 @@ def _message(*, status: MessageStatus, answer: str = "") -> Message:
 
 
 def test_persist_human_input_extra_content_adds_record(sqlite_session: Session) -> None:
-    pipeline = _build_pipeline()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
+    pipeline._workflow_run_id = "run-1"
 
     pipeline._persist_human_input_extra_content(form_id="form-1")
 
@@ -197,7 +190,8 @@ def test_persist_human_input_extra_content_adds_record(sqlite_session: Session) 
 
 
 def test_persist_human_input_extra_content_skips_when_existing(sqlite_session: Session) -> None:
-    pipeline = _build_pipeline()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
+    pipeline._workflow_run_id = "run-1"
     existing = HumanInputContent.new(workflow_run_id="run-1", message_id="message-1", form_id="form-1")
     sqlite_session.add(existing)
     sqlite_session.commit()
@@ -230,8 +224,8 @@ def test_handle_workflow_paused_event_does_not_overwrite_a_concurrent_stop(
     )
     sqlite_session.add(run)
     sqlite_session.commit()
-    pipeline = _build_pipeline()
-    pipeline._application_generate_entity = _build_generate_entity()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
+    pipeline._workflow_run_id = "run-1"
     pipeline._workflow_response_converter = mock.Mock()
     pipeline._workflow_response_converter.workflow_pause_to_stream_response.return_value = ["pause"]
     pipeline._ensure_graph_runtime_initialized = mock.Mock(
@@ -332,9 +326,7 @@ def test_emit_message_trace_skips_without_trace_scope() -> None:
 
 
 def test_workflow_succeeded_emits_message_end_before_workflow_finished() -> None:
-    pipeline = _build_pipeline()
-    pipeline._application_generate_entity = SimpleNamespace(task_id="task-1")
-    pipeline._workflow_id = "workflow-1"
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
     pipeline._ensure_workflow_initialized = mock.Mock()
     runtime_state = SimpleNamespace()
     pipeline._ensure_graph_runtime_initialized = mock.Mock(return_value=runtime_state)
@@ -354,9 +346,7 @@ def test_workflow_succeeded_emits_message_end_before_workflow_finished() -> None
 
 
 def test_workflow_partial_success_emits_message_end_before_workflow_finished() -> None:
-    pipeline = _build_pipeline()
-    pipeline._application_generate_entity = SimpleNamespace(task_id="task-1")
-    pipeline._workflow_id = "workflow-1"
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
     pipeline._ensure_workflow_initialized = mock.Mock()
     runtime_state = SimpleNamespace()
     pipeline._ensure_graph_runtime_initialized = mock.Mock(return_value=runtime_state)
@@ -376,7 +366,7 @@ def test_workflow_partial_success_emits_message_end_before_workflow_finished() -
 
 
 def test_process_stream_response_breaks_after_workflow_succeeded() -> None:
-    pipeline = _build_pipeline()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
     succeeded_event = QueueWorkflowSucceededEvent(outputs={})
     ping_event = QueuePingEvent()
     queue_messages = [
@@ -403,7 +393,7 @@ def test_process_stream_response_breaks_after_workflow_succeeded() -> None:
 
 
 def test_process_stream_response_breaks_after_workflow_partial_success() -> None:
-    pipeline = _build_pipeline()
+    pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
     partial_event = QueueWorkflowPartialSuccessEvent(exceptions_count=1, outputs={})
     ping_event = QueuePingEvent()
     queue_messages = [
@@ -1158,6 +1148,11 @@ class TestAdvancedChatGenerateTaskPipeline:
             start_at=0.0,
         )
 
+        upload = make_upload_file(tenant_id="tenant")
+        upload.id = "file-id"
+        sqlite_session.add(upload)
+        sqlite_session.commit()
+
         pipeline._save_message(session=sqlite_session, graph_runtime_state=graph_runtime_state)
         sqlite_session.commit()
 
@@ -1304,3 +1299,72 @@ class TestAdvancedChatGenerateTaskPipeline:
         )
 
         assert list(pipeline._dispatch_event(event)) == ["failed"]
+
+    @pytest.mark.parametrize("file_state", ["owned", "foreign", "removed"])
+    def test_save_message_revalidates_recorded_upload_before_adding_its_reference(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        file_state: str,
+    ) -> None:
+        pipeline = _make_pipeline()
+        pipeline._task_state.answer = "workflow answer"
+        with sqlite_session_factory() as session:
+            _persist_message(session)
+            upload = make_upload_file(tenant_id="other-tenant" if file_state == "foreign" else "tenant")
+            session.add(upload)
+            session.commit()
+            upload_id = upload.id
+        pipeline._recorded_files = [
+            {
+                "type": FileType.IMAGE,
+                "transfer_method": FileTransferMethod.LOCAL_FILE,
+                "remote_url": None,
+                "reference": build_file_reference(record_id=upload_id),
+            }
+        ]
+        if file_state == "removed":
+            repository = UploadFileRepository(session_factory=sqlite_session_factory)
+            with sqlite_session_factory.begin() as cleanup_session:
+                files = repository.lock_reclamation_candidates_in_session(
+                    cleanup_session,
+                    tenant_id="tenant",
+                    file_ids=(upload_id,),
+                )
+                assert len(files) == 1
+                repository.delete_in_session(cleanup_session, files[0])
+
+        with sqlite_session_factory() as session:
+            if file_state == "owned":
+                pipeline._save_message(session=session)
+                session.commit()
+            else:
+                with pytest.raises(UploadFileReferenceNotFoundError):
+                    pipeline._save_message(session=session)
+                session.rollback()
+
+        with sqlite_session_factory() as verifier:
+            message_files = verifier.scalars(select(MessageFile).where(MessageFile.message_id == "message-id")).all()
+            message = verifier.get_one(Message, "message-id")
+            if file_state == "owned":
+                assert [file.upload_file_id for file in message_files] == [upload_id]
+                assert message.answer == "workflow answer"
+            else:
+                assert message_files == []
+                assert message.answer == ""
+
+    def test_save_message_does_not_revalidate_unchanged_historical_answer_reference(
+        self, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        answer = "![historical](/files/missing-historical/file-preview)"
+        pipeline = _make_pipeline()
+        pipeline._task_state.answer = answer
+        with sqlite_session_factory() as session:
+            message = _persist_message(session)
+            message.answer = answer
+            session.commit()
+
+        with sqlite_session_factory.begin() as session:
+            pipeline._save_message(session=session)
+
+        with sqlite_session_factory() as session:
+            assert session.get_one(Message, "message-id").answer == answer

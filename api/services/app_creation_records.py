@@ -3,19 +3,23 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models import Account
 from models.enums import CustomizeTokenStrategy
 from models.model import App, InstalledApp, Site
 
 
-def create_site_record(*, app: App, account: Account, session: Session) -> None:
+def create_site_record(*, app: App, interface_language: str | None, session: Session) -> None:
+    """Stage the new App's Site in its creation transaction.
+
+    The caller owns the App and transaction. A missing creator language falls
+    back to English; the inserted Site uses the destination's access defaults.
+    """
     site = Site(
         app_id=app.id,
         title=app.name,
         icon_type=app.icon_type,
         icon=app.icon,
         icon_background=app.icon_background,
-        default_language=account.interface_language or "en-US",
+        default_language=interface_language or "en-US",
         customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
         code=Site.generate_code(16, session=session),
         created_by=app.created_by,

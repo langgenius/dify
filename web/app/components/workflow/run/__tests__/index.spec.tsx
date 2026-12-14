@@ -21,7 +21,10 @@ const originalClientHeightDescriptor = Object.getOwnPropertyDescriptor(
   'clientHeight',
 )
 
-vi.mock('@/service/log', () => ({
+const runOwner = { kind: 'app', appId: 'app-1' } as const
+
+vi.mock('@/service/log', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/log')>()),
   fetchRunDetail: (...args: unknown[]) => mockFetchRunDetail(...args),
   fetchTracingList: (...args: unknown[]) => mockFetchTracingList(...args),
 }))
@@ -129,42 +132,73 @@ describe('RunPanel', () => {
     mockFetchRunDetail.mockResolvedValue(runDetail)
 
     renderWorkflowComponent(
-      <RunPanel
-        runDetailUrl="/console/api/runs/run-1"
-        tracingListUrl="/console/api/runs/run-1/tracing"
-        getResultCallback={handleResult}
-      />,
+      <RunPanel runOwner={runOwner} runId="run-1" getResultCallback={handleResult} />,
     )
 
     await waitFor(() => {
-      expect(mockFetchRunDetail).toHaveBeenCalledWith('/console/api/runs/run-1', { silent: true })
-      expect(mockFetchTracingList).toHaveBeenCalledWith(
-        {
-          url: '/console/api/runs/run-1/tracing',
-        },
-        { silent: true },
-      )
+      expect(mockFetchRunDetail).toHaveBeenCalledWith(runOwner, 'run-1')
+      expect(mockFetchTracingList).toHaveBeenCalledWith(runOwner, 'run-1')
       expect(handleResult).toHaveBeenCalledWith(runDetail)
-      expect((screen.getByTestId('monaco-editor') as HTMLTextAreaElement).value).toContain(
+      expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain(
         'workflow output',
       )
     })
   })
 
+  it('does not offer Fix from any tab of a failed historical run', async () => {
+    const user = userEvent.setup()
+    mockFetchRunDetail.mockResolvedValue(
+      createRunDetail({
+        id: 'failed-run-1',
+        status: 'failed',
+        error: 'Workflow failed',
+      }),
+    )
+
+    renderWorkflowComponent(
+      <RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="failed-run-1" />,
+    )
+
+    await screen.findByText('Workflow failed')
+    expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'runLog.detail' }))
+    expect(screen.getByRole('status')).toHaveTextContent('appLog.status.failed')
+    expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'runLog.tracing' }))
+    await screen.findByText('Trace Node')
+    expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
+  })
+
+  it('shows a static external wait in the history detail instead of a running state', async () => {
+    mockFetchRunDetail.mockResolvedValue(createRunDetail({ status: 'paused', outputs: undefined }))
+    mockFetchTracingList.mockResolvedValue({
+      data: [
+        createTracingNode({
+          node_type: BlockEnum.AgentV2,
+          status: NodeRunningStatus.Paused,
+          process_data: { external_invocation_id: 'invocation-1' },
+        }),
+      ],
+    })
+    renderWorkflowComponent(<RunPanel activeTab="DETAIL" runOwner={runOwner} runId="run-1" />)
+
+    const panel = screen.getByRole('tabpanel', { name: 'runLog.detail' })
+    const status = await within(panel).findByRole('status')
+    expect(status).toHaveTextContent('appLog.status.paused')
+    expect(status).toHaveTextContent('agentRoster.external.workflow.waiting')
+    expect(within(panel).queryByText('appLog.status.running')).not.toBeInTheDocument()
+    expect(panel.querySelector('.animate-pulse')).toBeNull()
+  })
+
   it('switches between detail, tracing, and result tabs with real child panels', async () => {
     const user = userEvent.setup()
-    renderWorkflowComponent(
-      <RunPanel
-        activeTab="RESULT"
-        runDetailUrl="/console/api/runs/run-2"
-        tracingListUrl="/console/api/runs/run-2/tracing"
-      />,
-      {
-        initialStoreState: {
-          isListening: true,
-        },
+    renderWorkflowComponent(<RunPanel activeTab="RESULT" runOwner={runOwner} runId="run-2" />, {
+      initialStoreState: {
+        isListening: true,
       },
-    )
+    })
 
     await waitFor(() => {
       expect(screen.getAllByText('appLog.status.succeeded').length).toBeGreaterThan(0)
@@ -185,7 +219,7 @@ describe('RunPanel', () => {
 
     await waitFor(() => {
       expect(mockFetchRunDetail).toHaveBeenCalledTimes(2)
-      expect((screen.getByTestId('monaco-editor') as HTMLTextAreaElement).value).toContain(
+      expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain(
         'workflow output',
       )
     })
@@ -194,12 +228,7 @@ describe('RunPanel', () => {
   it('lets keyboard users switch the logs detail and tracing panels when result is hidden', async () => {
     const user = userEvent.setup()
     renderWorkflowComponent(
-      <RunPanel
-        hideResult
-        activeTab="DETAIL"
-        runDetailUrl="/console/api/runs/run-1"
-        tracingListUrl="/console/api/runs/run-1/tracing"
-      />,
+      <RunPanel hideResult activeTab="DETAIL" runOwner={runOwner} runId="run-1" />,
     )
 
     const detailPanel = await screen.findByRole('tabpanel', { name: 'runLog.detail' })
@@ -240,8 +269,8 @@ describe('RunPanel', () => {
       <RunPanel
         appId="inspected-app"
         activeTab="TRACING"
-        runDetailUrl="/apps/inspected-app/workflow-runs/run-1"
-        tracingListUrl="/apps/inspected-app/workflow-runs/run-1/node-executions"
+        runOwner={{ kind: 'app', appId: 'inspected-app' }}
+        runId="run-1"
       />,
     )
 
@@ -264,12 +293,7 @@ describe('RunPanel', () => {
       createHttpError(new Response(null, { status: 500 }), { message: 'tracing boom' }),
     )
 
-    renderWorkflowComponent(
-      <RunPanel
-        runDetailUrl="/console/api/runs/run-3"
-        tracingListUrl="/console/api/runs/run-3/tracing"
-      />,
-    )
+    renderWorkflowComponent(<RunPanel runOwner={runOwner} runId="run-3" />)
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledWith('detail boom')
@@ -277,40 +301,44 @@ describe('RunPanel', () => {
     })
   })
 
-  it.each(['RESULT', 'DETAIL', 'TRACING'] as const)(
-    'refreshes data when the already selected %s tab is clicked',
-    async (activeTab) => {
-      const user = userEvent.setup()
-      renderWorkflowComponent(
-        <RunPanel
-          activeTab={activeTab}
-          runDetailUrl="/console/api/runs/run-1"
-          tracingListUrl="/console/api/runs/run-1/tracing"
-        />,
-      )
+  async function refreshAlreadySelectedTab(
+    activeTab: 'RESULT' | 'DETAIL' | 'TRACING',
+    expectedDetailCalls: number,
+  ) {
+    const user = userEvent.setup()
+    renderWorkflowComponent(<RunPanel activeTab={activeTab} runOwner={runOwner} runId="run-1" />)
 
-      await waitFor(() => expect(mockFetchTracingList).toHaveBeenCalledTimes(1))
-      mockFetchRunDetail.mockResolvedValue(createRunDetail({ outputs: 'Refreshed output' }))
-      mockFetchTracingList.mockResolvedValue({
-        data: [createTracingNode({ title: 'Refreshed trace' })],
-      })
-      await user.click(screen.getByRole('tab', { name: `runLog.${activeTab.toLowerCase()}` }))
+    await waitFor(() => expect(mockFetchTracingList).toHaveBeenCalledTimes(1))
+    mockFetchRunDetail.mockResolvedValue(createRunDetail({ outputs: 'Refreshed output' }))
+    mockFetchTracingList.mockResolvedValue({
+      data: [createTracingNode({ title: 'Refreshed trace' })],
+    })
+    await user.click(screen.getByRole('tab', { name: `runLog.${activeTab.toLowerCase()}` }))
 
-      await waitFor(() => expect(mockFetchTracingList).toHaveBeenCalledTimes(2))
-      expect(mockFetchRunDetail).toHaveBeenCalledTimes(activeTab === 'RESULT' ? 2 : 1)
-      if (activeTab === 'RESULT') {
-        await waitFor(() =>
-          expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain(
-            'Refreshed output',
-          ),
-        )
-      } else {
-        if (activeTab === 'DETAIL')
-          await user.click(screen.getByRole('tab', { name: 'runLog.tracing' }))
-        expect(await screen.findByText('Refreshed trace')).toBeInTheDocument()
-      }
-    },
-  )
+    await waitFor(() => expect(mockFetchTracingList).toHaveBeenCalledTimes(2))
+    expect(mockFetchRunDetail).toHaveBeenCalledTimes(expectedDetailCalls)
+    return user
+  }
+
+  it('refreshes data when the already selected RESULT tab is clicked', async () => {
+    await refreshAlreadySelectedTab('RESULT', 2)
+    await waitFor(() =>
+      expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain(
+        'Refreshed output',
+      ),
+    )
+  })
+
+  it('refreshes data when the already selected DETAIL tab is clicked', async () => {
+    const user = await refreshAlreadySelectedTab('DETAIL', 1)
+    await user.click(screen.getByRole('tab', { name: 'runLog.tracing' }))
+    expect(await screen.findByText('Refreshed trace')).toBeInTheDocument()
+  })
+
+  it('refreshes data when the already selected TRACING tab is clicked', async () => {
+    await refreshAlreadySelectedTab('TRACING', 1)
+    expect(await screen.findByText('Refreshed trace')).toBeInTheDocument()
+  })
   it('keeps the new record and selected tab when an old detail response arrives late', async () => {
     const user = userEvent.setup()
     const handleResult = vi.fn()
@@ -323,20 +351,10 @@ describe('RunPanel', () => {
       )
       .mockResolvedValue(createRunDetail({ id: 'new-run', outputs: 'New result' }))
     const { rerender } = renderWorkflowComponent(
-      <RunPanel
-        runDetailUrl="/runs/old-run"
-        tracingListUrl="/runs/old-run/tracing"
-        getResultCallback={handleResult}
-      />,
+      <RunPanel runOwner={runOwner} runId="old-run" getResultCallback={handleResult} />,
     )
     await user.click(screen.getByRole('tab', { name: 'runLog.tracing' }))
-    rerender(
-      <RunPanel
-        runDetailUrl="/runs/new-run"
-        tracingListUrl="/runs/new-run/tracing"
-        getResultCallback={handleResult}
-      />,
-    )
+    rerender(<RunPanel runOwner={runOwner} runId="new-run" getResultCallback={handleResult} />)
     expect(screen.getByRole('tab', { name: 'runLog.tracing' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -348,16 +366,14 @@ describe('RunPanel', () => {
     expect(handleResult).toHaveBeenCalledTimes(1)
     expect(handleResult).toHaveBeenCalledWith(expect.objectContaining({ id: 'new-run' }))
     await user.click(screen.getByRole('tab', { name: 'runLog.result' }))
-    expect(((await screen.findByTestId('monaco-editor')) as HTMLTextAreaElement).value).toContain(
+    expect((await screen.findByTestId<HTMLTextAreaElement>('monaco-editor')).value).toContain(
       'New result',
     )
   })
 
   it('clears the previous result while the destination record is loading and ignores old failures', async () => {
     const user = userEvent.setup()
-    const { rerender } = renderWorkflowComponent(
-      <RunPanel runDetailUrl="/runs/first" tracingListUrl="/runs/first/tracing" />,
-    )
+    const { rerender } = renderWorkflowComponent(<RunPanel runOwner={runOwner} runId="first" />)
     await screen.findByTestId('monaco-editor')
     let rejectRefresh: (error: Error) => void = () => {}
     mockFetchRunDetail
@@ -368,16 +384,14 @@ describe('RunPanel', () => {
       )
       .mockResolvedValue(createRunDetail({ id: 'next', outputs: 'Next result' }))
     await user.click(screen.getByRole('tab', { name: 'runLog.result' }))
-    rerender(<RunPanel runDetailUrl="/runs/next" tracingListUrl="/runs/next/tracing" />)
+    rerender(<RunPanel runOwner={runOwner} runId="next" />)
     expect(screen.queryByTestId('monaco-editor')).not.toBeInTheDocument()
     await screen.findByTestId('monaco-editor')
     await act(async () => {
       rejectRefresh(new Error('Old refresh failed'))
     })
     expect(mockToastError).not.toHaveBeenCalled()
-    expect((screen.getByTestId('monaco-editor') as HTMLTextAreaElement).value).toContain(
-      'Next result',
-    )
+    expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain('Next result')
   })
 
   it('ignores tracing that completes after its record has been replaced', async () => {
@@ -390,12 +404,10 @@ describe('RunPanel', () => {
       )
       .mockResolvedValue({ data: [createTracingNode({ title: 'New trace' })] })
     const { rerender } = renderWorkflowComponent(
-      <RunPanel activeTab="TRACING" runDetailUrl="/runs/old" tracingListUrl="/runs/old/tracing" />,
+      <RunPanel activeTab="TRACING" runOwner={runOwner} runId="old" />,
     )
     await waitFor(() => expect(mockFetchTracingList).toHaveBeenCalledTimes(1))
-    rerender(
-      <RunPanel activeTab="TRACING" runDetailUrl="/runs/new" tracingListUrl="/runs/new/tracing" />,
-    )
+    rerender(<RunPanel activeTab="TRACING" runOwner={runOwner} runId="new" />)
     await screen.findByText('New trace')
     await act(async () => {
       resolveOldTrace({ data: [createTracingNode({ title: 'Old trace' })] })
@@ -408,20 +420,10 @@ describe('RunPanel', () => {
     const firstCallback = vi.fn()
     const nextCallback = vi.fn()
     const { rerender } = renderWorkflowComponent(
-      <RunPanel
-        runDetailUrl="/runs/record"
-        tracingListUrl="/runs/record/tracing"
-        getResultCallback={firstCallback}
-      />,
+      <RunPanel runOwner={runOwner} runId="record" getResultCallback={firstCallback} />,
     )
     await screen.findByTestId('monaco-editor')
-    rerender(
-      <RunPanel
-        runDetailUrl="/runs/record"
-        tracingListUrl="/runs/record/tracing"
-        getResultCallback={nextCallback}
-      />,
-    )
+    rerender(<RunPanel runOwner={runOwner} runId="record" getResultCallback={nextCallback} />)
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     expect(mockFetchRunDetail).toHaveBeenCalledTimes(1)
     await user.click(screen.getByRole('tab', { name: 'runLog.result' }))
@@ -430,9 +432,7 @@ describe('RunPanel', () => {
   })
   it('keeps the latest refresh when requests for the same record resolve out of order', async () => {
     const user = userEvent.setup()
-    renderWorkflowComponent(
-      <RunPanel runDetailUrl="/runs/current" tracingListUrl="/runs/current/tracing" />,
-    )
+    renderWorkflowComponent(<RunPanel runOwner={runOwner} runId="current" />)
     await screen.findByTestId('monaco-editor')
     let resolveEarlierRefresh: (detail: WorkflowRunDetailResponse) => void = () => {}
     mockFetchRunDetail
@@ -445,22 +445,20 @@ describe('RunPanel', () => {
     await user.click(screen.getByRole('tab', { name: 'runLog.result' }))
     await user.click(screen.getByRole('tab', { name: 'runLog.result' }))
     await waitFor(() =>
-      expect((screen.getByTestId('monaco-editor') as HTMLTextAreaElement).value).toContain(
+      expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain(
         'Latest result',
       ),
     )
     await act(async () => {
       resolveEarlierRefresh(createRunDetail({ outputs: 'Outdated result' }))
     })
-    expect((screen.getByTestId('monaco-editor') as HTMLTextAreaElement).value).toContain(
+    expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain(
       'Latest result',
     )
   })
   it('keeps the latest tracing refresh and suppresses an older failed detail refresh', async () => {
     const user = userEvent.setup()
-    renderWorkflowComponent(
-      <RunPanel runDetailUrl="/runs/current" tracingListUrl="/runs/current/tracing" />,
-    )
+    renderWorkflowComponent(<RunPanel runOwner={runOwner} runId="current" />)
     await screen.findByTestId('monaco-editor')
     let rejectEarlierDetail: (error: Error) => void = () => {}
     let resolveEarlierTrace: (value: NodeTracingListResponse) => void = () => {}
@@ -495,14 +493,29 @@ describe('RunPanel', () => {
     mockFetchRunDetail
       .mockReturnValueOnce(new Promise(() => {}))
       .mockResolvedValue(createRunDetail({ outputs: 'Refreshed result' }))
-    renderWorkflowComponent(
-      <RunPanel runDetailUrl="/runs/current" tracingListUrl="/runs/current/tracing" />,
-    )
+    renderWorkflowComponent(<RunPanel runOwner={runOwner} runId="current" />)
     expect(screen.getByRole('progressbar')).toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: 'runLog.result' }))
-    expect(((await screen.findByTestId('monaco-editor')) as HTMLTextAreaElement).value).toContain(
+    expect((await screen.findByTestId<HTMLTextAreaElement>('monaco-editor')).value).toContain(
       'Refreshed result',
     )
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
+  it('does not refetch detail or tracing when rerendered with a new inline runOwner object for the same run', async () => {
+    const { rerender } = renderWorkflowComponent(
+      <RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="run-1" />,
+    )
+
+    await screen.findByTestId('monaco-editor')
+    expect(mockFetchRunDetail).toHaveBeenCalledTimes(1)
+    expect(mockFetchTracingList).toHaveBeenCalledTimes(1)
+
+    rerender(<RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="run-1" />)
+
+    await waitFor(() => {
+      expect(mockFetchRunDetail).toHaveBeenCalledTimes(1)
+      expect(mockFetchTracingList).toHaveBeenCalledTimes(1)
+    })
   })
 })

@@ -3,6 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -10,7 +11,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
-import { useFieldContext } from '../..'
+import { useFieldContext } from '../../form-context'
 import Label from '../label'
 
 export type Option = {
@@ -74,6 +75,7 @@ const SelectField = ({
           <SelectValue<string> placeholder={placeholderText}>
             {(nextValue) => getDisplayLabel(nextValue, options, placeholderText)}
           </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent className={cn('bg-components-panel-bg-blur', popupProps?.className)}>
           {popupProps?.title && (

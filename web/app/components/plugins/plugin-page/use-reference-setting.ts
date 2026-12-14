@@ -1,5 +1,5 @@
-import type { PluginCategoryEnum } from '../types'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import type { Permissions, PluginCategoryEnum } from '../types'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,13 +16,8 @@ import {
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useMarketplace } from '@/features/marketplace/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import {
-  useInvalidateReferenceSettings,
-  useMutationPluginPermissionSettings,
-  useMutationReferenceSettings,
-  usePluginAutoUpgradeSettings,
-  usePluginPermissionSettings,
-} from '@/service/use-plugins'
+import { consoleQuery } from '@/service/console'
+import { useMutationReferenceSettings } from '@/service/use-plugins'
 import { hasPermission } from '@/utils/permission'
 import { hasLegacyPluginPermissionAccess } from '../plugin-permissions'
 
@@ -58,10 +53,15 @@ export const usePluginSettingsAccess = () => {
     select: (data) => data.meta.currentVersion ?? '',
   })
   const { canSetPermissions, canSetPluginPreferences } = useCanSetPluginSettings()
-  const permissionQuery = usePluginPermissionSettings()
+  const permissionQuery = useQuery(
+    consoleQuery.workspaces.current.plugin.permission.fetch.get.queryOptions(),
+  )
   const { data: permissions } = permissionQuery
-  const { mutate: setPluginPermissionSettings, isPending: isPermissionUpdatePending } =
-    useMutationPluginPermissionSettings()
+  const { mutate: changePluginPermission, isPending: isPermissionUpdatePending } = useMutation(
+    consoleQuery.workspaces.current.plugin.permission.change.post.mutationOptions(),
+  )
+  const setPluginPermissionSettings = (payload: Permissions) =>
+    changePluginPermission({ body: payload })
   const isAdminOrOwner = isCurrentWorkspaceManager || isCurrentWorkspaceOwner
   const legacyCanInstallPlugin = hasLegacyPluginPermissionAccess({
     isAdminOrOwner,
@@ -108,7 +108,11 @@ export const usePluginSettingsAccess = () => {
 const useReferenceSetting = (category: PluginCategoryEnum) => {
   const { t } = useTranslation(['common'])
   const permissionAccess = usePluginSettingsAccess()
-  const autoUpgradeQuery = usePluginAutoUpgradeSettings(category)
+  const autoUpgradeQuery = useQuery(
+    consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryOptions({
+      input: { query: { category } },
+    }),
+  )
   const data =
     permissionAccess.permission && autoUpgradeQuery.data?.auto_upgrade
       ? {
@@ -116,13 +120,11 @@ const useReferenceSetting = (category: PluginCategoryEnum) => {
           auto_upgrade: autoUpgradeQuery.data.auto_upgrade,
         }
       : undefined
-  const invalidateReferenceSettings = useInvalidateReferenceSettings()
   const { mutate: updateReferenceSetting, isPending: isUpdatePending } =
     useMutationReferenceSettings({
       category,
       currentReferenceSetting: data,
       onSuccess: () => {
-        invalidateReferenceSettings()
         toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
       },
     })
@@ -154,7 +156,9 @@ export const useCanInstallPluginFromMarketplace = () => {
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const permissionQuery = usePluginPermissionSettings()
+  const permissionQuery = useQuery(
+    consoleQuery.workspaces.current.plugin.permission.fetch.get.queryOptions(),
+  )
   const { data: permissions } = permissionQuery
   const legacyCanInstallPlugin = hasLegacyPluginPermissionAccess({
     isAdminOrOwner: isCurrentWorkspaceManager || isCurrentWorkspaceOwner,

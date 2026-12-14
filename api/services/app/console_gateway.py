@@ -26,7 +26,7 @@ from models.account import Account
 from models.agent import AgentIconType
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
-from repositories.app.agent_runtime_app import create_backing_agent_for_app
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.console_repository import (
     ConsoleAppRepository,
     StageTargetEvaluationCleanup,
@@ -34,12 +34,11 @@ from repositories.app.console_repository import (
     require_console_app,
 )
 from repositories.app.response import app_record
+from services.agent.agent_app_contracts import AgentAppDetail
 from services.agent.errors import AgentNameConflictError
+from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.roster_package_entities import RosterAgentPackageExport
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.agent.roster_package_importer import RosterAgentPackageImporter
 from services.app.access import AppAccessFilter, resolve_app_access_filter
-from services.app.agent_app_contracts import AgentAppDetail
 from services.app.console_service import (
     AppLifecycle,
     AppPermissions,
@@ -74,6 +73,7 @@ from services.entities.dsl_entities import (
     ImportStatus,
     PackagedWorkflowTool,
 )
+from services.errors.app import WorkflowHashNotEqualError
 from services.errors.base import NoPermissionError
 from services.feature_service import FeatureService
 from services.rbac import contracts as rbac_contracts
@@ -344,6 +344,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
                 package=package,
                 preserve_agent_bindings=preserve_agent_bindings,
                 draft_hash=params.draft_hash if isinstance(params, DraftGuardedImportParams) else None,
+                list_mode=params.list_mode,
             )
             if result.status in discarded:
                 session.rollback()
@@ -379,7 +380,8 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         result = self._agent_importer.import_package(
             source=source,
             tenant_id=context.active_workspace_id,
-            account=account,
+            account_id=account.id,
+            interface_language=account.interface_language,
         )
         return ImportedAppPackage(result.app_id, result.agent_id, result.warnings)
 
@@ -388,10 +390,13 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         assert params.template_id is not None
         assert params.version_id is not None
         source = self._recommended_packages.get_source(app_id=str(params.template_id), version_id=params.version_id)
+        account = self._import_actor(context)
         result = self._agent_importer.import_template(
             source=source,
+            exporter=self._agent_packages,
             tenant_id=context.active_workspace_id,
-            account=self._import_actor(context),
+            account_id=account.id,
+            interface_language=account.interface_language,
             name=params.name,
             description=params.description,
             icon_type=params.icon_type,
@@ -403,10 +408,12 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
     @override
     def import_agent_package_url(self, context: RequestContext, params: AppImportParams) -> ImportedAppPackage:
         assert params.package_url is not None
+        account = self._import_actor(context)
         result = self._agent_importer.import_package_url(
             url=params.package_url,
             tenant_id=context.active_workspace_id,
-            account=self._import_actor(context),
+            account_id=account.id,
+            interface_language=account.interface_language,
             name=params.name,
             description=params.description,
             icon_type=params.icon_type,
@@ -550,6 +557,16 @@ def notify_app_created(context: RequestContext, app: AppRecord) -> None:
     )
 
 
+def inherit_agent_webapp_access(source_app_id: str, target_app_id: str) -> None:
+    """Apply the source App's Enterprise access mode to the committed copy."""
+    if SystemFeatureService.is_webapp_auth_enabled():
+        try:
+            access_mode = EnterpriseService.WebAppAuth.get_app_access_mode_by_id(source_app_id).access_mode
+        except Exception:
+            access_mode = "public"
+        EnterpriseService.WebAppAuth.update_app_access_mode(target_app_id, access_mode)
+
+
 def notify_app_deleted(context: RequestContext, deleted: AppDeletion) -> None:
     """Publish cleanup for an already committed deletion."""
     AppService.notify_deleted_app(deleted, account_id=context.account_id)
@@ -598,18 +615,24 @@ class AppLifecycleGateway(AppLifecycle):
 
     @override
     def create_draft(self, context: RequestContext, app_id: str) -> None:
+        """Ensure an admitted Workflow App has a draft, keeping any competing first save."""
         with self._session_factory() as session:
             app = require_console_app(session, context, app_id)
-            WorkflowService(self._session_factory).sync_draft_workflow(
-                app_model=app,
-                graph=copy.deepcopy(_STARTER_DRAFT_GRAPHS[AppMode(app.mode)]),
-                features=copy.deepcopy(_STARTER_DRAFT_FEATURES),
-                unique_hash=None,
-                account=console_app_actor(session, context),
-                environment_variables=[],
-                conversation_variables=[],
-                session=session,
-            )
+            try:
+                WorkflowService(self._session_factory).sync_draft_workflow(
+                    app_model=app,
+                    graph=copy.deepcopy(_STARTER_DRAFT_GRAPHS[AppMode(app.mode)]),
+                    features=copy.deepcopy(_STARTER_DRAFT_FEATURES),
+                    unique_hash=None,
+                    account=console_app_actor(session, context),
+                    environment_variables=[],
+                    conversation_variables=[],
+                    session=session,
+                    serialize_creation=True,
+                )
+            except WorkflowHashNotEqualError:
+                # A hashless save only conflicts if a draft already exists.
+                return
 
     @override
     def delete(self, context: RequestContext, app_id: str) -> AppDeletion:

@@ -11,10 +11,10 @@ vi.mock('../use-subscription-list', () => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.triggerProvider.bySubscriptionId.subscriptions.delete.post':
         requests.remove,
     }),
@@ -48,10 +48,7 @@ it('requires the subscription name and prevents repeated submission while deleti
   await waitFor(() => expect(requests.remove).toHaveBeenCalledOnce())
   expect(screen.getByRole('button', { name: 'common.operation.cancel' })).toBeDisabled()
   await user.type(input, '{Enter}')
-  expect(requests.remove).toHaveBeenCalledExactlyOnceWith(
-    { params: { subscription_id: 'sub-1' } },
-    { context: { silent: true } },
-  )
+  expect(requests.remove).toHaveBeenCalledExactlyOnceWith({ params: { subscription_id: 'sub-1' } })
   expect(onClose).not.toHaveBeenCalled()
   request.resolve({})
   await waitFor(() => expect(onClose).toHaveBeenCalledExactlyOnceWith(true))

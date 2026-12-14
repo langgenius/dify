@@ -1,27 +1,17 @@
+import type { SourceApi } from './source-server'
 import { page } from 'vite-plus/test/browser'
 import { SourcesPage } from '../page'
-import { clearSourceClients, lastInput, renderSources as render } from './source-browser-env'
+import { clearSourceClients, renderSources as render } from './source-browser-env'
 import { source, sourceWorkflow } from './source-fixtures'
 import { resetSourceServer, sourceResponses } from './source-server'
 
-// boundary: the component test controls route inputs and observes navigation destinations.
-vi.mock('@/next/navigation', async () => (await import('./source-server')).navigation)
-// boundary: replace operation responses while preserving generated queries, observers and business hooks.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  return (await import('./source-server')).withSourceResponses(actual)
-})
-
-const unexpectedFetch = vi.fn(() => Promise.reject(new Error('Unexpected request')))
+let fake: SourceApi
 beforeEach(() => {
-  resetSourceServer()
-  vi.stubGlobal('fetch', unexpectedFetch)
+  fake = resetSourceServer()
 })
 afterEach(() => {
   clearSourceClients()
   vi.useRealTimers()
-  vi.unstubAllGlobals()
-  expect(unexpectedFetch).not.toHaveBeenCalled()
 })
 
 describe('Sources: list-browsing', () => {
@@ -31,12 +21,15 @@ describe('Sources: list-browsing', () => {
     await render(<SourcesPage knowledgeSpaceId="space-1" />, { settle: false })
 
     await expect.element(page.getByRole('progressbar')).toBeInTheDocument()
-    expect(lastInput('sources')).toEqual({
-      params: { control_space_id: 'space-1' },
-      query: { limit: 200 },
-    })
+    await expect
+      .poll(() => fake.console.knowledgeFs.spaces.byControlSpaceId.sources.get.mock.lastCall?.[0])
+      .toEqual({
+        params: { control_space_id: 'space-1' },
+        query: { limit: 200 },
+      })
   })
 
+  // spec: knowledge-sources/no-sources-yet
   it('renders the designed empty state and exposes source-type shortcuts', async () => {
     sourceResponses.data = { pages: [{ items: [] }] }
 
@@ -63,6 +56,7 @@ describe('Sources: list-browsing', () => {
       .toHaveAttribute('href', '/datasets/new/space-1/sources/new')
   })
 
+  // spec: knowledge-sources/what-the-page-and-each-row-show
   it('renders real source statuses and filters by status and search text', async () => {
     sourceResponses.data = {
       pages: [
@@ -149,6 +143,7 @@ describe('Sources: list-browsing', () => {
     await expect.element(rowsDescending[1]!.getByText('Alpha docs')).toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/default-order
   it('places the newest source first until the user selects a name sort', async () => {
     sourceResponses.data = {
       pages: [
@@ -168,6 +163,7 @@ describe('Sources: list-browsing', () => {
     await expect.element(rows[1]!.getByText('Older source')).toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/abandoned-preview
   it('keeps provisional crawl sources out of the source list', async () => {
     sourceResponses.data = {
       pages: [

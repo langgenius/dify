@@ -19,13 +19,6 @@ type PreviewRunningData = WorkflowRunningData & {
   extraContentAndFormData?: Record<string, unknown>
 }
 
-type MousePosition = {
-  pageX: number
-  pageY: number
-  elementX: number
-  elementY: number
-}
-
 export type WorkflowSliceShape = {
   workflowRunningData?: PreviewRunningData
   setWorkflowRunningData: (workflowData: PreviewRunningData) => void
@@ -33,6 +26,8 @@ export type WorkflowSliceShape = {
   setIsListening: (listening: boolean) => void
   canvasReadOnly: boolean
   setCanvasReadOnly: (readOnly: boolean) => void
+  viewportInteractiveWhileReadOnly: boolean
+  autoFollowExecution: boolean
   listeningTriggerType: TriggerNodeType | null
   setListeningTriggerType: (triggerType: TriggerNodeType | null) => void
   listeningTriggerNodeId: string | null
@@ -52,7 +47,8 @@ export type WorkflowSliceShape = {
   setBundleNodeSize: (bundleNodeSize: WorkflowSliceShape['bundleNodeSize']) => void
   controlMode: 'pointer' | 'hand' | 'comment'
   setControlMode: (controlMode: WorkflowSliceShape['controlMode']) => void
-  pendingComment: MousePosition | null
+  /** A new comment's place on the canvas, in flow coordinates, while it is written. */
+  pendingComment: { x: number; y: number } | null
   setPendingComment: (pendingComment: WorkflowSliceShape['pendingComment']) => void
   isCommentPlacing: boolean
   setCommentPlacing: (isCommentPlacing: boolean) => void
@@ -79,6 +75,8 @@ export const createWorkflowSlice: StateCreator<WorkflowSliceShape> = (set) => ({
   setIsListening: (listening) => set(() => ({ isListening: listening })),
   canvasReadOnly: false,
   setCanvasReadOnly: (canvasReadOnly) => set(() => ({ canvasReadOnly })),
+  viewportInteractiveWhileReadOnly: false,
+  autoFollowExecution: true,
   listeningTriggerType: null,
   setListeningTriggerType: (triggerType) => set(() => ({ listeningTriggerType: triggerType })),
   listeningTriggerNodeId: null,
@@ -102,11 +100,25 @@ export const createWorkflowSlice: StateCreator<WorkflowSliceShape> = (set) => ({
   bundleNodeSize: null,
   setBundleNodeSize: (bundleNodeSize) => set(() => ({ bundleNodeSize })),
   controlMode: 'pointer',
-  setControlMode: (controlMode) => set(() => ({ controlMode })),
+  // A draft comment belongs to comment mode, unless a quick add started it.
+  setControlMode: (controlMode) =>
+    set((state) => ({
+      controlMode,
+      ...(controlMode !== 'comment' && !state.isCommentQuickAdd && { pendingComment: null }),
+    })),
   pendingComment: null,
-  setPendingComment: (pendingComment) => set(() => ({ pendingComment })),
+  // A quick add ends with its draft, unless it is still placing one.
+  setPendingComment: (pendingComment) =>
+    set((state) => ({
+      pendingComment,
+      ...(!pendingComment && !state.isCommentPlacing && { isCommentQuickAdd: false }),
+    })),
   isCommentPlacing: false,
-  setCommentPlacing: (isCommentPlacing) => set(() => ({ isCommentPlacing })),
+  setCommentPlacing: (isCommentPlacing) =>
+    set((state) => ({
+      isCommentPlacing,
+      ...(!isCommentPlacing && !state.pendingComment && { isCommentQuickAdd: false }),
+    })),
   isCommentQuickAdd: false,
   setCommentQuickAdd: (isCommentQuickAdd) => set(() => ({ isCommentQuickAdd })),
   mousePosition: { pageX: 0, pageY: 0, elementX: 0, elementY: 0 },

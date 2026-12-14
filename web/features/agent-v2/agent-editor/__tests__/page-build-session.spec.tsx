@@ -236,10 +236,7 @@ describe('Leaving Build', () => {
     await receive()
     await changeMode(user, 'preview')
     await confirm(user)
-    expect(api.stop).toHaveBeenCalledWith(
-      { params: { agent_id: 'agent-1', task_id: 'task-0' } },
-      { context: { silent: true } },
-    )
+    expect(api.stop).toHaveBeenCalledWith({ params: { agent_id: 'agent-1', task_id: 'task-0' } })
     expect(api.stop.mock.invocationCallOrder[0]).toBeLessThan(
       api.discard.mock.invocationCallOrder[0]!,
     )
@@ -343,51 +340,63 @@ describe('Build stream completion', () => {
     },
   )
 
-  it.each(['scheduled', 'in-flight'] as const)(
-    'does not let a %s refresh overwrite or unlock a newer Build run',
-    async (phase) => {
-      const user = userEvent.setup()
-      await openPersistedBuild()
-      const staleRefresh = createDeferred<ReturnType<typeof createBuildDraft>>()
-      if (phase === 'in-flight') api.getBuildDraft.mockReturnValueOnce(staleRefresh.promise)
-      await send(user, 'build', 'Go')
-      await receive(0, persistedConversationId)
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-      await complete()
-      if (phase === 'in-flight') {
-        await flushBuildRefresh()
-        expect(api.getBuildDraft).toHaveBeenCalledTimes(1)
-      }
+  async function sendSecondBuildTurn() {
+    const originalAsyncWrapper = getConfig().asyncWrapper
+    // RTL's asyncWrapper waits on a timer it only advances through Jest globals.
+    configure({ asyncWrapper: (callback) => callback() })
+    try {
+      const timedUser = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      await act(async () => timedUser.type(chatInput(), 'Next'))
+      await act(async () => timedUser.keyboard('{Enter}'))
+      expect(ssePost).toHaveBeenCalledTimes(2)
+      await receive(1, persistedConversationId, 'Second answer')
+    } finally {
+      configure({ asyncWrapper: originalAsyncWrapper })
+    }
+  }
 
-      const originalAsyncWrapper = getConfig().asyncWrapper
-      // RTL's asyncWrapper waits on a timer it only advances through Jest globals.
-      configure({ asyncWrapper: (callback) => callback() })
-      try {
-        const timedUser = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-        await act(async () => timedUser.type(chatInput(), 'Next'))
-        await act(async () => timedUser.keyboard('{Enter}'))
-        expect(ssePost).toHaveBeenCalledTimes(2)
-        await receive(1, persistedConversationId, 'Second answer')
-      } finally {
-        configure({ asyncWrapper: originalAsyncWrapper })
-      }
+  it('does not let a scheduled refresh overwrite or unlock a newer Build run', async () => {
+    const user = userEvent.setup()
+    await openPersistedBuild()
+    await send(user, 'build', 'Go')
+    await receive(0, persistedConversationId)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await complete()
 
-      if (phase === 'in-flight')
-        await act(async () =>
-          staleRefresh.resolve(createBuildDraft(createSoul('Stale instructions'))),
-        )
-      else {
-        await flushBuildRefresh()
-        expect(api.getBuildDraft).not.toHaveBeenCalled()
-      }
-      expect(promptEditor()).toHaveTextContent('Built instructions')
-      expect(applyButton()).toBeDisabled()
-      expect(discardButton()).toBeDisabled()
-      await complete(1)
-      await flushBuildRefresh()
-      expect(applyButton()).toBeEnabled()
-    },
-  )
+    await sendSecondBuildTurn()
+
+    await flushBuildRefresh()
+    expect(api.getBuildDraft).not.toHaveBeenCalled()
+    expect(promptEditor()).toHaveTextContent('Built instructions')
+    expect(applyButton()).toBeDisabled()
+    expect(discardButton()).toBeDisabled()
+    await complete(1)
+    await flushBuildRefresh()
+    expect(applyButton()).toBeEnabled()
+  })
+
+  it('does not let an in-flight refresh overwrite or unlock a newer Build run', async () => {
+    const user = userEvent.setup()
+    await openPersistedBuild()
+    const staleRefresh = createDeferred<ReturnType<typeof createBuildDraft>>()
+    api.getBuildDraft.mockReturnValueOnce(staleRefresh.promise)
+    await send(user, 'build', 'Go')
+    await receive(0, persistedConversationId)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await complete()
+    await flushBuildRefresh()
+    expect(api.getBuildDraft).toHaveBeenCalledTimes(1)
+
+    await sendSecondBuildTurn()
+
+    await act(async () => staleRefresh.resolve(createBuildDraft(createSoul('Stale instructions'))))
+    expect(promptEditor()).toHaveTextContent('Built instructions')
+    expect(applyButton()).toBeDisabled()
+    expect(discardButton()).toBeDisabled()
+    await complete(1)
+    await flushBuildRefresh()
+    expect(applyButton()).toBeEnabled()
+  })
 
   it('reopens persisted Build history without retaining a previous page action lock', async () => {
     const user = userEvent.setup()

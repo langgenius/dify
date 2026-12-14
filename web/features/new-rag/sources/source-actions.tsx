@@ -22,12 +22,13 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
 import { knowledgeFsRequestFailureMessageKey } from '../knowledge-fs-task-error'
 import { useKnowledgeSpacePermission } from '../space/context'
@@ -64,7 +65,6 @@ export function SourceActions({
   const removeSourceFromList = useSetAtom(removeSourceFromListAtom)
   const canManageSources = useKnowledgeSpacePermission('knowledge_space_document_write')
   const [pendingAction, setPendingAction] = useState<SourceAction>()
-  const [menuOpen, setMenuOpen] = useState(false)
   const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [removeDialogOpen, setRemoveDialogOpen] = useState(false)
   const syncWorkflow = source.syncWorkflow
@@ -78,6 +78,20 @@ export function SourceActions({
   const canToggle = canManageSources && !initializing && !initialWorkflowId
   const syncAction = displayStatus === 'error' ? 'retry' : 'sync'
   const sourceUri = getOpenableSourceUri(source.uri)
+  const spaceApi = consoleQuery.knowledgeFs.spaces.byControlSpaceId
+  const noErrorToast = { meta: { errorToast: false as const } }
+  const { mutateAsync: requestSync } = useMutation(
+    spaceApi.sources.bySourceId.sync.post.mutationOptions(noErrorToast),
+  )
+  const { mutateAsync: requestWorkflowRetry } = useMutation(
+    spaceApi.sourceWorkflows.byRunId.retry.post.mutationOptions(noErrorToast),
+  )
+  const { mutateAsync: requestSourcePatch } = useMutation(
+    spaceApi.sources.bySourceId.patch.mutationOptions(noErrorToast),
+  )
+  const { mutateAsync: requestSourceDelete } = useMutation(
+    spaceApi.sources.bySourceId.delete.mutationOptions(noErrorToast),
+  )
 
   const runAction = async <Result,>(
     action: SourceAction,
@@ -100,9 +114,9 @@ export function SourceActions({
             : (getErrorMessage(error) ?? t(($) => $.sourcesErrorDescription)),
         )
         try {
-          await queryClient.invalidateQueries({
-            queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
-          })
+          await invalidateQueryKeys(queryClient, [
+            consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
+          ])
         } catch {
           return false
         }
@@ -111,10 +125,9 @@ export function SourceActions({
       onAccepted?.(result)
 
       try {
-        await queryClient.invalidateQueries(
-          {
-            queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
-          },
+        await invalidateQueryKeys(
+          queryClient,
+          [consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key()],
           { throwOnError: true },
         )
       } catch {
@@ -139,13 +152,10 @@ export function SourceActions({
     runAction(
       'sync',
       () =>
-        consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.sync.post(
-          {
-            headers: { 'Idempotency-Key': createIdempotencyKey() },
-            params: { control_space_id: knowledgeSpaceId, source_id: source.id },
-          },
-          { context: { silent: true } },
-        ),
+        requestSync({
+          headers: { 'Idempotency-Key': createIdempotencyKey() },
+          params: { control_space_id: knowledgeSpaceId, source_id: source.id },
+        }),
       applyAcceptedWorkflow,
       ensureModelSetupReady,
     )
@@ -158,10 +168,9 @@ export function SourceActions({
     return runAction(
       'sync',
       () =>
-        consoleClient.knowledgeFs.spaces.byControlSpaceId.sourceWorkflows.byRunId.retry.post(
-          { params: { control_space_id: knowledgeSpaceId, run_id: retryWorkflowId } },
-          { context: { silent: true } },
-        ),
+        requestWorkflowRetry({
+          params: { control_space_id: knowledgeSpaceId, run_id: retryWorkflowId },
+        }),
       applyAcceptedWorkflow,
       ensureModelSetupReady,
     )
@@ -172,16 +181,13 @@ export function SourceActions({
       'toggle',
       async () =>
         sourceFromApi(
-          await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.patch(
-            {
-              body: {
-                ...(source.version === undefined ? {} : { expectedVersion: source.version }),
-                status: source.status === 'disabled' ? 'active' : 'disabled',
-              },
-              params: { control_space_id: knowledgeSpaceId, source_id: source.id },
+          await requestSourcePatch({
+            body: {
+              ...(source.version === undefined ? {} : { expectedVersion: source.version }),
+              status: source.status === 'disabled' ? 'active' : 'disabled',
             },
-            { context: { silent: true } },
-          ),
+            params: { control_space_id: knowledgeSpaceId, source_id: source.id },
+          }),
         ),
       (updatedSource) => {
         const nextSyncWorkflow =
@@ -202,13 +208,10 @@ export function SourceActions({
       'edit',
       async () =>
         sourceFromApi(
-          await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.patch(
-            {
-              body: values,
-              params: { control_space_id: knowledgeSpaceId, source_id: source.id },
-            },
-            { context: { silent: true } },
-          ),
+          await requestSourcePatch({
+            body: values,
+            params: { control_space_id: knowledgeSpaceId, source_id: source.id },
+          }),
           { useResponseStatus: true },
         ),
       acceptSourceSnapshot,
@@ -219,23 +222,15 @@ export function SourceActions({
       'remove',
       async () => {
         if (source.version === undefined) throw new Error('Source version is required')
-        return consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.delete(
-          {
-            body: { expectedRevision: source.version },
-            headers: { 'Idempotency-Key': createIdempotencyKey() },
-            params: { control_space_id: knowledgeSpaceId, source_id: source.id },
-            query: { documents: 'keep' },
-          },
-          { context: { silent: true } },
-        )
+        return requestSourceDelete({
+          body: { expectedRevision: source.version },
+          headers: { 'Idempotency-Key': createIdempotencyKey() },
+          params: { control_space_id: knowledgeSpaceId, source_id: source.id },
+          query: { documents: 'keep' },
+        })
       },
       () => removeSourceFromList(source.id),
     )
-
-  const openEditDialog = () => {
-    setMenuOpen(false)
-    setEditDialogOpen(true)
-  }
 
   if (!canEdit && !canRemove && !canSync && !canToggle && !sourceUri) return null
 
@@ -253,7 +248,7 @@ export function SourceActions({
           {tCommon(($) => $['operation.retry'])}
         </Button>
       )}
-      <Menu modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
+      <Menu modal={false}>
         <MenuTrigger
           aria-label={t(($) => $.sourceActions, { ns: 'knowledgeSources', name: source.name })}
           disabled={Boolean(pendingAction)}
@@ -296,7 +291,10 @@ export function SourceActions({
             </MenuLinkItem>
           )}
           {canEdit && (
-            <MenuItem onClick={openEditDialog} className="mb-px h-7 gap-2 px-2 system-sm-medium">
+            <MenuItem
+              onClick={() => setEditDialogOpen(true)}
+              className="mb-px h-7 gap-2 px-2 system-sm-medium"
+            >
               <span aria-hidden className="i-ri-edit-line size-4" />
               {tCommon(($) => $['operation.edit'])}
             </MenuItem>
@@ -326,10 +324,7 @@ export function SourceActions({
                 <MenuSeparator className="my-px" />
               )}
               <MenuItem
-                onClick={() => {
-                  setMenuOpen(false)
-                  setRemoveDialogOpen(true)
-                }}
+                onClick={() => setRemoveDialogOpen(true)}
                 variant="destructive"
                 className="h-7 gap-2 px-2 system-sm-medium"
               >

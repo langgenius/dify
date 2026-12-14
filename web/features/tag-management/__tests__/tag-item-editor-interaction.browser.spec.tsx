@@ -1,44 +1,137 @@
+import type { TagResponse } from '@dify/contracts/api/console/tags/types.gen'
+import type { ReactElement } from 'react'
+import { createInstance } from 'i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
-import { AppToaster } from '@/app/notifications/app-toaster'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { TagItemEditor } from '../tag-item-editor'
+import en from '@/i18n/locales/en-US/common.json'
+import ja from '@/i18n/locales/ja-JP/common.json'
+import zh from '@/i18n/locales/zh-Hans/common.json'
+import { apiError, setupFakeApi } from '@/test/fake-api'
+import { renderWithTags } from '@/test/tag-management'
+import { TagManagementDialog } from '../tag-management-dialog'
+import { TagSelector } from '../tag-selector'
 
+vi.unmock('react-i18next')
+
+const locales = { 'en-US': en, 'ja-JP': ja, 'zh-Hans': zh }
+const duplicateNameError = () =>
+  apiError({ status: 400, code: 'invalid_param', message: 'Tag name already exists' })
+const original: TagResponse = {
+  id: '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b',
+  name: 'Original',
+  type: 'agent',
+  binding_count: '2',
+}
+let saved = original
+const fake = setupFakeApi(() => ({
+  console: {
+    tags: {
+      get: () => [saved],
+      post: ({ body }) => ({ id: 'new-tag', ...body }),
+      byTagId: {
+        patch: ({ body }) => {
+          saved = { ...saved, ...body }
+          return saved
+        },
+      },
+    },
+  },
+}))
+
+async function renderLocalized(language: keyof typeof locales, ui: ReactElement) {
+  const i18n = createInstance()
+  await i18n.init({
+    lng: language,
+    resources: { [language]: { common: locales[language] } },
+    keySeparator: false,
+  })
+  return renderWithTags(ui, [original], ['agent.tag.manage'], i18n)
+}
+
+beforeEach(() => {
+  saved = original
+})
 afterEach(() => {
-  vi.restoreAllMocks()
   toast.dismiss()
 })
 
-it('shows one business error per failed rename, including a retry through the real transport', async () => {
-  const network = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-    const request = input instanceof Request ? input : new Request(String(input))
-    if (!request.url.endsWith('/tags/tag-1') || request.method !== 'PATCH')
-      throw new Error(`Unexpected request: ${request.method} ${request.url}`)
-    return Response.json({ message: 'Tag name already exists' }, { status: 400 })
-  })
-  const { wrapper: Wrapper } = createConsoleQueryWrapper()
-  await render(
-    <Wrapper>
-      <TagItemEditor tag={{ id: 'tag-1', name: 'Original', type: 'app', binding_count: '0' }} />
-      <AppToaster />
-    </Wrapper>,
-  )
+async function assertConflictNotification(
+  dialog: ReturnType<typeof page.getByRole>,
+  input: ReturnType<typeof page.getByRole>,
+  expected: string,
+  notificationsLabel: string,
+) {
+  await input.fill('Finance')
+  await userEvent.keyboard('{Enter}')
+  const notifications = page.getByRole('region', { name: notificationsLabel })
+  await expect.element(notifications.getByRole('dialog', { name: expected })).toBeVisible()
+  await expect.element(dialog.getByText(expected, { exact: true })).not.toBeInTheDocument()
+  await expect.element(input).toHaveAttribute('aria-invalid', 'true')
+  await expect.element(input).toHaveValue('Finance')
+  expect(notifications.getByRole('dialog').all()).toHaveLength(1)
+}
 
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    await page.getByRole('button', { name: 'common.operation.edit Original' }).click()
-    await page.getByRole('textbox', { name: 'common.operation.rename Original' }).fill('Renamed')
-    await userEvent.tab()
-    await expect.element(page.getByRole('textbox')).not.toBeInTheDocument()
-    await expect.element(page.getByText('Tag name already exists', { exact: true })).toBeVisible()
-    await page.getByRole('dialog', { name: 'Tag name already exists' }).hover()
-    // A second transport notification would expose a second independently dismissible card.
-    await expect.element(page.getByRole('button', { name: 'Close notification' })).toBeVisible()
-    expect(page.getByRole('button', { name: 'Close notification' }).all()).toHaveLength(1)
-    expect(network).toHaveBeenCalledTimes(attempt)
-    await page.getByRole('button', { name: 'Close notification' }).click()
-    await expect
-      .element(page.getByText('Tag name already exists', { exact: true }))
-      .not.toBeInTheDocument()
-  }
+it('shows one ja-JP error notification for a create conflict and accepts a correction', async () => {
+  const language = 'ja-JP'
+  const expected = '同じ名前のタグがすでに存在します。'
+  const common = locales[language]
+  fake.console.tags.post.mockRejectedValueOnce(duplicateNameError())
+  await renderLocalized(language, <TagManagementDialog type="agent" show onClose={() => {}} />)
+  const dialog = page.getByRole('dialog', { name: common['tag.manageTags'] })
+  const input = dialog.getByRole('textbox', { name: common['tag.addNew'] })
+  await assertConflictNotification(dialog, input, expected, common['toast.notifications'])
+
+  await input.fill('Corrected')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(input).toHaveValue('')
+  await expect.element(dialog.getByText('Original', { exact: true })).toBeVisible()
+  expect(fake.console.tags.post).toHaveBeenCalledTimes(2)
+  await expect.element(dialog.getByText('2', { exact: true })).toBeVisible()
+})
+
+it.each([
+  {
+    language: 'zh-Hans',
+    expected: '已存在同名标签。',
+  },
+  {
+    language: 'en-US',
+    expected: 'A tag with this name already exists.',
+  },
+] as const)(
+  'shows one $language error notification for a rename conflict and accepts a correction',
+  async ({ language, expected }) => {
+    const common = locales[language]
+    fake.console.tags.byTagId.patch.mockRejectedValueOnce(duplicateNameError())
+    await renderLocalized(language, <TagManagementDialog type="agent" show onClose={() => {}} />)
+    const dialog = page.getByRole('dialog', { name: common['tag.manageTags'] })
+    await dialog.getByRole('button', { name: `${common['operation.edit']} Original` }).click()
+    const input = dialog.getByRole('textbox', { name: `${common['operation.rename']} Original` })
+    await assertConflictNotification(dialog, input, expected, common['toast.notifications'])
+
+    await input.fill('Corrected')
+    await userEvent.keyboard('{Enter}')
+    await expect.element(dialog.getByText('Corrected', { exact: true })).toBeVisible()
+    expect(fake.console.tags.byTagId.patch).toHaveBeenCalledTimes(2)
+    await expect.element(dialog.getByText('2', { exact: true })).toBeVisible()
+  },
+)
+
+it('shows a single Japanese notification when creating from a card races a concurrent creation', async () => {
+  fake.console.tags.post.mockRejectedValueOnce(duplicateNameError())
+  await renderLocalized(
+    'ja-JP',
+    <TagSelector type="agent" targetId="agent-1" value={[original]} canBindOrUnbindTags />,
+  )
+  await page.getByRole('combobox', { name: 'Original' }).click()
+  await page.getByRole('combobox', { name: ja['tag.selectorPlaceholder'] }).fill('Finance')
+  await page.getByRole('option', { name: /Finance/ }).click()
+  const notifications = page.getByRole('region', { name: ja['toast.notifications'] })
+  await expect
+    .element(notifications.getByRole('dialog', { name: '同じ名前のタグがすでに存在します。' }))
+    .toBeVisible()
+  expect(notifications.getByRole('dialog').all()).toHaveLength(1)
+  expect(fake.console.tags.post).toHaveBeenCalledExactlyOnceWith({
+    body: { name: 'Finance', type: 'agent' },
+  })
 })

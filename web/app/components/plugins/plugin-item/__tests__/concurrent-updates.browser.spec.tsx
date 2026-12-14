@@ -1,10 +1,11 @@
 import type { GitHubRepoReleaseResponse } from '../../types'
-import { act } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { setupFakeApi } from '@/test/fake-api'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { act } from '@/test/react-act'
 import { fetchReleases } from '../../install-plugin/hooks'
 import InstallPluginMenu from '../../plugin-page/install-plugin-menu'
 import { PluginCategoryEnum } from '../../types'
@@ -16,31 +17,30 @@ vi.mock('../../install-plugin/hooks', async (importOriginal) => ({
   fetchReleases: vi.fn(),
 }))
 
-// boundary: Isolate workspace model queries and plugin cache refreshes from the dialog lifecycle.
-vi.mock('../../install-plugin/hooks/use-refresh-plugin-list', () => ({
-  default: () => ({ refreshPluginList: vi.fn() }),
-}))
+setupFakeApi({
+  console: {
+    workspaces: {
+      current: { models: { modelTypes: { byModelType: { get: () => ({ data: [] }) } } } },
+    },
+  },
+})
 
 function PluginUpdateAction({ name }: { name: string }) {
   return (
     <Action
       author="owner"
-      installationId={name}
       pluginUniqueIdentifier={`owner/${name}@1.0.0`}
       pluginName={name}
       category={PluginCategoryEnum.tool}
-      usedInApps={0}
       isShowFetchNewVersion
       isShowDelete={false}
       isShowInfo={false}
-      onDelete={() => {}}
       meta={{ repo: `owner/${name}`, version: '1.0.0', package: 'plugin.difypkg' }}
     />
   )
 }
 
 it('shows only the last card selected when GitHub update checks finish out of order', async () => {
-  onTestFinished(guardUnexpectedFetch())
   const first = createDeferred<GitHubRepoReleaseResponse[]>()
   vi.mocked(fetchReleases)
     .mockReturnValueOnce(first.promise)
@@ -73,18 +73,24 @@ it('shows only the last card selected when GitHub update checks finish out of or
   await expect.element(dialog).not.toBeInTheDocument()
 })
 
-it('discards a pending update check when the user chooses a local install', async () => {
-  onTestFinished(guardUnexpectedFetch())
-  const release = createDeferred<GitHubRepoReleaseResponse[]>()
-  vi.mocked(fetchReleases).mockReturnValueOnce(release.promise)
-  const { wrapper } = createConsoleQueryWrapper()
+async function renderWithInstallMenu() {
+  const { wrapper } = createConsoleQueryWrapper({
+    features: { plugin_github_install_enabled: true, plugin_local_package_install_enabled: true },
+  })
+  const { wrapper: UrlProvider } = createNuqsTestWrapper()
   await render(
-    <>
+    <UrlProvider>
       <PluginUpdateAction name="first" />
       <InstallPluginMenu onSwitchToMarketplaceTab={() => {}} />
-    </>,
+    </UrlProvider>,
     { wrapper },
   )
+}
+
+it('discards a pending update check when the user chooses a local install', async () => {
+  const release = createDeferred<GitHubRepoReleaseResponse[]>()
+  vi.mocked(fetchReleases).mockReturnValueOnce(release.promise)
+  await renderWithInstallMenu()
   await page.getByRole('button', { name: 'plugin.action.checkForUpdates' }).click()
   await page.getByRole('button', { name: 'plugin.installPlugin' }).click()
   await page.getByRole('menuitem', { name: 'plugin.source.local' }).click()
@@ -95,17 +101,9 @@ it('discards a pending update check when the user chooses a local install', asyn
 })
 
 it('keeps a fresh GitHub install active when an earlier update check resolves', async () => {
-  onTestFinished(guardUnexpectedFetch())
   const release = createDeferred<GitHubRepoReleaseResponse[]>()
   vi.mocked(fetchReleases).mockReturnValueOnce(release.promise)
-  const { wrapper } = createConsoleQueryWrapper()
-  await render(
-    <>
-      <PluginUpdateAction name="first" />
-      <InstallPluginMenu onSwitchToMarketplaceTab={() => {}} />
-    </>,
-    { wrapper },
-  )
+  await renderWithInstallMenu()
   await page.getByRole('button', { name: 'plugin.action.checkForUpdates' }).click()
   const trigger = page.getByRole('button', { name: 'plugin.installPlugin' })
   await trigger.click()

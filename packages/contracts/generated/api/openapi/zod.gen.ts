@@ -279,6 +279,16 @@ export const zAppDslImportPayload = z.object({
 })
 
 /**
+ * AppFileMaxBytes
+ */
+export const zAppFileMaxBytes = z.object({
+  audio: z.int(),
+  image: z.int(),
+  other: z.int(),
+  video: z.int(),
+})
+
+/**
  * AppInfo
  */
 export const zAppInfo = z.object({
@@ -517,6 +527,120 @@ export const zCustomModelRow = z.object({
 })
 
 /**
+ * DatasetDetailResponse
+ */
+export const zDatasetDetailResponse = z.object({
+  created_at: z.int(),
+  description: z.string().nullable(),
+  embedding_model: z.string().nullable(),
+  embedding_model_provider: z.string().nullable(),
+  external_knowledge_api_id: z.string().nullable(),
+  external_knowledge_id: z.string().nullable(),
+  id: z.string(),
+  indexing_technique: z.string().nullable(),
+  name: z.string(),
+  partial_member_list: z.array(z.string()).nullish(),
+  permission: z.string(),
+  provider: z.string(),
+  retrieval_model: z.record(z.string(), z.unknown()).nullable(),
+  updated_at: z.int(),
+})
+
+/**
+ * DatasetIndexingTechnique
+ *
+ * How a knowledge base indexes its documents.
+ */
+export const zDatasetIndexingTechnique = z.enum(['economy', 'high_quality'])
+
+/**
+ * DatasetListQuery
+ */
+export const zDatasetListQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).optional().default(1),
+  query: z.string().optional().default(''),
+})
+
+/**
+ * DatasetPartialMemberPayload
+ */
+export const zDatasetPartialMemberPayload = z.object({
+  user_id: z.uuid(),
+})
+
+/**
+ * DatasetPermission
+ *
+ * Who can reach a knowledge base.
+ */
+export const zDatasetPermission = z.enum(['all_team_members', 'only_me', 'partial_members'])
+
+/**
+ * DatasetProvider
+ *
+ * Whether the knowledge base indexes locally or proxies an external knowledge API.
+ */
+export const zDatasetProvider = z.enum(['external', 'vendor'])
+
+/**
+ * DatasetCreatePayload
+ */
+export const zDatasetCreatePayload = z.object({
+  description: z.string().max(400).optional().default(''),
+  embedding_model: z.string().nullish(),
+  embedding_model_provider: z.string().nullish(),
+  external_knowledge_api_id: z.string().nullish(),
+  external_knowledge_id: z.string().nullish(),
+  indexing_technique: zDatasetIndexingTechnique.nullish(),
+  name: z.string().min(1).max(40),
+  permission: zDatasetPermission.nullish(),
+  provider: zDatasetProvider.optional().default('vendor'),
+  retrieval_model: z.record(z.string(), z.unknown()).nullish(),
+})
+
+/**
+ * DatasetResponse
+ */
+export const zDatasetResponse = z.object({
+  created_at: z.int(),
+  description: z.string().nullable(),
+  embedding_model: z.string().nullable(),
+  embedding_model_provider: z.string().nullable(),
+  external_knowledge_api_id: z.string().nullable(),
+  external_knowledge_id: z.string().nullable(),
+  id: z.string(),
+  indexing_technique: z.string().nullable(),
+  name: z.string(),
+  permission: z.string(),
+  provider: z.string(),
+  retrieval_model: z.record(z.string(), z.unknown()).nullable(),
+  updated_at: z.int(),
+})
+
+/**
+ * DatasetUpdatePayload
+ *
+ * Patchable knowledge-base settings.
+ *
+ * Indexing settings are fixed after creation: `indexing_technique`,
+ * `embedding_model`, and `embedding_model_provider` rebuild the whole index, so
+ * they are absent here and rejected as unknown fields.
+ */
+export const zDatasetUpdatePayload = z.object({
+  description: z.string().max(400).nullish(),
+  external_knowledge_api_id: z.string().min(1).optional(),
+  external_knowledge_id: z.string().min(1).optional(),
+  external_retrieval_model: z.record(z.string(), z.unknown()).nullish(),
+  icon_info: z.record(z.string(), z.unknown()).nullish(),
+  name: z.string().min(1).max(40).optional(),
+  partial_member_list: z.array(zDatasetPartialMemberPayload).nullish(),
+  permission: zDatasetPermission.nullish(),
+  retrieval_model: z.record(z.string(), z.unknown()).nullish(),
+  summary_index_setting: z.record(z.string(), z.unknown()).nullish(),
+})
+
+/**
  * DefaultModelPayload
  */
 export const zDefaultModelPayload = z.object({
@@ -616,6 +740,118 @@ export const zDeviceMutateResponse = z.object({
 export const zDevicePollRequest = z.object({
   client_id: z.string(),
   device_code: z.string(),
+})
+
+/**
+ * DocumentDisplayStatus
+ *
+ * Public document status shared with the legacy service API.
+ */
+export const zDocumentDisplayStatus = z.enum([
+  'archived',
+  'available',
+  'disabled',
+  'error',
+  'indexing',
+  'paused',
+  'queuing',
+])
+
+/**
+ * DocumentBatchItem
+ */
+export const zDocumentBatchItem = z.object({
+  completed_segments: z.int().nullable(),
+  display_status: zDocumentDisplayStatus.nullable(),
+  error: z.string().nullable(),
+  id: z.string(),
+  total_segments: z.int().nullable(),
+})
+
+/**
+ * DocumentForm
+ *
+ * Chunking shape of a document.
+ */
+export const zDocumentForm = z.enum(['hierarchical_model', 'qa_model', 'text_model'])
+
+/**
+ * DocumentCreateByTextPayload
+ */
+export const zDocumentCreateByTextPayload = z.object({
+  doc_form: zDocumentForm.nullish(),
+  doc_language: z.string().nullish(),
+  embedding_model: z.string().nullish(),
+  embedding_model_provider: z.string().nullish(),
+  indexing_technique: zDatasetIndexingTechnique.nullish(),
+  name: z.string().min(1),
+  process_rule: z.record(z.string(), z.unknown()).nullish(),
+  retrieval_model: z.record(z.string(), z.unknown()).nullish(),
+  text: z.string().min(1),
+})
+
+/**
+ * DocumentIndexingStatusResponse
+ */
+export const zDocumentIndexingStatusResponse = z.object({
+  batch: z.string(),
+  display_status: zDocumentDisplayStatus,
+  documents: z.array(zDocumentBatchItem),
+  error: z.string().nullable(),
+})
+
+/**
+ * DocumentListQuery
+ */
+export const zDocumentListQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).optional().default(1),
+  query: z.string().optional().default(''),
+})
+
+/**
+ * DocumentResponse
+ */
+export const zDocumentResponse = z.object({
+  archived: z.boolean(),
+  completed_at: z.int().nullable(),
+  created_at: z.int().nullable(),
+  data_source_type: z.string().nullable(),
+  dataset_id: z.string(),
+  display_status: zDocumentDisplayStatus.nullable(),
+  doc_form: z.string().nullable(),
+  doc_language: z.string().nullable(),
+  document_process_rule: z.record(z.string(), z.unknown()).nullable(),
+  enabled: z.boolean(),
+  error: z.string().nullable(),
+  id: z.string(),
+  name: z.string(),
+  updated_at: z.int().nullable(),
+})
+
+/**
+ * DocumentAndBatchResponse
+ */
+export const zDocumentAndBatchResponse = z.object({
+  batch: z.string(),
+  document: zDocumentResponse,
+})
+
+/**
+ * DocumentUpdateByTextPayload
+ */
+export const zDocumentUpdateByTextPayload = z.object({
+  doc_form: zDocumentForm.nullish(),
+  name: z.string().nullish(),
+  process_rule: z.record(z.string(), z.unknown()).nullish(),
+  text: z.string().nullish(),
+})
+
+/**
+ * DocumentUpdateResponse
+ */
+export const zDocumentUpdateResponse = z.object({
+  document: zDocumentResponse,
 })
 
 /**
@@ -857,6 +1093,30 @@ export const zCredentialWriteResponse = z.object({
 })
 
 /**
+ * DatasetListResponse
+ */
+export const zDatasetListResponse = z.object({
+  data: z.array(zDatasetResponse),
+  has_more: z.boolean(),
+  hints: z.array(zHint).optional(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
+ * DocumentListResponse
+ */
+export const zDocumentListResponse = z.object({
+  data: z.array(zDocumentResponse),
+  has_more: z.boolean(),
+  hints: z.array(zHint).optional(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
  * DslCheckResponse
  */
 export const zDslCheckResponse = z.object({
@@ -971,6 +1231,34 @@ export const zInvalidInputError = zErrorBody.and(
     status: z.literal(400),
   }),
 )
+
+/**
+ * JobStatus
+ */
+export const zJobStatus = z.enum(['failed', 'paused', 'running', 'stopped', 'succeeded'])
+
+/**
+ * JobState
+ */
+export const zJobState = z.object({
+  answer: z.string().nullish(),
+  conversation_id: z.string().nullish(),
+  error: z.string().nullish(),
+  hints: z.array(zHint).optional(),
+  id: z.string(),
+  message_id: z.string().nullish(),
+  note: z.string().nullish(),
+  outputs: z.record(z.string(), z.unknown()).nullish(),
+  run_id: z.string().nullish(),
+  status: zJobStatus,
+})
+
+/**
+ * JobWaitQuery
+ */
+export const zJobWaitQuery = z.object({
+  wait_seconds: z.int().gte(0).lte(10).optional().default(10),
+})
 
 export const zJsonValue = z.unknown()
 
@@ -1725,17 +2013,23 @@ export const zOpenApiErrorCode = z.enum([
   'credential_invalid',
   'credential_not_found',
   'credential_oauth_only',
+  'download_link_expired',
   'draft_changed',
   'draft_not_found',
   'dsl_invalid',
+  'end_user_auth_in_trigger_workflow',
+  'end_user_auth_in_workflow_tool',
   'env_variable_not_found',
   'file_extension_blocked',
   'file_too_large',
+  'file_transfers_disabled',
   'filename_not_exists',
   'forbidden',
   'form_not_found',
   'internal_server_error',
   'invalid_param',
+  'job_not_found',
+  'job_not_supported',
   'knowledge_fs_access_denied',
   'knowledge_fs_conflict',
   'knowledge_fs_invalid_request',
@@ -1759,6 +2053,7 @@ export const zOpenApiErrorCode = z.enum([
   'plugin_install_forbidden',
   'plugin_not_installed',
   'plugin_service_unavailable',
+  'private_app_access_denied',
   'provider_not_found',
   'provider_not_initialize',
   'provider_quota_exceeded',
@@ -1777,13 +2072,25 @@ export const zOpenApiErrorCode = z.enum([
   'skill_request_rejected',
   'skill_version_not_found',
   'skills_disabled',
+  'test_credentials_not_ready',
   'too_many_files',
   'too_many_requests',
+  'transfers_busy',
   'trigger_workflow_service_mode_unavailable',
   'unauthorized',
   'unknown',
   'unsupported_file_type',
   'unsupported_media_type',
+  'upload_already_received',
+  'upload_archive_invalid',
+  'upload_field_too_long',
+  'upload_is_a_folder',
+  'upload_is_one_file',
+  'upload_link_expired',
+  'upload_not_a_zip',
+  'upload_not_found',
+  'upload_not_received',
+  'upload_too_large',
   'version_not_found',
   'version_not_restorable',
   'webapp_access_mode_console_only',
@@ -2349,7 +2656,12 @@ export const zSkillVersionListResponse = z.object({
 /**
  * SubjectType
  */
-export const zSubjectType = z.enum(['account', 'external_sso', 'resource_access'])
+export const zSubjectType = z.enum([
+  'account',
+  'external_sso',
+  'knowledge_agent',
+  'resource_access',
+])
 
 /**
  * SupportedAppType
@@ -2384,7 +2696,7 @@ export const zAppListQuery = z.object({
   mode: zSupportedAppType.nullish(),
   name: z.string().max(200).nullish(),
   page: z.int().gte(1).optional().default(1),
-  workspace_id: z.uuid(),
+  workspace_id: z.uuid().nullish(),
 })
 
 /**
@@ -2660,6 +2972,66 @@ export const zToolListQuery = z.object({
   provider: z.string().nullish(),
   provider_type: zToolSource.nullish(),
   query: z.string().optional().default(''),
+})
+
+/**
+ * TransferredFile
+ */
+export const zTransferredFile = z.object({
+  download_before: z.string(),
+  download_url: z.string(),
+  expires_at: z.string(),
+  id: z.string(),
+  name: z.string(),
+  sha256: z.string(),
+  size: z.int(),
+})
+
+/**
+ * FileResultResponse
+ */
+export const zFileResultResponse = z.object({
+  file: zTransferredFile,
+})
+
+/**
+ * UploadCommands
+ */
+export const zUploadCommands = z.object({
+  powershell: z.string(),
+  sh: z.string(),
+})
+
+/**
+ * UploadPreparePayload
+ */
+export const zUploadPreparePayload = z.object({
+  folder: z.boolean().optional().default(false),
+})
+
+/**
+ * UploadPrepared
+ */
+export const zUploadPrepared = z.object({
+  app_file_max_bytes: zAppFileMaxBytes,
+  expires_at: z.string(),
+  id: z.string(),
+  max_bytes: z.int(),
+  upload_before: z.string(),
+  upload_commands: zUploadCommands,
+  upload_url: z.string(),
+})
+
+/**
+ * UploadReceived
+ */
+export const zUploadReceived = z.object({
+  expires_at: z.string(),
+  id: z.string(),
+  name: z.string(),
+  next: z.string(),
+  sha256: z.string(),
+  size: z.int(),
 })
 
 /**
@@ -3237,7 +3609,7 @@ export const zGetAppsQuery = z.object({
   mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']).optional(),
   name: z.string().max(200).optional(),
   page: z.int().gte(1).optional().default(1),
-  workspace_id: z.uuid(),
+  workspace_id: z.uuid().optional(),
 })
 
 /**
@@ -3274,7 +3646,7 @@ export const zPostAppsByAppIdAdvancedChatRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdAdvancedChatRunResponse = zEventStreamResponse
 
@@ -3433,7 +3805,7 @@ export const zPostAppsByAppIdChatRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdChatRunResponse = zEventStreamResponse
 
@@ -3444,7 +3816,7 @@ export const zPostAppsByAppIdCompletionRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdCompletionRunResponse = zEventStreamResponse
 
@@ -3477,7 +3849,7 @@ export const zPostAppsByAppIdDraftAdvancedChatRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdDraftAdvancedChatRunResponse = zEventStreamResponse
 
@@ -3501,7 +3873,7 @@ export const zPostAppsByAppIdDraftWorkflowRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdDraftWorkflowRunResponse = zEventStreamResponse
 
@@ -3582,6 +3954,30 @@ export const zPostAppsByAppIdHumanInputFormsByFormTokenSubmitPath = z.object({
  * Form submitted
  */
 export const zPostAppsByAppIdHumanInputFormsByFormTokenSubmitResponse = zFormSubmitResponse
+
+export const zPostAppsByAppIdJobsByJobIdStopPath = z.object({
+  app_id: z.string(),
+  job_id: z.string(),
+})
+
+/**
+ * Job state
+ */
+export const zPostAppsByAppIdJobsByJobIdStopResponse = zJobState
+
+export const zGetAppsByAppIdJobsByJobIdWaitPath = z.object({
+  app_id: z.string(),
+  job_id: z.string(),
+})
+
+export const zGetAppsByAppIdJobsByJobIdWaitQuery = z.object({
+  wait_seconds: z.int().gte(0).lte(10).optional().default(10),
+})
+
+/**
+ * Job state
+ */
+export const zGetAppsByAppIdJobsByJobIdWaitResponse = zJobState
 
 export const zGetAppsByAppIdReleaseCheckPath = z.object({
   app_id: z.string(),
@@ -3913,7 +4309,7 @@ export const zPostAppsByAppIdWorkflowRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdWorkflowRunResponse = zEventStreamResponse
 
@@ -3927,6 +4323,11 @@ export const zPostAppsByAppIdPublishPath = z.object({
  * Published
  */
 export const zPostAppsByAppIdPublishResponse = zPublishResponse
+
+/**
+ * Success
+ */
+export const zPostMcpResponse = z.record(z.string(), z.unknown())
 
 /**
  * Node types
@@ -4003,6 +4404,31 @@ export const zGetPermittedExternalAppsByAppIdQuery = z.object({
  * Permitted external app description
  */
 export const zGetPermittedExternalAppsByAppIdResponse = zAppDescribeResponse
+
+export const zPostTransfersBody = zUploadPreparePayload
+
+/**
+ * Upload prepared
+ */
+export const zPostTransfersResponse = zUploadPrepared
+
+export const zGetTransfersByTransferIdPath = z.object({
+  transfer_id: z.string(),
+})
+
+/**
+ * Success
+ */
+export const zGetTransfersByTransferIdResponse = z.record(z.string(), z.unknown())
+
+export const zPostTransfersByTransferIdPath = z.object({
+  transfer_id: z.string(),
+})
+
+/**
+ * Success
+ */
+export const zPostTransfersByTransferIdResponse = z.record(z.string(), z.unknown())
 
 export const zGetWorkspacesQuery = z.object({
   limit: z.int().gte(1).lte(100).optional().default(20),
@@ -4136,6 +4562,146 @@ export const zPostWorkspacesByWorkspaceIdAppsWorkflowPath = z.object({
  * Created
  */
 export const zPostWorkspacesByWorkspaceIdAppsWorkflowResponse = zCreatedAppResponse
+
+export const zGetWorkspacesByWorkspaceIdDatasetsPath = z.object({
+  workspace_id: z.string(),
+})
+
+export const zGetWorkspacesByWorkspaceIdDatasetsQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).optional().default(1),
+  query: z.string().optional().default(''),
+})
+
+/**
+ * Knowledge bases
+ */
+export const zGetWorkspacesByWorkspaceIdDatasetsResponse = zDatasetListResponse
+
+export const zPostWorkspacesByWorkspaceIdDatasetsBody = zDatasetCreatePayload
+
+export const zPostWorkspacesByWorkspaceIdDatasetsPath = z.object({
+  workspace_id: z.string(),
+})
+
+/**
+ * Knowledge base created
+ */
+export const zPostWorkspacesByWorkspaceIdDatasetsResponse = zDatasetResponse
+
+export const zDeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdPath = z.object({
+  dataset_id: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Knowledge base deleted
+ */
+export const zDeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdResponse = zSimpleResultResponse
+
+export const zGetWorkspacesByWorkspaceIdDatasetsByDatasetIdPath = z.object({
+  dataset_id: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Knowledge base
+ */
+export const zGetWorkspacesByWorkspaceIdDatasetsByDatasetIdResponse = zDatasetDetailResponse
+
+export const zPatchWorkspacesByWorkspaceIdDatasetsByDatasetIdBody = zDatasetUpdatePayload
+
+export const zPatchWorkspacesByWorkspaceIdDatasetsByDatasetIdPath = z.object({
+  dataset_id: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Knowledge base updated
+ */
+export const zPatchWorkspacesByWorkspaceIdDatasetsByDatasetIdResponse = zDatasetDetailResponse
+
+export const zGetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchPath = z.object({
+  batch: z.string(),
+  dataset_id: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Indexing statuses
+ */
+export const zGetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchResponse =
+  zDocumentIndexingStatusResponse
+
+export const zGetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsPath = z.object({
+  dataset_id: z.string(),
+  workspace_id: z.string(),
+})
+
+export const zGetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).optional().default(1),
+  query: z.string().optional().default(''),
+})
+
+/**
+ * Documents
+ */
+export const zGetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsResponse = zDocumentListResponse
+
+export const zDeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdPath = z.object({
+  dataset_id: z.string(),
+  document_id: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Document deleted
+ */
+export const zDeleteWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdResponse =
+  zSimpleResultResponse
+
+export const zGetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdPath = z.object({
+  dataset_id: z.string(),
+  document_id: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Document
+ */
+export const zGetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdResponse =
+  zDocumentResponse
+
+export const zPostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextBody =
+  zDocumentUpdateByTextPayload
+
+export const zPostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextPath =
+  z.object({
+    dataset_id: z.string(),
+    document_id: z.string(),
+    workspace_id: z.string(),
+  })
+
+/**
+ * Document updated
+ */
+export const zPostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextResponse =
+  zDocumentUpdateResponse
+
+export const zPostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextBody =
+  zDocumentCreateByTextPayload
+
+export const zPostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextPath = z.object({
+  dataset_id: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Document created
+ */
+export const zPostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextResponse =
+  zDocumentAndBatchResponse
 
 export const zGetWorkspacesByWorkspaceIdDefaultModelsByModelTypePath = z.object({
   model_type: z.string(),

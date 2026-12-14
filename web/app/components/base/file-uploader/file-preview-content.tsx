@@ -11,9 +11,10 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import dynamic from 'next/dynamic'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { useObjectUrl } from '@/hooks/use-object-url'
 
 const PdfPreview = dynamic(() => import('./pdf-preview').then((module) => module.PdfPreview), {
   ssr: false,
@@ -32,16 +33,9 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
   const closeRef = useRef<HTMLButtonElement>(null)
   const [source] = useState(() => ({
     url: file.url || file.base64Url,
-    originalFile: file.originalFile,
+    blob: file.url || file.base64Url ? undefined : file.originalFile?.slice(),
   }))
-  const [objectUrl, setObjectUrl] = useState<string>()
-  useEffect(() => {
-    if (source.url || !source.originalFile) return
-    const url = URL.createObjectURL(source.originalFile.slice())
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Allocate Blob URLs after commit and pair them with Effect cleanup.
-    setObjectUrl(url)
-    return () => URL.revokeObjectURL(url)
-  }, [source])
+  const objectUrl = useObjectUrl(source.blob)
   const url = source.url || objectUrl
 
   return (
@@ -59,11 +53,13 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
         {url && kind === 'audio' && (
           <audio controls title={file.name} autoPlay={false} preload="metadata">
             <source type="audio/mpeg" src={url} className="max-h-full max-w-full" />
+            <track kind="captions" />
           </audio>
         )}
         {url && kind === 'video' && (
           <video controls title={file.name} autoPlay={false} preload="metadata">
             <source type="video/mp4" src={url} className="max-h-full max-w-full" />
+            <track kind="captions" />
           </video>
         )}
         {url && kind === 'pdf' && <PdfPreview url={url} popupRef={popupRef} />}
@@ -73,9 +69,9 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
               ref={closeRef}
               size="lg"
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              className="absolute inset-e-6 top-6 rounded-lg bg-white/8 backdrop-blur-[2px]"
+              className="absolute inset-e-6 top-6 border border-white/15 bg-black/75 text-text-primary-on-surface backdrop-blur-sm hover:border-white/30 hover:bg-black/90 hover:text-text-primary-on-surface"
             >
-              <span className="i-ri-close-line size-4 text-gray-500" aria-hidden />
+              <span className="i-ri-close-line size-4" aria-hidden />
             </IconButton>
           }
         />

@@ -9,10 +9,12 @@ import {
 } from '@/app/components/header/account-setting/query-params'
 import AccountSection from '@/app/components/main-nav/components/account-section'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { installFakeApi } from '@/test/fake-api'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import AccountMenu from '../index'
 
-vi.mock('@/service/use-common', () => ({ useLogout: () => ({ mutate: vi.fn() }) }))
+// The menu journeys never sign out; any request they make fails the test.
+beforeEach(() => onTestFinished(installFakeApi({})))
 
 // The settings contents are outside the menu's focus contract; retain a real destination dialog.
 function PreferencesDestination() {
@@ -67,7 +69,11 @@ it.each(['ltr', 'rtl'] as const)(
             <NuqsProvider>
               <div style={{ marginInline: 'auto', paddingTop: 300, width: 240 }}>
                 <AccountMenu
-                  trigger={({ ariaLabel }) => <button aria-label={ariaLabel}>Account</button>}
+                  trigger={({ ariaLabel }) => (
+                    <button type="button" aria-label={ariaLabel}>
+                      Account
+                    </button>
+                  )}
                 />
               </div>
             </NuqsProvider>
@@ -137,6 +143,7 @@ it.each(['keyboard', 'pointer'])(
     await userEvent.keyboard('{Escape}')
     await expect.element(trigger).toHaveFocus()
     expect(trigger.element().matches(':focus-visible')).toBe(true)
-    expect(getComputedStyle(trigger.element()).boxShadow).not.toBe('none')
+    expect(getComputedStyle(trigger.element()).outlineStyle).toBe('solid')
+    expect(getComputedStyle(trigger.element()).outlineWidth).toBe('2px')
   },
 )

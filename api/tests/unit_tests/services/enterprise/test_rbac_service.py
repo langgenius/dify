@@ -1253,7 +1253,7 @@ class TestKnowledgeFSRoleMutations:
 
 class TestKnowledgeFSPermissions:
     def test_batch_get_returns_empty_without_remote_call(self, transport: RBACTransport) -> None:
-        assert svc.RBACService.KnowledgeFSPermissions.batch_get("tenant-1", "acct-1", [], session=None) == {}  # type: ignore[arg-type]
+        assert svc.RBACService.KnowledgeFSPermissions.batch_get("tenant-1", "acct-1", []) == {}
         assert transport.requests == []
 
     def test_batch_get_uses_full_legacy_permissions_when_rbac_disabled(
@@ -1264,7 +1264,6 @@ class TestKnowledgeFSPermissions:
             "tenant-1",
             "acct-1",
             ["control-1", "control-2"],
-            session=None,  # type: ignore[arg-type]
         )
 
         assert transport.requests == []
@@ -1294,7 +1293,6 @@ class TestKnowledgeFSPermissions:
             "tenant-1",
             "acct-1",
             ["control-1", "control-2"],
-            session=None,  # type: ignore[arg-type]
         )
 
         call = _call_args(transport)
@@ -1402,6 +1400,22 @@ class TestCreatorDatasetAccess:
         svc.try_sync_creator_access_policy_member_bindings("tenant-1", "creator-1", "dataset", "dataset-1")
         assert mock_send.call_count == (1 if failure_stage == "sync" else 2)
         assert "Failed to sync creator access" in caplog.text
+
+    @pytest.mark.parametrize("failure_stage", ["sync", "append"])
+    def test_strict_remote_failures_propagate(
+        self,
+        mock_send: MagicMock,
+        config_overrides: Callable[..., None],
+        failure_stage: str,
+    ) -> None:
+        config_overrides(RBAC_ENABLED=True)
+        error = RuntimeError("RBAC unavailable")
+        mock_send.side_effect = [error] if failure_stage == "sync" else [{"data": [self.binding()]}, error]
+
+        with pytest.raises(RuntimeError, match="RBAC unavailable"):
+            svc.sync_creator_access_policy_member_bindings("tenant-1", "creator-1", "dataset", "dataset-1")
+
+        assert mock_send.call_count == (1 if failure_stage == "sync" else 2)
 
     def test_only_matching_policies_are_appended_once(
         self, mock_send: MagicMock, config_overrides: Callable[..., None]

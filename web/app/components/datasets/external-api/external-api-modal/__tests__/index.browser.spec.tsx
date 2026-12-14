@@ -1,37 +1,27 @@
 import type { ExternalKnowledgeApiResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { consoleClient } from '@/service/console'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useState } from 'react'
 import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import { ExternalApiDialogContent } from '../dialog-content'
 import { useSaveExternalApi } from '../use-save-external-api'
-import { data, response } from './fixtures'
+import { data, response as responseFixture } from './fixtures'
 
-const api = vi.hoisted(() => ({
-  edit: vi.fn<typeof consoleClient.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch>(),
-  create: vi.fn<typeof consoleClient.datasets.externalKnowledgeApi.post>(),
+// The patch route takes a UUID path parameter.
+const response = { ...responseFixture, id: '3b8f2c1d-7e4a-4f5b-9c6d-1e2f3a4b5c6d' }
+const fake = setupFakeApi(() => ({
+  console: {
+    datasets: {
+      externalKnowledgeApi: {
+        post: async () => response,
+        byExternalKnowledgeApiId: { patch: async () => response },
+      },
+    },
+  },
 }))
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch': api.edit,
-      'datasets.externalKnowledgeApi.post': api.create,
-    }),
-  }
-})
-
-beforeEach(() => {
-  onTestFinished(guardUnexpectedFetch())
-  api.edit.mockReset().mockResolvedValue(response)
-  api.create.mockReset().mockResolvedValue(response)
-})
 
 async function setup(existing?: ExternalKnowledgeApiResponse) {
   const { wrapper: Providers } = createConsoleQueryWrapper()
@@ -86,7 +76,11 @@ it('submits the entered settings and returns the saved API before closing', asyn
   const screen = await setup()
   await expect.element(save(screen)).toBeDisabled()
   await expect
-    .element(screen.getByRole('link', { name: 'dataset.externalAPIPanelDocumentation' }))
+    .element(
+      screen.getByRole('link', {
+        name: 'dataset.externalAPIPanelDocumentation common.operation.opensInNewTab',
+      }),
+    )
     .toHaveAttribute(
       'href',
       'https://docs.dify.ai/en/self-host/use-dify/knowledge/external-knowledge-api',
@@ -95,13 +89,17 @@ it('submits the entered settings and returns the saved API before closing', asyn
   await save(screen).click()
   await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
   await expect.element(screen.getByText('Saved Product API')).toBeVisible()
-  expect(api.create).toHaveBeenCalledExactlyOnceWith({ body: data }, { context: { silent: true } })
+  expect(fake.console.datasets.externalKnowledgeApi.post).toHaveBeenCalledExactlyOnceWith({
+    body: data,
+  })
 })
 
 it('preserves entered settings after a failed creation and lets the user retry', async () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
   onTestFinished(() => errors.mockRestore())
-  api.create.mockRejectedValueOnce(new Error('Offline'))
+  fake.console.datasets.externalKnowledgeApi.post.mockRejectedValueOnce(
+    apiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'Offline' }),
+  )
   const screen = await setup()
   await fill(screen)
   await save(screen).click()
@@ -115,36 +113,48 @@ it('preserves entered settings after a failed creation and lets the user retry',
   await expect.element(screen.getByText('Saved Product API')).toBeVisible()
 })
 
-it.each([false, true])(
-  'saves an edited API with dataset confirmation only when bound (%s)',
-  async (bound) => {
-    const screen = await setup({
-      ...response,
-      dataset_bindings: bound ? [{ id: 'ds-1', name: 'Guide' }] : [],
-    })
-    await screen.getByLabelText(/Name/).fill('Product API updated')
-    await save(screen).click()
-    if (bound) {
-      const confirm = screen.getByRole('alertdialog')
-      await expect.element(confirm).toBeVisible()
-      expect(api.edit).not.toHaveBeenCalled()
-      await confirm.getByRole('button', { name: 'common.operation.cancel' }).click()
-      await expect.element(confirm).not.toBeInTheDocument()
-      await expect.element(save(screen)).toHaveFocus()
-      await save(screen).click()
-      await confirm.getByRole('button', { name: 'common.operation.confirm' }).click()
-    }
-    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
-    expect(api.edit).toHaveBeenCalledExactlyOnceWith(
-      {
-        params: { external_knowledge_api_id: response.id },
-        body: { ...data, name: 'Product API updated' },
-      },
-      { context: { silent: true } },
-    )
-    expect(api.create).not.toHaveBeenCalled()
-  },
-)
+async function expectEditedApiPatchedAndClosed(screen: Screen, name: string) {
+  await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  expect(
+    fake.console.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch,
+  ).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      params: { external_knowledge_api_id: response.id },
+      body: { ...data, name },
+    }),
+  )
+  expect(fake.console.datasets.externalKnowledgeApi.post).not.toHaveBeenCalled()
+}
+
+it('saves an edited API immediately without confirmation when no dataset is bound', async () => {
+  const screen = await setup({ ...response, dataset_bindings: [] })
+  await screen.getByLabelText(/Name/).fill('Product API updated')
+  await save(screen).click()
+  await expectEditedApiPatchedAndClosed(screen, 'Product API updated')
+})
+
+it('requires dataset confirmation before saving an edited bound API', async () => {
+  const screen = await setup({
+    ...response,
+    dataset_bindings: [{ id: 'ds-1', name: 'Guide' }],
+  })
+  await screen.getByLabelText(/Name/).fill('Product API updated')
+  await save(screen).click()
+
+  const confirm = screen.getByRole('alertdialog')
+  await expect.element(confirm).toBeVisible()
+  expect(
+    fake.console.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch,
+  ).not.toHaveBeenCalled()
+
+  await confirm.getByRole('button', { name: 'common.operation.cancel' }).click()
+  await expect.element(confirm).not.toBeInTheDocument()
+  await expect.element(save(screen)).toHaveFocus()
+
+  await save(screen).click()
+  await confirm.getByRole('button', { name: 'common.operation.confirm' }).click()
+  await expectEditedApiPatchedAndClosed(screen, 'Product API updated')
+})
 
 it.each(['dataset.externalAPIForm.cancel', 'common.operation.close'])(
   'dismisses the form without saving through %s',
@@ -153,19 +163,24 @@ it.each(['dataset.externalAPIForm.cancel', 'common.operation.close'])(
     await fill(screen)
     await screen.getByRole('button', { name }).click()
     await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
-    expect(api.create).not.toHaveBeenCalled()
+    expect(fake.console.datasets.externalKnowledgeApi.post).not.toHaveBeenCalled()
   },
 )
 
 it('validates a bound API before confirmation and locks the draft while saving', async () => {
   const request = createDeferred<ExternalKnowledgeApiResponse>()
-  api.edit.mockReturnValueOnce(request.promise)
+  fake.console.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch.mockReturnValueOnce(
+    request.promise,
+  )
   const screen = await setup({ ...response, dataset_bindings: [{ id: 'ds', name: 'Guide' }] })
   const endpoint = screen.getByLabelText(/API Endpoint/)
   await endpoint.fill('invalid')
   await save(screen).click()
+  await expect.element(endpoint).toHaveAttribute('aria-invalid', 'true')
   await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
-  expect(api.edit).not.toHaveBeenCalled()
+  expect(
+    fake.console.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch,
+  ).not.toHaveBeenCalled()
   await endpoint.fill(data.settings.endpoint)
   await save(screen).click()
   const confirm = screen.getByRole('alertdialog')
@@ -174,5 +189,7 @@ it('validates a bound API before confirmation and locks the draft while saving',
   await expect.element(endpoint).toBeDisabled()
   request.resolve(response)
   await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
-  expect(api.edit).toHaveBeenCalledTimes(1)
+  expect(
+    fake.console.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch,
+  ).toHaveBeenCalledTimes(1)
 })

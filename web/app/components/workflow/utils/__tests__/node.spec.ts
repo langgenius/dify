@@ -68,7 +68,7 @@ describe('getNodeCatalogType', () => {
 describe('generateNewNode', () => {
   it('should create a basic node with default CUSTOM_NODE type', () => {
     const { newNode } = generateNewNode({
-      data: { title: 'Test', desc: '', type: BlockEnum.Code } as CommonNodeType,
+      data: { title: 'Test', desc: '', type: BlockEnum.Code },
       position: { x: 100, y: 200 },
     })
 
@@ -81,7 +81,7 @@ describe('generateNewNode', () => {
   it('should use provided id when given', () => {
     const { newNode } = generateNewNode({
       id: 'custom-id',
-      data: { title: 'Test', desc: '', type: BlockEnum.Code } as CommonNodeType,
+      data: { title: 'Test', desc: '', type: BlockEnum.Code },
       position: { x: 0, y: 0 },
     })
 
@@ -91,7 +91,7 @@ describe('generateNewNode', () => {
   it('should create an iteration start node for iteration type', () => {
     const { newNode, newIterationStartNode } = generateNewNode({
       id: 'iter-1',
-      data: { title: 'Iter', desc: '', type: BlockEnum.Iteration } as CommonNodeType,
+      data: { title: 'Iter', desc: '', type: BlockEnum.Iteration },
       position: { x: 0, y: 0 },
     })
 
@@ -108,7 +108,7 @@ describe('generateNewNode', () => {
   it('should create a loop start node for loop type', () => {
     const { newNode, newLoopStartNode } = generateNewNode({
       id: 'loop-1',
-      data: { title: 'Loop', desc: '', type: BlockEnum.Loop } as CommonNodeType,
+      data: { title: 'Loop', desc: '', type: BlockEnum.Loop },
       position: { x: 0, y: 0 },
     })
 
@@ -124,7 +124,7 @@ describe('generateNewNode', () => {
 
   it('should not create child start nodes for regular types', () => {
     const result = generateNewNode({
-      data: { title: 'Code', desc: '', type: BlockEnum.Code } as CommonNodeType,
+      data: { title: 'Code', desc: '', type: BlockEnum.Code },
       position: { x: 0, y: 0 },
     })
 
@@ -181,6 +181,14 @@ describe('genNewNodeTitleFromOld', () => {
 
   it('should handle titles that happen to contain parentheses in the name', () => {
     expect(genNewNodeTitleFromOld('Node (special) name')).toBe('Node (special) name (1)')
+  })
+
+  it('should increment only a trailing counter and avoid backtracking on whitespace', () => {
+    expect(genNewNodeTitleFromOld('LLM (1) (2)')).toBe('LLM (1) (3)')
+    expect(genNewNodeTitleFromOld('(1)')).toBe('(1) (1)')
+    expect(genNewNodeTitleFromOld('Node   (4)  ')).toBe('Node (5)')
+    const longSpaces = `Node${' '.repeat(10000)}`
+    expect(genNewNodeTitleFromOld(longSpaces)).toBe(`${longSpaces} (1)`)
   })
 })
 

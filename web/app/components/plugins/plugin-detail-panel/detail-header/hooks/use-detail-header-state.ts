@@ -1,10 +1,12 @@
 'use client'
 
+import type { GetWorkspacesCurrentPluginAutoUpgradeFetchResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { UseQueryResult } from '@tanstack/react-query'
 import type { PluginDetail } from '../../../types'
-import { useBoolean } from 'ahooks'
-import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useCallback, useMemo, useState } from 'react'
 import { useMarketplace } from '@/features/marketplace/client'
-import { usePluginAutoUpgradeSettings } from '@/service/use-plugins'
+import { consoleQuery } from '@/service/console'
 import { AUTO_UPDATE_MODE } from '../../../reference-setting-modal/auto-update-setting/types'
 import { PluginCategoryEnum, PluginSource } from '../../../types'
 
@@ -39,7 +41,7 @@ type UseDetailHeaderStateReturn = {
   versionPicker: VersionPickerState
   hasNewVersion: boolean
   isAutoUpgradeEnabled: boolean
-  autoUpgradeSettings: ReturnType<typeof usePluginAutoUpgradeSettings>
+  autoUpgradeSettings: UseQueryResult<GetWorkspacesCurrentPluginAutoUpgradeFetchResponse>
   isFromGitHub: boolean
   isFromMarketplace: boolean
 }
@@ -47,7 +49,11 @@ type UseDetailHeaderStateReturn = {
 export const useDetailHeaderState = (detail: PluginDetail): UseDetailHeaderStateReturn => {
   const enable_marketplace = useMarketplace() !== null
   const category = detail.declaration?.category ?? PluginCategoryEnum.tool
-  const autoUpgradeSettings = usePluginAutoUpgradeSettings(category)
+  const autoUpgradeSettings = useQuery(
+    consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryOptions({
+      input: { query: { category } },
+    }),
+  )
 
   const { source, version, latest_version, plugin_id } = detail
 
@@ -56,12 +62,15 @@ export const useDetailHeaderState = (detail: PluginDetail): UseDetailHeaderState
   const [isShow, setIsShow] = useState(false)
   const [targetVersion, setTargetVersion] = useState<VersionTarget>()
 
-  const [isShowUpdateModal, { setTrue: showUpdateModal, setFalse: hideUpdateModal }] =
-    useBoolean(false)
-  const [isShowPluginInfo, { setTrue: showPluginInfo, setFalse: hidePluginInfo }] =
-    useBoolean(false)
-  const [isShowDeleteConfirm, { setTrue: showDeleteConfirm, setFalse: hideDeleteConfirm }] =
-    useBoolean(false)
+  const [isShowUpdateModal, setIsShowUpdateModal] = useState(false)
+  const showUpdateModal = useCallback(() => setIsShowUpdateModal(true), [])
+  const hideUpdateModal = useCallback(() => setIsShowUpdateModal(false), [])
+  const [isShowPluginInfo, setIsShowPluginInfo] = useState(false)
+  const showPluginInfo = useCallback(() => setIsShowPluginInfo(true), [])
+  const hidePluginInfo = useCallback(() => setIsShowPluginInfo(false), [])
+  const [isShowDeleteConfirm, setIsShowDeleteConfirm] = useState(false)
+  const showDeleteConfirm = useCallback(() => setIsShowDeleteConfirm(true), [])
+  const hideDeleteConfirm = useCallback(() => setIsShowDeleteConfirm(false), [])
 
   const hasNewVersion = useMemo(() => {
     if (isFromMarketplace) return !!latest_version && latest_version !== version

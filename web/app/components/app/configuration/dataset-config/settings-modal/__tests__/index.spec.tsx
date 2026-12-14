@@ -4,13 +4,11 @@ import type { RetrievalConfig } from '@/types/app'
 import { QueryClient } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { ChunkingMode, DataSourceType, RerankingModeEnum } from '@/models/datasets'
+import { ChunkingMode, DataSourceType, IndexingType, RerankingModeEnum } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { updateDatasetSetting } from '@/service/datasets'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import {
   createCatalogModelFixture,
@@ -60,16 +58,23 @@ const mockOnSave = vi.fn()
 
 const mockModelListQuery = vi.fn()
 
-vi.mock('@/service/datasets', () => ({
-  updateDatasetSetting: vi.fn(),
-}))
+const mockUpdateDatasetSetting = vi.fn()
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.patch': (input) => mockUpdateDatasetSetting(input),
+    }),
+  }
+})
 
 vi.mock('@/context/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/context/i18n')>()),
   useDocLink: () => (path: string) => `https://docs${path}`,
 }))
 
-const mockUpdateDatasetSetting = updateDatasetSetting as MockedFunction<typeof updateDatasetSetting>
 const mockUseMembers = mockMembersQuery as MockedFunction<typeof mockMembersQuery>
 
 const createRetrievalConfig = (overrides: Partial<RetrievalConfig> = {}): RetrievalConfig => ({
@@ -270,7 +275,7 @@ describe('SettingsModal', () => {
         await screen.findByText('appDebug.datasetConfig.retrieveChangeTip'),
       ).toBeInTheDocument()
 
-      await user.click(screen.getByLabelText('common.operation.close'))
+      await user.click(screen.getAllByLabelText('common.operation.close').at(-1)!)
 
       await waitFor(() => {
         expect(
@@ -307,6 +312,35 @@ describe('SettingsModal', () => {
       expect(permission).toBeDisabled()
       await user.click(permission)
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    })
+
+    it('saves toggled partial members without adding the current user to the member list', async () => {
+      const user = userEvent.setup()
+      await renderSettingsModal(
+        createDataset({
+          permission: PermissionLevel.partialMembers,
+          partial_member_list: createMemberList(),
+        }),
+      )
+
+      await user.click(screen.getByRole('button', { name: 'Test User, Member Two' }))
+      const memberTwo = screen.getByRole('option', { name: /Member Two/ })
+      await user.click(memberTwo)
+      expect(memberTwo).toHaveAttribute('aria-selected', 'false')
+      await user.click(memberTwo)
+      expect(memberTwo).toHaveAttribute('aria-selected', 'true')
+      await user.keyboard('{Escape}')
+      await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+      await waitFor(() => expect(mockUpdateDatasetSetting).toHaveBeenCalled())
+      expect(mockUpdateDatasetSetting).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            permission: PermissionLevel.partialMembers,
+            partial_member_list: [{ user_id: 'member-2', role: 'editor' }],
+          }),
+        }),
+      )
     })
   })
 
@@ -392,7 +426,6 @@ describe('SettingsModal', () => {
             permission: PermissionLevel.allTeamMembers,
           }),
         }),
-        { silent: true },
       )
       expect(toastMocks.call).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -439,7 +472,6 @@ describe('SettingsModal', () => {
             }),
           }),
         }),
-        { silent: true },
       )
     })
 
@@ -481,7 +513,6 @@ describe('SettingsModal', () => {
             }),
           }),
         }),
-        { silent: true },
       )
     })
 
@@ -524,7 +555,6 @@ describe('SettingsModal', () => {
             ],
           }),
         }),
-        { silent: true },
       )
       expect(mockOnSave).toHaveBeenCalledWith(
         expect.objectContaining({

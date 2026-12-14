@@ -7,7 +7,8 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import { modelNameMap, providerLogoMap } from '../utils'
+import { ProviderLogo } from '../provider-logo'
+import { modelNameMap } from '../utils'
 
 type MarketplaceSectionProps = {
   marketplace: MarketplaceLinks
@@ -17,7 +18,6 @@ type MarketplaceSectionProps = {
   canInstallPlugin: boolean
   onMarketplaceCollapsedChange: (collapsed: boolean) => void
   onInstallPlugin: (key: ModelProviderQuotaGetPaid) => void | Promise<void>
-  onOpenMarketplace?: () => void
 }
 
 function MarketplaceSection({
@@ -28,7 +28,6 @@ function MarketplaceSection({
   canInstallPlugin,
   onMarketplaceCollapsedChange,
   onInstallPlugin,
-  onOpenMarketplace,
 }: MarketplaceSectionProps) {
   const { t } = useTranslation(['plugin', 'modelProvider'])
   const theme = useResolvedTheme()
@@ -63,7 +62,6 @@ function MarketplaceSection({
         <CollapsiblePanel>
           <ul className="px-1 pb-1">
             {marketplaceProviders.map((key) => {
-              const logo = providerLogoMap[key]
               const isInstalling = installingProvider === key
               const installButtonLabelId = `${headingId}-install-${key}`
               const providerNameId = `${headingId}-provider-${key}`
@@ -73,21 +71,7 @@ function MarketplaceSection({
                   className="group flex cursor-pointer items-center gap-1 rounded-lg py-0.5 ps-3 pe-0.5 focus-within:bg-state-base-hover hover:bg-state-base-hover"
                 >
                   <div className="flex flex-1 items-center gap-2 py-0.5">
-                    {'image' in logo ? (
-                      <img
-                        aria-hidden
-                        src={logo.image.src}
-                        width={20}
-                        height={20}
-                        alt=""
-                        className="size-5 shrink-0 rounded-md"
-                      />
-                    ) : (
-                      <span
-                        aria-hidden
-                        className={cn(logo.iconClassName, 'size-5 shrink-0 rounded-md')}
-                      />
-                    )}
+                    <ProviderLogo provider={key} size={20} />
                     <span id={providerNameId} className="system-sm-regular text-text-secondary">
                       {modelNameMap[key]}
                     </span>
@@ -117,41 +101,22 @@ function MarketplaceSection({
             })}
           </ul>
           <div className="px-1 pb-1">
-            {onOpenMarketplace ? (
-              <Button
-                variant="ghost"
-                size="small"
-                className="h-auto w-full justify-start gap-0.5 px-3 py-1.5 text-start"
-                onClick={onOpenMarketplace}
-              >
-                <span className="flex-1 system-xs-regular text-text-accent">
-                  {t(($) => $['modelProvider.selector.discoverMoreInMarketplace'], {
-                    ns: 'modelProvider',
-                  })}
-                </span>
-                <span
-                  className="i-ri-arrow-right-up-line size-3! text-text-accent rtl:-scale-x-100"
-                  aria-hidden="true"
-                />
-              </Button>
-            ) : (
-              <a
-                className="flex cursor-pointer items-center gap-0.5 rounded-md px-3 py-1.5 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-                href={marketplace.category(PluginCategoryEnum.model, { theme })}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <span className="flex-1 system-xs-regular text-text-accent">
-                  {t(($) => $['modelProvider.selector.discoverMoreInMarketplace'], {
-                    ns: 'modelProvider',
-                  })}
-                </span>
-                <span
-                  className="i-ri-arrow-right-up-line size-3! text-text-accent rtl:-scale-x-100"
-                  aria-hidden="true"
-                />
-              </a>
-            )}
+            <a
+              className="flex items-center gap-0.5 rounded-md px-3 py-1.5 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              href={marketplace.category(PluginCategoryEnum.model, { theme })}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span className="flex-1 system-xs-regular text-text-accent">
+                {t(($) => $['modelProvider.selector.discoverMoreInMarketplace'], {
+                  ns: 'modelProvider',
+                })}
+              </span>
+              <span
+                className="i-ri-arrow-right-up-line size-3! text-text-accent rtl:-scale-x-100"
+                aria-hidden="true"
+              />
+            </a>
           </div>
         </CollapsiblePanel>
       </Collapsible>

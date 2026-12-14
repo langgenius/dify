@@ -7,7 +7,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine, RiCloseCircleFill } from '@remixicon/react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCategories } from '../../hooks'
@@ -45,7 +44,7 @@ const CategoriesFilter = ({ value, onChange }: CategoriesFilterProps) => {
               variant="ghost"
               size="medium"
               className={cn(
-                'h-8 rounded-lg bg-components-input-bg-normal px-2 py-1 text-text-tertiary hover:bg-state-base-hover-alt focus-visible:ring-inset',
+                'h-8 rounded-lg bg-components-input-bg-normal px-2 py-1 text-text-tertiary hover:bg-state-base-hover-alt focus-visible:-outline-offset-2',
                 selectedTagsLength && 'pe-8 text-text-secondary',
                 'data-popup-open:bg-state-base-hover',
               )}
@@ -63,7 +62,9 @@ const CategoriesFilter = ({ value, onChange }: CategoriesFilterProps) => {
                   </span>
                 )}
               </span>
-              {!selectedTagsLength && <RiArrowDownSLine aria-hidden="true" className="size-4" />}
+              {!selectedTagsLength && (
+                <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
+              )}
             </Button>
           }
         />
@@ -75,13 +76,16 @@ const CategoriesFilter = ({ value, onChange }: CategoriesFilterProps) => {
               ns: 'plugin',
               label: t(($) => $.allCategories, { ns: 'plugin' }),
             })}
-            className="absolute inset-e-1 focus-visible:ring-inset"
+            className="absolute inset-e-1 focus-visible:-outline-offset-2"
             onClick={() => {
               shouldRestoreFocusRef.current = true
               onChange([])
             }}
           >
-            <RiCloseCircleFill aria-hidden="true" className="size-4 text-text-quaternary" />
+            <span
+              aria-hidden="true"
+              className="i-ri-close-circle-fill size-4 text-text-quaternary"
+            />
           </IconButton>
         )}
       </div>

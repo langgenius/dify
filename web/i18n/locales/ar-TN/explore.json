@@ -1,7 +1,6 @@
 {
   "appCard.try": "التفاصيل",
   "appCustomize.nameRequired": "اسم التطبيق مطلوب",
-  "appCustomize.subTitle": "أيقونة التطبيق واسمه",
   "appCustomize.title": "إنشاء تطبيق من {{name}}",
   "apps.allCategories": "موصى به",
   "apps.description": "قوالب جاهزة للاستخدام من المجتمع وفريق Dify.",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "تثبيت",
   "sidebar.action.rename": "إعادة تسمية",
   "sidebar.action.unpin": "إلغاء التثبيت",
-  "sidebar.webApps": "تطبيقات الويب",
   "tryApp.agentConfiguration": "إعدادات الوكيل",
   "tryApp.category": "الفئة",
   "tryApp.createFromSampleApp": "إنشاء من هذا التطبيق النموذجي",

@@ -1,7 +1,4 @@
-import type {
-  GetAccountProfileResponse,
-  PatchAccountProfileData,
-} from '@dify/contracts/api/console/account/types.gen'
+import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
@@ -13,40 +10,13 @@ import navigation from '@/i18n/locales/en-US/navigation.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createDeferred } from '@/test/deferred'
+import { apiError, hold, installFakeApi } from '@/test/fake-api'
+import { createTestNavigation } from '@/test/next-navigation'
 import { timezones } from '@/utils/timezone'
 import { ACCOUNT_SETTING_TAB } from '../../constants'
 import AccountSetting from '../../index'
 
 vi.unmock('react-i18next')
-
-const profileRequests = vi.hoisted(() => ({
-  update:
-    vi.fn<(input: Pick<PatchAccountProfileData, 'body'>) => Promise<GetAccountProfileResponse>>(),
-  get: vi.fn<() => Promise<GetAccountProfileResponse>>(),
-}))
-
-// boundary: profile reads and writes stop at the generated console transport.
-vi.mock('@/service/console/browser', () => ({
-  consoleBrowserLink: {
-    call: (path: readonly string[], input: Pick<PatchAccountProfileData, 'body'>) => {
-      if (path.join('.') === 'account.profile.patch') return profileRequests.update(input)
-      if (path.join('.') === 'account.profile.get') return profileRequests.get()
-      throw new Error(`Unexpected console request: ${path.join('.')}`)
-    },
-  },
-}))
-// boundary: Next's app router is unavailable in the standalone Vitest browser page.
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ refresh: vi.fn() }),
-  usePathname: () => '/account/settings',
-  useParams: () => ({}),
-  useSearchParams: () => new URLSearchParams(),
-}))
-
-beforeEach(() => {
-  profileRequests.update.mockReset()
-  profileRequests.get.mockReset()
-})
 
 async function renderPreferencesSettings({ width = 1280, timezone = 'Asia/Shanghai' } = {}) {
   await page.viewport(width, 800)
@@ -72,7 +42,18 @@ async function renderPreferencesSettings({ width = 1280, timezone = 'Asia/Shangh
     currentWorkspace: { role: 'owner' },
     systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: false },
   })
-  profileRequests.get.mockResolvedValue(profile)
+  let savedProfile = profile
+  const fake = installFakeApi({
+    console: {
+      account: {
+        profile: {
+          get: () => savedProfile,
+          patch: ({ body }) => (savedProfile = { ...savedProfile, ...body }),
+        },
+      },
+    },
+  })
+  onTestFinished(fake)
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
       <I18nextProvider i18n={i18n}>
@@ -85,122 +66,199 @@ async function renderPreferencesSettings({ width = 1280, timezone = 'Asia/Shangh
         </NuqsTestingAdapter>
       </I18nextProvider>
     </QueryClientTestProvider>,
+    { wrapper: createTestNavigation({ url: '/account/settings' }).NavigationProvider },
   )
-  return { screen, queryClient, profile }
+  return { screen, queryClient, profile, profileApi: fake.console.account.profile }
 }
 
-it.each(['Time Zone', 'Display Language'])(
-  'keeps %s and the other profile picker in keyboard order while a save is read-only',
-  async (field) => {
-    // Chromium exposes lost popup return focus and disabled controls skipped by native Tab.
-    const { screen, queryClient, profile } = await renderPreferencesSettings()
-    const save = createDeferred<GetAccountProfileResponse>()
-    const refetch = createDeferred<GetAccountProfileResponse>()
-    profileRequests.update.mockReturnValue(save.promise)
-    profileRequests.get.mockReturnValue(refetch.promise)
-    const appearance = screen.getByRole('combobox', { name: 'Appearance', exact: true })
-    const language = screen.getByRole('combobox', { name: 'Display Language', exact: true })
-    const timezone = screen.getByRole('combobox', { name: 'Time Zone', exact: true })
-    const trigger = field === 'Time Zone' ? timezone : language
+async function setupReadonlyProfileSaveTest() {
+  // Chromium exposes lost popup return focus and disabled controls skipped by native Tab.
+  const { screen, queryClient, profile, profileApi } = await renderPreferencesSettings()
+  const refetch = createDeferred<GetAccountProfileResponse>()
+  const save = hold(profileApi.patch)
+  const appearance = screen.getByRole('combobox', { name: 'Appearance', exact: true })
+  const language = screen.getByRole('combobox', { name: 'Display Language', exact: true })
+  const timezone = screen.getByRole('combobox', { name: 'Time Zone', exact: true })
 
-    async function expectProfileTabOrder(startingField: string) {
-      if (startingField === 'Display Language') {
-        await userEvent.tab()
-        await expect.element(timezone).toHaveFocus()
-      }
-      await userEvent.tab({ shift: true })
-      await expect.element(language).toHaveFocus()
-      await userEvent.tab({ shift: true })
-      await expect.element(appearance).toHaveFocus()
-      await userEvent.tab()
-      await expect.element(language).toHaveFocus()
-      await userEvent.tab()
-      await expect.element(timezone).toHaveFocus()
+  async function expectTabOrderFromTimezone() {
+    await userEvent.tab({ shift: true })
+    await expect.element(language).toHaveFocus()
+    await userEvent.tab({ shift: true })
+    await expect.element(appearance).toHaveFocus()
+    await userEvent.tab()
+    await expect.element(language).toHaveFocus()
+    await userEvent.tab()
+    await expect.element(timezone).toHaveFocus()
+  }
+
+  async function expectTabOrderFromLanguage() {
+    await userEvent.tab()
+    await expect.element(timezone).toHaveFocus()
+    await expectTabOrderFromTimezone()
+  }
+
+  async function chooseTimezone(timezoneQuery = 'Niue') {
+    await timezone.click()
+    const search = screen.getByRole('combobox', { name: 'Search cities or time zones...' })
+    await search.fill(timezoneQuery)
+    await expect
+      .element(screen.getByRole('option', { name: new RegExp(timezoneQuery) }))
+      .toBeVisible()
+    await userEvent.keyboard('{ArrowDown}')
+    await expect.element(search).toHaveAttribute('aria-activedescendant')
+    await userEvent.keyboard('{Enter}')
+    await expect.element(timezone).toHaveAttribute('aria-expanded', 'false')
+  }
+
+  async function chooseDisplayLanguage() {
+    await language.click()
+    await expect.element(screen.getByRole('listbox')).toBeVisible()
+    await expect.element(screen.getByRole('option', { selected: true })).toHaveFocus()
+    await userEvent.keyboard('{End}')
+    await expect.element(screen.getByRole('option').last()).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect.element(language).toHaveAttribute('aria-expanded', 'false')
+  }
+
+  async function expectPickersBrowsableWhileReadonly(
+    savedLanguage: string | null,
+    savedTimezone: string | null,
+  ) {
+    // Both popup implementations remain browsable, but neither may commit a second value.
+    for (const picker of [timezone, language]) {
+      await picker.click()
+      await expect.element(picker).toHaveAttribute('aria-expanded', 'true')
+      const option =
+        picker === timezone
+          ? screen.getByRole('option', {
+              name: timezones.find((item) => item.value === 'Pacific/Midway')!.name,
+            })
+          : screen.getByRole('option').last()
+      await expect.element(option).toBeVisible()
+      await option.click()
+      expect(profileApi.patch).toHaveBeenCalledOnce()
+      expect(language.element().textContent).toBe(savedLanguage)
+      expect(timezone.element().textContent).toBe(savedTimezone)
+      await userEvent.keyboard('{Escape}')
+      await expect.element(picker).toHaveAttribute('aria-expanded', 'false')
+      await expect.element(picker).toHaveFocus()
     }
+  }
 
-    async function choosePreference(timezoneQuery = 'Niue') {
-      await trigger.click()
-      if (field === 'Time Zone') {
-        const search = screen.getByRole('combobox', { name: 'Search cities or time zones...' })
-        await search.fill(timezoneQuery)
-        await expect
-          .element(screen.getByRole('option', { name: new RegExp(timezoneQuery) }))
-          .toBeVisible()
-        await userEvent.keyboard('{ArrowDown}')
-        await expect.element(search).toHaveAttribute('aria-activedescendant')
-      } else {
-        await expect.element(screen.getByRole('listbox')).toBeVisible()
-        await expect.element(screen.getByRole('option', { selected: true })).toHaveFocus()
-        await userEvent.keyboard('{End}')
-        await expect.element(screen.getByRole('option').last()).toHaveFocus()
-      }
-      await userEvent.keyboard('{Enter}')
-      await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
-    }
+  return {
+    screen,
+    queryClient,
+    profile,
+    profileApi,
+    refetch,
+    save,
+    language,
+    timezone,
+    expectTabOrderFromTimezone,
+    expectTabOrderFromLanguage,
+    chooseTimezone,
+    chooseDisplayLanguage,
+    expectPickersBrowsableWhileReadonly,
+  }
+}
 
-    try {
-      const savedLanguage = language.element().textContent
-      const savedTimezone = timezone.element().textContent
-      await choosePreference()
-      await expect.element(trigger).toHaveFocus()
-      await expect.element(language).toHaveAttribute('aria-readonly', 'true')
-      await expect.element(timezone).toHaveAttribute('aria-readonly', 'true')
-      await expect.poll(() => profileRequests.update.mock.calls.length).toBe(1)
-      await expectProfileTabOrder(field)
+it('keeps Time Zone and Display Language in keyboard order while a timezone save is read-only', async () => {
+  const {
+    screen,
+    queryClient,
+    profile,
+    profileApi,
+    refetch,
+    save,
+    language,
+    timezone,
+    expectTabOrderFromTimezone,
+    expectTabOrderFromLanguage,
+    chooseTimezone,
+    expectPickersBrowsableWhileReadonly,
+  } = await setupReadonlyProfileSaveTest()
 
-      // Both popup implementations remain browsable, but neither may commit a second value.
-      for (const picker of [timezone, language]) {
-        await picker.click()
-        await expect.element(picker).toHaveAttribute('aria-expanded', 'true')
-        const option =
-          picker === timezone
-            ? screen.getByRole('option', {
-                name: timezones.find((item) => item.value === 'Pacific/Midway')!.name,
-              })
-            : screen.getByRole('option').last()
-        await expect.element(option).toBeVisible()
-        await option.click()
-        expect(profileRequests.update).toHaveBeenCalledOnce()
-        expect(language.element().textContent).toBe(savedLanguage)
-        expect(timezone.element().textContent).toBe(savedTimezone)
-        await userEvent.keyboard('{Escape}')
-        await expect.element(picker).toHaveAttribute('aria-expanded', 'false')
-        await expect.element(picker).toHaveFocus()
-      }
+  try {
+    const savedLanguage = language.element().textContent
+    const savedTimezone = timezone.element().textContent
+    await chooseTimezone()
+    await expect.element(timezone).toHaveFocus()
+    await expect.element(language).toHaveAttribute('aria-readonly', 'true')
+    await expect.element(timezone).toHaveAttribute('aria-readonly', 'true')
+    await expect.poll(() => profileApi.patch.mock.calls.length).toBe(1)
+    await expectTabOrderFromTimezone()
 
-      if (field === 'Time Zone') {
-        const updatedProfile = { ...profile, ...profileRequests.update.mock.calls[0]?.[0].body }
-        save.resolve(updatedProfile)
-        await expect.poll(() => profileRequests.get.mock.calls.length).toBe(1)
-        await expect.element(language).toHaveAttribute('aria-readonly', 'true')
-        await expect.element(timezone).toHaveAttribute('aria-readonly', 'true')
-        await expectProfileTabOrder('Display Language')
-        refetch.resolve(updatedProfile)
-        await expect
-          .element(timezone)
-          .toHaveTextContent(timezones.find((item) => item.value === 'Pacific/Niue')!.name)
-      } else {
-        save.reject(new Error('Unable to save language'))
-      }
-      await expect.element(language).not.toHaveAttribute('aria-readonly')
-      await expect.element(timezone).not.toHaveAttribute('aria-readonly')
+    await expectPickersBrowsableWhileReadonly(savedLanguage, savedTimezone)
 
-      // Successful saves and failed saves both unlock the next edit.
-      profileRequests.update.mockImplementation(async ({ body }) => ({ ...profile, ...body }))
-      profileRequests.get.mockImplementation(async () => ({
-        ...profile,
-        ...profileRequests.update.mock.calls.at(-1)?.[0].body,
-      }))
-      await choosePreference('Midway')
-      await expect.poll(() => profileRequests.update.mock.calls.length).toBe(2)
-      await expect.element(trigger).toHaveFocus()
-      await expect.element(trigger).not.toHaveAttribute('aria-readonly')
-    } finally {
-      await screen.unmount()
-      queryClient.clear()
-    }
-  },
-)
+    const updatedProfile = { ...profile, ...profileApi.patch.mock.calls[0]?.[0].body }
+    profileApi.get.mockReturnValueOnce(refetch.promise)
+    save.resolve(updatedProfile)
+    await expect.poll(() => profileApi.get.mock.calls.length).toBe(1)
+    await expect.element(language).toHaveAttribute('aria-readonly', 'true')
+    await expect.element(timezone).toHaveAttribute('aria-readonly', 'true')
+    await expectTabOrderFromLanguage()
+    refetch.resolve(updatedProfile)
+    await expect
+      .element(timezone)
+      .toHaveTextContent(timezones.find((item) => item.value === 'Pacific/Niue')!.name)
+    await expect.element(language).not.toHaveAttribute('aria-readonly')
+    await expect.element(timezone).not.toHaveAttribute('aria-readonly')
+
+    await chooseTimezone('Midway')
+    await expect.poll(() => profileApi.patch.mock.calls.length).toBe(2)
+    await expect.element(timezone).toHaveFocus()
+    await expect.element(timezone).not.toHaveAttribute('aria-readonly')
+  } finally {
+    await screen.unmount()
+    queryClient.clear()
+  }
+})
+
+it('keeps Display Language and Time Zone in keyboard order and unlocks after a failed save', async () => {
+  const {
+    screen,
+    queryClient,
+    profileApi,
+    save,
+    language,
+    timezone,
+    expectTabOrderFromLanguage,
+    chooseDisplayLanguage,
+    expectPickersBrowsableWhileReadonly,
+  } = await setupReadonlyProfileSaveTest()
+
+  try {
+    const savedLanguage = language.element().textContent
+    const savedTimezone = timezone.element().textContent
+    await chooseDisplayLanguage()
+    await expect.element(language).toHaveFocus()
+    await expect.element(language).toHaveAttribute('aria-readonly', 'true')
+    await expect.element(timezone).toHaveAttribute('aria-readonly', 'true')
+    await expect.poll(() => profileApi.patch.mock.calls.length).toBe(1)
+    await expectTabOrderFromLanguage()
+
+    await expectPickersBrowsableWhileReadonly(savedLanguage, savedTimezone)
+
+    save.reject(
+      apiError({
+        status: 503,
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Unable to save language',
+      }),
+    )
+    await expect.element(language).not.toHaveAttribute('aria-readonly')
+    await expect.element(timezone).not.toHaveAttribute('aria-readonly')
+
+    // Failed saves also unlock the next edit.
+    await chooseDisplayLanguage()
+    await expect.poll(() => profileApi.patch.mock.calls.length).toBe(2)
+    await expect.element(language).toHaveFocus()
+    await expect.element(language).not.toHaveAttribute('aria-readonly')
+  } finally {
+    await screen.unmount()
+    queryClient.clear()
+  }
+})
 
 function expectReadableText(text: Element, control: Element) {
   const bounds = control.getBoundingClientRect()
@@ -219,7 +277,7 @@ function expectReadableText(text: Element, control: Element) {
 it('keeps full timezone options readable at 320px without changing the saved selection', async () => {
   // The real Settings sidebar and portal constrain both surfaces. DOM text alone missed clipping.
   const timezone = timezones.find((item) => item.value === 'America/Santo_Domingo')!
-  const { screen, queryClient } = await renderPreferencesSettings({
+  const { screen, queryClient, profileApi } = await renderPreferencesSettings({
     width: 320,
     timezone: timezone.value,
   })
@@ -249,7 +307,7 @@ it('keeps full timezone options readable at 320px without changing the saved sel
     await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
     await expect.element(trigger).toHaveFocus()
     await expect.element(savedValue).toBeVisible()
-    expect(profileRequests.update).not.toHaveBeenCalled()
+    expect(profileApi.patch).not.toHaveBeenCalled()
   } finally {
     await screen.unmount()
     queryClient.clear()

@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import ModelAuthDropdown from './model-auth-dropdown'
 import SystemQuotaCard from './system-quota-card'
 import { useChangeProviderPriority } from './use-change-provider-priority'
-import { isDestructiveVariant, useCredentialPanelState } from './use-credential-panel-state'
+import { isDestructiveVariant, useCredentialPanel } from './use-credential-panel-state'
 
 type CredentialPanelProps = {
   provider: ModelProviderSummaryResponse | ModelProvider
@@ -16,12 +16,12 @@ type CredentialPanelProps = {
 
 type CredentialPanelContentProps = {
   provider: ModelProviderSummaryResponse | ModelProvider
-  state: ReturnType<typeof useCredentialPanelState>
+  state: ReturnType<typeof useCredentialPanel>
   isChangingPriority: boolean
   onChangePriority: (key: PreferredProviderTypeEnum) => void
   renderActions?: (props: {
     provider: ModelProviderSummaryResponse | ModelProvider
-    state: ReturnType<typeof useCredentialPanelState>
+    state: ReturnType<typeof useCredentialPanel>
     isChangingPriority: boolean
     onChangePriority: (key: PreferredProviderTypeEnum) => void
   }) => ReactNode
@@ -74,8 +74,7 @@ const CredentialPanelContent = ({
 }
 
 const CredentialPanel = ({ provider }: CredentialPanelProps) => {
-  // oxlint-disable-next-line eslint-react/use-state -- This is a domain hook, not React's useState.
-  const credentialPanelInfo = useCredentialPanelState(provider)
+  const credentialPanelInfo = useCredentialPanel(provider)
   const { isChangingPriority, handleChangePriority } = useChangeProviderPriority(provider)
 
   return (

@@ -1,11 +1,11 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { AppInfoOperation } from './app-info-modals'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { consoleClient, consoleQuery } from '@/service/console'
-import AppInfoModals from './app-info-modals'
-import AppInfoTrigger from './app-info-trigger'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { createAppInfoDialogHandles } from './app-info-dialog-handles'
+import { AppInfoDialogs } from './app-info-dialogs'
+import { AppInfoTrigger } from './app-info-trigger'
 import { updateCachedAppMetadata } from './metadata'
 
 type AppInfoViewProps = { appDetail: AppDetailWithSite; expand: boolean }
@@ -13,8 +13,7 @@ type AppInfoViewProps = { appDetail: AppDetailWithSite; expand: boolean }
 export function AppInfoView({ appDetail, expand }: AppInfoViewProps) {
   const appId = appDetail.id
   const queryClient = useQueryClient()
-  const [activeModal, setActiveModal] = useState<AppInfoOperation | null>(null)
-  const { exportAppDsl, isExporting } = useExportAppDsl()
+  const [handles] = useState(createAppInfoDialogHandles)
   useEffect(() => {
     let unsubscribe: (() => void) | null = null
     let disposed = false
@@ -33,9 +32,11 @@ export function AppInfoView({ appDetail, expand }: AppInfoViewProps) {
               }),
               (cachedApp) => updateCachedAppMetadata(cachedApp, res),
             )
-            void queryClient.invalidateQueries({ queryKey: consoleQuery.apps.get.key() })
-            void queryClient.invalidateQueries({ queryKey: consoleQuery.apps.starred.get.key() })
-            void queryClient.invalidateQueries({ queryKey: consoleQuery.apps.recent.get.key() })
+            void invalidateQueryKeys(queryClient, [
+              consoleQuery.apps.get.key(),
+              consoleQuery.apps.starred.get.key(),
+              consoleQuery.apps.recent.get.key(),
+            ])
           } catch (error) {
             console.error('failed to refresh app detail from collaboration update:', error)
           }
@@ -51,22 +52,8 @@ export function AppInfoView({ appDetail, expand }: AppInfoViewProps) {
 
   return (
     <>
-      <AppInfoTrigger
-        appDetail={appDetail}
-        expand={expand}
-        openModal={setActiveModal}
-        isExporting={isExporting}
-        exportCheck={() => {
-          if (appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat')
-            setActiveModal('export')
-          else if (!isExporting) void exportAppDsl({ appId, appName: appDetail.name })
-        }}
-      />
-      <AppInfoModals
-        appDetail={appDetail}
-        activeModal={activeModal}
-        onClose={() => setActiveModal(null)}
-      />
+      <AppInfoTrigger appDetail={appDetail} expand={expand} handles={handles} />
+      <AppInfoDialogs appDetail={appDetail} handles={handles} />
     </>
   )
 }

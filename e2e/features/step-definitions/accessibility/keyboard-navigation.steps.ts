@@ -10,22 +10,31 @@ const getAccountMenuTrigger = (world: DifyWorld) =>
 const getCreateAppMenuTrigger = (world: DifyWorld) =>
   world.getPage().getByRole('main').getByRole('button', { name: 'Create', exact: true })
 
+const getNextFocusableKey = () => (e2eBrowser === 'webkit' ? 'Alt+Tab' : 'Tab')
+
 When(
   'I focus and activate the skip navigation link with the keyboard',
   async function (this: DifyWorld) {
     const page = this.getPage()
     const skipLink = page.getByRole('link', { name: 'Skip to main content' })
-    const nextClickableItemKey = e2eBrowser === 'webkit' ? 'Alt+Tab' : 'Tab'
 
-    await page.keyboard.press(nextClickableItemKey)
+    await page.keyboard.press(getNextFocusableKey())
     await expect(skipLink).toBeFocused()
     await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/#main-content$/)
   },
 )
 
-Then('the console main content should have keyboard focus', async function (this: DifyWorld) {
-  await expect(this.getPage().getByRole('main')).toBeFocused()
-})
+Then(
+  'tabbing next should move keyboard focus into the console main content',
+  async function (this: DifyWorld) {
+    const page = this.getPage()
+    const main = page.getByRole('main')
+
+    await page.keyboard.press(getNextFocusableKey())
+    await expect(main.locator(':focus')).toBeVisible()
+  },
+)
 
 When('I complete the sign-in form using only the keyboard', async function (this: DifyWorld) {
   const page = this.getPage()

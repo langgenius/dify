@@ -1,7 +1,6 @@
 {
   "appCard.try": "Szczegóły",
   "appCustomize.nameRequired": "Nazwa aplikacji jest wymagana",
-  "appCustomize.subTitle": "Ikona i nazwa aplikacji",
   "appCustomize.title": "Utwórz aplikację z {{name}}",
   "apps.allCategories": "Wszystkie",
   "apps.description": "Gotowe do użycia szablony od społeczności i zespołu Dify.",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "Przypnij",
   "sidebar.action.rename": "Zmień nazwę",
   "sidebar.action.unpin": "Odepnij",
-  "sidebar.webApps": "Aplikacje internetowe",
   "tryApp.agentConfiguration": "Konfiguracja agenta",
   "tryApp.category": "Kategoria",
   "tryApp.createFromSampleApp": "Utwórz z tej przykładowej aplikacji",

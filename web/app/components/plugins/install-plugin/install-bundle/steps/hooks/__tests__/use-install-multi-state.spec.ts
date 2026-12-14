@@ -13,10 +13,12 @@ import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
 import { useInstallMultiState } from '../use-install-multi-state'
 
 const requests = vi.hoisted(() => ({ marketplace: vi.fn(), installed: vi.fn() }))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  postMarketplace: requests.marketplace,
-}))
+vi.mock('@/service/marketplace', async (importOriginal) => {
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), {
+    pluginsByVersions: requests.marketplace,
+  })
+})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -68,12 +70,7 @@ const marketplaceDependency: GitHubItemAndMarketPlaceDependency = {
   type: 'marketplace',
   value: { marketplace_plugin_unique_identifier: 'test/remote:1.0.0@hash' },
 }
-const params = (allPlugins: Dependency[]) => ({
-  allPlugins,
-  selectedPlugins: [] as Plugin[],
-  onSelect: vi.fn(),
-  onLoadedAllPlugin: vi.fn(),
-})
+const params = (allPlugins: Dependency[]) => ({ allPlugins })
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -86,13 +83,19 @@ describe('bundle metadata', () => {
     { marketplace_plugin_unique_identifier: 'test/remote:1.0.0@hash' },
     { organization: 'test', plugin: 'remote', version: '1.0.0' },
   ])('normalizes dependency %j and maps metadata back to the original slots', async (value) => {
-    const remote = createMockPlugin({ org: 'test', name: 'remote', plugin_id: 'test/remote' })
+    const remote = createMockPlugin({
+      org: 'test',
+      name: 'remote',
+      plugin_id: 'test/remote',
+      latest_package_identifier: 'test/remote:1.0.0@hash',
+    })
     const second = createMockPlugin({
       org: 'test',
       name: 'second',
       plugin_id: 'test/second',
       version: '',
       latest_version: '2.0.0',
+      latest_package_identifier: 'test/second:2.0.0@hash',
     })
     // For identifier dependencies, the response can arrive in a different order.
     const responseOrder =
@@ -106,15 +109,18 @@ describe('bundle metadata', () => {
       { type: 'marketplace', value },
     ])
     const { result } = renderHook(() => useInstallMultiState(input))
-    await waitFor(() => expect(input.onLoadedAllPlugin).toHaveBeenCalledWith({}))
-    expect(requests.marketplace).toHaveBeenCalledWith('/plugins/versions/batch', {
-      body: {
-        plugin_tuples: [
-          { org: 'test', name: 'second', version: '2.0.0' },
-          { org: 'test', name: 'remote', version: '1.0.0' },
-        ],
+    await waitFor(() => expect(result.current.installedInfo).toEqual({}))
+    expect(requests.marketplace).toHaveBeenCalledWith(
+      {
+        body: {
+          plugin_tuples: [
+            { org: 'test', name: 'second', version: '2.0.0' },
+            { org: 'test', name: 'remote', version: '1.0.0' },
+          ],
+        },
       },
-    })
+      expect.anything(),
+    )
     expect(result.current.plugins).toMatchObject([
       { plugin_id: 'test/local:1.0.0' },
       { plugin_id: 'test/second', version: '2.0.0' },
@@ -134,7 +140,7 @@ describe('bundle metadata', () => {
         { type: 'marketplace', value: { marketplace_plugin_unique_identifier: identifier } },
       ])
       const { result } = renderHook(() => useInstallMultiState(input))
-      await waitFor(() => expect(input.onLoadedAllPlugin).toHaveBeenCalledWith({}))
+      await waitFor(() => expect(result.current.installedInfo).toEqual({}))
       expect(result.current.errorIndexes).toEqual([1])
       expect(requests.marketplace).not.toHaveBeenCalled()
     },
@@ -153,10 +159,48 @@ describe('bundle metadata', () => {
       },
     ])
     const { result } = renderHook(() => useInstallMultiState(input))
-    await waitFor(() => expect(input.onLoadedAllPlugin).toHaveBeenCalledWith({}))
+    await waitFor(() => expect(result.current.installedInfo).toEqual({}))
     expect(result.current.errorIndexes).toEqual([2])
     expect(result.current.plugins[0]?.plugin_id).toBe('test/local:1.0.0')
     expect(result.current.plugins[1]?.plugin_id).toBe('test/remote')
+  })
+
+  it('rejects a batch row that pairs one plugin with another plugin’s release', async () => {
+    requests.marketplace.mockResolvedValue({
+      data: {
+        list: [
+          {
+            plugin: createMockPlugin({ plugin_id: 'test/remote' }),
+            version: { unique_identifier: 'test/other:1.0.0@hash' },
+          },
+        ],
+      },
+    })
+    const input = params([marketplaceDependency])
+    const { result } = renderHook(() => useInstallMultiState(input))
+    await waitFor(() => expect(result.current.errorIndexes).toEqual([0]))
+    expect(result.current.installableIndexes).toEqual([])
+  })
+
+  it('does not substitute the latest release for a missing requested version', async () => {
+    requests.marketplace.mockResolvedValue({
+      data: {
+        list: [
+          {
+            plugin: createMockPlugin({
+              plugin_id: 'test/remote',
+              latest_package_identifier: 'test/remote:2.0.0@new',
+            }),
+          },
+        ],
+      },
+    })
+    const input = params([
+      { type: 'marketplace', value: { organization: 'test', plugin: 'remote', version: '1.0.0' } },
+    ])
+    const { result } = renderHook(() => useInstallMultiState(input))
+    await waitFor(() => expect(result.current.errorIndexes).toEqual([0]))
+    expect(result.current.installableIndexes).toEqual([])
   })
 
   it('waits for every source and installed lookup while preserving concurrent GitHub results and failures', async () => {
@@ -172,7 +216,7 @@ describe('bundle metadata', () => {
     ])
     const { result } = renderHook(() => useInstallMultiState(input))
     await waitFor(() => expect(result.current.errorIndexes).toEqual([1]))
-    expect(input.onLoadedAllPlugin).not.toHaveBeenCalled()
+    expect(result.current.installedInfo).toBeUndefined()
     expect(requests.installed).not.toHaveBeenCalled()
     const github = createMockPlugin({ org: 'test', name: 'github', plugin_id: 'test/github' })
     act(() => {
@@ -181,9 +225,9 @@ describe('bundle metadata', () => {
       result.current.handleGitHubPluginFetchError(4)()
     })
     await waitFor(() => expect(requests.installed).toHaveBeenCalledOnce())
-    expect(input.onLoadedAllPlugin).not.toHaveBeenCalled()
+    expect(result.current.installedInfo).toBeUndefined()
     installed.resolve({ plugins: [] })
-    await waitFor(() => expect(input.onLoadedAllPlugin).toHaveBeenCalledWith({}))
+    await waitFor(() => expect(result.current.installedInfo).toEqual({}))
     expect(result.current.errorIndexes).toEqual([1, 3, 4])
     expect(result.current.plugins).toEqual([
       expect.objectContaining({ plugin_id: 'test/local:1.0.0' }),
@@ -194,9 +238,8 @@ describe('bundle metadata', () => {
     ])
   })
 
-  it('excludes unresolved plugins from bulk selection before metadata finishes', () => {
+  it('excludes unresolved plugins from the installable set before metadata finishes', () => {
     const input = params([packageDependency, githubDependency])
-    input.selectedPlugins = [createMockPlugin({ plugin_id: 'test/local:1.0.0' })]
     const { result } = renderHook(() => useInstallMultiState(input), {
       systemFeatures: {
         plugin_installation_permission: {
@@ -205,12 +248,7 @@ describe('bundle metadata', () => {
         },
       },
     })
-    expect(result.current.getInstallablePlugins()).toEqual({
-      installablePlugins: [expect.objectContaining({ plugin_id: 'test/local:1.0.0' })],
-      selectedIndexes: [0],
-    })
-    expect(result.current.isPluginSelected(0)).toBe(true)
-    expect(result.current.isPluginSelected(1)).toBe(false)
-    expect(input.onLoadedAllPlugin).not.toHaveBeenCalled()
+    expect(result.current.installableIndexes).toEqual([0])
+    expect(result.current.installedInfo).toBeUndefined()
   })
 })
