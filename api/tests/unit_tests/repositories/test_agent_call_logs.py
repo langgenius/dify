@@ -158,8 +158,29 @@ def test_failed_native_partial_output_has_stable_cutoff_and_does_not_become_a_re
         assert page.reply_state == CallReplyState.NO_REPLY
         assert call_error_message(page) == "Model provider request timed out. The Agent execution terminated."
     assert logs.writer.get_call(logs.scope, call_id).output_data is None
-    assert partial_log_output([{"text": "Bea"}, {"text": "rer private-marker"}]) == {"text": "Bearer [redacted]"}
-    assert partial_log_output([{"text": "a" * 16384}, {"text": "b"}]) == {"text": "a" * 16384 + "[truncated]"}
+    output, _ = partial_log_output([(1, {"text": "a" * 16384}), (2, {"text": "b"})])
+    assert output == {"text": "a" * 16384 + "[truncated]"}
+
+
+@pytest.mark.parametrize("fragments", [("Bea", "rer private-marker"), ("Bearer private-", "marker")])
+def test_failed_call_redacts_a_split_credential_on_separate_message_pages(
+    logs: _Logs, fragments: tuple[str, str]
+) -> None:
+    call_id = logs.start()
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    token = permit.dispatch_token
+    logs.writer.record_started(logs.scope, call_id, token, _id())
+    for index, text in enumerate(("Report ", *fragments, " complete")):
+        logs.writer.append_child_message(
+            logs.scope, call_id, token, f"native-progress:{index}", MessageKind.PROGRESS, {"text": text}
+        )
+    logs.writer.finish_call(logs.scope, call_id, token, TerminalResult("failed", CallStatus.FAILED))
+    page = logs.reader.detail(logs.scope, call_id, after_sequence=2, limit=1)
+    assert page.output == {"text": "Report Bearer [redacted] complete"}
+    assert page.messages[0].payload == {"text": "[redacted]"}
+    assert "marker" not in page.model_dump_json()
+    assert logs.reader.detail(logs.scope, call_id).messages[-1].payload == {"text": " complete"}
 
 
 # spec: agent-v2-conversation-runtime/distinguish-a-wait-ending-from-execution-failure

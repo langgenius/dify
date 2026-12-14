@@ -186,7 +186,9 @@ class DifyApiLLMClient:
         except (httpx.InvalidURL, httpx.UnsupportedProtocol) as exc:
             raise UserError(f"Agent LLM Gateway is misconfigured: {exc}") from exc
         except httpx.TimeoutException as exc:
-            raise ModelHTTPError(504, model, "Agent LLM Gateway timed out") from exc
+            raise ModelHTTPError(
+                504, model, "Agent LLM Gateway timed out", provider_error_type=type(exc).__name__
+            ) from exc
         except httpx.RequestError as exc:
             raise ModelHTTPError(503, model, f"Agent LLM Gateway request failed: {exc}") from exc
 
@@ -239,6 +241,7 @@ class DifyApiLLMProvider(Provider[DifyLLMClient]):
 def _raise_agent_gateway_http_error(*, model_name: str, status_code: int, body: str) -> NoReturn:
     message = body or f"Agent LLM Gateway returned HTTP {status_code}"
     code = None
+    error_type = None
     try:
         payload = cast(object, json.loads(body))
     except json.JSONDecodeError:
@@ -247,10 +250,12 @@ def _raise_agent_gateway_http_error(*, model_name: str, status_code: int, body: 
         typed_payload = cast(dict[str, object], payload)
         if isinstance(error_code := typed_payload.get("code"), str):
             code = error_code
+        if isinstance(kind := typed_payload.get("error_type"), str):
+            error_type = kind
         candidate = typed_payload.get("message") or typed_payload.get("description")
         if isinstance(candidate, str) and candidate:
             message = candidate
-    raise ModelHTTPError(status_code, model_name, message, provider_error_code=code)
+    raise ModelHTTPError(status_code, model_name, message, provider_error_code=code, provider_error_type=error_type)
 
 
 def _raise_plugin_daemon_error(

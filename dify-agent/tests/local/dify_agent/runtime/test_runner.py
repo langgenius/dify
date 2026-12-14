@@ -300,9 +300,14 @@ async def test_failure_saves_user_history_and_classified_event(monkeypatch):
     ("failure", "reason", "direct_reason"),
     [
         (httpx.ReadTimeout("no response"), "InvokeTimeoutError", None),
+        (httpx.PoolTimeout("local pool"), "InvokeConnectionError", None),
         (httpx.Response(408), "InvokeTimeoutError", None),
         (httpx.Response(504), "InvokeTimeoutError", None),
+        (httpx.Response(504, json={"error_type": "PoolTimeout"}), "InvokeConnectionError", None),
         (build_stream_error("ReadTimeout", "opaque"), "InvokeTimeoutError", None),
+        (build_stream_error("PoolTimeout", "opaque"), "InvokeConnectionError", None),
+        (build_stream_error("ModelTimeoutError", "opaque"), "InvokeTimeoutError", None),
+        (build_stream_error("ModelRequestTimeout", "opaque"), "InvokeTimeoutError", None),
         (build_stream_error("InvokeTimeoutError", "opaque"), "InvokeTimeoutError", None),
         (build_stream_error("InvokeConnectionError", "timed out"), "InvokeConnectionError", "InvokeConnectionError"),
         (build_stream_error("Unknown", "ReadTimeout: timed out"), None, None),
@@ -355,6 +360,7 @@ async def test_agent_call_classifies_model_failures_without_reinterpreting_direc
     [
         (ModelRequestTimeout("demo", 1), "InvokeTimeoutError"),
         (ModelTimeoutError("demo", "opaque"), "InvokeTimeoutError"),
+        (ModelTimeoutError("demo", "opaque", phase="pool"), "InvokeConnectionError"),
         (ModelQuotaExceededError("demo", "opaque"), "QuotaExceededError"),
         (ModelRateLimitError("demo", "opaque"), "InvokeRateLimitError"),
         (ModelConnectionError("demo", "opaque"), "InvokeConnectionError"),
@@ -369,6 +375,13 @@ async def test_agent_call_classifies_model_failures_without_reinterpreting_direc
 def test_child_model_reasons_require_a_structured_model_signal(failure, reason):
     assert _run_failed_error_payload(failure, agent_call_child=True)[1:] == (None, reason)
     assert _run_failed_error_payload(failure)[1:] == (None, None)
+
+
+@pytest.mark.parametrize("alias", ["ReadTimeout", "ModelTimeoutError", "ModelRequestTimeout"])
+def test_model_http_timeout_aliases_are_normalized_only_for_delegated_runs(alias):
+    failure = ModelHTTPError(504, "demo", {"error_type": alias, "message": "opaque"})
+    assert _run_failed_error_payload(failure, agent_call_child=True) == ("opaque", None, "InvokeTimeoutError")
+    assert _run_failed_error_payload(failure) == ("opaque", None, alias)
 
 
 def test_child_run_limit_does_not_become_a_model_request_timeout():

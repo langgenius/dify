@@ -19,7 +19,6 @@ from .contracts import (
     AgentCallError,
     CallStatus,
     DispatchInput,
-    MessageKind,
     OutputFormat,
     TerminalResult,
     coerce_structured_output,
@@ -257,22 +256,12 @@ class NativeAgentCallWorker:
             self._cancel_if_needed(attempt, poll, now >= boundary)
             self._uncertain(attempt, "native_execution_mismatch")
             return None
-        pending_delta_chunks: list[str] = []
-        pending_delta_id: str | None = None
+        pending_deltas: list[tuple[str, str]] = []
 
         def flush_progress() -> None:
-            nonlocal pending_delta_id
-            if pending_delta_chunks and pending_delta_id is not None:
-                self._calls.append_child_message(
-                    work.scope,
-                    poll.call_id,
-                    work.dispatch_token,
-                    f"native-progress:{pending_delta_id}",
-                    MessageKind.PROGRESS,
-                    {"text": "".join(pending_delta_chunks)},
-                )
-                pending_delta_chunks.clear()
-                pending_delta_id = None
+            """Commit one page of visible deltas before recording its terminal or advancing the cursor."""
+            if pending_deltas:
+                self._calls.append_native_progress(work.scope, poll.call_id, work.dispatch_token, tuple(pending_deltas))
 
         for event in page.events:
             if isinstance(event, RunSucceededEvent | RunFailedEvent | RunCancelledEvent):
@@ -292,8 +281,7 @@ class NativeAgentCallWorker:
                 )
                 return None
             if isinstance(event, PydanticAIStreamRunEvent) and event.agent_message_delta and event.id is not None:
-                pending_delta_chunks.append(event.agent_message_delta)
-                pending_delta_id = event.id
+                pending_deltas.append((event.id, event.agent_message_delta))
         flush_progress()
         next_poll = replace(poll, cursor=page.next_cursor or poll.cursor)
         # Drain a backlog before losing the opportunity to observe a terminal.

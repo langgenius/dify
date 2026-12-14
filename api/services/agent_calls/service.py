@@ -264,6 +264,17 @@ class AgentCallService:
             scope, call_id, dispatch_token, message_key, kind, payload, self._now()
         )
 
+    def append_native_progress(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, deltas: tuple[tuple[str, str], ...]
+    ) -> None:
+        """Persist one page of ordered (event ID, text) pairs, retaining IDs until replay checks finish."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        for event_id, _ in deltas:
+            _validate_text(event_id, limit=255 - len("native-progress:"))
+        if deltas:
+            self._repository.append_native_progress(scope, call_id, dispatch_token, deltas, self._now())
+
     def record_started(self, scope: ParentScope, call_id: str, dispatch_token: str, execution_ref: str) -> None:
         """Bind the trusted dispatch to its downstream execution identity."""
         _validate_id(call_id)

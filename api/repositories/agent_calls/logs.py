@@ -48,7 +48,7 @@ def _content(safe: JsonValue, legacy: JsonValue) -> JsonValue:
     return sanitize_log_payload(legacy if safe is None else safe)
 
 
-def _output(session: Session, call: AgentCall) -> JsonValue:
+def _output(session: Session, call: AgentCall) -> tuple[JsonValue, frozenset[int]]:
     """Keep the recorded result, or show a failed Native Call's visible text up to its terminal cutoff.
 
     The fallback is independent of the current message page. It cannot turn a
@@ -61,9 +61,9 @@ def _output(session: Session, call: AgentCall) -> JsonValue:
         or call.target_kind not in (TargetKind.DIFY, TargetKind.TEMPORARY)
         or not call.terminal_message_sequence
     ):
-        return output
+        return output, frozenset()
     progress = (
-        select(AgentCallMessage.log_payload)
+        select(AgentCallMessage.sequence, AgentCallMessage.log_payload)
         .where(
             AgentCallMessage.tenant_id == call.tenant_id,
             AgentCallMessage.call_id == call.id,
@@ -74,7 +74,7 @@ def _output(session: Session, call: AgentCall) -> JsonValue:
         .order_by(AgentCallMessage.sequence)
         .execution_options(yield_per=32)
     )
-    with session.scalars(progress) as entries:
+    with session.execute(progress).tuples() as entries:
         return partial_log_output(entries)
 
 
@@ -166,7 +166,7 @@ def _summary(
     )
 
 
-def _message(row: AgentCallMessage, target_kind: TargetKind) -> CallLogMessage:
+def _message(row: AgentCallMessage, target_kind: TargetKind, hidden: frozenset[int]) -> CallLogMessage:
     """Map a single actual exchange to its stable role and event type."""
     payload = _content(row.log_payload, row.payload)
     role = CallLogMessageRole.SUBAGENT
@@ -176,6 +176,8 @@ def _message(row: AgentCallMessage, target_kind: TargetKind) -> CallLogMessage:
             kind = CallLogMessageType.SUPPLEMENT
         case MessageKind.PROGRESS:
             kind = CallLogMessageType.PROGRESS
+            if row.sequence in hidden:
+                payload = {"text": "[redacted]"}
         case MessageKind.NEEDS_INPUT:
             kind = CallLogMessageType.NEEDS_INPUT
             discriminator = payload.get("kind") if isinstance(payload, dict) else None
@@ -340,7 +342,7 @@ class SQLAlchemyAgentCallLogs:
                     authorization = _action(_content(auth_row.log_payload, auth_row.payload))
             last_sequence = session.scalar(select(func.max(AgentCallMessage.sequence)).where(*owned)) or 0
             summary = _summary(call, authorization=authorization, last_sequence=last_sequence)
-            output = _output(session, call)
+            output, hidden = _output(session, call)
             files = session.scalars(
                 select(AgentCallFile)
                 .where(AgentCallFile.tenant_id == scope.tenant_id, AgentCallFile.call_id == call.id)
@@ -351,7 +353,7 @@ class SQLAlchemyAgentCallLogs:
                 **summary.model_dump(),
                 input=_content(call.log_input, call.input_data),
                 output=output,
-                messages=[_message(event, kind) for event in page],
+                messages=[_message(event, kind, hidden) for event in page],
                 files=_output_files(call, files),
                 has_more=len(events) > limit,
                 next_sequence=page[-1].sequence if page else after_sequence,

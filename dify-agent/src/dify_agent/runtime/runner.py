@@ -96,18 +96,27 @@ class AgentRunValidationError(ValueError):
     """Raised when a run request is valid JSON but cannot execute."""
 
 
-def _agent_call_model_reason(exc: ModelAPIError) -> str | None:
+def _agent_call_model_reason(exc: ModelAPIError, typed_reason: str | None) -> str | None:
     """Classify only model request failures from typed SDK, gateway or plugin signals."""
-    if isinstance(exc, ModelRequestTimeout | ModelTimeoutError) or exc.provider_error_type in {
+    error_type = typed_reason or exc.provider_error_type
+    # Acquiring a pooled connection can time out before the request is sent.
+    if error_type == "PoolTimeout" or (isinstance(exc, ModelConnectionError) and exc.phase == "pool"):
+        return "InvokeConnectionError"
+    if error_type in {
         "InvokeTimeoutError",
+        "ModelRequestTimeout",
+        "ModelTimeoutError",
         "APITimeoutError",
         "TimeoutError",
         "TimeoutException",
         "ConnectTimeout",
         "ReadTimeout",
         "WriteTimeout",
-        "PoolTimeout",
     }:
+        return "InvokeTimeoutError"
+    if typed_reason is not None:
+        return typed_reason
+    if isinstance(exc, ModelRequestTimeout | ModelTimeoutError):
         return "InvokeTimeoutError"
     if isinstance(exc, ModelQuotaExceededError):
         return "QuotaExceededError"
@@ -161,8 +170,8 @@ def _run_failed_error_payload(
 
     # Preserve existing typed reasons and direct-run behavior. Parent waits,
     # tool timeouts and whole-run budgets are outside the model boundary.
-    if reason is None and agent_call_child and isinstance(exc, ModelAPIError):
-        reason = _agent_call_model_reason(exc)
+    if agent_call_child and isinstance(exc, ModelAPIError):
+        reason = _agent_call_model_reason(exc, reason)
     if reason is None and isinstance(exc, ModelHTTPError) and exc.status_code == 429:
         reason = "InvokeRateLimitError"
 

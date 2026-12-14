@@ -143,6 +143,17 @@ class AgentCallRepository(Protocol):
         payload: JsonValue,
         now: datetime,
     ) -> CallMessage: ...
+    def append_native_progress(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        deltas: tuple[tuple[str, str], ...],
+        now: datetime,
+    ) -> None:
+        """Commit the unseen suffix of an ordered Native event page under the Call's dispatch lock."""
+        ...
+
     def record_started(
         self, scope: ParentScope, call_id: str, dispatch_token: str, execution_ref: str, now: datetime
     ) -> None: ...
