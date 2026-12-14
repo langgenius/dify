@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define how a workspace installs, upgrades, and uninstalls plugins, who may perform each operation, and how the Enterprise edition extends those rules. Community and Cloud deployments enforce only workspace-level plugin permissions. Enterprise deployments add RBAC authorization when enabled, a deployment-wide installation policy resolved from the Enterprise control plane, and a pre-uninstall retention notification to the Enterprise plugin manager. Note: install-task listing and deletion routes currently lack an RBAC permission check when RBAC is enabled, and cached Marketplace fetches, GitHub upgrades, and bundle uploads currently skip verification-category rechecks (known gaps tracked separately). Plugin identifiers and package names in examples are synthetic.
+Define how a workspace installs, upgrades, and uninstalls plugins, who may perform each operation, and how Cloud and Enterprise editions extend those rules. Community deployments enforce workspace-level plugin permissions. Cloud deployments additionally restrict local plugin package uploads/installations, GitHub release package operations, and remote plugin debugging to paid subscription plans. Enterprise deployments add RBAC authorization when enabled, a deployment-wide installation policy resolved from the Enterprise control plane, and a pre-uninstall retention notification to the Enterprise plugin manager. Note: install-task listing and deletion routes currently lack an RBAC permission check when RBAC is enabled, and cached Marketplace fetches, GitHub upgrades, and bundle uploads currently skip verification-category rechecks (known gaps tracked separately). Plugin identifiers and package names in examples are synthetic.
 
 ## Requirements
 
@@ -26,6 +26,68 @@ A workspace SHALL install plugins from the Marketplace, a GitHub release package
 
 - **WHEN** a member upgrades a Marketplace plugin to its currently installed unique identifier
 - **THEN** the request is rejected and the installed version remains unchanged
+
+### Requirement: Restrict local plugin package installation to paid Cloud workspaces
+
+Cloud SHALL require a paid plan (`professional` or `team`) for local package and bundle uploads, local installs, GitHub release uploads, installs and upgrades, and remote debugging keys. Sandbox and unresolved entitlements SHALL fail before any side effects. Other deployments SHALL apply their policies without Billing. Workspace features SHALL expose this access via `plugin_local_package_install_enabled`, `plugin_github_install_enabled`, and `plugin_debug_enabled`.
+
+#### Scenario: Cloud Sandbox cannot upload or install local packages
+
+- **GIVEN** a Cloud deployment and a workspace on the `sandbox` plan whose member has workspace plugin install or debug permission
+- **WHEN** the member uploads a local plugin package or bundle, installs from a local package, uploads, installs, or upgrades a plugin from GitHub, or requests a plugin debugging key
+- **THEN** the request is rejected as requiring a paid plan and nothing is downloaded or sent to the plugin daemon
+
+#### Scenario: Cloud paid workspace can upload and install local packages
+
+- **GIVEN** a Cloud deployment and a workspace on a paid plan (`professional` or `team`) whose member has workspace plugin install or debug permission
+- **WHEN** the member uploads a local plugin package or bundle, installs from a local package, uploads, installs, or upgrades a plugin from GitHub, or requests a plugin debugging key
+- **THEN** the request proceeds to the plugin service
+
+#### Scenario: Cloud billing outage fails closed for local packages
+
+- **GIVEN** a Cloud deployment where Billing fails when resolving the workspace plan
+- **WHEN** a permitted member uploads a local plugin package or bundle, installs from a local package, uploads, installs, or upgrades a plugin from GitHub, or requests a plugin debugging key
+- **THEN** the request fails closed as temporarily unavailable and nothing is downloaded or sent to the plugin daemon
+
+#### Scenario: Community and Enterprise skip billing for local packages
+
+- **GIVEN** a Community or Enterprise deployment
+- **WHEN** a permitted member uploads a local plugin package or bundle, installs from a local package, uploads, installs, or upgrades a plugin from GitHub, or requests a plugin debugging key
+- **THEN** Billing is not consulted and the request proceeds subject to permission and installation policy checks
+
+### Requirement: Show plugin installation sources according to workspace access
+
+The installation menu SHALL honor Marketplace-only policy before offering GitHub or local package installation. For each otherwise permitted source, it SHALL use the workspace entitlement to determine whether to offer installation, show an upgrade action on Cloud, or hide the source on other deployments. Marketplace availability SHALL remain independent.
+
+#### Scenario: Cloud offers an upgrade for unavailable plugin sources
+
+- **GIVEN** a Cloud workspace without GitHub or local package installation access and a policy that allows both sources
+- **WHEN** a member with install permission opens the installation menu
+- **THEN** GitHub and Local Package File each show an Upgrade badge
+- **AND** selecting either entry opens the pricing dialog without starting installation or opening a file picker
+
+#### Scenario: Non-Cloud deployments hide unavailable plugin sources
+
+- **GIVEN** a non-Cloud deployment where a workspace cannot install from GitHub or local packages
+- **WHEN** a member with install permission views the installation options
+- **THEN** neither source is offered and no upgrade action is shown
+- **AND** if Marketplace is also unavailable the installation menu trigger is hidden
+
+### Requirement: Gate the remote debugging entry by workspace access
+
+The integrations sidebar SHALL offer remote debugging only to members with debug permission. If debugging is unavailable, the sidebar SHALL NOT request or display a debugging key.
+
+#### Scenario: Cloud offers an upgrade for unavailable remote debugging
+
+- **GIVEN** a member with debug permission in a Cloud workspace without remote debugging access
+- **WHEN** the member views the integrations sidebar
+- **THEN** Debugging shows an Upgrade badge and selecting it opens the pricing dialog without requesting a debugging key
+
+#### Scenario: Non-Cloud deployments hide unavailable remote debugging
+
+- **GIVEN** a member with debug permission on a non-Cloud deployment without remote debugging access
+- **WHEN** the member views the integrations sidebar
+- **THEN** Debugging is hidden and no debugging key is requested
 
 ### Requirement: Gate plugin operations by workspace plugin permission
 
