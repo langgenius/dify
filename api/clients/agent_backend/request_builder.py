@@ -11,7 +11,7 @@ fields. The wire request contains current Config and optional state-only snapsho
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import ClassVar, Literal
 
 from dify_agent.layers.config import DifyConfigLayerConfig
@@ -307,14 +307,67 @@ class AgentBackendRunRequestBuilder:
     """Converts API product state into the public ``dify-agent`` run protocol."""
 
     def build_for_agent_app(self, run_input: AgentBackendAgentAppRunInput) -> CreateRunRequest:
-        """Build an Agent App conversation-turn run request.
+        """Build a turn from validated App input, keeping its files on the user prompt.
 
-        Layer graph: optional Agent Soul system prompt → user prompt →
-        execution context → optional shell / config / history
-        (multi-turn) → LLM → read_media → optional plugin-direct tools / core-routed tools /
-        knowledge search / structured output. Mirrors the
-        workflow-node layer ordering minus the workflow-job / previous-node
-        prompt.
+        Return a fresh request without inherited tool reservations. Layer validation
+        errors propagate without modifying the input.
+        """
+        user_prompt = RunLayerSpec(
+            name=AGENT_APP_USER_PROMPT_LAYER_ID,
+            config=DifyUserPromptLayerConfig(text=run_input.user_prompt, files=run_input.user_files).model_dump(
+                mode="json"
+            ),
+        )
+        layers = self._build_runtime_layers(run_input, prompt_layers=[user_prompt])
+        return CreateRunRequest(
+            composition=RunComposition(layers=layers),
+            idempotency_key=run_input.idempotency_key,
+            metadata=run_input.metadata,
+            session_snapshot=run_input.session_snapshot,
+        )
+
+    def build_for_workflow_node(self, run_input: AgentBackendWorkflowNodeRunInput) -> CreateRunRequest:
+        """Build an attempt from validated Workflow input, keeping job and user prompts separate.
+
+        Return a fresh request with the supplied tool reservations. Layer validation
+        errors propagate without modifying the input.
+        """
+        job_prompt = RunLayerSpec(
+            name=WORKFLOW_NODE_JOB_PROMPT_LAYER_ID,
+            config=PromptConfig(user=run_input.workflow_node_job_prompt).model_dump(mode="json"),
+        )
+        if run_input.user_images:
+            user_prompt = RunLayerSpec(
+                name="user_prompt",
+                config=DifyUserPromptLayerConfig(text=run_input.user_prompt, files=run_input.user_images).model_dump(
+                    mode="json"
+                ),
+            )
+        else:
+            user_prompt = RunLayerSpec(
+                name=WORKFLOW_USER_PROMPT_LAYER_ID,
+                config=PromptConfig(user=run_input.user_prompt).model_dump(mode="json"),
+            )
+        layers = self._build_runtime_layers(run_input, prompt_layers=[job_prompt, user_prompt])
+        return CreateRunRequest(
+            composition=RunComposition(layers=layers),
+            idempotency_key=run_input.idempotency_key,
+            metadata=run_input.metadata,
+            session_snapshot=run_input.session_snapshot,
+            initial_tool_call_limits=run_input.initial_tool_call_limits,
+        )
+
+    @staticmethod
+    def _build_runtime_layers(
+        run_input: AgentBackendAgentAppRunInput | AgentBackendWorkflowNodeRunInput,
+        *,
+        prompt_layers: Sequence[RunLayerSpec],
+    ) -> list[RunLayerSpec]:
+        """Place the caller's ordered prompts between Agent Soul and execution context.
+
+        Build a fresh layer list from validated input. Config pulls need a shell
+        even when shell access was not explicitly requested. KnowledgeFS still
+        requires explicit shell access and raises ValueError without it.
         """
         layers: list[RunLayerSpec] = []
         agent_soul_prompt = _agent_soul_prompt_for_layer(
@@ -325,39 +378,32 @@ class AgentBackendRunRequestBuilder:
             layers.append(
                 RunLayerSpec(
                     name=AGENT_SOUL_PROMPT_LAYER_ID,
-                    config=(PromptConfig(prefix=agent_soul_prompt)).model_dump(mode="json"),
+                    config=PromptConfig(prefix=agent_soul_prompt).model_dump(mode="json"),
                 )
             )
 
-        layers.extend(
-            [
-                RunLayerSpec(
-                    name=AGENT_APP_USER_PROMPT_LAYER_ID,
-                    config=(
-                        DifyUserPromptLayerConfig(text=run_input.user_prompt, files=run_input.user_files)
-                    ).model_dump(mode="json"),
+        layers.extend(prompt_layers)
+        layers.append(
+            RunLayerSpec(
+                name=DIFY_EXECUTION_CONTEXT_LAYER_ID,
+                config=run_input.execution_context.model_dump(
+                    mode="json", exclude={"tracing"} if run_input.execution_context.tracing is None else set()
                 ),
-                RunLayerSpec(
-                    name=DIFY_EXECUTION_CONTEXT_LAYER_ID,
-                    config=run_input.execution_context.model_dump(
-                        mode="json", exclude={"tracing"} if run_input.execution_context.tracing is None else set()
-                    ),
-                ),
-            ]
+            )
         )
 
         include_shell = run_input.include_shell or run_input.config_layer_config is not None
+        shell = DIFY_SHELL_LAYER_ID if include_shell else None
         if include_shell:
             layers.extend(
                 [
                     RunLayerSpec(
                         name=DIFY_RUNTIME_LAYER_ID,
-                        config=(DifyRuntimeLayerConfig(backend_binding_ref=run_input.backend_binding_ref)).model_dump(
+                        config=DifyRuntimeLayerConfig(backend_binding_ref=run_input.backend_binding_ref).model_dump(
                             mode="json"
                         ),
                     ),
-                    # Sandboxed bash workspace (dify.shell). It enters before config so
-                    # eager pulls materialize content in the same filesystem used by model commands.
+                    # Eager config pulls share the workspace used by model commands.
                     _shell_layer_spec(run_input.shell_config),
                 ]
             )
@@ -366,16 +412,12 @@ class AgentBackendRunRequestBuilder:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_CONFIG_LAYER_ID,
-                    config=(run_input.config_layer_config).model_dump(mode="json"),
+                    config=run_input.config_layer_config.model_dump(mode="json"),
                 )
             )
 
         if run_input.include_history:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_AGENT_HISTORY_LAYER_ID,
-                )
-            )
+            layers.append(RunLayerSpec(name=DIFY_AGENT_HISTORY_LAYER_ID))
 
         layers.extend(
             [
@@ -392,9 +434,7 @@ class AgentBackendRunRequestBuilder:
                 ),
                 RunLayerSpec(
                     name=DIFY_READ_MEDIA_LAYER_ID,
-                    config=DifyReadMediaLayerConfig(shell=DIFY_SHELL_LAYER_ID if include_shell else None).model_dump(
-                        mode="json"
-                    ),
+                    config=DifyReadMediaLayerConfig(shell=shell).model_dump(mode="json"),
                 ),
             ]
         )
@@ -403,9 +443,7 @@ class AgentBackendRunRequestBuilder:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_PLUGIN_TOOLS_LAYER_ID,
-                    config=(
-                        run_input.tools.model_copy(update={"shell": DIFY_SHELL_LAYER_ID if include_shell else None})
-                    ).model_dump(mode="json"),
+                    config=run_input.tools.model_copy(update={"shell": shell}).model_dump(mode="json"),
                 )
             )
 
@@ -413,7 +451,7 @@ class AgentBackendRunRequestBuilder:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_CORE_TOOLS_LAYER_ID,
-                    config=(run_input.core_tools).model_dump(mode="json"),
+                    config=run_input.core_tools.model_dump(mode="json"),
                 )
             )
 
@@ -423,7 +461,7 @@ class AgentBackendRunRequestBuilder:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_KNOWLEDGE_BASE_LAYER_ID,
-                    config=(run_input.knowledge).model_dump(mode="json"),
+                    config=run_input.knowledge.model_dump(mode="json"),
                 )
             )
 
@@ -431,173 +469,15 @@ class AgentBackendRunRequestBuilder:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_AGENT_OUTPUT_LAYER_ID,
-                    config=(
-                        DifyOutputLayerConfig(
-                            json_schema=run_input.output.json_schema,
-                            description=run_input.output.description,
-                            strict=run_input.output.strict,
-                        )
+                    config=DifyOutputLayerConfig(
+                        json_schema=run_input.output.json_schema,
+                        description=run_input.output.description,
+                        strict=run_input.output.strict,
                     ).model_dump(mode="json"),
                 )
             )
 
-        return CreateRunRequest(
-            composition=RunComposition(layers=layers),
-            idempotency_key=run_input.idempotency_key,
-            metadata=run_input.metadata,
-            session_snapshot=run_input.session_snapshot,
-        )
-
-    def build_for_workflow_node(self, run_input: AgentBackendWorkflowNodeRunInput) -> CreateRunRequest:
-        """Build a workflow Agent Node run request without defining another wire schema.
-
-        Layer graph mirrors the workflow surface: prompts → execution context →
-        optional shell / config / history → LLM → read_media → optional
-        plugin-direct tools / core-routed tools / knowledge search /
-        structured output.
-        """
-        layers: list[RunLayerSpec] = []
-        agent_soul_prompt = _agent_soul_prompt_for_layer(
-            run_input.agent_soul_prompt,
-            config_version_kind=run_input.agent_config_version_kind,
-        )
-        if agent_soul_prompt:
-            layers.append(
-                RunLayerSpec(
-                    name=AGENT_SOUL_PROMPT_LAYER_ID,
-                    config=(PromptConfig(prefix=agent_soul_prompt)).model_dump(mode="json"),
-                )
-            )
-
-        layers.extend(
-            [
-                RunLayerSpec(
-                    name=WORKFLOW_NODE_JOB_PROMPT_LAYER_ID,
-                    config=(PromptConfig(user=run_input.workflow_node_job_prompt)).model_dump(mode="json"),
-                ),
-                RunLayerSpec(
-                    name="user_prompt" if run_input.user_images else WORKFLOW_USER_PROMPT_LAYER_ID,
-                    config=(
-                        DifyUserPromptLayerConfig(text=run_input.user_prompt, files=run_input.user_images).model_dump(
-                            mode="json"
-                        )
-                        if run_input.user_images
-                        else PromptConfig(user=run_input.user_prompt).model_dump(mode="json")
-                    ),
-                ),
-                RunLayerSpec(
-                    name=DIFY_EXECUTION_CONTEXT_LAYER_ID,
-                    config=run_input.execution_context.model_dump(
-                        mode="json", exclude={"tracing"} if run_input.execution_context.tracing is None else set()
-                    ),
-                ),
-            ]
-        )
-
-        include_shell = run_input.include_shell or run_input.config_layer_config is not None
-        if include_shell:
-            layers.extend(
-                [
-                    RunLayerSpec(
-                        name=DIFY_RUNTIME_LAYER_ID,
-                        config=(DifyRuntimeLayerConfig(backend_binding_ref=run_input.backend_binding_ref)).model_dump(
-                            mode="json"
-                        ),
-                    ),
-                    # Sandboxed bash workspace (dify.shell). It enters before config so
-                    # eager pulls materialize content in the same filesystem used by model commands.
-                    _shell_layer_spec(run_input.shell_config),
-                ]
-            )
-
-        if run_input.config_layer_config is not None:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_CONFIG_LAYER_ID,
-                    config=(run_input.config_layer_config).model_dump(mode="json"),
-                )
-            )
-
-        if run_input.include_history:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_AGENT_HISTORY_LAYER_ID,
-                )
-            )
-
-        layers.extend(
-            [
-                RunLayerSpec(
-                    name=DIFY_AGENT_MODEL_LAYER_ID,
-                    config=(
-                        DifyPluginLLMLayerConfig(
-                            plugin_id=run_input.model.plugin_id,
-                            model_provider=run_input.model.model_provider,
-                            model=run_input.model.model,
-                            model_settings=_agent_model_settings(run_input.model.model_settings),
-                            context_window_tokens=run_input.model.context_window_tokens,
-                            supported_modalities=run_input.model.supported_modalities,
-                        )
-                    ).model_dump(mode="json"),
-                ),
-                RunLayerSpec(
-                    name=DIFY_READ_MEDIA_LAYER_ID,
-                    config=DifyReadMediaLayerConfig(shell=DIFY_SHELL_LAYER_ID if include_shell else None).model_dump(
-                        mode="json"
-                    ),
-                ),
-            ]
-        )
-
-        if run_input.tools is not None and run_input.tools.tools:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_PLUGIN_TOOLS_LAYER_ID,
-                    config=(
-                        run_input.tools.model_copy(update={"shell": DIFY_SHELL_LAYER_ID if include_shell else None})
-                    ).model_dump(mode="json"),
-                )
-            )
-
-        if run_input.core_tools is not None and run_input.core_tools.tools:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_CORE_TOOLS_LAYER_ID,
-                    config=(run_input.core_tools).model_dump(mode="json"),
-                )
-            )
-
-        if run_input.knowledge_fs is not None:
-            layers.append(_knowledge_fs_spec(run_input))
-        if run_input.knowledge is not None and run_input.knowledge.sets:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_KNOWLEDGE_BASE_LAYER_ID,
-                    config=(run_input.knowledge).model_dump(mode="json"),
-                )
-            )
-
-        if run_input.output is not None:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_AGENT_OUTPUT_LAYER_ID,
-                    config=(
-                        DifyOutputLayerConfig(
-                            json_schema=run_input.output.json_schema,
-                            description=run_input.output.description,
-                            strict=run_input.output.strict,
-                        )
-                    ).model_dump(mode="json"),
-                )
-            )
-
-        return CreateRunRequest(
-            composition=RunComposition(layers=layers),
-            idempotency_key=run_input.idempotency_key,
-            metadata=run_input.metadata,
-            session_snapshot=run_input.session_snapshot,
-            initial_tool_call_limits=run_input.initial_tool_call_limits,
-        )
+        return layers
 
 
 _SENSITIVE_KEY_PARTS = ("secret", "credential", "token", "password", "api_key", "base64_data")
