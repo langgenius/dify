@@ -4,8 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
-import { createWorkflowStore } from '@/app/components/workflow/store'
-import { WorkflowContext } from '@/app/components/workflow/store/workflow'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
@@ -31,10 +30,11 @@ describe('usePipelineConfig', () => {
     createElement(
       QueryClientProvider,
       { client },
-      createElement(EditorResourceScope, {
-        resource: { kind: 'knowledge-pipeline', pipelineId },
-        children: createElement(WorkflowContext.Provider, { value: store }, children),
-      }),
+      createElement(
+        EditorResourceScope,
+        { resource: { kind: 'knowledge-pipeline', pipelineId } },
+        createElement(WorkflowContext.Provider, { value: store }, children),
+      ),
     )
 
   beforeEach(() => {

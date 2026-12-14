@@ -16,15 +16,51 @@ import {
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
 import { useMutation } from '@tanstack/react-query'
-import { useCountDown } from 'ahooks'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getEndUserSignInUrl } from '@/app/(auth)/signin/utils/end-user-login'
+import { getEndUserSignInUrl } from '@/app/(auth)/signin/_utils/end-user-login'
 import { validPassword } from '@/config'
+import { useCountdown } from '@/hooks/use-countdown'
 import useDocumentTitle from '@/hooks/use-document-title'
 import Link from '@/next/link'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+
+const AUTO_REDIRECT_TIME = 5000
+
+type PasswordChangedSuccessProps = {
+  redirectHref: string
+}
+
+const PasswordChangedSuccess = ({ redirectHref }: PasswordChangedSuccessProps) => {
+  const { t } = useTranslation(['login'])
+  const router = useRouter()
+  const countdown = useCountdown(AUTO_REDIRECT_TIME, () => {
+    router.replace(redirectHref)
+  })
+
+  return (
+    <div className="flex flex-col">
+      <div className="mx-auto w-full">
+        <div className="mb-3 flex size-14 items-center justify-center rounded-2xl border border-components-panel-border-subtle font-bold shadow-lg">
+          <span className="i-ri-checkbox-circle-fill size-6 text-text-success" aria-hidden="true" />
+        </div>
+        <h1 className="title-4xl-semi-bold text-text-primary">
+          {t(($) => $.passwordChangedTip, { ns: 'login' })}
+        </h1>
+      </div>
+      <div className="mx-auto mt-6 w-full">
+        <Link
+          href={redirectHref}
+          replace
+          className={cn(buttonVariants({ variant: 'primary' }), 'w-full')}
+        >
+          {t(($) => $.passwordChanged, { ns: 'login' })} ({Math.round(countdown / 1000)}){' '}
+        </Link>
+      </div>
+    </div>
+  )
+}
 
 type PasswordFormValues = {
   password: string
@@ -33,7 +69,6 @@ type PasswordFormValues = {
 
 const ChangePasswordForm = () => {
   const { t } = useTranslation(['login', 'accountSettings'])
-  const router = useRouter()
   const searchParams = useSearchParams()
   const token = decodeURIComponent(searchParams.get('token') || '')
 
@@ -69,15 +104,6 @@ const ChangePasswordForm = () => {
     return '/signin'
   }
 
-  const AUTO_REDIRECT_TIME = 5000
-  const [leftTime, setLeftTime] = useState<number | undefined>(undefined)
-  const [countdown] = useCountDown({
-    leftTime,
-    onEnd: () => {
-      router.replace(getSignInUrl())
-    },
-  })
-
   const handleChangePassword = useCallback(
     async (formValues: PasswordFormValues) => {
       if (isSubmitting) return
@@ -90,7 +116,6 @@ const ChangePasswordForm = () => {
           },
         })
         setShowSuccess(true)
-        setLeftTime(AUTO_REDIRECT_TIME)
       } catch (error) {
         console.error(error)
       }
@@ -199,30 +224,7 @@ const ChangePasswordForm = () => {
           </div>
         </div>
       )}
-      {showSuccess && (
-        <div className="flex flex-col">
-          <div className="mx-auto w-full">
-            <div className="mb-3 flex size-14 items-center justify-center rounded-2xl border border-components-panel-border-subtle font-bold shadow-lg">
-              <span
-                className="i-ri-checkbox-circle-fill size-6 text-text-success"
-                aria-hidden="true"
-              />
-            </div>
-            <h1 className="title-4xl-semi-bold text-text-primary">
-              {t(($) => $.passwordChangedTip, { ns: 'login' })}
-            </h1>
-          </div>
-          <div className="mx-auto mt-6 w-full">
-            <Link
-              href={getSignInUrl()}
-              replace
-              className={cn(buttonVariants({ variant: 'primary' }), 'w-full')}
-            >
-              {t(($) => $.passwordChanged, { ns: 'login' })} ({Math.round(countdown / 1000)}){' '}
-            </Link>
-          </div>
-        </div>
-      )}
+      {showSuccess && <PasswordChangedSuccess redirectHref={getSignInUrl()} />}
     </>
   )
 }

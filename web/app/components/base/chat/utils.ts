@@ -183,9 +183,9 @@ function buildChatItemTree(allMessages: IChatItem[]): ChatItemInTree[] {
         rootNodes.push(questionNode)
       } else if (!map[parentMessageId]) {
         pendingChildren[parentMessageId] = pendingChildren[parentMessageId] || []
-        pendingChildren[parentMessageId]!.push(questionNode)
+        pendingChildren[parentMessageId].push(questionNode)
       } else {
-        map[parentMessageId]!.children!.push(questionNode)
+        map[parentMessageId].children!.push(questionNode)
       }
     }
   }

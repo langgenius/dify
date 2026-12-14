@@ -190,32 +190,36 @@ it('restores single-file upload after removal and accepts the same file again', 
   expect(upload).toHaveBeenCalledTimes(2)
 })
 
-it.each(['COMMUNITY', 'CLOUD'] as const)(
-  'shows and enforces the applicable limits for %s',
-  async (edition) => {
-    const { user } = setup({ edition, fileList: [savedFile('One.pdf'), savedFile('Two.pdf')] })
-    expect(tip()).toHaveTextContent('"size":2')
-    expect(tip()).toHaveTextContent('"batchCount":2')
-    expect(tip()).toHaveTextContent('"supportTypes":"PDF, DOCX, TXT, MARKDOWN"')
-    await user.upload(input(), [file('Three.pdf'), file('Four.pdf')])
-    if (edition === 'CLOUD') {
-      expect(tip()).toHaveTextContent('"totalCount":3')
-      expect(
-        await screen.findByText(
-          'datasetCreation.stepOne.uploader.validation.filesNumber:{"filesNumber":3}',
-        ),
-      ).toBeVisible()
-      expect(upload).not.toHaveBeenCalled()
-      expect(screen.queryByText('Three.pdf')).not.toBeInTheDocument()
-    } else {
-      expect(tip()).not.toHaveTextContent('"totalCount"')
-      await waitFor(() => expect(preview('Four.pdf')).toBeEnabled())
-      expect(upload).toHaveBeenCalledTimes(2)
-    }
-    expect(preview('One.pdf')).toBeEnabled()
-    expect(preview('Two.pdf')).toBeEnabled()
-  },
-)
+async function setupAndUploadPastBatch(edition: 'CLOUD' | 'COMMUNITY') {
+  const { user } = setup({ edition, fileList: [savedFile('One.pdf'), savedFile('Two.pdf')] })
+  expect(tip()).toHaveTextContent('"size":2')
+  expect(tip()).toHaveTextContent('"batchCount":2')
+  expect(tip()).toHaveTextContent('"supportTypes":"PDF, DOCX, TXT, MARKDOWN"')
+  await user.upload(input(), [file('Three.pdf'), file('Four.pdf')])
+}
+
+it('shows and enforces the total upload limit in CLOUD edition', async () => {
+  await setupAndUploadPastBatch('CLOUD')
+  expect(tip()).toHaveTextContent('"totalCount":3')
+  expect(
+    await screen.findByText(
+      'datasetCreation.stepOne.uploader.validation.filesNumber:{"filesNumber":3}',
+    ),
+  ).toBeVisible()
+  expect(upload).not.toHaveBeenCalled()
+  expect(screen.queryByText('Three.pdf')).not.toBeInTheDocument()
+  expect(preview('One.pdf')).toBeEnabled()
+  expect(preview('Two.pdf')).toBeEnabled()
+})
+
+it('shows no total upload cap and uploads additional files in COMMUNITY edition', async () => {
+  await setupAndUploadPastBatch('COMMUNITY')
+  expect(tip()).not.toHaveTextContent('"totalCount"')
+  await waitFor(() => expect(preview('Four.pdf')).toBeEnabled())
+  expect(upload).toHaveBeenCalledTimes(2)
+  expect(preview('One.pdf')).toBeEnabled()
+  expect(preview('Two.pdf')).toBeEnabled()
+})
 
 it.each([
   {

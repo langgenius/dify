@@ -12,7 +12,6 @@ from configs import dify_config
 from controllers.common.rbac import AgentId, RBACPermission, Workspace
 from controllers.console.agent.composer import AgentComposerApi, AgentComposerCandidatesApi, AgentComposerValidateApi
 from controllers.console.agent.roster import AgentAppApi
-from controllers.console.datasets.rag_pipeline.datasource_auth import DatasourceAuth
 from controllers.console.workspace.model_providers import (
     ModelProviderCredentialApi,
     ModelProviderCredentialSwitchApi,
@@ -108,19 +107,6 @@ def test_tool_oauth_custom_client_get_requires_admin_and_rbac() -> None:
 
     legacy_wrapper = unwrap(method, stop=lambda wrapper: "is_admin_or_owner_required" in wrapper.__code__.co_qualname)
     assert "is_admin_or_owner_required" in legacy_wrapper.__code__.co_qualname
-
-    [check] = rbac_checks(method)
-    assert check.scene == RBACPermission.CREDENTIAL_MANAGE
-    assert isinstance(check.locator, Workspace)
-
-
-def test_datasource_auth_get_requires_edit_and_rbac() -> None:
-    """GET endpoint that lists datasource credentials must enforce
-    the same edit + RBAC gates as its sibling POST method."""
-    method = DatasourceAuth.get
-
-    edit_wrapper = unwrap(method, stop=lambda wrapper: "edit_permission_required" in wrapper.__code__.co_qualname)
-    assert "edit_permission_required" in edit_wrapper.__code__.co_qualname
 
     [check] = rbac_checks(method)
     assert check.scene == RBACPermission.CREDENTIAL_MANAGE

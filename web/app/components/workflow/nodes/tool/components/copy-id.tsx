@@ -2,13 +2,12 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import copy from 'copy-to-clipboard'
 import { debounce } from 'es-toolkit/compat'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   content: string
-}>
+}
 
 const prefixEmbedded = 'overview.appInfo.embedded'
 

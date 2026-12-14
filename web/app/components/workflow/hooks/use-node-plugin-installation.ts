@@ -11,7 +11,7 @@ import { getToolListQueryKey } from '@/app/components/tools/utils/tool-list-quer
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import {
   matchDataSource,

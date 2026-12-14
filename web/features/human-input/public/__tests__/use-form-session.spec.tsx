@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from 'react'
 import type { HumanInputV2FormTransport } from '../types'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { useHumanInputV2FormSession } from '../use-form-session'

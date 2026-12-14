@@ -1,10 +1,9 @@
 'use client'
 import type { DocumentDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import useMetadataDocument from '../hooks/use-metadata-document'
 import InfoGroup from './info-group'
@@ -12,20 +11,20 @@ import NoData from './no-data'
 
 const i18nPrefix = 'metadata.documentMetadata'
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
   documentId: string
   className?: string
   docDetail: DocumentDetailResponse
   canEdit?: boolean
-}>
-const MetadataDocument: FC<Props> = ({
+}
+const MetadataDocument = ({
   datasetId,
   documentId,
   className,
   docDetail,
   canEdit = false,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'dataset'])
 
   const {
@@ -122,4 +121,4 @@ const MetadataDocument: FC<Props> = ({
   )
 }
 
-export default React.memo(MetadataDocument)
+export default memo(MetadataDocument)

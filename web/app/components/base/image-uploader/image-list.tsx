@@ -1,11 +1,10 @@
-import type { FC } from 'react'
 import type { ImageFile } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ImagePreview from '@/app/components/base/image-uploader/image-preview'
 import { TransferMethod } from '@/types/app'
+import ImagePreview from './image-preview'
 
 type ImageListProps = {
   list: ImageFile[]
@@ -16,14 +15,14 @@ type ImageListProps = {
   onImageLinkLoadError?: (imageFileId: string) => void
 }
 
-const ImageList: FC<ImageListProps> = ({
+const ImageList = ({
   list,
   readonly,
   onRemove,
   onReUpload,
   onImageLinkLoadSuccess,
   onImageLinkLoadError,
-}) => {
+}: ImageListProps) => {
   const { t } = useTranslation(['common'])
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
 
@@ -51,7 +50,6 @@ const ImageList: FC<ImageListProps> = ({
       <ul
         className="flex flex-wrap"
         // Safari list semantics: Dify's preflight removes list markers.
-        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Keep lists exposed to VoiceOver.
         role="list"
         aria-label={t(($) => $['imageUploader.imageList'], { ns: 'common' })}
       >
@@ -70,7 +68,7 @@ const ImageList: FC<ImageListProps> = ({
                     <button
                       type="button"
                       aria-label={t(($) => $['operation.retry'], { ns: 'common' })}
-                      className="size-5 border-none bg-transparent p-0 text-white focus-visible:ring-1 focus-visible:ring-white focus-visible:outline-hidden"
+                      className="size-5 border-none bg-transparent p-0 text-white focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-white focus-visible:outline-solid"
                       onClick={() => onReUpload?.(item._id)}
                     >
                       <span
@@ -156,9 +154,12 @@ const ImageList: FC<ImageListProps> = ({
           </li>
         ))}
       </ul>
-      {imagePreviewUrl && (
-        <ImagePreview url={imagePreviewUrl} onCancel={() => setImagePreviewUrl('')} title="" />
-      )}
+      <ImagePreview
+        open={Boolean(imagePreviewUrl)}
+        url={imagePreviewUrl}
+        onCancel={() => setImagePreviewUrl('')}
+        title=""
+      />
     </>
   )
 }

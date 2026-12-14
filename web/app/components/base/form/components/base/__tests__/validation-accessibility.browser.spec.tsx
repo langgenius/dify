@@ -61,7 +61,7 @@ describe('BaseForm validation accessibility', () => {
 
     await input.fill('')
     await expect
-      .element(page.getByRole('button', { name: 'Close notification' }))
+      .element(page.getByRole('button', { name: 'common.toast.close' }))
       .not.toBeInTheDocument()
     await page.getByRole('button', { name: 'Save credentials' }).click()
     await expect.element(input).toHaveFocus()
@@ -73,7 +73,7 @@ describe('BaseForm validation accessibility', () => {
     const notification = page.getByRole('dialog', { name: 'Token is required' })
     await expect.element(notification).toBeVisible()
     await notification.hover()
-    const closeNotification = page.getByRole('button', { name: 'Close notification' })
+    const closeNotification = page.getByRole('button', { name: 'common.toast.close' })
     await closeNotification.click()
     await expect.element(closeNotification).not.toBeInTheDocument()
 

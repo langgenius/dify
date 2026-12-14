@@ -130,7 +130,7 @@ export async function setup(
   await trigger.click()
   const picker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
   await expect.element(picker).toBeVisible()
-  return { picker, trigger, onSelect, onSelectExternal, onStartFromScratch }
+  return { picker, trigger, onSelect, onSelectExternal, onStartFromScratch, queryClient }
 }
 
 beforeEach(() => {

@@ -1,0 +1,95 @@
+@theme {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial,
+    sans-serif;
+  --font-mono: 'Paper Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --docs-header-height: 3.5rem;
+  --docs-shell-max-width: 90rem;
+  --docs-sidebar-width: 16rem;
+  --docs-toc-width: 15rem;
+  --docs-content-max-width: 46rem;
+  --docs-syntax-plain: var(--color-text-primary);
+  --docs-syntax-punctuation: var(--color-text-secondary);
+  --docs-syntax-comment: var(--color-text-tertiary);
+  --docs-syntax-keyword: var(--color-util-colors-violet-violet-700);
+  --docs-syntax-string: var(--color-util-colors-green-green-700);
+  --docs-syntax-function: var(--color-util-colors-blue-blue-700);
+  --docs-syntax-tag: var(--color-util-colors-red-red-700);
+  --docs-syntax-attribute: var(--color-util-colors-orange-orange-700);
+  --docs-syntax-constant: var(--color-util-colors-cyan-cyan-700);
+  --docs-syntax-type: var(--color-util-colors-teal-teal-700);
+  --docs-syntax-background: var(--color-background-section);
+}
+
+@utility docs-title {
+  font-size: 2.125rem;
+  line-height: 2.5rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+@utility docs-lead {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+  font-weight: 400;
+  text-wrap: pretty;
+}
+
+@utility docs-h2 {
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+@utility docs-h3 {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+}
+
+@utility docs-h4 {
+  font-size: 1rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+}
+
+@utility docs-body {
+  font-size: 1rem;
+  line-height: 1.625;
+  font-weight: 400;
+}
+
+@utility docs-small {
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+  font-weight: 400;
+}
+
+@utility docs-label {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+@utility docs-code {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  font-size-adjust: ch-width 0.606;
+  font-variation-settings: 'wght' 450;
+}
+
+@utility docs-inline-code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  font-size-adjust: ch-width 0.606;
+  font-variation-settings: 'wght' 450;
+}

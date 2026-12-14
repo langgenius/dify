@@ -31,7 +31,7 @@ import ModelIcon from '../model-icon'
 import ModelName from '../model-name'
 import DropdownContent from '../provider-added-card/model-auth-dropdown/dropdown-content'
 import { useChangeProviderPriority } from '../provider-added-card/use-change-provider-priority'
-import { useCredentialPanelState as useCredentialPanelInfo } from '../provider-added-card/use-credential-panel-state'
+import { useCredentialPanel } from '../provider-added-card/use-credential-panel-state'
 
 export type ModelSelectorPreviewPayload = {
   provider: ModelSelectorProvider
@@ -75,7 +75,7 @@ function PopupItem({
   const { providerDetail, loadProviderDetail } = useLazyModelProviderDetail(model.provider)
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
   const canOpenCredentialDropdown = canUseCredential || canCreateCredential || canManageCredential
-  const state = useCredentialPanelInfo(currentProvider)
+  const state = useCredentialPanel(currentProvider)
   const { isChangingPriority, handleChangePriority } = useChangeProviderPriority(currentProvider)
   const isUsingCredits = state.priority === 'credits'
   const hasCredits = !state.isCreditsExhausted

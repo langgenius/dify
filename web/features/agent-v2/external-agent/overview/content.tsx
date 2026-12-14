@@ -70,7 +70,10 @@ export function ExternalAgentOverviewContent(props: ExternalAgentConnectionProps
           props.readOnly ? 'mt-4 @4xl/external-agent:top-4' : 'mt-6 @4xl/external-agent:top-6',
         )}
       >
-        <ExternalAgentConnection {...props} />
+        <ExternalAgentConnection
+          key={`${overview.asset.tenant_id}:${overview.asset.id}`}
+          {...props}
+        />
         <ExternalAgentServiceDetails
           provider={overview.provider}
           version={overview.version}

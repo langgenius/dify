@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Menu,
@@ -26,7 +25,7 @@ const ZoomType = {
 
 type ZoomType = (typeof ZoomType)[keyof typeof ZoomType]
 
-const ZoomInOut: FC = () => {
+const ZoomInOut = () => {
   const { t } = useTranslation(['workflow'])
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow()
   const { zoom } = useViewport()

@@ -2,6 +2,7 @@ import type { AfterResponseHook, BeforeRequestHook, Hooks } from 'ky'
 import type { RequestGuard } from './request-guard'
 import type { OnUploadProgress } from './xhr-fetch'
 import Cookies from 'js-cookie'
+// oxlint-disable-next-line no-restricted-imports -- Low-level HTTP transport primitive wraps ky as the shared client boundary.
 import ky from 'ky'
 import {
   API_PREFIX,
@@ -189,6 +190,7 @@ async function base<T>(
         const { createXhrFetch } = await import('./xhr-fetch')
         return createXhrFetch(onUploadProgress)(resource, options)
       }
+      // oxlint-disable-next-line no-restricted-properties -- Low-level HTTP transport delegates non-progress requests to the browser fetch API.
       return globalThis.fetch(resource, options)
     },
   })

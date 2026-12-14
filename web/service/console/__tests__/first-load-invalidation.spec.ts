@@ -338,14 +338,12 @@ describe('annotation policies', () => {
     const mutation = new MutationObserver(
       client,
       consoleQuery.apps.byAppId.annotations.post.mutationOptions({
-        mutationFn: async () => ({ id: 'annotation-1' }) as never,
+        mutationFn: async () => ({ id: 'annotation-1' }),
       }),
     )
-    const adding = mutation
-      .mutate({ params, body: { question: 'q', answer: 'a' } } as never)
-      .then(() => {
-        added = true
-      })
+    const adding = mutation.mutate({ params, body: { question: 'q', answer: 'a' } }).then(() => {
+      added = true
+    })
     await settle()
     expect(queryFn).toHaveBeenCalledTimes(2)
     expect(added).toBe(false)

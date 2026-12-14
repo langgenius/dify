@@ -28,16 +28,24 @@ class MockRequest:
     method: str = "GET"
 
 
-def test_extract_access_token() -> None:
+@pytest.mark.parametrize("secure", [False, True])
+def test_extract_access_token(config_overrides: Callable[..., None], secure: bool) -> None:
+    scheme = "https" if secure else "http"
+    config_overrides(
+        CONSOLE_WEB_URL=f"{scheme}://console.example.invalid",
+        CONSOLE_API_URL=f"{scheme}://api.example.invalid",
+        COOKIE_DOMAIN="",
+    )
+
     def _mock_request(headers: dict[str, str], cookies: dict[str, str], args: dict[str, str]) -> Request:
         return cast(Request, MockRequest(headers, cookies, args))
 
     test_cases = [
         (_mock_request({"Authorization": "Bearer 123"}, {}, {}), "123", "123"),
-        (_mock_request({}, {COOKIE_NAME_ACCESS_TOKEN: "123"}, {}), "123", None),
+        (_mock_request({}, {token._real_cookie_name(COOKIE_NAME_ACCESS_TOKEN): "123"}, {}), "123", None),
         (_mock_request({}, {}, {}), None, None),
         (_mock_request({"Authorization": "Bearer_aaa 123"}, {}, {}), None, None),
-        (_mock_request({}, {COOKIE_NAME_WEBAPP_ACCESS_TOKEN: "123"}, {}), None, "123"),
+        (_mock_request({}, {token._real_cookie_name(COOKIE_NAME_WEBAPP_ACCESS_TOKEN): "123"}, {}), None, "123"),
     ]
     for request, expected_console, expected_webapp in test_cases:
         assert extract_access_token(request) == expected_console
@@ -159,6 +167,9 @@ def test_exact_workflow_draft_path_bypasses_csrf() -> None:
         "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/workflows/draft/iteration/nodes/node-1/run",
         "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/workflows/draft/loop/nodes/node-1/run",
         "/console/api/workflow-run-archives/downloads/5923ce20291444af45f0580fb49f1cc9/file/extra",
+        "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/conversation-log-exports",
+        "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/conversation-log-exports/5923ce20-2914-44af-45f0-580fb49f1cc8",
+        "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/conversation-log-exports/5923ce20-2914-44af-45f0-580fb49f1cc8/file/extra",
     ],
 )
 def test_whitelist_prefix_paths_still_require_csrf(path: str) -> None:

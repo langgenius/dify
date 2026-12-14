@@ -63,6 +63,7 @@ describe('KnowledgeFsApiAccessDialog', () => {
     fakeApi = installApiAccessApi()
   })
 
+  // spec: knowledge-spaces/the-api-base-address-cannot-be-loaded
   it('shows why the endpoint is missing when the API base URL fails to load', async () => {
     fakeApi.use({
       console: {
@@ -120,6 +121,7 @@ describe('KnowledgeFsApiAccessDialog', () => {
       .toBeVisible()
   })
 
+  // spec: knowledge-spaces/api-access-is-turned-off
   it('shows inactive access without exposing workspace key management', async () => {
     const screen = await renderDialog({ status: 'inactive', knowledgeSpaceId: 'space-1' })
     await screen.getByRole('button', { name: 'Open API access' }).click()
@@ -131,6 +133,7 @@ describe('KnowledgeFsApiAccessDialog', () => {
       .not.toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/member-cannot-manage-api-keys
   it('keeps the endpoint visible but makes key management read-only without permission', async () => {
     const screen = await renderDialog({ status: 'active', knowledgeSpaceId: 'space-1' }, [])
     await screen.getByRole('button', { name: 'Open API access' }).click()

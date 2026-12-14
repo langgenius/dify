@@ -153,6 +153,7 @@ class TestBillingServiceQuotaOperations:
         reply = billing.QuotaGetInfoReply(
             trigger_event=billing.QuotaFeatureInfo(usage=30, limit=100, reset_date=1767225600),
             api_rate_limit=billing.QuotaFeatureInfo(usage=0, limit=-1, reset_date=0),
+            app_runs=None,
         )
 
         with patch.object(billing, "quota_get_quota_info", return_value=reply) as get:

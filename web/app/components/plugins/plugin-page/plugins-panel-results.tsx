@@ -129,7 +129,7 @@ const PluginsPanelResults = ({
         tabIndex={-1}
         aria-label={scrollAreaLabel}
         className={cn(
-          'flex min-h-0 grow flex-col self-stretch overflow-y-auto overscroll-contain bg-components-panel-bg outline-hidden focus-visible:outline-2 focus-visible:outline-state-accent-solid',
+          'flex min-h-0 grow flex-col self-stretch overflow-y-auto overscroll-contain bg-components-panel-bg outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           hasEmbeddedMarketplace && 'pt-1',
           contentFrameClassName,
         )}

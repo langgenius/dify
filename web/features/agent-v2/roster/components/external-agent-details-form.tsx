@@ -3,8 +3,8 @@ import type {
   ExternalAgentVerificationResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { DialogBody, DialogFooter } from '@langgenius/dify-ui/dialog'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
@@ -14,7 +14,6 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { asRecord, stringValue } from '@/features/agent-v2/external-agent/model'
 import { ExternalConnectionSteps } from './external-connection-steps'
 
@@ -98,7 +97,7 @@ export function ExternalAgentDetailsForm({
               <p className="system-sm-semibold wrap-break-word text-text-primary">{cardName}</p>
               {protocol && <p className="system-xs-regular text-text-tertiary">A2A {protocol}</p>}
             </div>
-            <Badge className="h-auto rounded-md border-text-success system-xs-medium leading-4 text-text-success normal-case">
+            <Badge tone="success" size="md">
               {t(($) => $['external.connection.verified'])}
             </Badge>
           </div>
@@ -118,7 +117,7 @@ export function ExternalAgentDetailsForm({
                   const skill = asRecord(value)
                   return (
                     <li key={stringValue(skill.id) || index}>
-                      <Badge className="h-auto gap-0.75 rounded-md border-divider-regular bg-components-badge-white-to-dark system-xs-medium leading-4 text-text-tertiary normal-case">
+                      <Badge size="md">
                         <span aria-hidden className="i-ri-box-3-line size-3 shrink-0" />
                         <span className="wrap-break-word">{stringValue(skill.name)}</span>
                       </Badge>
@@ -225,12 +224,7 @@ export function ExternalAgentDetailsForm({
           variant="primary"
           loading={pending}
           disabled={!canSave}
-          className={cn(
-            'min-w-18',
-            // Loading and unavailability share data-disabled; only an active save keeps primary colors.
-            pending &&
-              'data-disabled:bg-components-button-primary-bg data-disabled:text-components-button-primary-text data-disabled:inset-ring-components-button-primary-border',
-          )}
+          className="min-w-18"
         >
           {locked && !pending
             ? t(($) => $['external.api.retrySave'])

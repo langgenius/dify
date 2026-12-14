@@ -10,7 +10,7 @@ import { urlRegExp } from '../../utils'
 
 const getClickedLinkElement = (target: EventTarget | null) => {
   return target instanceof HTMLElement
-    ? (target.closest('.note-editor-theme_link') as HTMLElement | null)
+    ? target.closest<HTMLElement>('.note-editor-theme_link')
     : null
 }
 

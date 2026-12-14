@@ -7,6 +7,7 @@ import type {
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { AgentConfigurePublishResult } from '../../use-agent-configure-sync'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel } from '@langgenius/dify-ui/collapsible'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -323,7 +324,7 @@ export function AgentConfigurePublishBar({
       ref={barRef}
       tabIndex={-1}
       open={isConfirmingImpact}
-      className="group/publish-bar pointer-events-auto w-full overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="group/publish-bar pointer-events-auto w-full overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
     >
       {/* Mount the live region before its message so assistive technology observes the update. */}
       <span role="status" aria-atomic="true" className="sr-only">
@@ -497,9 +498,7 @@ function AgentVersionRestoreBar({
       <div className="flex min-w-0 flex-col justify-center gap-0.5 ps-2 pe-4">
         <div className="flex min-w-0 items-center gap-1">
           <p className="min-w-0 truncate system-sm-semibold text-text-primary">{versionLabel}</p>
-          <span className="shrink-0 rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
-            {t(($) => $['agentDetail.versionHistory.viewOnly'])}
-          </span>
+          <Badge tone="accent">{t(($) => $['agentDetail.versionHistory.viewOnly'])}</Badge>
         </div>
         {(createdAt || version.created_by) && (
           <p className="min-w-0 truncate system-xs-regular text-text-tertiary">

@@ -12,7 +12,6 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowRightSFill } from '@remixicon/react'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { noop, unionBy } from 'es-toolkit/compat'
 import { useAtomValue } from 'jotai'
@@ -445,12 +444,12 @@ const EmailSenderContent = ({
                       ns: 'workflowHumanInput',
                     })}
                   </div>
-                  <RiArrowRightSFill
+                  <span
+                    aria-hidden="true"
                     className={cn(
-                      'size-4 text-text-quaternary group-hover:text-text-primary',
+                      'i-ri-arrow-right-s-fill size-4 text-text-quaternary group-hover:text-text-primary',
                       !collapsed && 'rotate-90',
                     )}
-                    aria-hidden
                   />
                 </button>
                 <div className="system-xs-regular text-text-tertiary">
@@ -463,7 +462,7 @@ const EmailSenderContent = ({
                     {generatedInputs.map((variable, index) => (
                       <div key={variable.variable} className="mb-4 last-of-type:mb-0">
                         <FormItem
-                          autoFocus={index === 0}
+                          focusOnMount={index === 0}
                           payload={variable}
                           value={inputs[variable.variable]}
                           onChange={(v) => handleValueChange(variable.variable, v)}

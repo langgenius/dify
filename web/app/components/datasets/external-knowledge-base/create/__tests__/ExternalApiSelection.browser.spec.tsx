@@ -27,14 +27,12 @@ const response: ExternalKnowledgeApiListResponse = {
 function KnowledgeConnectionForm() {
   const [value, setValue] = useState({ external_knowledge_api_id: '', external_knowledge_id: '' })
   return (
-    <>
-      <ExternalApiSelection
-        {...value}
-        onChange={(next) => {
-          setValue((current) => ({ ...current, ...next }))
-        }}
-      />
-    </>
+    <ExternalApiSelection
+      {...value}
+      onChange={(next) => {
+        setValue((current) => ({ ...current, ...next }))
+      }}
+    />
   )
 }
 
@@ -72,40 +70,47 @@ it('defaults to the first API and keeps the chosen API while entering the knowle
   await expect.element(selector).toHaveTextContent('API Two')
 })
 
-it.each(['empty list', 'selector'] as const)(
-  'refreshes APIs after creation from the %s',
-  async (entry) => {
-    fake.console.datasets.externalKnowledgeApi.get.mockResolvedValueOnce({
-      ...response,
-      data: entry === 'empty list' ? [] : [response.data[1]!],
-      total: entry === 'empty list' ? 0 : 1,
-    })
-    const screen = await setup()
-    if (entry === 'selector') {
-      await screen.getByRole('button', { name: 'dataset.externalAPIPanelTitle' }).click()
-      await screen.getByRole('button', { name: 'dataset.createNewExternalAPI' }).click()
-    } else {
-      await screen.getByRole('button', { name: 'dataset.noExternalKnowledge' }).click()
-    }
-    const dialog = screen.getByRole('dialog', { name: 'dataset.createExternalAPI' })
-    await dialog.getByLabelText(/Name/).fill('API One')
-    await dialog.getByLabelText(/API Endpoint/).fill('https://api1.com')
-    await dialog.getByLabelText(/API Key/).fill('secret-key')
-    await dialog.getByRole('button', { name: 'dataset.externalAPIForm.save' }).click()
-    await expect.element(dialog).not.toBeInTheDocument()
-    expect(fake.console.datasets.externalKnowledgeApi.post).toHaveBeenCalledExactlyOnceWith({
-      body: {
-        name: 'API One',
-        settings: { endpoint: 'https://api1.com', api_key: 'secret-key' },
-      },
-    })
-    const selector = screen.getByRole('button', { name: 'dataset.externalAPIPanelTitle' })
-    if (entry === 'empty list') await expect.element(selector).toHaveTextContent('API One')
-    else {
-      await expect.element(selector).toHaveTextContent('API Two')
-      await expect
-        .element(screen.getByRole('button', { name: 'API One https://api1.com' }))
-        .toBeVisible()
-    }
-  },
-)
+async function submitNewApiInDialog(screen: Awaited<ReturnType<typeof setup>>) {
+  const dialog = screen.getByRole('dialog', { name: 'dataset.createExternalAPI' })
+  await dialog.getByLabelText(/Name/).fill('API One')
+  await dialog.getByLabelText(/API Endpoint/).fill('https://api1.com')
+  await dialog.getByLabelText(/API Key/).fill('secret-key')
+  await dialog.getByRole('button', { name: 'dataset.externalAPIForm.save' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  expect(fake.console.datasets.externalKnowledgeApi.post).toHaveBeenCalledExactlyOnceWith({
+    body: {
+      name: 'API One',
+      settings: { endpoint: 'https://api1.com', api_key: 'secret-key' },
+    },
+  })
+}
+
+it('refreshes APIs after creation from the empty list', async () => {
+  fake.console.datasets.externalKnowledgeApi.get.mockResolvedValueOnce({
+    ...response,
+    data: [],
+    total: 0,
+  })
+  const screen = await setup()
+  await screen.getByRole('button', { name: 'dataset.noExternalKnowledge' }).click()
+  await submitNewApiInDialog(screen)
+  const selector = screen.getByRole('button', { name: 'dataset.externalAPIPanelTitle' })
+  await expect.element(selector).toHaveTextContent('API One')
+})
+
+it('refreshes APIs after creation from the selector', async () => {
+  fake.console.datasets.externalKnowledgeApi.get.mockResolvedValueOnce({
+    ...response,
+    data: [response.data[1]!],
+    total: 1,
+  })
+  const screen = await setup()
+  await screen.getByRole('button', { name: 'dataset.externalAPIPanelTitle' }).click()
+  await screen.getByRole('button', { name: 'dataset.createNewExternalAPI' }).click()
+  await submitNewApiInDialog(screen)
+  const selector = screen.getByRole('button', { name: 'dataset.externalAPIPanelTitle' })
+  await expect.element(selector).toHaveTextContent('API Two')
+  await expect
+    .element(screen.getByRole('button', { name: 'API One https://api1.com' }))
+    .toBeVisible()
+})

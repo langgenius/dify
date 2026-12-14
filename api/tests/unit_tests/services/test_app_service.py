@@ -973,7 +973,7 @@ class TestAgentAppType:
                 side_effect=lambda **_kwargs: events.append("enqueue-app-cleanup"),
             ),
             patch(
-                "services.app_service.WorkflowAgentRetirementService.retire_unowned",
+                "services.app_service.retire_unowned_workflow_agents",
                 side_effect=lambda **_kwargs: events.append("retire-workflow-agents"),
             ) as mock_workflow_retirement,
             patch(
@@ -1053,7 +1053,7 @@ class TestAgentAppType:
         with (
             patch("services.app_service.current_user", _account_identity(str(uuid4()))),
             patch("services.app_service.app_was_deleted.send"),
-            patch("services.app_service.WorkflowAgentRetirementService.retire_unowned") as retire_unowned,
+            patch("services.app_service.retire_unowned_workflow_agents") as retire_unowned,
             patch("services.app_service.enqueue_agent_resource_collection") as enqueue_collection,
             patch("services.app_service.remove_app_and_related_data_task.delay") as enqueue_app_cleanup,
         ):
@@ -1124,7 +1124,7 @@ class TestAgentAppType:
                 side_effect=lambda **_kwargs: events.append("enqueue-app-cleanup"),
             ),
             patch(
-                "services.app_service.WorkflowAgentRetirementService.retire_unowned",
+                "services.app_service.retire_unowned_workflow_agents",
                 side_effect=retire_unowned,
             ),
             patch("services.app_service.enqueue_agent_resource_collection"),
@@ -1143,7 +1143,7 @@ class TestAgentAppType:
             patch("services.app_service.current_user", _account_identity(str(uuid4()))),
             patch("services.app_service.app_was_deleted.send"),
             patch("services.app_service.remove_app_and_related_data_task.delay", side_effect=error),
-            patch("services.app_service.WorkflowAgentRetirementService.retire_unowned") as retire_unowned,
+            patch("services.app_service.retire_unowned_workflow_agents") as retire_unowned,
             patch("services.app_service.enqueue_agent_resource_collection") as enqueue_collection,
         ):
             with pytest.raises(RuntimeError) as exc_info:

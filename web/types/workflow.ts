@@ -4,6 +4,8 @@ import type {
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { RefObject } from 'react'
 import type { Viewport } from 'reactflow'
+import type { TransferMethod } from './app'
+import type { Emoji } from '@/app/components/tools/types'
 import type { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import type { FormInputItem, UserAction } from '@/app/components/workflow/nodes/human-input/types'
 import type {
@@ -17,21 +19,24 @@ import type {
   Variable,
 } from '@/app/components/workflow/types'
 import type { RAGPipelineVariables } from '@/models/pipeline'
-import type { TransferMethod } from '@/types/app'
 
 export type AgentLogItem = {
-  node_execution_id: string
+  id?: string
+  node_execution_id?: string
   message_id: string
-  node_id: string
+  node_id?: string
   parent_id?: string
   label: string
   data: object // debug data
-  error?: string
+  error?: string | null
   status: string
   metadata?: {
+    agent_node_version?: string
+    kind?: string
+    attempt?: number
     elapsed_time?: number
     provider?: string
-    icon?: string
+    icon?: string | Emoji
   }
 }
 
@@ -64,9 +69,9 @@ export type NodeTracing = {
   error?: string
   elapsed_time: number
   execution_metadata?: {
-    total_tokens: number
-    total_price: number
-    currency: string
+    total_tokens?: number
+    total_price?: number
+    currency?: string
     iteration_id?: string
     iteration_index?: number
     loop_id?: string
@@ -79,7 +84,13 @@ export type NodeTracing = {
     iteration_duration_map?: IterationDurationMap
     loop_duration_map?: LoopDurationMap
     error_strategy?: ErrorHandleTypeEnum
-    agent_log?: AgentLogItem[]
+    agent_log?:
+      | AgentLogItem[]
+      | {
+          agent_backend?: Record<string, unknown>
+          action_logs?: AgentLogItem[]
+          action_logs_truncated?: boolean
+        }
     tool_info?: {
       agent_strategy?: string
       icon?: string
@@ -344,6 +355,7 @@ export type AgentLogResponse = {
 export type HumanInputFormData = {
   form_version?: '1' | '2'
   form_id: string
+  node_execution_id?: string
   node_id: string
   node_title: string
   form_content: string

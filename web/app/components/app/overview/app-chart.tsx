@@ -9,7 +9,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useQueries } from '@tanstack/react-query'
 import ReactECharts from 'echarts-for-react/lib/core'
-import * as React from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { echarts } from '@/app/components/base/line-chart/echarts'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
@@ -77,7 +77,7 @@ function ChartFrame({
   busy?: boolean
   children: ReactNode
 }) {
-  const titleId = React.useId()
+  const titleId = useId()
   return (
     <section
       aria-labelledby={titleId}
@@ -110,7 +110,7 @@ function ChartFrame({
 
 const ECHARTS_RENDER_OPTIONS = { renderer: 'svg' as const }
 
-const Chart: React.FC<IChartProps> = ({
+const Chart = ({
   basicInfo: { title, explanation },
   chartType = 'conversations',
   chartData,
@@ -119,7 +119,7 @@ const Chart: React.FC<IChartProps> = ({
   unit = '',
   yMax,
   className,
-}) => {
+}: IChartProps) => {
   const { t } = useTranslation(['appOverview'])
   const statistics = chartData.data
   const yField = getChartValueField(statistics, valueKey)

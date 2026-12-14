@@ -90,33 +90,36 @@ it('rejects blank child content before sending the request', async () => {
   expect(mockAddChildSegment).not.toHaveBeenCalled()
 })
 
-it.each([true, false])(
-  'saves to the selected parent and respects add-another (%s)',
-  async (addAnother) => {
-    const user = userEvent.setup()
-    render(<NewChildSegmentModal {...props} />)
-    if (!addAnother)
-      await user.click(
-        screen.getByRole('checkbox', { name: 'datasetDocuments.segment.addAnother' }),
-      )
-    await user.type(screen.getByRole('textbox'), child.content)
-    await user.click(save())
-    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(child))
-    expect(mockAddChildSegment).toHaveBeenCalledWith({
-      params: {
-        dataset_id: 'test-dataset-id',
-        document_id: 'test-document-id',
-        segment_id: 'chunk-1',
-      },
-      body: { content: child.content },
-    })
-    expect(toastSuccessSpy).toHaveBeenCalledOnce()
-    if (addAnother) {
-      expect(screen.getByRole('textbox')).toHaveValue('')
-      expect(props.onCancel).not.toHaveBeenCalled()
-    } else expect(props.onCancel).toHaveBeenCalledOnce()
-  },
-)
+async function saveChildContent(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByRole('textbox'), child.content)
+  await user.click(save())
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(child))
+  expect(mockAddChildSegment).toHaveBeenCalledWith({
+    params: {
+      dataset_id: 'test-dataset-id',
+      document_id: 'test-document-id',
+      segment_id: 'chunk-1',
+    },
+    body: { content: child.content },
+  })
+  expect(toastSuccessSpy).toHaveBeenCalledOnce()
+}
+
+it('keeps the modal open and clears input after saving when add-another is checked', async () => {
+  const user = userEvent.setup()
+  render(<NewChildSegmentModal {...props} />)
+  await saveChildContent(user)
+  expect(screen.getByRole('textbox')).toHaveValue('')
+  expect(props.onCancel).not.toHaveBeenCalled()
+})
+
+it('closes the modal after saving when add-another is unchecked', async () => {
+  const user = userEvent.setup()
+  render(<NewChildSegmentModal {...props} />)
+  await user.click(screen.getByRole('checkbox', { name: 'datasetDocuments.segment.addAnother' }))
+  await saveChildContent(user)
+  expect(props.onCancel).toHaveBeenCalledOnce()
+})
 
 it('refreshes a full document after creation and opens the new child from the toast action', async () => {
   const user = userEvent.setup()

@@ -232,7 +232,7 @@ function ExternalAgentTracingConfigurationSession({
           switchDescription={
             cannotEnable ? t(($) => $['tracing.disabledTip'], { ns: 'app' }) : undefined
           }
-          onEnabledChange={(enabled) => void updateConfiguration({ enabled })}
+          onEnabledChange={(enabled) => updateConfiguration({ enabled })}
         >
           {popupError && (
             <p role="alert" className="mt-2 system-xs-regular text-text-destructive">
@@ -247,7 +247,7 @@ function ExternalAgentTracingConfigurationSession({
             disabled={isWriting}
             onValueChange={(provider) => {
               if (provider && configs.has(provider))
-                void updateConfiguration({ enabled: true, provider })
+                updateConfiguration({ enabled: true, provider })
             }}
           >
             <TracingProviderGroups
@@ -263,7 +263,7 @@ function ExternalAgentTracingConfigurationSession({
                       className="relative"
                       size="small"
                       disabled={isWriting}
-                      onClick={() => void openEditor(provider)}
+                      onClick={() => openEditor(provider)}
                     >
                       <span aria-hidden className="i-ri-equalizer-2-line size-3.5" />
                       {t(($) => $['tracing.config'], { ns: 'app' })}
@@ -308,7 +308,7 @@ function ExternalAgentTracingConfigurationSession({
                 removing={remove.isPending}
                 error={errorMessage(editorError ?? remove.error)}
                 removeError={errorMessage(remove.error)}
-                onRefresh={() => void refreshEditor(payload)}
+                onRefresh={() => refreshEditor(payload)}
               />
             </DialogContent>
           )

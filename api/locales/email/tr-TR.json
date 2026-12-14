@@ -150,6 +150,14 @@
     "mention": "{commenter_name}, {app_name} uygulamasında sizden bahsetti.",
     "reply": "Yorumu yanıtlamak için [link]{application_title} uygulamasını açın[/link]."
   },
+  "log_export_ready": {
+    "subject": "Günlük dışa aktarımı hazır",
+    "logo_alt": "Dify logosu",
+    "ready": "Günlüklerinizi CSV dosyası olarak indirebilirsiniz.",
+    "app_ready": "«{app_name}» uygulamasının günlüklerini CSV dosyası olarak indirebilirsiniz.",
+    "button": "CSV dosyasını indir",
+    "expiration": "Dosya {expires_at} tarihine kadar indirilebilir."
+  },
   "document_clean_notify": {
     "subject": "Dify bilgi tabanında otomatik devre dışı bırakma bildirimi",
     "logo_alt": "Dify logosu",

@@ -63,7 +63,7 @@ const ColorPicker = ({ theme, onThemeChange }: ColorPickerProps) => {
             <PopoverClose
               aria-label={color.key}
               key={color.key}
-              className="group relative flex size-8 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="group relative flex size-8 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={(e) => {
                 e.stopPropagation()
                 onThemeChange(color.key)

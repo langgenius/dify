@@ -1,11 +1,10 @@
 import type { PaginatedConversationVariableResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import type { ComponentProps } from 'react'
 import type { useWorkflowRun } from '../../../hooks/use-workflow-run'
 import type { ChatWrapperRefType } from '../index'
 import type Chat from '@/app/components/base/chat/chat'
 import type { ConversationVariable } from '@/app/components/workflow/types'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import copy from 'copy-to-clipboard'
@@ -78,7 +77,13 @@ vi.mock('@/app/components/base/chat/chat', () => ({
       {suggestedQuestions?.map((question) => (
         <p key={question}>{question}</p>
       ))}
-      <button type="button" disabled={inputDisabled} onClick={() => onSend?.('hello', [])}>
+      <button
+        type="button"
+        disabled={inputDisabled}
+        onClick={() => {
+          void onSend?.('hello', [])
+        }}
+      >
         send-chat
       </button>
       <button type="button" onClick={() => onRegenerate?.(chatList.at(-1)!)}>

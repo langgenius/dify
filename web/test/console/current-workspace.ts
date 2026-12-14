@@ -1,7 +1,7 @@
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
-import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { consoleQueryKey } from '@/test/console/operation-hooks'
+import { TEST_WORKSPACE_ID } from './ids'
+import { consoleQueryKey } from './operation-hooks'
 
 export const currentWorkspaceQueryKey = consoleQueryKey('workspaces.current.summary.get')
 

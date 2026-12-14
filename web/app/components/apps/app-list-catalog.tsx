@@ -14,18 +14,26 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
-import { useInfiniteQuery, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import {
+  useInfiniteQuery,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
+import { AppImportFileDropHint } from '@/features/app-creation/app-import-file-drop'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { AppCard } from './app-card'
 import { AppCardSkeleton } from './app-card-skeleton'
 import { AppListDialogs } from './app-list-dialogs'
+import { supportsPublishStatusFilter } from './app-type'
 import { APP_LIST_GRID_CLASS_NAME } from './constants'
 import Empty from './empty'
 import FirstEmptyState from './first-empty-state'
@@ -45,10 +53,12 @@ type DeleteAppDialogPayload = Pick<AppPartial, 'id' | 'name'> & {
   adjacentFocusTargets: HTMLElement[]
 }
 
-type AppListCatalogProps = Readonly<{
+type AppListCatalogProps = {
   appListQuery: AppListQuery
   canCreateApp: boolean
   hasActiveFilters: boolean
+  isBuilderEnabled: boolean
+  isBuilderFeaturePending?: boolean
   onCreateBlank: () => void
   onCreateLearnDify?: (app: RecommendedAppResponse) => void
   onCreateTemplate: () => void
@@ -56,22 +66,21 @@ type AppListCatalogProps = Readonly<{
   onOpenTagManagement: () => void
   onTryLearnDify?: (app: RecommendedAppResponse) => void
   scrollViewportRef: RefObject<HTMLDivElement | null>
-}>
+}
 
-type AppListCatalogContentProps = Omit<AppListCatalogProps, 'appListQuery'> &
-  Readonly<{
-    appListPages: AppPagination[]
-    hasNextPage: boolean
-    isFetchNextPageError: boolean
-    isError: boolean
-    isFetching: boolean
-    isFetchingNextPage: boolean
-    isPlaceholderData: boolean
-    onFetchNextPage: () => Promise<unknown>
-    starredApps: AppPartial[]
-    systemFeatures: GetSystemFeaturesResponse
-    isCollaborationEnabled: boolean
-  }>
+type AppListCatalogContentProps = Omit<AppListCatalogProps, 'appListQuery'> & {
+  appListPages: AppPagination[]
+  hasNextPage: boolean
+  isFetchNextPageError: boolean
+  isError: boolean
+  isFetching: boolean
+  isFetchingNextPage: boolean
+  isPlaceholderData: boolean
+  onFetchNextPage: () => Promise<unknown>
+  starredApps: AppPartial[]
+  systemFeatures: GetSystemFeaturesResponse
+  isCollaborationEnabled: boolean
+}
 
 function CatalogSkeleton() {
   const { t } = useTranslation(['common'])
@@ -96,6 +105,8 @@ function AppListCatalogContent({
   isFetchingNextPage,
   isPlaceholderData,
   isCollaborationEnabled,
+  isBuilderEnabled,
+  isBuilderFeaturePending = false,
   onCreateBlank,
   onCreateLearnDify,
   onCreateTemplate,
@@ -161,6 +172,8 @@ function AppListCatalogContent({
       hasAnyApp,
       hasResolvedFirstPage,
       hasStarredApps: starredApps.length > 0,
+      isBuilderEnabled,
+      isBuilderFeaturePending,
       showFirstEmptyState,
       showNoCreateEmptyState,
     })
@@ -171,14 +184,19 @@ function AppListCatalogContent({
         {resultStatusMessage}
       </span>
       {showFirstEmptyState ? (
-        <FirstEmptyState
-          onCreateBlank={onCreateBlank}
-          onCreateLearnDify={onCreateLearnDify}
-          onCreateTemplate={onCreateTemplate}
-          onImportDSL={onImportDSL}
-          onTryLearnDify={onTryLearnDify}
-          showLearnDify={systemFeatures.enable_learn_app}
-        />
+        isBuilderFeaturePending ? (
+          <CatalogSkeleton />
+        ) : (
+          <FirstEmptyState
+            isBuilderEnabled={isBuilderEnabled}
+            onCreateBlank={onCreateBlank}
+            onCreateLearnDify={onCreateLearnDify}
+            onCreateTemplate={onCreateTemplate}
+            onImportDSL={onImportDSL}
+            onTryLearnDify={onTryLearnDify}
+            showLearnDify={systemFeatures.enable_learn_app}
+          />
+        )
       ) : (
         <>
           {starredApps.length > 0 && (
@@ -214,7 +232,6 @@ function AppListCatalogContent({
             {hasAnyApp ? (
               <ul
                 // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-                // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers.
                 role="list"
                 aria-label={
                   starredApps.length === 0
@@ -304,12 +321,9 @@ function AppListCatalogContent({
       )}
 
       {canCreateApp && !showFirstEmptyState && (
-        <div className="flex items-center justify-center gap-2 py-4 text-text-quaternary group-data-dragging/dsl-drop:text-text-accent">
-          <span className="i-ri-drag-drop-line size-4" />
-          <span className="system-xs-regular">
-            {t(($) => $['newApp.dropDSLToCreateApp'], { ns: 'app' })}
-          </span>
-        </div>
+        <AppImportFileDropHint>
+          {t(($) => $['newApp.dropDSLToCreateApp'], { ns: 'app' })}
+        </AppImportFileDropHint>
       )}
       <AppListDialogs handles={appListDialogs} />
       <AlertDialog
@@ -368,6 +382,8 @@ export function AppListCatalog(props: AppListCatalogProps) {
     appListQuery,
     canCreateApp,
     hasActiveFilters,
+    isBuilderEnabled,
+    isBuilderFeaturePending,
     onCreateBlank,
     onCreateLearnDify,
     onCreateTemplate,
@@ -383,12 +399,20 @@ export function AppListCatalog(props: AppListCatalogProps) {
       select: (features) => features.workflow_collaboration_enabled,
     }),
   )
-  const appList = useInfiniteQuery(
-    appsListInfiniteOptions(appListQuery, {
-      refetchInterval: isCollaborationEnabled ? 10000 : false,
-    }),
-  )
-  const starredAppList = useQuery(appsStarredQueryOptions(appListQuery))
+  const refetchInterval = isCollaborationEnabled ? 10_000 : false
+  const canRefetchFavorites =
+    useIsMutating({ mutationKey: consoleQuery.apps.byAppId.star.key({ type: 'mutation' }) }) === 0
+  const appList = useInfiniteQuery({ ...appsListInfiniteOptions(appListQuery), refetchInterval })
+  const starredAppList = useQuery({
+    ...appsStarredQueryOptions(appListQuery),
+    refetchInterval:
+      canRefetchFavorites && supportsPublishStatusFilter(appListQuery.mode ?? 'all')
+        ? refetchInterval
+        : false,
+    refetchOnMount: canRefetchFavorites,
+    refetchOnReconnect: canRefetchFavorites,
+    refetchOnWindowFocus: canRefetchFavorites,
+  })
 
   if (appList.data === undefined && appList.error) throw appList.error
 
@@ -407,6 +431,8 @@ export function AppListCatalog(props: AppListCatalogProps) {
       isFetchingNextPage={appList.isFetchingNextPage}
       isPlaceholderData={appList.isPlaceholderData}
       isCollaborationEnabled={isCollaborationEnabled}
+      isBuilderEnabled={isBuilderEnabled}
+      isBuilderFeaturePending={isBuilderFeaturePending}
       onCreateBlank={onCreateBlank}
       onCreateLearnDify={onCreateLearnDify}
       onCreateTemplate={onCreateTemplate}

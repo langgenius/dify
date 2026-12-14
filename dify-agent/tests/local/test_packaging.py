@@ -9,9 +9,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CLIENT_SHARED_DTO_DEPENDENCIES = {
     "httpx==0.28.1",
     "httpx2>=2.5.0,<3.0.0",
-    "pydantic>=2.12.5,<2.13",
-    "pydantic-ai-harness>=0.20.0,<0.21.0",
-    "pydantic-ai-slim==2.53.0",
+    "pydantic>=2.12.5,<2.13; python_version < '3.15'",
+    "pydantic>=2.14,<2.15; python_version >= '3.15'",
+    "pydantic-ai-harness>=0.78.0,<0.79.0",
+    "pydantic-ai-slim==2.78.0",
     "typing-extensions>=4.12.2,<5.0.0",
 }
 
@@ -26,7 +27,7 @@ SERVER_RUNTIME_DEPENDENCIES = {
     "logfire[fastapi,httpx,redis]>=4.37.0,<5.0.0",
     "openshell>=0.1.3,<0.2.0",
     "pillow>=13.0.0,<14",
-    "pydantic-ai-slim[anthropic,google,openai]==2.53.0",
+    "pydantic-ai-slim[anthropic,google,openai]==2.78.0",
     "pydantic-settings>=2.12.0,<3.0.0",
     "redis>=7.4.0,<8.0.0",
     "referencing>=0.37.0,<0.38.0",

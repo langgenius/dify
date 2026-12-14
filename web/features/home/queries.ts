@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { noop } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
 

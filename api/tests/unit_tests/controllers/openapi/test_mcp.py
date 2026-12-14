@@ -12,10 +12,11 @@ from flask import Flask
 from flask.testing import FlaskClient
 from werkzeug.test import EnvironBuilder, TestResponse, run_wsgi_app
 
+from constants.oauth_bearer import TokenType
 from controllers.openapi import account as account_module
 from controllers.openapi import mcp as mcp_module
 from controllers.openapi._mcp_call import OpCall, OpResult
-from controllers.openapi._mcp_tools import MCP_INSTRUCTIONS
+from controllers.openapi._mcp_tools import MCP_INSTRUCTIONS, SKILL_TOOL
 from controllers.openapi.auth import router as router_module
 from controllers.openapi.mcp import MCP_MAX_BODY_BYTES
 from core.mcp import types as mcp_types
@@ -199,6 +200,24 @@ def test_an_unknown_tool_is_invalid_params(admitted_bearer: AdmittedWorld) -> No
     assert _error_code(response) == mcp_types.INVALID_PARAMS
     assert payload["error"]["message"] == "Unknown tool: dify_nothing"
     assert payload["id"] == 1
+
+
+@pytest.mark.parametrize("token_type", list(TokenType), ids=[token_type.value for token_type in TokenType])
+def test_every_token_kind_is_offered_dify_skill_and_calling_it_runs_no_operation(
+    openapi_app: Flask, monkeypatch: pytest.MonkeyPatch, token_type: TokenType
+) -> None:
+    monkeypatch.setattr(mcp_module, "admit_bearer", lambda *_args, **_kwargs: None)
+    recorder = _OpRecorder()
+    monkeypatch.setattr("controllers.openapi._mcp_tools.call_op", recorder)
+    client = openapi_app.test_client()
+    headers = {"Authorization": f"Bearer {token_type.prefix}x"}
+
+    listed = _post(client, _rpc("tools/list"), headers).get_json()["result"]["tools"]
+    called = _post(client, _rpc("tools/call", {"name": SKILL_TOOL, "arguments": {}}), headers).get_json()["result"]
+
+    assert SKILL_TOOL in [tool["name"] for tool in listed]
+    assert called["isError"] is False
+    assert recorder.calls == []
 
 
 def test_ping_needs_no_token(openapi_app: Flask) -> None:

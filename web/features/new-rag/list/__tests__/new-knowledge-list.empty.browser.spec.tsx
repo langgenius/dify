@@ -53,6 +53,7 @@ describe('NewKnowledgeList empty workspace', () => {
   })
 
   describe('empty workspace', () => {
+    // spec: knowledge-spaces/member-allowed-to-create-in-an-empty-workspace
     it('links available creation modes', async () => {
       await setup()
 
@@ -78,6 +79,7 @@ describe('NewKnowledgeList empty workspace', () => {
         .toHaveAttribute('href', '/datasets/new/create')
     })
 
+    // spec: knowledge-spaces/direct-upload-is-turned-off
     it('keeps upload unavailable when KnowledgeFS upload is disabled', async () => {
       await setup({ knowledgeFsFeatures: { upload_enabled: false } })
 

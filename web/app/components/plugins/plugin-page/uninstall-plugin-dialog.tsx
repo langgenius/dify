@@ -26,11 +26,11 @@ export type UninstallPluginDialogPayload = {
   deleted: boolean
 }
 
-type UninstallPluginDialogProps = Readonly<{
+type UninstallPluginDialogProps = {
   handle: AlertDialogHandle<UninstallPluginDialogPayload>
   getFallbackFocus: () => HTMLElement | null
   onUninstalled: (category: PluginCategoryEnum) => void
-}>
+}
 
 export function UninstallPluginDialog({
   handle,

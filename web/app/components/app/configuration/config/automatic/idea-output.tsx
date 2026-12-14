@@ -1,18 +1,17 @@
 'use client'
-import type { FC } from 'react'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const i18nPrefix = 'generate'
 
-type Props = Readonly<{
+type Props = {
   value: string
   onChange: (value: string) => void
-}>
+}
 
-const IdeaOutput: FC<Props> = ({ value, onChange }) => {
+const IdeaOutput = ({ value, onChange }: Props) => {
   const { t } = useTranslation(['appGeneration'])
 
   return (
@@ -41,4 +40,4 @@ const IdeaOutput: FC<Props> = ({ value, onChange }) => {
     </Collapsible>
   )
 }
-export default React.memo(IdeaOutput)
+export default memo(IdeaOutput)

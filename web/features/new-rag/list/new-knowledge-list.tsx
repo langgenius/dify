@@ -15,7 +15,7 @@ import {
   useQueries,
   useQuery,
 } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { createParser, parseAsString, useQueryState } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
@@ -117,7 +117,7 @@ export function NewKnowledgeList() {
   const canConnect = hasPermission(workspacePermissionKeys, 'dataset.external.connect')
   const createLabel = tCommon(($) => $['operation.create'])
   const [searchValue, setSearchValue] = useQueryState('query', searchParser)
-  const debouncedSearchValue = useDebounce(searchValue.trim(), { wait: 300 })
+  const debouncedSearchValue = useDebouncedValue(searchValue.trim(), 300)
   const [creatorIds, setCreatorIds] = useQueryState('creator_ids', creatorIdsParser)
   const [tagIds, setTagIds] = useQueryState('tag_ids', tagIdsParser)
   const knowledgeSpacesQuery = useInfiniteQuery(
@@ -367,7 +367,6 @@ export function NewKnowledgeList() {
             )}
             <ul
               // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-              // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers.
               role="list"
               aria-busy={knowledgeSpacesQuery.isPlaceholderData || undefined}
               className={cn(

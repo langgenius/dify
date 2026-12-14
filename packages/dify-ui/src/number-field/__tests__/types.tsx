@@ -89,7 +89,7 @@ export function numberFieldTypeContracts(optionalSize?: NumberFieldSize) {
 
   const nonNullableChange = (
     // @ts-expect-error NumberField onValueChange emits number | null when cleared.
-    <NumberField onValueChange={(value: number) => void value} />
+    <NumberField onValueChange={(_value: number) => {}} />
   )
   // @ts-expect-error NumberField defaultValue must be numeric.
   const stringDefaultValue = <NumberField defaultValue="10" />

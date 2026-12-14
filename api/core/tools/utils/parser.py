@@ -322,6 +322,11 @@ class ApiBasedToolSchemaParser:
         info = swagger.get("info", {"title": "Swagger", "description": "Swagger", "version": "1.0.0"})
 
         servers = swagger.get("servers", [])
+        if not servers and swagger.get("host"):
+            # Swagger 2.0 declares its server as host + basePath + schemes.
+            schemes = swagger.get("schemes") or ["https"]
+            scheme = "https" if "https" in schemes else schemes[0]
+            servers = [{"url": f"{scheme}://{swagger['host']}{swagger.get('basePath', '')}".rstrip("/")}]
 
         if len(servers) == 0:
             raise ToolApiSchemaError("No server found in the swagger yaml.")
@@ -333,7 +338,7 @@ class ApiBasedToolSchemaParser:
                 "description": info.get("description", "Swagger"),
                 "version": info.get("version", "1.0.0"),
             },
-            "servers": swagger["servers"],
+            "servers": servers,
             "paths": {},
             "components": {"schemas": {}},
         }
@@ -459,14 +464,17 @@ class ApiBasedToolSchemaParser:
         openapi_plugin_error = None
         schema_type = None
 
-        try:
-            openapi = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(
-                loaded_content, extra_info=extra_info, warning=warning
-            )
-            schema_type = ApiProviderSchemaType.OPENAPI
-            return openapi, schema_type
-        except ToolApiSchemaError as e:
-            openapi_error = e
+        if isinstance(loaded_content, dict) and str(loaded_content.get("swagger", "")).startswith("2"):
+            openapi_error = ToolApiSchemaError("Swagger 2.0 document is not OpenAPI 3.")
+        else:
+            try:
+                openapi = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(
+                    loaded_content, extra_info=extra_info, warning=warning
+                )
+                schema_type = ApiProviderSchemaType.OPENAPI
+                return openapi, schema_type
+            except ToolApiSchemaError as e:
+                openapi_error = e
 
         # openapi parse error, fallback to swagger
         try:

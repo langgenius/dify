@@ -4,7 +4,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useCallback, useState } from 'react'
 import ImagePreviewer from '@/app/components/datasets/common/image-previewer'
 import { useUpload } from '../hooks/use-upload'
-import { FileContextProvider, useFileStoreWithSelector } from '../store'
+import { FileContextProvider } from '../provider'
+import { useFileStoreWithSelector } from '../store'
 import ImageInput from './image-input'
 import FileItem from './image-item'
 
@@ -54,13 +55,12 @@ const ImageUploaderInChunk = ({ disabled, className }: ImageUploaderInChunkProps
           />
         ))}
       </div>
-      {previewImages.length > 0 && (
-        <ImagePreviewer
-          images={previewImages}
-          initialIndex={previewIndex}
-          onClose={handleClosePreview}
-        />
-      )}
+      <ImagePreviewer
+        open={previewImages.length > 0}
+        images={previewImages}
+        initialIndex={previewIndex}
+        onClose={handleClosePreview}
+      />
     </div>
   )
 }

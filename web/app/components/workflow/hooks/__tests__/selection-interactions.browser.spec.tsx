@@ -1,6 +1,6 @@
 import type { ContextMenuActions } from '@langgenius/dify-ui/context-menu'
 import type { ReactNode } from 'react'
-import type { AvailableNodesMetaData } from '../../hooks-store'
+import type { AvailableNodesMetaData } from '../../hooks-store/store'
 import { ContextMenu, ContextMenuTrigger } from '@langgenius/dify-ui/context-menu'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useMemo, useRef } from 'react'
@@ -67,8 +67,12 @@ function SelectionCanvas() {
   const { handleNodesCopy } = useNodesInteractions()
   return (
     <>
-      <button onClick={() => handleNodesCopy()}>Copy selection</button>
-      <button onClick={selection.handleSelectionCancel}>Cancel selection</button>
+      <button type="button" onClick={() => handleNodesCopy()}>
+        Copy selection
+      </button>
+      <button type="button" onClick={selection.handleSelectionCancel}>
+        Cancel selection
+      </button>
       <ContextMenu actionsRef={menuRef}>
         <ContextMenuTrigger render={<div style={{ width: 900, height: 550 }} />}>
           <ReactFlow

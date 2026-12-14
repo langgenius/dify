@@ -1,8 +1,7 @@
-import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 
-const UpgradeBanner: FC = () => {
+const UpgradeBanner = () => {
   const { t } = useTranslation(['billing'])
 
   return (

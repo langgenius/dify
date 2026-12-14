@@ -1,6 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { RiSearchEyeLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type HeaderProps = {
@@ -22,11 +21,11 @@ const Header = ({ onReset, resetDisabled, previewDisabled, onPreview }: HeaderPr
         {t(($) => $['operation.reset'], { ns: 'common' })}
       </Button>
       <Button variant="secondary-accent" onClick={onPreview} disabled={previewDisabled}>
-        <RiSearchEyeLine className="size-4" />
+        <span aria-hidden="true" className="i-ri-search-eye-line size-4" />
         <span>{t(($) => $['addDocuments.stepTwo.previewChunks'], { ns: 'datasetPipeline' })}</span>
       </Button>
     </div>
   )
 }
 
-export default React.memo(Header)
+export default memo(Header)
