@@ -12,33 +12,35 @@ const users = [
 
 let setOffset: (offset: number) => void = () => {}
 
-function Draft({ initialOffset = 0, onClose }: { initialOffset?: number; onClose?: () => void }) {
+function Draft({ initialOffset = 0 }: { initialOffset?: number }) {
   const [value, setValue] = useState('')
   const [offset, setOffsetState] = useState(initialOffset)
   setOffset = setOffsetState
   return (
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Stands in for the thread's bubbling Escape handler.
-    <div
-      style={{ width: 320, marginTop: offset }}
-      onKeyDown={(event) => {
-        if (!event.defaultPrevented && event.key === 'Escape') onClose?.()
-      }}
-    >
+    <div style={{ width: 320, marginTop: offset }}>
       <MentionInput value={value} onChange={setValue} onSubmit={() => {}} placeholder="Draft" />
     </div>
   )
 }
 
-async function renderDraft(props: Parameters<typeof Draft>[0] = {}) {
+async function renderDraft({
+  initialOffset,
+  onClose,
+}: { initialOffset?: number; onClose?: () => void } = {}) {
   await page.viewport(800, 600)
   const { queryClient } = createConsoleQueryWrapper({
     accountProfile: { id: 'author', name: 'Alice', avatar_url: null },
   })
   seedMentionableUsers(queryClient, users)
-  const screen = await render(<Draft {...props} />, {
+  const screen = await render(<Draft initialOffset={initialOffset} />, {
     queryClient,
     resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
   })
+  if (onClose) {
+    screen.container.addEventListener('keydown', (event) => {
+      if (!event.defaultPrevented && event.key === 'Escape') onClose()
+    })
+  }
   const textarea = screen.getByPlaceholder('Draft')
   await textarea.click()
   return { screen, textarea }
@@ -120,4 +122,34 @@ it('keeps the mention list anchored when the input moves and flips it above near
         textarea.element().getBoundingClientRect().top,
     )
     .toBe(true)
+})
+
+it('reopens the list for the @ query before the caret instead of inserting another @', async () => {
+  // Browser-owned: the caret stays in the textarea while focus moves to the button.
+  const { screen, textarea } = await renderDraft()
+  const mention = screen.getByRole('button', { name: 'workflowAgent.nodes.agent.task.mention' })
+  await userEvent.keyboard('hi @Bo')
+  await expect.element(screen.getByRole('listbox')).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
+  await expect.element(mention).toBeEnabled()
+
+  await mention.click()
+  await expect.element(screen.getByRole('option', { name: /Bob/ })).toBeVisible()
+  await expect.element(screen.getByRole('option', { name: /Carol/ })).not.toBeInTheDocument()
+  await expect.element(textarea).toHaveValue('hi @Bo')
+  await expect.element(textarea).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(textarea).toHaveValue('hi @Bob ')
+})
+
+it('inserts an @ at the caret and opens the list when no query precedes it', async () => {
+  const { screen, textarea } = await renderDraft()
+  const mention = screen.getByRole('button', { name: 'workflowAgent.nodes.agent.task.mention' })
+  await userEvent.keyboard('hi {Home}')
+
+  await mention.click()
+  await expect.element(textarea).toHaveValue('@hi ')
+  await expect.element(screen.getByRole('listbox')).toBeVisible()
+  await expect.element(textarea).toHaveFocus()
 })

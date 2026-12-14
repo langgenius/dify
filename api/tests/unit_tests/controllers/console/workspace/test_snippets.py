@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from inspect import unwrap
 from types import SimpleNamespace
@@ -8,9 +9,9 @@ import pytest
 from flask import Flask
 from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import BadRequest, NotFound
 
-from controllers.common.errors import InvalidRequestError, NotFoundError
 from controllers.console.workspace import snippets as snippets_module
 from models.account import Account, TenantAccountRole
 from models.snippet import CustomizedSnippet
@@ -18,6 +19,27 @@ from services.snippet_dsl_service import ImportStatus, SnippetImportInfo
 from services.tag_application_service import TagApplicationService
 from tests.helpers.unit.controllers.error_body import raised_error
 from tests.helpers.unit.model_factories import make_account
+from tests.unit_tests.services.snippet_test_utils import make_snippet_service
+
+
+@dataclass(frozen=True)
+class _SnippetApplicationServices:
+    snippets: object
+    tags: object
+
+
+@pytest.fixture(autouse=True)
+def snippet_application_services(
+    application_tags: object,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Expose the composed snippet service through the controller boundary."""
+    services = _SnippetApplicationServices(
+        snippets=make_snippet_service(sqlite_session_factory),
+        tags=application_tags,
+    )
+    monkeypatch.setattr(snippets_module, "application_services", lambda: services)
 
 
 def _account(account_id: str = "account-1") -> Account:
@@ -198,8 +220,12 @@ def test_create_snippet_returns_database_defaults_without_committing(
     assert sqlite_session.scalar(select(CustomizedSnippet).where(CustomizedSnippet.id == snippet_id)) is None
 
 
-def test_create_snippet_rejects_forbidden_nodes(app: Flask, sqlite_session: Session) -> None:
+def test_create_snippet_rejects_forbidden_nodes(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
     user = _account("account-1")
+    create_snippet = Mock()
+    monkeypatch.setattr(snippets_module.SnippetService, "create_snippet", create_snippet)
 
     req_data = snippets_module.CreateSnippetPayload(
         name="snippet with invalid node",
@@ -235,7 +261,7 @@ def test_create_snippet_rejects_forbidden_nodes(app: Flask, sqlite_session: Sess
     message = response["message"]
     assert isinstance(message, str)
     assert "knowledge-retrieval" in message
-    assert sqlite_session.query(CustomizedSnippet).count() == 0
+    create_snippet.assert_not_called()
 
 
 def test_get_snippet_detail_raises_when_missing(
@@ -247,7 +273,7 @@ def test_get_snippet_detail_raises_when_missing(
     handler = unwrap(api.get)
 
     with app.test_request_context("/workspaces/current/customized-snippets/snippet-1"):
-        with pytest.raises(NotFoundError, match="Snippet not found"):
+        with pytest.raises(NotFound, match="Snippet not found"):
             handler(api, sqlite_session, "tenant-1", snippet_id="snippet-1")
 
 
@@ -419,7 +445,7 @@ def test_patch_snippet_does_not_persist_a_rejected_update(
         method="PATCH",
         json={"name": "New"},
     ):
-        with pytest.raises(InvalidRequestError, match="name already in use"):
+        with pytest.raises(BadRequest, match="name already in use"):
             patch_through_decorator(api, snippet_id="snippet-1")
 
     assert _persisted_name(sqlite_session) == "Snippet"
@@ -497,7 +523,7 @@ def test_export_snippet_returns_yaml_attachment(
     monkeypatch.setattr(snippets_module.SnippetService, "get_snippet_by_id", Mock(return_value=snippet))
     monkeypatch.setattr(
         snippets_module,
-        "build_snippet_dsl_service",
+        "SnippetDslService",
         Mock(return_value=SimpleNamespace(export_snippet_dsl=export_snippet_dsl)),
     )
 
@@ -525,7 +551,7 @@ def test_export_snippet_raises_not_found_for_missing_workflow(
     monkeypatch.setattr(snippets_module.SnippetService, "get_snippet_by_id", Mock(return_value=snippet))
     monkeypatch.setattr(
         snippets_module,
-        "build_snippet_dsl_service",
+        "SnippetDslService",
         Mock(
             return_value=SimpleNamespace(
                 export_snippet_dsl=Mock(side_effect=ValueError("Missing published workflow workflow-1"))
@@ -536,7 +562,7 @@ def test_export_snippet_raises_not_found_for_missing_workflow(
     handler = unwrap(api.get)
 
     with app.test_request_context("/workspaces/current/customized-snippets/snippet-1/export?workflow_id=workflow-1"):
-        with pytest.raises(NotFoundError, match="Missing published workflow workflow-1"):
+        with pytest.raises(NotFound, match="Missing published workflow workflow-1"):
             handler(api, sqlite_session, "tenant-1", snippet_id="snippet-1")
 
 
@@ -549,7 +575,7 @@ def test_import_snippet_returns_202_for_pending_confirmation(
     import_snippet = Mock(return_value=result)
     monkeypatch.setattr(
         snippets_module,
-        "build_snippet_dsl_service",
+        "SnippetDslService",
         Mock(return_value=SimpleNamespace(import_snippet=import_snippet)),
     )
 
@@ -579,7 +605,7 @@ def test_import_snippet_returns_400_for_failed_import(
     import_snippet = Mock(return_value=result)
     monkeypatch.setattr(
         snippets_module,
-        "build_snippet_dsl_service",
+        "SnippetDslService",
         Mock(return_value=SimpleNamespace(import_snippet=import_snippet)),
     )
 
@@ -608,7 +634,7 @@ def test_import_confirm_returns_200_for_completed_import(
     confirm_import = Mock(return_value=result)
     monkeypatch.setattr(
         snippets_module,
-        "build_snippet_dsl_service",
+        "SnippetDslService",
         Mock(return_value=SimpleNamespace(confirm_import=confirm_import)),
     )
 
@@ -635,7 +661,7 @@ def test_check_dependencies_raises_when_snippet_missing(
     handler = unwrap(api.get)
 
     with app.test_request_context("/workspaces/current/customized-snippets/snippet-1/check-dependencies"):
-        with pytest.raises(NotFoundError, match="Snippet not found"):
+        with pytest.raises(NotFound, match="Snippet not found"):
             handler(api, sqlite_session, "tenant-1", snippet_id="snippet-1")
 
 
@@ -649,7 +675,7 @@ def test_check_dependencies_returns_dependency_result(
     monkeypatch.setattr(snippets_module.SnippetService, "get_snippet_by_id", Mock(return_value=snippet))
     monkeypatch.setattr(
         snippets_module,
-        "build_snippet_dsl_service",
+        "SnippetDslService",
         Mock(return_value=SimpleNamespace(check_dependencies=check_dependencies)),
     )
 
@@ -676,7 +702,7 @@ def test_increment_use_count_raises_when_snippet_missing(
         "/workspaces/current/customized-snippets/snippet-1/use-count/increment",
         method="POST",
     ):
-        with pytest.raises(NotFoundError, match="Snippet not found"):
+        with pytest.raises(NotFound, match="Snippet not found"):
             handler(api, sqlite_session, "tenant-1", snippet_id="snippet-1")
 
 

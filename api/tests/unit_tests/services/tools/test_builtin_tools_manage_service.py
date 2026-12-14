@@ -21,9 +21,7 @@ from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin, Tool
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from models.tools import BuiltinToolProvider, ToolOAuthSystemClient, ToolOAuthTenantClient
 from repositories.credentials.query_repository import CredentialQueryRepository
-from repositories.tools.provider_repository import ToolProviderRepository
 from services.tools import builtin_tools_manage_service as service_module
-from services.tools.builtin import credentials as credential_module
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
 
@@ -109,13 +107,12 @@ class TestListBuiltinToolProviderTools:
         monkeypatch.setattr(service_module.ToolManager, "get_builtin_provider", MagicMock(return_value=controller))
         convert = MagicMock(return_value=MagicMock())
         monkeypatch.setattr(service_module.ToolTransformService, "convert_tool_entity_to_api_entity", convert)
-        controller.tool_labels = ["search"]
+        monkeypatch.setattr(service_module.ToolLabelManager, "get_tool_labels", MagicMock(return_value=[]))
 
         result = BuiltinToolManageService.list_builtin_tool_provider_tools("tenant-1", "google")
 
         assert len(result) == 2
         assert convert.call_count == 2
-        assert all(call.kwargs["labels"] == ["search"] for call in convert.call_args_list)
 
     def test_empty_tools(self, monkeypatch: pytest.MonkeyPatch) -> None:
         controller = MagicMock()
@@ -519,20 +516,19 @@ class TestGetOauthClient:
         )
         monkeypatch.setattr(service_module.ToolManager, "get_plugin_provider", lambda *_args: controller)
         monkeypatch.setattr(
-            credential_module.PluginService, "is_plugin_verified", lambda _tenant, value: value == identifier
+            service_module.PluginService, "is_plugin_verified", lambda _tenant, value: value == identifier
         )
-        monkeypatch.setattr(credential_module, "decrypt_system_params", json.loads)
-        tool_providers = ToolProviderRepository(sessionmaker(repository_session.get_bind(), expire_on_commit=False))
+        monkeypatch.setattr(service_module, "decrypt_system_params", json.loads)
         row = _persist_system_oauth_client(repository_session)
         row.encrypted_oauth_params = json.dumps({"client_secret": "first-test-secret"})
         repository_session.commit()
-        first = BuiltinToolManageService.get_oauth_client("tenant-1", "google", tool_providers=tool_providers)
+        first = BuiltinToolManageService.get_oauth_client("tenant-1", "google")
         assert first is not None
         assert first.plugin_unique_identifier == identifier
 
         row.encrypted_oauth_params = json.dumps({"client_secret": "rotated-test-secret"})
         repository_session.commit()
-        second = BuiltinToolManageService.get_oauth_client("tenant-1", "google", tool_providers=tool_providers)
+        second = BuiltinToolManageService.get_oauth_client("tenant-1", "google")
         assert second is not None
         assert second.credentials == {"client_secret": "rotated-test-secret"}
 
@@ -542,12 +538,12 @@ class TestGetOauthClient:
             controller.plugin_unique_identifier = replacement_identifier
             return value == identifier
 
-        monkeypatch.setattr(credential_module.PluginService, "is_plugin_verified", replace_during_verification)
-        third = BuiltinToolManageService.get_oauth_client("tenant-1", "google", tool_providers=tool_providers)
+        monkeypatch.setattr(service_module.PluginService, "is_plugin_verified", replace_during_verification)
+        third = BuiltinToolManageService.get_oauth_client("tenant-1", "google")
         assert third is not None
         assert third.plugin_unique_identifier == identifier
         assert controller.plugin_unique_identifier == replacement_identifier
-        assert BuiltinToolManageService.get_oauth_client("tenant-1", "google", tool_providers=tool_providers) is None
+        assert BuiltinToolManageService.get_oauth_client("tenant-1", "google") is None
         requests: list[httpx.Request] = []
 
         def handle(request: httpx.Request) -> httpx.Response:
@@ -593,14 +589,10 @@ class TestGetOauthClient:
         encrypter = MagicMock()
         encrypter.decrypt.return_value = {"client_id": "id", "client_secret": "secret"}
         monkeypatch.setattr(
-            credential_module, "create_provider_encrypter", MagicMock(return_value=(encrypter, MagicMock()))
+            service_module, "create_provider_encrypter", MagicMock(return_value=(encrypter, MagicMock()))
         )
 
-        result = BuiltinToolManageService.get_oauth_client(
-            "tenant-1",
-            "google",
-            tool_providers=ToolProviderRepository(sessionmaker(repository_session.get_bind(), expire_on_commit=False)),
-        )
+        result = BuiltinToolManageService.get_oauth_client("tenant-1", "google")
 
         assert result is not None
         assert result.credentials == {"client_id": "id", "client_secret": "secret"}
@@ -617,17 +609,13 @@ class TestGetOauthClient:
         controller.get_oauth_client_schema.return_value = list[object]()
         monkeypatch.setattr(service_module.ToolManager, "get_plugin_provider", MagicMock(return_value=controller))
         monkeypatch.setattr(
-            credential_module, "create_provider_encrypter", MagicMock(return_value=(MagicMock(), MagicMock()))
+            service_module, "create_provider_encrypter", MagicMock(return_value=(MagicMock(), MagicMock()))
         )
-        monkeypatch.setattr(credential_module.PluginService, "is_plugin_verified", lambda *_args: True)
+        monkeypatch.setattr(service_module.PluginService, "is_plugin_verified", lambda *_args: True)
         decrypt = MagicMock(return_value={"sys_key": "sys_val"})
-        monkeypatch.setattr(credential_module, "decrypt_system_params", decrypt)
+        monkeypatch.setattr(service_module, "decrypt_system_params", decrypt)
 
-        result = BuiltinToolManageService.get_oauth_client(
-            "tenant-1",
-            "google",
-            tool_providers=ToolProviderRepository(sessionmaker(repository_session.get_bind(), expire_on_commit=False)),
-        )
+        result = BuiltinToolManageService.get_oauth_client("tenant-1", "google")
 
         assert result is not None
         assert result.credentials == {"sys_key": "sys_val"}

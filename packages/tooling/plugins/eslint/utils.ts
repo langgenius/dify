@@ -1,3 +1,4 @@
+import type { TSESTree } from '@typescript-eslint/utils'
 import type { AST, Rule, SourceCode } from 'eslint'
 import type { AST as JsonAST } from 'jsonc-eslint-parser'
 
@@ -28,4 +29,30 @@ export const cleanJsonText = (text: string) => {
   } catch {
     return text
   }
+}
+
+const WRAPPER_TYPES = new Set([
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+  'TSNonNullExpression',
+  'TSTypeAssertion',
+  'ParenthesizedExpression',
+  'ChainExpression',
+])
+
+/** Strips TypeScript assertions, parentheses, and optional chains around an expression. */
+export function unwrapExpression(node: TSESTree.Node): TSESTree.Node {
+  while (
+    WRAPPER_TYPES.has(node.type) &&
+    'expression' in node &&
+    typeof node.expression !== 'boolean'
+  )
+    node = node.expression
+  return node
+}
+
+export function staticPropertyName(node: TSESTree.Node, computed: boolean) {
+  if (!computed && node.type === 'Identifier') return node.name
+  if (node.type === 'Literal' && typeof node.value === 'string') return node.value
+  return undefined
 }

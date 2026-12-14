@@ -1,6 +1,7 @@
 import type { EnvironmentVariableGroup } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { DeploymentConfigurationValuesController } from './use-deployment-configuration-values'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EnvironmentVariableField } from './environment-variable-field'
@@ -20,7 +21,7 @@ function EnvironmentVariableGroupFields({
   if (!owner) return null
 
   return (
-    <fieldset aria-label={owner.name} className="min-w-0 pb-2">
+    <Fieldset aria-label={owner.name} className="pb-2">
       <div className="flex min-w-0 items-center gap-2 pt-1 pb-3">
         <WorkflowReferenceIcon reference={owner} />
         {group.from_workflow_as_tool ? (
@@ -47,7 +48,7 @@ function EnvironmentVariableGroupFields({
           ))}
         </div>
       </div>
-    </fieldset>
+    </Fieldset>
   )
 }
 

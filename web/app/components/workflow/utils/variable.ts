@@ -1,5 +1,5 @@
 import type { BlockEnum, ValueSelector } from '../types'
-import { hasErrorHandleNode } from '.'
+import { hasErrorHandleNode } from './workflow'
 
 export const variableTransformer = (v: ValueSelector | string) => {
   if (typeof v === 'string') return v.replace(/^\{\{#|#\}\}$/g, '').split('.')

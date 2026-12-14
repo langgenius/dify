@@ -7,11 +7,11 @@ import type { ErrorFromErrorMap, InferContractRouterErrorMap } from '@orpc/contr
 import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { isDefinedError } from '@orpc/client'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
 import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -197,9 +197,11 @@ function EducationVerifyContent({ children }: { children: ReactNode }) {
 }
 
 function EducationVerifyLoading() {
+  const { t } = useTranslation(['common'])
+
   return (
     <EducationStatusCard
-      icon={<LoadingPlaceholder />}
+      icon={<Spinner aria-label={t(($) => $.loading)} />}
       title={<span className="block h-5 w-40 animate-pulse rounded bg-background-section-burn" />}
     >
       <span className="block h-4 w-full max-w-100 animate-pulse rounded bg-background-section-burn" />

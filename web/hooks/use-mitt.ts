@@ -45,9 +45,12 @@ function useMitt<Events extends _Events>(mitt?: Emitter<Events>): UseMittReturn<
     emitterRef.current = mitt
   }, [mitt])
 
-  const emit = useCallback(<Key extends keyof Events>(type: Key, event?: Events[Key]) => {
-    emitterRef.current.emit(type, event as Events[Key])
-  }, []) as Emitter<Events>['emit']
+  const emit = useCallback<Emitter<Events>['emit']>(
+    <Key extends keyof Events>(type: Key, event?: Events[Key]) => {
+      emitterRef.current.emit(type, event as Events[Key])
+    },
+    [],
+  )
 
   const useSubscribe: ExtendedOn<Events> = (
     type: string,

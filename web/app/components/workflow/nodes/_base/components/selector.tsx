@@ -1,33 +1,42 @@
 'use client'
-import type { FC } from 'react'
+import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useClickAway } from 'ahooks'
-import * as React from 'react'
-import { useState } from 'react'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+import { memo } from 'react'
 
-type Item = {
-  value: string
+type Item<T extends string | number = string> = {
+  value: T
   label: string
 }
-type Props = Readonly<{
+type Props<T extends string | number = string> = {
+  'aria-label'?: string
   className?: string
-  trigger?: React.JSX.Element
+  trigger?: JSX.Element
   dropdownIconClassName?: string
   noLeft?: boolean
-  options: Item[]
-  allOptions?: Item[]
-  value: string
+  options: Item<T>[]
+  allOptions?: Item<T>[]
+  value?: T | null
   placeholder?: string
-  onChange: (value: any) => void
+  onChange: (value: T) => void
   uppercase?: boolean
   popupClassName?: string
   triggerClassName?: string
   itemClassName?: string
   readonly?: boolean
   showChecked?: boolean
-}>
+}
 
-const TypeSelector: FC<Props> = ({
+const TypeSelector = <T extends string | number = string>({
+  'aria-label': ariaLabel,
   className,
   trigger,
   dropdownIconClassName = 'i-custom-vender-line-arrows-chevron-selector-vertical',
@@ -43,82 +52,73 @@ const TypeSelector: FC<Props> = ({
   itemClassName,
   readonly,
   showChecked,
-}) => {
+}: Props<T>) => {
   const noValue = value === '' || value === undefined || value === null
-  const item = allOptions
-    ? allOptions.find((item) => item.value === value)
-    : list.find((item) => item.value === value)
-  const [showOption, setShowOption] = useState(false)
-  const ref = React.useRef(null)
-  useClickAway(() => {
-    setShowOption(false)
-  }, ref)
+  const items = allOptions ?? list
+  const item = items.find((option) => option.value === value)
+  const triggerAriaLabel = ariaLabel ?? ((!noValue ? item?.label : placeholder) || undefined)
+
   return (
-    <div
-      className={cn(!trigger && !noLeft && '-inset-s-2', 'relative select-none', className)}
-      ref={ref}
+    <Select<T>
+      items={items}
+      value={noValue ? null : value}
+      disabled={readonly}
+      onValueChange={(nextValue) => {
+        if (nextValue != null) onChange(nextValue)
+      }}
     >
       {trigger ? (
-        <div
-          onClick={() => setShowOption((isShown) => !isShown)}
-          className={cn(!readonly && 'cursor-pointer')}
+        <SelectTrigger
+          aria-label={triggerAriaLabel}
+          className={cn(
+            'relative h-auto w-auto bg-transparent p-0 select-none hover:bg-transparent focus-visible:bg-transparent data-disabled:cursor-default data-disabled:bg-transparent data-disabled:hover:bg-transparent data-popup-open:bg-transparent',
+            className,
+          )}
         >
           {trigger}
-        </div>
+        </SelectTrigger>
       ) : (
-        <div
-          onClick={() => setShowOption((isShown) => !isShown)}
+        <SelectTrigger
+          aria-label={triggerAriaLabel}
           className={cn(
-            showOption && 'bg-state-base-hover',
-            'flex h-5 cursor-pointer items-center rounded-md ps-1 pe-0.5 text-xs font-semibold text-text-secondary hover:bg-state-base-hover',
+            !noLeft && '-inset-s-2',
+            'relative h-5 w-auto gap-0 rounded-md bg-transparent py-0 ps-1 pe-0.5 text-xs font-semibold text-text-secondary select-none hover:bg-state-base-hover focus-visible:bg-state-base-hover data-disabled:cursor-default data-disabled:bg-transparent data-disabled:text-text-secondary data-disabled:hover:bg-transparent data-popup-open:bg-state-base-hover',
+            className,
           )}
         >
-          <div
-            className={cn(
-              'text-sm font-semibold',
-              uppercase && 'uppercase',
-              noValue && 'text-text-tertiary',
-              triggerClassName,
-            )}
-          >
-            {!noValue ? item?.label : placeholder}
-          </div>
-          {!readonly && <span aria-hidden className={cn(dropdownIconClassName, 'size-3')} />}
-        </div>
-      )}
-
-      {showOption && !readonly && (
-        <div
-          className={cn(
-            'absolute top-6 z-10 w-30 rounded-lg border border-components-panel-border bg-components-panel-bg p-1 shadow-lg select-none',
-            popupClassName,
-          )}
-        >
-          {list.map((item) => (
-            <div
-              key={item.value}
-              onClick={() => {
-                setShowOption(false)
-                onChange(item.value)
-              }}
+          <span className="inline-flex min-w-0 items-center">
+            <SelectValue
               className={cn(
-                itemClassName,
+                'text-sm font-semibold',
                 uppercase && 'uppercase',
-                'flex h-7.5 min-w-11 cursor-pointer items-center justify-between rounded-lg px-3 text-[13px] font-medium text-text-secondary hover:bg-state-base-hover',
+                noValue && 'text-text-tertiary',
+                triggerClassName,
               )}
             >
-              <div>{item.label}</div>
-              {showChecked && item.value === value && (
-                <span
-                  aria-hidden
-                  className="i-custom-vender-line-general-check size-4 text-text-primary"
-                />
-              )}
-            </div>
-          ))}
-        </div>
+              {!noValue ? (item?.label ?? '') : placeholder}
+            </SelectValue>
+            {!readonly && <span aria-hidden className={cn(dropdownIconClassName, 'size-3')} />}
+          </span>
+        </SelectTrigger>
       )}
-    </div>
+
+      <SelectContent align="start" sideOffset={4} className={cn('select-none', popupClassName)}>
+        {list.map((option) => (
+          <SelectItem<T>
+            key={option.value}
+            value={option.value}
+            className={cn(
+              'h-7.5 min-w-11 justify-between px-3 text-[13px] font-medium text-text-secondary',
+              itemClassName,
+              uppercase && 'uppercase',
+            )}
+          >
+            <SelectItemText>{option.label}</SelectItemText>
+            {showChecked && <SelectItemIndicator />}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
-export default React.memo(TypeSelector)
+export default memo(TypeSelector) as typeof TypeSelector

@@ -87,8 +87,8 @@ from models.human_input_entities import (
 )
 from services.files.signature import sign_upload_file_url
 from services.knowledge.entities.segments import SegmentAttachmentRecord
+from services.tools.provider_transform import ToolTransformService
 from services.tools.tool_manager import ToolManager, ToolParameterContext
-from services.tools.tools_transform_service import ToolTransformService
 from services.workflow.execution.ports import WorkflowRuntime
 
 

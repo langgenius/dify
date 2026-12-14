@@ -2,6 +2,7 @@ import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/
 import type { HumanInputFormValue } from '@/types/workflow'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -12,8 +13,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { FileList } from '@/app/components/base/file-uploader'
+import { memo } from 'react'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { Markdown } from '@/app/components/base/markdown'
 import {
@@ -66,13 +67,9 @@ const SubmittedContentItem = ({ content, formInputFields, values }: SubmittedCon
     return (
       <div className="py-3" data-testid={`submitted-field-${fieldName}`}>
         <Select value={selectedValue} disabled>
-          <SelectTrigger
-            size="large"
-            className="w-full"
-            aria-label={field.output_variable_name}
-            disabled
-          >
+          <SelectTrigger size="large" aria-label={field.output_variable_name} disabled>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectPortal>
             <SelectPositioner>
@@ -124,4 +121,4 @@ const SubmittedContentItem = ({ content, formInputFields, values }: SubmittedCon
   return null
 }
 
-export default React.memo(SubmittedContentItem)
+export default memo(SubmittedContentItem)

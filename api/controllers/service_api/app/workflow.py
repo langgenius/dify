@@ -9,10 +9,10 @@ from flask_restx import Resource
 from pydantic import BaseModel, Field, WithJsonSchema, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound
 
 from configs import dify_config
 from controllers.common.controller_schemas import WorkflowRunPayload as WorkflowRunPayloadBase
-from controllers.common.errors import InternalServerError, InvalidRequestError, NotFoundError
 from controllers.common.fields import SimpleResultResponse, WorkflowBlockingResponse
 from controllers.common.schema import (
     query_params_from_model,
@@ -58,8 +58,8 @@ from libs import helper
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from models.model import App, AppMode, EndUser
-from repositories.factory import DifyAPIRepositoryFactory
-from services.app_generate_service import AppGenerateService
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
 from services.errors.app import (
     IsDraftWorkflowError,
@@ -272,7 +272,7 @@ class WorkflowRunDetailApi(Resource):
 
         # Use repository to get workflow run
         session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
-        workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+        workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
 
         workflow_run = workflow_run_repo.get_workflow_run_by_id(
             tenant_id=app_model.tenant_id,
@@ -280,7 +280,7 @@ class WorkflowRunDetailApi(Resource):
             run_id=workflow_run_id,
         )
         if not workflow_run:
-            raise NotFoundError("Workflow run not found.")
+            raise NotFound("Workflow run not found.")
         return dump_response(WorkflowRunResponse, workflow_run)
 
 
@@ -370,9 +370,7 @@ class WorkflowRunApi(Resource):
         streaming = payload.response_mode == "streaming"
 
         try:
-            response = AppGenerateService.generate(
-                variables=application_services().workflow_variables,
-                runtime=application_services().workflow_runtime,
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=end_user,
@@ -383,6 +381,8 @@ class WorkflowRunApi(Resource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except ServiceApiEndUserAuthError as error:
+            raise Forbidden(str(error)) from error
         except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
             raise TriggerWorkflowServiceModeUnavailableError() from caught_error
         except ProviderTokenNotInitError as ex:
@@ -513,9 +513,7 @@ class WorkflowRunByIdApi(Resource):
         streaming = payload.response_mode == "streaming"
 
         try:
-            response = AppGenerateService.generate(
-                variables=application_services().workflow_variables,
-                runtime=application_services().workflow_runtime,
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=end_user,
@@ -526,14 +524,16 @@ class WorkflowRunByIdApi(Resource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except ServiceApiEndUserAuthError as error:
+            raise Forbidden(str(error)) from error
         except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
             raise TriggerWorkflowServiceModeUnavailableError() from caught_error
         except WorkflowNotFoundError as ex:
-            raise NotFoundError(str(ex)) from ex
+            raise NotFound(str(ex)) from ex
         except IsDraftWorkflowError as ex:
-            raise InvalidRequestError(str(ex)) from ex
+            raise BadRequest(str(ex)) from ex
         except WorkflowIdFormatError as ex:
-            raise InvalidRequestError(str(ex)) from ex
+            raise BadRequest(str(ex)) from ex
         except ProviderTokenNotInitError as ex:
             raise ProviderNotInitializeError(ex.description) from ex
         except QuotaExceededError as caught_error:

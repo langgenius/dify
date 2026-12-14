@@ -98,6 +98,7 @@ describe('AgentRosterField', () => {
     const closed = waitForElementToBeRemoved(dialog)
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
     await closed
+    expect(dialog).not.toBeInTheDocument()
   })
 
   it('copies the roster agent from its detail panel', async () => {

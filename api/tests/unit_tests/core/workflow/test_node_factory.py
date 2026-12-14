@@ -1,8 +1,7 @@
 import types
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch, sentinel
+from unittest.mock import MagicMock, create_autospec, patch, sentinel
 
 import pytest
 from sqlalchemy import Engine
@@ -13,14 +12,15 @@ from core.app.entities.app_invoke_entities import (
     DifyRunContext,
     InvokeFrom,
     UserFrom,
-    build_dify_run_context,
 )
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.plugin_service import PluginService
-from core.workflow import node_factory as core_node_factory
+from core.workflow import node_factory
 from core.workflow import template_rendering as workflow_template_rendering
 from core.workflow.llm_node import DifyLLMNode
+from core.workflow.node_factory import DifyNodeFactory, get_node_type_classes_mapping
+from core.workflow.node_runtime import DifyPreparedLLM
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType
@@ -41,45 +41,28 @@ from graphon.nodes.variable_assigner.v1.node import (
 from graphon.nodes.variable_assigner.v2.node import (
     VariableAssignerNode as VariableAssignerV2,
 )
-from graphon.runtime import InitParams, RuntimeState, VariablePool
+from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment, StringSegment
 from models.base import TypeBase
 from models.model import AppMode, Conversation, ConversationFromSource
-from repositories.agent.runtime_repository import WorkflowAgentBindingResolver
-from services.workflow.execution.adapters import node_factory
-from services.workflow.execution.adapters.node_factory import DifyNodeFactory as ServiceDifyNodeFactory
-from services.workflow.execution.adapters.node_factory import get_node_type_classes_mapping
-from services.workflow.execution.adapters.node_runtime import DifyPreparedLLM
-from services.workflow.execution.ports import WorkflowRuntime
+from services.file_service import UploadFileCreator
 from tests.helpers.unit.core.model_fixtures import make_model_instance
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
 class DummyNode:
-    def __init__(
-        self,
-        *,
-        node_id: str,
-        data: dict[str, object],
-        init_params: InitParams,
-        runtime_state: RuntimeState,
-        **kwargs: object,
-    ) -> None:
+    def __init__(self, *, node_id, data, init_params, runtime_state, **kwargs):
         self.id = node_id
         self.data = data
         self.init_params = init_params
         self.runtime_state = runtime_state
         self.kwargs = kwargs
 
-    @classmethod
-    def validate_node_data(cls, node_data: BaseNodeData | Mapping[str, object]) -> BaseNodeData:
-        payload = node_data.model_dump(mode="python") if isinstance(node_data, BaseNodeData) else dict(node_data)
-        return BaseNodeData.model_validate(payload)
-
 
 class DummyCodeNode(DummyNode):
     @classmethod
-    def default_code_providers(cls) -> tuple[()]:
+    def default_code_providers(cls):
         return ()
 
 
@@ -97,6 +80,10 @@ class DummyKnowledgeRetrievalNode(DummyNode):
 
 class DummyDocumentExtractorNode(DummyNode):
     pass
+
+
+def _knowledge_index_files() -> UploadFileCreator:
+    return create_autospec(UploadFileCreator, instance=True)
 
 
 class TestNodeFactoryCases:
@@ -118,36 +105,27 @@ class TestNodeFactoryCases:
             )
 
         @staticmethod
-        def _stub_node_resolution(monkeypatch: pytest.MonkeyPatch, node_class: type[DummyNode]) -> None:
+        def _stub_node_resolution(monkeypatch: pytest.MonkeyPatch, node_class):
             monkeypatch.setattr(
-                "services.workflow.execution.adapters.node_factory.resolve_workflow_node_class",
+                "core.workflow.node_factory.resolve_workflow_node_class",
                 lambda **_kwargs: node_class,
             )
 
-        def _factory(self) -> ServiceDifyNodeFactory:
-            run_context = build_dify_run_context(
-                tenant_id="tenant",
-                app_id="app",
-                user_id="user",
-                user_from=UserFrom.END_USER,
-                invoke_from=InvokeFrom.WEB_APP,
+        def _factory(self):
+            return DifyNodeFactory(
+                init_params=build_test_graph_init_params(
+                    tenant_id="tenant",
+                    app_id="app",
+                    user_id="user",
+                    user_from=UserFrom.END_USER,
+                    invoke_from=InvokeFrom.WEB_APP,
+                ),
+                runtime_state=SimpleNamespace(),
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=_knowledge_index_files(),
             )
 
-            return ServiceDifyNodeFactory(
-                init_params=InitParams(
-                    workflow_id="workflow-id",
-                    graph_config={},
-                    run_context=run_context,
-                    call_depth=0,
-                ),
-                runtime_state=RuntimeState(
-                    workflow_id="workflow-id",
-                    variable_pool=VariablePool(),
-                    start_at=0,
-                ),
-            )
-
-        def test_create_node_unknown_type(self) -> None:
+        def test_create_node_unknown_type(self):
             factory = self._factory()
 
             with pytest.raises(ValueError, match="No class mapping found for node type: unknown"):
@@ -166,40 +144,36 @@ class TestNodeFactoryCases:
             assert scoped._root_graph_config is factory.init_params.graph_config
             assert scoped.with_runtime_state(grandchild_state)._root_graph_config is factory.init_params.graph_config
 
-        def test_create_node_missing_mapping(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_create_node_missing_mapping(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
-            monkeypatch.setattr(
-                "services.workflow.execution.adapters.node_factory.get_node_type_classes_mapping", lambda: {}
-            )
+            monkeypatch.setattr("core.workflow.node_factory.get_node_type_classes_mapping", lambda: {})
 
             with pytest.raises(ValueError, match="No class mapping found for node type: start"):
                 factory.create_node({"id": "node-1", "data": {"type": BuiltinNodeTypes.START}})
 
-        def test_create_node_missing_latest_class(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_create_node_missing_latest_class(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
             monkeypatch.setattr(
-                "services.workflow.execution.adapters.node_factory.get_node_type_classes_mapping",
+                "core.workflow.node_factory.get_node_type_classes_mapping",
                 lambda: {BuiltinNodeTypes.START: {"1": None}},
             )
-            monkeypatch.setattr("services.workflow.execution.adapters.node_factory.LATEST_VERSION", "latest")
+            monkeypatch.setattr("core.workflow.node_factory.LATEST_VERSION", "latest")
 
             with pytest.raises(ValueError, match="No latest version class found for node type: start"):
                 factory.create_node({"id": "node-1", "data": {"type": BuiltinNodeTypes.START}})
 
-        def test_create_node_selects_versioned_class(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_create_node_selects_versioned_class(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
             selected_versions: list[tuple[str, str]] = []
 
             class DummyNodeV2(DummyNode):
                 pass
 
-            def _get_mapping() -> Mapping[NodeType, Mapping[str, type[DummyNode]]]:
+            def _get_mapping():
                 selected_versions.append(("snapshot", "called"))
                 return {BuiltinNodeTypes.START: {"1": DummyNode, "2": DummyNodeV2}}
 
-            monkeypatch.setattr(
-                "services.workflow.execution.adapters.node_factory.get_node_type_classes_mapping", _get_mapping
-            )
+            monkeypatch.setattr("core.workflow.node_factory.get_node_type_classes_mapping", _get_mapping)
 
             node = factory.create_node({"id": "node-1", "data": {"type": BuiltinNodeTypes.START, "version": "2"}})
 
@@ -207,7 +181,7 @@ class TestNodeFactoryCases:
             assert node.id == "node-1"
             assert selected_versions == [("snapshot", "called")]
 
-        def test_create_node_code_branch(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_create_node_code_branch(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
             self._stub_node_resolution(monkeypatch, DummyCodeNode)
 
@@ -216,7 +190,7 @@ class TestNodeFactoryCases:
             assert isinstance(node, DummyCodeNode)
             assert node.id == "node-1"
 
-        def test_create_node_template_transform_branch(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_create_node_template_transform_branch(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
             self._stub_node_resolution(monkeypatch, DummyTemplateTransformNode)
 
@@ -225,7 +199,7 @@ class TestNodeFactoryCases:
             assert isinstance(node, DummyTemplateTransformNode)
             assert "jinja2_template_renderer" in node.kwargs
 
-        def test_create_node_http_request_branch(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_create_node_http_request_branch(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
             self._stub_node_resolution(monkeypatch, DummyHttpRequestNode)
 
@@ -234,19 +208,16 @@ class TestNodeFactoryCases:
             assert isinstance(node, DummyHttpRequestNode)
             assert "http_request_config" in node.kwargs
 
-        def test_create_node_knowledge_retrieval_branch(
-            self, monkeypatch: pytest.MonkeyPatch, workflow_runtime: WorkflowRuntime
-        ) -> None:
+        def test_create_node_knowledge_retrieval_branch(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
-            factory._workflow_runtime = workflow_runtime
             self._stub_node_resolution(monkeypatch, DummyKnowledgeRetrievalNode)
 
             node = factory.create_node({"id": "node-1", "data": {"type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL}})
 
             assert isinstance(node, DummyKnowledgeRetrievalNode)
-            assert "retrieval" in node.kwargs
+            assert node.kwargs == {"retrieval": factory.knowledge_retrieval}
 
-        def test_create_node_document_extractor_branch(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_create_node_document_extractor_branch(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
             self._stub_node_resolution(monkeypatch, DummyDocumentExtractorNode)
 
@@ -407,7 +378,7 @@ class TestNodeFactoryCasesWorkflow:
 
         TypeBase.metadata.create_all(sqlite_engine, tables=[Conversation.__table__])
         session_maker = sessionmaker(sqlite_engine, expire_on_commit=False)
-        monkeypatch.setattr(core_node_factory.session_factory, "create_session", session_maker)
+        monkeypatch.setattr(node_factory.session_factory, "create_session", session_maker)
         return session_maker
 
     class TestResolveWorkflowNodeClass:
@@ -456,7 +427,7 @@ class TestNodeFactoryCasesWorkflow:
             ],
         )
         def test_returns_none_when_memory_or_conversation_is_missing(self, conversation_id, memory_config):
-            result = core_node_factory.fetch_memory(
+            result = node_factory.fetch_memory(
                 conversation_id=conversation_id,
                 app_id="app-id",
                 node_data_memory=memory_config,
@@ -466,7 +437,7 @@ class TestNodeFactoryCasesWorkflow:
             assert result is None
 
         def test_returns_none_when_conversation_does_not_exist(self, memory_session_maker: sessionmaker[Session]):
-            result = core_node_factory.fetch_memory(
+            result = node_factory.fetch_memory(
                 conversation_id="conversation-id",
                 app_id="app-id",
                 node_data_memory=object(),
@@ -481,9 +452,9 @@ class TestNodeFactoryCasesWorkflow:
             memory = sentinel.memory
             _persist_conversation(memory_session_maker)
             token_buffer_memory = MagicMock(return_value=memory)
-            monkeypatch.setattr(core_node_factory, "TokenBufferMemory", token_buffer_memory)
+            monkeypatch.setattr(node_factory, "TokenBufferMemory", token_buffer_memory)
 
-            result = core_node_factory.fetch_memory(
+            result = node_factory.fetch_memory(
                 conversation_id="conversation-id",
                 app_id="app-id",
                 node_data_memory=object(),
@@ -506,10 +477,10 @@ class TestNodeFactoryCasesWorkflow:
 
             token_buffer_memory = MagicMock(return_value=sentinel.memory)
             _persist_conversation(memory_session_maker)
-            monkeypatch.setattr(core_node_factory, "db", RaisingDB(), raising=False)
-            monkeypatch.setattr(core_node_factory, "TokenBufferMemory", token_buffer_memory)
+            monkeypatch.setattr(node_factory, "db", RaisingDB(), raising=False)
+            monkeypatch.setattr(node_factory, "TokenBufferMemory", token_buffer_memory)
 
-            result = core_node_factory.fetch_memory(
+            result = node_factory.fetch_memory(
                 conversation_id="conversation-id",
                 app_id="app-id",
                 node_data_memory=object(),
@@ -536,6 +507,8 @@ class TestNodeFactoryCasesWorkflow:
                 graph_config=graph_config,
                 run_context=run_context,
                 call_depth=2,
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=_knowledge_index_files(),
             )
 
             result = graph_init_context.to_graph_init_params()
@@ -583,6 +556,8 @@ class TestNodeFactoryCasesWorkflow:
         factory = node_factory.DifyNodeFactory(
             build_test_graph_init_params(graph_config=graph_config),
             RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow"),
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=_knowledge_index_files(),
         )
         if invalid_kind is None:
             graph = Graph.init(graph_config=graph_config, node_factory=factory, root_node_id="start")
@@ -693,20 +668,16 @@ class TestNodeFactoryCasesWorkflow:
 
     class TestDifyNodeFactoryCreateNode:
         @pytest.fixture
-        def factory(self, workflow_runtime):
+        def factory(self):
             factory = object.__new__(node_factory.DifyNodeFactory)
-            factory._workflow_runtime = workflow_runtime
-            factory.init_params = sentinel.init_params
-            factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
-            factory._dify_context = SimpleNamespace(
-                tenant_id="tenant-id",
-                app_id="app-id",
-                user_id="user-id",
-                invoke_from=InvokeFrom.DEBUGGER,
-                app_type=None,
-                created_by=None,
+            factory.init_params = build_test_graph_init_params(
+                tenant_id="tenant-id", app_id="app-id", user_id="user-id"
             )
+            factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
+            factory._dify_context = factory._resolve_dify_context(factory.init_params.run_context)
             factory._use_workflow_tool_containers = True
+            factory._knowledge_retrieval = make_knowledge_retriever()
+            factory._knowledge_index_files = _knowledge_index_files()
             factory._code_executor = sentinel.code_executor
             factory._code_limits = sentinel.code_limits
             factory._jinja2_template_renderer = sentinel.jinja2_template_renderer
@@ -817,7 +788,7 @@ class TestNodeFactoryCasesWorkflow:
             _assert_constructor_node_data(
                 kwargs["data"], node_id="node-id", node_type=BuiltinNodeTypes.START, version="9"
             )
-            assert kwargs["init_params"] is sentinel.init_params
+            assert kwargs["init_params"] is factory.init_params
             assert kwargs["runtime_state"] is factory.runtime_state
             latest_node_class.assert_not_called()
 
@@ -841,7 +812,7 @@ class TestNodeFactoryCasesWorkflow:
             _assert_constructor_node_data(
                 kwargs["data"], node_id="node-id", node_type=BuiltinNodeTypes.START, version="9"
             )
-            assert kwargs["init_params"] is sentinel.init_params
+            assert kwargs["init_params"] is factory.init_params
             assert kwargs["runtime_state"] is factory.runtime_state
 
         @pytest.mark.parametrize(
@@ -878,7 +849,7 @@ class TestNodeFactoryCasesWorkflow:
             kwargs = constructor.call_args.kwargs
             assert kwargs["node_id"] == "node-id"
             _assert_constructor_node_data(kwargs["data"], node_id="node-id", node_type=node_type)
-            assert kwargs["init_params"] is sentinel.init_params
+            assert kwargs["init_params"] is factory.init_params
             assert kwargs["runtime_state"] is factory.runtime_state
 
             if constructor_name == "CodeNode":
@@ -1333,10 +1304,6 @@ class TestNodeFactoryCasesWorkflow:
         ):
             created_node = object()
             constructor = _node_constructor(return_value=created_node)
-            if node_type == BuiltinNodeTypes.LLM:
-                constructor.validate_node_data.side_effect = lambda _node_data: LLMNodeData.model_construct(
-                    type=BuiltinNodeTypes.LLM,
-                )
             constructor._mock_name = constructor_name
             monkeypatch.setattr(
                 factory,
@@ -1372,7 +1339,7 @@ class TestNodeFactoryCasesWorkflow:
             constructor_kwargs = constructor.call_args.kwargs
             assert constructor_kwargs["node_id"] == "node-id"
             _assert_constructor_node_data(constructor_kwargs["data"], node_id="node-id", node_type=node_type)
-            assert constructor_kwargs["init_params"] is sentinel.init_params
+            assert constructor_kwargs["init_params"] is factory.init_params
             assert constructor_kwargs["runtime_state"] is factory.runtime_state
             assert constructor_kwargs["credentials_provider"] is sentinel.credentials_provider
             assert constructor_kwargs["model_factory"] is sentinel.model_factory
@@ -1520,7 +1487,7 @@ class TestNodeFactoryCasesWorkflow:
                 completion_params={"temperature": 0.3, "stop": ["Human:"]},
             )
             node_data = SimpleNamespace(model=node_data_model)
-            model_type_instance = _ModelTypeInstanceStub(model_runtime=sentinel.model_runtime)
+            model_type_instance = MagicMock()
             model_instance = SimpleNamespace(
                 model_type_instance=model_type_instance,
                 parameters={"temperature": 0.3},
@@ -1549,71 +1516,73 @@ class TestNodeFactoryCasesWorkflow:
                 factory._build_model_instance_for_llm_node(SimpleNamespace(model=sentinel.node_data_model))
 
     class TestDifyNodeFactoryMemory:
-        @dataclass
-        class _DifyContext:
-            tenant_id: str
-            app_id: str
-
-        @dataclass
-        class _MemoryNodeData:
-            memory: object = None
-
         @pytest.fixture
-        def factory(self, workflow_runtime):
+        def factory(self):
             factory = object.__new__(node_factory.DifyNodeFactory)
-            factory._dify_context = self._DifyContext(tenant_id="tenant-id", app_id="app-id")
-            factory._workflow_runtime = workflow_runtime
+            factory._dify_context = SimpleNamespace(app_id="app-id")
             factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
             return factory
 
         def test_returns_none_when_memory_is_not_configured(self, factory):
             result = factory._build_memory_for_llm_node(
-                node_data=self._MemoryNodeData(memory=None),
+                node_data=SimpleNamespace(memory=None),
                 model_instance=sentinel.model_instance,
             )
 
             assert result is None
             factory.runtime_state.variable_pool.get.assert_not_called()
 
-        def test_uses_string_segment_conversation_id(self, factory):
+        def test_uses_string_segment_conversation_id(self, monkeypatch: pytest.MonkeyPatch, factory):
+            memory_config = sentinel.memory_config
             factory.runtime_state.variable_pool.get.return_value = StringSegment(value="conversation-id")
+            fetch_memory = MagicMock(return_value=sentinel.memory)
+            monkeypatch.setattr(node_factory, "fetch_memory", fetch_memory)
 
             result = factory._build_memory_for_llm_node(
-                node_data=self._MemoryNodeData(memory=sentinel.memory_config),
+                node_data=SimpleNamespace(memory=memory_config),
                 model_instance=sentinel.model_instance,
             )
 
-            assert isinstance(result, node_factory.NodeMemory)
-            assert result.history is factory._workflow_runtime.history
-            assert result.tenant_id == "tenant-id"
-            assert result.app_id == "app-id"
-            assert result.conversation_id == "conversation-id"
-            assert result.model_instance is sentinel.model_instance
+            assert result is sentinel.memory
             factory.runtime_state.variable_pool.get.assert_called_once_with(("sys", "conversation_id"))
+            fetch_memory.assert_called_once_with(
+                conversation_id="conversation-id",
+                app_id="app-id",
+                node_data_memory=memory_config,
+                model_instance=sentinel.model_instance,
+            )
 
-        def test_ignores_non_string_segment_conversation_ids(self, factory):
+        def test_ignores_non_string_segment_conversation_ids(self, monkeypatch: pytest.MonkeyPatch, factory):
+            memory_config = sentinel.memory_config
             factory.runtime_state.variable_pool.get.return_value = sentinel.segment
+            fetch_memory = MagicMock(return_value=sentinel.memory)
+            monkeypatch.setattr(node_factory, "fetch_memory", fetch_memory)
+
             result = factory._build_memory_for_llm_node(
-                node_data=self._MemoryNodeData(memory=sentinel.memory_config),
+                node_data=SimpleNamespace(memory=memory_config),
                 model_instance=sentinel.model_instance,
             )
-            assert result is None
-            factory.runtime_state.variable_pool.get.assert_called_once_with(("sys", "conversation_id"))
+
+            assert result is sentinel.memory
+            fetch_memory.assert_called_once_with(
+                conversation_id=None,
+                app_id="app-id",
+                node_data_memory=memory_config,
+                model_instance=sentinel.model_instance,
+            )
 
 
 def test_real_scoped_child_graph_keeps_root_agent_parallel_session_lineage(
     config_overrides: Callable[..., None],
-    workflow_runtime: WorkflowRuntime,
-    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     """Given real child graph construction, sibling Agent nodes retain root policy and distinct branches."""
     from datetime import datetime
     from uuid import uuid4
 
+    from core.workflow.nodes.agent_v2.agent_node import DifyAgentNode
     from graphon.engine.frame import FrameRegistry
     from graphon.enums import ErrorHandleMode
     from graphon.runtime.container_state import IterationFrameState, IterationRunState
-    from services.workflow.execution.adapters.agent_v2.agent_node import DifyAgentNode
 
     config_overrides(AGENT_BACKEND_USE_FAKE=True)
     variables: list[dict[str, object]] = []
@@ -1657,11 +1626,11 @@ def test_real_scoped_child_graph_keeps_root_agent_parallel_session_lineage(
         ],
     }
     root_state = RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow")
-    factory = ServiceDifyNodeFactory(
+    factory = DifyNodeFactory(
         build_test_graph_init_params(graph_config=graph_config),
         root_state,
-        workflow_runtime=workflow_runtime,
-        agent_binding_resolver=WorkflowAgentBindingResolver(sqlite_session_factory),
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=_knowledge_index_files(),
     )
     root_graph = Graph.init(graph_config=graph_config, node_factory=factory, root_node_id="start")
     registry = FrameRegistry()

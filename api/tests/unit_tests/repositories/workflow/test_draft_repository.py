@@ -371,7 +371,7 @@ def test_owner_deletion_cleans_bindings_and_retires_after_commit(
             assert agent.status == AgentStatus.ARCHIVED
         dispatched.append(set(purge_agent_ids))
 
-    monkeypatch.setattr("services.agent.retirement_service.enqueue_agent_resource_collection", collect)
+    monkeypatch.setattr("extensions.application_services.agent_retirement.enqueue_agent_resource_collection", collect)
 
     def reject(_session: Session) -> None:
         raise RuntimeError("commit failed")

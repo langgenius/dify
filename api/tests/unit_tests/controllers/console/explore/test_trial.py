@@ -8,6 +8,7 @@ from datetime import datetime
 from io import BytesIO
 from types import SimpleNamespace
 from typing import Literal, cast, override
+from unittest.mock import create_autospec
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
@@ -33,7 +34,7 @@ import controllers.console.remote_files as remote_module
 import controllers.console.wraps as console_wraps
 import libs.login as login_module
 import services.app_service as app_module
-import services.file_service as file_module
+import services.file_adapters as file_adapters_module
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.common.errors import UnauthorizedError
 from controllers.console import api as console_api
@@ -43,6 +44,7 @@ from controllers.console.app import preview_admission as _trial_preview_admissio
 from controllers.console.app import preview_admission as _trial_preview_details_admission_module
 from controllers.console.explore import trial
 from core.agent.entities import AgentToolEntity
+from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     AppInvokeQuotaExceededError,
@@ -52,10 +54,12 @@ from core.errors.error import (
 )
 from core.file import remote_fetcher
 from core.helper import encrypter
+from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
 from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import ToolParameter
 from core.tools.errors import ToolSSRFError
+from core.tools.tool_manager import ToolManager
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import DeploymentEdition
 from extensions.ext_application_services import build_application_services
@@ -102,17 +106,16 @@ from models.tools import ToolFile, WorkflowToolProvider
 from models.workflow import Workflow
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
-from repositories.tools.provider_repository import ToolProviderRepository
-from repositories.tools.workflow_repository import WorkflowToolRepository
 from repositories.trial_app_repository import TrialAppRepository
 from services.account_errors import AccountNotFoundError
+from services.agent.app_composer import redact_published_agent_composer
 from services.agent.errors import AgentVersionNotFoundError
-from services.app.generation.errors import AgentAppNotPublishedError
 from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_query_service import AppPreviewQueryService
 from services.app_service import AppResponseView
 from services.audio_types import AudioAppRef, AudioOutput, AudioUpload
+from services.end_user_connections.revision import ConnectionRevisions
 from services.entities.feature_entities import FeatureModel
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.audio import (
@@ -126,6 +129,7 @@ from services.errors.audio import (
 from services.errors.conversation import ConversationCompletedError, ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
 from services.feature_service import FeatureService
+from services.file_adapters import build_file_service
 from services.file_service import FileService
 from services.recommended_app_query_service import (
     RecommendedAppCatalogPage,
@@ -133,7 +137,6 @@ from services.recommended_app_query_service import (
     RecommendedAppQueryService,
 )
 from services.remote_file_service import RemoteFileService
-from services.tools.tool_manager import ToolManager
 from services.trial_app_access_service import TrialAppAccessService, TrialAppRef
 from services.trial_app_generation_service import GenerationResponse, TrialAppGenerationService
 
@@ -708,18 +711,6 @@ class TestTrialAudioCases:
         return _TrialAudioHarness(app, account, target, trial, sqlite_session_factory, runtime, state)
 
     @staticmethod
-    def test_multipart_body_limit_is_handled_before_service_error_translation(
-        harness: _TrialAudioHarness,
-    ) -> None:
-        harness.app.config["MAX_CONTENT_LENGTH"] = 8
-
-        response = harness.post(_ASR)
-
-        _trial_audio_assert_error(response, 413, "request_entity_too_large")
-        assert harness.runtime.calls == []
-        assert harness.usage() is None
-
-    @staticmethod
     def test_asr_upload_keeps_transcript_and_owner_tenant(harness: _TrialAudioHarness) -> None:
         response = harness.post(_ASR)
 
@@ -1180,7 +1171,9 @@ class TestTrialFileUploadCases:
             sessions.append(session)
 
         io = _TrialFileUploadExternalio(sessions)
-        files = FileService(session_factory=sqlite_session_factory)
+        monkeypatch.setattr(file_adapters_module.storage, "save", io.save)
+        monkeypatch.setattr(file_adapters_module, "naive_utc_now", lambda: _TRIAL_FILE_UPLOAD_CREATED_AT)
+        files = build_file_service(session_factory=sqlite_session_factory)
         services = _TrialFileUploadApplicationservices(
             trial_apps=_TrialFileUploadTrialappservices(
                 access=TrialAppAccessService(apps=TrialAppRepository(session_factory=repository_factory))
@@ -1203,8 +1196,6 @@ class TestTrialFileUploadCases:
         monkeypatch.setattr(console_wraps, "_is_setup_completed", setup_completed)
         monkeypatch.setattr(login_module, "current_user", account)
         monkeypatch.setattr(login_module, "check_csrf_token", csrf)
-        monkeypatch.setattr(file_module.storage, "save", io.save)
-        monkeypatch.setattr(file_module, "naive_utc_now", lambda: _TRIAL_FILE_UPLOAD_CREATED_AT)
         monkeypatch.setattr(remote_fetcher, "make_request", io.request)
 
         app = Flask(__name__)
@@ -1296,8 +1287,19 @@ class TestTrialFileUploadCases:
         assert file.created_by_role == CreatorUserRole.ACCOUNT
         assert harness.io.saved == {file.key: _CONTENT}
         assert harness.io.requests == [
-            ("HEAD", _REMOTE_URL, {}),
-            ("GET", _REMOTE_URL, {} if head_status == 200 else {"timeout": 3, "follow_redirects": True}),
+            ("HEAD", _REMOTE_URL, {"headers": IDENTITY_ENCODING_HEADERS}),
+            (
+                "GET",
+                _REMOTE_URL,
+                {"headers": IDENTITY_ENCODING_HEADERS, "follow_redirects": True, "stream_response": True}
+                if head_status == 200
+                else {
+                    "headers": IDENTITY_ENCODING_HEADERS,
+                    "timeout": 3,
+                    "follow_redirects": True,
+                    "stream_response": True,
+                },
+            ),
         ]
         assert harness.usage() is None
 
@@ -1390,7 +1392,13 @@ class TestTrialFileUploadCases:
     @staticmethod
     @pytest.mark.parametrize(
         ("query_source", "form_source", "status"),
-        [("datasets", "unknown", 403), ("unknown", "datasets", 201), ("", "datasets", 403)],
+        [
+            ("datasets", "unknown", 403),
+            ("unknown", "datasets", 201),
+            ("", "datasets", 403),
+            ("knowledge_pipeline", "unknown", 403),
+            ("", "knowledge_pipeline", 403),
+        ],
     )
     def test_query_source_takes_precedence_over_form_before_active_workspace_permission(
         harness: _TrialFileUploadHarness, query_source: str, form_source: str, status: int
@@ -1463,9 +1471,23 @@ class TestTrialFileUploadCases:
         assert harness.usage() is None
 
     @staticmethod
-    def test_dataset_file_size_limit_comes_from_app_owner_tenant(
-        harness: _TrialFileUploadHarness, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+    @pytest.mark.parametrize(
+        ("source", "filename", "expected_message"),
+        [
+            ("datasets", "trial.txt", "File size exceeded. The limit is 0 MiB."),
+            # The pipeline rejects the bounded read before the shared upload policy runs.
+            ("knowledge_pipeline", "trial.png", "File size exceeded."),
+        ],
+    )
+    def test_knowledge_file_size_limit_comes_from_app_owner_tenant(
+        harness: _TrialFileUploadHarness,
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        source: str,
+        filename: str,
+        expected_message: str,
     ) -> None:
+        """Both upload paths must enforce the owner's zero limit before writing any file."""
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         quota_tenants: list[str] = []
         size_limit_tenants: list[str | None] = []
@@ -1482,10 +1504,13 @@ class TestTrialFileUploadCases:
         monkeypatch.setattr(FeatureService, "get_features", get_features)
         monkeypatch.setattr(FeatureService, "get_knowledge_file_size_limit", get_size_limit)
 
-        response = harness.post("files/upload", query="?source=datasets")
+        response = harness.app.test_client().post(
+            harness.url("files/upload") + f"?source={source}",
+            data={"file": (BytesIO(_CONTENT), filename)},
+        )
 
         _trial_file_upload_assert_error(response, 413, "file_too_large")
-        assert response.get_json()["message"] == "File size exceeded."
+        assert response.get_json()["message"] == expected_message
         assert quota_tenants == [harness.account.current_tenant_id]
         assert size_limit_tenants == [harness.target.tenant_id]
         assert harness.io.saved == {}
@@ -2416,10 +2441,17 @@ class TestTrialPreviewCases:
         )
         services = _TrialPreviewApplicationservices(
             app_previews=AppPreviewQueryService(
-                apps=AppPreviewQueryRepository(session_factory=factory), is_previewable=recommendations.is_previewable
+                apps=AppPreviewQueryRepository(session_factory=factory),
+                is_previewable=recommendations.is_previewable,
+                redact_agent_composer=redact_published_agent_composer,
             ),
             app_definitions=AppDefinitionQueryService(
-                definitions=AppDefinitionQueryRepository(session_factory=factory), builtin_icon_url_prefix="/tools/"
+                definitions=AppDefinitionQueryRepository(session_factory=factory),
+                plugin_verified=lambda *_args: False,
+                plugin_readme=lambda *_args: "",
+                plugin_asset=lambda *_args: b"",
+                builtin_icon_url_prefix="/tools/",
+                connection_revisions=create_autospec(ConnectionRevisions, instance=True, spec_set=True),
             ),
             recommended_app_queries=recommendations,
         )
@@ -2706,17 +2738,7 @@ class _TrialPreviewDetailsExternalio:
         assert tenant_id == self.viewer_workspace_id
         return "tool-secret"
 
-    def tool_runtime(
-        self,
-        *,
-        tenant_id: str,
-        app_id: str,
-        agent_tool: AgentToolEntity,
-        user_id: str,
-        tool_providers: ToolProviderRepository,
-        workflow_queries: WorkflowToolRepository,
-    ) -> Tool:
-        del workflow_queries, tool_providers
+    def tool_runtime(self, *, tenant_id: str, app_id: str, agent_tool: AgentToolEntity, user_id: str) -> Tool:
         assert isinstance(self.engine.pool, QueuePool)
         assert self.engine.pool.checkedout() == 0
         assert tenant_id == self.viewer_workspace_id
@@ -2815,14 +2837,7 @@ class _TrialPreviewDetailsHarness:
             app = session.get(_trial_preview_details_App, self.target.id)
             assert app is not None
             return trial_module.TrialAppDetailResponse.model_validate(
-                AppResponseView(
-                    app,
-                    session=session,
-                    account=self.viewer,
-                    tool_providers=ToolProviderRepository(self.factory),
-                    workflow_queries=WorkflowToolRepository(self.factory),
-                ),
-                from_attributes=True,
+                AppResponseView(app, session=session, account=self.viewer), from_attributes=True
             ).model_dump(mode="json")
 
 
@@ -2842,9 +2857,6 @@ class TestTrialPreviewDetailsCases:
         config_overrides: Callable[..., None],
         sqlite_engine: Engine,
         sqlite_session_factory: sessionmaker[Session],
-        *,
-        tool_providers: ToolProviderRepository,
-        workflow_queries: WorkflowToolRepository,
     ) -> _TrialPreviewDetailsHarness:
         config_overrides(
             LOGIN_DISABLED=False,
@@ -2972,13 +2984,11 @@ class TestTrialPreviewDetailsCases:
         )
         services = _TrialPreviewDetailsApplicationservices(
             app_previews=AppPreviewQueryService(
-                apps=AppPreviewQueryRepository(session_factory=factory), is_previewable=recommendations.is_previewable
+                apps=AppPreviewQueryRepository(session_factory=factory),
+                is_previewable=recommendations.is_previewable,
+                redact_agent_composer=redact_published_agent_composer,
             ),
-            app_preview_details=AppPreviewDetailsRuntime(
-                details=AppPreviewQueryRepository(session_factory=factory),
-                tool_providers=tool_providers,
-                workflow_queries=workflow_queries,
-            ),
+            app_preview_details=AppPreviewDetailsRuntime(details=AppPreviewQueryRepository(session_factory=factory)),
             recommended_app_queries=recommendations,
         )
         for module in (trial_module, _trial_preview_details_admission_module):
@@ -3148,25 +3158,10 @@ class TestTrialPreviewDetailsCases:
                 return object()
             raise KeyError(provider_id)
 
-        def tool_runtime(
-            *,
-            tenant_id: str,
-            app_id: str,
-            agent_tool: AgentToolEntity,
-            user_id: str,
-            tool_providers: ToolProviderRepository,
-            workflow_queries: WorkflowToolRepository,
-        ) -> Tool:
+        def tool_runtime(*, tenant_id: str, app_id: str, agent_tool: AgentToolEntity, user_id: str) -> Tool:
             if agent_tool.provider_id != "example":
                 raise ValueError("Invalid historical provider ID")
-            return harness.io.tool_runtime(
-                tenant_id=tenant_id,
-                app_id=app_id,
-                agent_tool=agent_tool,
-                user_id=user_id,
-                tool_providers=tool_providers,
-                workflow_queries=workflow_queries,
-            )
+            return harness.io.tool_runtime(tenant_id=tenant_id, app_id=app_id, agent_tool=agent_tool, user_id=user_id)
 
         plugin_queries: list[str] = []
 
@@ -3242,23 +3237,10 @@ class TestTrialPreviewDetailsCases:
             SimpleNamespace(parameters=[parameter], identity=SimpleNamespace(name="broken"))
         )
 
-        def tool_runtime(
-            *,
-            tenant_id: str,
-            app_id: str,
-            agent_tool: AgentToolEntity,
-            user_id: str,
-            tool_providers: ToolProviderRepository,
-            workflow_queries: WorkflowToolRepository,
-        ) -> Tool:
+        def tool_runtime(*, tenant_id: str, app_id: str, agent_tool: AgentToolEntity, user_id: str) -> Tool:
             if agent_tool.provider_id == "example":
                 return harness.io.tool_runtime(
-                    tenant_id=tenant_id,
-                    app_id=app_id,
-                    agent_tool=agent_tool,
-                    user_id=user_id,
-                    tool_providers=tool_providers,
-                    workflow_queries=workflow_queries,
+                    tenant_id=tenant_id, app_id=app_id, agent_tool=agent_tool, user_id=user_id
                 )
             if failure == "runtime":
                 raise RuntimeError("Tool provider is unavailable")

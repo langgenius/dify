@@ -8,7 +8,7 @@ import {
   deviceFlowErrorFrom,
   deviceLookup,
   fetchApprovalContext,
-} from '../device-flow'
+} from '@/service/device-flow'
 
 vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
 

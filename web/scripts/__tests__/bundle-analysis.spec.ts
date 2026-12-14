@@ -131,7 +131,7 @@ it('rejects dangling module importer references', () => {
 })
 it('rejects incompatible graph data and dangling references', () => {
   const invalid = graph()
-  invalid.chunks[0]!.imports![0]!.targetChunkIndex = 99
+  invalid.chunks[0]!.imports[0]!.targetChunkIndex = 99
   expect(() => parseAnalysis(JSON.stringify(invalid))).toThrow('Invalid')
   expect(() => parseAnalysis('{}')).toThrow('Invalid')
 })

@@ -9,7 +9,6 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from io import BytesIO
 from typing import BinaryIO, Literal, cast, override
-from unittest.mock import Mock
 from uuid import UUID, uuid4
 from zipfile import ZipFile
 
@@ -23,10 +22,13 @@ from core.plugin.entities.plugin import PluginDependency
 from core.plugin.impl.plugin import PluginInstaller
 from core.rbac import RBACPermission
 from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolProviderType
+from core.tools.tool_manager import ToolManager
 from events.app_event import app_was_updated
-from extensions.application_services.app import AppServices
-from extensions.application_services.workflow import build_app_dsl_service
+from extensions.application_services.agent import build_agent_app_repository
+from extensions.application_services.app import AppServices, build_roster_agent_package_importer
+from extensions.ext_database import db
 from extensions.ext_redis import redis_client
+from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
@@ -38,19 +40,17 @@ from models.provider import TenantDefaultModel
 from models.provider_ids import GenericProviderID
 from models.tools import ApiToolProvider, ToolLabelBinding, WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
-from repositories.tools.provider_repository import ToolProviderRepository
-from repositories.tools.workflow_repository import WorkflowToolRepository
 from services.agent.errors import (
     AgentAccessNotReadyError,
     InvalidRosterAgentPackageError,
     RosterAgentPackageTooLargeError,
 )
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_package_entities import RosterAgentPackageExport
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.agent.roster_package_importer import RosterAgentPackageImporter
-from services.agent.roster_service import AgentRosterService
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway
 from services.app.console_service import (
     AppExportPaidPlanRequiredError,
@@ -60,6 +60,7 @@ from services.app.console_service import (
     CreatorsPlatformDisabledError,
     InvalidAppExportError,
 )
+from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_tracing_config_service import AppTraceSettings
 from services.entities.app_entities import (
@@ -86,16 +87,16 @@ from services.entities.dsl_entities import (
     PackagedWorkflowTool,
 )
 from services.entities.feature_entities import FeatureModel, LimitationModel
+from services.errors.app import AppImportListModeMismatchError
 from services.errors.base import NoPermissionError
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.model_provider.service import ModelProviderService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAppPackageService
-from services.tools.tool_manager import ToolManager
 from services.workflow_tool_references import WorkflowToolTarget
 from tasks.remove_app_and_related_data_task import remove_app_and_related_data_task
-from tests.helpers.unit.model_factories import make_account, make_tenant
+from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
 CONTEXT = RequestContext("request", "trace", "actor", "workspace")
@@ -325,6 +326,51 @@ def ports() -> Ports:
         lifecycle=Lifecycle(),
     )
     return service, apps, access, transfers, creators
+
+
+def _admit_imports(access: Access) -> list[str]:
+    admitted: list[str] = []
+    access.require_import = lambda _context, kind: admitted.append(kind)  # type: ignore[method-assign]
+    return admitted
+
+
+_AGENT_IMPORTS = [
+    pytest.param(AppImportParams(mode="template", template_id=uuid4(), version_id=uuid4()), None, id="template"),
+    pytest.param(AppImportParams(mode="ifpkg-url", package_url="https://example.com/a.ifpkg"), None, id="ifpkg-url"),
+    pytest.param(AppImportParams(mode="yaml-content"), BytesIO(b"agent package"), id="agent-package"),
+]
+
+
+@pytest.mark.parametrize(("params", "source"), _AGENT_IMPORTS)
+def test_all_list_mode_rejects_agent_packages_before_importing(
+    ports: Ports, params: AppImportParams, source: BytesIO | None
+) -> None:
+    service, _apps, access, transfers, _creators = ports
+    admitted = _admit_imports(access)
+    transfers.read_app_package = lambda _source: None  # type: ignore[method-assign]
+
+    with pytest.raises(AppImportListModeMismatchError):
+        service.import_app(CONTEXT, params.model_copy(update={"list_mode": "all"}), source=source)
+
+    assert admitted == ["agent"]
+
+
+@pytest.mark.parametrize(("params", "source"), _AGENT_IMPORTS)
+@pytest.mark.parametrize("list_mode", ["agent", None])
+def test_agent_and_unscoped_list_modes_accept_agent_packages(
+    ports: Ports, params: AppImportParams, source: BytesIO | None, list_mode: str | None
+) -> None:
+    service, _apps, access, transfers, _creators = ports
+    _admit_imports(access)
+    imported = ImportedAppPackage("agent-app", "agent", [])
+    transfers.read_app_package = lambda _source: None  # type: ignore[method-assign]
+    transfers.import_agent_template = lambda _context, _params: imported  # type: ignore[method-assign]
+    transfers.import_agent_package_url = lambda _context, _params: imported  # type: ignore[method-assign]
+    transfers.import_agent_package = lambda _context, _source: imported  # type: ignore[method-assign]
+
+    result = service.import_app(CONTEXT, params.model_copy(update={"list_mode": list_mode}), source=source)
+
+    assert (result.app_id, result.app_mode) == ("agent-app", AppMode.AGENT)
 
 
 def test_list_applies_visibility_and_enriches_materialized_records(ports: Ports) -> None:
@@ -566,9 +612,6 @@ def test_lifecycle_agent_creation_seeds_workspace_default_model(
     monkeypatch: pytest.MonkeyPatch,
     provider_name: str | None,
     expected_model: tuple[str, str, str] | None,
-    *,
-    tool_providers: ToolProviderRepository,
-    workflow_queries: WorkflowToolRepository,
 ) -> None:
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False, close_resets_only=False)
     with factory.begin() as session:
@@ -605,10 +648,7 @@ def test_lifecycle_agent_creation_seeds_workspace_default_model(
 
     context = RequestContext("request", None, account.id, tenant.id)
     app = AppLifecycleGateway(
-        session_factory=factory,
-        tool_providers=tool_providers,
-        workflow_queries=workflow_queries,
-        stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+        session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
     ).create(
         context,
         CreateAppParams(name="Agent", mode=AppMode.AGENT.value),
@@ -633,12 +673,7 @@ def test_lifecycle_agent_creation_seeds_workspace_default_model(
 @pytest.mark.parametrize("failure", [None, "persist", "external"])
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.AGENT])
 def test_lifecycle_runs_after_atomic_creation_and_session_close(
-    sqlite_engine: Engine,
-    failure: str | None,
-    mode: AppMode,
-    *,
-    tool_providers: ToolProviderRepository,
-    workflow_queries: WorkflowToolRepository,
+    sqlite_engine: Engine, failure: str | None, mode: AppMode
 ) -> None:
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False, close_resets_only=False)
     with factory.begin() as session:
@@ -727,10 +762,7 @@ def test_lifecycle_runs_after_atomic_creation_and_session_close(
         creators=Creators(),
         tracing=Tracing(),
         lifecycle=LifecycleProbe(
-            tool_providers=tool_providers,
-            session_factory=factory,
-            workflow_queries=workflow_queries,
-            stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+            session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ),
     )
     event.listen(sqlite_engine, "checkout", checkout)
@@ -764,12 +796,7 @@ def test_lifecycle_runs_after_atomic_creation_and_session_close(
         event.remove(sqlite_engine, "checkin", checkin)
 
 
-def test_app_deletion_failure_rolls_back_backing_agent_changes(
-    sqlite_engine: Engine,
-    *,
-    tool_providers: ToolProviderRepository,
-    workflow_queries: WorkflowToolRepository,
-) -> None:
+def test_app_deletion_failure_rolls_back_backing_agent_changes(sqlite_engine: Engine) -> None:
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False, close_resets_only=False)
     with factory.begin() as session:
         account = Account(name="Creator", email=f"{uuid4()}@example.com")
@@ -785,10 +812,7 @@ def test_app_deletion_failure_rolls_back_backing_agent_changes(
         )
     context = RequestContext("request", None, account.id, tenant.id)
     gateway = AppLifecycleGateway(
-        session_factory=factory,
-        tool_providers=tool_providers,
-        workflow_queries=workflow_queries,
-        stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+        session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
     )
     app = gateway.create(
         context,
@@ -817,13 +841,7 @@ def test_app_deletion_failure_rolls_back_backing_agent_changes(
 @pytest.mark.parametrize("operation", ["get", "update", "create", "copy"])
 @pytest.mark.parametrize("remote_fails", [False, True])
 def test_detail_tool_enrichment_releases_database_before_plugin_io(
-    sqlite_engine: Engine,
-    monkeypatch: pytest.MonkeyPatch,
-    operation: str,
-    remote_fails: bool,
-    *,
-    tool_providers: ToolProviderRepository,
-    workflow_queries: WorkflowToolRepository,
+    sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, operation: str, remote_fails: bool
 ) -> None:
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False, close_resets_only=False)
     missing_api = str(uuid4())
@@ -932,10 +950,7 @@ def test_detail_tool_enrichment_releases_database_before_plugin_io(
         creators=Creators(),
         tracing=Tracing(),
         lifecycle=LifecycleGateway(
-            tool_providers=tool_providers,
-            session_factory=factory,
-            workflow_queries=workflow_queries,
-            stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+            session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ),
     )
     monkeypatch.setattr(ToolManager, "get_hardcoded_provider", hardcoded)
@@ -983,14 +998,7 @@ def test_detail_tool_enrichment_releases_database_before_plugin_io(
 
 @pytest.mark.parametrize("operation", ["rename", "icon", "site"])
 @pytest.mark.parametrize("commit_fails", [False, True])
-def test_app_mutations_publish_only_after_commit(
-    sqlite_engine: Engine,
-    operation: str,
-    commit_fails: bool,
-    *,
-    tool_providers: ToolProviderRepository,
-    workflow_queries: WorkflowToolRepository,
-) -> None:
+def test_app_mutations_publish_only_after_commit(sqlite_engine: Engine, operation: str, commit_fails: bool) -> None:
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False, close_resets_only=False)
     context = RequestContext("request", None, str(uuid4()), str(uuid4()))
     with factory.begin() as session:
@@ -1005,6 +1013,14 @@ def test_app_mutations_publish_only_after_commit(
             enable_api=False,
         )
         session.add(app)
+        if operation == "icon":
+            session.add(
+                make_upload_file(
+                    file_id="new",
+                    tenant_id=context.active_workspace_id,
+                    created_by=context.account_id,
+                )
+            )
     service = ConsoleAppService(
         apps=ConsoleAppRepository(session_factory=factory),
         access=Access(),
@@ -1012,10 +1028,7 @@ def test_app_mutations_publish_only_after_commit(
         creators=Creators(),
         tracing=Tracing(),
         lifecycle=AppLifecycleGateway(
-            session_factory=factory,
-            tool_providers=tool_providers,
-            workflow_queries=workflow_queries,
-            stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+            session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ),
     )
     signals: list[str] = []
@@ -1081,13 +1094,7 @@ def test_app_mutations_publish_only_after_commit(
 
 
 @pytest.mark.parametrize("surface", ["site", "api"])
-def test_unpublished_agent_cannot_enable_access_through_console_service(
-    sqlite_engine: Engine,
-    surface: str,
-    *,
-    tool_providers: ToolProviderRepository,
-    workflow_queries: WorkflowToolRepository,
-) -> None:
+def test_unpublished_agent_cannot_enable_access_through_console_service(sqlite_engine: Engine, surface: str) -> None:
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     context = RequestContext("request", None, str(uuid4()), str(uuid4()))
     with factory.begin() as session:
@@ -1101,7 +1108,8 @@ def test_unpublished_agent_cannot_enable_access_through_console_service(
         )
         session.add(app)
         session.flush()
-        AgentRosterService(session).create_backing_agent_for_app(
+        create_backing_agent_for_app(
+            session,
             tenant_id=context.active_workspace_id,
             account_id=context.account_id,
             app_id=app.id,
@@ -1114,10 +1122,7 @@ def test_unpublished_agent_cannot_enable_access_through_console_service(
         creators=Creators(),
         tracing=Tracing(),
         lifecycle=AppLifecycleGateway(
-            session_factory=factory,
-            tool_providers=tool_providers,
-            workflow_queries=workflow_queries,
-            stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+            session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ),
     )
     signals: list[object] = []
@@ -1216,14 +1221,18 @@ def _tool_node(provider_id: str, tool_name: str) -> dict[str, object]:
 @pytest.fixture
 def workspaces(
     sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
 ) -> Workspaces:
     config_overrides(RBAC_ENABLED=False, DEPLOYMENT_EDITION="COMMUNITY")
+    # Workflow Tool management opens its own sessions from the Flask-SQLAlchemy engine.
+    monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
     # Plugin metadata is resolved by the plugin daemon; these Apps use no plugins.
     monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", _no_plugin_dependencies)
     # Workflow event handlers reach the Flask-bound database; these tests check the imported records.
-    monkeypatch.setattr("services.workflow.definition_gateway.app_draft_workflow_was_synced", Signal())
+    monkeypatch.setattr("services.workflow_service.app_draft_workflow_was_synced", Signal())
+    monkeypatch.setattr("services.workflow_service.app_published_workflow_was_updated", Signal())
     actor, source_id, target_id = str(uuid4()), str(uuid4()), str(uuid4())
     caller_app_id, tool_app_id, provider_id = str(uuid4()), str(uuid4()), str(uuid4())
     version = Workflow.version_from_datetime(naive_utc_now())
@@ -1500,6 +1509,55 @@ def test_import_requires_permission_to_create_tools_before_creating_anything(
         assert list(session.scalars(select(App.id).where(App.tenant_id == target_id))) == []
 
 
+def test_import_rejects_a_mismatched_root_app_before_creating_workflow_tools(
+    app_services: AppServices,
+    workspaces: Workspaces,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target_id = workspaces.target.active_workspace_id
+
+    def unexpected_planning(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("A mismatched root App must be rejected before Workflow Tools are planned")
+
+    monkeypatch.setattr(AppTransferGateway, "plan_workflow_tools", unexpected_planning)
+
+    with pytest.raises(AppImportListModeMismatchError):
+        _export_and_import(
+            app_services, workspaces, workspaces.target, AppImportParams(mode="yaml-content", list_mode="agent")
+        )
+
+    with sqlite_session_factory() as session:
+        assert list(session.scalars(select(App.id).where(App.tenant_id == target_id))) == []
+
+
+def test_list_mode_filters_only_the_root_app_not_its_workflow_tools(
+    app_services: AppServices, workspaces: Workspaces, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    imported_list_modes: list[str | None] = []
+    import_dsl = AppTransferGateway.import_dsl
+
+    def recording_import_dsl(
+        self: AppTransferGateway,
+        context: RequestContext,
+        params: AppImportParams,
+        *,
+        package: AppImportPackage | None = None,
+        preserve_agent_bindings: bool = False,
+    ) -> Import:
+        imported_list_modes.append(params.list_mode)
+        return import_dsl(self, context, params, package=package, preserve_agent_bindings=preserve_agent_bindings)
+
+    monkeypatch.setattr(AppTransferGateway, "import_dsl", recording_import_dsl)
+
+    result = _export_and_import(
+        app_services, workspaces, workspaces.target, AppImportParams(mode="yaml-content", list_mode="all")
+    )
+
+    assert result.status == ImportStatus.COMPLETED
+    assert imported_list_modes == [None, "all"]
+
+
 @pytest.mark.parametrize("broker_available", [True, False])
 def test_failed_import_deletes_the_workflows_it_created(
     app_services: AppServices,
@@ -1664,18 +1722,22 @@ def test_planning_new_workflow_tools_checks_tool_management_under_rbac(
 ) -> None:
     config_overrides(RBAC_ENABLED=True)
     rbac_domain.transport.response = {"allowed": allowed}
+    agent_packages = RosterAgentPackageExporter(
+        storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+    )
     gateway = AppTransferGateway(
         session_factory=sqlite_session_factory,
-        dsl_factory=build_app_dsl_service,
+        dsl_factory=AppDslService,
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=agent_packages,
+        agent_importer=build_roster_agent_package_importer(
+            database_client=sqlite_session_factory,
+            repository=build_agent_app_repository(database_client=sqlite_session_factory),
+        ),
         recommended_packages=RecommendedAppPackageService(
             sources=DatabaseRecommendedAppCatalogRepository(session_factory=sqlite_session_factory, redis=redis_client),
-            exporter=RosterAgentPackageExporter(),
+            exporter=agent_packages,
         ),
-        workflow_tools=WorkflowToolRepository(sqlite_session_factory),
-        workflow_publisher=Mock(),
     )
     tool = PackagedWorkflowTool(
         id="w_000001",

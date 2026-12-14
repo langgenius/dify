@@ -16,7 +16,7 @@ const mockState: {
   },
 }
 
-vi.mock('../store', () => ({
+vi.mock('../store/workflow', () => ({
   useStore: (selector: (state: typeof mockState) => unknown) => selector(mockState),
 }))
 

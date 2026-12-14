@@ -74,7 +74,9 @@ def _runtime(sqlite_engine: Engine) -> WorkflowExecutionDependencies:
         class_=_TrackingSession,
         expire_on_commit=False,
     )
-    return build_workflow_execution_dependencies(sessions)
+    from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+
+    return build_workflow_execution_dependencies(sessions, retrieval=make_knowledge_retriever())
 
 
 def _unused_draft_variable_saver(_tenant_id: str, _account: Account) -> DraftVariableSaverFactory:

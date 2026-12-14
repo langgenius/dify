@@ -1,7 +1,7 @@
 'use client'
 
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -123,14 +123,9 @@ export function ServiceApiAccessCard({ agentId }: { agentId: string }) {
             >
               <span aria-hidden className="i-ri-key-2-line size-4" />
               {t(($) => $['agentDetail.access.serviceApi.actions.apiKey'])}
-              <span
-                className={cn(
-                  'flex min-w-4 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase tabular-nums',
-                  apiKeyActionDisabled ? 'text-text-disabled' : 'text-text-tertiary',
-                )}
-              >
+              <Badge size="xs" className={apiKeyActionDisabled ? 'opacity-50' : undefined}>
                 {apiAccess?.api_key_count ?? 0}
-              </span>
+              </Badge>
             </DialogTrigger>
             <AgentApiKeyDialogContent
               agentId={agentId}

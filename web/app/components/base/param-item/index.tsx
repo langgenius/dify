@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import {
@@ -21,7 +20,7 @@ import {
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useId } from 'react'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   id: string
   name: string
@@ -36,9 +35,9 @@ type Props = Readonly<{
   disabled?: boolean
   hasSwitch?: boolean
   onSwitchChange?: (key: string, enable: boolean) => void
-}>
+}
 
-const ParamItem: FC<Props> = ({
+const ParamItem = ({
   className,
   id,
   name,
@@ -53,7 +52,7 @@ const ParamItem: FC<Props> = ({
   disabled = false,
   hasSwitch,
   onSwitchChange,
-}) => {
+}: Props) => {
   const labelId = useId()
   return (
     <Fieldset className={className}>

@@ -12,11 +12,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
-import { ApiKeyModal, usePluginAuthAction } from '@/app/components/plugins/plugin-auth'
+import { PluginIdentityArtwork } from '@/app/components/plugins/marketplace/plugin-identity-icon'
+import ApiKeyModal from '@/app/components/plugins/plugin-auth/authorize/api-key-modal'
+import { usePluginAuthAction } from '@/app/components/plugins/plugin-auth/hooks/use-plugin-auth-action'
 import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { CollectionType } from '@/app/components/tools/types'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
@@ -24,7 +26,7 @@ import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import { consoleQuery } from '@/service/console'
 import Configure from './configure'
-import { useDataSourceAuthUpdate } from './hooks'
+import { useDataSourceAuthUpdate } from './hooks/use-data-source-auth-update'
 import Item from './item'
 import DataSourcePluginActions from './plugin-actions'
 import { providerConfigToFormSchema } from './utils'
@@ -86,7 +88,7 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
     if (authorization_url) {
       openOAuthPopup(authorization_url, handleAuthUpdate)
     }
-  }, [getPluginOAuthUrl, handleAuthUpdate])
+  }, [getPluginOAuthUrl, handleAuthUpdate, pluginPayload.provider])
   const handleAction = useCallback(
     (
       action: string,
@@ -118,15 +120,7 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
     <div className="rounded-xl bg-background-section-burn">
       <div className="flex flex-wrap items-center gap-3 overflow-hidden px-3 pt-3 pb-2">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border-[0.5px] border-divider-regular bg-text-primary-on-surface p-1 shadow-xs backdrop-blur-sm">
-          <img
-            src={icon}
-            alt={providerLabel}
-            width={20}
-            height={20}
-            loading="lazy"
-            decoding="async"
-            className="h-5 w-5 object-contain"
-          />
+          <PluginIdentityArtwork size={20} src={icon} className="size-5" category="datasource" />
         </div>
         <div className="flex min-w-0 grow basis-40 flex-wrap items-center gap-2">
           <h2 className="min-w-0 truncate system-md-medium text-text-primary">{providerLabel}</h2>
@@ -135,19 +129,10 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
               <DataSourcePluginActions detail={pluginDetail} onUpdate={onPluginUpdate} />
             ) : (
               !!fallbackPluginVersion && (
-                <Badge
-                  className="h-5 px-1.5"
-                  text={
-                    <>
-                      <div>{fallbackPluginVersion}</div>
-                      <span
-                        aria-hidden
-                        className="ms-1 i-ri-arrow-left-right-line h-3 w-3 shrink-0 text-text-tertiary"
-                      />
-                    </>
-                  }
-                  uppercase={false}
-                />
+                <Badge size="md">
+                  {fallbackPluginVersion}
+                  <span aria-hidden="true" className="i-ri-arrow-left-right-line size-3" />
+                </Badge>
               )
             )}
           </div>

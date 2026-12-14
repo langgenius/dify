@@ -9,7 +9,6 @@ import { CollectionType } from '@/app/components/tools/types'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { API_PREFIX } from '@/config'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
-import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { basePath } from '@/utils/var'
 import {
@@ -44,7 +43,6 @@ function getProviderByTool(providerById: Map<string, ToolWithProvider>, tool: Pr
 export function useAgentPromptToolIconResolver(
   providerTypes?: ReadonlySet<ProviderTool['providerType']>,
 ) {
-  const theme = useResolvedTheme()
   const currentWorkspaceId = useAtomValue(currentWorkspaceIdAtom)
   const { data: builtInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
@@ -85,24 +83,18 @@ export function useAgentPromptToolIconResolver(
 
   return useMemo(
     () => ({
-      getProviderIcon: (provider: ToolWithProvider) => {
-        const rawIcon = theme === 'dark' && provider.icon_dark ? provider.icon_dark : provider.icon
-        return normalizeProviderIcon(rawIcon, currentWorkspaceId)
-      },
       getProviderIcons: (provider: ToolWithProvider) => ({
         icon: normalizeProviderIcon(provider.icon, currentWorkspaceId),
         iconDark: normalizeProviderIcon(provider.icon_dark, currentWorkspaceId),
       }),
-      getConfiguredToolIcon: (tool: ProviderTool) => {
+      getConfiguredToolIcons: (tool: ProviderTool) => {
         const provider = getProviderByTool(providerById, tool)
-        const rawIcon =
-          theme === 'dark' && (tool.iconDark ?? provider?.icon_dark)
-            ? (tool.iconDark ?? provider?.icon_dark)
-            : getAgentProviderToolIcon(tool, provider)
-
-        return normalizeProviderIcon(rawIcon, currentWorkspaceId)
+        return {
+          icon: normalizeProviderIcon(getAgentProviderToolIcon(tool, provider), currentWorkspaceId),
+          iconDark: normalizeProviderIcon(tool.iconDark ?? provider?.icon_dark, currentWorkspaceId),
+        }
       },
     }),
-    [currentWorkspaceId, providerById, theme],
+    [currentWorkspaceId, providerById],
   )
 }
