@@ -1,4 +1,5 @@
 import type { ExternalAgentAssetResponse } from '@dify/contracts/api/console/external-agents/types.gen'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
@@ -100,7 +101,7 @@ async function setup() {
       <NavigationProvider>
         <NuqsTestingAdapter hasMemory>
           <I18nextProvider i18n={i18n}>
-            <ExternalRoster />
+            <ExternalRoster guideDialog={createDialogHandle()} />
           </I18nextProvider>
         </NuqsTestingAdapter>
       </NavigationProvider>
