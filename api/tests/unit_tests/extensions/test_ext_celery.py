@@ -341,16 +341,21 @@ def test_native_call_recovery_beat_requires_a_real_native_backend(
 
 
 @pytest.mark.parametrize(
-    ("enabled", "drain_while_disabled", "command_interval"),
+    ("enabled", "drain_while_disabled", "command_interval", "call_recovery"),
     [
-        pytest.param(False, False, None, id="disabled"),
-        pytest.param(True, False, 1, id="enabled"),
-        pytest.param(False, True, 5, id="drain-only"),
+        pytest.param(False, False, None, True, id="disabled"),
+        pytest.param(True, False, 1, True, id="enabled"),
+        pytest.param(False, True, 5, True, id="drain-only"),
+        pytest.param(False, True, 5, False, id="drain-with-call-recovery-disabled"),
     ],
 )
 @pytest.mark.parametrize("configured_control_queue", ["", " external-agents-test-control "])
 def test_external_agent_beat_modes_and_isolated_delivery_routes(
-    enabled: bool, drain_while_disabled: bool, command_interval: int | None, configured_control_queue: str
+    enabled: bool,
+    drain_while_disabled: bool,
+    command_interval: int | None,
+    call_recovery: bool,
+    configured_control_queue: str,
 ) -> None:
     """Exercise both timers and confirm existing task routes survive any Beat mode."""
     with (
@@ -362,7 +367,7 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
             EXTERNAL_AGENTS_ENABLED=enabled,
             EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=drain_while_disabled,
             EXTERNAL_AGENTS_SWEEP_SECONDS=47,
-            ENABLE_AGENT_CALL_RECOVERY_TASK=True,
+            ENABLE_AGENT_CALL_RECOVERY_TASK=call_recovery,
             AGENT_CALL_RECOVERY_INTERVAL_SECONDS=7,
             EXTERNAL_AGENTS_QUEUE="external-agents-test-runtime",
             EXTERNAL_AGENTS_CONTROL_QUEUE=configured_control_queue,
@@ -375,9 +380,8 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
             runtime_queue = "external-agents-test-runtime"
             control_queue = configured_control_queue.strip() or runtime_queue
             export_queue = "external-agents-test-export"
-            if command_interval is None:
-                assert "external_agent_commands" not in schedule
-                assert "external_agent_maintenance" not in schedule
+            assert "tasks.external_agent_call_task" in app.conf.imports
+            if command_interval is None or not call_recovery:
                 assert "external-agent-call-recovery" not in schedule
             else:
                 assert schedule["external-agent-call-recovery"] == {
@@ -385,6 +389,10 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
                     "schedule": timedelta(seconds=7),
                     "options": {"queue": "conversation", "expires": 30},
                 }
+            if command_interval is None:
+                assert "external_agent_commands" not in schedule
+                assert "external_agent_maintenance" not in schedule
+            else:
                 assert schedule["external_agent_commands"] == {
                     "task": "tasks.external_agent_task.drain_external_commands",
                     "schedule": timedelta(seconds=command_interval),

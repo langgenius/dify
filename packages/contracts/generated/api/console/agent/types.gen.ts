@@ -1408,6 +1408,7 @@ export type AgentLogConversationItemResponse = {
   created_at?: number | null
   end_user_id?: string | null
   id: string
+  is_sub_agent: boolean
   message_count: number
   operation_rate?: number | null
   source?: AgentLogSourceResponse | null
@@ -1438,6 +1439,7 @@ export type ConsoleCallLogDetail = {
   target_execution?: NativeCallLogResponse | null
   target_id: string
   target_kind: TargetKind
+  task_name?: string | null
   third_party_trace?: AgentCallTraceLink | null
   usage?: AgentCallUsageView | null
 }
@@ -2251,6 +2253,7 @@ export type CallLogSummary = {
   status_details: CallLogStatusDetails
   target_id: string
   target_kind: TargetKind
+  task_name?: string | null
 }
 
 export type CallStatus =

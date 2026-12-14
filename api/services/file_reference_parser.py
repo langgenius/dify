@@ -6,10 +6,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from enum import Enum
 
-from core.workflow.file_reference import (
-    is_canonical_file_reference,
-    resolve_file_record_id,
-)
+from core.workflow.file_reference import is_canonical_file_reference, resolve_file_record_id
 from services.entities.upload_file import UploadFileReferenceCandidate
 
 CANONICAL_FILE_REFERENCE_PREFIX = "dify-file-ref:"
@@ -40,7 +37,7 @@ _PREVIEW_SOURCE_PATTERN = re.compile(
 _PREVIEW_SOURCE_MARKER = "-preview"
 
 
-class TextLinkedUploadFileId(str):
+class TextLinkedUploadFileId(str):  # noqa: FURB189 - a marker type; no str behavior is overridden
     """An upload id that ``trusted_upload_file_ids`` found only in free text.
 
     Free text (chat inputs, model answers, crawled pages, document chunks) may
@@ -55,7 +52,7 @@ class TextLinkedUploadFileId(str):
     __slots__ = ()
 
 
-class TextFileReferenceId(str):
+class TextFileReferenceId(str):  # noqa: FURB189 - a marker type; no str behavior is overridden
     """A canonical reference in execution result text with no declared file kind."""
 
     __slots__ = ()
@@ -166,10 +163,7 @@ def referenced_candidate_ids(
 
 
 def trusted_upload_file_ids(
-    payload: object,
-    *,
-    execution_results: object = (),
-    include_opaque_references: bool = True,
+    payload: object, *, execution_results: object = (), include_opaque_references: bool = True
 ) -> set[str]:
     """Extract file IDs and their validation requirements from persisted payloads.
 
@@ -183,8 +177,7 @@ def trusted_upload_file_ids(
     marked as ``TextFileReferenceId`` so the writer can resolve their file kind.
     IDs found only in Markdown image links are optional ``TextLinkedUploadFileId``
     values. A stronger reference to the same ID takes precedence.
-    Snapshot writers can exclude free-text canonical references when checking
-    for newly introduced typed upload references.
+    Snapshot writers can skip opaque locators to identify typed uploads separately.
     """
 
     file_ids: set[str] = set()

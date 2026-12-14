@@ -42,8 +42,10 @@ from services.agent.package_resource import (
     AgentPackageResourceImporter,
     PackageStorageReader,
 )
-from services.agent.package_soul import resolve_package_soul
+from services.agent.package_soul import resolve_package_soul, workspace_skill_import_warnings
 from services.agent.package_store import (
+    AgentAppYamlImportResult,
+    AgentAppYamlImportStore,
     AgentPackageSourceMissingError,
     AgentPackageVersionMissingError,
     RosterAgentPackageImportStore,
@@ -475,4 +477,35 @@ class RosterAgentPackageImporter:
         return RosterAgentPackageImportResult(app_id=app_id, agent_id=agent_id, warnings=warnings)
 
 
-__all__ = ["RosterAgentPackageExporter", "RosterAgentPackageImportResult", "RosterAgentPackageImporter"]
+def import_agent_app_yaml_package(
+    *,
+    store: AgentAppYamlImportStore,
+    tenant_id: str,
+    package: AgentPackage,
+) -> AgentAppYamlImportResult:
+    """Resolve and stage an imported YAML Agent App package through ``store``.
+
+    Preconditions: ``store`` participates in the caller's App DSL import transaction for
+    ``tenant_id`` and ``package`` has already passed schema validation.
+    Postconditions: localizes ``package.soul`` against destination workspace facts, stages
+    the backing Agent, initial unpublished draft, and workspace skill bindings through
+    ``store`` without committing, and returns detached identifiers with ordered warnings.
+    """
+    facts = store.load_package_soul_facts(tenant_id=tenant_id, soul=package.soul)
+    soul, warnings = resolve_package_soul(package=package, package_path="agent", facts=facts)
+    agent_id, snapshot_id, missing_skills = store.stage_imported_agent_app(
+        metadata=package.metadata,
+        soul=soul,
+        workspace_skills=package.workspace_skills,
+    )
+    warnings.extend(workspace_skill_import_warnings(missing_skills))
+    return AgentAppYamlImportResult(agent_id=agent_id, snapshot_id=snapshot_id, warnings=warnings)
+
+
+__all__ = [
+    "AgentAppYamlImportResult",
+    "RosterAgentPackageExporter",
+    "RosterAgentPackageImportResult",
+    "RosterAgentPackageImporter",
+    "import_agent_app_yaml_package",
+]

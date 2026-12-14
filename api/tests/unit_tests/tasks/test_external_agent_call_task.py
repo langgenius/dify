@@ -1,4 +1,4 @@
-"""Verify the BYOA worker wakeup and recovery messages carry only a Call ID."""
+"""Verify External Call wakeups and recovery use the general worker and carry only a Call ID."""
 
 from dataclasses import dataclass, field
 
@@ -56,12 +56,13 @@ def test_tasks_wake_due_ids_on_the_conversation_queue_and_delay_observation(monk
 def test_broker_unavailability_does_not_break_durable_recovery(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    attempts: list[tuple[tuple[str], str, int]] = []
+
     def unavailable(*, args: tuple[str], queue: str, countdown: int) -> None:
-        assert args == ("queued-call",)
-        assert queue == "conversation"
-        assert countdown == 0
+        attempts.append((args, queue, countdown))
         raise ConnectionError("isolated broker unavailable")
 
     monkeypatch.setattr(task.execute_external_agent_call, "apply_async", unavailable)
     task.enqueue_external_call("queued-call")
+    assert attempts == [(("queued-call",), "conversation", 0)]
     assert "Could not wake durable External Agent Call queued-call" in caplog.text

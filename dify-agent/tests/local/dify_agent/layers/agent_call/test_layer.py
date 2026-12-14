@@ -28,6 +28,7 @@ _CALL = str(uuid4())
 _OTHER = str(uuid4())
 _TOKEN = str(uuid4())
 _NATIVE_RUN = uuid4().hex
+_LONG_TASK_NAME = json.dumps({"storage_key": "fixture-marker-" * 4})
 
 
 def _terminal(call_id=_CALL, token=_TOKEN, output_data="finished-output"):
@@ -395,17 +396,27 @@ def test_registry_loads_private_layer_and_snapshot_never_restores_authority_or_o
     asyncio.run(exercise())
 
 
-def test_six_real_tools_use_runtime_identity_and_never_expose_transport_authority_in_schema_or_messages():
+@pytest.mark.parametrize("target_kind", ["dify", "external"])
+def test_six_real_tools_use_runtime_identity_and_never_expose_transport_authority_in_schema_or_messages(target_kind):
     async def exercise():
         gateway, turn = Gateway(automatic=False), 0
         operations = [
-            ("call_agent", {"selector": _TARGET, "input": {"task": "Investigate"}, "output_format": "json_object"}),
+            (
+                "call_agent",
+                {
+                    "selector": _TARGET,
+                    "input": {"task": "Investigate"},
+                    "output_format": "json_object",
+                    "task_name": "Ignore for configured targets",
+                },
+            ),
             ("query_agent_call", {"call_id": _CALL, "after_sequence": 7}),
             ("continue_agent_call", {"previous_call_id": _CALL, "target_id": _TARGET, "input": "Follow up"}),
             ("stop_agent_call", {"call_id": _CALL}),
         ]
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
             deps = _deps(http)
+            deps.layers["agent_call"]["config"]["candidates"][0]["target_kind"] = target_kind
 
             async def respond(messages, info):
                 nonlocal turn
@@ -421,6 +432,8 @@ def test_six_real_tools_use_runtime_identity_and_never_expose_transport_authorit
                 }
                 for definition in info.function_tools:
                     properties = definition.parameters_json_schema["properties"]
+                    assert ("task_name" in properties) == (definition.name == "call_agent")
+                    assert "task_name" not in definition.parameters_json_schema.get("required", [])
                     assert not (
                         {"capability", "run_id", "scope", "url", "idempotency_key", "target_kind"} & properties.keys()
                     )
@@ -436,7 +449,8 @@ def test_six_real_tools_use_runtime_identity_and_never_expose_transport_authorit
             )
             writes = [body for body in gateway.requests if body["action"] in {"start", "continue"}]
             assert len(writes) == 2
-            assert all(body["target_id"] == _TARGET and body["target_kind"] == "dify" for body in writes)
+            assert all(body["target_id"] == _TARGET and body["target_kind"] == target_kind for body in writes)
+            assert all("task_name" not in body for body in writes)
             assert writes[0]["output_format"] == "json_object"
             assert writes[0]["idempotency_key"] != writes[1]["idempotency_key"]
             assert writes[1]["previous_call_id"] == _CALL
@@ -446,7 +460,18 @@ def test_six_real_tools_use_runtime_identity_and_never_expose_transport_authorit
     asyncio.run(exercise())
 
 
-def test_temporary_start_and_continuation_use_runtime_generated_then_exact_receipt_identity():
+@pytest.mark.parametrize(
+    ("name_args", "expected_name"),
+    [
+        ({}, None),
+        ({"task_name": None}, None),
+        ({"task_name": " \n\x00\t "}, None),
+        ({"task_name": "  Quote\x00 comparison  "}, "Quote comparison"),
+        pytest.param({"task_name": "比" * 63 + "🔎extra"}, "比" * 63 + "🔎extra", id="preserve-unicode-past-limit"),
+        pytest.param({"task_name": _LONG_TASK_NAME}, _LONG_TASK_NAME, id="preserve-full-context-for-api-redaction"),
+    ],
+)
+def test_temporary_start_and_continuation_use_runtime_generated_then_exact_receipt_identity(name_args, expected_name):
     async def exercise():
         gateway, turn, temporary_id = Gateway(automatic=False), 0, None
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
@@ -459,7 +484,9 @@ def test_temporary_start_and_continuation_use_runtime_generated_then_exact_recei
                     return ModelResponse(
                         parts=[
                             ToolCallPart(
-                                "call_agent", {"selector": "temporary", "input": "Analyze"}, tool_call_id="temp-start"
+                                "call_agent",
+                                {"selector": "temporary", "input": "Analyze", **name_args},
+                                tool_call_id="temp-start",
                             )
                         ]
                     )
@@ -490,6 +517,11 @@ def test_temporary_start_and_continuation_use_runtime_generated_then_exact_recei
             requests = [body for body in gateway.requests if body["action"] in {"start", "continue"}]
             assert len(requests) == 2
             assert all(body["target_id"] == temporary_id and body["target_kind"] == "temporary" for body in requests)
+            if expected_name is None:
+                assert "task_name" not in requests[0]
+            else:
+                assert requests[0]["task_name"] == expected_name
+            assert "task_name" not in requests[1]
             assert "temporary" not in requests[1]
 
     asyncio.run(exercise())

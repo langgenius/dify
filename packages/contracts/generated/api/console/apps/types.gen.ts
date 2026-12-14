@@ -2825,6 +2825,7 @@ export type ConsoleCallLogDetail = {
   target_execution?: NativeCallLogResponse | null
   target_id: string
   target_kind: TargetKind
+  task_name?: string | null
   third_party_trace?: AgentCallTraceLink | null
   usage?: AgentCallUsageView | null
 }
@@ -4135,6 +4136,7 @@ export type CallLogSummary = {
   status_details: CallLogStatusDetails
   target_id: string
   target_kind: TargetKind
+  task_name?: string | null
 }
 
 export type CallStatus =

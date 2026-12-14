@@ -19,6 +19,7 @@ from tests.helpers.builder_migration import (
 
 _VERSIONS = Path(__file__).resolve().parents[4] / "migrations/versions"
 _MAIN_HEAD = "d6b9e2f1a407"
+_PUBLISHED_MAIN_HEAD = "b7e4c9a21f58"
 _AGENT_CALL_REVISION = "a3093tr1207"
 # KnowledgeFS revisions run in this order after main's head, without merge revisions.
 _KNOWLEDGE_FS_CHAIN = [
@@ -68,7 +69,7 @@ def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
 
 def test_agent_call_schema_applies_in_one_revision_from_the_published_head() -> None:
     scripts = _scripts()
-    plan = scripts.iterate_revisions(_AGENT_CALL_REVISION, FINAL_MERGE_REVISION)
+    plan = scripts.iterate_revisions(_AGENT_CALL_REVISION, _PUBLISHED_MAIN_HEAD)
     assert [revision.revision for revision in plan] == [_AGENT_CALL_REVISION]
 
 

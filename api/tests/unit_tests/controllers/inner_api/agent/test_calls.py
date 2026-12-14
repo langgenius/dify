@@ -37,6 +37,7 @@ from models.external_agent import ExternalAgentInvocation
 from models.tools import ToolFile
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
 from repositories.agent_calls.files import AgentCallFileRepository
+from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
 from services.agent_call_targets.service import RuntimeTargetResolver
@@ -53,6 +54,7 @@ from services.agent_calls.contracts import (
     TerminalResult,
 )
 from services.agent_calls.files import CallFile, CallFileError, FileAuthority, RunFileOwner
+from services.agent_calls.logs import AgentCallLogs, AgentCallThinking
 from services.agent_calls.service import AgentCallService
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_upload_file
@@ -210,6 +212,48 @@ def test_runtime_transport_requires_private_key_and_rejects_run_substitution(tra
     assert transport.post(launch, run, "pending").get_json() == {"results": []}
     assert transport.post(launch, uuid4().hex, "pending").status_code == 404
     assert transport.post(transport.launch(), run, "pending").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "expected"),
+    [
+        ("temporary", "  Quote comparison  ", "Quote comparison"),
+        ("temporary", "  " + "报价" * 33, "报价" * 32),
+        pytest.param("temporary", "🔎" * 65, "🔎" * 64, id="unicode-code-points"),
+        ("temporary", "Review Bearer private-marker", "Review Bearer [redacted]"),
+        ("temporary", "Review https://user:" + "p" * 80 + "@example.org", "Review https://user:[redacted]@example.org"),
+        pytest.param("temporary", '{"storage_key":"' + "p" * 17000 + '"}', "[redacted]", id="oversized-json"),
+        ("temporary", r'{"task":"\ud800"}', '{"task": "?"}'),
+        ("temporary", " \t\x00\n", None),
+        ("dify", "Ignored", None),
+        ("external", "Ignored", None),
+    ],
+)
+def test_task_name_is_optional_display_metadata_in_thinking_and_logs(
+    transport: _Transport, sqlite_session_factory: sessionmaker[Session], kind: str, name: str, expected: str | None
+) -> None:
+    transport.policy.allow_native = True
+    launch, run = transport.launch(), uuid4().hex
+    fields = {"target_kind": kind, "target_id": _id(), "idempotency_key": "once", "input": "explicit input"}
+    receipt = transport.post(launch, run, "start", task_name=name, **fields).get_json()
+    call_id = receipt["call_id"]
+    retry = {"task_name": expected} if expected else {}
+    assert transport.post(launch, run, "start", **fields, **retry).get_json() == receipt
+    if expected:
+        changed = transport.post(launch, run, "start", task_name="Different", **fields).get_json()
+        assert changed == {"kind": "error", "reason": "admission_changed"}
+
+    logs = AgentCallLogs(SQLAlchemyAgentCallLogs(sqlite_session_factory))
+    (event,) = AgentCallThinking(logs, launch.scope).changes(force=True)
+    (item,) = logs.list_direct(launch.scope, historical=False).model_dump(mode="json")["items"]
+    detail = logs.detail(launch.scope, call_id).model_dump(mode="json")
+    assert event.input == detail["input"] == "explicit input"
+    for payload in (event.model_dump(mode="json"), item, detail):
+        assert payload["call_id"] == call_id
+        assert ("task_name" in payload) == (expected is not None)
+        assert payload.get("task_name") == expected
+    with sqlite_session_factory() as session:
+        assert session.get_one(AgentCall, call_id).task_name == expected
 
 
 def test_inner_calls_share_and_acknowledge_the_same_terminal_after_matching_checkpoint(transport: _Transport) -> None:

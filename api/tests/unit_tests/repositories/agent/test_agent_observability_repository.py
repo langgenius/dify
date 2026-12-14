@@ -27,6 +27,7 @@ from graphon.enums import WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.agent import Agent, AgentScope, AgentSource, WorkflowAgentBindingType, WorkflowAgentNodeBinding
+from models.agent_call import AgentCall
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.enums import (
     ConversationFromSource,
@@ -51,7 +52,6 @@ from repositories.agent import agent_observability_repository as observability_r
 from repositories.agent.agent_observability_repository import (
     AgentLogQueryParams,
     AgentObservabilityQueries,
-    AgentSourceFilter,
     AgentStatisticsQueryParams,
     SQLAlchemyAgentObservabilityRepository,
 )
@@ -926,6 +926,40 @@ class TestAgentObservabilityQueriesCases:
         assert queries.search_log_identities(app=app, agent_id="agent-1", keyword="%") == ()
 
     @staticmethod
+    @pytest.mark.parametrize(
+        "mismatch", ["tenant", "target", "temporary", "external", "context", "message", "app", "deleted", "debugger"]
+    )
+    # spec: agent-v2-conversation-runtime/reject-an-unrelated-delegation
+    def test_unverified_or_hidden_child_message_cannot_enter_default_logs(
+        sqlite_session: Session, mismatch: str
+    ) -> None:
+        """An untrusted association must grant neither a conversation nor access to its messages."""
+        app = _agent_observability_service_app()
+        conversation = _agent_observability_service_conversation()
+        conversation.is_deleted = mismatch == "deleted"
+        message = _agent_observability_service_message(app_id="other-app" if mismatch == "app" else app.id)
+        message.invoke_from = InvokeFrom.DEBUGGER if mismatch == "debugger" else None
+        call = AgentCall(
+            id="other-message" if mismatch == "message" else message.id,
+            tenant_id="other-tenant" if mismatch == "tenant" else app.tenant_id,
+            parent_run_id="parent",
+            root_run_id="root",
+            target_kind=mismatch if mismatch in {"temporary", "external"} else "dify",
+            target_id="other-agent" if mismatch == "target" else "agent-1",
+            context_id="other-context" if mismatch == "context" else conversation.id,
+            idempotency_digest="digest",
+            request_fingerprint="fingerprint",
+            status="succeeded",
+        )
+        sqlite_session.add_all([app, conversation, message, call])
+        sqlite_session.flush()
+        queries = AgentObservabilityQueries(sqlite_session)
+        params = AgentLogQueryParams()
+        assert queries.list_logs(app=app, agent_id="agent-1", params=params)["total"] == 0
+        detail = queries.list_log_messages(app=app, agent_id="agent-1", conversation_id=conversation.id, params=params)
+        assert detail["data"] == []
+
+    @staticmethod
     def test_list_webapp_conversation_logs_includes_feedback_rates(sqlite_session: Session) -> None:
         timestamp = datetime(2026, 7, 23, 7, 0, 19)
         app = _agent_observability_service_app(name="Agent WebApp")
@@ -951,11 +985,13 @@ class TestAgentObservabilityQueriesCases:
 
         rows = service._list_webapp_conversation_logs(
             app=app,
+            agent_id="agent-1",
             params=AgentLogQueryParams(),
             source_filter=AgentObservabilityQueries.resolve_source_filter("webapp"),
         )
 
         assert rows[0]["user_rate"] == 0.5
+        assert rows[0]["is_sub_agent"] is False
         assert rows[0]["operation_rate"] == 1.0
         assert rows[0]["account_id"] == "account-1"
 
@@ -983,6 +1019,7 @@ class TestAgentObservabilityQueriesCases:
         )
 
         assert rows[0]["id"] == "node-execution-1"
+        assert rows[0]["is_sub_agent"] is False
         assert rows[0]["source"]["app_name"] == "Marketing Department"
         assert rows[0]["account_id"] is None
 
@@ -1800,9 +1837,7 @@ class TestWorkflowToolAgentStatisticsCases:
         end = datetime(2026, 7, 24, 8, 0, tzinfo=UTC)
         params = AgentLogQueryParams(start=start, end=end)
 
-        message_stmt = AgentObservabilityQueries._apply_message_filters(
-            select(Message), params=params, source_filter=AgentSourceFilter(kind="all")
-        )
+        message_stmt = AgentObservabilityQueries._apply_message_filters(select(Message), params=params)
         node_stmt = AgentObservabilityQueries._apply_workflow_node_filters(
             select(WorkflowNodeExecutionModel), params=params, workflow_app=App
         )

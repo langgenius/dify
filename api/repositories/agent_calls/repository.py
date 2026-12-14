@@ -362,6 +362,8 @@ def _request_fingerprint(request: AdmissionRequest) -> str:
     }
     if request.output_format is not None:
         payload["output_format"] = request.output_format.value
+    if request.task_name is not None:
+        payload["task_name"] = request.task_name
     return _fingerprint(payload)
 
 
@@ -1250,8 +1252,8 @@ class SqlAlchemyAgentCallRepository:
     @staticmethod
     def _previous_context(
         session: Session, scope: ParentScope, request: AdmissionRequest, *, lock: bool
-    ) -> AgentCallContext:
-        """Authorize stable ownership across App rounds without granting current-run controls."""
+    ) -> tuple[AgentCallContext, AgentCall]:
+        """Return the authorized context and its verified predecessor for a continuation."""
         previous = session.scalar(
             select(AgentCall).where(AgentCall.id == request.previous_call_id, AgentCall.tenant_id == scope.tenant_id)
         )
@@ -1282,7 +1284,7 @@ class SqlAlchemyAgentCallRepository:
             or context.snapshot_id != previous.snapshot_id
         ):
             raise AdmissionDeniedError("snapshot_unavailable")
-        return context
+        return context, previous
 
     def continuation_snapshot(self, scope: ParentScope, request: AdmissionRequest, now: datetime) -> str:
         """Return an owned viable previous snapshot without claiming or creating any Call."""
@@ -1290,7 +1292,7 @@ class SqlAlchemyAgentCallRepository:
             raise InvalidAgentCallError("previous_call_required")
         with self._sessions() as session:
             _require_active(_parent(session, scope, lock=False), self._now(now))
-            context = self._previous_context(session, scope, request, lock=False)
+            context, _ = self._previous_context(session, scope, request, lock=False)
             if context.snapshot_id is None:
                 raise AdmissionDeniedError("snapshot_unavailable")
             return context.snapshot_id
@@ -1342,6 +1344,7 @@ class SqlAlchemyAgentCallRepository:
             context: AgentCallContext | None = None
             claim_generation: int | None = None
             if request.previous_call_id is None:
+                task_name = request.task_name
                 context = _new_context(
                     session,
                     scope,
@@ -1352,7 +1355,8 @@ class SqlAlchemyAgentCallRepository:
                 )
                 claim_generation = 1
             else:
-                context = self._previous_context(session, scope, request, lock=True)
+                context, previous = self._previous_context(session, scope, request, lock=True)
+                task_name = previous.task_name
                 now = self._now(now)
                 _require_active(parent, now)
                 if decision.snapshot_id != context.snapshot_id:
@@ -1382,6 +1386,7 @@ class SqlAlchemyAgentCallRepository:
                     context_id=context.id if context is not None else None,
                     context_generation=claim_generation,
                     previous_call_id=request.previous_call_id,
+                    task_name=task_name if request.target.kind == TargetKind.TEMPORARY else None,
                     target_kind=request.target.kind.value,
                     target_id=request.target.id,
                     snapshot_id=snapshot_id,

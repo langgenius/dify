@@ -66,7 +66,7 @@ class AgentCallRuntimeRegistration:
         return self._get_work(call_id, LOCAL_TARGETS)
 
     def get_external_work(self, call_id: str) -> CallWork | None:
-        """Recover only External work on its dedicated queue."""
+        """Recover only External work for the External Call task."""
         return self._get_work(call_id, frozenset({TargetKind.EXTERNAL}))
 
     def _get_work(self, call_id: str, kinds: frozenset[TargetKind]) -> CallWork | None:

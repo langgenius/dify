@@ -128,6 +128,8 @@ succeed.
   first saves in a container test.
 - `a709c29669e` perf(api): batch segment list child chunks and attachments (#45050) — the query
   count is asserted.
+- `fcd2f4eb18` fix(agent): keep replayed tool call IDs stable (#43796) — distinct IDs alone
+  left repeated names sharing the last input and result. Replay tests must check each pairing.
 
 **Test case.** `api/tests/e2e_tests/containers/services/plugin/test_oauth_proxy_context.py` ›
 `test_oauth_context_can_only_be_consumed_once_concurrently`;
@@ -136,7 +138,9 @@ succeed.
 `api/tests/unit_tests/services/knowledge_agent/test_access_edges.py` ›
 `test_a_concurrent_second_redemption_cannot_slip_between_the_code_and_its_marker`;
 `api/tests/unit_tests/repositories/knowledge/test_segment_repository.py` ›
-`test_list_segments_query_count_is_bounded_for_hierarchical_documents`.
+`test_list_segments_query_count_is_bounded_for_hierarchical_documents`;
+`api/tests/unit_tests/core/agent/test_fc_agent_runner.py` ›
+`test_interleaved_calls_survive_persistence_and_history_replay`.
 
 ### DIFY-TEST-05 — Tests are deterministic: no real sleeps, clocks or network
 

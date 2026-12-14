@@ -6,16 +6,14 @@ from http import HTTPStatus
 from flask_restx import Resource
 from pydantic import ValidationError
 
-from controllers.common.schema import (
-    register_response_schema_models,
-    register_schema_models,
-)
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.agent.errors import (
     AgentInnerAppNotFoundHttpError,
     AgentInnerAppTenantMismatchHttpError,
     AgentToolCredentialInvalidHttpError,
     AgentToolDeclarationNotFoundHttpError,
+    AgentToolFilePermissionDeniedHttpError,
     AgentToolInvocationFailedHttpError,
     AgentToolParametersInvalidHttpError,
     AgentToolUnexpectedHttpError,
@@ -24,12 +22,8 @@ from controllers.inner_api.agent.errors import (
 from controllers.inner_api.wraps import agent_inner_api_only
 from core.tools.tool_file_manager import bind_agent_tool_file_producer
 from extensions.ext_application_services import application_services
-from libs.exception import BaseHTTPException
 from services.agent_calls.files import CallFileError
-from services.entities.agent_tool_inner import (
-    AgentToolInvokeRequest,
-    AgentToolInvokeResponse,
-)
+from services.entities.agent_tool_inner import AgentToolInvokeRequest, AgentToolInvokeResponse
 from services.errors.agent_inner import (
     AgentInnerAppNotFoundError,
     AgentInnerAppTenantMismatchError,
@@ -39,15 +33,6 @@ from services.errors.agent_inner import (
     AgentToolParametersInvalidError,
     AgentToolUnexpectedError,
 )
-
-
-class AgentToolFilePermissionDeniedHttpError(BaseHTTPException):
-    """Reject a tool invocation whose delegated file producer is out of scope."""
-
-    error_code = "file_permission_denied"
-    description = "File permission denied."
-    code = HTTPStatus.FORBIDDEN
-
 
 register_schema_models(inner_api_ns, AgentToolInvokeRequest)
 register_response_schema_models(inner_api_ns, AgentToolInvokeResponse)
@@ -61,9 +46,7 @@ class AgentToolInvokeApi(Resource):
     @inner_api_ns.doc("inner_agent_tool_invoke")
     @inner_api_ns.expect(inner_api_ns.models[AgentToolInvokeRequest.__name__])
     @inner_api_ns.response(
-        HTTPStatus.OK,
-        "Tool invoked successfully",
-        inner_api_ns.models[AgentToolInvokeResponse.__name__],
+        HTTPStatus.OK, "Tool invoked successfully", inner_api_ns.models[AgentToolInvokeResponse.__name__]
     )
     def post(self) -> dict[str, object]:
         try:

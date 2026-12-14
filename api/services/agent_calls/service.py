@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -30,6 +31,7 @@ from .contracts import (
     TargetKind,
     TerminalResult,
 )
+from .log_privacy import temporary_task_name
 from .ports import AgentCallPolicy, AgentCallRepository
 
 
@@ -105,7 +107,7 @@ class AgentCallService:
         )
 
     def admit(self, scope: ParentScope, request: AdmissionRequest) -> AdmissionReceipt:
-        """Return one receipt for an authorized operation or reject before creating a Call."""
+        """Normalize new temporary names before replay checks and return one authorized Call receipt."""
         _validate_text(request.idempotency_key)
         _validate_id(request.target.id)
         if not isinstance(request.target.kind, TargetKind):
@@ -114,6 +116,9 @@ class AgentCallService:
             raise InvalidAgentCallError("invalid_output_format")
         if request.previous_call_id is not None:
             _validate_id(request.previous_call_id)
+        if request.task_name is not None:
+            is_new_temporary = request.target.kind == TargetKind.TEMPORARY and request.previous_call_id is None
+            request = replace(request, task_name=temporary_task_name(request.task_name) if is_new_temporary else None)
         now = self._now()
         receipt = self._repository.find_admission(scope, request, now)
         if receipt is not None:

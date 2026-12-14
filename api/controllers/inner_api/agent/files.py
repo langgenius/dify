@@ -79,7 +79,7 @@ class AgentFileDownloadRequestResponse(ResponseModel):
     mime_type: str | None = None
     size: int
     download_uri: str
-    allow_model_media: bool | None = None
+    allow_model_media: bool | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 register_schema_models(inner_api_ns, AgentFileUploadRequestPayload, AgentFileDownloadRequestPayload)
@@ -169,13 +169,16 @@ class AgentFileDownloadRequestApi(Resource):
                         allow_model_media = files.can_use_model_media(owner, mapping.reference, local_file=local_file)
                         if payload.for_frontend:
                             download_uri = bind_file_uri(download_uri, dify_config.FILES_URL)
-                        return AgentFileDownloadRequestResponse(
-                            filename=file.name,
-                            mime_type=file.mime_type,
-                            size=file.size,
-                            download_uri=download_uri,
-                            allow_model_media=allow_model_media,
-                        ).model_dump(mode="json")
+                        return dump_response(
+                            AgentFileDownloadRequestResponse,
+                            {
+                                "filename": file.name,
+                                "mime_type": file.mime_type,
+                                "size": file.size,
+                                "download_uri": download_uri,
+                                "allow_model_media": allow_model_media,
+                            },
+                        )
                 elif mapping.transfer_method == "datasource_file":
                     # datasource_file maps directly to UploadFile records; never fall through
                     # to the unscoped FileRequestService when an Agent Call authority is present.
@@ -186,13 +189,16 @@ class AgentFileDownloadRequestApi(Resource):
                     file, download_uri = files.download_uri(owner, mapping.reference, local_file=True)
                     if payload.for_frontend:
                         download_uri = bind_file_uri(download_uri, dify_config.FILES_URL)
-                    return AgentFileDownloadRequestResponse(
-                        filename=file.name,
-                        mime_type=file.mime_type,
-                        size=file.size,
-                        download_uri=download_uri,
-                        allow_model_media=True,
-                    ).model_dump(mode="json")
+                    return dump_response(
+                        AgentFileDownloadRequestResponse,
+                        {
+                            "filename": file.name,
+                            "mime_type": file.mime_type,
+                            "size": file.size,
+                            "download_uri": download_uri,
+                            "allow_model_media": True,
+                        },
+                    )
                 elif owner.child_call_id is not None:
                     raise CallFileError("permission_denied")
             except CallFileError as exc:

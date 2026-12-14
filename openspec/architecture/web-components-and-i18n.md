@@ -206,6 +206,9 @@ the contract does not compile until it has an entry.
   "Agents have one registry" (`web/features/new-rag/agent-access/agents.ts`).
 - `33fe3ac7ac3` — named enums in the generated schema give the registry its key type
   (DIFY-ARCH-04).
+- `cd452d4752` fix(workflow): collect single-step inputs for Agent V2 (#48399) excluded
+  reserved namespaces from task inputs, but the picker still offered them (#47530).
+  The picker, validation and debug form now share the same exclusions.
 
 **Test case.** `pnpm -C web type-check` (a missing registry entry is a compile error);
 `web/features/new-rag/tidy/__tests__/kinds.spec.ts` › "puts every kind on exactly one tab besides

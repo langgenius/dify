@@ -1,4 +1,4 @@
-"""Wake durable External Agent Call work on the full-service conversation worker."""
+"""Run External Calls alongside Native Calls on workers with the full application services."""
 
 import logging
 

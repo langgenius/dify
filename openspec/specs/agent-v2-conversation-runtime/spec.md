@@ -51,6 +51,29 @@ Console Preview SHALL be available on Cloud and Enterprise and SHALL use the sha
 - **WHEN** a caller requests Console Preview generation on Community Edition
 - **THEN** the API responds with `403 agent_preview_unavailable` before creating a Preview conversation
 
+### Requirement: Identify delegated conversations in Agent logs
+
+An authorized reader SHALL be able to distinguish conversations delegated to the selected Dify Agent from direct runs. The distinction SHALL be local to the target conversation and SHALL NOT grant access to the delegating Agent's logs.
+
+#### Scenario: Distinguish direct runs from incoming delegations
+
+- **GIVEN** the same Agent runs directly and as a child of another Agent
+- **WHEN** a reader opens the target Agent's logs
+- **THEN** only the delegated conversation is marked as a sub-agent conversation
+- **AND** a direct Workflow node execution is not marked as a delegation
+
+#### Scenario: Read a continued delegation
+
+- **GIVEN** a Parent delegates to a Dify Agent and later continues the same assignment
+- **WHEN** a reader opens the target conversation in the default log view
+- **THEN** the conversation is marked as delegated and both messages are readable
+- **AND** explicit source filters still apply
+
+#### Scenario: Reject an unrelated delegation
+
+- **WHEN** a message lacks a source and cannot be linked to a delegation to the selected Agent in the current workspace and conversation
+- **THEN** neither the log list nor message history admits it as a delegated message
+
 ## Verification References
 
 - [Agent app generator tests](../../../api/tests/unit_tests/core/app/apps/agent_app/test_app_generator.py) cover published snapshot selection and rejection of an unavailable or mismatched existing conversation binding.

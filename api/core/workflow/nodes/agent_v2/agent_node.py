@@ -492,9 +492,11 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     yield RunRetrieverResourceEvent(retriever_resources=metadata["knowledge_fs_sources"], context="")
                 persisted = False
                 if terminal_event is not None:
-                    # Keep cumulative reservations and the latest snapshot for an output retry.
+                    # Terminal summaries include inherited reservations. An absent
+                    # summary cannot erase reservations from earlier attempts.
                     accumulated_tool_call_limits.update(terminal_event.tool_call_limits)
                     self._record_tool_call_limits(metadata, accumulated_tool_call_limits)
+                    # A missing snapshot leaves the last available state untouched.
                     if terminal_event.session_snapshot is not None:
                         current_session_snapshot = terminal_event.session_snapshot
                         persisted = self._save_session_snapshot(

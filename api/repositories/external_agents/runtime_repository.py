@@ -80,10 +80,10 @@ from services.external_agents.traceability import ReportedCallUsage
 logger = logging.getLogger(__name__)
 
 _INVOCATION = TypeAdapter(Invocation)
-_RUNTIME_SCOPE = TypeAdapter(RuntimeScope)
 _CALL_OBSERVATION = TypeAdapter(ExternalCallSnapshot)
 _CALL_FINAL = frozenset((ExternalCallState.SUCCEEDED, ExternalCallState.FAILED, ExternalCallState.CANCELLED))
 CALL_FILES_PENDING = "external_file_handoff_pending"
+_RUNTIME_SCOPE = TypeAdapter(RuntimeScope)
 _TERMINAL = frozenset({"completed", "canceled", "failed", "rejected"})
 _USER_STOP_ERRORS = frozenset(
     {
@@ -759,6 +759,7 @@ class ExternalRuntimeRepository:
                     ExternalAgentInvocation.tenant_id == tenant_id,
                     ExternalAgentInvocation.app_id == app_id,
                     ExternalAgentInvocation.workflow_run_id == workflow_run_id,
+                    ExternalAgentInvocation.origin != ExternalOrigin.AGENT_CALL,
                     ExternalAgentInvocation.deleted_at.is_(None),
                     or_(
                         ExternalAgentInvocation.local_state.in_((LocalState.WAITING, LocalState.RETRY_PENDING)),

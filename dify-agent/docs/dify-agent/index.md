@@ -99,6 +99,12 @@ stable target IDs; display names grant no authority. URL, inner key, Parent
 scope and idempotency keys are never tool arguments. The layer borrows the
 server's configured inner-API transport and uses the actual backend run ID.
 
+When calling `call_agent` with `selector="temporary"`, the Parent can supply
+an optional `task_name` such as `Quote comparison`. Thinking and Call logs use
+the trimmed name, limited to 64 characters. A blank name leaves the Call
+unnamed. Continuations inherit the original name. Configured Agent targets
+ignore this field.
+
 Only matching waits receive actionable questions. Ready terminals enter the
 next natural model request, sharing one delivery ledger with explicit waits.
 A wait timeout leaves the Call running. An execution deadline returns an

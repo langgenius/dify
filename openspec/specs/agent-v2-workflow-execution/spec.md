@@ -130,6 +130,26 @@ The Workflow editor SHALL preserve unsaved inline Agent edits when newer server 
 - **WHEN** an editor has unsaved inline Agent instructions and receives a newer server snapshot
 - **THEN** the editor retains the unsaved instructions rather than replacing them with the incoming snapshot
 
+### Requirement: Limit Built-in Agent Task References to Upstream Outputs
+
+In Workflow and Chatflow, the built-in Agent task picker SHALL offer only upstream outputs. The editor SHALL reject direct task references to the reserved namespaces `sys`, `env`, `conversation`, `rag`, `current`, `last_run`, `error_message` and `$output`. This restriction SHALL NOT apply to route conditions or change automatic delivery of the user query and uploaded files.
+
+#### Scenario: Select a task input in Chatflow
+
+- **WHEN** an editor opens the Agent task variable picker with upstream inputs, system variables, environment variables and conversation variables available
+- **THEN** the picker offers the upstream inputs and omits reserved variables, including `sys.user_id`, `sys.query` and `sys.files`
+
+#### Scenario: Correct an unsupported task reference
+
+- **WHEN** an editor opens or pastes a task containing `{{#sys.user_id#}}`
+- **THEN** the editor keeps the original task editable and explains how to use an upstream Template output and when query and files are supplied automatically
+- **AND** the editor blocks publication, full preview and single-node execution until the unsupported references are removed
+
+#### Scenario: Reference system variables in routes only
+
+- **WHEN** the task references an upstream output and an enabled route references a system variable
+- **THEN** the task passes variable validation and single-node debugging includes the route dependency
+
 ### Requirement: Persist Agent Node Output Declarations and References
 
 The Workflow editor SHALL persist Agent node output declarations as part of the editable Workflow configuration and SHALL keep task references to those outputs synchronized when an output is renamed.

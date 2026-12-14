@@ -109,6 +109,7 @@ def _summary(
         call_id=row.id,
         target_kind=target_kind,
         target_id=row.target_id,
+        task_name=row.task_name if target_kind == TargetKind.TEMPORARY else None,
         context_id=row.context_id,
         previous_call_id=row.previous_call_id,
         created_at=created,

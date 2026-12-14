@@ -95,10 +95,13 @@ def test_frozen_capture_replay_and_detached_reads(temporary: _Harness) -> None:
     assert repository.get_temporary_configuration(scope, "legacy-config-id") is None
 
 
-def test_new_parent_same_mutable_draft_id_does_not_change_original_temporary_continuation(temporary: _Harness) -> None:
+@pytest.mark.parametrize("task_name", [None, "Quote comparison"])
+def test_new_parent_same_mutable_draft_id_does_not_change_original_temporary_continuation(
+    temporary: _Harness, task_name: str | None
+) -> None:
     repository, scope = temporary.repository, temporary.scope
     target = Target(TargetKind.TEMPORARY, _id())
-    first_request = AdmissionRequest("first", target, {"task": "explicit"})
+    first_request = AdmissionRequest("first", target, {"task": "explicit"}, task_name=task_name)
     first = repository.admit(scope, first_request, PolicyDecision(True, scope.parent_run_id), _NOW)
     queued = repository.inspect_queued(scope, first.call_id, _NOW)
     assert queued is not None
@@ -121,7 +124,9 @@ def test_new_parent_same_mutable_draft_id_does_not_change_original_temporary_con
         ),
     )
     repository.register_parent(ParentRegistration(next_scope, _DEADLINE, newer))
-    request = AdmissionRequest("continuation", target, "follow up", previous_call_id=first.call_id)
+    request = AdmissionRequest(
+        "continuation", target, "follow up", previous_call_id=first.call_id, task_name="override"
+    )
     original_pin = repository.continuation_snapshot(next_scope, request, _NOW)
     assert original_pin == scope.parent_run_id
     following = repository.admit(next_scope, request, PolicyDecision(True, original_pin), _NOW)
@@ -139,6 +144,9 @@ def test_new_parent_same_mutable_draft_id_does_not_change_original_temporary_con
     assert replay.temporary_configuration == temporary.config.temporary_configuration
     assert replay.context_generation == 2
     assert following.context_id == first.context_id
+    with temporary.sessions() as session:
+        assert session.get_one(AgentCall, first.call_id).task_name == task_name
+        assert session.get_one(AgentCall, following.call_id).task_name == task_name
     assert repository.get_call(scope, first.call_id).output_data == "partial"
     fresh = repository.admit(
         next_scope,
