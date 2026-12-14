@@ -10,6 +10,7 @@ import type { ConsolePolicies, ConsoleQuery } from './types'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { humanInputPolicies } from './human-input'
 import { workspacePluginPolicies } from './plugins'
+import { removeLogExportResult } from './shared'
 import { skillPolicies } from './skills'
 
 // Resources whose details show the permission sets they are bound to.
@@ -80,6 +81,40 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
             // The usage limits editor clears its draft after the workspace limit reloads.
             onSuccess: (_data, _variables, _result, { client }) =>
               invalidateQueryKeys(client, [consoleQuery.workspaces.current.summary.get.queryKey()]),
+          },
+        },
+      },
+      logExports: {
+        results: {
+          byExportKind: {
+            byTargetId: {
+              byTaskId: {
+                delete: {
+                  mutationOptions: {
+                    onSuccess: (_data, { params }, _result, { client }) =>
+                      removeLogExportResult(consoleQuery, client, params.task_id),
+                  },
+                },
+                post: {
+                  mutationOptions: {
+                    onSuccess: (_data, { params }, _result, { client }) => {
+                      const key =
+                        params.export_kind === 'agent'
+                          ? consoleQuery.agent.byAgentId.logExports.latest.get.key({
+                              input: { params: { agent_id: params.target_id } },
+                            })
+                          : consoleQuery.apps.byAppId[
+                              params.export_kind === 'workflow'
+                                ? 'workflowLogExports'
+                                : 'conversationLogExports'
+                            ].latest.get.key({ input: { params: { app_id: params.target_id } } })
+                      void invalidateQueryKeys(client, [key])
+                      return removeLogExportResult(consoleQuery, client, params.task_id)
+                    },
+                  },
+                },
+              },
+            },
           },
         },
       },

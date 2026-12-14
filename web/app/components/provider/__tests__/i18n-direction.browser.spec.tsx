@@ -19,8 +19,12 @@ vi.unmock('react-i18next')
 function LanguageControls() {
   return (
     <>
-      <button onClick={() => void setLocaleOnClient('ar-TN')}>Arabic</button>
-      <button onClick={() => void setLocaleOnClient('en-US')}>English</button>
+      <button type="button" onClick={() => void setLocaleOnClient('ar-TN')}>
+        Arabic
+      </button>
+      <button type="button" onClick={() => void setLocaleOnClient('en-US')}>
+        English
+      </button>
     </>
   )
 }

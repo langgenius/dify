@@ -237,6 +237,8 @@
   "newApp.foundResult": "{{count}} Risultato",
   "newApp.foundResults": "{{count}} Risultati",
   "newApp.import": "Importazione",
+  "newApp.importBelongsInAgents": "Questo file è un agente. Importalo da Agenti.",
+  "newApp.importBelongsInStudio": "Questa app appartiene a Studio. Importala da Studio.",
   "newApp.menu.agentDescription": "Una chat in cui il modello sceglie gli strumenti, per ricerche, interrogazioni di dati o attività in più passaggi.",
   "newApp.menu.chatbotDescription": "Un’app di chat creata con un prompt, senza canvas, per assistenza clienti, aiuto nella scrittura o giochi di ruolo.",
   "newApp.menu.chatflowDescription": "Mantiene una conversazione, per un bot di supporto, domande sui documenti o un assistente introduttivo.",

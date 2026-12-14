@@ -67,8 +67,12 @@ function SelectionCanvas() {
   const { handleNodesCopy } = useNodesInteractions()
   return (
     <>
-      <button onClick={() => handleNodesCopy()}>Copy selection</button>
-      <button onClick={selection.handleSelectionCancel}>Cancel selection</button>
+      <button type="button" onClick={() => handleNodesCopy()}>
+        Copy selection
+      </button>
+      <button type="button" onClick={selection.handleSelectionCancel}>
+        Cancel selection
+      </button>
       <ContextMenu actionsRef={menuRef}>
         <ContextMenuTrigger render={<div style={{ width: 900, height: 550 }} />}>
           <ReactFlow

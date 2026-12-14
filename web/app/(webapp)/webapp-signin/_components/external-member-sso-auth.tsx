@@ -71,11 +71,7 @@ const ExternalMemberSSOAuth = () => {
     )
   }
 
-  return (
-    <div className="flex h-full items-center justify-center">
-      <LoadingPlaceholder />
-    </div>
-  )
+  return <LoadingPlaceholder />
 }
 
 export default memo(ExternalMemberSSOAuth)

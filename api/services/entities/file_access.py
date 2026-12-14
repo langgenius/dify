@@ -1,5 +1,6 @@
 """Framework-neutral ownership and grant facts consumed by file lookups."""
 
+from dataclasses import dataclass
 from typing import Protocol
 
 
@@ -34,3 +35,13 @@ class FileAccessScopeView(Protocol):
     def granted_tool_file_ids(self) -> frozenset[str]:
         """Return tool files explicitly authorized for this read scope."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class ToolFileMetadata:
+    """Detached metadata for a tenant-scoped ToolFile reference."""
+
+    id: str
+    name: str
+    mime_type: str
+    size: int

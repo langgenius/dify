@@ -4,10 +4,12 @@ import type { I18nKeysByPrefix } from '@/types/i18n'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import dayjs from 'dayjs'
 import { memo, useCallback, useMemo, useState } from 'react'
@@ -84,7 +86,10 @@ const LongTimeRangePicker = ({ periodMapping, onSelect, queryDateFormat }: Props
       }}
     >
       <SelectTrigger className="mt-0 w-fit max-w-none">
-        {selectedItem?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+        <SelectValue>
+          {selectedItem?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+        </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent>
         {items.map((item) => (

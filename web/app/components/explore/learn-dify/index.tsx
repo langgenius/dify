@@ -3,8 +3,9 @@
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
@@ -47,7 +48,7 @@ const LearnDifyContent = ({
   const locale = useLocale()
   const [isClosing, setIsClosing] = useState(false)
   const [collapseTransform, setCollapseTransform] = useState<string>()
-  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hideTimeout = useTimeout()
   const sectionRef = useRef<HTMLElement>(null)
   const { data: learnDifyItems = [], isLoading } = useQuery(
     consoleQuery.explore.apps.learnDify.get.queryOptions({
@@ -56,12 +57,6 @@ const LearnDifyContent = ({
         [...response.recommended_apps].sort((a, b) => (a.position ?? 0) - (b.position ?? 0)),
     }),
   )
-
-  useEffect(() => {
-    return () => {
-      if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
-    }
-  }, [])
 
   const handleHide = () => {
     const sectionRect = sectionRef.current?.getBoundingClientRect()
@@ -81,11 +76,11 @@ const LearnDifyContent = ({
       setCollapseTransform('scale(0.08)')
     }
     setIsClosing(true)
-    hideTimerRef.current = setTimeout(() => {
+    hideTimeout.start(800, () => {
       onHide?.()
       setIsClosing(false)
       setCollapseTransform(undefined)
-    }, 800)
+    })
   }
 
   const visibleItems = itemLimit ? learnDifyItems.slice(0, itemLimit) : learnDifyItems

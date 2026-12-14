@@ -38,7 +38,7 @@ describe('Plugin card icon', () => {
 
   it('preserves partially configured emoji without changing the accessible name of its button', () => {
     const button = (src: { content?: string; background?: string }) => (
-      <button>
+      <button type="button">
         <PluginIdentityArtwork size={20} category="mcp" src={src} />
         Run report
       </button>

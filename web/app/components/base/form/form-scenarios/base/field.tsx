@@ -47,9 +47,8 @@ const BaseField = withForm({
 
     if (type === BaseFieldType.textInput) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.TextField
               label={label}
               labelOptions={{
@@ -60,15 +59,14 @@ const BaseField = withForm({
               placeholder={placeholder}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === BaseFieldType.paragraph) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.TextAreaField
               label={label}
               labelOptions={{
@@ -79,15 +77,14 @@ const BaseField = withForm({
               placeholder={placeholder}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === BaseFieldType.numberInput) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.NumberInputField
               label={label}
               labelOptions={{
@@ -101,24 +98,22 @@ const BaseField = withForm({
               unit={unit}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === BaseFieldType.checkbox) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => <field.CheckboxField label={label} />}
-        />
+        <form.AppField name={variable}>
+          {(field) => <field.CheckboxField label={label} />}
+        </form.AppField>
       )
     }
 
     if (type === BaseFieldType.select) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.SelectField
               label={label}
               labelOptions={{
@@ -130,15 +125,14 @@ const BaseField = withForm({
               popupProps={popupProps}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === BaseFieldType.file) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.FileUploaderField
               label={label}
               labelOptions={{
@@ -154,15 +148,14 @@ const BaseField = withForm({
               }}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === BaseFieldType.fileList) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.FileUploaderField
               label={label}
               labelOptions={{
@@ -178,7 +171,7 @@ const BaseField = withForm({
               }}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 

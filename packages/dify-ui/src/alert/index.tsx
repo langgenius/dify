@@ -48,7 +48,7 @@ function Alert({ type, className, children, role, ...props }: AlertProps) {
       <div
         aria-hidden="true"
         className={cn(
-          'absolute inset-[-0.5px] bg-linear-108 to-background-gradient-mask-transparent opacity-40',
+          'absolute inset-[-0.5px] bg-linear-108 to-background-gradient-mask-transparent opacity-40 rtl:bg-linear-252',
           'group-data-[type=info]/alert:from-components-badge-status-light-normal-halo',
           'group-data-[type=success]/alert:from-components-badge-status-light-success-halo',
           'group-data-[type=warning]/alert:from-components-badge-status-light-warning-halo',

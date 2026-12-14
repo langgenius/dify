@@ -238,6 +238,8 @@
   "newApp.foundResult": "{{count}} Wynik",
   "newApp.foundResults": "{{count}} Wyniki",
   "newApp.import": "Import",
+  "newApp.importBelongsInAgents": "Ten plik jest agentem. Zaimportuj go w sekcji Agenci.",
+  "newApp.importBelongsInStudio": "Ta aplikacja należy do sekcji Studio. Zaimportuj ją w sekcji Studio.",
   "newApp.menu.agentDescription": "Czat, w którym model wybiera narzędzia, do badań, wyszukiwania danych lub zadań wieloetapowych.",
   "newApp.menu.chatbotDescription": "Aplikacja czatu tworzona poleceniem, bez płótna, do obsługi klienta, pomocy w pisaniu lub odgrywania ról.",
   "newApp.menu.chatflowDescription": "Prowadzi rozmowę, jako bot wsparcia, pomoc w pytaniach o dokumenty lub asystent wdrożenia.",

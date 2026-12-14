@@ -227,17 +227,28 @@ class WorkflowResponseConverter:
     def _pop_snapshot(self, node_execution_id: str) -> NodeExecutionSnapshot | None:
         return self._node_snapshots.pop(NodeExecutionId(node_execution_id), None)
 
-    @staticmethod
     def _merge_metadata(
+        self,
         base_metadata: Mapping[WorkflowNodeExecutionMetadataKey, Any] | None,
         snapshot: NodeExecutionSnapshot | None,
     ) -> Mapping[WorkflowNodeExecutionMetadataKey, Any] | None:
+        """Merge optional node context for finish/retry streams without changing stored execution metadata.
+
+        Only debugger streams may include V2 action history. Missing metadata and context yield the original value.
+        """
         if not base_metadata and not snapshot:
             return base_metadata
 
         merged: dict[WorkflowNodeExecutionMetadataKey, Any] = {}
         if base_metadata:
             merged.update(base_metadata)
+            agent_log = merged.get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
+            if isinstance(agent_log, Mapping) and self._application_generate_entity.invoke_from != InvokeFrom.DEBUGGER:
+                merged[WorkflowNodeExecutionMetadataKey.AGENT_LOG] = {
+                    key: value
+                    for key, value in agent_log.items()
+                    if key not in {"action_logs", "action_logs_truncated"}
+                }
 
         if snapshot:
             if snapshot.iteration_id:

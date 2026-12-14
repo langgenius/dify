@@ -249,7 +249,11 @@ function AutocompleteTrigger({
         (props['aria-labelledby'] ? undefined : 'Open autocomplete suggestions')
       }
       className={(state) =>
-        cn(autocompleteControlVariants({ size }), resolveClassName(className, state))
+        cn(
+          'group/autocomplete-trigger',
+          autocompleteControlVariants({ size }),
+          resolveClassName(className, state),
+        )
       }
       {...props}
     >
@@ -290,11 +294,20 @@ function AutocompleteClear({
 
 type AutocompleteIconProps = BaseAutocomplete.Icon.Props
 
+/**
+ * An icon that indicates the trigger button opens an autocomplete popup.
+ * Renders a `<span>` element with a default chevron-down glyph; pass `children` to replace it.
+ */
 function AutocompleteIcon({ className, children, ...props }: AutocompleteIconProps) {
   return (
     <BaseAutocomplete.Icon
+      data-dify-autocomplete-icon=""
       className={(state) =>
-        cn('flex shrink-0 items-center text-text-tertiary', resolveClassName(className, state))
+        cn(
+          'flex shrink-0 items-center text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none group-data-disabled/autocomplete-trigger:forced-colors:text-[GrayText]',
+          'group-data-popup-open/autocomplete-trigger:text-text-secondary group-[:hover:not([data-disabled],[data-readonly])]/autocomplete-trigger:text-text-secondary',
+          resolveClassName(className, state),
+        )
       }
       {...props}
     >

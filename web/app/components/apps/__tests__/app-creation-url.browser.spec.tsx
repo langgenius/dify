@@ -193,7 +193,17 @@ it('submits the import shortcut while focus rests on the dialog itself', async (
 
   await expect
     .poll(() => api.import.mock.calls)
-    .toEqual([[{ body: { mode: 'yaml-url', yaml_url: 'https://example.com/app.yml' } }]])
+    .toEqual([
+      [
+        {
+          body: {
+            mode: 'yaml-url',
+            yaml_url: 'https://example.com/app.yml',
+            list_mode: 'all',
+          },
+        },
+      ],
+    ])
 })
 
 it('closes a creation dialog when browser Back leaves its entry', async () => {

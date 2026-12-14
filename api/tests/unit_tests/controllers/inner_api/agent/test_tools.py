@@ -1,63 +1,55 @@
-"""Unit tests for the Agent tool inner API controller."""
+"""Contract tests for authenticated Agent tool invocation."""
 
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
+from http import HTTPStatus
 from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
+from flask.testing import FlaskClient
+from redis import Redis
 from redis.exceptions import LockNotOwnedError, RedisError
 from redis.lock import Lock
+from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
 from controllers.inner_api import bp as inner_api_bp
-from controllers.inner_api.agent import tools as tools_module
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
+from core.tools.entities.tool_entities import ToolInvokeMessage, ToolProviderEntityWithPlugin
 from core.tools.plugin_tool.provider import PluginToolProviderController
+from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
+from enums import DeploymentEdition
+from extensions.application_services.agent import build_agent_tool_inner_service
 from extensions.application_services.tools import resolve_tool_credentials
+from extensions.ext_application_services import build_application_services
 from extensions.ext_redis import RedisClientWrapper
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider
+from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
-from services.agent_tool_inner_service import AgentToolInnerService
+from repositories.file.tool_file_repository import ToolFileRepository
+from services.agent.tool_inner_service import AgentToolInnerService
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.credentials.tool_runtime import RefreshedToolCredential, ToolCredentialRefreshError
 from services.credentials.tool_runtime_adapters import ProviderToolCredentialRuntime
-from services.entities.agent_tool_inner import AgentToolInvokeRequest, AgentToolInvokeResponse
-from services.errors.agent_tool_inner import AgentToolInnerServiceError
+from services.entities.agent_tool_inner import AgentToolInvokeRequest
+from services.errors.agent_inner import (
+    AgentToolCredentialInvalidError,
+    AgentToolDeclarationNotFoundError,
+    AgentToolInvocationFailedError,
+    AgentToolParametersInvalidError,
+    AgentToolUnexpectedError,
+)
 from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.model_factories import make_app
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
-
-@dataclass(slots=True)
-class _AgentToolsStub:
-    response: AgentToolInvokeResponse | None = None
-    error: AgentToolInnerServiceError | None = None
-    calls: list[tuple[Session, AgentToolInvokeRequest]] = field(default_factory=list)
-
-    def invoke(self, *, session: Session, request: AgentToolInvokeRequest) -> AgentToolInvokeResponse:
-        self.calls.append((session, request))
-        if self.error is not None:
-            raise self.error
-        assert self.response is not None
-        return self.response
-
-
-@dataclass(frozen=True, slots=True)
-class _ApplicationServicesStub:
-    agent_tools: _AgentToolsStub | AgentToolInnerService
-
-
-@pytest.fixture
-def agent_tools(monkeypatch: pytest.MonkeyPatch) -> _AgentToolsStub:
-    service = _AgentToolsStub()
-    services = _ApplicationServicesStub(agent_tools=service)
-    monkeypatch.setattr(tools_module, "application_services", lambda: services)
-    return service
+_ROUTE = "/inner/api/agent/tools/invoke"
 
 
 def _headers(api_key: str | None = "inner-key") -> dict[str, str]:
@@ -102,79 +94,161 @@ def _agent_inner_auth() -> Generator[None]:
         yield
 
 
-def test_post_returns_service_response(agent_tools: _AgentToolsStub) -> None:
+class _ToolExecution:
+    """Retain real messages and replace only the external tool execution capability."""
+
+    def __init__(self, pool: QueuePool) -> None:
+        self.pool = pool
+        self.calls: list[AgentToolInvokeRequest] = []
+        self.finished = 0
+        self.error: Exception | None = None
+        self.messages = [
+            ToolInvokeMessage(type=ToolInvokeMessage.MessageType.TEXT, message=ToolInvokeMessage.TextMessage(text="ok"))
+        ]
+
+    @contextmanager
+    def invoke(self, request: AgentToolInvokeRequest) -> Generator[list[ToolInvokeMessage]]:
+        """Record invocation with no App admission session held and yield real tool messages."""
+        assert self.pool.checkedout() == 0
+        self.calls.append(request)
+        try:
+            if self.error is not None:
+                raise self.error
+            yield self.messages
+        finally:
+            self.finished += 1
+
+
+@dataclass(frozen=True)
+class _Harness:
+    client: FlaskClient
+    execution: _ToolExecution
+
+
+def _flask_app(
+    *, sqlite_session_factory: sessionmaker[Session], redis: RedisClientWrapper, service: AgentToolInnerService
+) -> Flask:
+    """Compose the application graph with the test's selected tool service and register its real route."""
     app = Flask(__name__)
-    app.config["TESTING"] = True
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+    app.extensions["application_services"] = replace(
+        build_application_services(
+            database_client=sqlite_session_factory,
+            deployment_edition=DeploymentEdition.COMMUNITY,
+            initialization_password="",
+            redis=redis,
+        ),
+        agent_tools=service,
+    )
     app.register_blueprint(inner_api_bp)
+    return app
 
-    with _agent_inner_auth():
-        agent_tools.response = AgentToolInvokeResponse(
-            messages=[{"type": "text", "message": {"text": "ok"}}],
-            observation="ok",
-            metadata={"provider_type": "plugin", "tool_name": "search"},
+
+@pytest.fixture
+def harness(sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine) -> Iterator[_Harness]:
+    """Seed the request's App and compose real admission, repository, and message rendering boundaries."""
+    with sqlite_session_factory.begin() as session:
+        session.add(make_app(app_id="app-1", tenant_id="tenant-1", mode=AppMode.AGENT_CHAT))
+    with Redis() as connection, _agent_inner_auth():
+        redis = RedisClientWrapper()
+        redis.initialize(connection)
+        assert isinstance(sqlite_engine.pool, QueuePool)
+        execution = _ToolExecution(sqlite_engine.pool)
+        service = AgentToolInnerService(
+            get_app_identity=AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_runtime_identity,
+            execute_tool=execution.invoke,
+            read_tool_files=ToolFileRepository(session_factory=sqlite_session_factory).read_metadata,
+            render_messages=ToolEngine.tool_response_to_str,
         )
-
-        response = app.test_client().post(
-            "/inner/api/agent/tools/invoke",
-            json=_payload(),
-            headers=_headers(),
-        )
-
-    assert response.status_code == 200
-    body = response.get_json()
-    assert body["observation"] == "ok"
-    assert body["metadata"]["provider_type"] == "plugin"
-    assert len(agent_tools.calls) == 1
-    assert agent_tools.calls[0][1].caller.app_id == "app-1"
+        app = _flask_app(sqlite_session_factory=sqlite_session_factory, redis=redis, service=service)
+        yield _Harness(app.test_client(), execution)
 
 
-def test_post_returns_400_for_invalid_body() -> None:
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(inner_api_bp)
+def test_post_returns_service_response(harness: _Harness) -> None:
+    payload = _payload()
+    response = harness.client.post(_ROUTE, json=payload, headers=_headers())
 
-    with _agent_inner_auth():
-        response = app.test_client().post(
-            "/inner/api/agent/tools/invoke",
-            json={"caller": {}},
-            headers=_headers(),
-        )
-
-    assert response.status_code == 400
-    body = response.get_json()
-    assert body["code"] == "invalid_request"
+    assert response.status_code == HTTPStatus.OK
+    assert response.get_json() == {
+        "messages": [message.model_dump(mode="json") for message in harness.execution.messages],
+        "observation": "ok",
+        "metadata": {"provider_type": "plugin", "provider_id": "langgenius/search/search", "tool_name": "search"},
+    }
+    assert harness.execution.calls == [AgentToolInvokeRequest.model_validate(payload)]
+    assert harness.execution.finished == 1
 
 
+def test_post_returns_400_for_invalid_body(harness: _Harness) -> None:
+    response = harness.client.post(_ROUTE, json={"caller": {}}, headers=_headers())
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json()["code"] == "invalid_request"
+    assert not harness.execution.calls
+
+
+def test_post_requires_inner_auth(harness: _Harness) -> None:
+    response = harness.client.post(_ROUTE, json=_payload(), headers=_headers(api_key=None))
+
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert not harness.execution.calls
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "status", "code", "message"),
+    [
+        ("app_id", "missing-app", HTTPStatus.NOT_FOUND, "app_not_found", "App not found."),
+        (
+            "tenant_id",
+            "foreign-tenant",
+            HTTPStatus.FORBIDDEN,
+            "app_tenant_mismatch",
+            "App does not belong to the caller tenant.",
+        ),
+    ],
+)
 def test_post_preserves_service_error_status_code_and_description(
-    agent_tools: _AgentToolsStub,
+    harness: _Harness, field: str, value: str, status: HTTPStatus, code: str, message: str
 ) -> None:
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(inner_api_bp)
+    payload = _payload()
+    caller = payload["caller"]
+    assert isinstance(caller, dict)
+    caller[field] = value
+    response = harness.client.post(_ROUTE, json=payload, headers=_headers())
 
-    with _agent_inner_auth():
-        agent_tools.error = AgentToolInnerServiceError(
-            error_code="app_tenant_mismatch",
-            description="App does not belong to the caller tenant.",
-            status_code=403,
-        )
-        response = app.test_client().post(
-            "/inner/api/agent/tools/invoke",
-            json=_payload(),
-            headers=_headers(),
-        )
+    assert response.status_code == status
+    assert response.get_json() == {"code": code, "message": message, "status": status}
+    assert not harness.execution.calls
 
-    assert response.status_code == 403
-    body = response.get_json()
-    assert body["code"] == "app_tenant_mismatch"
-    assert body["message"] == "App does not belong to the caller tenant."
-    assert len(agent_tools.calls) == 1
+
+@pytest.mark.parametrize(
+    ("error_type", "status", "code"),
+    [
+        (AgentToolDeclarationNotFoundError, HTTPStatus.NOT_FOUND, "agent_tool_declaration_not_found"),
+        (AgentToolCredentialInvalidError, HTTPStatus.UNPROCESSABLE_ENTITY, "agent_tool_credential_invalid"),
+        (AgentToolParametersInvalidError, HTTPStatus.UNPROCESSABLE_ENTITY, "tool_parameters_invalid"),
+        (AgentToolInvocationFailedError, HTTPStatus.UNPROCESSABLE_ENTITY, "agent_tool_invoke_failed"),
+        (AgentToolUnexpectedError, HTTPStatus.INTERNAL_SERVER_ERROR, "agent_tool_invoke_unexpected_error"),
+    ],
+)
+def test_post_maps_tool_domain_errors_to_existing_http_contract(
+    harness: _Harness, error_type: type[Exception], status: HTTPStatus, code: str
+) -> None:
+    payload = _payload()
+    harness.execution.error = error_type("Tool failure detail")
+
+    response = harness.client.post(_ROUTE, json=payload, headers=_headers())
+
+    assert response.status_code == status
+    assert response.get_json() == {"code": code, "message": "Tool failure detail", "status": status}
+    assert harness.execution.calls == [AgentToolInvokeRequest.model_validate(payload)]
+    assert harness.execution.finished == 1
 
 
 @pytest.mark.parametrize("credential_id", [None, "1a1db43c-e9d8-4ef2-af8f-38b25424a4ad"])
 @pytest.mark.parametrize("failure", ["busy", "redis", "lost", "rejected", "persist"])
 def test_post_preserves_refresh_error_classification_through_real_credential_resolution(
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
     redis_transport: tuple[RedisClientWrapper, MagicMock],
     monkeypatch: pytest.MonkeyPatch,
     credential_id: str | None,
@@ -245,13 +319,12 @@ def test_post_preserves_refresh_error_classification_through_real_credential_res
     monkeypatch.setattr("extensions.application_services.tools.redis_client", redis)
     monkeypatch.setattr("core.helper.provider_cache.redis_client", redis)
     monkeypatch.setattr(ToolManager, "_credential_resolver", resolve_tool_credentials)
-    services = _ApplicationServicesStub(
-        agent_tools=AgentToolInnerService(knowledge_retrieval=make_knowledge_retriever())
+    service = build_agent_tool_inner_service(
+        apps=AppDefinitionQueryRepository(session_factory=sqlite_session_factory),
+        database_client=sqlite_session_factory,
+        knowledge_retrieval=make_knowledge_retriever(),
     )
-    monkeypatch.setattr(tools_module, "application_services", lambda: services)
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(inner_api_bp)
+    app = _flask_app(sqlite_session_factory=sqlite_session_factory, redis=redis, service=service)
     rejected = ToolCredentialRefreshError("OAuth credential was rejected. Reauthorize the provider.")
 
     with (

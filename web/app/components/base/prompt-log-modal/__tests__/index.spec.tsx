@@ -57,7 +57,7 @@ it('dismisses the prompt when clicking outside', async () => {
   const onCancel = vi.fn()
   render(
     <>
-      <button>Outside</button>
+      <button type="button">Outside</button>
       <PromptLogModal
         width={1000}
         onCancel={onCancel}

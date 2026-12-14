@@ -89,6 +89,7 @@ function RemoteModelChangeFixture() {
   return (
     <>
       <button
+        type="button"
         onClick={() =>
           setInputs({
             ...inputs,
