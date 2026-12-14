@@ -12,6 +12,7 @@ import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createDeferred } from '@/test/deferred'
+import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentLogsPage } from '../page'
 
@@ -37,6 +38,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.summary.get': () => initialWorkspaceSummary,
       'systemFeatures.get': async () =>
         createSystemFeaturesFixture({ deployment_edition: 'COMMUNITY' }),
+      'agent.byAgentId.get': () => createAgentFixture(),
       'agent.byAgentId.logs.get': mocks.logsQueryFn,
       'agent.byAgentId.logSources.get': mocks.logSourcesQueryFn,
       'agent.byAgentId.logs.byConversationId.messages.get': mocks.messagesQueryFn,
@@ -383,6 +385,26 @@ describe('AgentLogsPage', () => {
       ).toBeInTheDocument()
     })
 
+    it('shows a loading row instead of a previous empty result while refetching', async () => {
+      const user = userEvent.setup()
+      const nextLogs = createDeferred<AgentLogListResponse>()
+      mocks.logsQueryFn
+        .mockResolvedValueOnce(emptyLogsResponse)
+        .mockReturnValueOnce(nextLogs.promise)
+
+      renderPage()
+
+      const empty = await screen.findByText('appLog.table.empty.element.title')
+      await user.click(screen.getByRole('button', { name: 'common.sorting.ascending' }))
+
+      expect(await screen.findByRole('row', { busy: true })).toBeInTheDocument()
+      expect(empty).not.toBeInTheDocument()
+
+      nextLogs.resolve(populatedLogsResponse)
+      expect(await screen.findByText('Previous conversation')).toBeInTheDocument()
+      expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
+    })
+
     it('should keep existing log rows visible while filter changes refetch', async () => {
       const user = userEvent.setup()
       let resolveNextLogs: (value: AgentLogListResponse) => void = () => undefined
@@ -414,6 +436,7 @@ describe('AgentLogsPage', () => {
       })
 
       expect(screen.getByText('Previous conversation')).toBeInTheDocument()
+      expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
 
       resolveNextLogs(emptyLogsResponse)
 

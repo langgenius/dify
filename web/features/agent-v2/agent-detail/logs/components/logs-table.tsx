@@ -1,5 +1,6 @@
 import type { AgentLogConversationItemResponse } from '@dify/contracts/api/console/agent/types.gen'
-import type { ReactNode, TdHTMLAttributes, ThHTMLAttributes } from 'react'
+import type { QueryStatus } from '@tanstack/react-query'
+import type { TdHTMLAttributes, ThHTMLAttributes } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -11,7 +12,9 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { useTranslation } from 'react-i18next'
+import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
+import { AgentLogsEmpty } from './logs-empty'
 import { LogSourceCell } from './source-cell'
 
 export type AgentLogsSort = {
@@ -19,25 +22,20 @@ export type AgentLogsSort = {
   order: 'asc' | 'desc'
 }
 
-export function AgentLogsTable({
-  logs,
-  isPending,
-  isError,
-  isSuccess,
-  selectedLogId,
-  sort,
-  onOpenLog,
-  onRetry,
-}: {
+type AgentLogsTableBodyProps = {
+  agentId: string
   logs: AgentLogConversationItemResponse[]
-  isPending: boolean
-  isError: boolean
-  isSuccess: boolean
+  status: QueryStatus
+  isPlaceholderData: boolean
   selectedLogId?: string
-  sort: AgentLogsSort
   onOpenLog: (log: AgentLogConversationItemResponse) => void
   onRetry: () => void
-}) {
+}
+
+export function AgentLogsTable({
+  sort,
+  ...bodyProps
+}: AgentLogsTableBodyProps & { sort: AgentLogsSort }) {
   const { t } = useTranslation(['agentV2', 'appLog'])
   const tableHeaderLabels = {
     unread: t(($) => $['agentDetail.logs.table.unread']),
@@ -65,21 +63,13 @@ export function AgentLogsTable({
           aria-label={t(($) => $['agentDetail.logs.title'])}
           role="region"
           tabIndex={0}
-          className="overscroll-contain"
+          className="@container overscroll-contain"
         >
           <ScrollAreaContent className="pe-3">
             <table className="w-full min-w-[56rem] table-fixed border-collapse lg:min-w-0">
               <LogsTableColGroup />
               <LogsTableHeader labels={tableHeaderLabels} sort={sort} rowClassName="lg:sr-only" />
-              <AgentLogsTableBody
-                logs={logs}
-                isPending={isPending}
-                isError={isError}
-                isSuccess={isSuccess}
-                selectedLogId={selectedLogId}
-                onOpenLog={onOpenLog}
-                onRetry={onRetry}
-              />
+              <AgentLogsTableBody {...bodyProps} />
             </table>
           </ScrollAreaContent>
         </ScrollAreaViewport>
@@ -96,22 +86,14 @@ export function AgentLogsTable({
 }
 
 function AgentLogsTableBody({
+  agentId,
   logs,
-  isPending,
-  isError,
-  isSuccess,
+  status,
+  isPlaceholderData,
   selectedLogId,
   onOpenLog,
   onRetry,
-}: {
-  logs: AgentLogConversationItemResponse[]
-  isPending: boolean
-  isError: boolean
-  isSuccess: boolean
-  selectedLogId?: string
-  onOpenLog: (log: AgentLogConversationItemResponse) => void
-  onRetry: () => void
-}) {
+}: AgentLogsTableBodyProps) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
   const { t: tCommon } = useTranslation(['common'])
   const { formatTime } = useTimestamp()
@@ -125,22 +107,26 @@ function AgentLogsTableBody({
         )
 
   return (
-    <tbody className="system-sm-regular text-text-secondary">
-      {isPending && <LogsSkeletonRows />}
-      {isError && (
-        <LogsStateRow>
-          <div className="flex items-center justify-start gap-2 lg:justify-center">
-            <span>{t(($) => $['agentDetail.logs.loadFailed'])}</span>
-            <Button variant="secondary" size="small" onClick={onRetry}>
-              {tCommon(($) => $['operation.retry'])}
-            </Button>
-          </div>
-        </LogsStateRow>
+    <LogTableBody
+      columns={9}
+      isPending={status === 'pending'}
+      isEmpty={status === 'success' && logs.length === 0}
+      isPlaceholderData={isPlaceholderData}
+      empty={<AgentLogsEmpty agentId={agentId} />}
+    >
+      {status === 'error' && (
+        <tr className="h-20 border-b border-divider-subtle">
+          <td colSpan={9} className="px-3 text-text-tertiary">
+            <div className="flex items-center justify-start gap-2 lg:justify-center">
+              <span>{t(($) => $['agentDetail.logs.loadFailed'])}</span>
+              <Button variant="secondary" size="small" onClick={onRetry}>
+                {tCommon(($) => $['operation.retry'])}
+              </Button>
+            </div>
+          </td>
+        </tr>
       )}
-      {isSuccess && logs.length === 0 && (
-        <LogsStateRow>{t(($) => $['agentDetail.logs.empty'])}</LogsStateRow>
-      )}
-      {isSuccess &&
+      {status === 'success' &&
         logs.map((log) => {
           const isSelected = selectedLogId === log.id
 
@@ -196,7 +182,7 @@ function AgentLogsTableBody({
             </tr>
           )
         })}
-    </tbody>
+    </LogTableBody>
   )
 }
 
@@ -270,57 +256,6 @@ function LogsTableColGroup() {
       <col className="w-[10%]" />
       <col className="w-[9%]" />
     </colgroup>
-  )
-}
-
-function LogsStateRow({ children }: { children: ReactNode }) {
-  return (
-    <tr className="h-20 border-b border-divider-subtle">
-      <td colSpan={9} className="px-3 text-start text-text-tertiary lg:text-center">
-        {children}
-      </td>
-    </tr>
-  )
-}
-
-function LogsSkeletonRows() {
-  return (
-    <>
-      {Array.from({ length: 10 }, (_, index) => (
-        <tr key={index} className="h-10 border-b border-divider-subtle">
-          <td className="px-0">
-            <span className="mx-auto block size-1.5 rounded-full bg-text-quaternary opacity-20" />
-          </td>
-          <td className="px-3">
-            <div className="h-3 w-3/4 rounded-sm bg-text-quaternary opacity-20" />
-          </td>
-          <td className="px-3">
-            <div className="flex items-center gap-2">
-              <div className="size-5 rounded-full bg-text-quaternary opacity-20" />
-              <div className="h-3 w-24 rounded-sm bg-text-quaternary opacity-20" />
-            </div>
-          </td>
-          <td className="px-3">
-            <div className="h-3 w-28 rounded-sm bg-text-quaternary opacity-20" />
-          </td>
-          <td className="px-3">
-            <div className="h-3 w-8 rounded-sm bg-text-quaternary opacity-20" />
-          </td>
-          <td className="px-3">
-            <div className="h-3 w-8 rounded-sm bg-text-quaternary opacity-20" />
-          </td>
-          <td className="px-3">
-            <div className="h-3 w-8 rounded-sm bg-text-quaternary opacity-20" />
-          </td>
-          <td className="px-3">
-            <div className="h-3 w-24 rounded-sm bg-text-quaternary opacity-20" />
-          </td>
-          <td className="px-3">
-            <div className="h-3 w-24 rounded-sm bg-text-quaternary opacity-20" />
-          </td>
-        </tr>
-      ))}
-    </>
   )
 }
 

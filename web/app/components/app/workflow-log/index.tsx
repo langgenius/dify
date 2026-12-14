@@ -7,8 +7,6 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import EmptyElement from '@/app/components/app/log/empty-element'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   Pagination,
   PaginationContent,
@@ -99,8 +97,6 @@ const Logs = ({ appDetail }: ILogsProps) => {
     ),
     isPlaceholderData,
   })
-  // An empty result kept from the previous filter says nothing about the next one.
-  const isWaitingForLogs = total === undefined || (isPlaceholderData && total === 0)
   const totalPages = total ? Math.max(Math.ceil(total / limit), 1) : 1
   const customStart =
     effectivePeriod === 'custom' && timezone
@@ -154,19 +150,12 @@ const Logs = ({ appDetail }: ILogsProps) => {
         </div>
         <RetentionUpgradeNotice />
         {showArchivedLogsNotice && <ArchivedLogsNotice />}
-        {/* workflow log */}
-        {isWaitingForLogs ? (
-          <LoadingPlaceholder className="h-full" />
-        ) : total > 0 ? (
-          <List
-            logs={workflowLogs}
-            appDetail={appDetail}
-            isPlaceholderData={isPlaceholderData}
-            onRefresh={mutate}
-          />
-        ) : (
-          <EmptyElement appDetail={appDetail} />
-        )}
+        <List
+          logs={workflowLogs}
+          appDetail={appDetail}
+          isPlaceholderData={isPlaceholderData}
+          onRefresh={mutate}
+        />
         {/* Show Pagination only if the total is more than the limit */}
         {total && total > APP_PAGE_LIMIT ? (
           <Pagination

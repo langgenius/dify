@@ -112,8 +112,8 @@ describe('WorkflowAppLogList', () => {
   const defaultOnRefresh = vi.fn()
 
   describe('Rendering', () => {
-    it('should render loading state when logs are undefined', () => {
-      const { container } = render(
+    it('spans all workflow columns with the loading row', () => {
+      render(
         <WorkflowAppLogList
           logs={undefined}
           appDetail={createMockApp()}
@@ -121,7 +121,8 @@ describe('WorkflowAppLogList', () => {
         />,
       )
 
-      expect(within(container).getByRole('progressbar')).toBeInTheDocument()
+      const loadingRow = screen.getByRole('row', { busy: true })
+      expect(within(loadingRow).getByRole('cell')).toHaveAttribute('colspan', '7')
     })
 
     it('should render loading state when appDetail is undefined', () => {
@@ -418,18 +419,17 @@ describe('WorkflowAppLogList', () => {
   })
 
   describe('Empty State', () => {
-    it('should render empty table when logs data is empty', () => {
+    it('spans all workflow columns with the empty state', async () => {
       const logs = createMockLogsResponse([])
 
       render(
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      const table = screen.getByRole('table')
-      expect(table).toBeInTheDocument()
-
-      const rows = screen.getAllByRole('row')
-      expect(rows).toHaveLength(1)
+      const emptyCell = await screen.findByRole('cell', {
+        name: /appLog\.table\.empty\.element\.title/,
+      })
+      expect(emptyCell).toHaveAttribute('colspan', '7')
     })
   })
 })

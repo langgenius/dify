@@ -24,13 +24,13 @@ import dayjs from 'dayjs'
 import timezone from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
 import { parseAsString, useQueryState } from 'nuqs'
-import { Suspense, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import { ConversationDetail } from './conversation-detail'
 import EmptyElement from './empty-element'
 import { getConversationRowValues } from './list-utils'
-import { LogListSkeleton } from './loading'
 
 type ConversationListItem = ConversationWithSummary | Conversation
 
@@ -183,7 +183,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
   }
 
   return (
-    <div className="relative mt-2 grow overflow-x-auto">
+    <div className="@container relative mt-2 grow overflow-x-auto">
       <Dialog
         open={!!conversationIdInUrl}
         modal={isBelowSm}
@@ -239,156 +239,141 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
               </th>
             </tr>
           </thead>
-          <tbody
-            aria-busy={isPlaceholderData || undefined}
-            className={cn(
-              'system-sm-regular text-text-secondary',
-              isPlaceholderData && 'opacity-60 transition-opacity',
-            )}
+          <LogTableBody
+            columns={isChatflow ? 9 : 8}
+            isPending={!logs}
+            isEmpty={logs?.total === 0}
+            isPlaceholderData={isPlaceholderData}
+            empty={<EmptyElement appDetail={appDetail} />}
           >
-            <Suspense fallback={<LogListSkeleton columns={isChatflow ? 9 : 8} />}>
-              {/* An empty result kept from the previous filter says nothing about the next one. */}
-              {!logs || (isPlaceholderData && logs.total === 0) ? (
-                <LogListSkeleton columns={isChatflow ? 9 : 8} />
-              ) : logs.total === 0 ? (
-                <tr>
-                  <td colSpan={isChatflow ? 9 : 8} className="h-80">
-                    <EmptyElement appDetail={appDetail} />
+            {logs?.data.map((log) => {
+              // Omit hover/focus intent prefetching on log rows: both detail GET endpoints call
+              // mark_console_read (clearing unread markers on unopened logs), while chatMessages
+              // uses gcTime: 0 and suspends alongside detail in ChatConversationContent.
+              const { endUser, isLeftEmpty, isRightEmpty, leftValue, rightValue } =
+                getConversationRowValues({
+                  isChatMode,
+                  log,
+                  noChatLabel: t(($) => $['table.empty.noChat'], { ns: 'appLog' }),
+                  noOutputLabel: t(($) => $['table.empty.noOutput'], { ns: 'appLog' }),
+                })
+              return (
+                <tr
+                  key={log.id}
+                  className={cn(
+                    'cursor-pointer border-b border-divider-subtle hover:bg-background-default-hover',
+                    activeConversationId !== log.id ? '' : 'bg-background-default-hover',
+                  )}
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest('button, a')) return
+                    event.currentTarget
+                      .querySelector<HTMLButtonElement>('button[data-log-detail-trigger]')
+                      ?.click()
+                  }}
+                >
+                  <td className="h-4 p-0">
+                    {!log.read_at && (
+                      <div className="flex items-center p-3 pe-0.5">
+                        <span
+                          aria-hidden="true"
+                          className="inline-block size-1.5 rounded-sm bg-util-colors-blue-blue-500"
+                        ></span>
+                        <span className="sr-only">
+                          {t(($) => $['table.unread'], { ns: 'appLog' })}
+                        </span>
+                      </div>
+                    )}
                   </td>
-                </tr>
-              ) : (
-                // Omit hover/focus intent prefetching on log rows: both detail GET endpoints call
-                // mark_console_read (clearing unread markers on unopened logs), while chatMessages
-                // uses gcTime: 0 and suspends alongside detail in ChatConversationContent.
-                logs.data.map((log) => {
-                  const { endUser, isLeftEmpty, isRightEmpty, leftValue, rightValue } =
-                    getConversationRowValues({
-                      isChatMode,
-                      log,
-                      noChatLabel: t(($) => $['table.empty.noChat'], { ns: 'appLog' }),
-                      noOutputLabel: t(($) => $['table.empty.noOutput'], { ns: 'appLog' }),
-                    })
-                  return (
-                    <tr
-                      key={log.id}
-                      className={cn(
-                        'cursor-pointer border-b border-divider-subtle hover:bg-background-default-hover',
-                        activeConversationId !== log.id ? '' : 'bg-background-default-hover',
-                      )}
+                  <td className="w-40 p-3 pe-2" style={{ maxWidth: isChatMode ? 300 : 200 }}>
+                    {renderTdValue(
+                      leftValue,
+                      isLeftEmpty,
+                      isChatMode && 'annotated' in log && log.annotated,
+                    )}
+                  </td>
+                  <td className="p-3 pe-2">{renderTdValue(endUser || defaultValue, !endUser)}</td>
+                  {isChatflow && (
+                    <td className="w-40 p-3 pe-2" style={{ maxWidth: isChatMode ? 300 : 200 }}>
+                      {statusTdRender('status_count' in log ? log.status_count : undefined)}
+                    </td>
+                  )}
+                  <td className="p-3 pe-2" style={{ maxWidth: isChatMode ? 100 : 200 }}>
+                    {renderTdValue(
+                      rightValue,
+                      isRightEmpty,
+                      !isChatMode && 'annotation' in log && !!log.annotation?.content,
+                      'annotation' in log ? log.annotation : undefined,
+                    )}
+                  </td>
+                  <td className="p-3 pe-2">
+                    {!log.user_feedback_stats?.like && !log.user_feedback_stats?.dislike ? (
+                      renderTdValue(defaultValue, true)
+                    ) : (
+                      <>
+                        {!!log.user_feedback_stats?.like && (
+                          <HandThumbIconWithCount
+                            iconType="up"
+                            count={log.user_feedback_stats.like}
+                          />
+                        )}
+                        {!!log.user_feedback_stats?.dislike && (
+                          <HandThumbIconWithCount
+                            iconType="down"
+                            count={log.user_feedback_stats.dislike}
+                          />
+                        )}
+                      </>
+                    )}
+                  </td>
+                  <td className="p-3 pe-2">
+                    {!log.admin_feedback_stats?.like && !log.admin_feedback_stats?.dislike ? (
+                      renderTdValue(defaultValue, true)
+                    ) : (
+                      <>
+                        {!!log.admin_feedback_stats?.like && (
+                          <HandThumbIconWithCount
+                            iconType="up"
+                            count={log.admin_feedback_stats.like}
+                          />
+                        )}
+                        {!!log.admin_feedback_stats?.dislike && (
+                          <HandThumbIconWithCount
+                            iconType="down"
+                            count={log.admin_feedback_stats.dislike}
+                          />
+                        )}
+                      </>
+                    )}
+                  </td>
+                  <td className="w-40 p-3 pe-2">
+                    {log.updated_at
+                      ? formatTime(
+                          log.updated_at,
+                          t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string,
+                        )
+                      : defaultValue}
+                  </td>
+                  <td className="w-40 p-3 pe-2">
+                    <DialogTrigger
+                      data-log-detail-trigger
+                      className="w-full rounded-sm text-start"
                       onClick={(event) => {
-                        if ((event.target as HTMLElement).closest('button, a')) return
-                        event.currentTarget
-                          .querySelector<HTMLButtonElement>('button[data-log-detail-trigger]')
-                          ?.click()
+                        event.stopPropagation()
+                        handleRowClick(log)
                       }}
                     >
-                      <td className="h-4">
-                        {!log.read_at && (
-                          <div className="flex items-center p-3 pe-0.5">
-                            <span
-                              aria-hidden="true"
-                              className="inline-block size-1.5 rounded-sm bg-util-colors-blue-blue-500"
-                            ></span>
-                            <span className="sr-only">
-                              {t(($) => $['table.unread'], { ns: 'appLog' })}
-                            </span>
-                          </div>
-                        )}
-                      </td>
-                      <td className="w-40 p-3 pe-2" style={{ maxWidth: isChatMode ? 300 : 200 }}>
-                        {renderTdValue(
-                          leftValue,
-                          isLeftEmpty,
-                          isChatMode && 'annotated' in log && log.annotated,
-                        )}
-                      </td>
-                      <td className="p-3 pe-2">
-                        {renderTdValue(endUser || defaultValue, !endUser)}
-                      </td>
-                      {isChatflow && (
-                        <td className="w-40 p-3 pe-2" style={{ maxWidth: isChatMode ? 300 : 200 }}>
-                          {statusTdRender('status_count' in log ? log.status_count : undefined)}
-                        </td>
-                      )}
-                      <td className="p-3 pe-2" style={{ maxWidth: isChatMode ? 100 : 200 }}>
-                        {renderTdValue(
-                          rightValue,
-                          isRightEmpty,
-                          !isChatMode && 'annotation' in log && !!log.annotation?.content,
-                          'annotation' in log ? log.annotation : undefined,
-                        )}
-                      </td>
-                      <td className="p-3 pe-2">
-                        {!log.user_feedback_stats?.like && !log.user_feedback_stats?.dislike ? (
-                          renderTdValue(defaultValue, true)
-                        ) : (
-                          <>
-                            {!!log.user_feedback_stats?.like && (
-                              <HandThumbIconWithCount
-                                iconType="up"
-                                count={log.user_feedback_stats.like}
-                              />
-                            )}
-                            {!!log.user_feedback_stats?.dislike && (
-                              <HandThumbIconWithCount
-                                iconType="down"
-                                count={log.user_feedback_stats.dislike}
-                              />
-                            )}
-                          </>
-                        )}
-                      </td>
-                      <td className="p-3 pe-2">
-                        {!log.admin_feedback_stats?.like && !log.admin_feedback_stats?.dislike ? (
-                          renderTdValue(defaultValue, true)
-                        ) : (
-                          <>
-                            {!!log.admin_feedback_stats?.like && (
-                              <HandThumbIconWithCount
-                                iconType="up"
-                                count={log.admin_feedback_stats.like}
-                              />
-                            )}
-                            {!!log.admin_feedback_stats?.dislike && (
-                              <HandThumbIconWithCount
-                                iconType="down"
-                                count={log.admin_feedback_stats.dislike}
-                              />
-                            )}
-                          </>
-                        )}
-                      </td>
-                      <td className="w-40 p-3 pe-2">
-                        {log.updated_at
-                          ? formatTime(
-                              log.updated_at,
-                              t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string,
-                            )
-                          : defaultValue}
-                      </td>
-                      <td className="w-40 p-3 pe-2">
-                        <DialogTrigger
-                          data-log-detail-trigger
-                          className="w-full rounded-sm text-start"
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            handleRowClick(log)
-                          }}
-                        >
-                          {log.created_at
-                            ? formatTime(
-                                log.created_at,
-                                t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string,
-                              )
-                            : defaultValue}
-                        </DialogTrigger>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </Suspense>
-          </tbody>
+                      {log.created_at
+                        ? formatTime(
+                            log.created_at,
+                            t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string,
+                          )
+                        : defaultValue}
+                    </DialogTrigger>
+                  </td>
+                </tr>
+              )
+            })}
+          </LogTableBody>
         </table>
         <DialogPortal>
           {isBelowSm && <DialogBackdrop />}

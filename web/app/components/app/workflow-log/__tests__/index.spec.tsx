@@ -149,23 +149,31 @@ describe('Logs Container', () => {
   })
 
   describe('Loading State', () => {
-    it('should show loading spinner when data is undefined', async () => {
+    it('keeps the workflow header visible while logs load', () => {
       mockedUseWorkflowLogs.mockReturnValue(new Promise(() => {}))
 
-      const { container } = renderWithQueryClient(<Logs {...defaultProps} />)
+      renderWithQueryClient(<Logs {...defaultProps} />)
 
-      expect(within(container).queryByRole('progressbar')).toBeInTheDocument()
+      const table = within(screen.getByRole('table'))
+      expect(
+        table.getByRole('columnheader', { name: 'appLog.table.header.startTime' }),
+      ).toBeVisible()
+      expect(table.getByRole('row', { busy: true })).toBeInTheDocument()
     })
   })
 
   describe('Empty State', () => {
-    it('should render empty element when total is 0', async () => {
+    it('shows the empty state under the workflow header when there are no logs', async () => {
       mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      expect(await screen.findByText('appLog.table.empty.element.title')).toBeInTheDocument()
-      expect(screen.queryByRole('table')).not.toBeInTheDocument()
+      const table = within(screen.getByRole('table'))
+      expect(await table.findByText('appLog.table.empty.element.title')).toBeVisible()
+      expect(
+        table.getByRole('columnheader', { name: 'appLog.table.header.startTime' }),
+      ).toBeVisible()
+      expect(table.queryByRole('row', { busy: true })).not.toBeInTheDocument()
     })
   })
 
@@ -311,7 +319,7 @@ describe('Logs Container', () => {
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      await screen.findByRole('table')
+      await screen.findByText('Test User')
       expect(
         screen.queryByRole('button', { name: 'common.pagination.next' }),
       ).not.toBeInTheDocument()
@@ -328,8 +336,7 @@ describe('Logs Container', () => {
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      await screen.findByRole('table')
-      await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+      await user.click(await screen.findByRole('button', { name: 'common.pagination.next' }))
       await waitFor(() => expect(getMockCallParams()?.params?.page).toBe(2))
     })
 
@@ -358,10 +365,8 @@ describe('Logs Container', () => {
       await waitFor(() => expect(getMockCallParams()?.params?.page).toBe(2))
 
       expect(screen.getByText('111')).toBeInTheDocument()
-      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
-      const tbody = screen.getByRole('table').querySelector('tbody')
-      expect(tbody).toHaveAttribute('aria-busy', 'true')
-      expect(tbody).toHaveClass('opacity-60')
+      expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
+      expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
 
       resolvePage2(
         createMockLogsResponse(
@@ -377,7 +382,7 @@ describe('Logs Container', () => {
 
       expect(await screen.findByText('222')).toBeInTheDocument()
       expect(screen.queryByText('111')).not.toBeInTheDocument()
-      expect(screen.getByRole('table').querySelector('tbody')).not.toHaveAttribute('aria-busy')
+      expect(screen.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
     })
 
     it('shows loading instead of the empty state while a filter that follows an empty one loads', async () => {
@@ -400,7 +405,7 @@ describe('Logs Container', () => {
       await user.click(await screen.findByText('appLog.status.succeeded'))
       await waitFor(() => expect(getMockCallParams()?.params?.status).toBe('succeeded'))
 
-      expect(screen.getByRole('progressbar')).toBeInTheDocument()
+      expect(screen.getByRole('row', { busy: true })).toBeInTheDocument()
       expect(screen.queryByText('appLog.table.empty.element.title')).not.toBeInTheDocument()
 
       resolveSucceeded(
@@ -434,7 +439,7 @@ describe('Logs Container', () => {
       rerender(<Logs appDetail={createMockApp({ id: 'wf-app-two' })} />)
 
       await waitFor(() => expect(screen.queryByText('777')).not.toBeInTheDocument())
-      expect(screen.getByRole('progressbar')).toBeInTheDocument()
+      expect(screen.getByRole('row', { busy: true })).toBeInTheDocument()
     })
   })
 
@@ -462,7 +467,7 @@ describe('Logs Container', () => {
         'href',
         expect.stringMatching(/\/use-dify\/monitor\/logs$/),
       )
-      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+      expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
     })
   })
 
@@ -474,7 +479,7 @@ describe('Logs Container', () => {
 
       renderWithQueryClient(<Logs appDetail={chatApp} />)
 
-      await screen.findByRole('table')
+      await screen.findByText('Test User')
       expect(screen.queryByText('appLog.table.header.triggered_from')).not.toBeInTheDocument()
     })
   })

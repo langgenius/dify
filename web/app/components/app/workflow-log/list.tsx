@@ -19,7 +19,9 @@ import {
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import EmptyElement from '@/app/components/app/log/empty-element'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import DetailPanel from './detail'
 import TriggerByDisplay from './trigger-by-display'
@@ -121,10 +123,10 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
     setCurrentLog(undefined)
   }
 
-  if (!logs || !appDetail) return <LoadingPlaceholder />
+  if (!appDetail) return <LoadingPlaceholder />
 
   return (
-    <div className="overflow-x-auto">
+    <div className="@container overflow-x-auto">
       <Drawer
         open={showDrawer}
         modal
@@ -133,45 +135,54 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
           if (!open) onCloseDrawer()
         }}
       >
-        <table className={cn('mt-2 w-full min-w-110 border-collapse border-0')}>
+        <table className="mt-2 w-full min-w-256 table-fixed border-collapse border-0 wrap-anywhere">
+          <colgroup>
+            <col className="w-5" />
+            <col className="w-45" />
+            <col className="w-40" />
+            <col className="w-28" />
+            <col className="w-24" />
+            <col />
+            {isWorkflow && <col className="w-40" />}
+          </colgroup>
           <thead className="system-xs-medium-uppercase text-text-tertiary">
             <tr>
-              <td className="w-5 rounded-s-lg bg-background-section-burn ps-2 pe-1 whitespace-nowrap"></td>
-              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
+              <td className="rounded-s-lg bg-background-section-burn ps-2 pe-1"></td>
+              <th className="bg-background-section-burn py-1.5 ps-3">
                 {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3">
                 {t(($) => $['table.header.status'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3">
                 {t(($) => $['table.header.runtime'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3">
                 {t(($) => $['table.header.tokens'], { ns: 'appLog' })}
               </th>
               <th
                 className={cn(
-                  'bg-background-section-burn py-1.5 ps-3 whitespace-nowrap',
+                  'bg-background-section-burn py-1.5 ps-3',
                   !isWorkflow ? 'rounded-e-lg' : '',
                 )}
               >
                 {t(($) => $['table.header.user'], { ns: 'appLog' })}
               </th>
               {isWorkflow && (
-                <th className="rounded-e-lg bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
+                <th className="rounded-e-lg bg-background-section-burn py-1.5 ps-3">
                   {t(($) => $['table.header.triggered_from'], { ns: 'appLog' })}
                 </th>
               )}
             </tr>
           </thead>
-          <tbody
-            aria-busy={isPlaceholderData || undefined}
-            className={cn(
-              'system-sm-regular text-text-secondary',
-              isPlaceholderData && 'opacity-60 transition-opacity',
-            )}
+          <LogTableBody
+            columns={isWorkflow ? 7 : 6}
+            isPending={!logs}
+            isEmpty={logs?.total === 0}
+            isPlaceholderData={isPlaceholderData}
+            empty={<EmptyElement appDetail={appDetail} />}
           >
-            {logs.data.map((log) => {
+            {logs?.data.map((log) => {
               const endUser = log.created_by_end_user
                 ? log.created_by_end_user.session_id
                 : log.created_by_account
@@ -191,7 +202,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
                       ?.click()
                   }}
                 >
-                  <td className="h-4">
+                  <td className="h-4 p-0">
                     {/* The console workflow-log response does not declare read_at yet. */}
                     {!('read_at' in log && log.read_at) && (
                       <div className="flex items-center p-3 pe-0.5">
@@ -199,7 +210,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
                       </div>
                     )}
                   </td>
-                  <td className="w-45 p-3 pe-2">
+                  <td className="p-3 pe-2">
                     <DrawerTrigger
                       data-log-detail-trigger
                       className="w-full rounded-sm text-start"
@@ -247,7 +258,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
                 </tr>
               )
             })}
-          </tbody>
+          </LogTableBody>
         </table>
         <DrawerPortal>
           <DrawerBackdrop className="sm:bg-transparent" />

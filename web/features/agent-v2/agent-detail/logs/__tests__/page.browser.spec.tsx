@@ -8,6 +8,7 @@ import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { initialWorkspaceSummary } from '@/context/app-context-defaults'
+import { AgentPermission } from '@/features/agent-v2/acl'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
@@ -26,6 +27,7 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createAppSiteFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentLogsPage } from '../page'
 
@@ -100,8 +102,28 @@ async function createLogsI18n() {
   return i18n
 }
 
-it('keeps log filters and pagination reachable at a 320 by 256 viewport', async () => {
+it('keeps the empty card in view and hides pagination when a narrow log list has no matches', async () => {
   await page.viewport(320, 256)
+  const agent = fake.console.agent.byAgentId
+  agent.get.mockResolvedValue(createAgentFixture({ site: createAppSiteFixture() }))
+  agent.logs.get.mockImplementation(({ query }) =>
+    query?.keyword
+      ? emptyLogs
+      : {
+          ...emptyLogs,
+          total: 1,
+          data: [
+            {
+              id: 'log-1',
+              conversation_id: 'conversation-1',
+              title: 'First conversation',
+              message_count: 1,
+              status: 'success',
+              unread: false,
+            },
+          ],
+        },
+  )
   const i18n = await createLogsI18n()
   const { queryClient } = createConsoleQueryWrapper({ currentWorkspace: initialWorkspaceSummary })
   const { wrapper: UrlState } = createNuqsTestWrapper()
@@ -119,7 +141,7 @@ it('keeps log filters and pagination reachable at a 320 by 256 viewport', async 
       </QueryClientTestProvider>,
     )
 
-    await expect.element(screen.getByText('No logs found')).toBeVisible()
+    await expect.element(screen.getByText('First conversation')).toBeVisible()
     await expect.element(screen.getByRole('heading', { level: 1, name: 'Logs' })).toBeVisible()
     await expect
       .element(screen.getByRole('link', { name: 'Learn more (opens in new tab)' }))
@@ -157,6 +179,40 @@ it('keeps log filters and pagination reachable at a 320 by 256 viewport', async 
     expect(panel.scrollTop).toBeGreaterThan(0)
     await expect.element(screen.getByRole('button', { name: /Edit page number/ })).toBeVisible()
     await expect.element(screen.getByRole('radiogroup', { name: 'Items per page' })).toBeVisible()
+
+    await screen.getByRole('searchbox', { name: 'Search logs' }).fill('missing')
+    const title = screen.getByText(appLog['table.empty.element.title'])
+    await expect.element(title).toBeVisible()
+    await expect.element(screen.getByText(appLog['table.empty.element.agent'])).toBeVisible()
+    await expect.element(screen.getByText(appLog['table.empty.element.filters'])).toBeVisible()
+    await expect
+      .element(screen.getByRole('button', { name: /Edit page number/ }))
+      .not.toBeInTheDocument()
+    const emptyBounds = title.element().getBoundingClientRect()
+    const viewportBounds = tableViewport.getBoundingClientRect()
+    expect(emptyBounds.left).toBeGreaterThanOrEqual(viewportBounds.left)
+    expect(emptyBounds.right).toBeLessThanOrEqual(viewportBounds.right)
+
+    const openApp = screen.getByRole('link', { name: /Open Web App/ })
+    const access = screen.getByRole('link', { name: 'View all access methods' })
+    await expect
+      .element(openApp)
+      .toHaveAttribute('href', 'https://apps.example.test/agent/site-token')
+    await expect.element(access).toHaveAttribute('href', `/agents/${TEST_AGENT_ID}/access`)
+    agent.get.mockResolvedValue(
+      createAgentFixture({
+        site: createAppSiteFixture(),
+        permission_keys: [AgentPermission.LogManage],
+      }),
+    )
+    await queryClient.invalidateQueries({
+      queryKey: consoleQuery.agent.byAgentId.get.queryKey({
+        input: { params: { agent_id: TEST_AGENT_ID } },
+      }),
+    })
+    await expect.element(openApp).not.toBeInTheDocument()
+    await expect.element(access).not.toBeInTheDocument()
+    await expect.element(title).toBeVisible()
   } finally {
     queryClient.clear()
     await page.viewport(1280, 720)

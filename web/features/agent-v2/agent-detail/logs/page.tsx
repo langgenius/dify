@@ -129,7 +129,8 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     isError: logSourcesQuery.isError,
     onRetry: () => void logSourcesQuery.refetch(),
   }
-  const totalPages = Math.max(Math.ceil((logsQuery.data?.total ?? 0) / limit), 1)
+  const total = logsQuery.data?.total ?? 0
+  const totalPages = Math.max(Math.ceil(total / limit), 1)
   const currentPage = logsQuery.data?.page ?? page
   const closeLogDetail = () => {
     setSelectedLog(undefined)
@@ -236,10 +237,10 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
 
       <div className="min-h-40 flex-1 px-3 pt-2 pb-3 lg:min-h-0 lg:px-6">
         <AgentLogsTable
+          agentId={agentId}
           logs={logs}
-          isPending={logsQuery.isPending}
-          isError={logsQuery.isError}
-          isSuccess={logsQuery.isSuccess}
+          status={logsQuery.status}
+          isPlaceholderData={logsQuery.isPlaceholderData}
           selectedLogId={selectedLog?.id}
           sort={sort}
           onOpenLog={setSelectedLog}
@@ -269,30 +270,32 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
         </DrawerPortal>
       </Drawer>
 
-      <Pagination
-        page={currentPage}
-        totalPages={totalPages}
-        onPageChange={setPage}
-        className="h-auto shrink-0 px-3 py-3 lg:h-14 lg:px-6"
-      >
-        <PaginationContent className="max-lg:grid-cols-1 max-lg:justify-items-start">
-          <PaginationNavigation>
-            <PaginationPrevious />
-            <PaginationPageJump />
-            <PaginationNext />
-          </PaginationNavigation>
-          <PaginationPageList className="max-lg:hidden" />
-          <PaginationPageSize
-            value={limit}
-            options={[10, 25, 50]}
-            onValueChange={(nextLimit) => {
-              setPage(1)
-              setLimit(nextLimit)
-            }}
-            className="max-lg:col-start-1 max-lg:justify-self-start"
-          />
-        </PaginationContent>
-      </Pagination>
+      {total > 0 && (
+        <Pagination
+          page={currentPage}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          className="h-auto shrink-0 px-3 py-3 lg:h-14 lg:px-6"
+        >
+          <PaginationContent className="max-lg:grid-cols-1 max-lg:justify-items-start">
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList className="max-lg:hidden" />
+            <PaginationPageSize
+              value={limit}
+              options={[10, 25, 50]}
+              onValueChange={(nextLimit) => {
+                setPage(1)
+                setLimit(nextLimit)
+              }}
+              className="max-lg:col-start-1 max-lg:justify-self-start"
+            />
+          </PaginationContent>
+        </Pagination>
+      )}
     </AgentDetailSectionSurface>
   )
 }
