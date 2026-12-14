@@ -26,6 +26,7 @@ import utc from 'dayjs/plugin/utc'
 import { parseAsString, useQueryState } from 'nuqs'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LogTable, LogTableHead } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import { ConversationDetail } from './conversation-detail'
@@ -183,7 +184,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
   }
 
   return (
-    <div className="@container relative mt-2 grow overflow-x-auto">
+    <div className="mt-2 min-h-0 min-w-0 flex-1">
       <Dialog
         open={!!conversationIdInUrl}
         modal={isBelowSm}
@@ -192,7 +193,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
           if (!open) onCloseDialog()
         }}
       >
-        <table className="w-full min-w-300 table-fixed border-collapse border-0">
+        <LogTable label={t(($) => $.title)} className="min-w-300">
           <colgroup>
             <col className="w-5" />
             <col />
@@ -204,41 +205,41 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
             <col className="w-44" />
             <col className="w-44" />
           </colgroup>
-          <thead className="system-xs-medium-uppercase text-text-tertiary">
-            <tr>
-              <td className="w-5 rounded-s-lg bg-background-section-burn ps-2 pe-1 whitespace-nowrap"></td>
-              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
-                {isChatMode
-                  ? t(($) => $['table.header.summary'], { ns: 'appLog' })
-                  : t(($) => $['table.header.input'], { ns: 'appLog' })}
+          <LogTableHead>
+            <th scope="col" className="px-0">
+              <span className="sr-only">{t(($) => $['table.unread'], { ns: 'appLog' })}</span>
+            </th>
+            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+              {isChatMode
+                ? t(($) => $['table.header.summary'], { ns: 'appLog' })
+                : t(($) => $['table.header.input'], { ns: 'appLog' })}
+            </th>
+            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+              {t(($) => $['table.header.endUser'], { ns: 'appLog' })}
+            </th>
+            {isChatflow && (
+              <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+                {t(($) => $['table.header.status'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
-                {t(($) => $['table.header.endUser'], { ns: 'appLog' })}
-              </th>
-              {isChatflow && (
-                <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
-                  {t(($) => $['table.header.status'], { ns: 'appLog' })}
-                </th>
-              )}
-              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
-                {isChatMode
-                  ? t(($) => $['table.header.messageCount'], { ns: 'appLog' })
-                  : t(($) => $['table.header.output'], { ns: 'appLog' })}
-              </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
-                {t(($) => $['table.header.userRate'], { ns: 'appLog' })}
-              </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
-                {t(($) => $['table.header.adminRate'], { ns: 'appLog' })}
-              </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
-                {t(($) => $['table.header.updatedTime'], { ns: 'appLog' })}
-              </th>
-              <th className="rounded-e-lg bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
-                {t(($) => $['table.header.time'], { ns: 'appLog' })}
-              </th>
-            </tr>
-          </thead>
+            )}
+            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+              {isChatMode
+                ? t(($) => $['table.header.messageCount'], { ns: 'appLog' })
+                : t(($) => $['table.header.output'], { ns: 'appLog' })}
+            </th>
+            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+              {t(($) => $['table.header.userRate'], { ns: 'appLog' })}
+            </th>
+            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+              {t(($) => $['table.header.adminRate'], { ns: 'appLog' })}
+            </th>
+            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+              {t(($) => $['table.header.updatedTime'], { ns: 'appLog' })}
+            </th>
+            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+              {t(($) => $['table.header.time'], { ns: 'appLog' })}
+            </th>
+          </LogTableHead>
           <LogTableBody
             columns={isChatflow ? 9 : 8}
             isPending={!logs}
@@ -374,7 +375,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
               )
             })}
           </LogTableBody>
-        </table>
+        </LogTable>
         <DialogPortal>
           {isBelowSm && <DialogBackdrop />}
           <DialogViewport className="pointer-events-none">

@@ -3,15 +3,8 @@ import type { QueryStatus } from '@tanstack/react-query'
 import type { TdHTMLAttributes, ThHTMLAttributes } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  ScrollArea,
-  ScrollAreaContent,
-  ScrollAreaCorner,
-  ScrollAreaScrollbar,
-  ScrollAreaThumb,
-  ScrollAreaViewport,
-} from '@langgenius/dify-ui/scroll-area'
 import { useTranslation } from 'react-i18next'
+import { LogTable, LogTableHead } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import { AgentLogsEmpty } from './logs-empty'
@@ -37,51 +30,30 @@ export function AgentLogsTable({
   ...bodyProps
 }: AgentLogsTableBodyProps & { sort: AgentLogsSort }) {
   const { t } = useTranslation(['agentV2', 'appLog'])
-  const tableHeaderLabels = {
-    unread: t(($) => $['agentDetail.logs.table.unread']),
-    title: t(($) => $['agentDetail.logs.table.title']),
-    source: t(($) => $['agentDetail.logs.table.source']),
-    identity: t(($) => $['table.header.endUser'], { ns: 'appLog' }),
-    messageCount: t(($) => $['agentDetail.logs.table.messageCount']),
-    userRate: t(($) => $['agentDetail.logs.table.userRate']),
-    operationRate: t(($) => $['agentDetail.logs.table.operationRate']),
-    updatedTime: t(($) => $['agentDetail.logs.table.updatedTime']),
-    createdTime: t(($) => $['agentDetail.logs.table.createdTime']),
-  }
+  const sortDirection = sort.order === 'asc' ? 'ascending' : 'descending'
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden">
-      <div className="hidden shrink-0 pe-3 lg:block">
-        <table aria-hidden="true" className="w-full table-fixed border-collapse">
-          <LogsTableColGroup />
-          <LogsTableHeader labels={tableHeaderLabels} sort={sort} />
-        </table>
-      </div>
-
-      <ScrollArea className="min-h-0 flex-1 overflow-hidden">
-        <ScrollAreaViewport
-          aria-label={t(($) => $['agentDetail.logs.title'])}
-          role="region"
-          tabIndex={0}
-          className="@container overscroll-contain"
-        >
-          <ScrollAreaContent className="pe-3">
-            <table className="w-full min-w-[56rem] table-fixed border-collapse lg:min-w-0">
-              <LogsTableColGroup />
-              <LogsTableHeader labels={tableHeaderLabels} sort={sort} rowClassName="lg:sr-only" />
-              <AgentLogsTableBody {...bodyProps} />
-            </table>
-          </ScrollAreaContent>
-        </ScrollAreaViewport>
-        <ScrollAreaScrollbar>
-          <ScrollAreaThumb />
-        </ScrollAreaScrollbar>
-        <ScrollAreaScrollbar orientation="horizontal" className="lg:hidden">
-          <ScrollAreaThumb />
-        </ScrollAreaScrollbar>
-        <ScrollAreaCorner className="lg:hidden" />
-      </ScrollArea>
-    </div>
+    <LogTable label={t(($) => $['agentDetail.logs.title'])} className="min-w-224">
+      <LogsTableColGroup />
+      <LogTableHead>
+        <th scope="col" className="px-0">
+          <span className="sr-only">{t(($) => $['agentDetail.logs.table.unread'])}</span>
+        </th>
+        <TableHead>{t(($) => $['agentDetail.logs.table.title'])}</TableHead>
+        <TableHead>{t(($) => $['agentDetail.logs.table.source'])}</TableHead>
+        <TableHead>{t(($) => $['table.header.endUser'], { ns: 'appLog' })}</TableHead>
+        <TableHead>{t(($) => $['agentDetail.logs.table.messageCount'])}</TableHead>
+        <TableHead>{t(($) => $['agentDetail.logs.table.userRate'])}</TableHead>
+        <TableHead>{t(($) => $['agentDetail.logs.table.operationRate'])}</TableHead>
+        <TableHead aria-sort={sort.field === 'updated_at' ? sortDirection : undefined}>
+          {t(($) => $['agentDetail.logs.table.updatedTime'])}
+        </TableHead>
+        <TableHead aria-sort={sort.field === 'created_at' ? sortDirection : undefined}>
+          {t(($) => $['agentDetail.logs.table.createdTime'])}
+        </TableHead>
+      </LogTableHead>
+      <AgentLogsTableBody {...bodyProps} />
+    </LogTable>
   )
 }
 
@@ -188,59 +160,6 @@ function AgentLogsTableBody({
 
 function formatRate(value: number | null | undefined, fallback: string) {
   return value == null ? fallback : `${Math.round(value * 100)}%`
-}
-
-type LogsTableHeaderLabels = {
-  unread: string
-  title: string
-  source: string
-  identity: string
-  messageCount: string
-  userRate: string
-  operationRate: string
-  updatedTime: string
-  createdTime: string
-}
-
-function LogsTableHeader({
-  labels,
-  rowClassName,
-  sort,
-}: {
-  labels: LogsTableHeaderLabels
-  rowClassName?: string
-  sort: AgentLogsSort
-}) {
-  const sortDirection = sort.order === 'asc' ? 'ascending' : 'descending'
-  return (
-    <thead>
-      <tr
-        className={cn(
-          'h-7 bg-background-section-burn system-xs-medium-uppercase text-text-tertiary',
-          rowClassName,
-        )}
-      >
-        <th scope="col" className="rounded-s-lg px-0">
-          <span className="sr-only">{labels.unread}</span>
-        </th>
-        <TableHead>{labels.title}</TableHead>
-        <TableHead>{labels.source}</TableHead>
-        <TableHead>{labels.identity}</TableHead>
-        <TableHead>{labels.messageCount}</TableHead>
-        <TableHead>{labels.userRate}</TableHead>
-        <TableHead>{labels.operationRate}</TableHead>
-        <TableHead aria-sort={sort.field === 'updated_at' ? sortDirection : undefined}>
-          {labels.updatedTime}
-        </TableHead>
-        <TableHead
-          aria-sort={sort.field === 'created_at' ? sortDirection : undefined}
-          className="rounded-e-lg"
-        >
-          {labels.createdTime}
-        </TableHead>
-      </tr>
-    </thead>
-  )
 }
 
 function LogsTableColGroup() {

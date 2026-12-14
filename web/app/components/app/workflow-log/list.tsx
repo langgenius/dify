@@ -21,6 +21,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmptyElement from '@/app/components/app/log/empty-element'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { LogTable, LogTableHead } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import DetailPanel from './detail'
@@ -126,7 +127,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
   if (!appDetail) return <LoadingPlaceholder />
 
   return (
-    <div className="@container overflow-x-auto">
+    <div className="mt-2 min-h-0 min-w-0 flex-1">
       <Drawer
         open={showDrawer}
         modal
@@ -135,7 +136,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
           if (!open) onCloseDrawer()
         }}
       >
-        <table className="mt-2 w-full min-w-256 table-fixed border-collapse border-0 wrap-anywhere">
+        <LogTable label={t(($) => $.workflowTitle)} className="min-w-256 wrap-anywhere">
           <colgroup>
             <col className="w-5" />
             <col className="w-45" />
@@ -145,36 +146,31 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
             <col />
             {isWorkflow && <col className="w-40" />}
           </colgroup>
-          <thead className="system-xs-medium-uppercase text-text-tertiary">
-            <tr>
-              <td className="rounded-s-lg bg-background-section-burn ps-2 pe-1"></td>
-              <th className="bg-background-section-burn py-1.5 ps-3">
-                {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
+          <LogTableHead>
+            <th scope="col" className="px-0">
+              <span className="sr-only">{t(($) => $['table.unread'], { ns: 'appLog' })}</span>
+            </th>
+            <th scope="col" className="py-1.5 ps-3">
+              {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
+            </th>
+            <th scope="col" className="py-1.5 ps-3">
+              {t(($) => $['table.header.status'], { ns: 'appLog' })}
+            </th>
+            <th scope="col" className="py-1.5 ps-3">
+              {t(($) => $['table.header.runtime'], { ns: 'appLog' })}
+            </th>
+            <th scope="col" className="py-1.5 ps-3">
+              {t(($) => $['table.header.tokens'], { ns: 'appLog' })}
+            </th>
+            <th scope="col" className="py-1.5 ps-3">
+              {t(($) => $['table.header.user'], { ns: 'appLog' })}
+            </th>
+            {isWorkflow && (
+              <th scope="col" className="py-1.5 ps-3">
+                {t(($) => $['table.header.triggered_from'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3">
-                {t(($) => $['table.header.status'], { ns: 'appLog' })}
-              </th>
-              <th className="bg-background-section-burn py-1.5 ps-3">
-                {t(($) => $['table.header.runtime'], { ns: 'appLog' })}
-              </th>
-              <th className="bg-background-section-burn py-1.5 ps-3">
-                {t(($) => $['table.header.tokens'], { ns: 'appLog' })}
-              </th>
-              <th
-                className={cn(
-                  'bg-background-section-burn py-1.5 ps-3',
-                  !isWorkflow ? 'rounded-e-lg' : '',
-                )}
-              >
-                {t(($) => $['table.header.user'], { ns: 'appLog' })}
-              </th>
-              {isWorkflow && (
-                <th className="rounded-e-lg bg-background-section-burn py-1.5 ps-3">
-                  {t(($) => $['table.header.triggered_from'], { ns: 'appLog' })}
-                </th>
-              )}
-            </tr>
-          </thead>
+            )}
+          </LogTableHead>
           <LogTableBody
             columns={isWorkflow ? 7 : 6}
             isPending={!logs}
@@ -259,7 +255,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
               )
             })}
           </LogTableBody>
-        </table>
+        </LogTable>
         <DrawerPortal>
           <DrawerBackdrop className="sm:bg-transparent" />
           <DrawerViewport>

@@ -102,7 +102,7 @@ async function createLogsI18n() {
   return i18n
 }
 
-it('keeps pagination usable on narrow screens and hides it for ten or fewer matches', async () => {
+it('keeps headers and pagination in place while scrolling a narrow log table', async () => {
   await page.viewport(320, 256)
   const agent = fake.console.agent.byAgentId
   agent.get.mockResolvedValue(createAgentFixture({ site: createAppSiteFixture() }))
@@ -171,12 +171,6 @@ it('keeps pagination usable on narrow screens and hides it for ten or fewer matc
       expect(current.left >= previous.right || current.top >= previous.bottom).toBe(true)
     }
 
-    const tableViewport = screen.getByRole('region', { name: 'Logs' }).last().element()
-    const table = screen.getByRole('table').element()
-    expect(table.getBoundingClientRect().width).toBeGreaterThan(tableViewport.clientWidth)
-    tableViewport.scrollLeft = 100
-    expect(tableViewport.scrollLeft).toBeGreaterThan(0)
-
     expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight)
     panel.scrollTop = panel.scrollHeight
     expect(panel.scrollTop).toBeGreaterThan(0)
@@ -186,6 +180,21 @@ it('keeps pagination usable on narrow screens and hides it for ten or fewer matc
     await expect.element(pagination.getByRole('list', { includeHidden: true })).not.toBeVisible()
     await expect.element(sizes.getByRole('radio', { name: '10' })).toBeChecked()
     await expect.element(sizes.getByRole('radio', { name: '50' })).toBeVisible()
+
+    const tableViewport = screen.getByRole('region', { name: 'Logs' }).last().element()
+    const header = screen.getByRole('columnheader', { name: /^title$/i })
+    const cell = screen.getByRole('cell', { name: 'Conversation 3' })
+    await expect.element(header).toBeVisible()
+    await expect.element(cell).toBeVisible()
+    const headerBefore = header.element().getBoundingClientRect()
+    const paginationTop = pagination.element().getBoundingClientRect().top
+    tableViewport.scrollTo(100, 80)
+    expect(tableViewport.scrollTop).toBeGreaterThan(0)
+    const headerAfter = header.element().getBoundingClientRect()
+    expect(headerAfter.top).toBeCloseTo(headerBefore.top)
+    expect(headerAfter.left).toBeLessThan(headerBefore.left)
+    expect(headerAfter.left).toBeCloseTo(cell.element().getBoundingClientRect().left)
+    expect(pagination.element().getBoundingClientRect().top).toBe(paginationTop)
 
     await pagination.getByRole('button', { name: 'Next page' }).click()
     const lastLog = screen.getByRole('button', { name: 'Last log' })

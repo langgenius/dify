@@ -3,7 +3,7 @@ import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import common from '@/i18n/locales/en-US/common.json'
-import { TEST_WORKSPACE_ID } from '@/test/console/ids'
+import { TEST_APP_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
@@ -37,10 +37,9 @@ vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.test${path}`,
 }))
 
-const appId = 'b17e6dc9-0c14-4d34-b983-d7c0b7a60211'
-const sampleConversation: ConversationWithSummary = {
-  id: 'conversation-1',
-  name: 'How do I get a refund?',
+const conversations: ConversationWithSummary[] = Array.from({ length: 10 }, (_, index) => ({
+  id: `conversation-${index + 1}`,
+  name: `Conversation ${index + 1}`,
   summary: 'How do I get a refund?',
   from_end_user_id: 'e0c627f9-78d3-4dce-86a0-a19e245f465b',
   from_end_user_session_id: 'user-1024',
@@ -50,7 +49,7 @@ const sampleConversation: ConversationWithSummary = {
   message_count: 2,
   created_at: 1794951000,
   updated_at: 1794951120,
-}
+}))
 
 setupFakeApi({
   console: {
@@ -59,11 +58,11 @@ setupFakeApi({
         annotations: { count: { get: () => ({ count: 0 }) } },
         chatConversations: {
           get: () => ({
-            data: [sampleConversation],
-            total: 1,
+            data: conversations,
+            total: 11,
             page: 1,
             limit: 10,
-            has_more: false,
+            has_more: true,
           }),
           identityOptions: { get: () => ({ data: [] }) },
         },
@@ -72,18 +71,17 @@ setupFakeApi({
   },
 })
 
-it('keeps toolbar filter controls and Export logs visible without overlapping', async () => {
-  await page.viewport(1280, 900)
+function renderLogs(appId: string) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     accountProfile: { timezone: 'UTC' },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
     systemFeatures: { deployment_edition: 'COMMUNITY' },
   })
   const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
-  const screen = await render(
+  return render(
     <ConsoleProvider>
       <UrlState>
-        <div className="min-h-dvh px-8 py-6">
+        <div className="h-dvh px-8 py-6">
           <Logs
             appDetail={createAppDetailFixture({
               id: appId,
@@ -95,6 +93,30 @@ it('keeps toolbar filter controls and Export logs visible without overlapping', 
       </UrlState>
     </ConsoleProvider>,
   )
+}
+
+it('keeps the column headers and pagination in place while conversations scroll', async () => {
+  await page.viewport(1280, 480)
+  const screen = await renderLogs(TEST_APP_ID)
+  const viewport = screen.getByRole('region', { name: appLog.title })
+  const header = viewport.getByRole('columnheader', { name: appLog['table.header.summary'] })
+  const cell = viewport.getByRole('cell', { name: 'Conversation 1' })
+  const pagination = screen.getByRole('navigation', { name: 'Pagination' })
+  for (const item of [header, cell, pagination]) await expect.element(item).toBeVisible()
+
+  const headerTop = header.element().getBoundingClientRect().top
+  const cellTop = cell.element().getBoundingClientRect().top
+  const paginationTop = pagination.element().getBoundingClientRect().top
+  viewport.element().scrollTop = 100
+
+  expect(cell.element().getBoundingClientRect().top).toBeLessThan(cellTop)
+  expect(header.element().getBoundingClientRect().top).toBeCloseTo(headerTop)
+  expect(pagination.element().getBoundingClientRect().top).toBeCloseTo(paginationTop)
+})
+
+it('keeps toolbar filter controls and Export logs visible without overlapping', async () => {
+  await page.viewport(1280, 900)
+  const screen = await renderLogs('b17e6dc9-0c14-4d34-b983-d7c0b7a60211')
 
   await screen.getByRole('combobox', { name: appLog['filter.period.last7days'] }).click()
   await page.getByRole('option', { name: appLog['filter.period.custom'] }).click()
