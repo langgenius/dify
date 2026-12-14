@@ -58,7 +58,7 @@ export default function UsagePrioritySection({
                 type="button"
                 aria-pressed={selected}
                 className={cn(
-                  'shrink-0 rounded-md px-2 py-1 text-center whitespace-nowrap outline-offset-0 outline-components-button-primary-border transition-colors focus-visible:outline-2 focus-visible:outline-solid disabled:opacity-50',
+                  'shrink-0 rounded-md px-2 py-1 text-center whitespace-nowrap outline-offset-2 outline-state-accent-solid transition-colors focus-visible:outline-2 focus-visible:outline-solid disabled:opacity-50',
                   selected
                     ? 'border-[1.5px] border-components-option-card-option-selected-border bg-components-panel-bg system-xs-medium text-text-primary shadow-xs'
                     : 'border border-components-option-card-option-border bg-components-option-card-option-bg system-xs-regular text-text-secondary hover:bg-components-option-card-option-bg-hover',
