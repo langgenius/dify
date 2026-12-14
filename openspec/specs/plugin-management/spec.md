@@ -29,7 +29,7 @@ A workspace SHALL install plugins from the Marketplace, a GitHub release package
 
 ### Requirement: Verify plugin signatures on all Marketplace operations
 
-On Cloud deployments, Marketplace package fetches, installations, and upgrades SHALL always require signature verification when uploading downloaded packages to the plugin daemon and SHALL reject any downloaded or cached package that lacks a verified signature before creating an install or upgrade task. Community and Enterprise deployments SHALL keep their existing `restrict_to_marketplace_only` signature setting and installation-scope checks without forcing Marketplace signature verification when not configured.
+On Cloud, Marketplace fetches, installs, and upgrades SHALL verify signatures during upload to the plugin daemon and reject any unverified package, including cached packages, before creating a task. Community and Enterprise SHALL preserve their installation scope and `restrict_to_marketplace_only` signature settings.
 
 #### Scenario: Marketplace install verifies downloaded package signatures
 
@@ -51,7 +51,7 @@ On Cloud deployments, Marketplace package fetches, installations, and upgrades S
 
 ### Requirement: Restrict local plugin package installation to paid Cloud workspaces
 
-On Cloud deployments, uploading a local plugin package or bundle, installing from an uploaded local package, uploading, installing, or upgrading a plugin from a GitHub release package, and requesting a plugin remote-debugging key SHALL be permitted only for workspaces on a paid subscription plan (`professional` or `team`). Cloud Sandbox workspaces SHALL be rejected before any package download, upload, installation, upgrade, or debugging-key side effect. If Cloud subscription entitlement cannot be determined from Billing, the request SHALL fail closed without side effects. Community and Enterprise deployments SHALL NOT consult Billing and SHALL allow these operations subject to their permission and installation policy gates. Workspace features SHALL expose `plugin_local_package_install_enabled`, `plugin_github_install_enabled`, and `plugin_debug_enabled` reflecting this entitlement so clients can conditionally render or hide these entry points without probing protected endpoints.
+Cloud SHALL require a paid plan (`professional` or `team`) for local package and bundle uploads, local installs, GitHub release uploads, installs and upgrades, and remote debugging keys. Sandbox and unresolved entitlements SHALL fail before any side effects. Other deployments SHALL apply their policies without Billing. Workspace features SHALL expose this access via `plugin_local_package_install_enabled`, `plugin_github_install_enabled`, and `plugin_debug_enabled`.
 
 #### Scenario: Cloud Sandbox cannot upload or install local packages
 
@@ -76,6 +76,40 @@ On Cloud deployments, uploading a local plugin package or bundle, installing fro
 - **GIVEN** a Community or Enterprise deployment
 - **WHEN** a permitted member uploads a local plugin package or bundle, installs from a local package, uploads, installs, or upgrades a plugin from GitHub, or requests a plugin debugging key
 - **THEN** Billing is not consulted and the request proceeds subject to permission and installation policy checks
+
+### Requirement: Show plugin installation sources according to workspace access
+
+The installation menu SHALL honor Marketplace-only policy before offering GitHub or local package installation. For each otherwise permitted source, it SHALL use the workspace entitlement to determine whether to offer installation, show an upgrade action on Cloud, or hide the source on other deployments. Marketplace availability SHALL remain independent.
+
+#### Scenario: Cloud offers an upgrade for unavailable plugin sources
+
+- **GIVEN** a Cloud workspace without GitHub or local package installation access and a policy that allows both sources
+- **WHEN** a member with install permission opens the installation menu
+- **THEN** GitHub and Local Package File each show an Upgrade badge
+- **AND** selecting either entry opens the pricing dialog without starting installation or opening a file picker
+
+#### Scenario: Non-Cloud deployments hide unavailable plugin sources
+
+- **GIVEN** a non-Cloud deployment where a workspace cannot install from GitHub or local packages
+- **WHEN** a member with install permission views the installation options
+- **THEN** neither source is offered and no upgrade action is shown
+- **AND** if Marketplace is also unavailable the installation menu trigger is hidden
+
+### Requirement: Gate the remote debugging entry by workspace access
+
+The integrations sidebar SHALL offer remote debugging only to members with debug permission. If debugging is unavailable, the sidebar SHALL NOT request or display a debugging key.
+
+#### Scenario: Cloud offers an upgrade for unavailable remote debugging
+
+- **GIVEN** a member with debug permission in a Cloud workspace without remote debugging access
+- **WHEN** the member views the integrations sidebar
+- **THEN** Debugging shows an Upgrade badge and selecting it opens the pricing dialog without requesting a debugging key
+
+#### Scenario: Non-Cloud deployments hide unavailable remote debugging
+
+- **GIVEN** a member with debug permission on a non-Cloud deployment without remote debugging access
+- **WHEN** the member views the integrations sidebar
+- **THEN** Debugging is hidden and no debugging key is requested
 
 ### Requirement: Gate plugin operations by workspace plugin permission
 
