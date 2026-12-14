@@ -558,7 +558,7 @@ export function RecordButton({
       type="button"
       aria-pressed={active}
       className={cn(
-        'flex h-16 w-full items-center px-3 text-start outline-hidden transition-colors hover:bg-state-base-hover focus-visible:rounded-[10px] focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-state-accent-solid/30 focus-visible:outline-solid',
+        'flex h-16 w-full items-center px-3 text-start outline-hidden -outline-offset-1 outline-state-accent-solid/30 transition-colors hover:bg-state-base-hover focus-visible:rounded-[10px] focus-visible:outline-1 focus-visible:outline-solid',
         index > 1 && 'border-t border-divider-subtle',
         active &&
           'rounded-[10px] bg-state-accent-solid/5 ring-1 ring-state-accent-solid/30 ring-inset hover:bg-state-accent-solid/5',

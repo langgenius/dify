@@ -323,6 +323,7 @@
   "nodes.agent.outputVars.switch": "选中的输出路由 ID。",
   "nodes.agent.outputVars.text": "agent 生成的内容",
   "nodes.agent.roster.label": "Agent",
+  "nodes.agent.task.unsupportedVariables": "请移除 Agent 任务中的 {{variables}}。任务只能引用上游节点的输出。Agent 会自动接收 sys.query 和 sys.files。如需传递 sys.user_id，请先用模板转换节点输出该值，再在任务中引用其输出。",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} 未授权",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} 未安装",
   "nodes.answer.answer": "回复",

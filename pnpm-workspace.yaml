@@ -109,7 +109,6 @@ catalog:
   chokidar: 6.0.0
   # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   class-variance-authority: 0.7.1
-  code-inspector-plugin: 2.0.9
   concurrently: 10.1.0
   copy-to-clipboard: 4.0.2
   cron-parser: 5.10.7
@@ -272,8 +271,6 @@ minimumReleaseAgeExclude:
   - '@vitest/*'
 optimisticRepeatInstall: true
 overrides:
-  # Inspector terminals are unused; click-to-source does not need a native PTY.
-  '@code-inspector/core@2.0.9>node-pty:optional': '-'
   '@hey-api/shared@0.5.0>cross-spawn': 7.1.2
   # Keep Streamdown's math renderer aligned with the application's KaTeX stylesheet.
   '@streamdown/math@1.0.4>katex': 0.19.1

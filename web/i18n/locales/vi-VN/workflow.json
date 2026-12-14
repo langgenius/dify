@@ -323,6 +323,7 @@
   "nodes.agent.outputVars.switch": "ID của tuyến đầu ra đã chọn.",
   "nodes.agent.outputVars.text": "Nội dung do tác nhân tạo",
   "nodes.agent.roster.label": "Tác nhân",
+  "nodes.agent.task.unsupportedVariables": "Xóa {{variables}} khỏi nhiệm vụ của tác nhân. Bạn chỉ có thể tham chiếu đến đầu ra của các nút trước đó. Tác nhân tự động nhận sys.query và sys.files. Để truyền sys.user_id, hãy dùng nút Mẫu và tham chiếu đến đầu ra của nút đó.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} không được ủy quyền",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} không được cài đặt",
   "nodes.answer.answer": "Trả lời",

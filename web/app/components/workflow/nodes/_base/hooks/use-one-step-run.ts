@@ -29,6 +29,8 @@ import {
   isSystemVar,
   toNodeOutputVars,
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import AgentV2Default from '@/app/components/workflow/nodes/agent-v2/default'
+import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import Assigner from '@/app/components/workflow/nodes/assigner/default'
 import CodeDefault from '@/app/components/workflow/nodes/code/default'
 import DocumentExtractorDefault from '@/app/components/workflow/nodes/document-extractor/default'
@@ -165,6 +167,9 @@ const createNodeValidator =
     checkValid(payload as unknown as T, t as unknown as TTranslator, moreDataForCheckValid as TMore)
 
 const checkValidFns: Partial<Record<BlockEnum, SingleRunNodeValidator>> = {
+  // External agents share the catalog entry but have their own input contract.
+  [BlockEnum.AgentV2]: (payload, t) =>
+    isAgentV2NodeData(payload) ? AgentV2Default.checkValid(payload, t) : { isValid: true },
   [BlockEnum.LLM]: createNodeValidator(LLMDefault.checkValid),
   [BlockEnum.KnowledgeRetrieval]: createNodeValidator(KnowledgeRetrievalDefault.checkValid),
   [BlockEnum.KnowledgeRetrievalV2]: createNodeValidator(KnowledgeRetrievalV2Default.checkValid),
