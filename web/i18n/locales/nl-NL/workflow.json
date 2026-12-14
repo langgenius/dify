@@ -322,6 +322,7 @@
   "nodes.agent.outputVars.switch": "ID van de geselecteerde uitvoerroute.",
   "nodes.agent.outputVars.text": "agent generated content",
   "nodes.agent.roster.label": "Agent",
+  "nodes.agent.task.unsupportedVariables": "Verwijder {{variables}} uit de taak van de agent. Je kunt alleen verwijzen naar uitvoer van eerdere knooppunten. De agent ontvangt sys.query en sys.files automatisch. Gebruik een Template-knooppunt en verwijs naar de uitvoer ervan om sys.user_id door te geven.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} is niet geautoriseerd",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} is not installed",
   "nodes.answer.answer": "Answer",

@@ -322,6 +322,7 @@
   "nodes.agent.outputVars.switch": "ID da rota de saída selecionada.",
   "nodes.agent.outputVars.text": "Conteúdo gerado pelo agente",
   "nodes.agent.roster.label": "Agente",
+  "nodes.agent.task.unsupportedVariables": "Remova {{variables}} da tarefa do agente. Só é possível fazer referência às saídas de nós anteriores. O agente recebe sys.query e sys.files automaticamente. Para passar sys.user_id, use um nó Modelo e faça referência à saída dele.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} não está autorizado",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} não está instalado",
   "nodes.answer.answer": "Resposta",

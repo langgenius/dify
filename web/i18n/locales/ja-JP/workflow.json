@@ -322,6 +322,7 @@
   "nodes.agent.outputVars.switch": "選択された出力ルートの ID。",
   "nodes.agent.outputVars.text": "エージェント生成コンテンツ",
   "nodes.agent.roster.label": "エージェント",
+  "nodes.agent.task.unsupportedVariables": "エージェントのタスクから {{variables}} を削除してください。参照できるのは上流ノードの出力のみです。sys.query と sys.files は自動的に渡されます。sys.user_id を渡すには、テンプレートノードで値を出力し、その出力を参照してください。",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} 認可されていません",
   "nodes.agent.toolNotInstallTooltip": "{{tool}}はインストールされていません",
   "nodes.answer.answer": "応答",

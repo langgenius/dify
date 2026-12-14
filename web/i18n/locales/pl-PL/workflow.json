@@ -322,6 +322,7 @@
   "nodes.agent.outputVars.switch": "Identyfikator wybranej ścieżki wyjściowej.",
   "nodes.agent.outputVars.text": "Treści generowane przez agentów",
   "nodes.agent.roster.label": "Agent",
+  "nodes.agent.task.unsupportedVariables": "Usuń {{variables}} z zadania agenta. Możesz odwoływać się tylko do danych wyjściowych wcześniejszych węzłów. Agent automatycznie otrzymuje sys.query i sys.files. Aby przekazać sys.user_id, użyj węzła Szablon i odwołaj się do jego danych wyjściowych.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} nie jest autoryzowany",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} nie jest zainstalowany",
   "nodes.answer.answer": "Odpowiedź",

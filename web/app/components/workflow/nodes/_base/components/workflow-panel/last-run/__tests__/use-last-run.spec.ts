@@ -82,6 +82,30 @@ describe('useLastRun', () => {
     agent_binding: { binding_type: 'roster_agent', agent_id: 'agent-1' },
   }
 
+  it('blocks both paths to a single run even before the checklist updates', async () => {
+    const data = { ...agentData, agent_task: 'Review {{#sys.user_id#}} {{#env.secret#}}' }
+    const sync = vi.fn()
+    const { result } = renderWorkflowCanvasHook(
+      () =>
+        useLastRun({
+          id: 'agent',
+          resource: agentResource,
+          data,
+          defaultRunInputData: {},
+          isPaused: false,
+        }),
+      {
+        resource: agentResource,
+        nodes: [createNode({ id: 'agent', data })],
+        hooksStoreProps: { doSyncWorkflowDraft: sync },
+      },
+    )
+    await act(async () => result.current.handleSingleRun())
+    await act(async () => result.current.handleRunWithParams({}))
+    expect(sync).not.toHaveBeenCalled()
+    expect(externalRun).not.toHaveBeenCalled()
+  })
+
   it.each([BlockEnum.Agent, BlockEnum.AgentV2])(
     'submits a paragraph and an empty optional file list for a built-in %s node',
     async (type) => {
@@ -225,6 +249,7 @@ describe('useLastRun', () => {
     shouldRun: boolean
   }>([
     { draft: 'complete object containing the field', value: { score: 0 }, shouldRun: true },
+    { draft: 'complete object containing an empty field', value: { score: '' }, shouldRun: true },
     { draft: 'complete object missing the field', value: { other: 0 }, shouldRun: false },
     { draft: 'unloaded summary', shouldRun: true },
     { draft: 'truncated preview', value: { other: 0 }, isTruncated: true, shouldRun: true },

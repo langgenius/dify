@@ -106,6 +106,28 @@ async function setup(nodeData: Partial<AgentV2NodeType> = {}, canEdit = true) {
   }
 }
 
+it('keeps an existing task editable and clears its warning after correction', async () => {
+  const originalTask = 'Review {{#sys.user_id#}}{{#sys.user_id#}}'
+  const { screen, task, getNodeData } = await setup({ agent_task: originalTask })
+  const warning = screen.getByText(
+    'workflow.nodes.agent.task.unsupportedVariables:{"variables":"sys.user_id"}',
+  )
+  await expect.element(warning).toBeVisible()
+  await expect.element(task).toHaveAttribute('aria-invalid', 'true')
+  expect(getNodeData().agent_task).toBe(originalTask)
+
+  const references = task.getByText('sys.user_id')
+  await references.first().click()
+  await userEvent.keyboard('{Backspace}')
+  await expect.poll(() => getNodeData().agent_task).toBe('Review {{#sys.user_id#}}')
+  await expect.element(warning).toBeVisible()
+  await references.click()
+  await userEvent.keyboard('{Backspace}')
+  await expect.poll(() => getNodeData().agent_task).toBe('Review ')
+  await expect.element(warning).not.toBeInTheDocument()
+  await expect.element(task).not.toHaveAttribute('aria-invalid')
+})
+
 it('keeps a newly inserted output focused until its declaration is saved', async () => {
   const { screen, task, getNodeData } = await setup()
   await task.fill('Generate ')

@@ -322,6 +322,7 @@
   "nodes.agent.outputVars.switch": "ID вибраного маршруту виведення.",
   "nodes.agent.outputVars.text": "Контент, створений агентом",
   "nodes.agent.roster.label": "Агент",
+  "nodes.agent.task.unsupportedVariables": "Видаліть {{variables}} із завдання агента. Можна посилатися лише на вихідні дані попередніх вузлів. Агент автоматично отримує sys.query і sys.files. Щоб передати sys.user_id, скористайтеся вузлом «Шаблон» і вкажіть посилання на його вихідні дані.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} не авторизовано",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} не встановлено",
   "nodes.answer.answer": "Відповідь",
