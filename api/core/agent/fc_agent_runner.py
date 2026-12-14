@@ -38,7 +38,7 @@ from graphon.model_runtime.entities import (
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent, PromptMessageContentUnionTypes
 from graphon.model_runtime.model_providers.base.large_language_model import LLMResultAccumulator
 from models import UploadFile
-from models.model import Message
+from models.model import AgentToolCall, Message
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +120,8 @@ class FunctionCallAgentRunner(BaseAgentRunner):
         Requires an initialized agent configuration and a persisted message.
         Replay uses empty strings for empty content arrays while preserving
         tool calls, content blocks, and provider state.
+        Repeated names retain per-call data alongside the last value per name
+        used by the classic thought API, both before and after tool execution.
         Exhausting the configured tool rounds raises AgentMaxIterationError.
         """
         self.query = query
@@ -239,22 +241,28 @@ class FunctionCallAgentRunner(BaseAgentRunner):
             tool_calls = self.extract_blocking_tool_calls(result) or []
             function_call_state = bool(tool_calls)
             tool_call_names = ";".join(tool_call[1] for tool_call in tool_calls)
-            tool_call_inputs = (
-                json.dumps({call[1]: call[2] for call in tool_calls}, ensure_ascii=False) if tool_calls else ""
-            )
+            inputs_by_name = {name: args for _, name, args in tool_calls}
+            ordered_calls: list[AgentToolCall] | None = None
+            if len(inputs_by_name) != len(tool_calls):
+                # Tool.invoke can merge runtime parameters into args in place. Snapshot only the model input.
+                ordered_calls = [
+                    AgentToolCall(tool_call_id=call_id, tool_name=name, input=deepcopy(args), output=None, meta={})
+                    for call_id, name, args in tool_calls
+                ]
             self._current_thoughts.append(assistant_message)
 
             # save thought
             self.save_agent_thought(
                 agent_thought_id=agent_thought_id,
                 tool_name=tool_call_names,
-                tool_input=tool_call_inputs,
+                tool_input=json.dumps(inputs_by_name, ensure_ascii=False) if tool_calls else "",
                 thought=response,
                 tool_invoke_meta=None,
                 observation=None,
                 answer=response,
                 messages_ids=[],
                 llm_usage=current_llm_usage,
+                ordered_tool_calls=ordered_calls,
             )
             self.queue_manager.publish(
                 QueueAgentThoughtEvent(agent_thought_id=agent_thought_id), PublishFrom.APPLICATION_MANAGER
@@ -267,16 +275,13 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                 raise AgentMaxIterationError(app_config.agent.max_iteration)
 
             # call tools
-            tool_responses = []
-            for tool_call_id, tool_call_name, tool_call_args in tool_calls:
+            outputs_by_name = {}
+            meta_by_name = {}
+            for index, (tool_call_id, tool_call_name, tool_call_args) in enumerate(tool_calls):
                 tool_instance = tool_instances.get(tool_call_name)
                 if not tool_instance:
-                    tool_response = {
-                        "tool_call_id": tool_call_id,
-                        "tool_call_name": tool_call_name,
-                        "tool_response": f"there is not a tool named {tool_call_name}",
-                        "meta": ToolInvokeMeta.error_instance(f"there is not a tool named {tool_call_name}").to_dict(),
-                    }
+                    tool_invoke_response = f"there is not a tool named {tool_call_name}"
+                    tool_invoke_meta = ToolInvokeMeta.error_instance(tool_invoke_response)
                 else:
                     # invoke tool
                     with use_credit_usage_metadata({"app_type": CreditUsageAppType.AGENT}):
@@ -305,16 +310,14 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                         # add message file ids
                         message_file_ids.append(message_file_id)
 
-                    tool_response = {
-                        "tool_call_id": tool_call_id,
-                        "tool_call_name": tool_call_name,
-                        "tool_response": tool_invoke_response,
-                        "meta": tool_invoke_meta.to_dict(),
-                    }
-
-                tool_responses.append(tool_response)
-                if tool_response["tool_response"] is not None:
-                    tool_response_text = str(tool_response["tool_response"])
+                meta = tool_invoke_meta.to_dict()
+                if ordered_calls is not None:
+                    ordered_calls[index]["output"] = tool_invoke_response
+                    ordered_calls[index]["meta"] = meta
+                outputs_by_name[tool_call_name] = tool_invoke_response
+                meta_by_name[tool_call_name] = meta
+                if tool_invoke_response is not None:
+                    tool_response_text = str(tool_invoke_response)
                     dataset_image_contents = self._build_dataset_tool_image_contents(
                         session=session,
                         tool_response=tool_response_text,
@@ -338,20 +341,16 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                             )
                         )
 
-            if len(tool_responses) > 0:
+            if tool_calls:
                 # save agent thought
                 self.save_agent_thought(
                     agent_thought_id=agent_thought_id,
                     tool_name="",
                     tool_input="",
                     thought="",
-                    tool_invoke_meta={
-                        tool_response["tool_call_name"]: tool_response["meta"] for tool_response in tool_responses
-                    },
-                    observation={
-                        tool_response["tool_call_name"]: tool_response["tool_response"]
-                        for tool_response in tool_responses
-                    },
+                    tool_invoke_meta=meta_by_name,
+                    observation=outputs_by_name,
+                    ordered_tool_calls=ordered_calls,
                     answer="",
                     messages_ids=message_file_ids,
                 )

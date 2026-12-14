@@ -27,6 +27,8 @@ from core.app.file_access import FileAccessScope, bind_file_access_scope, get_cu
 from core.credit_usage import CreditUsageAppType
 from core.model_manager import ModelInstance
 from core.plugin.impl.model import PluginModelClient
+from core.tools.entities.tool_entities import ToolInvokeMeta
+from core.tools.tool_engine import ToolEngine
 from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool as AgentDatasetRetrieverTool
 from enums.creator import CreatorUserRole
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
@@ -46,6 +48,7 @@ from models.enums import ConversationFromSource, MessageStatus
 from models.model import AppMode, Conversation, Message, StorageType, UploadFile
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_run_agg import WorkflowRunAgg
+from tests.tool_fixtures import make_runtime_tool
 
 # ==============================
 # Dummy Helper Classes
@@ -565,6 +568,90 @@ class TestBuildDatasetToolImageContents:
 class TestRunMethod:
     @pytest.mark.usefixtures("agent_runtime_app")
     @pytest.mark.parametrize("stream", [False, True])
+    def test_interleaved_calls_survive_persistence_and_history_replay(
+        self,
+        real_runner: FunctionCallAgentRunner,
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+        stream: bool,
+    ) -> None:
+        """A failed call and a later success keep their own inputs, results, metadata and IDs."""
+        real_runner.stream_tool_call = stream
+        message = real_runner.message
+        inputs = [{"queries": ["Python", "中文"]}, ["value", 2], {"queries": ["JS"]}]
+        names = ["search", "missing", "search"]
+        ids = ["call-1", "call-2", "call-3"]
+        calls = [
+            _tool_call(call_id, name, json.dumps(args)) for call_id, name, args in zip(ids, names, inputs, strict=True)
+        ]
+        replies = iter(
+            [AssistantPromptMessage(content="thinking", tool_calls=calls), AssistantPromptMessage(content="done")]
+        )
+        tool = make_runtime_tool(base_params=[], runtime_params=[])
+        results = iter(
+            [
+                ("timeout", ToolInvokeMeta(time_cost=1.5, error="timeout", tool_config={})),
+                ("JS result", ToolInvokeMeta(time_cost=2.5, tool_config={})),
+            ]
+        )
+
+        def invoke_model(*_args: object, **_kwargs: object) -> Generator[LLMResultChunk]:
+            yield _chunk(next(replies))
+
+        def invoke_tool(
+            *, tool_parameters: dict[str, object], **_kwargs: object
+        ) -> tuple[str, list[str], ToolInvokeMeta]:
+            (pending,) = message.agent_thoughts_with_session(session=sqlite_session)
+            records = pending.ordered_tool_calls
+            assert records is not None
+            assert [record["input"] for record in records] == inputs
+            assert all(record["output"] is None for record in records)
+            # Real tools can add runtime parameters to the argument dictionary in place.
+            tool_parameters["runtime"] = "private"
+            output, meta = next(results)
+            return output, [], meta
+
+        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke_model)
+        monkeypatch.setattr(real_runner, "_init_prompt_tools", lambda: ({"search": tool}, []))
+        monkeypatch.setattr(ToolEngine, "agent_invoke", invoke_tool)
+        list(real_runner.run(sqlite_session, message, "query"))
+
+        thought, final = message.agent_thoughts_with_session(session=sqlite_session)
+        assert thought.tools == names
+        assert thought.tool_inputs_dict == {"search": inputs[-1], "missing": inputs[1]}
+        missing = "there is not a tool named missing"
+        assert thought.tool_outputs_dict == {"search": "JS result", "missing": missing}
+        assert thought.tool_meta == {
+            "search": ToolInvokeMeta(time_cost=2.5, tool_config={}).to_dict(),
+            "missing": ToolInvokeMeta.error_instance(missing).to_dict(),
+        }
+        assert final.tool_process_data is None
+        real_runner.message = _make_message(message_id="next", conversation_id=message.conversation_id)
+        history = real_runner.organize_agent_history([], session=sqlite_session)
+        assistant = history[1]
+        assert isinstance(assistant, AssistantPromptMessage)
+        assert assistant.tool_calls == calls
+        assert [
+            (item.tool_call_id, item.name, item.content) for item in history if isinstance(item, ToolPromptMessage)
+        ] == [
+            ("call-1", "search", "timeout"),
+            ("call-2", "missing", missing),
+            ("call-3", "search", "JS result"),
+        ]
+        records = thought.ordered_tool_calls
+        assert records is not None
+        assert [record["tool_call_id"] for record in records] == ids
+        assert [record["tool_name"] for record in records] == names
+        assert [record["input"] for record in records] == inputs
+        assert [record["output"] for record in records] == ["timeout", missing, "JS result"]
+        assert [record["meta"] for record in records] == [
+            ToolInvokeMeta(time_cost=1.5, error="timeout", tool_config={}).to_dict(),
+            ToolInvokeMeta.error_instance(missing).to_dict(),
+            ToolInvokeMeta(time_cost=2.5, tool_config={}).to_dict(),
+        ]
+
+    @pytest.mark.usefixtures("agent_runtime_app")
+    @pytest.mark.parametrize("stream", [False, True])
     @pytest.mark.parametrize("state", [None, False, 0, "", [], {}, {"signature": "signed", "id": 9007199254740993}])
     @pytest.mark.parametrize(
         "content",
@@ -607,6 +694,9 @@ class TestRunMethod:
         assert assistant.opaque_body == state
         assert type(assistant.opaque_body) is type(state)
         assert [item.tool_call_id for item in requests[1] if isinstance(item, ToolPromptMessage)] == ["call-1"]
+        thought, _ = agent_records[1].agent_thoughts_with_session(session=sqlite_session)
+        assert thought.tool_process_data is None
+        assert thought.tool_input == '{"lookup": {"id": 9007199254740993}}'
 
     @pytest.mark.parametrize("content", ["hello", None])
     def test_run_non_streaming_no_tool_calls(self, runner: FunctionCallAgentRunner, content: str | None) -> None:

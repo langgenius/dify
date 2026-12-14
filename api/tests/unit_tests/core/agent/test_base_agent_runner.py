@@ -2,6 +2,7 @@ import json
 from datetime import datetime
 from decimal import Decimal
 from unittest.mock import create_autospec
+from uuid import NAMESPACE_OID, uuid5
 
 import pytest
 from pytest_mock import MockerFixture
@@ -598,6 +599,7 @@ def test_organize_history_skips_current_message(runner: BaseAgentRunner, sqlite_
         ("tool1", "invalid", "invalid"),
         (";", None, None),
         ("tool1", None, None),
+        ("tool1", '{"tool1": {}}', '{"tool1": {"result": 1}}'),
         ("tool1;tool2", json.dumps({"tool1": {}, "tool2": {}}), json.dumps({"tool1": "o1", "tool2": "o2"})),
     ],
 )
@@ -657,6 +659,33 @@ def test_organize_history_reuses_stable_tool_call_ids(
     assert first_call_ids == second_call_ids
     assert first_call_ids == first_response_ids == second_response_ids
     assert len(set(first_call_ids)) == 2
+
+
+@pytest.mark.parametrize("process_data", [None, "broken", '{"fc_tool_calls_v1": []}'])
+def test_legacy_repeated_names_replay_by_name_with_distinct_stable_ids(
+    runner: BaseAgentRunner, sqlite_session: Session, process_data: str | None
+) -> None:
+    message = _message(message_id="m2")
+    thought = _thought(
+        thought_id="thought-1",
+        message_id=message.id,
+        tool="search;search",
+        tool_input=json.dumps({"search": [{"query": "last"}]}),
+        observation=json.dumps({"search": "only surviving result"}),
+    )
+    thought.tool_process_data = process_data
+    _persist_history(sqlite_session, message, thoughts=[thought])
+
+    _, assistant, *responses = runner.organize_agent_history([], session=sqlite_session)
+
+    assert isinstance(assistant, module.AssistantPromptMessage)
+    ids = [str(uuid5(NAMESPACE_OID, f"thought-1:{index}:search")) for index in range(2)]
+    assert [call.id for call in assistant.tool_calls] == ids
+    assert [json.loads(call.function.arguments) for call in assistant.tool_calls] == [[{"query": "last"}]] * 2
+    assert responses == [
+        module.ToolPromptMessage(tool_call_id=call_id, name="search", content="only surviving result")
+        for call_id in ids
+    ]
 
 
 def test_organize_history_without_tool_name(runner: BaseAgentRunner, sqlite_session: Session) -> None:
