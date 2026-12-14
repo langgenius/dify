@@ -70,10 +70,15 @@ from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, Recordi
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
+@pytest.fixture
+def use_real_skill_bindings() -> bool:
+    """Only tests that seed workspace Skills opt into the binding query."""
+    return False
+
+
 @pytest.fixture(autouse=True)
-def use_real_skill_bindings(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Skip the binding query unless the test explicitly opts into workspace Skills."""
-    if not getattr(request, "param", False):
+def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch, use_real_skill_bindings: bool) -> None:
+    if not use_real_skill_bindings:
         monkeypatch.setattr(
             "core.workflow.nodes.agent_v2.runtime_request_builder.load_runtime_agent_skill_configs",
             lambda **_kwargs: [],
@@ -2174,7 +2179,7 @@ def test_workflow_run_request_contains_config_layer():
 
 
 # spec: agent-v2-skills/use-an-earlier-snapshot-after-publishing-different-bindings
-@pytest.mark.parametrize("use_real_skill_bindings", [True], indirect=True)
+@pytest.mark.parametrize("use_real_skill_bindings", [True])
 def test_workflow_run_request_uses_pinned_workspace_skills(sqlite_session: Session) -> None:
     """Keep the selected node snapshot's Skill and prompt mention when the Agent publishes a different set."""
     context = _context()
