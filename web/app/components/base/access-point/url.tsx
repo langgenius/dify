@@ -1,5 +1,7 @@
 'use client'
 
+import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import { AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -32,6 +34,7 @@ type AccessPointUrlProps = {
   qrCodeScanLabel?: string
   regenerateLabel?: string
   regenerateDisabled?: boolean
+  regenerateDialogHandle?: AlertDialogHandle
   regenerating?: boolean
 }
 
@@ -50,6 +53,7 @@ export function AccessPointUrl({
   qrCodeDownloadLabel,
   qrCodeLabel,
   qrCodeScanLabel,
+  regenerateDialogHandle,
   regenerateDisabled = false,
   regenerateLabel,
   regenerating = false,
@@ -142,17 +146,35 @@ export function AccessPointUrl({
         <Tooltip>
           <TooltipTrigger
             render={
-              <IconButton
-                aria-label={regenerateActionLabel}
-                disabled={regenerateDisabled || regenerating}
-                focusableWhenDisabled
-                onClick={onRegenerate}
-              >
-                <span
-                  aria-hidden
-                  className={`i-ri-loop-left-line size-4 ${regenerating ? 'animate-spin motion-reduce:animate-none' : ''}`}
+              regenerateDialogHandle ? (
+                <AlertDialogTrigger
+                  handle={regenerateDialogHandle}
+                  render={
+                    <IconButton
+                      aria-label={regenerateActionLabel}
+                      disabled={regenerateDisabled || regenerating}
+                      focusableWhenDisabled
+                    >
+                      <span
+                        aria-hidden
+                        className={`i-ri-loop-left-line size-4 ${regenerating ? 'animate-spin motion-reduce:animate-none' : ''}`}
+                      />
+                    </IconButton>
+                  }
                 />
-              </IconButton>
+              ) : (
+                <IconButton
+                  aria-label={regenerateActionLabel}
+                  disabled={regenerateDisabled || regenerating}
+                  focusableWhenDisabled
+                  onClick={onRegenerate}
+                >
+                  <span
+                    aria-hidden
+                    className={`i-ri-loop-left-line size-4 ${regenerating ? 'animate-spin motion-reduce:animate-none' : ''}`}
+                  />
+                </IconButton>
+              )
             }
           />
           <TooltipContent>{regenerateActionLabel}</TooltipContent>

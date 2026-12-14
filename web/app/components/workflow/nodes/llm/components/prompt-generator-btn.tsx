@@ -1,34 +1,26 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ModelConfig } from '@/app/components/workflow/types'
 import type { GenRes } from '@/service/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import GetAutomaticResModal from '@/app/components/app/configuration/config/automatic/get-automatic-res'
 import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   onGenerated?: (prompt: string) => void
   modelConfig?: ModelConfig
   nodeId: string
   editorId?: string
   currentPrompt?: string
-}>
+}
 
-const PromptGeneratorBtn: FC<Props> = ({
-  className,
-  onGenerated,
-  nodeId,
-  editorId,
-  currentPrompt,
-}) => {
+const PromptGeneratorBtn = ({ className, onGenerated, nodeId, editorId, currentPrompt }: Props) => {
   const { t } = useTranslation(['appDebug'])
   const [showAutomatic, setShowAutomatic] = useState(false)
   const handleAutomaticRes = useCallback(
@@ -65,4 +57,4 @@ const PromptGeneratorBtn: FC<Props> = ({
   )
 }
 
-export default React.memo(PromptGeneratorBtn)
+export default memo(PromptGeneratorBtn)

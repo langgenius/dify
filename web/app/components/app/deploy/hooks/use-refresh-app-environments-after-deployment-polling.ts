@@ -1,9 +1,9 @@
 'use client'
 
-import type { ListEnvironmentDeploymentsResponse } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { hashKey, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { hasDeploymentsRequiringPolling } from '../utils/environment-deployment'
 
 export function useRefreshAppEnvironmentsAfterDeploymentPolling(appId: string) {
@@ -28,9 +28,7 @@ export function useRefreshAppEnvironmentsAfterDeploymentPolling(appId: string) {
       })
     const environmentDeploymentsQueryHash = hashKey(environmentDeploymentsQuery.queryKey)
     const isPolling = () => {
-      const data = queryClient.getQueryData<ListEnvironmentDeploymentsResponse>(
-        environmentDeploymentsQuery.queryKey,
-      )
+      const data = queryClient.getQueryData(environmentDeploymentsQuery.queryKey)
 
       return hasDeploymentsRequiringPolling(data?.environment_deployments ?? [])
     }
@@ -46,7 +44,7 @@ export function useRefreshAppEnvironmentsAfterDeploymentPolling(appId: string) {
 
       const isCurrentlyPolling = isPolling()
       if (wasPolling && !isCurrentlyPolling) {
-        void queryClient.invalidateQueries({ queryKey: appEnvironmentsQuery.queryKey })
+        void invalidateQueryKeys(queryClient, [appEnvironmentsQuery.queryKey])
       }
       wasPolling = isCurrentlyPolling
     })

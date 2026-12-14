@@ -1,10 +1,8 @@
 'use client'
 import type { NotionPage } from '@/models/common'
-import { XMarkIcon } from '@heroicons/react/20/solid'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import NotionIcon from '@/app/components/base/notion-icon'
@@ -39,11 +37,11 @@ const NotionPagePreview = ({ currentPage, notionCredentialId, hidePreview }: IPr
           <span>{t(($) => $['stepOne.pagePreview'], { ns: 'datasetCreation' })}</span>
           <button
             type="button"
-            className="flex size-6 cursor-pointer items-center justify-center border-none bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex size-6 items-center justify-center border-none bg-transparent p-0 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={hidePreview}
           >
-            <XMarkIcon className="size-4" aria-hidden="true"></XMarkIcon>
+            <span aria-hidden="true" className="i-ri-close-line size-4" />
           </button>
         </div>
         <div className={cn(s.fileName, 'system-xs-medium')}>

@@ -22,9 +22,9 @@ from models.tools import ApiToolProvider, BuiltinToolProvider, MCPToolProvider, 
 from repositories.tools.provider_repository import ToolProviderRepository
 from repositories.tools.workflow_repository import WorkflowToolRepository
 from services.tools.api.provider import ApiToolProviderController
-from services.tools.api_tools_manage_service import ApiToolManageService
+from services.tools.management.api_tools_manage_service import ApiToolManageService
+from services.tools.provider_transform import ToolTransformService
 from services.tools.tool_manager import ToolManager
-from services.tools.tools_transform_service import ToolTransformService
 from tests.helpers.unit.model_factories import make_account
 
 type Database = tuple[sessionmaker[Session], ToolProviderRepository]
@@ -278,7 +278,7 @@ def test_mcp_creation_reads_author_and_converts_response_after_commit(
     database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from core.entities.mcp_provider import MCPConfiguration
-    from services.tools.mcp_tools_manage_service import MCPToolManageService
+    from services.tools.management.mcp_tools_manage_service import MCPToolManageService
 
     sessions, providers = database
     with sessions.begin() as session:
@@ -287,7 +287,7 @@ def test_mcp_creation_reads_author_and_converts_response_after_commit(
     def keep_token(_tenant_id: str, text: str) -> str:
         return text
 
-    monkeypatch.setattr("services.tools.mcp_tools_manage_service.encrypter.encrypt_token", keep_token)
+    monkeypatch.setattr("services.tools.management.mcp_tools_manage_service.encrypter.encrypt_token", keep_token)
 
     def decrypt(tenant_id: str, token: str) -> str:
         assert tenant_id == "tenant"

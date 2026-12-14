@@ -3,6 +3,7 @@ import { canEmbedPath, proxy } from '@/proxy'
 
 const mockEnv = vi.hoisted(() => ({
   NEXT_PUBLIC_ALLOW_EMBED: false,
+  NEXT_PUBLIC_BASE_PATH: '',
   NEXT_PUBLIC_CSP_WHITELIST: 'https://example.com',
   NEXT_PUBLIC_MARKETPLACE_URL_PREFIX: '',
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: '',
@@ -12,9 +13,9 @@ vi.mock('@/env', () => ({
   env: mockEnv,
 }))
 
-const createRequest = (url: string) =>
+const createRequest = (url: string, headers?: HeadersInit) =>
   ({
-    headers: new Headers(),
+    headers: new Headers(headers),
     nextUrl: new URL(url),
   }) as Parameters<typeof proxy>[0]
 
@@ -26,6 +27,40 @@ afterEach(() => {
 })
 
 describe('proxy frame options', () => {
+  const downloadPath =
+    '/log-exports/cc92669f-d4ce-4799-8cc3-6ec9eed35c35/workflow/7e1a04c1-db70-4b2c-8339-a0059a999bc1/01929139-f338-7ee9-9a54-0f37d0271ab4'
+
+  it.each([
+    { origin: 'https://cloud.dify.ai', headers: { 'Sec-Fetch-Dest': 'iframe' } },
+    { origin: 'http://dify.local', headers: undefined },
+  ])(
+    'allows the automatic download frame to set its own policy on $origin',
+    async ({ origin, headers }) => {
+      vi.stubEnv('NODE_ENV', 'production')
+      const response = await proxy(
+        createRequest(`${origin}${downloadPath}?auto_download=1`, headers),
+      )
+
+      expect(response.headers.get('x-frame-options')).toBeNull()
+      expect(response.headers.get('content-security-policy')).toBeNull()
+    },
+  )
+
+  it.each([
+    [downloadPath, 'iframe'],
+    [`${downloadPath}?auto_download=1`, 'document'],
+    [`${downloadPath}/other?auto_download=1`, 'iframe'],
+    ['/apps?auto_download=1', 'iframe'],
+  ])('keeps the frame policy on %s requested as %s', async (path, destination) => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const response = await proxy(
+      createRequest(`https://cloud.dify.ai${path}`, { 'Sec-Fetch-Dest': destination }),
+    )
+
+    expect(response.headers.get('x-frame-options')).toBe('DENY')
+    expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
+  })
+
   it('should allow embedded share routes', () => {
     expect(canEmbedPath('/chatbot/token')).toBe(true)
     expect(canEmbedPath('/workflow/token')).toBe(true)

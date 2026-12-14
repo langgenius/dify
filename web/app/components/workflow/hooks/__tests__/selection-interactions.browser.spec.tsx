@@ -1,6 +1,6 @@
 import type { ContextMenuActions } from '@langgenius/dify-ui/context-menu'
 import type { ReactNode } from 'react'
-import type { AvailableNodesMetaData } from '../../hooks-store'
+import type { AvailableNodesMetaData } from '../../hooks-store/store'
 import { ContextMenu, ContextMenuTrigger } from '@langgenius/dify-ui/context-menu'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useMemo, useRef } from 'react'
@@ -14,13 +14,12 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createTestNavigation } from '@/test/next-navigation'
 import { createEdge, createNode } from '../../__tests__/fixtures'
-import { WorkflowContext } from '../../context'
 import { EditorResourceScope } from '../../editor-resource/provider'
 import { HooksStoreContextProvider } from '../../hooks-store/provider'
 import { useWorkflowNodeCatalog } from '../../node-catalog'
 import codeDefault from '../../nodes/code/default'
 import { SelectionContextmenu } from '../../selection-contextmenu'
-import { createWorkflowStore } from '../../store/workflow'
+import { createWorkflowStore, WorkflowContext } from '../../store/workflow'
 import { BlockEnum } from '../../types'
 import { parseWorkflowClipboardText } from '../../utils/clipboard'
 import { useNodesInteractions } from '../use-nodes-interactions'
@@ -68,8 +67,12 @@ function SelectionCanvas() {
   const { handleNodesCopy } = useNodesInteractions()
   return (
     <>
-      <button onClick={() => handleNodesCopy()}>Copy selection</button>
-      <button onClick={selection.handleSelectionCancel}>Cancel selection</button>
+      <button type="button" onClick={() => handleNodesCopy()}>
+        Copy selection
+      </button>
+      <button type="button" onClick={selection.handleSelectionCancel}>
+        Cancel selection
+      </button>
       <ContextMenu actionsRef={menuRef}>
         <ContextMenuTrigger render={<div style={{ width: 900, height: 550 }} />}>
           <ReactFlow

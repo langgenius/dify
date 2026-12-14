@@ -63,7 +63,15 @@ function waitForAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> 
   return new Promise<T>((resolve, reject) => {
     const handleAbort = () => {
       signal.removeEventListener('abort', handleAbort)
-      reject(signal.reason)
+      const reason: unknown = signal.reason
+      reject(
+        reason instanceof Error
+          ? reason
+          : new DOMException(
+              typeof reason === 'string' && reason ? reason : 'The operation was aborted.',
+              'AbortError',
+            ),
+      )
     }
     signal.addEventListener('abort', handleAbort, { once: true })
     promise.then(
@@ -71,9 +79,9 @@ function waitForAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> 
         signal.removeEventListener('abort', handleAbort)
         resolve(value)
       },
-      (error) => {
+      (error: unknown) => {
         signal.removeEventListener('abort', handleAbort)
-        reject(error)
+        reject(error instanceof Error ? error : new Error(String(error)))
       },
     )
   })

@@ -15,7 +15,7 @@ it('renders a Marketplace card without workspace providers, even for a non-marke
   render(<Card payload={plugin} variant="marketplace" />)
 
   expect(screen.getByText('Marketplace plugin')).toBeInTheDocument()
-  expect(screen.getByRole('presentation')).toHaveAttribute(
+  expect(screen.getByAltText('')).toHaveAttribute(
     'src',
     `${MARKETPLACE_API_PREFIX}/plugins/langgenius/demo-plugin/icon`,
   )

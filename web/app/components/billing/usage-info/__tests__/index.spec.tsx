@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import UsageInfo from '../index'
+import { UsageInfo } from '../index'
 
 const storageProps = {
   iconClassName: 'i-ri-hard-drive-3-line',
