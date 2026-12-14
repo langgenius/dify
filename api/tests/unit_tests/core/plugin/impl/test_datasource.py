@@ -19,7 +19,6 @@ from core.plugin.impl.datasource import (
     PluginDatasourceManager,
     PluginDatasourceSinglePayload,
 )
-from core.plugin.plugin_service import PluginService
 from core.schemas.resolver import SchemaType
 from tests.helpers.unit.core.datasource.factories import (
     datasource_entity,
@@ -91,6 +90,15 @@ def _plugin_datasource_provider(name: str = "provider") -> PluginDatasourceProvi
     )
 
 
+def _plugin_icon_url(tenant_id: str, filename: str) -> str:
+    """Resolve a plugin icon URL. Inputs: tenant ID and icon filename supplied by the manager.
+    Preconditions: Both values are strings.
+    Result/effects: Returns a deterministic URL without external I/O.
+    Failure: None for the supported string inputs.
+    """
+    return f"https://icons.example/{tenant_id}/{filename}"
+
+
 def _datasource_provider(name: str = "provider") -> SimpleNamespace:
     return SimpleNamespace(
         plugin_id="org/plugin",
@@ -103,14 +111,13 @@ def _datasource_provider(name: str = "provider") -> SimpleNamespace:
 
 class TestPluginDatasourceManager:
     def test_fetch_datasource_providers(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        provider = _datasource_provider("remote")
-        repack = mocker.patch("core.plugin.impl.datasource.ToolTransformService.repack_provider")
+        manager = PluginDatasourceManager(get_plugin_icon_url=_plugin_icon_url)
+        provider = _plugin_datasource_provider("remote")
         mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs", return_value={"resolved": True})
 
         def fake_request(
             method: str, path: str, type_: object, **kwargs: Unpack[PluginDatasourceListRequestKwargs]
-        ) -> list[SimpleNamespace]:
+        ) -> list[PluginDatasourceProviderEntity]:
             transformer = kwargs["transformer"]
             transformed = transformer(
                 {
@@ -141,19 +148,16 @@ class TestPluginDatasourceManager:
         assert result[0].plugin_id == "langgenius/file"
         assert result[1].declaration.identity.name == "org/plugin/remote"
         assert result[1].declaration.datasources[0].identity.provider == "org/plugin/remote"
-        repack.assert_called_once_with(
-            tenant_id="tenant-1", provider=provider, get_plugin_icon_url=PluginService.get_plugin_icon_url
-        )
+        assert result[1].declaration.identity.icon == "https://icons.example/tenant-1/icon.svg"
 
     def test_fetch_installed_datasource_providers(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        provider = _datasource_provider("remote")
-        repack = mocker.patch("core.plugin.impl.datasource.ToolTransformService.repack_provider")
+        manager = PluginDatasourceManager(get_plugin_icon_url=_plugin_icon_url)
+        provider = _plugin_datasource_provider("remote")
         mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs", return_value={"resolved": True})
 
         def fake_request(
             method: str, path: str, type_: object, **kwargs: Unpack[PluginDatasourceListRequestKwargs]
-        ) -> list[SimpleNamespace]:
+        ) -> list[PluginDatasourceProviderEntity]:
             transformer = kwargs["transformer"]
             transformer(
                 {
@@ -177,9 +181,7 @@ class TestPluginDatasourceManager:
         assert len(result) == 1
         assert result[0].declaration.identity.name == "org/plugin/remote"
         assert result[0].declaration.datasources[0].identity.provider == "org/plugin/remote"
-        repack.assert_called_once_with(
-            tenant_id="tenant-1", provider=provider, get_plugin_icon_url=PluginService.get_plugin_icon_url
-        )
+        assert result[0].declaration.identity.icon == "https://icons.example/tenant-1/icon.svg"
 
     def test_fetch_datasource_provider_local_and_remote(self, mocker: MockerFixture) -> None:
         """Inputs: Local provider ID and remote daemon payload with one schema reference.
