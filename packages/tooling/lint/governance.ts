@@ -9,6 +9,7 @@ export const allowedInlineDisableRules = [
   'dify/no-focus-ring',
   // Multi-step orchestrations (several writes behind one mutation) have no single generated procedure.
   'dify/no-mutation-policy-bypass',
+  'dify/no-overlay-delay-override',
   'dify/no-query-data-type-parameters',
   'dify/no-raw-reactflow-graph-write',
   'dify/require-i18n-namespace',
