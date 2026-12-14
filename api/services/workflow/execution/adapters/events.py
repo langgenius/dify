@@ -70,6 +70,8 @@ from graphon.engine_events import (
     NodeRunStreamChunkEvent,
     NodeRunSucceededEvent,
 )
+
+# pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.entities.pause_reason import HitlRequired
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey
 from graphon.variables.factory import build_segment
@@ -118,6 +120,7 @@ class WorkflowEventPublisher:
     def publish_human_input_results(
         self,
         workflow_entry: WorkflowRunEntry,
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         pending_forms: Mapping[str, HitlRequired],
         forms: Mapping[str, HumanInputFormRecord],
         published_form_ids: set[str],

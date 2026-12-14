@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import Table, create_engine, event, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
@@ -17,14 +18,19 @@ from core.app.entities.task_entities import (
     WorkflowStartStreamResponse,
 )
 from core.workflow.system_variables import build_system_variables
-from extensions.application_services.workflow import build_workflow_execution_dependencies
+from extensions.application_services.workflow import (
+    WorkflowExecutionDependencies,
+    build_workflow_execution_dependencies,
+)
 from extensions.ext_redis import RedisClientWrapper
 from graphon.entities import WorkflowStartReason
 from graphon.runtime import RuntimeState
+from models.account import Account
 from models.base import TypeBase
 from models.enums import CreatorUserRole
 from models.model import AppMode, EndUser
 from models.workflow import WorkflowAppLog
+from repositories.tools.provider_repository import ToolProviderRepository
 from repositories.workflow.definition_repository import workflow_snapshot
 from services.workflow.execution.adapters.workflow.app_queue_manager import WorkflowAppQueueManager
 from services.workflow.execution.adapters.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
@@ -38,8 +44,11 @@ def bind_queue_redis(monkeypatch: pytest.MonkeyPatch, redis_transport: tuple[Red
     monkeypatch.setattr("core.app.apps.base_app_queue_manager.redis_client", redis_transport[0])
 
 
+LogStore = tuple[sessionmaker[Session], WorkflowExecutionDependencies]
+
+
 @pytest.fixture
-def log_store():
+def log_store() -> Iterator[LogStore]:
     # This database is deliberately separate from the application's global database.
     engine = create_engine("sqlite://", poolclass=QueuePool)
     table = WorkflowAppLog.__table__
@@ -52,7 +61,14 @@ def log_store():
         engine.dispose()
 
 
-def build_pipeline(runtime, invoke_from, user, *, tool_providers, run_id: str = "run-id"):
+def build_pipeline(
+    runtime: WorkflowExecutionDependencies,
+    invoke_from: InvokeFrom,
+    user: Account | EndUser,
+    *,
+    tool_providers: ToolProviderRepository,
+    run_id: str = "run-id",
+) -> WorkflowAppGenerateTaskPipeline:
     workflow = make_workflow(workflow_id="workflow-id", app_id="app-id", tenant_id="tenant-id", features="{}")
     entity = WorkflowAppGenerateEntity(
         user_from=UserFrom.END_USER if isinstance(user, EndUser) else UserFrom.ACCOUNT,
@@ -106,8 +122,13 @@ def build_pipeline(runtime, invoke_from, user, *, tool_providers, run_id: str = 
 )
 @pytest.mark.parametrize("account", [True, False])
 def test_start_commits_log_to_injected_database_before_response(
-    log_store, invoke_from, created_from, account, *, tool_providers
-):
+    log_store: LogStore,
+    invoke_from: InvokeFrom,
+    created_from: str,
+    account: bool,
+    *,
+    tool_providers: ToolProviderRepository,
+) -> None:
     sessions, runtime = log_store
     user = make_account(account_id="user-id") if account else make_end_user(end_user_id="user-id")
     pipeline = build_pipeline(runtime, invoke_from, user, tool_providers=tool_providers)
@@ -138,7 +159,9 @@ def test_start_commits_log_to_injected_database_before_response(
 @pytest.mark.parametrize(
     "invoke_from", [InvokeFrom.DEBUGGER, InvokeFrom.TRIGGER, InvokeFrom.PUBLISHED_PIPELINE, InvokeFrom.VALIDATION]
 )
-def test_debug_and_pipeline_starts_do_not_create_application_logs(log_store, invoke_from, *, tool_providers):
+def test_debug_and_pipeline_starts_do_not_create_application_logs(
+    log_store: LogStore, invoke_from: InvokeFrom, *, tool_providers: ToolProviderRepository
+) -> None:
     sessions, runtime = log_store
     pipeline = build_pipeline(runtime, invoke_from, make_account(account_id="user-id"), tool_providers=tool_providers)
     assert len(list(pipeline._handle_workflow_started_event(QueueWorkflowStartedEvent()))) == 1
@@ -146,13 +169,15 @@ def test_debug_and_pipeline_starts_do_not_create_application_logs(log_store, inv
         assert session.scalar(select(WorkflowAppLog)) is None
 
 
-def test_log_failure_rolls_back_and_releases_connection_for_retry(log_store, *, tool_providers):
+def test_log_failure_rolls_back_and_releases_connection_for_retry(
+    log_store: LogStore, *, tool_providers: ToolProviderRepository
+) -> None:
     sessions, runtime = log_store
     pipeline = build_pipeline(
         runtime, InvokeFrom.SERVICE_API, make_account(account_id="user-id"), tool_providers=tool_providers
     )
 
-    def fail_after_insert(session, _flush_context):
+    def fail_after_insert(session: Session, _flush_context) -> None:
         assert session.scalar(select(WorkflowAppLog)) is not None
         raise RuntimeError("commit failed")
 
