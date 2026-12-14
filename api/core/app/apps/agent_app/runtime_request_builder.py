@@ -167,6 +167,9 @@ class AgentAppRuntimeRequestBuilder:
         runtime_config_skills = load_runtime_agent_skill_configs(
             tenant_id=context.dify_context.tenant_id,
             agent_id=context.agent_id,
+            config_snapshot_id=(
+                context.agent_config_snapshot_id if context.agent_config_version_kind == "snapshot" else None
+            ),
         )
         config_layer_config, config_warnings = build_config_layer_config(
             agent_soul,
