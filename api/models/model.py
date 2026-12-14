@@ -15,7 +15,7 @@ from uuid import uuid4
 import sqlalchemy as sa
 from flask import request
 from flask_login import UserMixin  # type: ignore[import-untyped]
-from sqlalchemy import Float, Index, PrimaryKeyConstraint, String, exists, func, select, text
+from sqlalchemy import Float, Index, PrimaryKeyConstraint, String, Text, exists, func, select, text
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship, scoped_session, validates
 
 from configs import dify_config
@@ -2093,7 +2093,7 @@ class AppMCPServer(TypeBase):
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    description: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
     server_code: Mapped[str] = mapped_column(String(255), nullable=False)
     # The repository maps the stored value to the application-owned publication status.
     status: Mapped[str] = mapped_column(String(255), nullable=False, server_default=sa.text("'normal'"))

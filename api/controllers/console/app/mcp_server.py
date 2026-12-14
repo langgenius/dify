@@ -5,7 +5,7 @@ from uuid import UUID
 
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
-from werkzeug.exceptions import Conflict, NotFound
+from werkzeug.exceptions import Conflict, NotFound, UnprocessableEntity
 
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import register_schema_models
@@ -20,8 +20,10 @@ from libs.helper import dump_response, to_timestamp
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
 from services.app.mcp_server_service import (
+    MCP_SERVER_DESCRIPTION_MAX_LENGTH,
     AppMCPServerAlreadyExistsError,
     AppMCPServerAppNotFoundError,
+    AppMCPServerDescriptionTooLongError,
     AppMCPServerNotFoundError,
     AppMCPServerStatus,
 )
@@ -30,7 +32,9 @@ _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, Tenan
 
 
 class MCPServerCreatePayload(BaseModel):
-    description: str | None = Field(default=None, description="Server description")
+    description: str | None = Field(
+        default=None, max_length=MCP_SERVER_DESCRIPTION_MAX_LENGTH, description="Server description"
+    )
     parameters: dict[str, Any] = Field(
         ...,
         description="Server parameters configuration",
@@ -39,7 +43,9 @@ class MCPServerCreatePayload(BaseModel):
 
 class MCPServerUpdatePayload(BaseModel):
     id: UUID = Field(..., description="Server ID")
-    description: str | None = Field(default=None, description="Server description")
+    description: str | None = Field(
+        default=None, max_length=MCP_SERVER_DESCRIPTION_MAX_LENGTH, description="Server description"
+    )
     parameters: dict[str, Any] = Field(
         ...,
         description="Server parameters configuration",
@@ -105,6 +111,7 @@ class AppMCPServerController(Resource):
     )
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(409, "MCP server already exists for this app")
+    @console_ns.response(422, "MCP server description must be at most 1024 characters")
     @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
     def post(self, request_context: RequestContext, app_id: UUID):
         payload = validate_request(MCPServerCreatePayload)
@@ -116,6 +123,8 @@ class AppMCPServerController(Resource):
             raise AppNotFoundError() from error
         except AppMCPServerAlreadyExistsError as error:
             raise Conflict(str(error)) from error
+        except AppMCPServerDescriptionTooLongError as error:
+            raise UnprocessableEntity(str(error)) from error
         return dump_response(AppMCPServerResponse, server), 201
 
     @error_responses(AppNotFoundError)
@@ -128,6 +137,7 @@ class AppMCPServerController(Resource):
     )
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(404, "Server not found")
+    @console_ns.response(422, "MCP server description must be at most 1024 characters")
     @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
     def put(self, request_context: RequestContext, app_id: UUID):
         payload = validate_request(MCPServerUpdatePayload)
@@ -144,6 +154,8 @@ class AppMCPServerController(Resource):
             raise AppNotFoundError() from error
         except AppMCPServerNotFoundError as error:
             raise NotFound from error
+        except AppMCPServerDescriptionTooLongError as error:
+            raise UnprocessableEntity(str(error)) from error
         return dump_response(AppMCPServerResponse, server)
 
 

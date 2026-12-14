@@ -7755,6 +7755,7 @@ export type PostAppsByAppIdServerErrors = {
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   409: ErrorResponse
+  422: ErrorResponse
   default: ErrorResponse
 }
 
@@ -7780,6 +7781,7 @@ export type PutAppsByAppIdServerData = {
 export type PutAppsByAppIdServerErrors = {
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
+  422: ErrorResponse
   default: ErrorResponse
 }
 
