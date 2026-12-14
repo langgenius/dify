@@ -47,19 +47,19 @@ def test_handle_requires_the_original_caller_and_live_cache(
     assert images.resolve_knowledge_image(caller=_CALLER, reference=ref) is None
 
 
-# spec: agent-v2-backend-composition/reject-an-unavailable-knowledge-image
-@pytest.mark.parametrize(
-    "revoke",
-    [
-        update(App).values(mode=AppMode.CHAT),
-        update(Document).values(archived=True),
-        update(DocumentSegment).values(enabled=False),
-        delete(SegmentAttachmentBinding),
-        update(UploadFile).values(tenant_id="other"),
-        update(UploadFile).values(mime_type="text/html"),
-        update(UploadFile).values(size=images.MAX_VISION_BYTES + 1),
-    ],
+_ACCESS_REVOCATIONS = (
+    update(App).values(mode=AppMode.CHAT),
+    update(Document).values(archived=True),
+    update(DocumentSegment).values(enabled=False),
+    delete(SegmentAttachmentBinding),
+    update(UploadFile).values(tenant_id="other"),
+    update(UploadFile).values(mime_type="text/html"),
+    update(UploadFile).values(size=images.MAX_VISION_BYTES + 1),
 )
+
+
+# spec: agent-v2-backend-composition/reject-an-unavailable-knowledge-image
+@pytest.mark.parametrize("revoke", _ACCESS_REVOCATIONS)
 def test_handle_rechecks_current_hit(
     sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, revoke: Update | Delete
 ) -> None:

@@ -25,6 +25,7 @@ from tests.helpers.unit.knowledge_images import issue_test_image
 
 
 # spec: agent-v2-backend-composition/inspect-a-retrieved-image
+# spec: agent-v2-backend-composition/reject-an-unavailable-knowledge-image
 @pytest.mark.parametrize("send_format", ["base64", "url"])
 def test_only_the_scoped_knowledge_block_gets_the_retrieved_image(
     sqlite_session: Session,
@@ -90,7 +91,6 @@ def test_only_the_scoped_knowledge_block_gets_the_retrieved_image(
         resolve_agent_media_prompt_messages(request)
     assert get_current_file_access_scope() is scope
 
-    # spec: agent-v2-backend-composition/reject-an-unavailable-knowledge-image
     text = TextPromptMessageContent(data="Retrieved text")
     stale = image.model_copy(update={"url": "dify-file://knowledge_image/abcdefghijklmnopqrstuv"})
     request.target.prompt_messages = [UserPromptMessage(content=[text, stale, image]).model_dump(mode="json")]
