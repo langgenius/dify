@@ -1,4 +1,4 @@
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import {
   createExternalAgentAsset,
   createExternalAgentCapabilities,
@@ -28,6 +28,32 @@ async function openActions(name: string) {
     .click()
 }
 
+it('tabs from the active roster tab to filters and reaches More actions last on each card', async () => {
+  server.assets[0] = {
+    ...server.assets[0]!,
+    reference_count: 2,
+    tags: [{ id: '00000000-0000-4000-8000-000000000011', name: 'Research', type: 'agent' }],
+  }
+  await setup({ pageOwner: true, searchParams: '?agent_type=external' })
+  const vendor = card('Vendor Screening Agent')
+  await expect.element(vendor).toBeVisible()
+  await page.getByRole('tab', { name: /^External agents beta$/i }).click()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(page.getByRole('radio', { name: 'All', exact: true })).toHaveFocus()
+
+  const link = vendor.getByRole('link', { name: 'Vendor Screening Agent' })
+  await expect.element(link).toBeVisible()
+  link.element().focus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(vendor.getByRole('button', { name: /Research/ })).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(vendor.getByRole('button', { name: /Apps using/ })).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(vendor.getByRole('button', { name: /More actions/ })).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(page.getByRole('link', { name: 'Contract Review Agent' })).toHaveFocus()
+})
+
 it('offers a references retry without presenting the failed request as zero apps', async () => {
   const pending = hold(requests.references)
   await setup()
@@ -44,12 +70,15 @@ it('offers a references retry without presenting the failed request as zero apps
     .element(page.getByText('No apps using this agent are visible to you.', { exact: true }))
     .not.toBeInTheDocument()
   await expect.element(page.getByRole('alert')).toBeVisible()
-  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Retry', exact: true }).click()
   await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('menu').getByText('No apps using this agent are visible to you.'))
+    .toBeVisible()
   expect(requests.references).toHaveBeenCalledTimes(2)
 })
 
-it('loads permitted reference links only after the reference popup opens', async () => {
+it('shows zero references as text and loads permitted apps only when their menu opens', async () => {
   server.assets[0] = { ...server.assets[0]!, reference_count: 0 }
   server.assets[1] = { ...server.assets[1]!, reference_count: 7 }
   requests.references.mockResolvedValue(
@@ -60,9 +89,9 @@ it('loads permitted reference links only after the reference popup opens', async
           name: 'Contract workspace',
           mode: 'workflow',
           node_ids: ['11111111-1111-4111-8111-111111111111'],
-          icon_type: null,
-          icon: null,
-          icon_background: null,
+          icon_type: 'emoji',
+          icon: '🐙',
+          icon_background: '#E4FBCC',
           icon_url: null,
         },
       ],
@@ -75,6 +104,7 @@ it('loads permitted reference links only after the reference popup opens', async
     exact: true,
   })
   await expect.element(trigger).toHaveTextContent('7 apps')
+  await expect.element(card('Vendor Screening Agent').getByText('0 apps')).toBeVisible()
   await expect
     .element(
       card('Vendor Screening Agent').getByRole('button', {
@@ -82,12 +112,16 @@ it('loads permitted reference links only after the reference popup opens', async
         exact: true,
       }),
     )
-    .toHaveTextContent('0 apps')
+    .not.toBeInTheDocument()
   expect(requests.references).not.toHaveBeenCalled()
   await trigger.click()
+  const item = page.getByRole('menuitem', { name: 'Contract workspace', exact: true })
   await expect
-    .element(page.getByRole('link', { name: 'Contract workspace', exact: true }))
+    .element(item)
     .toHaveAttribute('href', '/app/55555555-5555-4555-8555-555555555555/workflow')
+  await expect.element(item.getByText('🐙')).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(trigger).toHaveFocus()
   await expect.element(trigger).toHaveTextContent('7 apps')
   expect(requests.references).toHaveBeenCalledExactlyOnceWith({
     params: { agent_id: createExternalAgentAsset().id },
