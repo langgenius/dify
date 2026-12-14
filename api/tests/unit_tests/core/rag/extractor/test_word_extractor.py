@@ -561,6 +561,26 @@ def test_table_to_markdown_and_parse_helpers(monkeypatch: pytest.MonkeyPatch, lo
     assert extractor._parse_cell(cell, image_map) == "EXT-IMGINT-IMGplain"
 
 
+def test_table_to_markdown_replaces_cell_newlines(local_docx: Path) -> None:
+    """A manual line break in a cell must not split the Markdown table row."""
+    doc = Document()
+    table = doc.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Name"
+    header_paragraph = table.cell(0, 1).paragraphs[0]
+    header_paragraph.add_run("Notes").add_break()
+    header_paragraph.add_run("detail")
+    table.cell(1, 0).text = "A"
+    body_paragraph = table.cell(1, 1).paragraphs[0]
+    body_paragraph.add_run("line1").add_break()
+    body_paragraph.add_run("line2")
+
+    extractor = WordExtractor(str(local_docx))
+    markdown = extractor._table_to_markdown(table, {})
+
+    assert markdown == "| Name | Notes<br>detail |\n| --- | --- |\n| A | line1<br>line2 |"
+    assert len(markdown.splitlines()) == 3
+
+
 def test_parse_docx_reads_real_paragraph_table_order(monkeypatch: pytest.MonkeyPatch) -> None:
     doc = Document()
     doc.add_paragraph("Before table")
