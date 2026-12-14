@@ -7,6 +7,8 @@ from configs import dify_config
 from constants import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from services.errors.file import BlockedFileExtensionError, FileTooLargeError, UnsupportedFileTypeError
 
+_BYTES_PER_MIB = 1024 * 1024
+
 
 @dataclass(frozen=True, slots=True)
 class FileUploadPolicy:
@@ -26,7 +28,7 @@ class FileUploadPolicy:
             limit = self.audio_size_limit_mib
         else:
             limit = self.file_size_limit_mib if default_file_size_limit is None else default_file_size_limit
-        return limit * 1024 * 1024
+        return limit * _BYTES_PER_MIB
 
     def prepare_upload(
         self,
@@ -36,7 +38,11 @@ class FileUploadPolicy:
         allowed_extensions: frozenset[str] | None,
         default_file_size_limit: int | None,
     ) -> tuple[str, str]:
-        """Validate before creating any database or storage artifact."""
+        """Validate the filename and byte count before creating any database or storage artifact.
+
+        Return the normalized name and extension at or below the effective limit.
+        Larger uploads raise FileTooLargeError with that same limit in MiB.
+        """
         extension = os.path.splitext(filename)[1].lstrip(".").lower()
         if any(separator in filename for separator in ("/", "\\")):
             raise ValueError("Filename contains invalid characters")
@@ -46,8 +52,9 @@ class FileUploadPolicy:
             raise BlockedFileExtensionError(f"File extension '.{extension}' is not allowed for security reasons")
         if allowed_extensions is not None and extension not in allowed_extensions:
             raise UnsupportedFileTypeError()
-        if size > self.size_limit(extension=extension, default_file_size_limit=default_file_size_limit):
-            raise FileTooLargeError()
+        limit = self.size_limit(extension=extension, default_file_size_limit=default_file_size_limit)
+        if size > limit:
+            raise FileTooLargeError(f"File size exceeded. The limit is {limit // _BYTES_PER_MIB} MiB.")
         return filename, extension
 
 
