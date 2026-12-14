@@ -178,7 +178,10 @@ class MyScaleVector(BaseVector):
                 metadata = dict(r.get("metadata") or {})
                 dist = r.get("dist")
                 if dist is not None:
-                    metadata["score"] = 1 - dist if order == SortOrder.ASC else dist
+                    if order == SortOrder.ASC:
+                        metadata["score"] = 1 - dist if self._metric.upper() == "COSINE" else 1 / (1 + dist)
+                    else:
+                        metadata["score"] = dist
                 docs.append(
                     Document(
                         page_content=r["text"],
