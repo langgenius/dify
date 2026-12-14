@@ -1,14 +1,13 @@
 'use client'
 
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
 import { useWorkflowStartRun } from '@/app/components/workflow/hooks/use-workflow-start-run'
 import { TEST_RUN_MENU_HOTKEY } from '@/app/components/workflow/hotkeys'
 import { ShortcutKbd } from '@/app/components/workflow/shortcuts/shortcut-kbd'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -54,7 +53,7 @@ const RunMode = ({ text }: RunModeProps) => {
           <>
             <span aria-hidden className="me-1 i-ri-play-large-line size-4" />
             {text ?? t(($) => $['common.run'], { ns: 'workflow' })}
-            <ShortcutKbd hotkey={TEST_RUN_MENU_HOTKEY} textColor="secondary" />
+            <ShortcutKbd hotkey={TEST_RUN_MENU_HOTKEY} />
           </>
         )}
       </button>
@@ -73,4 +72,4 @@ const RunMode = ({ text }: RunModeProps) => {
   )
 }
 
-export default React.memo(RunMode)
+export default memo(RunMode)

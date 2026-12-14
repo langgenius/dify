@@ -7,7 +7,7 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
 import type { Permissions } from '@/app/components/plugins/types'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query'
 import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { FormTypeEnum } from '@/app/components/base/form/types'
@@ -22,17 +22,15 @@ import {
   TaskStatus,
 } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
-import { renderHook } from '@/test/console/render'
-import { createDeferred } from '@/test/deferred'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import {
   normalizeInstalledPluginDetail,
   useInstalledPluginList,
-  useInvalidateInstalledPluginList,
-  useMutationPluginAutoUpgradeSettings,
-  useMutationPluginPermissionSettings,
   usePluginTaskList,
   useRemoveFilteredInstalledPluginPageOnUnmount,
-} from '../use-plugins'
+} from '@/service/use-plugins'
+import { renderHook } from '@/test/console/render'
+import { createDeferred } from '@/test/deferred'
 
 const { mockGet, mockPost, mockRequest } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -41,8 +39,6 @@ const { mockGet, mockPost, mockRequest } = vi.hoisted(() => ({
 }))
 
 vi.mock('@/service/base', () => ({
-  get: mockGet,
-  post: mockPost,
   request: mockRequest,
 }))
 
@@ -60,12 +56,6 @@ mockRequest.mockImplementation(
     })
   },
 )
-
-vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list', () => ({
-  default: () => ({
-    refreshPluginList: vi.fn(),
-  }),
-}))
 
 vi.mock('@/context/permission-state', async () => {
   const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
@@ -478,11 +468,15 @@ describe('plugin setting saves', () => {
     const request = createDeferred<unknown>()
     mockPost.mockReturnValueOnce(request.promise)
     queryClient.setQueryData(permissionKey, admins)
-    const { result } = renderHook(() => useMutationPluginPermissionSettings(), {
-      wrapper: createWrapper(queryClient),
-    })
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          consoleQuery.workspaces.current.plugin.permission.change.post.mutationOptions(),
+        ),
+      { wrapper: createWrapper(queryClient) },
+    )
 
-    act(() => result.current.mutate(everyone))
+    act(() => result.current.mutate({ body: everyone }))
     await waitFor(() => expect(result.current.isPending).toBe(true))
     expect(queryClient.getQueryData(permissionKey)).toEqual(admins)
 
@@ -494,12 +488,16 @@ describe('plugin setting saves', () => {
     const queryClient = createQueryClient()
     mockPost.mockRejectedValueOnce(new Error('permission update failed'))
     queryClient.setQueryData(permissionKey, admins)
-    const { result } = renderHook(() => useMutationPluginPermissionSettings(), {
-      wrapper: createWrapper(queryClient),
-    })
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          consoleQuery.workspaces.current.plugin.permission.change.post.mutationOptions(),
+        ),
+      { wrapper: createWrapper(queryClient) },
+    )
 
     await act(async () => {
-      await result.current.mutateAsync(everyone).catch(() => undefined)
+      await result.current.mutateAsync({ body: everyone }).catch(() => undefined)
     })
 
     expect(queryClient.getQueryData(permissionKey)).toEqual(admins)
@@ -511,15 +509,19 @@ describe('plugin setting saves', () => {
     const second = createDeferred<unknown>()
     mockPost.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     queryClient.setQueryData(permissionKey, admins)
-    const { result } = renderHook(() => useMutationPluginPermissionSettings(), {
-      wrapper: createWrapper(queryClient),
-    })
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          consoleQuery.workspaces.current.plugin.permission.change.post.mutationOptions(),
+        ),
+      { wrapper: createWrapper(queryClient) },
+    )
 
     let saves: Promise<unknown>[] = []
     act(() => {
       saves = [
-        result.current.mutateAsync(everyone).catch(() => undefined),
-        result.current.mutateAsync(noOne).catch(() => undefined),
+        result.current.mutateAsync({ body: everyone }).catch(() => undefined),
+        result.current.mutateAsync({ body: noOne }).catch(() => undefined),
       ]
     })
     await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(2))
@@ -538,12 +540,16 @@ describe('plugin setting saves', () => {
     const second = createDeferred<unknown>()
     mockPost.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     queryClient.setQueryData(permissionKey, admins)
-    const { result } = renderHook(() => useMutationPluginPermissionSettings(), {
-      wrapper: createWrapper(queryClient),
-    })
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          consoleQuery.workspaces.current.plugin.permission.change.post.mutationOptions(),
+        ),
+      { wrapper: createWrapper(queryClient) },
+    )
 
-    const firstSave = result.current.mutateAsync(everyone)
-    const secondSave = result.current.mutateAsync(noOne)
+    const firstSave = result.current.mutateAsync({ body: everyone })
+    const secondSave = result.current.mutateAsync({ body: noOne })
     await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(2))
     // Nothing shows before the server accepts a save, so no earlier value can win over it.
     expect(queryClient.getQueryData(permissionKey)).toEqual(admins)
@@ -569,22 +575,22 @@ describe('plugin setting saves', () => {
       auto_upgrade: autoUpgrade,
     })
     const next = { ...autoUpgrade, upgrade_time_of_day: 3600 }
-    const { result, rerender } = renderHook(
-      ({ category }) => useMutationPluginAutoUpgradeSettings({ category }),
-      {
-        wrapper: createWrapper(queryClient),
-        initialProps: { category: PluginCategoryEnum.model as PluginCategoryEnum },
-      },
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          consoleQuery.workspaces.current.plugin.autoUpgrade.change.post.mutationOptions(),
+        ),
+      { wrapper: createWrapper(queryClient) },
     )
 
-    act(() => result.current.mutate(next))
+    act(() =>
+      result.current.mutate({ body: { category: PluginCategoryEnum.model, auto_upgrade: next } }),
+    )
     await waitFor(() => expect(result.current.isPending).toBe(true))
     expect(queryClient.getQueryData(autoUpgradeKey(PluginCategoryEnum.model))).toEqual({
       category: PluginCategoryEnum.model,
       auto_upgrade: autoUpgrade,
     })
-    // The user moves to another category before the save lands.
-    rerender({ category: PluginCategoryEnum.tool })
 
     await act(async () => request.resolve({}))
     await waitFor(() =>
@@ -917,7 +923,7 @@ describe('useRemoveFilteredInstalledPluginPageOnUnmount', () => {
   })
 })
 
-describe('useInvalidateInstalledPluginList', () => {
+describe('invalidateInstalledPluginList', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -965,12 +971,8 @@ describe('useInvalidateInstalledPluginList', () => {
     })
 
     unmount()
-    const { result } = renderHook(() => useInvalidateInstalledPluginList(), {
-      wrapper: createWrapper(queryClient),
-    })
-
     await act(async () => {
-      await result.current(PluginCategoryEnum.model)
+      await invalidateInstalledPluginList(queryClient, PluginCategoryEnum.model)
     })
 
     const modelCategoryQueries = queryClient
@@ -998,7 +1000,6 @@ describe('useInvalidateInstalledPluginList', () => {
 
     const { result } = renderHook(
       () => ({
-        invalidate: useInvalidateInstalledPluginList(),
         model: useInstalledPluginList({ category: PluginCategoryEnum.model }),
         tool: useInstalledPluginList({ category: PluginCategoryEnum.tool }),
       }),
@@ -1011,7 +1012,7 @@ describe('useInvalidateInstalledPluginList', () => {
     })
 
     await act(async () => {
-      await result.current.invalidate(PluginCategoryEnum.tool)
+      await invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
     })
 
     expect(queryClient.getQueryState(builtInToolsKey)?.isInvalidated).toBe(true)
@@ -1022,15 +1023,45 @@ describe('useInvalidateInstalledPluginList', () => {
     const queryClient = createQueryClient()
     queryClient.setQueryData(providerToolsKey, [])
 
-    const { result } = renderHook(() => useInvalidateInstalledPluginList(), {
-      wrapper: createWrapper(queryClient),
-    })
-
     await act(async () => {
-      await result.current()
+      await invalidateInstalledPluginList(queryClient)
     })
 
     expect(queryClient.getQueryState(providerToolsKey)?.isInvalidated).toBe(true)
+  })
+
+  it('cancels an in-flight first load before invalidating so stale pre-write plugins cannot win', async () => {
+    const queryClient = createQueryClient()
+    const firstLoad = createDeferred<{ plugins: unknown[]; has_more: boolean }>()
+    const freshPlugin = createInstalledPlugin('fresh-tool-plugin', PluginCategoryEnum.tool)
+    const stalePlugin = createInstalledPlugin('stale-tool-plugin', PluginCategoryEnum.tool)
+    mockGet.mockReturnValueOnce(firstLoad.promise).mockResolvedValueOnce({
+      plugins: [freshPlugin],
+      has_more: false,
+    })
+
+    const { result } = renderHook(
+      () => ({
+        list: useInstalledPluginList({ category: PluginCategoryEnum.tool }),
+      }),
+      { wrapper: createWrapper(queryClient) },
+    )
+
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      await invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
+    })
+
+    await act(async () => {
+      firstLoad.resolve({ plugins: [stalePlugin], has_more: false })
+    })
+
+    await waitFor(() => {
+      expect(result.current.list.data?.plugins.map((plugin) => plugin.plugin_id)).toEqual([
+        'fresh-tool-plugin',
+      ])
+    })
   })
 })
 
@@ -1066,7 +1097,7 @@ describe('usePluginTaskList', () => {
           icon: 'gitlab.png',
           labels: {
             en_US: 'GitLab',
-          } as PluginInstallTask['plugins'][number]['labels'],
+          },
           source: PluginSource.marketplace,
         },
       ],
@@ -1212,7 +1243,7 @@ describe('usePluginTaskList', () => {
           icon: 'gitlab.png',
           labels: {
             en_US: 'GitLab',
-          } as PluginInstallTask['plugins'][number]['labels'],
+          },
           source: PluginSource.marketplace,
         },
       ],
@@ -1245,6 +1276,55 @@ describe('usePluginTaskList', () => {
       expect(queryClient.getQueryData(pluginTaskListKey)).toEqual({
         tasks: [startedTask, staleTask],
       })
+    })
+  })
+
+  it('cancels an in-flight first task-list load before invalidating', async () => {
+    const queryClient = createQueryClient()
+    queryClient.setQueryData(
+      consoleQuery.workspaces.current.plugin.permission.fetch.get.queryKey(),
+      {
+        install_permission: PermissionType.admin,
+        debug_permission: PermissionType.admin,
+      },
+    )
+    const firstLoad = createDeferred<{ tasks: PluginInstallTask[] }>()
+    const staleTask: PluginInstallTask = {
+      id: 'task-stale',
+      created_at: '2026-06-04T03:34:59.578653Z',
+      updated_at: '2026-06-04T03:34:59.578653Z',
+      status: TaskStatus.running,
+      total_plugins: 1,
+      completed_plugins: 0,
+      plugins: [],
+    }
+    const freshTask: PluginInstallTask = {
+      id: 'task-fresh',
+      created_at: '2026-06-05T03:34:59.578653Z',
+      updated_at: '2026-06-05T03:34:59.578653Z',
+      status: TaskStatus.success,
+      total_plugins: 1,
+      completed_plugins: 1,
+      plugins: [],
+    }
+    mockGet.mockReturnValueOnce(firstLoad.promise).mockResolvedValueOnce({ tasks: [freshTask] })
+
+    const { result } = renderHook(() => usePluginTaskList(PluginCategoryEnum.tool), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      await result.current.invalidatePluginTasks()
+    })
+
+    await act(async () => {
+      firstLoad.resolve({ tasks: [staleTask] })
+    })
+
+    await waitFor(() => {
+      expect(queryClient.getQueryData(pluginTaskListKey)).toEqual({ tasks: [freshTask] })
     })
   })
 })

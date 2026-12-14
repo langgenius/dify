@@ -123,18 +123,6 @@ HOST=0.0.0.0 PORT=3000 node web/dist/standalone/server.js
 Vinext uses `HOST` for the bind address; Next.js standalone uses `HOSTNAME`.
 Use `start:vinext` for local production testing. See [vinext Node deployment].
 
-## Storybook
-
-This project uses [Storybook] for UI component development.
-
-To start the storybook server, run:
-
-```bash
-pnpm -C web storybook
-```
-
-Open <http://localhost:6006> with your browser to see the result.
-
 ## Lint Code
 
 For VS Code, copy `.vscode/settings.example.json` to `.vscode/settings.json`, or merge it into your existing settings.
@@ -166,7 +154,6 @@ The Dify community can be found on [Discord community], where you can ask questi
 [Next.js]: https://nextjs.org
 [Node.js]: https://nodejs.org
 [React Testing Library]: https://testing-library.com/docs/react-testing-library/intro
-[Storybook]: https://storybook.js.org
 [Vite+]: https://viteplus.dev
 [Vitest]: https://vitest.dev
 [backend setup guide]: ../api/README.md

@@ -6,32 +6,34 @@ import type {
 import type { AgentRosterNodeData } from '../../block-selector/types'
 import type { NodePanelProps } from '../../types'
 import type { AgentV2NodeType } from './types'
-import type { AgentOutputTypeOptionValue } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
+import type { AgentOutputEditTarget } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
+import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createPopoverHandle, Popover } from '@langgenius/dify-ui/popover'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useMutation } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { InheritedTracingSummary } from '@/app/components/app/tracing/inherited-tracing-summary'
 import {
-  createAgentOutputConfig,
   extractAgentOutputNames,
   replaceAgentOutputName,
 } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
-import { useStore } from '@/app/components/workflow/store'
+import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
+import { useNodesReadOnly, useWorkflow } from '@/app/components/workflow/hooks/use-workflow'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { AgentRosterConfigurationPanel } from '@/features/agent-v2/agent-editor/roster-panel'
 import { WorkflowInlineAgentEditor } from '@/features/agent-v2/agent-editor/workflow-panel'
+import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
 import { consoleQuery } from '@/service/console'
 import { useNodeDataUpdate } from '../../hooks/use-node-data-update'
 import useNodeCrud from '../_base/hooks/use-node-crud'
 import { AgentOutputRoutes } from './components/agent-output-routes'
 import { AgentOutputVariables } from './components/agent-output-variables'
-import { OutputEditCard } from './components/agent-output-variables/edit-card'
-import { createDraft, isDefaultOutput } from './components/agent-output-variables/utils'
+import { TaskOutputEditorContent } from './components/agent-output-variables/task-output-editor'
 import { AgentRosterField } from './components/agent-roster-field'
 import { AgentSessionContinuityField } from './components/agent-session-continuity-field'
 import { AgentTaskField } from './components/agent-task-field'
@@ -50,75 +52,6 @@ import {
 } from './output-variables'
 import { hasValidInlineAgentBinding } from './types'
 
-function FloatingOutputEditor({
-  agentTask,
-  editOutputName,
-  editOutputRequestKey,
-  editOutputType,
-  outputs,
-  position,
-  onCancel,
-  onChange,
-}: {
-  agentTask?: string
-  editOutputName?: string
-  editOutputRequestKey?: number
-  editOutputType?: AgentOutputTypeOptionValue
-  outputs: DeclaredOutputConfig[]
-  position?: { left: number; top: number }
-  onCancel: () => void
-  onChange: (outputs: DeclaredOutputConfig[], agentTask?: string) => void
-}) {
-  if (!editOutputName || !position || typeof document === 'undefined') return null
-
-  const outputIndex = outputs.findIndex((output) => output.name === editOutputName)
-  const existingOutput = outputs[outputIndex]
-  if (existingOutput && isDefaultOutput(existingOutput)) return null
-
-  const output =
-    existingOutput ?? createAgentOutputConfig(editOutputName, editOutputType ?? 'string')
-  const isExistingOutput = !!existingOutput
-
-  return createPortal(
-    <div
-      className="fixed w-100"
-      style={{
-        left: position.left,
-        top: position.top,
-      }}
-    >
-      <OutputEditCard
-        key={`${editOutputRequestKey ?? 0}-${output.name}`}
-        editingIndex={isExistingOutput ? outputIndex : undefined}
-        existingOutputs={outputs}
-        reservedNames={AGENT_V2_RESERVED_OUTPUT_NAMES}
-        state={{
-          ...(isExistingOutput ? { outputIndex } : {}),
-          draft: createDraft(output),
-        }}
-        onCancel={onCancel}
-        onConfirm={(nextOutput) => {
-          const currentAgentTask = agentTask || ''
-          const nextAgentTask =
-            nextOutput.name !== editOutputName &&
-            extractAgentOutputNames(currentAgentTask).has(editOutputName)
-              ? replaceAgentOutputName(currentAgentTask, editOutputName, nextOutput.name)
-              : undefined
-
-          onChange(
-            isExistingOutput
-              ? outputs.map((item, index) => (index === outputIndex ? nextOutput : item))
-              : [...outputs.filter((output) => output.name !== editOutputName), nextOutput],
-            nextAgentTask,
-          )
-          onCancel()
-        }}
-      />
-    </div>,
-    document.body,
-  )
-}
-
 export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const { t } = useTranslation(['workflowAgent', 'agentRoster'])
   const { inputs, setInputs } = useNodeCrud<AgentV2NodeType>(id, data)
@@ -128,14 +61,12 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const [isInlineAgentPanelOpenedFromTrigger, setIsInlineAgentPanelOpenedFromTrigger] =
     useState(false)
   const [isSaveToRosterDialogOpen, setIsSaveToRosterDialogOpen] = useState(false)
-  const [editingOutputFromTask, setEditingOutputFromTask] = useState<{
-    name: string
-    outputType: AgentOutputTypeOptionValue
-    position: { left: number; top: number }
-    requestKey: number
-  } | null>(null)
   const [isOutputVariablesCollapsed, setIsOutputVariablesCollapsed] = useState(true)
   const { handleNodeDataUpdate, handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
+  const { removeBranchEdges } = useEdgesInteractions()
+  const { removeUsedVarInNodes } = useWorkflow()
+  const { nodesReadOnly } = useNodesReadOnly()
+  const [outputEditHandle] = useState(() => createPopoverHandle<AgentOutputEditTarget>())
   const openInlineAgentPanelNodeId = useStore((state) => state.openInlineAgentPanelNodeId)
   const setOpenInlineAgentPanelNodeId = useStore((state) => state.setOpenInlineAgentPanelNodeId)
   const resource = useAtomValue(editorResourceAtom)
@@ -163,6 +94,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const isInlineAgentReady = hasValidInlineAgentBinding(inputs)
   const isInlineAgentPending =
     inputs.agent_binding?.binding_type === 'inline_agent' && !isInlineAgentReady
+  const taskReadOnly = nodesReadOnly || isInlineAgentPending
   const rosterAgentQuery = useAgentRosterDetail(rosterAgentId)
   const inlineAgentQuery = useWorkflowInlineAgentDetail(id, sourceInlineAgentId, {
     pollUntilReady: isInlineAgentReady,
@@ -298,6 +230,46 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
       )
     },
     [handleNodeDataUpdateWithSyncDraft, id, inputs, setOpenInlineAgentPanelNodeId],
+  )
+
+  const handleExternalChange = useCallback(
+    (agent: ExternalAgentWorkflowPreviewAgent) => {
+      if (resource.kind !== 'app') return
+      setIsRosterAgentPanelOpen(false)
+      setOpenInlineAgentPanelNodeId(undefined)
+      const current = inputsRef.current
+      const external = createExternalAgentWorkflowPreviewData(agent)
+      if (current.agent_output_routes?.enabled) {
+        removeUsedVarInNodes([id, 'switch'])
+        removeBranchEdges(id, current.agent_output_routes.routes?.map((route) => route.id) ?? [])
+      }
+      handleNodeDataUpdateWithSyncDraft(
+        {
+          id,
+          data: {
+            ...external,
+            agent_task: current.agent_task ?? '',
+            agent_output_routes: undefined,
+            _targetBranches: [],
+            default_value: undefined,
+            retry_config: undefined,
+            agent_roster: undefined,
+            _openInlineAgentPanel: undefined,
+            _singleRunningStatus: undefined,
+            _isSingleRun: undefined,
+          },
+        },
+        { sync: true, notRefreshWhenSyncError: true },
+      )
+    },
+    [
+      handleNodeDataUpdateWithSyncDraft,
+      id,
+      removeBranchEdges,
+      removeUsedVarInNodes,
+      resource,
+      setOpenInlineAgentPanelNodeId,
+    ],
   )
 
   const handleRosterCopySuccess = useCallback(
@@ -616,39 +588,8 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
     [handleNodeDataUpdateWithSyncDraft, id, promptOutputNamesRef],
   )
 
-  const handleEditTaskOutput = useCallback(
-    (name: string, outputType: AgentOutputTypeOptionValue) => {
-      setIsOutputVariablesCollapsed(false)
-      const panelRect = drawerPortalContainerRef.current?.getBoundingClientRect()
-      const editorWidth = 400
-      const gap = 24
-      const position = {
-        left: Math.max(16, (panelRect?.left ?? 0) - editorWidth - gap),
-        top: Math.max(16, (panelRect?.top ?? 0) + 144),
-      }
-
-      setEditingOutputFromTask((current) => ({
-        name,
-        outputType,
-        position,
-        requestKey: (current?.requestKey ?? 0) + 1,
-      }))
-    },
-    [],
-  )
-
   return (
     <div ref={drawerPortalContainerRef} className="relative pt-2">
-      <FloatingOutputEditor
-        agentTask={inputs.agent_task}
-        editOutputName={editingOutputFromTask?.name}
-        editOutputRequestKey={editingOutputFromTask?.requestKey}
-        editOutputType={editingOutputFromTask?.outputType}
-        outputs={declaredOutputs}
-        position={editingOutputFromTask?.position}
-        onCancel={() => setEditingOutputFromTask(null)}
-        onChange={handleDeclaredOutputsChange}
-      />
       {inlineAgentResource && inlineAgent && (
         <SaveInlineAgentToRosterDialog
           resource={inlineAgentResource}
@@ -709,6 +650,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
           portalContainerRef={drawerPortalContainerRef}
           showPanelDetailActions={!isInlineAgentReady && !isInlineAgentPending}
           onChange={handleRosterChange}
+          onSelectExternal={resource.kind === 'app' ? handleExternalChange : undefined}
           onMakeCopy={rosterAgentId ? handleMakeRosterCopy : undefined}
           onPanelOpenChange={handleAgentPanelOpenChange}
           onRetry={isInlineAgentLoadError ? () => void inlineAgentQuery.refetch() : undefined}
@@ -725,15 +667,18 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         >
           <AgentTaskField
             id={id}
-            data={inputs}
+            value={inputs.agent_task || ''}
             outputs={declaredOutputs}
             onChange={handleTaskChange}
-            onEditOutput={handleEditTaskOutput}
+            readOnly={taskReadOnly}
+            outputEditHandle={taskReadOnly ? undefined : outputEditHandle}
+            reservedOutputNames={AGENT_V2_RESERVED_OUTPUT_NAMES}
             onOutputsChange={handleDeclaredOutputsChange}
           />
           {isChatflow && <AgentSessionContinuityField id={id} data={inputs} />}
           <AgentOutputRoutes id={id} data={inputs} />
           <AgentOutputVariables
+            disabled={taskReadOnly}
             collapsed={isOutputVariablesCollapsed}
             outputs={declaredOutputs}
             onCollapse={setIsOutputVariablesCollapsed}
@@ -746,6 +691,22 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
           />
         )}
       </div>
+      {!taskReadOnly && (
+        <Popover handle={outputEditHandle}>
+          {({ payload }) =>
+            payload && (
+              <TaskOutputEditorContent
+                target={payload}
+                outputs={declaredOutputs}
+                task={inputs.agent_task ?? ''}
+                reservedNames={AGENT_V2_RESERVED_OUTPUT_NAMES}
+                onClose={() => outputEditHandle.close()}
+                onSave={handleDeclaredOutputsChange}
+              />
+            )
+          }
+        </Popover>
+      )}
     </div>
   )
 }

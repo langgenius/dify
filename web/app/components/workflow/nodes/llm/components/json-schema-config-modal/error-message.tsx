@@ -1,13 +1,13 @@
-import type { FC } from 'react'
+import type { HTMLAttributes } from 'react'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 
 type ErrorMessageProps = {
   message: string
-} & React.HTMLAttributes<HTMLDivElement>
+} & HTMLAttributes<HTMLDivElement>
 
-const ErrorMessage: FC<ErrorMessageProps> = ({ message, className }) => {
+const ErrorMessage = ({ message, className }: ErrorMessageProps) => {
   return (
     <Alert type="error" role="note" className={cn('mt-1', className)}>
       <AlertTitle className="whitespace-pre-line">
@@ -17,4 +17,4 @@ const ErrorMessage: FC<ErrorMessageProps> = ({ message, className }) => {
   )
 }
 
-export default React.memo(ErrorMessage)
+export default memo(ErrorMessage)

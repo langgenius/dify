@@ -8,6 +8,7 @@
   "operation.pickDate": "Tanggal Pilih",
   "picker.chooseMonthAndYear": "Pilih bulan dan tahun",
   "picker.endDate": "Tanggal akhir",
+  "picker.from": "Dari",
   "picker.hour": "Jam",
   "picker.minute": "Menit",
   "picker.month": "Bulan",
@@ -17,6 +18,7 @@
   "picker.required": "Pilih nilai.",
   "picker.requiredLabel": "Wajib",
   "picker.startDate": "Tanggal mulai",
+  "picker.to": "Sampai",
   "picker.unavailable": "Tanggal atau waktu ini tidak tersedia.",
   "picker.year": "Tahun",
   "title.pickTime": "Waktu Pilih"

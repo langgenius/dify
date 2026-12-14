@@ -1,7 +1,7 @@
 import type { Datasource } from '../../test-run/types'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { selectPipelineStepParameters } from '@/app/components/rag-pipeline/utils/query-select'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
@@ -42,4 +42,4 @@ const DataSource = ({ onSelect: setDatasource, dataSourceNodeId }: DatasourcePro
   )
 }
 
-export default React.memo(DataSource)
+export default memo(DataSource)

@@ -15,14 +15,14 @@ from models.human_input_contracts import HumanInputFormFactory, PauseFormSnapsho
 from models.tool_runtime_contracts import WorkflowToolQueries
 from models.workflow import WorkflowAppLogCreatedFrom, WorkflowNodeExecutionTriggeredFrom
 from services.human_input.ports import HumanInputFormReader
-from services.knowledge.retrieval.ports import DatasetRetrievalFactory
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.tools.provider_queries import ToolProviders
 from services.workflow.contracts import WorkflowSnapshot
 from services.workflow.execution.node_queries import ConversationHistory, DatasourceCredentials, RetrieverAttachments
 
 if TYPE_CHECKING:
-    from core.repositories.factory import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
     from core.workflow.nodes.human_input.pause_reason import PauseReason
+    from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 
 
 class PauseReasonResolver(Protocol):
@@ -88,7 +88,7 @@ class WorkflowRuntime(Protocol):
     @property
     def history(self) -> ConversationHistory: ...
     @property
-    def retrieval(self) -> DatasetRetrievalFactory: ...
+    def retrieval(self) -> KnowledgeRetriever: ...
     @property
     def attachments(self) -> RetrieverAttachments: ...
     @property

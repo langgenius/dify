@@ -14,7 +14,7 @@ const modelList = vi.hoisted(() => vi.fn<() => Promise<{ data: ProviderWithModel
 vi.mock(
   '@/app/components/header/account-setting/model-provider-page/provider-added-card/use-credential-panel-state',
   () => ({
-    useCredentialPanelState: () => ({ variant: 'api-unavailable', hasCredentials: false }),
+    useCredentialPanel: () => ({ variant: 'api-unavailable', hasCredentials: false }),
   }),
 )
 

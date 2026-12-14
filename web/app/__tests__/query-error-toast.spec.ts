@@ -235,7 +235,7 @@ describe('mutation cache error toasts', () => {
     vi.mocked(toast.error).mockClear()
   })
 
-  const mutate = (error: unknown, meta?: { errorToast?: false; errorMessage?: string }) =>
+  const mutate = (error: Error, meta?: { errorToast?: false; errorMessage?: string }) =>
     queryClient
       .getMutationCache()
       .build(queryClient, { mutationFn: () => Promise.reject(error), meta })

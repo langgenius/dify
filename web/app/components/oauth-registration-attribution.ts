@@ -1,3 +1,4 @@
+import type { RegistrationEntryMode } from './base/amplitude/registration-session-state'
 import Cookies from 'js-cookie'
 import { sendGAEvent } from '@/utils/gtag'
 import {
@@ -11,6 +12,12 @@ import {
 } from './base/amplitude/registration-tracking'
 
 export const OAUTH_NEW_USER_PARAM = 'oauth_new_user'
+
+export const removeOAuthNewUserParam = () => {
+  const url = new URL(window.location.href)
+  url.searchParams.delete(OAUTH_NEW_USER_PARAM)
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+}
 
 type SearchParamReader = {
   get: (name: string) => string | null
@@ -54,7 +61,10 @@ export const readOAuthRegistrationAttribution = ({
   return normalizeRegistrationAttribution(Object.keys(merged).length ? merged : null)
 }
 
-export const reportOAuthRegistrationIfNewUser = (searchParams: SearchParamReader) => {
+export const reportOAuthRegistrationIfNewUser = (
+  searchParams: SearchParamReader,
+  entryMode: RegistrationEntryMode = 'console',
+) => {
   if (searchParams.get(OAUTH_NEW_USER_PARAM) !== 'true') return false
 
   const utmInfo = readOAuthRegistrationAttribution({
@@ -66,8 +76,13 @@ export const reportOAuthRegistrationIfNewUser = (searchParams: SearchParamReader
     sendGAEvent(eventName, {
       method: 'oauth',
       ...utmInfo,
+      entry_mode: entryMode,
     })
     markOAuthRegistrationGASent()
   }
-  return rememberRegistrationSuccess({ method: 'oauth', utmInfo })
+  return rememberRegistrationSuccess({
+    method: 'oauth',
+    utmInfo,
+    ...(entryMode === 'end_user' && { entryMode }),
+  })
 }

@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, repair_messages
 
 from dify_agent.runtime.context import Deps
 
@@ -25,7 +25,11 @@ class Capability(AbstractCapability[Deps]):
         self.name = name
 
     def load_messages(self, deps: Deps) -> list[ModelMessage]:
-        return State.model_validate(deps.layers[self.name]["state"]).messages
+        """Close unanswered calls from an interrupted run before accepting the next user prompt."""
+        messages = State.model_validate(deps.layers[self.name]["state"]).messages
+        if messages and messages[-1].state == "interrupted":
+            return repair_messages(messages)
+        return messages
 
     def save_messages(self, deps: Deps, messages: Sequence[ModelMessage], *, interrupted: bool = False) -> None:
         """Save captured history, retaining the native interruption state.

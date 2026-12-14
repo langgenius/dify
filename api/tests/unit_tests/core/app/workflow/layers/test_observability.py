@@ -1,3 +1,15 @@
+"""
+Tests for ObservabilityLayer.
+
+Test coverage:
+- Initialization and enable/disable logic
+- Node span lifecycle (start, end, error handling)
+- Parser integration (default, tool, LLM, and retrieval parsers)
+- Result event parameter extraction (inputs/outputs)
+- Graph lifecycle management
+- Disabled mode behavior
+"""
+
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
@@ -18,66 +30,6 @@ from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import RuntimeState, VariablePool
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.workflow_test_utils import build_test_graph_init_params
-
-
-class TestObservabilityLayerExtraCases:
-    class TestObservabilityLayerExtras:
-        def test_init_tracer_disables_when_get_tracer_fails(
-            self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-        ):
-            apply_config_overrides(monkeypatch, ENABLE_OTEL=True)
-            monkeypatch.setattr("core.app.workflow.layers.observability.is_instrument_flag_enabled", lambda: False)
-
-            def _raise(*_args, **_kwargs):
-                raise RuntimeError("tracer init failed")
-
-            monkeypatch.setattr("core.app.workflow.layers.observability.get_tracer", _raise)
-
-            layer = ObservabilityLayer()
-
-            assert layer._is_disabled is True
-            assert layer._tracer is None
-            assert "Failed to get OpenTelemetry tracer" in caplog.text
-
-        def test_node_run_context_skips_without_execution_id(self):
-            layer = ObservabilityLayer()
-            layer._is_disabled = False
-            calls: list[str] = []
-            layer._tracer = SimpleNamespace(start_span=lambda *_args, **_kwargs: calls.append("called"))
-
-            with layer.node_run_context(SimpleNamespace(execution_id=None, title="node", id="node")):
-                assert calls == []
-
-            assert calls == []
-
-        def test_node_runs_when_span_creation_fails(self, caplog: pytest.LogCaptureFixture):
-            layer = ObservabilityLayer()
-            layer._is_disabled = False
-
-            def _raise(*_args, **_kwargs):
-                raise RuntimeError("start failed")
-
-            layer._tracer = SimpleNamespace(start_span=_raise)
-
-            node_executed = False
-            with layer.node_run_context(SimpleNamespace(execution_id="exec", title="node", id="node")):
-                node_executed = True
-
-            assert node_executed
-            assert "start failed" in caplog.text
-
-
-"""
-Tests for ObservabilityLayer.
-
-Test coverage:
-- Initialization and enable/disable logic
-- Node span lifecycle (start, end, error handling)
-- Parser integration (default, tool, LLM, and retrieval parsers)
-- Result event parameter extraction (inputs/outputs)
-- Graph lifecycle management
-- Disabled mode behavior
-"""
 
 
 class TestObservabilityCases:
@@ -497,3 +449,164 @@ class TestObservabilityCases:
 
             spans = memory_span_exporter.get_finished_spans()
             assert len(spans) == 0
+
+
+class TestObservabilityLayerExtraCases:
+    class TestObservabilityLayerExtras:
+        def test_init_tracer_disables_when_get_tracer_fails(
+            self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+        ):
+            apply_config_overrides(monkeypatch, ENABLE_OTEL=True)
+            monkeypatch.setattr("core.app.workflow.layers.observability.is_instrument_flag_enabled", lambda: False)
+
+            def _raise(*_args, **_kwargs):
+                raise RuntimeError("tracer init failed")
+
+            monkeypatch.setattr("core.app.workflow.layers.observability.get_tracer", _raise)
+
+            layer = ObservabilityLayer()
+
+            assert layer._is_disabled is True
+            assert layer._tracer is None
+            assert "Failed to get OpenTelemetry tracer" in caplog.text
+
+        def test_node_run_context_skips_without_execution_id(self):
+            layer = ObservabilityLayer()
+            layer._is_disabled = False
+            calls: list[str] = []
+            layer._tracer = SimpleNamespace(start_span=lambda *_args, **_kwargs: calls.append("called"))
+
+            with layer.node_run_context(SimpleNamespace(execution_id=None, title="node", id="node")):
+                assert calls == []
+
+            assert calls == []
+
+        def test_node_runs_when_span_creation_fails(self, caplog: pytest.LogCaptureFixture):
+            layer = ObservabilityLayer()
+            layer._is_disabled = False
+
+            def _raise(*_args, **_kwargs):
+                raise RuntimeError("start failed")
+
+            layer._tracer = SimpleNamespace(start_span=_raise)
+
+            node_executed = False
+            with layer.node_run_context(SimpleNamespace(execution_id="exec", title="node", id="node")):
+                node_executed = True
+
+            assert node_executed
+            assert "start failed" in caplog.text
+
+
+@pytest.mark.usefixtures("mock_is_instrument_flag_enabled_true", "tracer_provider_with_memory_exporter")
+def test_instrument_flag_enables_workflow_node_spans(memory_span_exporter, config_overrides, monkeypatch):
+    config_overrides(ENABLE_OTEL=False, GRAPH_ENGINE_MAX_WORKERS=1)
+    monkeypatch.setattr("core.workflow.workflow_entry.is_instrument_flag_enabled", lambda: True)
+    state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
+    node = StartNode(
+        node_id="start",
+        data=StartNodeData(title="Start", variables=[]),
+        init_params=build_test_graph_init_params(),
+        runtime_state=state,
+    )
+    entry = WorkflowEntry(
+        graph_config={},
+        graph=Graph.new().add_root(node).build(),
+        call_depth=0,
+        graph_runtime_state=state,
+    )
+
+    events = list(entry.run())
+
+    assert isinstance(events[-1], GraphRunSucceededEvent)
+    spans = memory_span_exporter.get_finished_spans()
+    assert [span.name for span in spans] == [node.title]
+
+
+def test_safe_json_dumps_masks_sensitive_segments_and_mapping_proxies() -> None:
+    import json
+    from types import MappingProxyType
+
+    from extensions.otel.parser.base import safe_json_dumps
+    from graphon.variables import SecretSegment, SecretVariable, SegmentGroup, StringSegment
+
+    raw_secret = "sk-live-secret-123456"
+    secret_segment = SecretSegment(value=raw_secret)
+    secret_variable = SecretVariable(name="api_key", value=raw_secret)
+    secret_group = SegmentGroup(value=[StringSegment(value="Bearer "), secret_variable])
+
+    class _FallbackObj:
+        def __str__(self) -> str:
+            return "fallback-repr"
+
+    payload = MappingProxyType(
+        {
+            "segment": secret_segment,
+            "variable": secret_variable,
+            "group": secret_group,
+            "nested": MappingProxyType({"token": secret_segment}),
+            "plain": StringSegment(value="hello"),
+            "fallback": _FallbackObj(),
+        }
+    )
+
+    serialized = safe_json_dumps(payload)
+
+    assert raw_secret not in serialized
+    assert json.loads(serialized) == {
+        "segment": secret_segment.log,
+        "variable": secret_variable.log,
+        "group": f"Bearer {secret_variable.log}",
+        "nested": {"token": secret_segment.log},
+        "plain": "hello",
+        "fallback": "fallback-repr",
+    }
+
+
+@pytest.mark.usefixtures("mock_is_instrument_flag_enabled_false", "tracer_provider_with_memory_exporter")
+def test_otel_parsers_mask_sensitive_segments(
+    config_overrides,
+    memory_span_exporter,
+    mock_start_node,
+    mock_retrieval_node,
+    mock_result_event,
+) -> None:
+    import json
+
+    from graphon.node_events import NodeRunResult
+    from graphon.variables import SecretSegment, SecretVariable, SegmentGroup, StringSegment
+
+    config_overrides(ENABLE_OTEL=True)
+    raw_secret = "sk-live-secret-123456"
+    secret = SecretVariable(name="token", value=raw_secret)
+    group = SegmentGroup(value=[StringSegment(value="Bearer "), SecretSegment(value=raw_secret)])
+
+    layer = ObservabilityLayer()
+    layer.on_graph_start()
+
+    mock_result_event.node_run_result = NodeRunResult(
+        inputs={"auth": group},
+        outputs={"token": secret},
+        process_data={},
+        metadata={},
+    )
+    with layer.node_run_context(mock_start_node):
+        layer.on_node_run_end(mock_start_node, None, mock_result_event)
+
+    mock_result_event.node_run_result = NodeRunResult(
+        inputs={"query": secret},
+        outputs={},
+        process_data={},
+        metadata={},
+    )
+    with layer.node_run_context(mock_retrieval_node):
+        layer.on_node_run_end(mock_retrieval_node, None, mock_result_event)
+
+    start_span, retrieval_span = memory_span_exporter.get_finished_spans()
+    assert json.loads(str(start_span.attributes["input.value"])) == {"auth": f"Bearer {secret.log}"}
+    assert json.loads(str(start_span.attributes["output.value"])) == {"token": secret.log}
+    assert retrieval_span.attributes["retrieval.query"] == secret.log
+    assert json.loads(str(retrieval_span.attributes["input.value"])) == {"query": secret.log}
+    for span in (start_span, retrieval_span):
+        for attr_value in span.attributes.values():
+            assert raw_secret not in str(attr_value)

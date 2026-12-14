@@ -10,7 +10,6 @@ import { useSnippetDraftStore } from '../../draft-store'
 import { useNodesSyncDraft } from '../use-nodes-sync-draft'
 
 const mockRefreshDraft = vi.fn()
-const mockPostWithKeepalive = vi.fn()
 const mockSyncDraftWorkflow = vi.fn()
 
 // Rejections pass through the console link's contract error validation, as in production.
@@ -30,16 +29,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleClient: { snippets: { bySnippetId: { workflows: { draft: { post } } } } },
   }
 })
-
-vi.mock('@/service/fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/fetch')>()),
-  postWithKeepalive: (...args: unknown[]) => mockPostWithKeepalive(...args),
-}))
-
-vi.mock('@/config', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/config')>()),
-  API_PREFIX: '/api',
-}))
 
 vi.mock('../use-snippet-refresh-draft', () => ({
   useSnippetRefreshDraft: () => ({
@@ -233,18 +222,24 @@ describe('snippet/use-nodes-sync-draft', () => {
     expect(store.getState().syncWorkflowDraftHash).toBe('next-hash')
   })
 
-  it('should send input_fields together with graph on page close', () => {
+  it('should send input_fields together with graph on page close', async () => {
     const { result } = renderSnippetDraftSync()
 
-    act(() => {
+    await act(async () => {
       result.current.syncWorkflowDraftWhenPageClose()
     })
 
-    expect(mockPostWithKeepalive).toHaveBeenCalledWith('/api/snippets/snippet-1/workflows/draft', {
-      graph: savedGraph,
-      input_fields: [createInputField('topic')],
-      hash: 'draft-hash',
-    })
+    expect(mockSyncDraftWorkflow).toHaveBeenCalledExactlyOnceWith(
+      {
+        params: { snippet_id: 'snippet-1' },
+        body: {
+          graph: savedGraph,
+          input_fields: [createInputField('topic')],
+          hash: 'draft-hash',
+        },
+      },
+      { context: { keepalive: true } },
+    )
   })
 
   it('does not persist the draft while the canvas is read-only', async () => {
@@ -257,6 +252,5 @@ describe('snippet/use-nodes-sync-draft', () => {
     })
 
     expect(mockSyncDraftWorkflow).not.toHaveBeenCalled()
-    expect(mockPostWithKeepalive).not.toHaveBeenCalled()
   })
 })

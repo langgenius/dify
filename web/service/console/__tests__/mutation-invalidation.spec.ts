@@ -63,7 +63,8 @@ function mutate(client: QueryClient, spec: MutationSpec) {
   return observer.mutate(undefined)
 }
 
-const appsListKey = () => consoleQuery.apps.get.queryKey({ input: { query: { page: 1 } } })
+const appsListKey = (): QueryKey =>
+  consoleQuery.apps.get.queryKey({ input: { query: { page: 1 } } })
 const appDetailKey = (): QueryKey =>
   consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: 'app-1' } } })
 const datasetsListKey = () => consoleQuery.datasets.get.queryKey({ input: { query: {} } })
@@ -103,6 +104,43 @@ describe('mutation invalidation fallback', () => {
     expect(datasets).toHaveBeenCalledTimes(1)
   })
 
+  it('refreshes the account and workspace reads after first workspace activation', async () => {
+    const client = createClient()
+    const profile = await mountQuery(client, consoleQuery.account.profile.get.queryKey())
+    const workspaces = await mountQuery(client, consoleQuery.workspaces.get.queryKey())
+    const current = await mountQuery(client, consoleQuery.workspaces.current.summary.get.queryKey())
+    const features = await mountQuery(client, featuresKey())
+    const datasets = await mountQuery(client, datasetsListKey())
+    const { mutationKey, meta } = consoleQuery.workspaces.activate.post.mutationOptions()
+
+    await mutate(client, { mutationKey, meta })
+
+    await vi.waitFor(() => {
+      expect(profile).toHaveBeenCalledTimes(2)
+      expect(workspaces).toHaveBeenCalledTimes(2)
+      expect(current).toHaveBeenCalledTimes(2)
+      expect(features).toHaveBeenCalledTimes(2)
+    })
+    expect(datasets).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not delay or duplicate app refreshes while checking test credentials', async () => {
+    const client = createClient()
+    const app = await mountQuery(client, appDetailKey())
+    const preflight = createDeferred<string>()
+    const { mutationKey, meta } =
+      consoleQuery.apps.byAppId.workflows.draft.testCredentials.preflight.post.mutationOptions()
+    const check = mutate(client, { mutationKey, meta, mutationFn: () => preflight.promise })
+
+    await mutate(client, { mutationKey: renameApp() })
+    await vi.waitFor(() => expect(app).toHaveBeenCalledTimes(2))
+
+    preflight.resolve('ready')
+    await check
+    await settle()
+    expect(app).toHaveBeenCalledTimes(2)
+  })
+
   it('does not hold the mutation until the refresh lands', async () => {
     const client = createClient()
     const refetch = createDeferred<string>()
@@ -128,7 +166,7 @@ describe('mutation invalidation fallback', () => {
       mutationKey: renameApp(),
       onSuccess: () => {
         tick()
-        client.setQueryData<unknown>(appsListKey() as QueryKey, 'patched row')
+        client.setQueryData(appsListKey(), 'patched row')
       },
     })
     await settle()
@@ -196,7 +234,7 @@ describe('mutation invalidation fallback', () => {
     const queryFn = vi.fn(async ({ pageParam }: { pageParam: number }) => `page ${pageParam}`)
     const observer = new InfiniteQueryObserver(client, {
       queryKey: appsListKey(),
-      queryFn: queryFn as never,
+      queryFn,
       initialPageParam: 1,
       getNextPageParam: (_last: unknown, pages: unknown[]) => pages.length + 1,
     })
@@ -286,6 +324,68 @@ describe('mutation invalidation fallback', () => {
     expect(
       (options as { meta?: { invalidateAfterWrites?: false } }).meta?.invalidateAfterWrites,
     ).toBe(false)
+  })
+
+  it("does not refetch a deleted record's own queries and drops the unobserved ones", async () => {
+    const client = createClient()
+    const appsList = await mountQuery(client, appsListKey())
+    const deletedApp = await mountQuery(client, appDetailKey())
+    const deletedTriggers = await mountQuery(
+      client,
+      consoleQuery.apps.byAppId.triggers.get.queryKey({ input: { params: { app_id: 'app-1' } } }),
+    )
+    const otherApp = await mountQuery(
+      client,
+      consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: 'app-2' } } }),
+    )
+    const unobservedKey: QueryKey = consoleQuery.apps.byAppId.workflows.publish.get.queryKey({
+      input: { params: { app_id: 'app-1' } },
+    })
+    client.setQueryData(unobservedKey, { id: 'published' })
+
+    const observer = new MutationObserver<unknown, Error, { params: Record<string, string> }>(
+      client,
+      {
+        mutationKey: consoleQuery.apps.byAppId.delete.mutationKey(),
+        mutationFn: async () => undefined,
+      },
+    )
+    await observer.mutate({ params: { app_id: 'app-1' } })
+    await settle()
+
+    expect(appsList).toHaveBeenCalledTimes(2)
+    expect(otherApp).toHaveBeenCalledTimes(2)
+    expect(deletedApp).toHaveBeenCalledTimes(1)
+    expect(deletedTriggers).toHaveBeenCalledTimes(1)
+    expect(client.getQueryState(appDetailKey())?.isInvalidated).toBe(false)
+    expect(client.getQueryCache().find({ queryKey: unobservedKey, exact: true })).toBeUndefined()
+  })
+
+  it('keeps refreshing the parent record after deleting one of its children', async () => {
+    const client = createClient()
+    const datasetKey = consoleQuery.datasets.byDatasetId.get.queryKey({
+      input: { params: { dataset_id: 'ds-1' } },
+    })
+    const dataset = await mountQuery(client, datasetKey)
+    const deletedDocument = await mountQuery(
+      client,
+      consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.queryKey({
+        input: { params: { dataset_id: 'ds-1', document_id: 'doc-1' } },
+      }),
+    )
+
+    const observer = new MutationObserver<unknown, Error, { params: Record<string, string> }>(
+      client,
+      {
+        mutationKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.delete.mutationKey(),
+        mutationFn: async () => undefined,
+      },
+    )
+    await observer.mutate({ params: { dataset_id: 'ds-1', document_id: 'doc-1' } })
+    await settle()
+
+    expect(dataset).toHaveBeenCalledTimes(2)
+    expect(deletedDocument).toHaveBeenCalledTimes(1)
   })
 
   it('refreshes the domains a policy declares in alsoInvalidate', async () => {
@@ -474,7 +574,7 @@ describe('mutation invalidation fallback', () => {
       new MutationObserver(
         client,
         consoleQuery.rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.preview.post.mutationOptions(
-          { mutationFn: preview as never },
+          { mutationFn: preview },
         ),
       )
         .mutate({ params: { pipeline_id: 'pipeline-1', node_id: 'node-1' }, body: {} } as never)
@@ -507,6 +607,12 @@ describe('mutation invalidation fallback', () => {
           input: { params: { pipeline_id: 'pipeline-1' } },
         }),
       )
+      const documents = await mountQuery(
+        client,
+        consoleQuery.datasets.byDatasetId.documents.get.queryKey({
+          input: { params: { dataset_id: 'dataset-1' } },
+        }),
+      )
 
       await new MutationObserver(
         client,
@@ -521,6 +627,7 @@ describe('mutation invalidation fallback', () => {
 
       // A preview only computes chunks; refetching the pipeline would reset the edited form.
       expect(published).toHaveBeenCalledTimes(calls)
+      expect(documents).toHaveBeenCalledTimes(calls)
     },
   )
 
@@ -581,10 +688,10 @@ describe('mutation invalidation with console policies', () => {
     const observer = new MutationObserver(
       client,
       consoleQuery.apps.byAppId.workflows.publish.post.mutationOptions({
-        mutationFn: async () => ({ result: 'success', created_at: 1 }) as never,
+        mutationFn: async () => ({ result: 'success', created_at: 1 }),
       }),
     )
-    await observer.mutate({ params: { app_id: 'app-1' }, body: {} } as never)
+    await observer.mutate({ params: { app_id: 'app-1' }, body: {} })
     await settle()
 
     expect(agents).toHaveBeenCalledTimes(2)
@@ -604,7 +711,7 @@ describe('mutation invalidation with console policies', () => {
     })
     client.setQueryData(detailKey, skill as never)
     const search = vi.fn(async () => ({ data: search.mock.calls.length === 1 ? [skill] : [] }))
-    const observer = new QueryObserver(client, { queryKey: searchKey, queryFn: search as never })
+    const observer = new QueryObserver(client, { queryKey: searchKey, queryFn: search })
     cleanups.push(observer.subscribe(() => undefined))
     await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true))
     tick()
@@ -614,7 +721,7 @@ describe('mutation invalidation with console policies', () => {
       consoleQuery.workspaces.current.skills.bySkillId.patch.mutationOptions({
         mutationFn: async () => ({ ...skill, display_name: 'Renamed' }) as never,
       }),
-    ).mutate({ params: { skill_id: 'skill-1' }, body: { display_name: 'Renamed' } } as never)
+    ).mutate({ params: { skill_id: 'skill-1' }, body: { display_name: 'Renamed' } })
 
     await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual({ data: [] }))
     expect(search).toHaveBeenCalledTimes(2)
@@ -646,7 +753,7 @@ describe('mutation invalidation with console policies', () => {
     ).mutate({
       params: { app_id: 'app-1', workflow_id: 'workflow-1' },
       body: { marked_name: 'Renamed' },
-    } as never)
+    })
 
     await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true))
     expect(detail).toHaveBeenCalledTimes(2)

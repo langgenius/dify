@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TypedDict
 
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
 from core.mcp import types as mcp_types
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
@@ -24,6 +24,8 @@ from services.knowledge_agent.mcp_server import (
     _Args,
     input_schema_for,
 )
+from services.knowledge_fs.document_detail.contracts import DocumentChunkPage, DocumentOutline
+from services.knowledge_fs.documents.contracts import LogicalDocument
 from services.knowledge_fs.errors import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRequestRejectedError,
@@ -33,22 +35,37 @@ from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFou
 from services.knowledge_fs.product_dto import (
     KnowledgeFSCatQuery,
     KnowledgeFSCatResponse,
-    KnowledgeFSDocumentChunkListResponse,
-    KnowledgeFSDocumentOutlineResponse,
+    KnowledgeFSGrepMatchResponse,
     KnowledgeFSGrepQuery,
     KnowledgeFSGrepResponse,
     KnowledgeFSListQuery,
     KnowledgeFSListResponse,
-    KnowledgeFSLogicalDocumentListResponse,
-    KnowledgeFSLogicalDocumentResponse,
 )
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
-from services.knowledge_fs.tidy_dto import (
-    KnowledgeFSTidyFindingListResponse,
-    KnowledgeFSTidyFindingQuery,
-    KnowledgeFSTidySummaryResponse,
+from services.knowledge_fs.tidy.contracts import (
+    TidyDocumentProgress,
+    TidyEvidence,
+    TidyFinding,
+    TidyFindingCount,
+    TidyFindingFilter,
+    TidyFindingKind,
+    TidyFindingPage,
+    TidyFindingStatus,
+    TidySummary,
 )
-from tests.helpers.unit.knowledge_agent import FakeKnowledgeFacade, SpaceListing, SpaceRow, SpaceSummary, json_rows
+from tests.helpers.unit.knowledge_agent import (
+    FakeKnowledgeDocumentDetail,
+    FakeKnowledgeDocuments,
+    FakeKnowledgeFacade,
+    FakeKnowledgeTidy,
+    SpaceListing,
+    SpaceRow,
+    SpaceSummary,
+    document_chunk_page,
+    document_outline,
+    json_rows,
+)
+from tests.helpers.unit.knowledge_fs_documents import logical_document, logical_document_page
 
 KB = "kb-1"
 CONSOLE = "https://cloud.dify.test"
@@ -125,6 +142,9 @@ class Harness:
         self.events: list[dict[str, object]] = []
         self.server = KnowledgeAgentMcpServer(
             facade=self.facade,
+            document_detail=FakeKnowledgeDocumentDetail(self.facade),
+            documents=FakeKnowledgeDocuments(self.facade),
+            tidy=FakeKnowledgeTidy(self.facade),
             spaces=self.spaces,
             names=self.names,
             console_url=f"{CONSOLE}/",
@@ -196,6 +216,7 @@ def test_initialize_keeps_a_supported_version_and_otherwise_offers_the_latest(
     assert harness.events == []
 
 
+# spec: knowledge-agent-access/unknown-tool-or-method
 def test_ping_answers_an_empty_result_and_unknown_methods_are_method_not_found(harness: Harness) -> None:
     assert harness.request({"id": 7, "method": "ping"}) == {"jsonrpc": "2.0", "id": 7, "result": {}}
     unknown = harness.request({"id": 8, "method": "resources/list"})
@@ -215,6 +236,7 @@ def test_a_message_without_a_method_name_is_an_invalid_request(harness: Harness,
     assert "result" not in reply
 
 
+# spec: knowledge-agent-access/messages-notifications-and-other-methods
 def test_notifications_are_not_answered_and_never_run_a_tool(harness: Harness) -> None:
     notifications: list[dict[str, object]] = [
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -242,6 +264,8 @@ def test_notifications_are_not_answered_and_never_run_a_tool(harness: Harness) -
         ({"name": "_authorise", "arguments": {}}, "Unknown tool: _authorise"),
     ],
 )
+# spec: knowledge-agent-access/attempt-to-write
+# spec: knowledge-agent-access/unknown-tool-or-method
 def test_a_tool_call_must_name_a_known_tool(harness: Harness, params: object, message: str) -> None:
     reply = harness.request({"id": 5, "method": "tools/call", "params": params})
     assert reply == {"jsonrpc": "2.0", "id": 5, "error": {"code": mcp_types.INVALID_PARAMS, "message": message}}
@@ -249,6 +273,7 @@ def test_a_tool_call_must_name_a_known_tool(harness: Harness, params: object, me
     assert harness.events == []
 
 
+# spec: knowledge-agent-access/list-tools
 def test_tools_list_describes_every_tool_as_read_only(harness: Harness) -> None:
     reply = harness.server.handle(PRINCIPAL, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     assert reply is not None
@@ -374,6 +399,7 @@ def test_list_knowledge_bases_asks_for_a_page_of_ids_at_a_time(harness: Harness)
     assert "note" not in result
 
 
+# spec: knowledge-agent-access/personal-agents-turned-off-for-one-knowledge-base
 def test_a_connection_without_usable_bases_lists_none_and_says_how_many_are_gone(harness: Harness) -> None:
     harness.spaces.usable = False
     result = harness.call("list_knowledge_bases", {}, _principal("kb-1", "kb-2"))
@@ -432,6 +458,8 @@ def _evidence(hits: list[dict[str, object]], mode: str = "fast") -> KnowledgeFSR
     )
 
 
+# spec: knowledge-agent-access/default-search
+# spec: knowledge-agent-access/search-arguments
 def test_search_sends_the_query_and_mode_and_cites_each_passage(harness: Harness) -> None:
     harness.facade.answers["retrieve_evidence"] = _evidence(
         [
@@ -467,13 +495,20 @@ def test_search_sends_the_query_and_mode_and_cites_each_passage(harness: Harness
             },
         ],
     }
-    name, sent = harness.facade.calls[0]
-    assert name == "retrieve_evidence"
-    assert {key: sent[key] for key in SCOPE} == SCOPE
-    assert sent["payload"] == KnowledgeFSRetrievalTestPayload(query="refund deadline", mode="deep", include_text=True)
+    assert harness.facade.calls == [
+        (
+            "retrieve_evidence",
+            {
+                **SCOPE,
+                "payload": KnowledgeFSRetrievalTestPayload(query="refund deadline", mode="deep", include_text=True),
+            },
+        ),
+    ]
     assert harness.events[-1]["knowledge_base_id"] == KB
 
 
+# spec: knowledge-agent-access/default-search
+# spec: knowledge-agent-access/more-matches-than-requested
 def test_search_returns_ten_passages_by_default_and_says_when_more_matched(harness: Harness) -> None:
     harness.facade.answers["retrieve_evidence"] = _evidence([_hit(f"node-{number}", "short") for number in range(12)])
     result = harness.read("search", {"query": "refunds"})
@@ -484,6 +519,8 @@ def test_search_returns_ten_passages_by_default_and_says_when_more_matched(harne
     assert "truncated" not in limited
 
 
+# spec: knowledge-agent-access/long-passages
+# spec: knowledge-agent-access/search-and-grep-bounds
 def test_search_cuts_long_passages_and_stops_at_the_shared_text_budget(harness: Harness) -> None:
     long_text = "x" * (MAX_ITEM_TEXT + 500)
     harness.facade.answers["retrieve_evidence"] = _evidence([_hit(f"node-{number}", long_text) for number in range(10)])
@@ -500,22 +537,24 @@ def test_search_cuts_long_passages_and_stops_at_the_shared_text_budget(harness: 
 # -- grep --------------------------------------------------------------------------------------------
 
 
-def _match(path: str, snippet: str, node_id: str | None = None) -> dict[str, object]:
-    return {
-        "endOffset": 9,
-        "kind": "node",
-        "metadata": {},
-        "nodeId": node_id,
-        "path": path,
-        "snippet": snippet,
-        "startOffset": 3,
-    }
-
-
-def _grep(matches: list[dict[str, object]], *, next_cursor: str | None = None, truncated: bool = False) -> object:
-    return KnowledgeFSGrepResponse.model_validate(
-        {"matches": matches, "nextCursor": next_cursor, "path": "/knowledge", "truncated": truncated}
+def _match(path: str, snippet: str, node_id: str | None = None) -> KnowledgeFSGrepMatchResponse:
+    """Build a node match for the given path and snippet, with an optional openable node ID."""
+    return KnowledgeFSGrepMatchResponse(
+        end_offset=9,
+        kind="node",
+        metadata={},
+        node_id=node_id,
+        path=path,
+        snippet=snippet,
+        start_offset=3,
     )
+
+
+def _grep(
+    matches: list[KnowledgeFSGrepMatchResponse], *, next_cursor: str | None = None, truncated: bool = False
+) -> KnowledgeFSGrepResponse:
+    """Build a grep page from the given matches and pagination state."""
+    return KnowledgeFSGrepResponse(matches=matches, next_cursor=next_cursor, path="/knowledge", truncated=truncated)
 
 
 def test_grep_searches_the_documents_by_default_and_returns_openable_matches(harness: Harness) -> None:
@@ -528,12 +567,12 @@ def test_grep_searches_the_documents_by_default_and_returns_openable_matches(har
             {"path": "/knowledge/faq.md", "snippet": "see E-1001"},
         ]
     }
-    name, sent = harness.facade.calls[0]
-    assert name == "grep_knowledge_fs"
-    assert {key: sent[key] for key in SCOPE} == SCOPE
-    assert sent["query"] == KnowledgeFSGrepQuery(path="/knowledge", limit=20, query="E-1001")
+    assert harness.facade.calls == [
+        ("grep_knowledge_fs", {**SCOPE, "query": KnowledgeFSGrepQuery(path="/knowledge", limit=20, query="E-1001")}),
+    ]
 
 
+# spec: knowledge-agent-access/grep-browse-and-read-path-arguments
 def test_grep_forwards_path_limit_and_cursor_and_reports_the_next_page(harness: Harness) -> None:
     harness.facade.answers["grep_knowledge_fs"] = _grep(
         [_match("/sources/crm/a", "E-1001")], next_cursor="page-3", truncated=True
@@ -546,6 +585,8 @@ def test_grep_forwards_path_limit_and_cursor_and_reports_the_next_page(harness: 
     )
 
 
+# spec: knowledge-agent-access/long-passages
+# spec: knowledge-agent-access/search-and-grep-bounds
 def test_grep_cuts_a_long_snippet_and_marks_the_result_truncated(harness: Harness) -> None:
     harness.facade.answers["grep_knowledge_fs"] = _grep([_match("/knowledge/log.txt", "E" * 1_200, "node-1")])
     result = harness.read("grep", {"pattern": "E"})
@@ -557,6 +598,7 @@ def test_grep_cuts_a_long_snippet_and_marks_the_result_truncated(harness: Harnes
 # -- browse and read_path ----------------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/grep-browse-and-read-path-arguments
 def test_browse_lists_the_documents_folder_by_default(harness: Harness) -> None:
     harness.facade.answers["list_knowledge_fs"] = KnowledgeFSListResponse.model_validate(
         {
@@ -581,10 +623,9 @@ def test_browse_lists_the_documents_folder_by_default(harness: Harness) -> None:
             {"kind": "resource", "name": "handbook.md", "path": "/knowledge/handbook.md", "resourceType": "document"},
         ],
     }
-    name, sent = harness.facade.calls[0]
-    assert name == "list_knowledge_fs"
-    assert {key: sent[key] for key in SCOPE} == SCOPE
-    assert sent["query"] == KnowledgeFSListQuery(path="/knowledge", limit=50)
+    assert harness.facade.calls == [
+        ("list_knowledge_fs", {**SCOPE, "query": KnowledgeFSListQuery(path="/knowledge", limit=50)}),
+    ]
 
 
 def test_browse_pages_through_a_folder(harness: Harness) -> None:
@@ -622,10 +663,9 @@ def test_read_path_returns_the_file_text_with_its_type(harness: Harness) -> None
         "contentType": "text/markdown",
         "text": "# Handbook\nBe kind.",
     }
-    name, sent = harness.facade.calls[0]
-    assert name == "cat_knowledge_fs"
-    assert {key: sent[key] for key in SCOPE} == SCOPE
-    assert sent["query"] == KnowledgeFSCatQuery(path="/knowledge/handbook.md")
+    assert harness.facade.calls == [
+        ("cat_knowledge_fs", {**SCOPE, "query": KnowledgeFSCatQuery(path="/knowledge/handbook.md")}),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -636,6 +676,8 @@ def test_read_path_returns_the_file_text_with_its_type(harness: Harness) -> None
         (10, True, True),
     ],
 )
+# spec: knowledge-agent-access/grep-browse-and-read-path-arguments
+# spec: knowledge-agent-access/reading-bounds
 def test_read_path_caps_the_text_and_passes_the_cursor_on(
     harness: Harness, length: int, upstream_truncated: bool, truncated: bool
 ) -> None:
@@ -650,8 +692,8 @@ def test_read_path_caps_the_text_and_passes_the_cursor_on(
 # -- Documents ---------------------------------------------------------------------------------------
 
 
-def _document(document_id: str = "doc-1", *, active: bool = True, **fields: object) -> dict[str, object]:
-    revision = {
+def _document(document_id: str = "doc-1", *, active: bool = True, **fields: JsonValue) -> JsonValue:
+    revision: dict[str, JsonValue] = {
         "contentHash": "hash",
         "createdAt": "2026-11-01T08:00:00Z",
         "documentAssetId": "asset-7",
@@ -677,12 +719,13 @@ def _document(document_id: str = "doc-1", *, active: bool = True, **fields: obje
     }
 
 
-def _logical(*, active: bool = True, **fields: object) -> KnowledgeFSLogicalDocumentResponse:
-    return KnowledgeFSLogicalDocumentResponse.model_validate(_document("doc-1", active=active, **fields))
+def _logical(*, active: bool = True, **fields: JsonValue) -> LogicalDocument:
+    return logical_document(_document("doc-1", active=active, **fields))
 
 
+# spec: knowledge-agent-access/document-tool-arguments
 def test_list_documents_summarises_each_document_and_pages(harness: Harness) -> None:
-    harness.facade.answers["list_logical_documents"] = KnowledgeFSLogicalDocumentListResponse.model_validate(
+    harness.facade.answers["list_logical_documents"] = logical_document_page(
         {
             "data": [_document("doc-1"), _document("doc-2", active=False, enabled=False, title="Draft")],
             "nextCursor": "page-2",
@@ -729,9 +772,7 @@ def test_get_document_adds_creation_time_and_user_metadata(harness: Harness) -> 
     assert harness.read("get_document", {"documentId": "doc-1"})["metadata"] == {}
 
 
-def _section(
-    title: str, level: int = 1, children: list[dict[str, object]] | None = None, **fields: object
-) -> dict[str, object]:
+def _section(title: str, level: int = 1, children: list[JsonValue] | None = None, **fields: JsonValue) -> JsonValue:
     return {
         "id": f"node-{title}",
         "level": level,
@@ -743,8 +784,8 @@ def _section(
     }
 
 
-def _outline(nodes: list[dict[str, object]]) -> KnowledgeFSDocumentOutlineResponse:
-    return KnowledgeFSDocumentOutlineResponse.model_validate(
+def _outline(nodes: list[JsonValue]) -> DocumentOutline:
+    return document_outline(
         {
             "artifactHash": "hash",
             "createdAt": "2026-11-01T08:00:00Z",
@@ -790,6 +831,7 @@ def test_the_outline_is_read_from_the_active_revision_and_flattened_in_reading_o
     ]
 
 
+# spec: knowledge-agent-access/outline-and-tidy-bounds
 def test_a_long_outline_stops_at_400_sections_and_long_summaries_are_cut(harness: Harness) -> None:
     harness.facade.answers["get_logical_document"] = _logical()
     harness.facade.answers["get_document_outline"] = _outline(
@@ -811,6 +853,7 @@ def test_a_long_outline_stops_at_400_sections_and_long_summaries_are_cut(harness
     assert cut["truncated"] is True
 
 
+# spec: knowledge-agent-access/document-still-processing
 @pytest.mark.parametrize("tool", ["get_document_outline", "read_document"])
 def test_a_document_that_is_still_processing_has_nothing_to_read_yet(harness: Harness, tool: str) -> None:
     harness.facade.answers["get_logical_document"] = _logical(active=False)
@@ -821,7 +864,7 @@ def test_a_document_that_is_still_processing_has_nothing_to_read_yet(harness: Ha
     assert harness.events[-1]["knowledge_base_id"] == KB
 
 
-def _chunk(chunk_id: str, text: str, **fields: object) -> dict[str, object]:
+def _chunk(chunk_id: str, text: str, **fields: JsonValue) -> JsonValue:
     return {
         "createdAt": "2026-11-01T08:00:00Z",
         "documentId": "doc-1",
@@ -839,10 +882,12 @@ def _chunk(chunk_id: str, text: str, **fields: object) -> dict[str, object]:
     }
 
 
-def _chunks(chunks: list[dict[str, object]], next_cursor: str | None = None) -> KnowledgeFSDocumentChunkListResponse:
-    return KnowledgeFSDocumentChunkListResponse.model_validate({"data": chunks, "nextCursor": next_cursor})
+def _chunks(chunks: list[JsonValue], next_cursor: str | None = None) -> DocumentChunkPage:
+    return document_chunk_page({"data": chunks, "nextCursor": next_cursor})
 
 
+# spec: knowledge-agent-access/reading-a-long-document
+# spec: knowledge-agent-access/reading-bounds
 def test_read_document_reads_the_current_revision_top_level_enabled_passages_only(harness: Harness) -> None:
     harness.facade.answers["get_logical_document"] = _logical()
     harness.facade.answers["list_document_chunks"] = _chunks(
@@ -870,6 +915,8 @@ def test_read_document_reads_the_current_revision_top_level_enabled_passages_onl
     ]
 
 
+# spec: knowledge-agent-access/document-tool-arguments
+# spec: knowledge-agent-access/reading-a-long-document
 def test_read_document_reads_a_named_revision_without_looking_the_document_up(harness: Harness) -> None:
     harness.facade.answers["list_document_chunks"] = _chunks(
         [_chunk("chunk-1", "p" * 7_000), _chunk("chunk-2", "q" * 30_000)]
@@ -918,7 +965,7 @@ def test_read_chunk_opens_a_passage_with_its_location(harness: Harness) -> None:
     ],
 )
 def test_read_chunk_answers_an_empty_passage_for_a_shape_it_does_not_know(
-    harness: Harness, answer: object, kind: str | None
+    harness: Harness, answer: JsonValue, kind: str | None
 ) -> None:
     harness.facade.answers["open_knowledge_fs_node"] = answer
     assert harness.read("read_chunk", {"nodeId": "node-1"}) == {
@@ -929,6 +976,8 @@ def test_read_chunk_answers_an_empty_passage_for_a_shape_it_does_not_know(
     }
 
 
+# spec: knowledge-agent-access/long-passages
+# spec: knowledge-agent-access/reading-bounds
 def test_read_chunk_caps_a_long_passage(harness: Harness) -> None:
     harness.facade.answers["open_knowledge_fs_node"] = {"node": {"kind": "chunk", "text": "z" * (MAX_READ_TEXT + 1)}}
     result = harness.read("read_chunk", {"nodeId": "node-1"})
@@ -941,48 +990,47 @@ def test_read_chunk_caps_a_long_passage(harness: Harness) -> None:
 # -- list_tidy_findings ------------------------------------------------------------------------------
 
 
-def _side(document_id: str, text: str) -> dict[str, object]:
-    return {
-        "documentId": document_id,
-        "revision": 2,
-        "title": f"Title of {document_id}",
-        "chunkId": f"chunk-{document_id}",
-        "start": 0,
-        "end": len(text),
-        "text": text,
-    }
+def _side(document_id: str, text: str) -> TidyEvidence:
+    return TidyEvidence(
+        document_id=document_id,
+        revision=2,
+        title=f"Title of {document_id}",
+        chunk_id=f"chunk-{document_id}",
+        start=0,
+        end=len(text),
+        text=text,
+    )
 
 
 def _finding(
     finding_id: str, kind: str, similarity: float | None, left: str = "14 days", right: str = "30 days"
-) -> dict[str, object]:
-    return {
-        "id": finding_id,
-        "kind": kind,
-        "left": _side("doc-1", left),
-        "right": _side("doc-2", right),
-        "reason": "The refund deadlines differ.",
-        "similarity": similarity,
-        "status": "open",
-        "revision": 1,
-        "actionId": None,
-        "createdAt": "2026-11-01T08:00:00Z",
-    }
-
-
-def _tidy(harness: Harness, findings: list[dict[str, object]], next_cursor: str | None = None) -> None:
-    harness.facade.answers["get_tidy_summary"] = KnowledgeFSTidySummaryResponse.model_validate(
-        {
-            "findings": [{"status": "open", "kind": "conflict", "count": 2}],
-            "documents": {"pending": 0, "scanning": 1, "complete": 5, "failed": 0},
-            "modelCalls": 9,
-        }
-    )
-    harness.facade.answers["list_tidy_findings"] = KnowledgeFSTidyFindingListResponse.model_validate(
-        {"items": findings, "nextCursor": next_cursor}
+) -> TidyFinding:
+    return TidyFinding(
+        id=finding_id,
+        kind=TidyFindingKind(kind),
+        left=_side("doc-1", left),
+        right=_side("doc-2", right),
+        reason="The refund deadlines differ.",
+        similarity=similarity,
+        status=TidyFindingStatus.OPEN,
+        revision=1,
+        action_id=None,
+        created_at="2026-11-01T08:00:00Z",
+        stale=False,
     )
 
 
+def _tidy(harness: Harness, findings: list[TidyFinding], next_cursor: str | None = None) -> None:
+    harness.facade.answers["get_tidy_summary"] = TidySummary(
+        findings=(TidyFindingCount(status=TidyFindingStatus.OPEN, kind=TidyFindingKind.CONFLICT, count=2),),
+        documents=TidyDocumentProgress(pending=0, scanning=1, complete=5, failed=0),
+        model_calls=9,
+        current=None,
+    )
+    harness.facade.answers["list_tidy_findings"] = TidyFindingPage(items=tuple(findings), next_cursor=next_cursor)
+
+
+# spec: knowledge-agent-access/links-back-to-the-web-app
 def test_tidy_findings_quote_both_sides_and_link_to_the_review_page(harness: Harness) -> None:
     _tidy(harness, [_finding("f" * 64, "similar", 0.93456), _finding("e" * 64, "conflict", None)], next_cursor="c" * 64)
     assert harness.read("list_tidy_findings", {}) == {
@@ -1035,10 +1083,12 @@ def test_tidy_findings_quote_both_sides_and_link_to_the_review_page(harness: Har
     }
     assert harness.facade.calls == [
         ("get_tidy_summary", SCOPE),
-        ("list_tidy_findings", {**SCOPE, "query": KnowledgeFSTidyFindingQuery(status="open")}),
+        ("list_tidy_findings", {**SCOPE, "filters": TidyFindingFilter(status=TidyFindingStatus.OPEN)}),
     ]
 
 
+# spec: knowledge-agent-access/outline-and-tidy-bounds
+# spec: knowledge-agent-access/tidy-findings-arguments
 def test_tidy_findings_filter_by_kind_and_status_and_cut_long_quotes(harness: Harness) -> None:
     _tidy(harness, [_finding("f" * 64, "duplicate", 1.0, left="l" * 2_000, right="short")])
     result = harness.read("list_tidy_findings", {"kind": "duplicate", "status": "dismissed", "cursor": "a" * 64})
@@ -1047,8 +1097,8 @@ def test_tidy_findings_filter_by_kind_and_status_and_cut_long_quotes(harness: Ha
     assert finding["right"]["text"] == "short"
     assert result["truncated"] is True
     assert "nextCursor" not in result
-    assert harness.facade.calls[1][1]["query"] == KnowledgeFSTidyFindingQuery(
-        status="dismissed", kind="duplicate", cursor="a" * 64
+    assert harness.facade.calls[1][1]["filters"] == TidyFindingFilter(
+        status=TidyFindingStatus.DISMISSED, kind=TidyFindingKind.DUPLICATE, cursor="a" * 64
     )
 
 
@@ -1082,10 +1132,13 @@ FAILURES: list[tuple[Exception, str, bool]] = [
 ]
 
 
+# spec: knowledge-agent-access/error-texts
 def test_every_knowledge_base_tool_is_covered_by_the_failure_table() -> None:
     assert sorted(READS) == sorted(tool.name for tool in TOOLS if tool.name != "list_knowledge_bases")
 
 
+# spec: knowledge-agent-access/knowledge-service-outage
+# spec: knowledge-agent-access/unknown-document
 @pytest.mark.parametrize("tool", sorted(READS))
 @pytest.mark.parametrize(("failure", "message", "logged"), FAILURES, ids=lambda value: type(value).__name__)
 def test_a_failing_knowledge_service_reads_as_a_tool_error_that_gives_nothing_away(
@@ -1115,6 +1168,7 @@ def test_a_failing_knowledge_service_reads_as_a_tool_error_that_gives_nothing_aw
         ("list_tidy_findings", {}, "get_tidy_summary", "list_tidy_findings"),
     ],
 )
+# spec: knowledge-agent-access/knowledge-service-outage
 def test_a_failure_in_a_tools_second_step_is_reported_the_same_way(
     harness: Harness, tool: str, arguments: dict[str, object], prepared: str, failing: str
 ) -> None:
@@ -1129,6 +1183,7 @@ def test_a_failure_in_a_tools_second_step_is_reported_the_same_way(
 # -- Audit -------------------------------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/successful-and-failed-calls
 def test_every_tool_call_is_written_to_the_audit_log_even_without_a_listener(caplog: pytest.LogCaptureFixture) -> None:
     harness = Harness(audited=False)
     harness.facade.answers["get_logical_document"] = _logical(title="Rückerstattung")
@@ -1157,6 +1212,8 @@ def test_every_tool_call_is_written_to_the_audit_log_even_without_a_listener(cap
     assert harness.events == []
 
 
+# spec: knowledge-agent-access/call-refused-for-a-knowledge-base-outside-the-connection
+# spec: knowledge-agent-access/knowledge-base-argument-that-is-not-text
 @pytest.mark.parametrize("claimed", [7, ["kb-1"], None])
 def test_an_invalid_knowledge_base_argument_is_audited_without_a_made_up_id(harness: Harness, claimed: object) -> None:
     result = harness.call("list_documents", {"knowledgeBaseId": claimed})

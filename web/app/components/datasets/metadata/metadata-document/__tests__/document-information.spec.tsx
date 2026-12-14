@@ -104,7 +104,7 @@ describe('Document information', () => {
           data_source_type: dataSourceType,
           data_source_info: {},
           data_source_detail_dict: {},
-        } as DocumentDetail),
+        }),
       )
 
       expect(screen.getByText('Original file size').parentElement).toHaveTextContent(

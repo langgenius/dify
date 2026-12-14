@@ -1,13 +1,12 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type * as React from 'react'
-import type { IndexingType } from '@/app/components/datasets/create/step-two'
+import type { ComponentProps } from 'react'
+import type { IndexingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { updateDatasetSetting } from '@/service/datasets'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -15,10 +14,17 @@ import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { RETRIEVE_METHOD } from '@/types/app'
 import Item from '../index'
 
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  updateDatasetSetting: vi.fn(),
-}))
+const updateDatasetSetting = vi.fn()
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.patch': (input) => updateDatasetSetting(input),
+    }),
+  }
+})
 
 const render = createNuqsTestRenderer(renderWithConsoleQuery)
 
@@ -34,7 +40,7 @@ const baseRetrievalConfig: RetrievalConfig = {
   score_threshold: 0,
 }
 
-const defaultIndexingTechnique: IndexingType = 'high_quality' as IndexingType
+const defaultIndexingTechnique: IndexingType = 'high_quality'
 
 const createDataset = (
   overrides: Partial<DatasetDetailWithPartialMembersResponse> = {},
@@ -104,7 +110,7 @@ const createDataset = (
 
 const renderItem = (
   config: DatasetDetailWithPartialMembersResponse,
-  props?: Partial<React.ComponentProps<typeof Item>>,
+  props?: Partial<ComponentProps<typeof Item>>,
 ) => {
   const onSave = vi.fn()
   const onRemove = vi.fn()
@@ -124,7 +130,7 @@ const renderItem = (
 
 describe('dataset-config/card-item', () => {
   beforeEach(() => {
-    vi.mocked(updateDatasetSetting).mockResolvedValue(createDataset())
+    updateDatasetSetting.mockResolvedValue(createDataset())
   })
 
   it('should render dataset details with indexing and external badges', () => {
@@ -147,13 +153,13 @@ describe('dataset-config/card-item', () => {
       hidden: true,
     })
 
-    expect(screen.getByText(dataset.name))!.toBeInTheDocument()
+    expect(screen.getByText(dataset.name)).toBeInTheDocument()
     expect(
       screen.getByText(
         'dataset.indexingTechnique.high_quality · dataset.indexingMethod.semantic_search',
       ),
-    )!.toBeInTheDocument()
-    expect(screen.getByText('dataset.externalTag'))!.toBeInTheDocument()
+    ).toBeInTheDocument()
+    expect(screen.getByText('dataset.externalTag')).toBeInTheDocument()
     expect(editButton).toBeInTheDocument()
     expect(removeButton).toBeInTheDocument()
   })
@@ -175,7 +181,7 @@ describe('dataset-config/card-item', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
 
     expect(updateDatasetSetting).toHaveBeenCalledWith({
-      datasetId: dataset.id,
+      params: { dataset_id: dataset.id },
       body: expect.objectContaining({
         name: dataset.name,
         retrieval_model: expect.objectContaining({
