@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import Literal
 
 import pytest
+from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy import Table, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.dml import Delete
 
 from core.agent.workspace import WorkspaceOwnerScope
+from core.workflow.file_reference import build_file_reference
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -35,8 +37,10 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, ConversationFromSource, ConversationStatus
 from models.model import App, AppMode, Conversation, Message
+from models.tools import ToolFile
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository, AgentWorkspaceRepository
 from services.agent.resource_collection_store import AgentDeletionInvariantError
+from services.errors.file import UploadFileReferenceNotFoundError
 
 _SCOPE = WorkspaceOwnerScope(
     tenant_id="tenant-1",
@@ -719,3 +723,158 @@ def test_purge_failure_rolls_back_complete_aggregate(
     with sqlite_session_factory() as observer_session:
         assert observer_session.get(Agent, agent_id) is not None
         assert observer_session.get(AgentConfigDraft, draft_id) is not None
+
+
+_TOOL_FILE_ID = "4d1c2b3a-1111-4111-8111-111111111111"
+
+
+def _tool_file(tool_file_id: str = _TOOL_FILE_ID, *, tenant_id: str = "tenant-1") -> ToolFile:
+    tool_file = ToolFile(
+        user_id="account-1",
+        tenant_id=tenant_id,
+        conversation_id=None,
+        file_key=f"tools/{tool_file_id}.docx",
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        name="notes.docx",
+        size=128,
+    )
+    tool_file.id = tool_file_id
+    return tool_file
+
+
+def _snapshot_text(reference: str) -> str:
+    return SessionSnapshot(layers={"history": {"messages": [{"content": reference}]}}).model_dump_json()
+
+
+def test_save_binding_session_snapshot_accepts_canonical_tool_file_reference_across_turns(
+    sqlite_session: Session,
+    workspace_binding: tuple[AgentWorkspace, AgentWorkspaceBinding],
+) -> None:
+    _workspace_row, binding = workspace_binding
+    tool_file = _tool_file()
+    sqlite_session.add(tool_file)
+    sqlite_session.flush()
+    reference = build_file_reference(record_id=tool_file.id)
+    first_snapshot = _snapshot_text(reference)
+    repository = AgentWorkspaceRepository(session=sqlite_session)
+
+    repository.save_binding_session_snapshot(
+        tenant_id=binding.tenant_id,
+        binding_id=binding.id,
+        session_snapshot=first_snapshot,
+    )
+    second_snapshot = _snapshot_text(f"created {reference} for the next turn")
+    repository.save_binding_session_snapshot(
+        tenant_id=binding.tenant_id,
+        binding_id=binding.id,
+        session_snapshot=second_snapshot,
+    )
+    sqlite_session.commit()
+
+    assert binding.session_snapshot == second_snapshot
+    reloaded = SessionSnapshot.model_validate_json(binding.session_snapshot)
+    assert reloaded.layers["history"]["messages"] == [{"content": f"created {reference} for the next turn"}]
+
+
+def test_save_binding_session_snapshot_treats_empty_stored_snapshot_as_absent(
+    sqlite_session: Session,
+    workspace_binding: tuple[AgentWorkspace, AgentWorkspaceBinding],
+) -> None:
+    _workspace_row, binding = workspace_binding
+    binding.session_snapshot = ""
+    sqlite_session.commit()
+    snapshot = _snapshot_text("plain history")
+
+    AgentWorkspaceRepository(session=sqlite_session).save_binding_session_snapshot(
+        tenant_id=binding.tenant_id,
+        binding_id=binding.id,
+        session_snapshot=snapshot,
+    )
+
+    assert binding.session_snapshot == snapshot
+
+
+def test_save_binding_session_snapshot_rejects_unknown_canonical_reference(
+    sqlite_session: Session,
+    workspace_binding: tuple[AgentWorkspace, AgentWorkspaceBinding],
+) -> None:
+    _workspace_row, binding = workspace_binding
+
+    with pytest.raises(UploadFileReferenceNotFoundError) as error:
+        AgentWorkspaceRepository(session=sqlite_session).save_binding_session_snapshot(
+            tenant_id=binding.tenant_id,
+            binding_id=binding.id,
+            session_snapshot=_snapshot_text(build_file_reference(record_id=_TOOL_FILE_ID)),
+        )
+
+    assert error.value.missing_file_ids == (_TOOL_FILE_ID,)
+
+
+def test_save_binding_session_snapshot_rejects_foreign_tool_file_reference(
+    sqlite_session: Session,
+    workspace_binding: tuple[AgentWorkspace, AgentWorkspaceBinding],
+) -> None:
+    _workspace_row, binding = workspace_binding
+    sqlite_session.add(_tool_file(tenant_id="tenant-2"))
+    sqlite_session.flush()
+
+    with pytest.raises(UploadFileReferenceNotFoundError) as error:
+        AgentWorkspaceRepository(session=sqlite_session).save_binding_session_snapshot(
+            tenant_id=binding.tenant_id,
+            binding_id=binding.id,
+            session_snapshot=_snapshot_text(build_file_reference(record_id=_TOOL_FILE_ID)),
+        )
+
+    assert error.value.missing_file_ids == (_TOOL_FILE_ID,)
+
+
+def test_save_binding_session_snapshot_keeps_explicit_upload_mapping_strict(
+    sqlite_session: Session,
+    workspace_binding: tuple[AgentWorkspace, AgentWorkspaceBinding],
+) -> None:
+    _workspace_row, binding = workspace_binding
+    sqlite_session.add(_tool_file())
+    sqlite_session.flush()
+
+    with pytest.raises(UploadFileReferenceNotFoundError) as error:
+        AgentWorkspaceRepository(session=sqlite_session).save_binding_session_snapshot(
+            tenant_id=binding.tenant_id,
+            binding_id=binding.id,
+            session_snapshot=SessionSnapshot(
+                layers={
+                    "history": {
+                        "messages": [{"content": build_file_reference(record_id=_TOOL_FILE_ID)}],
+                        "file": {"file_kind": "upload_file", "file_id": _TOOL_FILE_ID},
+                    }
+                }
+            ).model_dump_json(),
+        )
+
+    assert error.value.missing_file_ids == (_TOOL_FILE_ID,)
+
+
+def test_save_binding_session_snapshot_validates_text_reference_that_becomes_upload_mapping(
+    sqlite_session: Session,
+    workspace_binding: tuple[AgentWorkspace, AgentWorkspaceBinding],
+) -> None:
+    _workspace_row, binding = workspace_binding
+    sqlite_session.add(_tool_file())
+    reference = build_file_reference(record_id=_TOOL_FILE_ID)
+    binding.session_snapshot = _snapshot_text(reference)
+    sqlite_session.commit()
+
+    with pytest.raises(UploadFileReferenceNotFoundError) as error:
+        AgentWorkspaceRepository(session=sqlite_session).save_binding_session_snapshot(
+            tenant_id=binding.tenant_id,
+            binding_id=binding.id,
+            session_snapshot=SessionSnapshot(
+                layers={
+                    "history": {
+                        "messages": [{"content": reference}],
+                        "file": {"file_kind": "upload_file", "file_id": _TOOL_FILE_ID},
+                    }
+                }
+            ).model_dump_json(),
+        )
+
+    assert error.value.missing_file_ids == (_TOOL_FILE_ID,)

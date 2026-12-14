@@ -1,5 +1,6 @@
 """Agent Workspace transaction participants and retirement/collection persistence."""
 
+import json
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from typing import Self
@@ -43,6 +44,21 @@ from services.agent.resource_collection_store import (
     WorkflowAgentRetirementPlan,
 )
 from services.agent.workspace_binding_store import CreatedWorkspaceBinding, WorkspaceBindingTarget
+
+
+def _decode_session_snapshot(snapshot: str | None) -> object:
+    """Decode a stored session snapshot for file-reference classification.
+
+    ``save_binding_session_snapshot`` receives ``SessionSnapshot.model_dump_json()``
+    output. The decoded snapshot is Agent execution output: a canonical reference
+    without an explicit upload kind may name a tenant ToolFile, while typed upload
+    mappings must keep resolving to a tenant UploadFile. Return ``None`` for an
+    absent or empty snapshot; raise ``ValueError`` when a stored value is not JSON.
+    """
+
+    if not snapshot:
+        return None
+    return json.loads(snapshot)
 
 
 def validate_binding_generation(
@@ -262,8 +278,11 @@ class AgentWorkspaceRepository:
         """Stage a serialized session snapshot for an active binding in the tenant.
 
         Lock the binding and validate newly referenced uploads in this transaction.
-        Raise if the binding is unavailable or a required file is outside the tenant.
-        The caller's transaction controls commit and rollback.
+        Snapshot text is Agent execution output: canonical references without an
+        explicit upload kind may resolve to a tenant ToolFile, while typed upload
+        mappings must still name a tenant UploadFile. Raise if the binding is
+        unavailable or a required file is outside the tenant. The caller's
+        transaction controls commit and rollback.
         """
         binding = self._session.scalar(
             select(AgentWorkspaceBinding)
@@ -280,8 +299,8 @@ class AgentWorkspaceRepository:
         lock_added_upload_file_references(
             session=self._session,
             tenant_id=tenant_id,
-            previous=binding.session_snapshot,
-            current=session_snapshot,
+            previous_execution_results=_decode_session_snapshot(binding.session_snapshot),
+            execution_results=_decode_session_snapshot(session_snapshot),
         )
         binding.session_snapshot = session_snapshot
 
