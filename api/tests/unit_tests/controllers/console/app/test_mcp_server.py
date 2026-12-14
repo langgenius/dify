@@ -401,7 +401,7 @@ class TestMcpServerDescriptionCases:
     def test_accepts_long_description_without_truncation(
         app: Flask, configured_app: App, application_service_graph: ApplicationServices, method: str, description: str
     ) -> None:
-        body = {"description": description, "parameters": {}}
+        body: dict[str, object] = {"description": description, "parameters": dict[str, object]()}
         servers = application_service_graph.app_mcp_servers
         if method == "PUT":
             created = servers.create(CONTEXT, configured_app.id, description="Original", parameters={})
@@ -423,7 +423,7 @@ class TestMcpServerDescriptionCases:
     def test_rejects_oversized_description_with_clear_error_and_no_write(
         app: Flask, configured_app: App, application_service_graph: ApplicationServices, method: str, description: str
     ) -> None:
-        body = {"description": description, "parameters": {}}
+        body: dict[str, object] = {"description": description, "parameters": dict[str, object]()}
         servers = application_service_graph.app_mcp_servers
         original = servers.get(CONTEXT, configured_app.id)
         if method == "PUT":
@@ -433,9 +433,11 @@ class TestMcpServerDescriptionCases:
         with app.test_request_context(method=method, json=body), pytest.raises(UnprocessableEntity) as error:
             unwrap(handler)(None, CONTEXT, UUID(configured_app.id))
         assert error.value.code == 422
-        assert "description" in error.value.description
-        assert "at most 1024 characters" in error.value.description
-        assert description not in error.value.description
+        message = error.value.description
+        assert message is not None
+        assert "description" in message
+        assert "at most 1024 characters" in message
+        assert description not in message
         assert servers.get(CONTEXT, configured_app.id) == original
 
     @staticmethod
@@ -449,7 +451,7 @@ class TestMcpServerDescriptionCases:
         method: str,
         description: str | None,
     ) -> None:
-        body = {"description": description, "parameters": {}}
+        body: dict[str, object] = {"description": description, "parameters": dict[str, object]()}
         servers = application_service_graph.app_mcp_servers
         original = servers.get(CONTEXT, configured_app.id)
         if method == "PUT":

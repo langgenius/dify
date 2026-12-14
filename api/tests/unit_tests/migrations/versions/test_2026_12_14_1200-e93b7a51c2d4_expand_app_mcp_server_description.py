@@ -77,6 +77,7 @@ def test_upgrade_preserves_data_and_downgrade_restores_type() -> None:
         with Operations.context(context):
             migration().downgrade()
         column = next(item for item in sa.inspect(connection).get_columns(table.name) if item["name"] == "description")
+        assert isinstance(column["type"], sa.String)
         assert column["type"].length == 255
         assert not column["nullable"]
         assert connection.scalar(sa.select(table.c.description)) == original
