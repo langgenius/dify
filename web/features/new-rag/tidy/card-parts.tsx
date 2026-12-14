@@ -204,7 +204,7 @@ export function DocumentTile({
           aria-checked={Boolean(selected)}
           aria-label={title}
           onClick={onSelect}
-          className="absolute inset-0 rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="absolute inset-0 rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         />
       )}
       <div className="pointer-events-none relative flex items-start justify-between bg-background-section px-3 pt-3 pb-2.5">

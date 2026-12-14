@@ -346,6 +346,22 @@ use `envs/core-services/api-worker.env`. Root `.env` retains precedence, includi
 for settings documented in a provider template. Other service override paths remain
 supported; keep local files and edit them in place.
 
+### Drain RAG pipeline jobs before upgrading credential handling
+
+When upgrading from a version that enqueues RAG pipeline jobs without
+`use_account_credentials`, complete the following steps before replacing workers.
+New workers resolve those older jobs using workspace-shared credentials. A Console
+run that selected a personal or partially shared credential can therefore fail.
+
+1. Pause new pipeline runs from both the Console and the dataset API. Allow
+   requests already in progress to finish enqueueing their jobs.
+2. Keep the old workers running until the broker queues `pipeline` and
+   `priority_pipeline` are empty and Celery reports no active, reserved, or
+   scheduled pipeline jobs. If the deployment uses tenant-isolated dispatch,
+   also verify that the Redis lists matching `tenant_self_pipeline_task_queue:*`
+   are empty.
+3. Upgrade the API and workers, then resume pipeline runs when both are ready.
+
 ### Migrate the retired shared.env file
 
 `envs/core-services/shared.env` is no longer loaded by any service. Deployments

@@ -276,8 +276,11 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
         }
 
     def _resolve_query(self) -> str:
-        """Return the bound query text, or an empty string when the node relies on query images."""
+        """Read a string query without mutating the pool; absent text returns an empty string.
 
+        Unsupported types (including secret variables) and queries exceeding 16,000 characters
+        raise a configuration error.
+        """
         selector = self._node_data.query_variable_selector
         if not selector:
             return ""

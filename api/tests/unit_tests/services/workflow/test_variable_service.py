@@ -18,10 +18,10 @@ from machinery.context import RequestContext
 from models import Conversation, UploadFile
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.workflow import WorkflowDraftVariable, WorkflowDraftVariableFile
-from repositories.factory import DifyAPIRepositoryFactory
-from repositories.workflow.draft_variable_repository import WorkflowDraftVariableRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from repositories.workflow.runtime_variable_repository import WorkflowDraftVariableRepository
 from services.app.generation.input_adapter import AppInputAdapter
-from services.file_service import FileService
+from services.file_adapters import build_file_service
 from services.workflow.draft_variable_contracts import DraftVariableFileWriteCommand, DraftVariableWriteCommand
 from services.workflow.variable_file_gateway import WorkflowDraftFileUploader, WorkflowVariableFileGateway
 from services.workflow.variable_service import WorkflowVariableService
@@ -312,8 +312,8 @@ def test_offloaded_variables_use_injected_storage_outside_transactions(
     variables = WorkflowVariableService(
         file_inputs=WorkflowVariableFileGateway(factory, DatabaseFileAccessController()),
         repository=WorkflowDraftVariableRepository(sessions=factory),
-        files=WorkflowDraftFileUploader(FileService(factory)),
-        executions=DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(factory),
+        files=WorkflowDraftFileUploader(build_file_service(session_factory=factory)),
+        executions=WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(factory),
         storage=IsolatedStorage(),
         defer_file_cleanup=lambda _file_ids: None,
     )

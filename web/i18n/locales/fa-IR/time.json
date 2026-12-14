@@ -8,6 +8,7 @@
   "operation.pickDate": "تاریخ را انتخاب کنید",
   "picker.chooseMonthAndYear": "ماه و سال را انتخاب کنید",
   "picker.endDate": "تاریخ پایان",
+  "picker.from": "از",
   "picker.hour": "ساعت",
   "picker.minute": "دقیقه",
   "picker.month": "ماه",
@@ -17,6 +18,7 @@
   "picker.required": "یک مقدار انتخاب کنید.",
   "picker.requiredLabel": "الزامی",
   "picker.startDate": "تاریخ شروع",
+  "picker.to": "تا",
   "picker.unavailable": "این تاریخ یا زمان در دسترس نیست.",
   "picker.year": "سال",
   "title.pickTime": "زمان انتخاب کنید"

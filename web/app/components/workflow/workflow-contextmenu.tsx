@@ -6,7 +6,7 @@ import { EdgeContextmenu } from './edge-contextmenu'
 import { NodeContextmenu } from './node-contextmenu'
 import { PanelContextmenu } from './panel-contextmenu'
 import { SelectionContextmenu } from './selection-contextmenu'
-import { useWorkflowStore } from './store'
+import { useWorkflowStore } from './store/workflow'
 
 export function WorkflowContextmenu({ children }: { children: ReactNode }) {
   const workflowStore = useWorkflowStore()

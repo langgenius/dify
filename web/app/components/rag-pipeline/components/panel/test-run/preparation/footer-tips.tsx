@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const FooterTips = () => {
@@ -11,4 +11,4 @@ const FooterTips = () => {
   )
 }
 
-export default React.memo(FooterTips)
+export default memo(FooterTips)

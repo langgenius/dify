@@ -1,6 +1,6 @@
 import type { ToastType } from '@langgenius/dify-ui/toast'
 import type { GitHubRepoReleaseResponse } from '../types'
-import { uploadGitHub } from '@/service/plugins'
+import { consoleClient } from '@/service/console'
 import { compareVersion, getLatestVersion } from '@/utils/semver'
 
 const normalizeAssetName = (downloadUrl: string) => {
@@ -20,6 +20,7 @@ const formatReleases = (releases: any) => {
 
 export const fetchReleases = async (owner: string, repo: string) => {
   // Fetch releases without authentication from client.
+  // oxlint-disable-next-line no-restricted-globals -- Public third-party ungh.cc releases endpoint is outside Dify backend contracts.
   const res = await fetch(`https://ungh.cc/repos/${owner}/${repo}/releases`)
   if (!res.ok) throw new Error('Failed to fetch repository releases')
   const data = await res.json()
@@ -59,7 +60,13 @@ export const handleUpload = async (
   selectedPackage: string,
   onSuccess?: (GitHubPackage: { manifest: any; unique_identifier: string }) => void,
 ) => {
-  const response = await uploadGitHub(repoUrl, selectedVersion, selectedPackage)
+  const response = await consoleClient.workspaces.current.plugin.upload.github.post({
+    body: {
+      repo: repoUrl,
+      version: selectedVersion,
+      package: selectedPackage,
+    },
+  })
   const GitHubPackage = {
     manifest: response.manifest,
     unique_identifier: response.unique_identifier,

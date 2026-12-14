@@ -1,16 +1,22 @@
 import type { CompositionEvent, KeyboardEvent, MouseEvent, Ref } from 'react'
 import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 type SearchInputOptions = {
   value: string
   onValueChange: (value: string) => void
   ref?: Ref<HTMLInputElement>
+  autoFocus?: boolean
 }
 
-export function useSearchInput({ value, onValueChange, ref }: SearchInputOptions) {
+export function useSearchInput({ value, onValueChange, ref, autoFocus }: SearchInputOptions) {
   const inputRef = useRef<HTMLInputElement>(null)
   const mergedRef = useMergedRefs(inputRef, ref)
+  const shouldAutoFocusRef = useRef(Boolean(autoFocus))
+
+  useLayoutEffect(() => {
+    if (shouldAutoFocusRef.current) inputRef.current?.focus()
+  }, [])
   const isComposingRef = useRef(false)
   const compositionCommitRef = useRef<string | null>(null)
   const [compositionValue, setCompositionValue] = useState<string | null>(null)

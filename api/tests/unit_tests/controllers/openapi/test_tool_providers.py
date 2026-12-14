@@ -26,7 +26,7 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from extensions.ext_application_services import ApplicationServices
 from libs.oauth_bearer import AuthContext
-from services.tools.legacy_builtin_tools_manage_service import BuiltinToolManageService
+from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
 

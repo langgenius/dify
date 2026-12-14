@@ -18,7 +18,7 @@ from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from libs.oauth_bearer import AuthContext
-from services.tools.legacy_workflow_tools_manage_service import WorkflowToolManageService
+from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
 _TOOL_ID = str(uuid.uuid4())

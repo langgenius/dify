@@ -7,8 +7,8 @@ import {
   createCatalogModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
-} from '@/test/console/model-provider'
-import { createDatasetFixture } from '@/test/fixtures/dataset'
+} from './console/model-provider'
+import { createDatasetFixture } from './fixtures/dataset'
 
 export const upgradeDataset = createDatasetFixture({ name: 'Support knowledge' })
 

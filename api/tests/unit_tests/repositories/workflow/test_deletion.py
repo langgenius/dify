@@ -12,7 +12,7 @@ from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
 from repositories.workflow.definition_repository import WorkflowDefinitionStore
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
-from services.workflow_ref_service import WorkflowRef
+from services.workflow.reference import WorkflowRef
 from tests.helpers.unit.model_factories import make_workflow
 
 

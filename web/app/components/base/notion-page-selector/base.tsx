@@ -12,13 +12,14 @@ import { useQueryState } from 'nuqs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import NotionConnector from '@/app/components/base/notion-connector'
+import Header from '@/app/components/datasets/create/website/base/header'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { consoleQuery } from '@/service/console'
-import Header from '../../datasets/create/website/base/header'
-import NotionConnector from '../notion-connector'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import WorkspaceSelector from './credential-selector'
 import PageSelector from './page-selector'
 import SearchInput from './search-input'
@@ -73,13 +74,13 @@ const NotionPageSelector = ({
   const queryClient = useQueryClient()
   const invalidPreImportNotionPages = useCallback(
     ({ datasetId, credentialId }: { datasetId?: string; credentialId: string }) =>
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.notion.preImport.pages.get.queryKey({
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.notion.preImport.pages.get.queryKey({
           input: {
             query: { credential_id: credentialId, ...(datasetId && { dataset_id: datasetId }) },
           },
         }),
-      }),
+      ]),
     [queryClient],
   )
 

@@ -1,0 +1,20 @@
+{% extends "_base_email.html" %}
+{% block content %}
+      <h1 class="title">{{ copy.subject }}</h1>
+      <p class="text">{{ copy.instructions }}</p>
+      <div class="code-box">
+        <span class="code" dir="ltr">{{ code }}</span>
+      </div>
+      <p class="section-title">{{ copy.steps_title }}</p>
+      <ol class="list">
+        <li>{{ copy.step_return }}</li>
+        <li>{{ copy.step_enter }}</li>
+        <li>{{ copy.step_confirm }}</li>
+      </ol>
+      <p class="section-title">{{ copy.warning }}</p>
+      <ul class="list">
+        <li>{{ copy.expiration }}</li>
+        <li>{{ copy.workspaces }}</li>
+        <li>{{ copy.user_data }}</li>
+      </ul>
+{% endblock %}

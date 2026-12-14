@@ -23,7 +23,7 @@ from graphon.node_events import (
 )
 from graphon.variables.segments import ArrayFileSegment
 from models import ToolFile
-from services.tools.legacy_builtin_tools_manage_service import BuiltinToolManageService
+from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
 from .exceptions import AgentNodeError, AgentVariableTypeError, ToolFileNotFoundError
 from .think_tags import ThinkStreamState
@@ -65,6 +65,7 @@ class AgentMessageTransformer:
         agent_execution_metadata: Mapping[WorkflowNodeExecutionMetadataKey, Any] = {}
         llm_usage = LLMUsage.empty_usage()
         variables: dict[str, Any] = {}
+        streamed_variables: set[str] = set()
 
         for message in message_stream:
             if message.type in {
@@ -178,6 +179,7 @@ class AgentMessageTransformer:
                     if variable_name not in variables:
                         variables[variable_name] = ""
                     variables[variable_name] += variable_value
+                    streamed_variables.add(variable_name)
 
                     yield StreamChunkEvent(
                         selector=[node_id, variable_name],
@@ -286,6 +288,8 @@ class AgentMessageTransformer:
         )
 
         for var_name in variables:
+            if var_name not in streamed_variables:
+                continue
             yield StreamChunkEvent(
                 selector=[node_id, var_name],
                 chunk="",

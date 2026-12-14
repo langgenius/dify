@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { KnowledgeRetrievalNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { intersectionBy } from 'es-toolkit/compat'
@@ -16,7 +15,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.knowledgeRetrieval'
 
-const Panel: FC<NodePanelProps<KnowledgeRetrievalNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<KnowledgeRetrievalNodeType>) => {
   const { t } = useTranslation(['workflow', 'workflowModels'])
 
   const {
@@ -56,7 +55,7 @@ const Panel: FC<NodePanelProps<KnowledgeRetrievalNodeType>> = ({ id, data }) => 
           return !!dataset.doc_metadata
         })
         .map((dataset) => {
-          return dataset.doc_metadata!
+          return dataset.doc_metadata
         }),
       'name',
     )

@@ -1,3 +1,7 @@
+"""
+Unit tests for human input node entities.
+"""
+
 from __future__ import annotations
 
 import datetime as _human_input_form_filled_event_datetime
@@ -122,6 +126,7 @@ from models.human_input_entities import (
 )
 from models.model import AppMode
 from tests.helpers.unit.model_factories import make_account, make_message, make_tenant
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 def test_session_binding_identity_mapping() -> None:
@@ -241,11 +246,6 @@ def test_custom_file_input_requires_extensions() -> None:
             allowed_file_types=[FileType.CUSTOM],
             allowed_file_extensions=[],
         )
-
-
-"""
-Unit tests for human input node entities.
-"""
 
 
 @dataclass
@@ -1490,7 +1490,11 @@ def _publish_graph_events(
     events: Iterable[EngineEvent], *, graph: Graph, runtime_state: RuntimeState
 ) -> list[AppQueueEvent]:
     queue_manager = _EventQueue(InvokeFrom.WEB_APP, runtime_state)
-    runner = WorkflowBasedAppRunner(queue_manager=queue_manager, app_id="app")
+    runner = WorkflowBasedAppRunner(
+        queue_manager=queue_manager,
+        app_id="app",
+        knowledge_retrieval=make_knowledge_retriever(),
+    )
     workflow_entry = WorkflowEntry(
         graph_config={},
         graph=graph,

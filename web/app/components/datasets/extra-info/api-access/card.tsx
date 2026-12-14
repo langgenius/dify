@@ -3,8 +3,7 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -32,7 +31,7 @@ const Card = ({ apiEnabled }: CardProps) => {
     consoleQuery.datasets.byDatasetId.apiKeys.byStatus.post.mutationOptions(),
   )
 
-  const datasetACLCapabilities = React.useMemo(
+  const datasetACLCapabilities = useMemo(
     () =>
       getDatasetACLCapabilities(dataset?.permission_keys, {
         currentUserId,
@@ -103,4 +102,4 @@ const Card = ({ apiEnabled }: CardProps) => {
   )
 }
 
-export default React.memo(Card)
+export default memo(Card)

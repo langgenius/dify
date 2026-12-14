@@ -145,7 +145,7 @@ it('keeps Save and Cancel visible while scrolling a long settings form and cance
 
 it('saves a valid fractional tool setting without imposing an integer step', async () => {
   const { onSave } = await setup()
-  await page.getByRole('spinbutton', { name: 'Sampling ratio' }).fill('0.5')
+  await page.getByRole('textbox', { name: 'Sampling ratio' }).fill('0.5')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   expect(onSave).toHaveBeenCalledExactlyOnceWith({ include_images: true, ratio: '0.5' })
 })

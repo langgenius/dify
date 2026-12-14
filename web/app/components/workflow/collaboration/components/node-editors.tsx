@@ -36,7 +36,7 @@ export function NodeEditorAvatars({ editors, maxVisible = 3 }: NodeEditorAvatars
                 aria-hidden={undefined}
                 aria-label={editingLabel(editor.name)}
                 tabIndex={0}
-                className="focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               />
             }
           />

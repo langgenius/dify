@@ -72,10 +72,27 @@ function substitutePath(path: string, values: Map<string, unknown>): string {
   )
 }
 
+function stringifyQueryScalar(value: unknown): string {
+  switch (typeof value) {
+    case 'string':
+    case 'number':
+    case 'boolean':
+    case 'bigint':
+    case 'undefined':
+      return String(value)
+    case 'symbol':
+      return value.toString()
+    case 'object':
+      return value === null ? 'null' : JSON.stringify(value)
+    case 'function':
+      return '[function]'
+  }
+}
+
 function toQueryValue(value: unknown): string | readonly string[] | undefined {
   if (value === null || value === undefined) return undefined
-  if (Array.isArray(value)) return value.map((item) => String(item))
-  return String(value)
+  if (Array.isArray(value)) return value.map(stringifyQueryScalar)
+  return stringifyQueryScalar(value)
 }
 
 function buildQuery(values: Map<string, unknown>): HttpRequest['query'] {

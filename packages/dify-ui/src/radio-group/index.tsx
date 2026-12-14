@@ -11,6 +11,12 @@ type RadioGroupProps<Value = string> = BaseRadioGroup.Props<Value>
 type RadioGroupChangeEventReason = BaseRadioGroup.ChangeEventReason
 type RadioGroupChangeEventDetails = BaseRadioGroup.ChangeEventDetails
 
+/**
+ * Provides shared single-selection state and keyboard navigation for a series of radio buttons.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Radio Group](https://base-ui.com/react/components/radio-group)
+ */
 function RadioGroup<Value = string>({ className, ...props }: RadioGroupProps<Value>) {
   return (
     <BaseRadioGroup<Value>
@@ -22,12 +28,21 @@ function RadioGroup<Value = string>({ className, ...props }: RadioGroupProps<Val
 
 type RadioItemProps<Value = string> = BaseRadio.Root.Props<Value>
 
+/**
+ * An unstyled radio item for custom radio layouts; pair with `RadioControl` to render the standard
+ * indicator.
+ * Renders a `<span>` element and a hidden `<input>` beside.
+ */
 function RadioItem<Value = string>({ className, ...props }: RadioItemProps<Value>) {
   return <BaseRadio.Root<Value> className={className} {...props} />
 }
 
 type RadioControlProps = Omit<BaseRadio.Indicator.Props, 'children' | 'keepMounted'>
 
+/**
+ * Renders the standard visual radio indicator inside a custom `RadioItem`.
+ * Renders a `<span>` element.
+ */
 function RadioControl({ className, ...props }: RadioControlProps) {
   return (
     <BaseRadio.Indicator
@@ -54,6 +69,11 @@ function RadioControl({ className, ...props }: RadioControlProps) {
 
 type RadioProps<Value = string> = Omit<RadioItemProps<Value>, 'children'>
 
+/**
+ * A styled radio button control for standard form rows; pair with a visible `FieldLabel` or
+ * `<label>`.
+ * Renders a `<span>` element and a hidden `<input>` beside.
+ */
 function Radio<Value = string>({ className, ...props }: RadioProps<Value>) {
   return (
     <BaseRadio.Root<Value>
@@ -80,6 +100,10 @@ function Radio<Value = string>({ className, ...props }: RadioProps<Value>) {
 
 type RadioSkeletonProps = React.ComponentProps<'div'>
 
+/**
+ * A loading placeholder in the shape of a radio button.
+ * Renders a `<div>` element.
+ */
 function RadioSkeleton({ className, ...props }: RadioSkeletonProps) {
   return (
     <div

@@ -1,1 +1,1 @@
-"""Workflow persistence adapters."""
+"""Workflow persistence adapters and repository composition."""

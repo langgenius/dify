@@ -113,7 +113,10 @@ class WorkflowTool(Tool):
 
         from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 
-        generator = WorkflowAppGenerator(execution_driver=self._workflow_runtime.execution_driver)
+        generator = WorkflowAppGenerator(
+            knowledge_retrieval=self._workflow_runtime.retrieval,
+            execution_driver=self._workflow_runtime.execution_driver,
+        )
         assert self.runtime is not None
         assert self.runtime.invoke_from is not None
 
