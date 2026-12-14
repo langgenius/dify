@@ -7729,6 +7729,7 @@ export default interface Resources {
     'nodes.agent.outputVars.switch': 'Selected output route ID.'
     'nodes.agent.outputVars.text': 'agent generated content'
     'nodes.agent.roster.label': 'Agent'
+    'nodes.agent.task.unsupportedVariables': 'Remove {{variables}} from the agent task. You can only reference upstream node outputs. The agent receives sys.query and sys.files automatically. To pass sys.user_id, use a Template node and reference its output.'
     'nodes.agent.toolNotAuthorizedTooltip': '{{tool}} is not authorized'
     'nodes.agent.toolNotInstallTooltip': '{{tool}} is not installed'
     'nodes.answer.answer': 'Answer'
