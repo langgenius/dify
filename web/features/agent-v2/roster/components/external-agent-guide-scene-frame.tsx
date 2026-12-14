@@ -7,12 +7,12 @@ import type {
   SceneContextValue,
   SceneScript,
 } from './external-agent-guide-scene-context'
-import type { Timeline } from '@/app/components/base/timeline/timeline'
+import type { Timeline, TimelineState } from '@/app/components/base/timeline/timeline'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { use, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createTimeline, isPlaying } from '@/app/components/base/timeline/timeline'
 import {
@@ -113,7 +113,7 @@ export function ExternalAgentGuideSceneFrame<Target extends string>({
               className="absolute inset-s-0 top-0 origin-top-left rtl:origin-top-right"
             >
               {children}
-              <SceneCursor stageRef={stageRef} reducedMotion={reducedMotion} />
+              <SceneCursor frameRef={frameRef} stageRef={stageRef} reducedMotion={reducedMotion} />
               <LoopFade stageRef={stageRef} />
             </div>
           </div>
@@ -181,17 +181,20 @@ function PlaybackControl({
  * `translate` each frame. A press changes nothing on the pointer; the target shows its hover state.
  */
 function SceneCursor({
+  frameRef,
   stageRef,
   reducedMotion,
 }: {
+  frameRef: RefObject<HTMLDivElement | null>
   stageRef: RefObject<HTMLDivElement | null>
   reducedMotion: boolean
 }) {
   const { script, targets } = useScene()
+  const timeline = use(TimelineContext)
   const ref = useRef<HTMLDivElement>(null)
   const lastPointsRef = useRef(new Map<string, Point>())
 
-  useTimelineWrite(({ seconds }) => {
+  function draw({ seconds }: TimelineState) {
     const cursor = ref.current
     const stage = stageRef.current
     if (!cursor || !stage) return
@@ -225,7 +228,19 @@ function SceneCursor({
     const x = start.x + (end.x - start.x) * progress
     const y = start.y + (end.y - start.y) * progress - arc
     cursor.style.translate = `${x}px ${y}px`
+  }
+  const onResize = useEffectEvent(() => {
+    if (timeline) draw(timeline.getState())
   })
+
+  useTimelineWrite(draw)
+  useEffect(() => {
+    const frame = frameRef.current
+    if (!frame) return
+    const observer = new ResizeObserver(() => onResize())
+    observer.observe(frame)
+    return () => observer.disconnect()
+  }, [frameRef])
 
   return (
     <div ref={ref} className="pointer-events-none absolute z-20" style={{ left: 0, top: 0 }}>

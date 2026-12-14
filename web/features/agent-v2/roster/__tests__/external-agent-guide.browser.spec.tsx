@@ -190,6 +190,7 @@ it('keeps a pause across steps and shows the next demo at its final frame', asyn
   await expect
     .poll(() => guide().element().querySelector('textarea')?.value)
     .toContain('Sarah Chen')
+  expect(guide().element().textContent).toContain('B2B Lead Qualification Report')
 })
 
 it('starts a fresh session each time the guide reopens', async () => {
