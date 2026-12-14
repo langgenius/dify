@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "最近 7 天",
   "agentDetail.logs.filters.search.label": "搜索日志",
   "agentDetail.logs.filters.search.placeholder": "搜索",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "最近创建时间",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "最近更新时间",
   "agentDetail.logs.filters.source.all": "来源",
   "agentDetail.logs.filters.source.empty": "暂无来源",
   "agentDetail.logs.filters.source.label": "日志来源",

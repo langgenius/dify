@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "7 วันที่ผ่านมา",
   "agentDetail.logs.filters.search.label": "ค้นหาบันทึก",
   "agentDetail.logs.filters.search.placeholder": "ค้นหา",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "เวลาสร้างล่าสุด",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "เวลาอัปเดตล่าสุด",
   "agentDetail.logs.filters.source.all": "แหล่งที่มา",
   "agentDetail.logs.filters.source.empty": "ไม่พบแหล่งที่มา",
   "agentDetail.logs.filters.source.label": "แหล่งที่มาของบันทึก",

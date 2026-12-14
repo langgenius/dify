@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "7 ວັນຫຼ້າສຸດ",
   "agentDetail.logs.filters.search.label": "ຄົ້ນຫາບັນທຶກ",
   "agentDetail.logs.filters.search.placeholder": "ຄົ້ນຫາ",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "ເວລາສ້າງຫຼ້າສຸດ",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "ເວລາອັບເດດຫຼ້າສຸດ",
   "agentDetail.logs.filters.source.all": "ແຫຼ່ງທີ່ມາ",
   "agentDetail.logs.filters.source.empty": "ບໍ່ພົບແຫຼ່ງທີ່ມາ",
   "agentDetail.logs.filters.source.label": "ແຫຼ່ງທີ່ມາຂອງບັນທຶກ",

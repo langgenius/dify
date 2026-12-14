@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "Останні 7 днів",
   "agentDetail.logs.filters.search.label": "Пошук у журналі",
   "agentDetail.logs.filters.search.placeholder": "Пошук",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "Час останнього створення",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "Час останнього оновлення",
   "agentDetail.logs.filters.source.all": "Джерело",
   "agentDetail.logs.filters.source.empty": "Джерела не знайдено",
   "agentDetail.logs.filters.source.label": "Джерело журналу",

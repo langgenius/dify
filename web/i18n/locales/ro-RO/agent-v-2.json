@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "Ultimele 7 zile",
   "agentDetail.logs.filters.search.label": "Căutați jurnale",
   "agentDetail.logs.filters.search.placeholder": "Căutați",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "Ultima dată de creare",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "Ultima dată de actualizare",
   "agentDetail.logs.filters.source.all": "Sursă",
   "agentDetail.logs.filters.source.empty": "Nu s-au găsit surse",
   "agentDetail.logs.filters.source.label": "Sursa jurnalului",

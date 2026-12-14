@@ -837,8 +837,6 @@ export default interface Resources {
     'agentDetail.logs.filters.period.last7days': 'Last 7 days'
     'agentDetail.logs.filters.search.label': 'Search logs'
     'agentDetail.logs.filters.search.placeholder': 'Search'
-    'agentDetail.logs.filters.sort.lastCreatedTime': 'Last Created time'
-    'agentDetail.logs.filters.sort.lastUpdatedTime': 'Last Updated time'
     'agentDetail.logs.filters.source.all': 'Source'
     'agentDetail.logs.filters.source.empty': 'No sources found'
     'agentDetail.logs.filters.source.label': 'Log source'

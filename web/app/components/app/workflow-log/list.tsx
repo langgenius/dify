@@ -17,7 +17,7 @@ import {
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -39,19 +39,6 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
 
   const [showDrawer, setShowDrawer] = useState<boolean>(false)
   const [currentLog, setCurrentLog] = useState<WorkflowAppLogPartialResponse | undefined>()
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
-  const sortedLogs = useMemo(
-    () =>
-      [...(logs?.data ?? [])].sort((a, b) => {
-        const result = (a.created_at ?? 0) - (b.created_at ?? 0)
-        return sortOrder === 'asc' ? result : -result
-      }),
-    [logs?.data, sortOrder],
-  )
-
-  const handleSort = () => {
-    setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')
-  }
 
   const isWorkflow = appDetail?.mode === 'workflow'
 
@@ -150,25 +137,8 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
           <thead className="system-xs-medium-uppercase text-text-tertiary">
             <tr>
               <td className="w-5 rounded-s-lg bg-background-section-burn ps-2 pe-1 whitespace-nowrap"></td>
-              <th
-                aria-sort={sortOrder === 'asc' ? 'ascending' : 'descending'}
-                className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap"
-              >
-                <button
-                  type="button"
-                  className="flex items-center border-none bg-transparent p-0 text-start hover:text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
-                  onClick={handleSort}
-                >
-                  {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
-                  <span
-                    className={cn(
-                      'ms-0.5 i-ri-arrow-down-line size-3 transition-all',
-                      'text-text-tertiary',
-                      sortOrder === 'asc' ? 'rotate-180' : '',
-                    )}
-                    aria-hidden="true"
-                  />
-                </button>
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
+                {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
               </th>
               <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {t(($) => $['table.header.status'], { ns: 'appLog' })}
@@ -201,7 +171,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
               isPlaceholderData && 'opacity-60 transition-opacity',
             )}
           >
-            {sortedLogs.map((log: WorkflowAppLogPartialResponse) => {
+            {logs.data.map((log) => {
               const endUser = log.created_by_end_user
                 ? log.created_by_end_user.session_id
                 : log.created_by_account

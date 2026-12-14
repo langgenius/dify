@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "Letzte 7 Tage",
   "agentDetail.logs.filters.search.label": "Logs durchsuchen",
   "agentDetail.logs.filters.search.placeholder": "Suchen",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "Zuletzt erstellt",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "Zuletzt aktualisiert",
   "agentDetail.logs.filters.source.all": "Quelle",
   "agentDetail.logs.filters.source.empty": "Keine Quellen gefunden",
   "agentDetail.logs.filters.source.label": "Log-Quelle",

@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "पिछले 7 दिन",
   "agentDetail.logs.filters.search.label": "लॉग खोजें",
   "agentDetail.logs.filters.search.placeholder": "खोजें",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "अंतिम निर्मित समय",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "अंतिम अद्यतन समय",
   "agentDetail.logs.filters.source.all": "स्रोत",
   "agentDetail.logs.filters.source.empty": "कोई स्रोत नहीं मिला",
   "agentDetail.logs.filters.source.label": "लॉग स्रोत",

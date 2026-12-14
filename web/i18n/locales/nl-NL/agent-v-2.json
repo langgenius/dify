@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "Laatste 7 dagen",
   "agentDetail.logs.filters.search.label": "Logs doorzoeken",
   "agentDetail.logs.filters.search.placeholder": "Zoeken",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "Laatst aangemaakt",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "Laatst bijgewerkt",
   "agentDetail.logs.filters.source.all": "Bron",
   "agentDetail.logs.filters.source.empty": "Geen bronnen gevonden",
   "agentDetail.logs.filters.source.label": "Logbron",

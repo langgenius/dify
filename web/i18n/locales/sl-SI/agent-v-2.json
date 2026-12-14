@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "Zadnjih 7 dni",
   "agentDetail.logs.filters.search.label": "Iskanje po dnevnikih",
   "agentDetail.logs.filters.search.placeholder": "Išči",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "Čas zadnje izdelave",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "Čas zadnje posodobitve",
   "agentDetail.logs.filters.source.all": "Vir",
   "agentDetail.logs.filters.source.empty": "Ni najdenih virov",
   "agentDetail.logs.filters.source.label": "Vir dnevnika",

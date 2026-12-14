@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "۷ روز گذشته",
   "agentDetail.logs.filters.search.label": "جستجوی گزارش‌ها",
   "agentDetail.logs.filters.search.placeholder": "جستجو",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "آخرین زمان ایجاد",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "آخرین زمان به‌روزرسانی",
   "agentDetail.logs.filters.source.all": "منبع",
   "agentDetail.logs.filters.source.empty": "منبعی پیدا نشد",
   "agentDetail.logs.filters.source.label": "منبع گزارش",

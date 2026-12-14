@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "7 ngày qua",
   "agentDetail.logs.filters.search.label": "Tìm kiếm nhật ký",
   "agentDetail.logs.filters.search.placeholder": "Tìm kiếm",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "Thời gian tạo gần nhất",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "Thời gian cập nhật gần nhất",
   "agentDetail.logs.filters.source.all": "Nguồn",
   "agentDetail.logs.filters.source.empty": "Không tìm thấy nguồn",
   "agentDetail.logs.filters.source.label": "Nguồn nhật ký",

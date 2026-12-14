@@ -313,7 +313,7 @@ describe('AgentLogsPage', () => {
       await user.click(screen.getByRole('button', { name: /common\.sorting\.sortBy/ }))
       await user.click(
         await screen.findByRole('menuitemradio', {
-          name: 'agentV2.agentDetail.logs.filters.sort.lastUpdatedTime',
+          name: 'appLog.table.header.updatedTime',
         }),
       )
 

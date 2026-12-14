@@ -53,7 +53,7 @@ type AgentLogsPageProps = {
 const agentIdentityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
 
 export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
-  const { t } = useTranslation(['agentV2'])
+  const { t } = useTranslation(['agentV2', 'appLog'])
   useLogExportDownloadErrorNotice()
   const docLink = useDocLink()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
@@ -205,11 +205,11 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
               items={[
                 {
                   value: 'created_at',
-                  name: t(($) => $['agentDetail.logs.filters.sort.lastCreatedTime']),
+                  name: t(($) => $['table.header.time'], { ns: 'appLog' }),
                 },
                 {
                   value: 'updated_at',
-                  name: t(($) => $['agentDetail.logs.filters.sort.lastUpdatedTime']),
+                  name: t(($) => $['table.header.updatedTime'], { ns: 'appLog' }),
                 },
               ]}
               onValueChange={(nextSortValue) => {

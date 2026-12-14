@@ -134,6 +134,25 @@ describe('WorkflowAppLogList', () => {
       expect(within(container).getByRole('progressbar')).toBeInTheDocument()
     })
 
+    it('keeps the server page order and displays a static start time header', () => {
+      const logs = createMockLogsResponse([
+        createMockWorkflowLog({ id: 'log-1', created_at: 1000 }),
+        createMockWorkflowLog({ id: 'log-2', created_at: 2000 }),
+      ])
+
+      render(
+        <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
+      )
+
+      const header = screen.getByRole('columnheader', { name: 'appLog.table.header.startTime' })
+      expect(within(header).queryByRole('button')).not.toBeInTheDocument()
+      const timestamps = screen.getAllByRole('button', { name: /^formatted-/ })
+      expect(timestamps.map((button) => button.textContent)).toEqual([
+        'formatted-1000',
+        'formatted-2000',
+      ])
+    })
+
     it('should render trigger column for workflow apps', () => {
       const logs = createMockLogsResponse([createMockWorkflowLog()])
       const workflowApp = createMockApp({ mode: 'workflow' as AppMode })
@@ -228,39 +247,6 @@ describe('WorkflowAppLogList', () => {
     })
   })
 
-  describe('Sorting', () => {
-    it('should toggle sort order when clicking on start time header', async () => {
-      const user = userEvent.setup()
-      const logs = createMockLogsResponse([
-        createMockWorkflowLog({ id: 'log-1', created_at: 1000 }),
-        createMockWorkflowLog({ id: 'log-2', created_at: 2000 }),
-      ])
-
-      render(
-        <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
-      )
-
-      const startTimeHeader = screen.getByRole('columnheader', {
-        name: 'appLog.table.header.startTime',
-      })
-      const sortButton = screen.getByRole('button', { name: 'appLog.table.header.startTime' })
-      const timestamps = () =>
-        screen
-          .getAllByRole('row')
-          .slice(1)
-          .map((row) => within(row).getByRole('button').textContent)
-      expect(timestamps()).toEqual(['formatted-2000', 'formatted-1000'])
-      expect(startTimeHeader).toHaveAttribute('aria-sort', 'descending')
-      sortButton.focus()
-      await user.keyboard('{Enter}')
-      expect(startTimeHeader).toHaveAttribute('aria-sort', 'ascending')
-      expect(timestamps()).toEqual(['formatted-1000', 'formatted-2000'])
-      await user.keyboard(' ')
-      expect(startTimeHeader).toHaveAttribute('aria-sort', 'descending')
-      expect(timestamps()).toEqual(['formatted-2000', 'formatted-1000'])
-    })
-  })
-
   describe('Drawer', () => {
     it.each(['keyboard', 'row'])(
       'restores focus to the selected log after %s opening and refresh',
@@ -281,7 +267,7 @@ describe('WorkflowAppLogList', () => {
           trigger.focus()
           await user.keyboard('{Enter}')
         } else {
-          await user.click(screen.getAllByRole('row')[2]!)
+          await user.click(screen.getByRole('row', { name: /formatted-100/ }))
         }
         const dialog = await screen.findByRole('dialog')
         await user.click(within(dialog).getByRole('tab', { name: 'runLog.tracing' }))

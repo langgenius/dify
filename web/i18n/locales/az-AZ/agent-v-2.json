@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "Son 7 gün",
   "agentDetail.logs.filters.search.label": "Jurnal qeydlərinin axtarışı",
   "agentDetail.logs.filters.search.placeholder": "Axtarış",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "Son yaradılma vaxtı",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "Son yenilənmə vaxtı",
   "agentDetail.logs.filters.source.all": "Mənbə",
   "agentDetail.logs.filters.source.empty": "Mənbə tapılmadı",
   "agentDetail.logs.filters.source.label": "Jurnal mənbəyi",

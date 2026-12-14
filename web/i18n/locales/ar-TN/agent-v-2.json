@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "آخر 7 أيام",
   "agentDetail.logs.filters.search.label": "البحث في السجلات",
   "agentDetail.logs.filters.search.placeholder": "بحث",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "آخر وقت إنشاء",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "آخر وقت تحديث",
   "agentDetail.logs.filters.source.all": "المصدر",
   "agentDetail.logs.filters.source.empty": "لم يتم العثور على مصادر",
   "agentDetail.logs.filters.source.label": "مصدر السجل",

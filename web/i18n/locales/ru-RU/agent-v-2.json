@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "Последние 7 дней",
   "agentDetail.logs.filters.search.label": "Поиск по журналу",
   "agentDetail.logs.filters.search.placeholder": "Поиск",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "Время последнего создания",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "Время последнего обновления",
   "agentDetail.logs.filters.source.all": "Источник",
   "agentDetail.logs.filters.source.empty": "Источники не найдены",
   "agentDetail.logs.filters.source.label": "Источник журнала",

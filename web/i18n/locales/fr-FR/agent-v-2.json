@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "7 derniers jours",
   "agentDetail.logs.filters.search.label": "Rechercher des journaux",
   "agentDetail.logs.filters.search.placeholder": "Rechercher",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "Dernière date de création",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "Dernière date de mise à jour",
   "agentDetail.logs.filters.source.all": "Source",
   "agentDetail.logs.filters.source.empty": "Aucune source trouvée",
   "agentDetail.logs.filters.source.label": "Source du journal",

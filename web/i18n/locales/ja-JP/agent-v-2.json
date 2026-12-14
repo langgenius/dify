@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "過去 7 日間",
   "agentDetail.logs.filters.search.label": "ログを検索",
   "agentDetail.logs.filters.search.placeholder": "検索",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "最終作成日時",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "最終更新日時",
   "agentDetail.logs.filters.source.all": "ソース",
   "agentDetail.logs.filters.source.empty": "ソースが見つかりません",
   "agentDetail.logs.filters.source.label": "ログソース",

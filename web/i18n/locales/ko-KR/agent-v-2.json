@@ -314,8 +314,6 @@
   "agentDetail.logs.filters.period.last7days": "지난 7 일",
   "agentDetail.logs.filters.search.label": "로그 검색",
   "agentDetail.logs.filters.search.placeholder": "검색",
-  "agentDetail.logs.filters.sort.lastCreatedTime": "마지막 생성 시간",
-  "agentDetail.logs.filters.sort.lastUpdatedTime": "마지막 업데이트 시간",
   "agentDetail.logs.filters.source.all": "소스",
   "agentDetail.logs.filters.source.empty": "소스를 찾을 수 없습니다",
   "agentDetail.logs.filters.source.label": "로그 소스",
