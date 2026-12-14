@@ -292,6 +292,22 @@ def _build_workflow_paused_blocking_response() -> WorkflowAppPausedBlockingRespo
     )
 
 
+@dataclass
+class _ToolProvidersStub:
+    def icon(self, *args: object, **kwargs: object) -> str | None:
+        return None
+
+
+@dataclass
+class _ToolsServiceStub:
+    tool_providers: object
+
+
+@dataclass
+class _AppServicesStub:
+    tools: _ToolsServiceStub
+
+
 @dataclass(frozen=True)
 class _FakePauseEntity(WorkflowPauseEntity):
     pause_id: str
@@ -447,6 +463,12 @@ class TestHitlServiceApi:
         )
         msg_generator = Mock()
         snapshot_calls: list[dict[str, object]] = []
+        tool_providers = _ToolProvidersStub()
+        monkeypatch.setattr(
+            workflow_events_module,
+            "application_services",
+            lambda: _AppServicesStub(tools=_ToolsServiceStub(tool_providers=tool_providers)),
+        )
 
         def snapshot_builder(**kwargs: object) -> list[dict[str, str]]:
             snapshot_calls.append(kwargs)
@@ -475,6 +497,7 @@ class TestHitlServiceApi:
                 "tenant_id": "tenant-1",
                 "app_id": "app-1",
                 "session_maker": ANY,
+                "tool_providers": tool_providers,
                 "human_input_surface": HumanInputSurface.SERVICE_API,
                 "close_on_pause": False,
             }
@@ -887,6 +910,7 @@ class TestHitlServiceApi:
             session_maker=sqlite_session_maker,
             human_input_surface=HumanInputSurface.SERVICE_API,
             node_executions={},
+            tool_providers=_ToolProvidersStub(),
         )
 
         assert [event["event"] for event in events] == [
@@ -1064,6 +1088,12 @@ class TestWorkflowEventsApi:
         workflow_events_module = _workflow_events_mock_repo_for_run(monkeypatch, workflow_run=workflow_run)
         msg_generator = Mock()
         snapshot_calls: list[dict[str, object]] = []
+        tool_providers = _ToolProvidersStub()
+        monkeypatch.setattr(
+            workflow_events_module,
+            "application_services",
+            lambda: _AppServicesStub(tools=_ToolsServiceStub(tool_providers=tool_providers)),
+        )
 
         def snapshot_builder(**kwargs: object) -> list[dict[str, str]]:
             snapshot_calls.append(kwargs)

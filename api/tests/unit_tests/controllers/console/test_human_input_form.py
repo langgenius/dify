@@ -508,6 +508,11 @@ def test_workflow_events_snapshot_can_continue_across_pauses(
         "controllers.console.human_input_form._retrieve_app_for_workflow_run",
         lambda *_args, **_kwargs: app_model,
     )
+    tool_providers = object()
+    monkeypatch.setattr(
+        "controllers.console.human_input_form.application_services",
+        lambda: SimpleNamespace(tools=SimpleNamespace(tool_providers=tool_providers)),
+    )
     monkeypatch.setattr(
         "controllers.console.human_input_form.build_workflow_event_stream",
         snapshot_builder,
@@ -529,6 +534,7 @@ def test_workflow_events_snapshot_can_continue_across_pauses(
             "workflow_run": workflow_run,
             "tenant_id": "t1",
             "app_id": "app-1",
+            "tool_providers": tool_providers,
             "session_maker": ANY,
             "human_input_surface": HumanInputSurface.CONSOLE,
             "include_node_details": include_node_details,

@@ -189,6 +189,7 @@ from services.api_based_extension_adapters import APIBasedExtensionPingProbe, Wo
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
 from services.app.advanced_prompt_template_service import AdvancedPromptTemplateService
 from services.app.api_key_service import AppApiKeyService
+from services.app.generation.adapters.completion import CompletionAppGenerator
 from services.app.generation.runtime import AppGenerationRuntime
 from services.app.mcp_server_service import AppMCPServerService
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
@@ -1245,7 +1246,11 @@ def build_application_services(
             repository=messages,
             generator=MessageMoreLikeThisGenerator(
                 session_factory=database_client,
-                knowledge_retrieval=knowledge.retrieval,
+                completion_generator=CompletionAppGenerator(
+                    retrieval=workflow_runtime.retrieval,
+                    records=workflow_runtime.chat_records,
+                    annotations=workflow_runtime.annotation_replies,
+                ),
             ),
         ),
         message_suggested_questions=MessageSuggestedQuestionsService(
