@@ -2389,6 +2389,19 @@ class TestRecommendedAppSessionAccessorsCases:
             assert record.user(session=sqlite_session) is None
 
 
+def test_empty_process_data_does_not_create_calls_for_a_thought_without_tools() -> None:
+    thought = MessageAgentThought(
+        message_id="message",
+        position=1,
+        created_by="user",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        tool="",
+        tool_process_data='{"fc_tool_calls_v1": []}',
+    )
+
+    assert thought.ordered_tool_calls is None
+
+
 @pytest.mark.parametrize("invalid", ["foreign", "truncated", "misaligned", "invalid-meta", "missing-id"])
 def test_ordered_tool_calls_reject_unrelated_or_partial_process_data(invalid: str) -> None:
     record: dict[str, object] = {

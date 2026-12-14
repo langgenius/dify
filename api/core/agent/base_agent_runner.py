@@ -388,9 +388,29 @@ class BaseAgentRunner(AppRunner):
 
     @staticmethod
     def _history_tool_calls(thought: MessageAgentThought) -> list[AgentToolCall]:
-        """Read calls in thought order, preserving the original lookup and stable IDs for legacy rows."""
+        """Prepare a loaded thought for replay without changing the persisted log.
+
+        Ordered results use empty text for interrupted calls and stable, nonblank,
+        distinct IDs within the thought. Legacy rows keep their name-based lookup.
+        """
         records = thought.ordered_tool_calls
         if records is not None:
+            # Reserve even later provider IDs so a generated replacement cannot displace a valid call.
+            provider_ids = {call["tool_call_id"] for call in records}
+            seen_ids: set[str] = set()
+            for index, call in enumerate(records):
+                call_id = call["tool_call_id"]
+                if not call_id.strip() or call_id in seen_ids:
+                    seed = f"{thought.id}:{index}:{call['tool_name']}"
+                    call_id = str(uuid.uuid5(uuid.NAMESPACE_OID, seed))
+                    suffix = 0
+                    while call_id in seen_ids or call_id in provider_ids:
+                        suffix += 1
+                        call_id = str(uuid.uuid5(uuid.NAMESPACE_OID, f"{seed}:{suffix}"))
+                    call["tool_call_id"] = call_id
+                seen_ids.add(call_id)
+                if call["output"] is None:
+                    call["output"] = ""
             return records
 
         def by_name(payload: str | None) -> dict[str, Any]:

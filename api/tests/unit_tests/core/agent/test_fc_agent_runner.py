@@ -14,6 +14,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from core.agent.cot_chat_agent_runner import CotChatAgentRunner
 from core.agent.entities import AgentEntity
 from core.agent.errors import AgentMaxIterationError
 from core.agent.fc_agent_runner import FunctionCallAgentRunner
@@ -27,6 +28,7 @@ from core.app.file_access import FileAccessScope, bind_file_access_scope, get_cu
 from core.credit_usage import CreditUsageAppType
 from core.model_manager import ModelInstance
 from core.plugin.impl.model import PluginModelClient
+from core.prompt.utils.prompt_message_util import PromptMessageUtil
 from core.tools.entities.tool_entities import ToolInvokeMeta
 from core.tools.tool_engine import ToolEngine
 from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool as AgentDatasetRetrieverTool
@@ -567,13 +569,54 @@ class TestBuildDatasetToolImageContents:
 
 class TestRunMethod:
     @pytest.mark.usefixtures("agent_runtime_app")
+    def test_interrupted_duplicate_calls_replay_as_empty_text_for_saved_prompts_and_cot(
+        self, real_runner: FunctionCallAgentRunner, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The iteration limit can stop a round between saving the model input and running the tools."""
+        real_runner.config.max_iteration = 0
+        calls = [_tool_call("first", "search", '{"q": 1}'), _tool_call("second", "search", '{"q": 2}')]
+        reply = _result(AssistantPromptMessage(content="thinking", tool_calls=calls))
+        monkeypatch.setattr(real_runner.model_instance, "invoke_llm", lambda **_kwargs: reply)
+        with pytest.raises(AgentMaxIterationError):
+            list(real_runner.run(sqlite_session, real_runner.message, "query"))
+
+        (pending,) = real_runner.message.agent_thoughts_with_session(session=sqlite_session)
+        records = pending.ordered_tool_calls
+        assert records is not None
+        assert [record["output"] for record in records] == [None, None]
+        cot = CotChatAgentRunner(
+            execution_driver=WorkflowRunAgg.run,
+            knowledge_retrieval=real_runner._knowledge_retrieval,
+            session=sqlite_session,
+            tenant_id=real_runner.tenant_id,
+            application_generate_entity=real_runner.application_generate_entity,
+            conversation=real_runner.conversation,
+            app_config=real_runner.app_config,
+            model_config=real_runner.model_config,
+            config=real_runner.config,
+            queue_manager=real_runner.queue_manager,
+            message=_make_message(message_id="next", conversation_id=real_runner.message.conversation_id),
+            user_id=real_runner.user_id,
+            model_instance=real_runner.model_instance,
+        )
+        history = cot.history_prompt_messages
+        assert history[2:] == [ToolPromptMessage(content="", name="search", tool_call_id=call.id) for call in calls]
+        saved = PromptMessageUtil.prompt_messages_to_prompt_for_saving("chat", history)
+        assert [prompt["text"] for prompt in saved if prompt["role"] == "tool"] == ["", ""]
+        # CoT consumes the observations before dropping history when memory is disabled.
+        assert cot._organize_historic_prompt_messages() == []
+        assert pending.ordered_tool_calls == records
+
+    @pytest.mark.usefixtures("agent_runtime_app")
     @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize("result", ["JS result", 0])
     def test_interleaved_calls_survive_persistence_and_history_replay(
         self,
         real_runner: FunctionCallAgentRunner,
         sqlite_session: Session,
         monkeypatch: pytest.MonkeyPatch,
         stream: bool,
+        result: str | int,
     ) -> None:
         """A failed call and a later success keep their own inputs, results, metadata and IDs."""
         real_runner.stream_tool_call = stream
@@ -591,7 +634,7 @@ class TestRunMethod:
         results = iter(
             [
                 ("timeout", ToolInvokeMeta(time_cost=1.5, error="timeout", tool_config={})),
-                ("JS result", ToolInvokeMeta(time_cost=2.5, tool_config={})),
+                (result, ToolInvokeMeta(time_cost=2.5, tool_config={})),
             ]
         )
 
@@ -600,7 +643,7 @@ class TestRunMethod:
 
         def invoke_tool(
             *, tool_parameters: dict[str, object], **_kwargs: object
-        ) -> tuple[str, list[str], ToolInvokeMeta]:
+        ) -> tuple[str | int, list[str], ToolInvokeMeta]:
             (pending,) = message.agent_thoughts_with_session(session=sqlite_session)
             records = pending.ordered_tool_calls
             assert records is not None
@@ -620,7 +663,7 @@ class TestRunMethod:
         assert thought.tools == names
         assert thought.tool_inputs_dict == {"search": inputs[-1], "missing": inputs[1]}
         missing = "there is not a tool named missing"
-        assert thought.tool_outputs_dict == {"search": "JS result", "missing": missing}
+        assert thought.tool_outputs_dict == {"search": result, "missing": missing}
         assert thought.tool_meta == {
             "search": ToolInvokeMeta(time_cost=2.5, tool_config={}).to_dict(),
             "missing": ToolInvokeMeta.error_instance(missing).to_dict(),
@@ -636,14 +679,14 @@ class TestRunMethod:
         ] == [
             ("call-1", "search", "timeout"),
             ("call-2", "missing", missing),
-            ("call-3", "search", "JS result"),
+            ("call-3", "search", str(result)),
         ]
         records = thought.ordered_tool_calls
         assert records is not None
         assert [record["tool_call_id"] for record in records] == ids
         assert [record["tool_name"] for record in records] == names
         assert [record["input"] for record in records] == inputs
-        assert [record["output"] for record in records] == ["timeout", missing, "JS result"]
+        assert [record["output"] for record in records] == ["timeout", missing, str(result)]
         assert [record["meta"] for record in records] == [
             ToolInvokeMeta(time_cost=1.5, error="timeout", tool_config={}).to_dict(),
             ToolInvokeMeta.error_instance(missing).to_dict(),

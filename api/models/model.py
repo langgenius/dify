@@ -2515,7 +2515,7 @@ class MessageAgentThought(TypeBase):
         except ValidationError:
             return None
         calls = data["fc_tool_calls_v1"]
-        return calls if [call["tool_name"] for call in calls] == self.tools else None
+        return calls if calls and [call["tool_name"] for call in calls] == self.tools else None
 
     @property
     def tool_labels(self) -> dict[str, Any]:

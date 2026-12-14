@@ -311,13 +311,13 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                         message_file_ids.append(message_file_id)
 
                 meta = tool_invoke_meta.to_dict()
+                tool_response_text = str(tool_invoke_response) if tool_invoke_response is not None else None
                 if ordered_calls is not None:
-                    ordered_calls[index]["output"] = tool_invoke_response
+                    ordered_calls[index]["output"] = tool_response_text
                     ordered_calls[index]["meta"] = meta
                 outputs_by_name[tool_call_name] = tool_invoke_response
                 meta_by_name[tool_call_name] = meta
-                if tool_invoke_response is not None:
-                    tool_response_text = str(tool_invoke_response)
+                if tool_response_text is not None:
                     dataset_image_contents = self._build_dataset_tool_image_contents(
                         session=session,
                         tool_response=tool_response_text,
