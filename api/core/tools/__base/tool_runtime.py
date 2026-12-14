@@ -26,6 +26,9 @@ class ToolRuntime(BaseModel):
     credentials: dict[str, Any] = Field(default_factory=dict, repr=False)
     credential_type: CredentialType = Field(default=CredentialType.API_KEY)
     runtime_parameters: dict[str, Any] = Field(default_factory=dict)
+    # Headers of the original caller request, used to resolve MCP ``{{request.headers.*}}``
+    # placeholders when the tool runs without a Flask request context.
+    request_header_context: dict[str, str] | None = Field(default=None, exclude=True, repr=False)
 
 
 class FakeToolRuntime(ToolRuntime):

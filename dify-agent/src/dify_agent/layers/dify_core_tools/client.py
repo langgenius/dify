@@ -10,6 +10,10 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from dify_agent.layers.dify_core_tools.configs import DifyCoreToolConfig
+from dify_agent.layers.dify_core_tools.request_headers import (
+    INNER_REQUEST_HEADERS_HEADER,
+    encode_request_headers,
+)
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 
 
@@ -153,10 +157,7 @@ class DifyCoreToolsClient:
         try:
             response = await self.http_client.post(
                 f"{self.base_url}/inner/api/agent/tools/invoke",
-                headers={
-                    "X-Inner-Api-Key": self.api_key,
-                    "Content-Type": "application/json",
-                },
+                headers=_inner_request_headers(self.api_key, execution_context.request_headers),
                 json=request_payload.model_dump(mode="json"),
             )
         except (httpx.InvalidURL, httpx.UnsupportedProtocol) as exc:
@@ -178,6 +179,15 @@ class DifyCoreToolsClient:
                 error_code="invalid_response",
                 retryable=False,
             ) from exc
+
+
+def _inner_request_headers(api_key: str, request_headers: dict[str, str] | None) -> dict[str, str]:
+    """Build the inner call headers, echoing the caller's headers when there are any."""
+    headers = {"X-Inner-Api-Key": api_key, "Content-Type": "application/json"}
+    encoded = encode_request_headers(request_headers)
+    if encoded is not None:
+        headers[INNER_REQUEST_HEADERS_HEADER] = encoded
+    return headers
 
 
 def _validate_execution_context(execution_context: DifyExecutionContextLayerConfig) -> None:
