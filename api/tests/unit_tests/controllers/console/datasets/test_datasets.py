@@ -491,9 +491,7 @@ def test_upgrade_writes_require_dataset_edit_permission() -> None:
         [check] = rbac_checks(method)
         assert check.scene is RBACPermission.DATASET_EDIT
         assert isinstance(check.locator, DatasetId)
-    [check] = rbac_checks(DatasetKnowledgeFSUpgradeJobsApi.get)
-    assert check.scene is RBACPermission.DATASET_READONLY
-    assert isinstance(check.locator, Workspace)
+    assert rbac_checks(DatasetKnowledgeFSUpgradeJobsApi.get) == ()
 
 
 def test_upgrade_jobs_serializes_recoverable_jobs(app: Flask, upgrades: MagicMock) -> None:
