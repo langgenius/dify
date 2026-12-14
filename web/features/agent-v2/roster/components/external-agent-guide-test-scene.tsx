@@ -1,7 +1,9 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import type { SceneScript } from './external-agent-guide-scene-context'
 import type { ExternalAgentGuideSceneProps } from './external-agent-guide-scene-frame'
+import type { ExternalAgentListItem } from './external-agent-list'
 import type { TestAgentRun } from '@/features/agent-v2/external-agent/overview/test-run/use-test-run'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -10,43 +12,61 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useTimeline, useTimelineWrite } from '@/app/components/base/timeline/use-timeline'
+import { useTimeline } from '@/app/components/base/timeline/use-timeline'
+import { ExternalAgentIdentity } from '@/features/agent-v2/external-agent/overview/identity'
 import { TestAgentResults } from '@/features/agent-v2/external-agent/overview/test-run/results'
 import { sampleAgent } from './external-agent-guide-sample'
 import {
   sceneFocusRingClassName,
   sceneHoverClassName,
+  useScene,
   useSceneHovered,
   useSceneTarget,
+  useSceneWrite,
   within,
 } from './external-agent-guide-scene-context'
 import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
 
 const drawerOpensAt = 1
-const filledAt = 2.25
-const scrollToRunFrom = 2.45
-const runFrom = 3.2
-const succeededFrom = 4.3
-const scrollSeconds = 0.5
+const zoomFrom = 1.4
+const filledAt = 2.7
+const toRunFrom = 3
+const runFrom = 4.05
+const succeededFrom = 5.15
+const cutSeconds = 0.6
+/** A 16:9 browser viewport at real size; the camera supplies the close-ups. */
+const stage = { width: 1280, height: 720 }
+const zoom = 2.2
 const script: SceneScript<'test' | 'example' | 'run'> = {
-  stage: { width: 709, height: 399 },
-  duration: 6.4,
+  stage,
+  duration: 7.4,
   path: [
     [0, { x: 0.5, y: 0.72 }],
     [0.75, 'test'],
     [drawerOpensAt, 'test'],
-    [1.5, { x: 0.72, y: 0.48 }],
-    [2.05, 'example'],
+    [1.7, { x: 0.08, y: 0.55 }],
+    [2.5, 'example'],
     [filledAt, 'example'],
-    [2.95, 'run'],
+    [3.8, 'run'],
     [runFrom, 'run'],
-    [3.7, { x: 0.3, y: 0.62 }],
+    [4.6, { x: 0.07, y: 0.7 }],
   ],
 }
 
+const sampleListItem: ExternalAgentListItem = {
+  key: 'sample',
+  name: sampleAgent.name,
+  role: '',
+  description: sampleAgent.description,
+  enabled: true,
+  connectedByMe: true,
+  createdAt: 0,
+  updatedAt: 0,
+  tags: [],
+  permissionKeys: [],
+}
 const runningRun: TestAgentRun = {
   result: undefined,
   status: 'running',
@@ -77,8 +97,15 @@ const succeededRun: TestAgentRun = {
 }
 
 const easeInOut = (p: number) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2)
-const progressFrom = (from: number, seconds: number) =>
-  easeInOut(Math.min(1, Math.max(0, (seconds - from) / scrollSeconds)))
+
+/** Where the camera points: the whole page, or a close-up on part of the drawer. */
+type Shot = 'wide' | 'task' | 'run' | 'results'
+const shots: readonly (readonly [seconds: number, shot: Shot])[] = [
+  [0, 'wide'],
+  [zoomFrom, 'task'],
+  [toRunFrom, 'run'],
+  [succeededFrom, 'results'],
+]
 
 /**
  * Opening the test drawer from an agent's Overview, filling the task from a sample request, then
@@ -94,46 +121,119 @@ export function ExternalAgentGuideTestScene({
       playback={playback}
       onPlaybackChange={onPlaybackChange}
     >
-      <OverviewOutline />
-      <TestDrawer />
+      <Camera>
+        <OverviewOutline />
+        <TestDrawer />
+      </Camera>
     </ExternalAgentGuideSceneFrame>
   )
 }
 
-/** The right side of the Overview page: its actions in full, the rest as outlines. */
+/**
+ * Pushes in on the drawer once it opens, then pans down it: to the task, the run button, and the
+ * result. Each close-up is measured from the laid-out drawer, so copy and locale never cut it, and
+ * stays within the stage, so nothing outside the page shows.
+ */
+function Camera({ children }: { children: ReactNode }) {
+  const { targets } = useScene()
+  const ref = useRef<HTMLDivElement>(null)
+
+  useSceneWrite(({ seconds }) => {
+    const camera = ref.current
+    const drawer = targets.get('drawer')
+    const run = targets.get('run')
+    if (!camera || !drawer || !run) return
+    const cameraRect = camera.getBoundingClientRect()
+    if (!cameraRect.width) return
+    const k = cameraRect.width / camera.offsetWidth
+    const top = (element: HTMLElement) => (element.getBoundingClientRect().top - cameraRect.top) / k
+    const drawerRect = drawer.getBoundingClientRect()
+    const drawerCenter = (drawerRect.left - cameraRect.left + drawerRect.width / 2) / k
+    const viewHeight = stage.height / zoom
+    const place = (shot: Shot) => {
+      if (shot === 'wide') return { scale: 1, x: 0, y: 0 }
+      const focus =
+        shot === 'task'
+          ? top(drawer) - 12
+          : shot === 'run'
+            ? top(run) + run.offsetHeight / 2 - viewHeight * 0.62
+            : top(run) - 16
+      const y = Math.min(Math.max(focus, 0), stage.height - viewHeight)
+      const x = Math.min(
+        Math.max(stage.width / 2 - zoom * drawerCenter, stage.width * (1 - zoom)),
+        0,
+      )
+      return { scale: zoom, x, y: -zoom * y }
+    }
+    let index = 0
+    shots.forEach(([at], i) => {
+      if (at <= seconds) index = i
+    })
+    const [at, shot] = shots[index]!
+    const from = place(shots[Math.max(0, index - 1)]![1])
+    const to = place(shot)
+    const p = index === 0 ? 1 : easeInOut(Math.min(1, (seconds - at) / cutSeconds))
+    const mix = (a: number, b: number) => a + (b - a) * p
+    camera.style.scale = String(mix(from.scale, to.scale))
+    camera.style.translate = `${mix(from.x, to.x)}px ${mix(from.y, to.y)}px`
+  })
+
+  return (
+    <div ref={ref} className="absolute inset-0 origin-top-left">
+      {children}
+    </div>
+  )
+}
+
+/** The Overview page: its header in full, the sections below as outlines. */
 function OverviewOutline() {
   const { t } = useTranslation(['agentRoster'])
   const testRef = useSceneTarget('test')
   const testHovered = useSceneHovered('test')
 
   return (
-    <div className="absolute inset-0 bg-background-body">
-      <div className="flex justify-end gap-2 px-7 pt-3">
-        <Button variant="secondary">
-          {t(($) => $['external.overview.manage'])}
-          <span aria-hidden className="i-ri-arrow-down-s-line size-4" />
-        </Button>
-        <Button
-          ref={testRef}
-          variant="secondary"
-          className={cn(testHovered && sceneHoverClassName.secondary)}
-        >
-          <span aria-hidden className="i-ri-play-circle-line size-4" />
-          {t(($) => $['external.overview.test'])}
-        </Button>
-        <Button variant="primary">
-          <span aria-hidden className="i-ri-add-line size-4" />
-          {t(($) => $['external.overview.createApp'])}
-          <span aria-hidden className="i-ri-arrow-down-s-line size-4" />
-        </Button>
-      </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_380px] gap-5 ps-0 pe-6 pt-12">
-        <div className="flex flex-col gap-3 pt-1">
-          <div className="h-3 w-full rounded-sm bg-background-default-lighter" />
-          <div className="h-3 w-4/5 rounded-sm bg-background-default-lighter" />
-          <div className="h-3 w-2/3 rounded-sm bg-background-default-lighter" />
+    <div className="absolute inset-0 flex flex-col bg-background-default">
+      <div className="flex shrink-0 items-center gap-4 p-6">
+        <ExternalAgentIdentity agent={sampleListItem} heading="h2" />
+        <div className="flex items-center gap-2">
+          <Button variant="secondary">
+            {t(($) => $['external.overview.manage'])}
+            <span aria-hidden className="i-ri-arrow-down-s-line size-4" />
+          </Button>
+          <Button
+            ref={testRef}
+            variant="secondary"
+            className={cn(testHovered && sceneHoverClassName.secondary)}
+          >
+            <span aria-hidden className="i-ri-play-circle-line size-4" />
+            {t(($) => $['external.overview.test'])}
+          </Button>
+          <Button variant="primary">
+            <span aria-hidden className="i-ri-add-line size-4" />
+            {t(($) => $['external.overview.createApp'])}
+            <span aria-hidden className="i-ri-arrow-down-s-line size-4" />
+          </Button>
         </div>
-        <div className="flex flex-col gap-3">
+      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-10 px-6">
+        <div className="flex flex-col gap-8 pt-4">
+          <section>
+            <p className="pb-2 body-lg-regular font-medium text-text-secondary">
+              {t(($) => $['external.overview.about'])}
+            </p>
+            <p className="body-md-regular text-text-secondary">{sampleListItem.description}</p>
+          </section>
+          <section className="flex flex-col gap-2">
+            <p className="body-lg-regular font-medium text-text-secondary">
+              {t(($) => $['external.overview.skills'])}
+            </p>
+            <div className="flex h-24 flex-col gap-2 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg p-4">
+              <p className="system-sm-semibold text-text-secondary">{sampleAgent.skill}</p>
+              <div className="h-2.5 w-3/4 rounded-sm bg-background-default-lighter" />
+            </div>
+          </section>
+        </div>
+        <div className="mt-6 flex flex-col gap-4">
           {[
             t(($) => $['external.overview.connection']),
             t(($) => $['external.overview.tracing']),
@@ -161,25 +261,10 @@ function TestDrawer() {
   const succeeded = useTimeline(within(succeededFrom))
   const exampleRef = useSceneTarget('example')
   const exampleHovered = useSceneHovered('example')
+  const drawerRef = useSceneTarget('drawer')
   const runRef = useSceneTarget('run')
   const runHovered = useSceneHovered('run')
-  const bodyRef = useRef<HTMLDivElement>(null)
-  const runButtonRef = useRef<HTMLButtonElement>(null)
-  const runButtonMergedRef = useMergedRefs(runRef, runButtonRef)
   const ran = running || succeeded
-
-  useTimelineWrite(({ seconds }) => {
-    const body = bodyRef.current
-    const button = runButtonRef.current
-    if (!body || !button) return
-    const toRun = button.offsetTop + button.offsetHeight - body.clientHeight + 24
-    const toResults = button.offsetTop - 12
-    const top =
-      seconds < succeededFrom
-        ? toRun * progressFrom(scrollToRunFrom, seconds)
-        : toRun + (toResults - toRun) * progressFrom(succeededFrom, seconds)
-    body.scrollTop = Math.max(0, top)
-  })
 
   return (
     <>
@@ -190,8 +275,9 @@ function TestDrawer() {
         )}
       />
       <div
+        ref={drawerRef}
         className={cn(
-          'absolute inset-e-2 top-10 flex h-180 w-100 flex-col rounded-2xl bg-components-panel-bg shadow-xl ring-[0.5px] ring-components-panel-border',
+          'absolute inset-e-2 top-16 bottom-2 flex w-100 flex-col overflow-hidden rounded-2xl bg-components-panel-bg shadow-xl ring-[0.5px] ring-components-panel-border',
           open
             ? 'translate-x-0 duration-200 ease-out motion-safe:transition-transform'
             : 'translate-x-[calc(100%+8px)] rtl:-translate-x-[calc(100%+8px)]',
@@ -215,10 +301,7 @@ function TestDrawer() {
             </IconButton>
           </div>
         </div>
-        <div
-          ref={bodyRef}
-          className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 pt-3 pb-4"
-        >
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 pt-3 pb-4">
           <div className="space-y-2">
             <Field>
               <FieldLabel className="system-xs-medium">
@@ -287,7 +370,7 @@ function TestDrawer() {
             </Fieldset>
           )}
           <Button
-            ref={runButtonMergedRef}
+            ref={runRef}
             variant={running ? 'secondary' : 'primary'}
             size={running ? 'medium' : 'large'}
             disabled={!filled}

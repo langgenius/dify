@@ -7,12 +7,12 @@ import type {
   SceneContextValue,
   SceneScript,
 } from './external-agent-guide-scene-context'
-import type { Timeline, TimelineState } from '@/app/components/base/timeline/timeline'
+import type { Timeline } from '@/app/components/base/timeline/timeline'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { use, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createTimeline, isPlaying } from '@/app/components/base/timeline/timeline'
 import {
@@ -20,7 +20,12 @@ import {
   useTimeline,
   useTimelineWrite,
 } from '@/app/components/base/timeline/use-timeline'
-import { SceneContext, segmentAt, useScene } from './external-agent-guide-scene-context'
+import {
+  SceneContext,
+  segmentAt,
+  useScene,
+  useSceneWrite,
+} from './external-agent-guide-scene-context'
 
 const easeOut = (p: number) => 1 - (1 - p) ** 4
 
@@ -65,9 +70,13 @@ export function ExternalAgentGuideSceneFrame<Target extends string>({
     if (playback === 'paused') created.skip()
     return created
   })
-  const [scene] = useState<SceneContextValue>(() => ({ script, targets: new Map() }))
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', {})
   const frameRef = useRef<HTMLDivElement>(null)
+  const [scene] = useState<SceneContextValue>(() => ({
+    script,
+    targets: new Map(),
+    layoutListeners: new Set(),
+  }))
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', {})
   const stageRef = useRef<HTMLDivElement>(null)
   const visibleRef = useRef(false)
 
@@ -84,13 +93,14 @@ export function ExternalAgentGuideSceneFrame<Target extends string>({
       stage.style.scale = String(width / script.stage.width)
       visibleRef.current = width > 0
       onResize()
+      scene.layoutListeners.forEach((listener) => listener())
     })
     observer.observe(frame)
     return () => {
       observer.disconnect()
       timeline.pause()
     }
-  }, [timeline, script.stage.width])
+  }, [timeline, script.stage.width, scene])
 
   useEffect(() => {
     applyPlayback(timeline, visibleRef.current, playback, reducedMotion)
@@ -113,7 +123,7 @@ export function ExternalAgentGuideSceneFrame<Target extends string>({
               className="absolute inset-s-0 top-0 origin-top-left rtl:origin-top-right"
             >
               {children}
-              <SceneCursor frameRef={frameRef} stageRef={stageRef} reducedMotion={reducedMotion} />
+              <SceneCursor stageRef={stageRef} reducedMotion={reducedMotion} />
               <LoopFade stageRef={stageRef} />
             </div>
           </div>
@@ -181,20 +191,17 @@ function PlaybackControl({
  * `translate` each frame. A press changes nothing on the pointer; the target shows its hover state.
  */
 function SceneCursor({
-  frameRef,
   stageRef,
   reducedMotion,
 }: {
-  frameRef: RefObject<HTMLDivElement | null>
   stageRef: RefObject<HTMLDivElement | null>
   reducedMotion: boolean
 }) {
   const { script, targets } = useScene()
-  const timeline = use(TimelineContext)
   const ref = useRef<HTMLDivElement>(null)
   const lastPointsRef = useRef(new Map<string, Point>())
 
-  function draw({ seconds }: TimelineState) {
+  useSceneWrite(({ seconds }) => {
     const cursor = ref.current
     const stage = stageRef.current
     if (!cursor || !stage) return
@@ -228,19 +235,7 @@ function SceneCursor({
     const x = start.x + (end.x - start.x) * progress
     const y = start.y + (end.y - start.y) * progress - arc
     cursor.style.translate = `${x}px ${y}px`
-  }
-  const onResize = useEffectEvent(() => {
-    if (timeline) draw(timeline.getState())
   })
-
-  useTimelineWrite(draw)
-  useEffect(() => {
-    const frame = frameRef.current
-    if (!frame) return
-    const observer = new ResizeObserver(() => onResize())
-    observer.observe(frame)
-    return () => observer.disconnect()
-  }, [frameRef])
 
   return (
     <div ref={ref} className="pointer-events-none absolute z-20" style={{ left: 0, top: 0 }}>

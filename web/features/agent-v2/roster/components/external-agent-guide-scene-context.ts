@@ -1,5 +1,10 @@
-import { createContext, use } from 'react'
-import { useTimeline } from '@/app/components/base/timeline/use-timeline'
+import type { TimelineState } from '@/app/components/base/timeline/timeline'
+import { createContext, use, useEffect, useEffectEvent } from 'react'
+import {
+  TimelineContext,
+  useTimeline,
+  useTimelineWrite,
+} from '@/app/components/base/timeline/use-timeline'
 
 /** `auto` plays unless the user prefers reduced motion; the others are the user's choice. */
 export type ExternalAgentGuidePlayback = 'auto' | 'paused' | 'playing'
@@ -18,6 +23,8 @@ export type SceneScript<Target extends string> = {
 export type SceneContextValue = {
   script: SceneScript<string>
   targets: Map<string, HTMLElement>
+  /** Called when the frame's size changes, so layout-dependent writes run again. */
+  layoutListeners: Set<() => void>
 }
 
 export const SceneContext = createContext<SceneContextValue | null>(null)
@@ -63,6 +70,27 @@ export function useSceneTarget(target: string) {
     if (element) scene.targets.set(target, element)
     else scene.targets.delete(target)
   }
+}
+
+/**
+ * Runs a write that measures layout on every tick and render, and again whenever the frame's
+ * size changes: a paused or reduced-motion scene has no ticks to catch up once it is laid out.
+ */
+export function useSceneWrite(write: (state: TimelineState) => void) {
+  const { layoutListeners } = useScene()
+  const timeline = use(TimelineContext)
+  const onLayout = useEffectEvent(() => {
+    if (timeline) write(timeline.getState())
+  })
+
+  useTimelineWrite(write)
+  useEffect(() => {
+    const listener = () => onLayout()
+    layoutListeners.add(listener)
+    return () => {
+      layoutListeners.delete(listener)
+    }
+  }, [layoutListeners])
 }
 
 /** Whether the pointer rests on `target`: it has arrived and stays there. */

@@ -2,6 +2,8 @@
 export const sampleAgent = {
   endpoint: 'https://byoa-template.dify.ai/t/b2b-lead-scoring/.well-known/agent-card.json',
   name: 'B2B Lead Scoring Agent',
+  description:
+    'Scores inbound B2B sales leads against RevOps ICP criteria (budget, authority, company scale, and urgency) and returns structured routing fields: score, tier, buying_signals, and recommended_action.',
   skill: 'Score & Qualify B2B Lead',
   request:
     'Lead: Sarah Chen, VP of Engineering at Acme FinTech (450 employees). Budget: $45,000/year. Looking to roll out an enterprise platform into production this quarter with SSO and SOC 2 compliance.',
