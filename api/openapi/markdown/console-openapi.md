@@ -40839,6 +40839,7 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| automatic_include_access_policy_name | string |  | No |
 | automatic_include_workspace_members | boolean |  | Yes |
 
 #### RestrictModel
