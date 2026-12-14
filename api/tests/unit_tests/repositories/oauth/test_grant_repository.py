@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from typing import override
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.hashing import sha256_hex
@@ -72,6 +74,22 @@ def seeded(sqlite_session_factory: sessionmaker[Session]) -> Seeded:
         tenant_id=ids[1],
         client_ref=ids[2],
     )
+
+
+class CacheOutage(FakeRedis):
+    """Redis that cannot delete a key."""
+
+    @override
+    def delete(self, *names: str | bytes) -> int:
+        raise RedisConnectionError("redis is down")
+
+
+@pytest.fixture
+def seeded_in_outage(seeded: Seeded) -> Seeded:
+    repository = SQLAlchemyGrantRepository(
+        session_factory=seeded.sessions, redis_client=CacheOutage(), clock=lambda: NOW
+    )
+    return replace(seeded, repository=repository)
 
 
 def _grant(
@@ -245,3 +263,48 @@ def test_revoke_owned_ends_the_owners_grant_even_once_expired(seeded: Seeded) ->
     assert revoke(str(uuid4())) is False
     assert revoke(seeded.account_id) is True
     assert revoke(seeded.account_id) is False
+
+
+def test_a_cache_outage_does_not_keep_a_disconnected_grant_alive(seeded_in_outage: Seeded) -> None:
+    grant = _grant(seeded_in_outage)
+    _connect(seeded_in_outage, grant)
+
+    assert seeded_in_outage.repository.revoke_owned(
+        account_id=seeded_in_outage.account_id,
+        grant_id=grant.grant_id,
+        resources=RESOURCES,
+        reason=RevocationReason.DISCONNECTED,
+    )
+
+    assert _revoked(seeded_in_outage, grant.grant_id)
+
+
+def test_a_cache_outage_does_not_keep_a_grant_alive_after_a_used_refresh_token_returns(
+    seeded_in_outage: Seeded,
+) -> None:
+    grant = _grant(seeded_in_outage)
+    _connect(seeded_in_outage, grant)
+    assert seeded_in_outage.repository.rotate_refresh(_rotation()) == "knowledge:read"
+
+    assert seeded_in_outage.repository.rotate_refresh(_rotation()) is RefreshRefusal.REUSED
+
+    assert _revoked(seeded_in_outage, grant.grant_id)
+
+
+def test_the_cache_is_cleared_only_once_the_revocation_is_stored(seeded: Seeded) -> None:
+    grant = _grant(seeded)
+    _connect(seeded, grant)
+    stored_when_cleared: list[bool] = []
+
+    class ObservingRedis(FakeRedis):
+        @override
+        def delete(self, *names: str | bytes) -> int:
+            stored_when_cleared.append(_revoked(seeded, grant.grant_id))
+            return super().delete(*names)
+
+    repository = SQLAlchemyGrantRepository(
+        session_factory=seeded.sessions, redis_client=ObservingRedis(), clock=lambda: NOW
+    )
+    repository.revoke((grant.grant_id,), resources=RESOURCES, reason=RevocationReason.DISCONNECTED)
+
+    assert stored_when_cleared == [True]

@@ -15,6 +15,7 @@ from typing import Final, NamedTuple, override
 
 import sqlalchemy as sa
 from redis.exceptions import RedisError
+from sqlalchemy import event
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -195,7 +196,7 @@ class SQLAlchemyGrantRepository(GrantRepository):
             if refusal is not None:
                 return refusal
             row.rotated_at = rotation.now
-            replaced_hash = self._issue(
+            self._issue(
                 session,
                 rotation.spec,
                 grant_id=grant.id,
@@ -204,10 +205,7 @@ class SQLAlchemyGrantRepository(GrantRepository):
                 now=rotation.now,
             )
             grant.expires_at = rotation.refresh.expires_at
-            scope = grant.scope
-        if replaced_hash:
-            self._invalidate_rotated(replaced_hash)
-        return scope
+            return grant.scope
 
     def _refresh_refusal(
         self, session: Session, rotation: RefreshRotation, row: OAuthRefreshToken, grant: OAuthGrant
@@ -339,19 +337,18 @@ class SQLAlchemyGrantRepository(GrantRepository):
         access: StoredSecret,
         refresh: StoredSecret,
         now: datetime,
-    ) -> str | None:
-        """Rotate the bearer, add a refresh token and purge expired ones; returns the replaced bearer hash."""
-        replaced_hash = self._upsert_bearer(session, spec, grant_id, access)
+    ) -> None:
+        """Rotate the bearer, add a refresh token and purge expired ones."""
+        self._upsert_bearer(session, spec, grant_id, access)
         session.add(OAuthRefreshToken(grant_id=grant_id, token_hash=refresh.token_hash, expires_at=refresh.expires_at))
         session.execute(
             sa.delete(OAuthRefreshToken)
             .where(OAuthRefreshToken.grant_id == grant_id, OAuthRefreshToken.expires_at < now)
             .execution_options(synchronize_session=False)
         )
-        return replaced_hash
 
-    def _upsert_bearer(self, session: Session, spec: ResourceSpec, grant_id: str, access: StoredSecret) -> str | None:
-        """One bearer row per grant, rotated in place like the device-flow tokens; returns the replaced hash."""
+    def _upsert_bearer(self, session: Session, spec: ResourceSpec, grant_id: str, access: StoredSecret) -> None:
+        """One bearer row per grant, rotated in place like the device-flow tokens."""
         row = session.scalar(sa.select(OAuthAccessToken).where(OAuthAccessToken.grant_id == grant_id).with_for_update())
         if row is None:
             grant = session.get_one(OAuthGrant, grant_id)
@@ -370,30 +367,33 @@ class SQLAlchemyGrantRepository(GrantRepository):
                 )
             )
             session.flush()
-            return None
-        replaced_hash = row.token_hash
+            return
+        if row.token_hash is not None:
+            self._invalidate_after_commit(session, (row.token_hash,))
         row.token_hash = access.token_hash
         row.expires_at = access.expires_at
         row.revoked_at = None
         session.flush()
-        return replaced_hash
 
-    def _invalidate_rotated(self, token_hash: str) -> None:
-        """Drop a rotated bearer's cache entry once the rotation has committed.
+    def _invalidate_after_commit(self, session: Session, token_hashes: Sequence[str]) -> None:
+        """Drop the cache entries of rotated or revoked bearers once the session's transaction has committed.
 
-        The rotation is already durable, so a cache outage must not fail the call (the caller would
-        lose tokens it can no longer ask for again). Leaving the entry behind is safe:
-        authentication compares the presented bearer with the row's current hash.
+        The change is already durable then, so a cache outage must not fail the call. This API caches
+        no grant-bound bearer; the enterprise server may, and drops its entry within a minute.
         """
-        try:
-            invalidate_oauth_token_cache(self._redis, token_hash)
-        except RedisError:
-            logger.warning("OAuth bearer cache entry was not dropped after rotation", exc_info=True)
+
+        def invalidate(_session: Session) -> None:
+            try:
+                for token_hash in token_hashes:
+                    invalidate_oauth_token_cache(self._redis, token_hash)
+            except RedisError:
+                logger.warning("OAuth bearer cache entries were not dropped after the commit", exc_info=True)
+
+        event.listen(session, "after_commit", invalidate, once=True)
 
     def _revoke(self, session: Session, spec: ResourceSpec, grant_id: str, *, reason: RevocationReason) -> None:
         revocation = revoke_grant_rows(session, grant_id, revoked_at=self._now())
-        for token_hash in revocation.token_hashes:
-            invalidate_oauth_token_cache(self._redis, token_hash)
+        self._invalidate_after_commit(session, revocation.token_hashes)
         if revocation.newly_revoked:
             logger.info(
                 "audit: %s grant_id=%s reason=%s",

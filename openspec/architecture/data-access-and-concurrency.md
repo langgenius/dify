@@ -127,7 +127,7 @@ asked for again.
   and the outbox paragraph.
 - `56b627899eb` — "a rotated access token is refused at once (cache invalidated after commit,
   bearer compared with the current hash)"; `api/repositories/oauth/grant_repository.py` ›
-  `_invalidate_rotated`.
+  `_invalidate_after_commit`.
 - `06b8640c4ae` fix(api): discard index entries of documents deleted during indexing (#44364) —
   the deletion signal now fires "only after the deletion commits", with the ids read beforehand.
 
