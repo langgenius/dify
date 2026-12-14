@@ -25,6 +25,8 @@ from enums.human_input import HumanInputFormKind, HumanInputFormStatus, ValueSou
 from graphon.engine.filter import EngineEventFilterContext
 from graphon.engine_events import GraphRunPausedEvent, NodeRunStartedEvent, NodeRunSucceededEvent
 from graphon.entities import WorkflowStartReason
+
+# pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.entities.pause_reason import HitlRequired, SchedulingPause
 from graphon.enums import BuiltinNodeTypes, NodeType
 from graphon.runtime import ReadOnlyRuntimeStateWrapper, RuntimeState, VariablePool
@@ -405,6 +407,7 @@ def test_pause_reason_adapter_rejects_v2_session_before_legacy_lookup() -> None:
 
     with pytest.raises(ValueError, match="Expected a Human Input v1 session"):
         enrich_graph_pause_reasons(
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             reasons=[HitlRequired(session_id="hitlv2:form-2", node_id="node-2", node_title="V2")],
             form_repository=form_repository,
             variable_pool=None,
