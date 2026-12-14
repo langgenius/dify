@@ -1,5 +1,8 @@
+import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
+import { zRecommendedAppResponse } from '@dify/contracts/api/console/explore/zod.gen'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
@@ -43,15 +46,19 @@ it('shows the unified error inside a dismissible trial dialog, retaining the par
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: (count, error) => !isAppAccessError(error) && count < 3 } },
   })
-  const onClose = vi.fn()
+  const onOpenChange = vi.fn()
   const user = userEvent.setup()
+  const handle = createDialogHandle<RecommendedAppResponse>()
   render(
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
         <p>Explore apps</p>
-        <TryApp appId="missing" canTrial onClose={onClose} onCreate={vi.fn()} />
+        <TryApp handle={handle} onOpenChange={onOpenChange} onCreate={vi.fn()} />
       </I18nextProvider>
     </QueryClientProvider>,
+  )
+  act(() =>
+    handle.openWithPayload(zRecommendedAppResponse.parse({ app_id: 'missing', can_trial: true })),
   )
   expect(
     await screen.findByRole('heading', { name: enShare['appNotAccessible.title'] }),
@@ -61,7 +68,7 @@ it('shows the unified error inside a dismissible trial dialog, retaining the par
   expect(toast.error).not.toHaveBeenCalled()
   expect(appAccessStore.get(appAccessErrorAtom)).toBeNull()
   await user.click(screen.getByRole('button', { name: enCommon['operation.close'] }))
-  expect(onClose).toHaveBeenCalledOnce()
+  expect(onOpenChange).toHaveBeenLastCalledWith(false, expect.anything())
   queryClient.clear()
   vi.restoreAllMocks()
 })

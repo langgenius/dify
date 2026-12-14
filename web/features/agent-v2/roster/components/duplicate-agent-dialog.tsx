@@ -46,7 +46,7 @@ function DuplicateAgentFormSession({
   const queryClient = useQueryClient()
   const [initialValues] = useState(() => {
     const agent =
-      queryClient.getQueryData<AgentFormSource>(
+      queryClient.getQueryData(
         consoleQuery.agent.byAgentId.get.queryKey({
           input: { params: { agent_id: listedAgent.id } },
         }),

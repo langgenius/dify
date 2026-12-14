@@ -1,0 +1,12 @@
+{% extends "_base_email.html" %}
+{% block content %}
+      <h1 class="title">{{ copy.title }}</h1>
+      {% for detail in (copy.branded_details if branding_enabled else copy.details).splitlines() %}
+      <p class="text">{{ detail }}</p>
+      {% endfor %}
+      <p class="text">{{ copy.validity }}</p>
+      <div class="code-box">
+        <span class="code" dir="ltr">{{ code }}</span>
+      </div>
+      <p class="tips">{{ copy.tips }}</p>
+{% endblock %}

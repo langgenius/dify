@@ -17,8 +17,6 @@ import DSLConfirmModal from './dsl-confirm-modal'
 import { CreateFromDSLModalTab, useDSLImport } from './hooks/use-dsl-import'
 import Uploader from './uploader'
 
-export { CreateFromDSLModalTab }
-
 type CreateFromDSLModalProps = {
   show: boolean
   onSuccess?: () => void
@@ -126,14 +124,13 @@ const CreateFromDSLModal = ({
           </form>
         </DialogContent>
       </Dialog>
-      {showConfirmModal && (
-        <DSLConfirmModal
-          versions={versions}
-          onCancel={handleCancelConfirm}
-          onConfirm={onDSLConfirm}
-          confirmDisabled={isConfirming}
-        />
-      )}
+      <DSLConfirmModal
+        open={showConfirmModal}
+        versions={versions}
+        onCancel={handleCancelConfirm}
+        onConfirm={onDSLConfirm}
+        confirmDisabled={isConfirming}
+      />
     </>
   )
 }

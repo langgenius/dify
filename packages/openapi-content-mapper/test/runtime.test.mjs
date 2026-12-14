@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Integration tests exercise the built package in native Node, including its module hooks. */
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -13,7 +12,6 @@ import { createQueryKey, createQueryOperation } from '../dist/query-runtime.js'
 import { compileRuntime, transformSpec } from '../dist/tooling/transform.js'
 import { mediaSpec } from './media.mjs'
 import '../dist/tooling/register.js'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 const { api, query: generatedQuery } = await import('../examples/petstore/pets.openapi.yaml')
 const pet = { id: 1, name: 'Mochi', status: 'available' }
@@ -73,14 +71,12 @@ test('document sidecar automatically binds only API and query exports in Node', 
       file,
       JSON.stringify({
         openapi: '3.1.0',
-        paths: {
-          ...Object.fromEntries(
-            ['then', 'api', 'query', 'default'].map((operationId, index) => [
-              index ? `/pets/${operationId}` : '/pets',
-              { get: { operationId, responses: { 200: { description: 'OK' } } } },
-            ]),
-          ),
-        },
+        paths: Object.fromEntries(
+          ['then', 'api', 'query', 'default'].map((operationId, index) => [
+            index ? `/pets/${operationId}` : '/pets',
+            { get: { operationId, responses: { 200: { description: 'OK' } } } },
+          ]),
+        ),
       }),
     )
     await writeFile(

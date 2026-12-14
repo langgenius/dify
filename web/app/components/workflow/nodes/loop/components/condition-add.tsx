@@ -2,7 +2,6 @@ import type { HandleAddCondition } from '../types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiAddLine } from '@remixicon/react'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
@@ -32,7 +31,7 @@ const ConditionAdd = ({ className, variables, onSelectVariable, disabled }: Cond
       <PopoverTrigger
         render={
           <Button size="small" className={className} disabled={disabled}>
-            <RiAddLine className="size-3.5" />
+            <span aria-hidden="true" className="i-ri-add-line size-3.5" />
             {t(($) => $['nodes.ifElse.addCondition'], { ns: 'workflowLogic' })}
           </Button>
         }

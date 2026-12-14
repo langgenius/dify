@@ -66,7 +66,7 @@ describe('useActivateCredential', () => {
       queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
     })
     queryClient.setQueryData(summaryKey, { data: [] } as never)
-    queryClient.setQueryData(modelListKey, { data: [] } as never)
+    queryClient.setQueryData(modelListKey, { data: [] })
     act(() => result.current.activate(createCredential()))
     expect(result.current.selectedCredentialId).toBe('cred-2')
     await waitFor(() => expect(result.current.isActivating).toBe(true))

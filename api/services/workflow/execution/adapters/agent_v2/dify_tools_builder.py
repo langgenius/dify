@@ -28,8 +28,8 @@ from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulDif
 from models.provider_ids import ToolProviderID
 from models.tool_runtime_contracts import WorkflowToolQueries
 from services.tools.provider_queries import ToolProviders
+from services.tools.provider_transform import ToolTransformService
 from services.tools.tool_manager import ToolManager
-from services.tools.tools_transform_service import ToolTransformService
 
 _CORE_TOOL_PROVIDER_TYPES: Final[dict[ToolProviderType, DifyCoreToolProviderType]] = {
     ToolProviderType.BUILT_IN: "builtin",

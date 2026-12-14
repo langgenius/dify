@@ -54,20 +54,9 @@ const InputFieldForm = ({
     },
   })
   const [showAllSettings, setShowAllSettings] = useState(false)
-  const InitialFieldsComp = InitialFields({
-    initialData,
-    supportFile,
-  })
-  const HiddenFieldsComp = HiddenFields({
-    initialData,
-  })
   const handleShowAllSettings = useCallback(() => {
     setShowAllSettings(true)
   }, [])
-  const ShowAllSettingComp = ShowAllSettings({
-    initialData,
-    handleShowAllSettings,
-  })
   return (
     <form
       className="w-full"
@@ -78,10 +67,12 @@ const InputFieldForm = ({
       }}
     >
       <div className="flex flex-col gap-4 px-4 py-2">
-        <InitialFieldsComp form={inputFieldForm} />
+        <InitialFields form={inputFieldForm} supportFile={supportFile} />
         <Separator className="my-2 h-[0.5px]" orientation="horizontal" />
-        {!showAllSettings && <ShowAllSettingComp form={inputFieldForm} />}
-        {showAllSettings && <HiddenFieldsComp form={inputFieldForm} />}
+        {!showAllSettings && (
+          <ShowAllSettings form={inputFieldForm} handleShowAllSettings={handleShowAllSettings} />
+        )}
+        {showAllSettings && <HiddenFields form={inputFieldForm} />}
       </div>
       <div className="flex items-center justify-end gap-x-2 p-4 pt-2">
         <Button variant="secondary" onClick={onCancel}>

@@ -684,53 +684,63 @@ describe('i18n build check', () => {
     expect(reports[0]!.routes[0]!.unknownNamespaceSources).toEqual(['app/page.ts'])
   })
 
-  it.each(['broken', 'good'] as const)(
-    'limits strict unknown namespace validation to the %s route',
-    async (selected) => {
-      writeFileSync(localeFile, '{}')
+  function startStrictRouteValidation(selected: 'broken' | 'good') {
+    writeFileSync(localeFile, '{}')
+    writeFileSync(
+      path.join(root, 'i18n/lib.client.ts'),
+      `export function useTranslation(ns: string) { return ns }`,
+    )
+    for (const route of ['broken', 'good']) {
+      mkdirSync(path.join(root, `app/${route}`), { recursive: true })
       writeFileSync(
-        path.join(root, 'i18n/lib.client.ts'),
-        `export function useTranslation(ns: string) { return ns }`,
-      )
-      for (const route of ['broken', 'good']) {
-        mkdirSync(path.join(root, `app/${route}`), { recursive: true })
-        writeFileSync(
-          path.join(root, `app/${route}/page.ts`),
-          `
+        path.join(root, `app/${route}/page.ts`),
+        `
         import { useTranslation } from '../../i18n/lib.client'
         export function page(ns: string) { return useTranslation(${route === 'broken' ? 'ns' : "'app'"}) }
       `,
-        )
-      }
-      writeFileSync(
-        path.join(root, 'entry.ts'),
-        `export { page as broken } from './app/broken/page'; export { page as good } from './app/good/page'`,
       )
-      const reports: AnalysisReport[] = []
-      const result = build({
-        root,
-        configFile: false,
-        logLevel: 'silent',
-        plugins: [
-          i18nAnalysisPlugin({
-            strictNamespaces: true,
-            onAnalysis: (report) => reports.push(report),
-            getDeclaredNamespaces: (route) => (route === `/${selected}` ? ['app'] : undefined),
-          }),
-        ],
-        build: { write: false, lib: { entry: path.join(root, 'entry.ts'), formats: ['es'] } },
-      })
-      if (selected === 'broken')
-        await expect(result).rejects.toThrow(/Cannot verify namespace usage: app\/broken\/page.ts/)
-      else await expect(result).resolves.toBeDefined()
-      expect(
-        reports[0]!.routes.find((route) => route.route === '/broken')!.unknownNamespaceSources,
-      ).toEqual(['app/broken/page.ts'])
-      expect(
-        reports[0]!.routes.find((route) => route.route === '/good')!.unknownNamespaceSources,
-      ).toEqual([])
-    },
-  )
+    }
+    writeFileSync(
+      path.join(root, 'entry.ts'),
+      `export { page as broken } from './app/broken/page'; export { page as good } from './app/good/page'`,
+    )
+    const reports: AnalysisReport[] = []
+    const result = build({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [
+        i18nAnalysisPlugin({
+          strictNamespaces: true,
+          onAnalysis: (report) => reports.push(report),
+          getDeclaredNamespaces: (route) => (route === `/${selected}` ? ['app'] : undefined),
+        }),
+      ],
+      build: { write: false, lib: { entry: path.join(root, 'entry.ts'), formats: ['es'] } },
+    })
+    return { result, reports }
+  }
+
+  function expectStrictRouteReports(reports: AnalysisReport[]) {
+    expect(
+      reports[0]!.routes.find((route) => route.route === '/broken')!.unknownNamespaceSources,
+    ).toEqual(['app/broken/page.ts'])
+    expect(
+      reports[0]!.routes.find((route) => route.route === '/good')!.unknownNamespaceSources,
+    ).toEqual([])
+  }
+
+  it('limits strict unknown namespace validation to the broken route', async () => {
+    const { result, reports } = startStrictRouteValidation('broken')
+    await expect(result).rejects.toThrow(/Cannot verify namespace usage: app\/broken\/page.ts/)
+    expectStrictRouteReports(reports)
+  })
+
+  it('limits strict unknown namespace validation to the good route', async () => {
+    const { result, reports } = startStrictRouteValidation('good')
+    await expect(result).resolves.toBeDefined()
+    expectStrictRouteReports(reports)
+  })
 
   it.each(['named', 'namespace'] as const)(
     'does not treat a local Vite alias as the official API through %s imports',
@@ -769,26 +779,24 @@ describe('i18n build check', () => {
     },
   )
 
-  it.each(['static', 'dynamic', 'undeclared'] as const)(
-    'validates %s metadata adapter calls through aliased exports and re-exports',
-    async (mode) => {
-      writeFileSync(localeFile, '{}')
-      writeFileSync(
-        path.join(root, 'i18n/locales/en-US/common.json'),
-        JSON.stringify({ used: 'Used' }),
-      )
-      mkdirSync(path.join(root, 'app'), { recursive: true })
-      writeFileSync(
-        path.join(root, 'i18n/server.ts'),
-        `
+  function startMetadataAdapterBuild(mode: 'static' | 'dynamic' | 'undeclared') {
+    writeFileSync(localeFile, '{}')
+    writeFileSync(
+      path.join(root, 'i18n/locales/en-US/common.json'),
+      JSON.stringify({ used: 'Used' }),
+    )
+    mkdirSync(path.join(root, 'app'), { recursive: true })
+    writeFileSync(
+      path.join(root, 'i18n/server.ts'),
+      `
       export function getTranslation(locale: string, ns: string) {
         return { t: (selector: (source: Record<string, string>) => string, options: { ns: string }) => selector({ used: 'Used' }) }
       }
     `,
-      )
-      writeFileSync(
-        path.join(root, 'app/route-metadata.ts'),
-        `
+    )
+    writeFileSync(
+      path.join(root, 'app/route-metadata.ts'),
+      `
       import { getTranslation } from '../i18n/server'
       async function internalMetadata(namespace: string, selector: (source: Record<string, string>) => string) {
         const { t } = getTranslation('en-US', namespace)
@@ -796,43 +804,62 @@ describe('i18n build check', () => {
       }
       export { internalMetadata as getRouteMetadata }
     `,
-      )
-      writeFileSync(
-        path.join(root, 'metadata.ts'),
-        `export { getRouteMetadata as title } from './app/route-metadata'`,
-      )
-      writeFileSync(
-        path.join(root, 'app/page.ts'),
-        `
+    )
+    writeFileSync(
+      path.join(root, 'metadata.ts'),
+      `export { getRouteMetadata as title } from './app/route-metadata'`,
+    )
+    writeFileSync(
+      path.join(root, 'app/page.ts'),
+      `
       import { title as metadata } from '../metadata'
       export function page(ns: string) { return metadata(${mode === 'dynamic' ? 'ns' : "'common'"}, $ => $.used) }
     `,
-      )
-      const reports: AnalysisReport[] = []
-      const result = build({
-        root,
-        configFile: false,
-        logLevel: 'silent',
-        plugins: [
-          i18nAnalysisPlugin({
-            strictNamespaces: true,
-            getDeclaredNamespaces: () => (mode === 'undeclared' ? ['app'] : ['common']),
-            onAnalysis: (report) => reports.push(report),
-          }),
-        ],
-        build: { write: false, lib: { entry: path.join(root, 'app/page.ts'), formats: ['es'] } },
-      })
-      if (mode === 'dynamic')
-        await expect(result).rejects.toThrow('Cannot verify namespace usage: app/page.ts')
-      else if (mode === 'undeclared')
-        await expect(result).rejects.toThrow('Undeclared namespace: common')
-      else await expect(result).resolves.toBeDefined()
-      expect(reports[0]!.routes[0]!.unknownNamespaceSources).toEqual(
-        mode === 'dynamic' ? ['app/page.ts'] : [],
-      )
-      expect(reports[0]!.routes[0]!.namespaces).toEqual(
-        mode === 'dynamic' ? ['app', 'common'] : ['common'],
-      )
+    )
+    const reports: AnalysisReport[] = []
+    const result = build({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [
+        i18nAnalysisPlugin({
+          strictNamespaces: true,
+          getDeclaredNamespaces: () => (mode === 'undeclared' ? ['app'] : ['common']),
+          onAnalysis: (report) => reports.push(report),
+        }),
+      ],
+      build: { write: false, lib: { entry: path.join(root, 'app/page.ts'), formats: ['es'] } },
+    })
+    return { result, reports }
+  }
+
+  it('validates static metadata adapter calls through aliased exports and re-exports', async () => {
+    const { result, reports } = startMetadataAdapterBuild('static')
+    await expect(result).resolves.toBeDefined()
+    expect(reports[0]!.routes[0]!.unknownNamespaceSources).toEqual([])
+    expect(reports[0]!.routes[0]!.namespaces).toEqual(['common'])
+  })
+
+  it.each([
+    {
+      mode: 'dynamic' as const,
+      expectedError: 'Cannot verify namespace usage: app/page.ts',
+      unknownSources: ['app/page.ts'],
+      namespaces: ['app', 'common'],
+    },
+    {
+      mode: 'undeclared' as const,
+      expectedError: 'Undeclared namespace: common',
+      unknownSources: [],
+      namespaces: ['common'],
+    },
+  ])(
+    'rejects $mode metadata adapter calls through aliased exports and re-exports',
+    async ({ mode, expectedError, unknownSources, namespaces }) => {
+      const { result, reports } = startMetadataAdapterBuild(mode)
+      await expect(result).rejects.toThrow(expectedError)
+      expect(reports[0]!.routes[0]!.unknownNamespaceSources).toEqual(unknownSources)
+      expect(reports[0]!.routes[0]!.namespaces).toEqual(namespaces)
     },
   )
 

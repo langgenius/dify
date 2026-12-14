@@ -1,6 +1,6 @@
 import type { PluginsSearchParams } from '@dify/contracts/marketplace'
 import type { ActivePluginType } from './constants'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useMemo } from 'react'
 import {
   useActivePluginType,
@@ -16,7 +16,7 @@ import { getCollectionsParams } from './utils'
 
 export function useMarketplaceData(activePluginTypeOverride?: ActivePluginType) {
   const [searchPluginTextOriginal] = useSearchPluginText()
-  const searchPluginText = useDebounce(searchPluginTextOriginal, { wait: 500 })
+  const searchPluginText = useDebouncedValue(searchPluginTextOriginal, 500)
   const [filterPluginTags] = useFilterPluginTags()
   const [activePluginTypeFromUrl] = useActivePluginType()
   const activePluginType = activePluginTypeOverride ?? activePluginTypeFromUrl

@@ -31,7 +31,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { SwitchCredentialInLoadBalancing } from '@/app/components/header/account-setting/model-provider-page/model-auth'
+import SwitchCredentialInLoadBalancing from '@/app/components/header/account-setting/model-provider-page/model-auth/switch-credential-in-load-balancing'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { ConfigurationMethodEnum, FormTypeEnum } from '../declarations'
@@ -358,10 +358,10 @@ const ModelLoadBalancingModal = ({
             </DialogTitle>
             {Boolean(model) && (
               <div className="flex h-5 items-center">
-                <ModelIcon className="me-2 shrink-0" provider={provider} modelName={model!.model} />
+                <ModelIcon className="me-2 shrink-0" provider={provider} modelName={model.model} />
                 <ModelName
                   className="grow system-md-regular text-text-secondary"
-                  modelItem={model!}
+                  modelItem={model}
                   showModelType
                   showMode
                   showContextSize
@@ -389,7 +389,7 @@ const ModelLoadBalancingModal = ({
                   {draftConfig.enabled && (
                     <button
                       type="button"
-                      className="absolute inset-0 z-10 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+                      className="absolute inset-0 z-10 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
                       aria-labelledby={modelCredentialLabelId}
                       onClick={() => toggleModalBalancing(false)}
                     />
@@ -400,7 +400,7 @@ const ModelLoadBalancingModal = ({
                         <ModelIcon
                           className="shrink-0"
                           provider={provider}
-                          modelName={model!.model}
+                          modelName={model.model}
                         />
                       )}
                     </div>

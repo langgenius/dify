@@ -4,8 +4,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from graphon.entities.pause_reason import PauseReasonType, SchedulingPause
+from graphon.entities.pause_reason import ExternalWait, PauseReasonType, SchedulingPause
 from models.human_input_entities import FormInputConfig, UserActionConfig
+from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 
 
 class DifyHITLEventType(StrEnum):
@@ -48,4 +49,12 @@ class HumanInputRequired(BaseModel):
     resolved_default_values: Mapping[str, Any] = Field(default_factory=dict)
 
 
-type PauseReason = HumanInputRequired | SchedulingPause
+type PauseReason = HumanInputRequired | SchedulingPause | ExternalWait
+
+
+def serialize_workflow_pause_reason(reason: PauseReason) -> dict[str, Any]:
+    """Serialize a Dify pause response while preserving the published BYOA execution ID."""
+    payload = reason.model_dump(mode="json")
+    if isinstance(reason, ExternalWait) and reason.wait_type == EXTERNAL_AGENT_WAIT_TYPE:
+        payload["execution_id"] = reason.node_execution_id
+    return payload

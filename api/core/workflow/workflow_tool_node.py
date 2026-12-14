@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Generator, Mapping
-from typing import Any, Protocol, override, runtime_checkable
+from typing import TYPE_CHECKING, Any, cast, override
 
-from core.workflow.workflow_tool_container_types import WorkflowToolContainerPayload
 from graphon.enums import (
     NodeExecutionType,
     WorkflowNodeExecutionMetadataKey,
@@ -19,20 +18,10 @@ from graphon.nodes.container_effects import (
 )
 from graphon.nodes.tool.exc import ToolNodeError
 from graphon.nodes.tool.tool_node import ToolNode
-from graphon.nodes.tool_runtime_entities import ToolRuntimeHandle
 from graphon.variables.segments import StringSegment
 
-
-@runtime_checkable
-class WorkflowToolContainerRuntime(Protocol):
-    def build_workflow_tool_container_payload(
-        self,
-        *,
-        tool_runtime: ToolRuntimeHandle,
-        tool_parameters: Mapping[str, Any],
-        inputs_for_log: Mapping[str, Any],
-        workflow_call_depth: int,
-    ) -> WorkflowToolContainerPayload: ...
+if TYPE_CHECKING:
+    from .node_runtime import DifyToolNodeRuntime
 
 
 class DifyWorkflowToolNode(ToolNode):
@@ -82,9 +71,7 @@ class DifyWorkflowToolNode(ToolNode):
             for_log=True,
         )
         try:
-            if not isinstance(self._runtime, WorkflowToolContainerRuntime):
-                raise TypeError(f"Expected WorkflowToolContainerRuntime, got {type(self._runtime).__name__}")
-            container_runtime = self._runtime
+            container_runtime = cast("DifyToolNodeRuntime", self._runtime)
             payload = container_runtime.build_workflow_tool_container_payload(
                 tool_runtime=tool_runtime,
                 tool_parameters=parameters,

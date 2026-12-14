@@ -1,0 +1,10 @@
+{% extends "_base_email.html" %}
+{% block content %}
+      <h1 class="title">{{ copy.title }}</h1>
+      <p class="text">{{ copy.branded_description if branding_enabled else copy.description }}</p>
+      <p class="text">{{ copy.validity }}</p>
+      <div class="code-box">
+        <span class="code" dir="ltr">{{ code }}</span>
+      </div>
+      <p class="tips">{{ copy.branded_tips if branding_enabled else copy.tips }}</p>
+{% endblock %}

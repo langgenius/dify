@@ -15,7 +15,9 @@ from controllers.common.rbac import RBACPermission, RBACResourceScope
 from controllers.common.wraps import rbac_permission_required
 from controllers.console.auth.error import AuthenticationFailedError, EmailCodeError
 from controllers.console.error import PaidPlanRequiredError
+from controllers.console.file_upload_source import FileUploadSource
 from controllers.console.workspace.error import AccountNotInitializedError
+from core.db.session_factory import session_factory
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
@@ -98,8 +100,12 @@ def _is_setup_completed() -> bool:
     """Check whether setup exists, caching only successful observations.
 
     Use `once_true` instead of `@cache` because a pre-setup False result must not be memoized.
+    The read uses its own short session, closed before returning, so this check
+    never leaves a request-scoped transaction open for the wrappers and view
+    that follow (nor touches one the request already holds).
     """
-    return db.session.scalar(select(DifySetup).limit(1)) is not None
+    with session_factory.create_session() as session:
+        return session.scalar(select(DifySetup).limit(1)) is not None
 
 
 @overload
@@ -248,13 +254,9 @@ def cloud_edition_billing_resource_check[**P, R](resource: str) -> Callable[[Cal
             elif resource == "apps" and 0 < apps.limit <= apps.size:
                 abort(403, "The number of apps has reached the limit of your subscription.")
             elif resource == "documents" and 0 < documents_upload_quota.limit <= documents_upload_quota.size:
-                # The api of file upload is used in the multiple places,
-                # so we need to check the source of the request from datasets
-                source = request.args.get("source") or request.form.get("source")
-                if source == "datasets":
+                # Shared upload routes charge only uploads for knowledge ingestion.
+                if FileUploadSource.from_request() is not None:
                     abort(403, "The number of documents has reached the limit of your subscription.")
-                else:
-                    return view(*args, **kwargs)
             elif resource == "workspace_custom" and not features.can_replace_logo:
                 abort(403, "The workspace custom feature has reached the limit of your subscription.")
             elif resource == "annotation" and 0 < annotation_quota_limit.limit < annotation_quota_limit.size:
@@ -383,16 +385,22 @@ def enterprise_license_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     return decorated
 
 
-def email_password_login_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+def _login_method_required[**P, R](view: Callable[P, R], is_enabled: Callable[[], bool]) -> Callable[P, R]:
     @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs):
-        if SystemFeatureService.is_email_password_login_enabled():
-            return view(*args, **kwargs)
-
-        # otherwise, return 403
-        abort(403)
+    def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
+        if not is_enabled():
+            abort(403)
+        return view(*args, **kwargs)
 
     return decorated
+
+
+def email_password_login_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    return _login_method_required(view, lambda: SystemFeatureService.is_email_password_login_enabled())
+
+
+def email_code_login_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    return _login_method_required(view, lambda: SystemFeatureService.is_email_code_login_enabled())
 
 
 def social_oauth_login_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:

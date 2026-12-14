@@ -46,7 +46,9 @@ class _Client:
         env: Mapping[str, str] | None = None,
         timeout: float = 10.0,
         mode: JobMode = JobMode.PTY,
+        tunnel_id: str | None = None,
     ) -> JobResult:
+        del tunnel_id
         if not self.execute_script:
             commands = tuple(
                 tuple(shlex.split(line)) for line in script.splitlines() if line.strip() and line.strip() != "set -eu"

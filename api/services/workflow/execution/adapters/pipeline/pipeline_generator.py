@@ -31,10 +31,6 @@ from core.datasource.entities.datasource_entities import (
     OnlineDriveBrowseFilesResponse,
 )
 from core.entities.knowledge_entities import PipelineDataset, PipelineDocument
-from core.repositories.factory import (
-    WorkflowExecutionRepository,
-    WorkflowNodeExecutionRepository,
-)
 from core.workflow.file_reference import resolve_file_record_id
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader
@@ -60,6 +56,10 @@ from services.workflow.execution.adapters.workflow.generate_response_converter i
 from services.workflow.execution.adapters.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
 from services.workflow.execution.generation_service import generate_response
 from services.workflow.execution.ports import WorkflowRuntime
+from services.workflow.persistence import (
+    WorkflowExecutionRepository,
+    WorkflowNodeExecutionRepository,
+)
 
 if TYPE_CHECKING:
     from services.workflow.execution.contracts import WorkflowRunDriver
@@ -238,11 +238,11 @@ class PipelineGenerator(AppInputAdapter):
         )
         documents: list[Document] = []
         if invoke_from == InvokeFrom.PUBLISHED_PIPELINE and not is_retry and not args.get("original_document_id"):
-            from services.feature_service import FeatureService
-            from services.knowledge.dataset_service import DocumentService
+            from services.knowledge.documents.creation import check_document_creation_limits
+            from services.knowledge.documents.creation_adapters import load_document_creation_environment
 
-            features = FeatureService.get_features(pipeline.tenant_id)
-            DocumentService.check_document_creation_limits(len(datasource_info_list), features)
+            creation_environment = load_document_creation_environment(pipeline.tenant_id)
+            check_document_creation_limits(len(datasource_info_list), creation_environment.limits)
 
         document_seeds = (
             [
@@ -347,7 +347,9 @@ class PipelineGenerator(AppInputAdapter):
                 original_document_id=args.get("original_document_id"),
             )
         if rag_pipeline_invoke_entities:
-            RagPipelineTaskProxy(dataset.tenant_id, user.id, rag_pipeline_invoke_entities).delay()
+            RagPipelineTaskProxy(
+                dataset.tenant_id, user.id, rag_pipeline_invoke_entities, files=self._runtime.files
+            ).delay()
         # return batch, dataset, documents
         return {
             "batch": batch,

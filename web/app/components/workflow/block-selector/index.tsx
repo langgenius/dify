@@ -3,6 +3,7 @@ import type {
   PopoverChangeEventDetails,
   PopoverPopupProps,
   PopoverPositionerProps,
+  PopoverProps,
   PopoverTriggerProps,
 } from '@langgenius/dify-ui/popover'
 import type { CSSProperties, KeyboardEvent, MouseEventHandler, Ref } from 'react'
@@ -26,11 +27,11 @@ import {
   editorAppIdAtom,
   editorResourceKindAtom,
 } from '@/app/components/workflow/editor-resource/state'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { collaborationManager } from '../collaboration/core/collaboration-manager'
 import TipPopup from '../operator/tip-popup'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { BlockEnum, isTriggerNode } from '../types'
 import { useTabs } from './hooks'
 import { BlockSelectorPanels } from './tabs'
@@ -39,6 +40,7 @@ export type BlockSelectorProps = Pick<
   PopoverPositionerProps,
   'alignOffset' | 'side' | 'align' | 'sideOffset'
 > & {
+  modal?: PopoverProps['modal']
   finalFocus?: PopoverPopupProps['finalFocus']
   triggerRef?: Ref<HTMLButtonElement>
   open?: boolean
@@ -72,6 +74,7 @@ function BlockSelector({
   trigger,
   triggerTooltip,
   triggerRef,
+  modal = 'trap-focus',
   finalFocus,
   side = 'right',
   align,
@@ -173,7 +176,7 @@ function BlockSelector({
   )
 
   return (
-    <Popover modal="trap-focus" open={open} onOpenChange={handleOpenChange}>
+    <Popover modal={modal} open={open} onOpenChange={handleOpenChange}>
       {triggerWithTooltip}
       <PopoverPortal>
         <PopoverPositioner
