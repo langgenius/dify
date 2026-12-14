@@ -26,7 +26,7 @@ import utc from 'dayjs/plugin/utc'
 import { parseAsString, useQueryState } from 'nuqs'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LogTable, LogTableHead } from '@/features/logs/log-table'
+import { LogTable, LogTableHead, LogTableRow } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import { ConversationDetail } from './conversation-detail'
@@ -68,7 +68,7 @@ const HandThumbIconWithCount = ({
   return (
     <div
       className={cn(
-        'me-1 inline-flex w-fit items-center rounded-md p-1 text-xs last:me-0',
+        'me-1 inline-flex w-fit items-center rounded-md px-1 py-0.5 align-top text-xs/3.5 last:me-0',
         isUp ? 'bg-primary-50 text-primary-600' : 'bg-red-50 text-red-600',
       )}
     >
@@ -134,6 +134,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
   const popupRef = useRef<HTMLDivElement>(null)
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
+  const unreadLabel = t(($) => $['table.unread'], { ns: 'appLog' })
   const isChatMode = appDetail.mode !== 'completion'
   const isChatflow = appDetail.mode === 'advanced-chat'
   const activeConversationId = conversationIdInUrl
@@ -202,12 +203,12 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
             <col className={isChatMode ? 'w-32' : undefined} />
             <col className="w-28" />
             <col className="w-28" />
-            <col className="w-44" />
-            <col className="w-44" />
+            <col className="w-46" />
+            <col className="w-46" />
           </colgroup>
           <LogTableHead>
             <th scope="col" className="px-0">
-              <span className="sr-only">{t(($) => $['table.unread'], { ns: 'appLog' })}</span>
+              <span className="sr-only">{unreadLabel}</span>
             </th>
             <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
               {isChatMode
@@ -259,12 +260,11 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                   noOutputLabel: t(($) => $['table.empty.noOutput'], { ns: 'appLog' }),
                 })
               return (
-                <tr
+                <LogTableRow
                   key={log.id}
-                  className={cn(
-                    'cursor-pointer border-b border-divider-subtle hover:bg-background-default-hover',
-                    activeConversationId !== log.id ? '' : 'bg-background-default-hover',
-                  )}
+                  selected={activeConversationId === log.id}
+                  unread={!log.read_at}
+                  unreadLabel={unreadLabel}
                   onClick={(event) => {
                     if ((event.target as HTMLElement).closest('button, a')) return
                     event.currentTarget
@@ -272,33 +272,20 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                       ?.click()
                   }}
                 >
-                  <td className="h-4 p-0">
-                    {!log.read_at && (
-                      <div className="flex items-center p-3 pe-0.5">
-                        <span
-                          aria-hidden="true"
-                          className="inline-block size-1.5 rounded-sm bg-util-colors-blue-blue-500"
-                        ></span>
-                        <span className="sr-only">
-                          {t(($) => $['table.unread'], { ns: 'appLog' })}
-                        </span>
-                      </div>
-                    )}
-                  </td>
-                  <td className="w-40 p-3 pe-2" style={{ maxWidth: isChatMode ? 300 : 200 }}>
+                  <td className="w-40" style={{ maxWidth: isChatMode ? 300 : 200 }}>
                     {renderTdValue(
                       leftValue,
                       isLeftEmpty,
                       isChatMode && 'annotated' in log && log.annotated,
                     )}
                   </td>
-                  <td className="p-3 pe-2">{renderTdValue(endUser || defaultValue, !endUser)}</td>
+                  <td>{renderTdValue(endUser || defaultValue, !endUser)}</td>
                   {isChatflow && (
-                    <td className="w-40 p-3 pe-2" style={{ maxWidth: isChatMode ? 300 : 200 }}>
+                    <td className="w-40" style={{ maxWidth: isChatMode ? 300 : 200 }}>
                       {statusTdRender('status_count' in log ? log.status_count : undefined)}
                     </td>
                   )}
-                  <td className="p-3 pe-2" style={{ maxWidth: isChatMode ? 100 : 200 }}>
+                  <td style={{ maxWidth: isChatMode ? 100 : 200 }}>
                     {renderTdValue(
                       rightValue,
                       isRightEmpty,
@@ -306,7 +293,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                       'annotation' in log ? log.annotation : undefined,
                     )}
                   </td>
-                  <td className="p-3 pe-2">
+                  <td>
                     {!log.user_feedback_stats?.like && !log.user_feedback_stats?.dislike ? (
                       renderTdValue(defaultValue, true)
                     ) : (
@@ -326,7 +313,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                       </>
                     )}
                   </td>
-                  <td className="p-3 pe-2">
+                  <td>
                     {!log.admin_feedback_stats?.like && !log.admin_feedback_stats?.dislike ? (
                       renderTdValue(defaultValue, true)
                     ) : (
@@ -346,7 +333,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                       </>
                     )}
                   </td>
-                  <td className="w-40 p-3 pe-2">
+                  <td className="whitespace-nowrap">
                     {log.updated_at
                       ? formatTime(
                           log.updated_at,
@@ -354,7 +341,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                         )
                       : defaultValue}
                   </td>
-                  <td className="w-40 p-3 pe-2">
+                  <td className="whitespace-nowrap">
                     <DialogTrigger
                       data-log-detail-trigger
                       className="w-full rounded-sm text-start"
@@ -371,7 +358,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                         : defaultValue}
                     </DialogTrigger>
                   </td>
-                </tr>
+                </LogTableRow>
               )
             })}
           </LogTableBody>

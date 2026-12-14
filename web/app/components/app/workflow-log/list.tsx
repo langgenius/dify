@@ -21,7 +21,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmptyElement from '@/app/components/app/log/empty-element'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { LogTable, LogTableHead } from '@/features/logs/log-table'
+import { LogTable, LogTableHead, LogTableRow } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import DetailPanel from './detail'
@@ -43,6 +43,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
   const [showDrawer, setShowDrawer] = useState<boolean>(false)
   const [currentLog, setCurrentLog] = useState<WorkflowAppLogPartialResponse | undefined>()
 
+  const unreadLabel = t(($) => $['table.unread'], { ns: 'appLog' })
   const isWorkflow = appDetail?.mode === 'workflow'
 
   const statusTdRender = (status?: string | null) => {
@@ -139,7 +140,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
         <LogTable label={t(($) => $.workflowTitle)} className="min-w-256 wrap-anywhere">
           <colgroup>
             <col className="w-5" />
-            <col className="w-45" />
+            <col className="w-46" />
             <col className="w-40" />
             <col className="w-28" />
             <col className="w-24" />
@@ -148,7 +149,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
           </colgroup>
           <LogTableHead>
             <th scope="col" className="px-0">
-              <span className="sr-only">{t(($) => $['table.unread'], { ns: 'appLog' })}</span>
+              <span className="sr-only">{unreadLabel}</span>
             </th>
             <th scope="col" className="py-1.5 ps-3">
               {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
@@ -185,12 +186,12 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
                   ? log.created_by_account.name
                   : defaultValue
               return (
-                <tr
+                <LogTableRow
                   key={log.id}
-                  className={cn(
-                    'cursor-pointer border-b border-divider-subtle hover:bg-background-default-hover',
-                    currentLog?.id !== log.id ? '' : 'bg-background-default-hover',
-                  )}
+                  selected={currentLog?.id === log.id}
+                  // The console workflow-log response does not declare read_at yet.
+                  unread={!('read_at' in log && log.read_at)}
+                  unreadLabel={unreadLabel}
                   onClick={(event) => {
                     if ((event.target as HTMLElement).closest('button, a')) return
                     event.currentTarget
@@ -198,15 +199,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
                       ?.click()
                   }}
                 >
-                  <td className="h-4 p-0">
-                    {/* The console workflow-log response does not declare read_at yet. */}
-                    {!('read_at' in log && log.read_at) && (
-                      <div className="flex items-center p-3 pe-0.5">
-                        <span className="inline-block size-1.5 rounded-sm bg-util-colors-blue-blue-500"></span>
-                      </div>
-                    )}
-                  </td>
-                  <td className="p-3 pe-2">
+                  <td className="whitespace-nowrap">
                     <DrawerTrigger
                       data-log-detail-trigger
                       className="w-full rounded-sm text-start"
@@ -224,14 +217,14 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
                         : defaultValue}
                     </DrawerTrigger>
                   </td>
-                  <td className="p-3 pe-2">{statusTdRender(log.workflow_run?.status)}</td>
-                  <td className="p-3 pe-2">
+                  <td>{statusTdRender(log.workflow_run?.status)}</td>
+                  <td>
                     <div className={cn(!log.workflow_run?.elapsed_time && 'text-text-quaternary')}>
                       {`${(log.workflow_run?.elapsed_time ?? 0).toFixed(3)}s`}
                     </div>
                   </td>
-                  <td className="p-3 pe-2">{log.workflow_run?.total_tokens}</td>
-                  <td className="p-3 pe-2">
+                  <td>{log.workflow_run?.total_tokens}</td>
+                  <td>
                     <div
                       className={cn(
                         endUser === defaultValue ? 'text-text-quaternary' : 'text-text-secondary',
@@ -242,7 +235,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
                     </div>
                   </td>
                   {isWorkflow && (
-                    <td className="p-3 pe-2">
+                    <td>
                       <TriggerByDisplay
                         triggeredFrom={log.workflow_run?.triggered_from as WorkflowRunTriggeredFrom}
                         triggerMetadata={
@@ -251,7 +244,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
                       />
                     </td>
                   )}
-                </tr>
+                </LogTableRow>
               )
             })}
           </LogTableBody>

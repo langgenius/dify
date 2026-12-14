@@ -4,7 +4,7 @@ import type { TdHTMLAttributes, ThHTMLAttributes } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
-import { LogTable, LogTableHead } from '@/features/logs/log-table'
+import { LogTable, LogTableHead, LogTableRow } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import { AgentLogsEmpty } from './logs-empty'
@@ -70,6 +70,7 @@ function AgentLogsTableBody({
   const { t: tCommon } = useTranslation(['common'])
   const { formatTime } = useTimestamp()
   const notAvailable = t(($) => $['agentDetail.logs.notAvailable'])
+  const unreadLabel = t(($) => $['agentDetail.logs.table.unread'])
   const formatLogTime = (value?: number | null) =>
     value == null
       ? notAvailable
@@ -99,61 +100,44 @@ function AgentLogsTableBody({
         </tr>
       )}
       {status === 'success' &&
-        logs.map((log) => {
-          const isSelected = selectedLogId === log.id
-
-          return (
-            <tr
-              key={log.id}
-              className={cn(
-                'h-10 cursor-pointer border-b border-divider-subtle hover:bg-background-default-hover',
-                isSelected && 'bg-background-default-hover',
-              )}
-              onClick={() => onOpenLog(log)}
-            >
-              <td className="px-0">
-                <span
-                  aria-hidden
-                  className={cn(
-                    'mx-auto block size-1.5 rounded-full',
-                    log.unread ? 'bg-util-colors-blue-blue-500' : 'bg-transparent',
-                  )}
-                />
-                {log.unread && (
-                  <span className="sr-only">{t(($) => $['agentDetail.logs.table.unread'])}</span>
-                )}
-              </td>
-              <TableCell>
-                <button
-                  type="button"
-                  className="block w-full truncate rounded-sm text-start system-sm-medium text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    onOpenLog(log)
-                  }}
-                >
-                  {log.title || notAvailable}
-                  {!log.title && <span className="sr-only"> {log.conversation_id}</span>}
-                </button>
-              </TableCell>
-              <td className="px-3">
-                <LogSourceCell source={log.source} />
-              </td>
-              <TableCell translate="no">
-                {log.end_user_id || log.account_id || notAvailable}
-              </TableCell>
-              <TableCell className="tabular-nums">{log.message_count}</TableCell>
-              <TableCell className="text-text-quaternary">
-                {formatRate(log.user_rate, notAvailable)}
-              </TableCell>
-              <TableCell className="text-text-quaternary">
-                {formatRate(log.operation_rate, notAvailable)}
-              </TableCell>
-              <TableCell>{formatLogTime(log.updated_at)}</TableCell>
-              <TableCell>{formatLogTime(log.created_at)}</TableCell>
-            </tr>
-          )
-        })}
+        logs.map((log) => (
+          <LogTableRow
+            key={log.id}
+            selected={selectedLogId === log.id}
+            unread={log.unread}
+            unreadLabel={unreadLabel}
+            onClick={() => onOpenLog(log)}
+          >
+            <TableCell>
+              <button
+                type="button"
+                className="block w-full truncate rounded-sm text-start system-sm-medium text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onOpenLog(log)
+                }}
+              >
+                {log.title || notAvailable}
+                {!log.title && <span className="sr-only"> {log.conversation_id}</span>}
+              </button>
+            </TableCell>
+            <td>
+              <LogSourceCell source={log.source} />
+            </td>
+            <TableCell translate="no">
+              {log.end_user_id || log.account_id || notAvailable}
+            </TableCell>
+            <TableCell className="tabular-nums">{log.message_count}</TableCell>
+            <TableCell className="text-text-quaternary">
+              {formatRate(log.user_rate, notAvailable)}
+            </TableCell>
+            <TableCell className="text-text-quaternary">
+              {formatRate(log.operation_rate, notAvailable)}
+            </TableCell>
+            <TableCell>{formatLogTime(log.updated_at)}</TableCell>
+            <TableCell>{formatLogTime(log.created_at)}</TableCell>
+          </LogTableRow>
+        ))}
     </LogTableBody>
   )
 }
@@ -184,7 +168,7 @@ function TableHead({ className, ...props }: ThHTMLAttributes<HTMLTableCellElemen
 
 function TableCell({ children, className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
   return (
-    <td className={cn('min-w-0 px-3 whitespace-nowrap', className)} {...props}>
+    <td className={cn('min-w-0 whitespace-nowrap', className)} {...props}>
       <div className="truncate">{children}</div>
     </td>
   )

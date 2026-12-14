@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { MouseEventHandler, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   ScrollArea,
@@ -45,5 +45,44 @@ export function LogTableHead({ children }: { children: ReactNode }) {
         {children}
       </tr>
     </thead>
+  )
+}
+
+type LogTableRowProps = {
+  selected: boolean
+  unread: boolean
+  unreadLabel: string
+  onClick: MouseEventHandler<HTMLTableRowElement>
+  children: ReactNode
+}
+
+export function LogTableRow({
+  selected,
+  unread,
+  unreadLabel,
+  onClick,
+  children,
+}: LogTableRowProps) {
+  return (
+    <tr
+      className={cn(
+        'h-10 cursor-pointer border-b border-divider-subtle hover:bg-background-default-hover [&>td:not(:first-child)]:px-3',
+        selected && 'bg-background-default-hover',
+      )}
+      onClick={onClick}
+    >
+      <td className="p-0">
+        {unread && (
+          <>
+            <span
+              aria-hidden
+              className="mx-auto block size-1.5 rounded-full bg-util-colors-blue-blue-500"
+            />
+            <span className="sr-only">{unreadLabel}</span>
+          </>
+        )}
+      </td>
+      {children}
+    </tr>
   )
 }

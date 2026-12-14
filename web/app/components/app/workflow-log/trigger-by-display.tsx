@@ -2,6 +2,7 @@
 
 import type { TFunction } from 'i18next'
 import type { TriggerMetadata } from '@/models/log'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -17,11 +18,7 @@ type TriggerByDisplayProps = {
 const getTriggerDisplayName = (
   triggeredFrom: WorkflowRunTriggeredFrom,
   t: TFunction<['appLog']>,
-  metadata?: TriggerMetadata,
 ) => {
-  if (triggeredFrom === WorkflowRunTriggeredFrom.PLUGIN && metadata?.event_name)
-    return metadata.event_name
-
   const nameMap: Record<WorkflowRunTriggeredFrom, string> = {
     debugging: t(($) => $['triggerBy.debugging'], { ns: 'appLog' }),
     'app-run': t(($) => $['triggerBy.appRun'], { ns: 'appLog' }),
@@ -108,13 +105,27 @@ const TriggerByDisplay = ({
 }: TriggerByDisplayProps) => {
   const { t } = useTranslation(['appLog'])
 
-  const displayName = getTriggerDisplayName(triggeredFrom, t, triggerMetadata)
+  const eventName =
+    triggeredFrom === WorkflowRunTriggeredFrom.PLUGIN ? triggerMetadata?.event_name : undefined
+  const label = (
+    <span className="line-clamp-2 system-sm-regular text-text-secondary">
+      {eventName || getTriggerDisplayName(triggeredFrom, t)}
+    </span>
+  )
   const icon = getTriggerIcon(triggeredFrom, triggerMetadata)
 
   return (
     <div className={`flex items-center gap-1.5 ${className}`}>
-      <div className="flex items-center justify-center">{icon}</div>
-      {showText && <span className="system-sm-regular text-text-secondary">{displayName}</span>}
+      <div className="flex shrink-0 items-center justify-center">{icon}</div>
+      {showText &&
+        (eventName ? (
+          <Tooltip>
+            <TooltipTrigger render={label} />
+            <TooltipContent>{eventName}</TooltipContent>
+          </Tooltip>
+        ) : (
+          label
+        ))}
     </div>
   )
 }
