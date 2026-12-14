@@ -260,6 +260,89 @@ it('offers only shared metadata and writes the chosen condition into the node', 
   ])
 })
 
+const sharedCondition = {
+  id: 'condition-1',
+  metadata_id: 'shared-1',
+  name: 'shared',
+  comparison_operator: ComparisonOperator.is,
+  value: 'energy',
+}
+
+const createDataWithSharedFilter = (condition = sharedCondition) =>
+  createData({
+    metadata_filtering_conditions: {
+      logical_operator: LogicalOperator.and,
+      conditions: [condition],
+    },
+  })
+
+it.each(['shared-1', 'shared-2'])(
+  'keeps a saved %s filter regardless of the dataset response order',
+  async (metadataId) => {
+    const condition = { ...sharedCondition, metadata_id: metadataId }
+    const datasets = createDatasets()
+    if (metadataId === 'shared-1') datasets.reverse()
+    setup({ datasets, data: createDataWithSharedFilter(condition) })
+    await screen.findByText('Second knowledge')
+    expect(getData().metadata_filtering_conditions?.conditions).toEqual([condition])
+  },
+)
+
+it('clears a saved filter if a field was deleted and recreated with the same name', async () => {
+  const datasets = createDatasets()
+  datasets[0]!.doc_metadata = [metadata('replacement', 'shared')]
+  setup({ datasets, data: createDataWithSharedFilter() })
+  await screen.findByText('Second knowledge')
+  await waitFor(() => expect(getData().metadata_filtering_conditions?.conditions).toEqual([]))
+})
+
+it.each([
+  {
+    type: MetadataFilteringVariableType.string,
+    expected: [{ ...sharedCondition, metadata_id: 'shared-2' }],
+  },
+  { type: MetadataFilteringVariableType.number, expected: [] },
+])(
+  'rechecks a shared string filter when only a $type field remains',
+  async ({ type, expected }) => {
+    const datasets = createDatasets()
+    datasets[1]!.doc_metadata = [{ id: 'shared-2', name: 'shared', type }]
+    const { user } = setup({ datasets, data: createDataWithSharedFilter() })
+    await screen.findByText('Second knowledge')
+    expect(getData().metadata_filtering_conditions?.conditions).toEqual([sharedCondition])
+    await user.click(screen.getAllByRole('button', { name: 'common.operation.remove' })[0]!)
+    expect(getData().dataset_ids).toEqual(['dataset-2'])
+    expect(getData().metadata_filtering_conditions?.conditions).toEqual(expected)
+  },
+)
+
+it('rebinds the filter to a retained dataset even when a new one comes first', async () => {
+  const datasets = createDatasets()
+  datasets.push({
+    ...datasets[0]!,
+    id: 'dataset-3',
+    name: 'Third knowledge',
+    doc_metadata: [metadata('shared-3', 'shared')],
+  })
+  const { user } = setup({ datasets, data: createDataWithSharedFilter() })
+  await screen.findByText('Second knowledge')
+  await user.click(
+    screen.getByRole('button', {
+      name: 'common.operation.add workflow.nodes.knowledgeRetrieval.knowledge',
+    }),
+  )
+  const picker = within(await screen.findByRole('dialog'))
+  await user.click(await picker.findByText('First knowledge'))
+  await user.click(picker.getByText('Second knowledge'))
+  await user.click(picker.getByText('Third knowledge'))
+  await user.click(picker.getByText('Second knowledge'))
+  await user.click(picker.getByRole('button', { name: 'common.operation.add' }))
+  expect(getData().dataset_ids).toEqual(['dataset-3', 'dataset-2'])
+  expect(getData().metadata_filtering_conditions?.conditions).toEqual([
+    { ...sharedCondition, metadata_id: 'shared-2' },
+  ])
+})
+
 it('offers no condition when selected datasets have disjoint metadata', async () => {
   const datasets = createDatasets()
   datasets[1]!.doc_metadata = []

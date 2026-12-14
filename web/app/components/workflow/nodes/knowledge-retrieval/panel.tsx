@@ -49,17 +49,23 @@ const Panel = ({ id, data }: NodePanelProps<KnowledgeRetrievalNodeType>) => {
   } = useConfig(id, data)
 
   const metadataList = useMemo(() => {
-    return intersectionBy(
-      ...selectedDatasets
-        .filter((dataset) => {
-          return !!dataset.doc_metadata
-        })
-        .map((dataset) => {
-          return dataset.doc_metadata
-        }),
-      'name',
+    const lists = selectedDatasets.flatMap((dataset) =>
+      dataset.doc_metadata ? [dataset.doc_metadata] : [],
     )
-  }, [selectedDatasets])
+    const fields = lists.flat()
+    return intersectionBy(...lists, 'name').map((field) => {
+      // Shared fields have a different ID in each dataset, and the API can return them in any order.
+      const savedId = inputs.metadata_filtering_conditions?.conditions.find(
+        (condition) => condition.name === field.name,
+      )?.metadata_id
+      if (!savedId || savedId === field.id) return field
+      return (
+        fields.find(
+          (item) => item.id === savedId && item.name === field.name && item.type === field.type,
+        ) ?? field
+      )
+    })
+  }, [selectedDatasets, inputs.metadata_filtering_conditions])
 
   return (
     <div className="pt-2">
