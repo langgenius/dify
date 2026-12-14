@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import threading
+from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
 
 import logfire
 import pytest
@@ -96,12 +98,14 @@ class _OTLPReceiver:
 
 
 @pytest.fixture(autouse=True)
-def isolate_environment(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+def isolate_environment(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[None]:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(os, "environ", dict(os.environ))
-    for key in tuple(os.environ):
-        if key.startswith(("OTEL_", "LOGFIRE_")):
-            monkeypatch.delenv(key)
+    # OpenTelemetry imports environ directly, so preserve the mapping's identity.
+    with patch.dict(os.environ):
+        for key in tuple(os.environ):
+            if key.startswith(("OTEL_", "LOGFIRE_")):
+                del os.environ[key]
+        yield
 
 
 @pytest.fixture

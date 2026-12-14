@@ -107,8 +107,9 @@ class _IsolatedTracer(Tracer):
         # which propagates a valid context but has no SDK resource.
         resource = getattr(parent, "resource", None) if isinstance(parent, ReadableSpan) else None
         if resource is not None:
-            instance_id = self.client.resource_attributes.get("service.instance.id")
-            if instance_id is not None and resource.attributes.get("service.instance.id") == instance_id:
+            # OpenTelemetry now shares service.instance.id across the process.
+            # Only spans from this provider share its SDK resource object.
+            if resource is self.client.config.get_tracer_provider().resource:
                 return context
         elif self.preserve_external_parent:
             return context
