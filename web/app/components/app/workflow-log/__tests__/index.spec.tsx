@@ -342,7 +342,7 @@ describe('Logs Container', () => {
       expect(screen.getByRole('button', { name: 'Go to page 4' })).toBeInTheDocument()
     })
 
-    it('keeps page 1 workflow logs visible with aria-busy while page 2 request is pending', async () => {
+    it('keeps previous logs visible and blocks pagination until the new page arrives', async () => {
       const user = userEvent.setup()
       const page1Logs = [
         createMockWorkflowLog({
@@ -356,8 +356,9 @@ describe('Logs Container', () => {
       })
 
       mockedUseWorkflowLogs
-        .mockResolvedValueOnce(createMockLogsResponse(page1Logs, APP_PAGE_LIMIT + 5))
+        .mockResolvedValueOnce(createMockLogsResponse(page1Logs, 30))
         .mockReturnValueOnce(page2Deferred)
+        .mockResolvedValueOnce(createMockLogsResponse(page1Logs, APP_PAGE_LIMIT + 5))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
@@ -369,6 +370,12 @@ describe('Logs Container', () => {
       expect(screen.getByText('111')).toBeInTheDocument()
       expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
       expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
+      const pagination = screen.getByRole('navigation', { name: 'Pagination' })
+      const pageSize = within(pagination).getByRole('radio', { name: '50' })
+      await user.click(within(pagination).getByRole('button', { name: 'Go to page 3' }))
+      await user.click(pageSize)
+      expect(mockedUseWorkflowLogs).toHaveBeenCalledTimes(2)
+      expect(pagination).toHaveAttribute('aria-busy', 'true')
 
       resolvePage2(
         createMockLogsResponse(
@@ -385,6 +392,9 @@ describe('Logs Container', () => {
       expect(await screen.findByText('222')).toBeInTheDocument()
       expect(screen.queryByText('111')).not.toBeInTheDocument()
       expect(screen.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
+      expect(pagination).not.toHaveAttribute('aria-busy')
+      await user.click(pageSize)
+      expect(getMockCallParams()?.params).toMatchObject({ page: 1, limit: 50 })
     })
 
     it('shows loading instead of the empty state while a filter that follows an empty one loads', async () => {

@@ -184,6 +184,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
         page={page}
         limit={limit}
         total={logs?.total}
+        isPlaceholderData={isPlaceholderData}
         onPageChange={(nextPage) => void setPageParam(nextPage === 1 ? null : nextPage)}
         onLimitChange={setLimit}
       />

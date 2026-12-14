@@ -9,12 +9,12 @@ type LogEmptyStateProps = {
 }
 
 export function LogEmptyState({ kind, webAppUrl, accessUrl }: LogEmptyStateProps) {
-  const { t } = useTranslation(['appLog', 'agentV2'])
+  const { t } = useTranslation(['appLog'])
 
   return (
     <div className="w-full max-w-140 rounded-2xl bg-background-section-burn px-5 py-4">
       <span className="system-md-semibold text-text-secondary">
-        {t(($) => $['table.empty.element.title'], { ns: 'appLog' })}
+        {t(($) => $['table.empty.element.title'])}
         <svg
           width="16"
           height="16"
@@ -34,18 +34,20 @@ export function LogEmptyState({ kind, webAppUrl, accessUrl }: LogEmptyStateProps
         </svg>
       </span>
       <div className="mt-2 system-sm-regular text-text-tertiary">
-        <p>{t(($) => $[`table.empty.element.${kind}`], { ns: 'appLog' })}</p>
-        <p>{t(($) => $['table.empty.element.filters'], { ns: 'appLog' })}</p>
-        {accessUrl && (
+        <p>{t(($) => $[`table.empty.element.${kind}`])}</p>
+        <p>{t(($) => $['table.empty.element.filters'])}</p>
+        {(webAppUrl || accessUrl) && (
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
             {webAppUrl && (
               <TextLink href={webAppUrl} target="_blank">
-                {t(($) => $['agentDetail.configure.publishSuccess.openWebApp'], { ns: 'agentV2' })}
+                {t(($) => $['table.empty.element.openWebApp'])}
               </TextLink>
             )}
-            <TextLink render={<Link href={accessUrl} />}>
-              {t(($) => $['agentDetail.configure.publishSuccess.accessMethods'], { ns: 'agentV2' })}
-            </TextLink>
+            {accessUrl && (
+              <TextLink render={<Link href={accessUrl} />}>
+                {t(($) => $['table.empty.element.accessMethods'])}
+              </TextLink>
+            )}
           </div>
         )}
       </div>

@@ -14,6 +14,7 @@ type LogPaginationProps = {
   page: number
   limit: number
   total?: number
+  isPlaceholderData: boolean
   onPageChange: (page: number) => void
   onLimitChange: (limit: number) => void
 }
@@ -22,6 +23,7 @@ export function LogPagination({
   page,
   limit,
   total = 0,
+  isPlaceholderData,
   onPageChange,
   onLimitChange,
 }: LogPaginationProps) {
@@ -32,13 +34,17 @@ export function LogPagination({
     <Pagination
       page={page}
       totalPages={Math.ceil(total / limit)}
-      onPageChange={onPageChange}
-      className="min-h-14 shrink-0 px-0"
+      aria-busy={isPlaceholderData || undefined}
+      aria-disabled={isPlaceholderData || undefined}
+      onPageChange={(nextPage) => {
+        if (!isPlaceholderData) onPageChange(nextPage)
+      }}
+      className="min-h-14 shrink-0 px-0 aria-busy:opacity-60"
     >
       <PaginationContent>
         <PaginationNavigation>
           <PaginationPrevious />
-          <PaginationPageJump />
+          <PaginationPageJump disabled={isPlaceholderData} focusableWhenDisabled />
           <PaginationNext />
         </PaginationNavigation>
         <PaginationPageList className="@max-2xl:hidden" />
@@ -46,6 +52,7 @@ export function LogPagination({
           value={limit}
           options={[APP_PAGE_LIMIT, 25, 50]}
           onValueChange={(nextLimit) => {
+            if (isPlaceholderData) return
             onPageChange(1)
             onLimitChange(nextLimit)
           }}

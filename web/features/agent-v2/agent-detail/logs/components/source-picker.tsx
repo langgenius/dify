@@ -105,20 +105,20 @@ export function AgentLogSourcePicker({
         getLabel={(id) => sourceById.get(id)?.app_name}
         disabled={disabled}
       >
-        {(isLoading || isError) && (
-          <div className="flex items-center justify-center gap-2 px-3 py-3">
-            <ComboboxStatus className="p-0">
-              {isLoading
-                ? t(($) => $['agentDetail.logs.filters.source.loading'])
-                : t(($) => $['agentDetail.logs.filters.source.loadFailed'])}
-            </ComboboxStatus>
-            {isError && (
-              <Button variant="secondary" size="small" onClick={onRetry}>
-                {t(($) => $['operation.retry'], { ns: 'common' })}
-              </Button>
-            )}
-          </div>
-        )}
+        <div className="flex items-center justify-center gap-2 px-3">
+          <ComboboxStatus className="px-0 py-3">
+            {isLoading
+              ? t(($) => $['agentDetail.logs.filters.source.loading'])
+              : isError
+                ? t(($) => $['agentDetail.logs.filters.source.loadFailed'])
+                : null}
+          </ComboboxStatus>
+          {isError && (
+            <Button variant="secondary" size="small" onClick={onRetry}>
+              {t(($) => $['operation.retry'], { ns: 'common' })}
+            </Button>
+          )}
+        </div>
         {!isLoading && !isError && (
           <ComboboxList<AgentLogSourceComboboxGroup> className="max-h-48">
             {(group) => (

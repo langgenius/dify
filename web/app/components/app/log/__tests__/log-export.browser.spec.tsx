@@ -269,7 +269,7 @@ it('selects all visible identities, removes one chip and clears the toolbar filt
   const { screen } = await renderLogs({ mode: 'advanced-chat' })
   const { chatConversations } = fake.console.apps.byAppId
   const label = 'appLog.table.header.endUser'
-  const listIdentity = screen.getByRole('combobox', { name: label })
+  const listIdentity = screen.getByRole('combobox', { name: label, exact: false })
   const clear = screen.getByRole('button', {
     name: `appLog.export.clearFilter:${JSON.stringify({ label })}`,
   })
@@ -294,6 +294,7 @@ it('selects all visible identities, removes one chip and clears the toolbar filt
     .click()
   await expect.element(selectAll).toBePartiallyChecked()
   await expect.element(listIdentity).toHaveTextContent('user-1024')
+  await expect.element(listIdentity).toHaveAccessibleName(`${label} user-1024`)
   await userEvent.keyboard('{Escape}')
   await expect.element(listIdentity).toHaveFocus()
   await userEvent.keyboard('{Tab}')

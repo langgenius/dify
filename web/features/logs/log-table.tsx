@@ -98,21 +98,19 @@ function showOnlyWhenTruncated(open: boolean, details: TooltipChangeEventDetails
 type LogCellTextProps = {
   value?: string | number | null
   className?: string
-  note?: ReactNode
 }
 
-export function LogCellText({ value, className, note }: LogCellTextProps) {
+export function LogCellText({ value, className }: LogCellTextProps) {
   if (value == null || value === '') return <LogCellPlaceholder />
   if (typeof value === 'number') return value
 
   return (
-    <Tooltip onOpenChange={note ? undefined : showOnlyWhenTruncated}>
+    <Tooltip onOpenChange={showOnlyWhenTruncated}>
       <TooltipTrigger
         render={<span className={cn('block min-w-0 truncate', className)}>{value}</span>}
       />
       <TooltipContent>
         <div className="max-h-[50dvh] overflow-y-auto wrap-anywhere">{value}</div>
-        {note}
       </TooltipContent>
     </Tooltip>
   )
@@ -167,11 +165,15 @@ export function LogTableRow({ selected, unreadLabel, children }: LogTableRowProp
         selected && 'bg-background-default-hover',
       )}
       onClick={(event) => {
-        if (!(event.target instanceof Element) || event.target.closest('button, a')) return
+        const { target, currentTarget } = event
+        if (
+          !(target instanceof Element) ||
+          !currentTarget.contains(target) ||
+          target.closest('button, a')
+        )
+          return
         // Let the overlay trigger handle row clicks so it can restore focus on close.
-        event.currentTarget
-          .querySelector<HTMLButtonElement>('button[data-log-detail-trigger]')
-          ?.click()
+        currentTarget.querySelector<HTMLButtonElement>('button[data-log-detail-trigger]')?.click()
       }}
     >
       <td className="p-0">

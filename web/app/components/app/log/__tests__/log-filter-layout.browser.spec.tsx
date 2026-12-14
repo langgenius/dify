@@ -92,7 +92,10 @@ const fake = setupFakeApi({
   },
 })
 
-function renderLogs(appId: string, mode: 'advanced-chat' | 'workflow' = 'advanced-chat') {
+function renderLogs(
+  appId: string,
+  mode: 'advanced-chat' | 'completion' | 'workflow' = 'advanced-chat',
+) {
   const { queryClient, wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     accountProfile: { timezone: 'UTC' },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
@@ -143,6 +146,53 @@ it('clears only the opened conversation marker after the detail succeeds, even w
   await second.getByText('Conversation 2').click()
   await expect.element(second.getByRole('cell', unread)).not.toBeInTheDocument()
   await expect.element(screen.getByRole('dialog')).toBeVisible()
+})
+
+it('shows annotation details by keyboard and click without opening the completion log', async () => {
+  const detail = {
+    id: 'c4140807-dab7-4184-8945-1059af4c0301',
+    from_source: 'api',
+    status: 'normal',
+  }
+  const log = {
+    ...detail,
+    message: { inputs: {}, query: 'Draft a reply', message: 'Draft a reply', answer: 'Thanks' },
+    annotation: {
+      id: 'annotation-1',
+      content: 'Thank you',
+      account: { id: 'author-1', name: 'Mia Chen', email: 'mia@example.com' },
+      created_at: 1794951000,
+    },
+  }
+  const added = fake.use({
+    console: {
+      apps: {
+        byAppId: {
+          completionConversations: {
+            get: () => ({ page: 1, total: 1, limit: 10, has_more: false, data: [log] }),
+            byConversationId: { get: () => detail },
+          },
+        },
+      },
+    },
+  })
+  const screen = await renderLogs(TEST_APP_ID, 'completion')
+  const topic = { name: appLog['export.annotated'] }
+  const trigger = screen.getByRole('button', topic)
+  const annotation = page.getByRole('dialog', topic)
+  await expect.element(trigger).toBeVisible()
+  trigger.element().focus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(annotation.getByText(/Mia Chen/)).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(annotation).not.toBeInTheDocument()
+  await trigger.click()
+  await annotation.getByText('11-17 09:30 PM').click()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(annotation).not.toBeInTheDocument()
+  expect(
+    added.console.apps.byAppId.completionConversations.byConversationId.get,
+  ).not.toHaveBeenCalled()
 })
 
 it('keeps the conversation in view on read refresh and keyboard close in a narrow table', async () => {

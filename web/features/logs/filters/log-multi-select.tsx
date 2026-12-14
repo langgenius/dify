@@ -57,6 +57,7 @@ export function LogMultiSelectContent<Value>({
     count: value.length,
   })
   const summary = hasSelection ? (singleLabel ?? selectedCountLabel) : placeholder
+  const triggerLabel = hasSelection ? [label, summary].join(' ') : label
 
   const searchBox = (
     <ComboboxInputGroup className="in-data-dify-combobox-popup:mx-3 in-data-dify-combobox-popup:mt-3">
@@ -105,7 +106,7 @@ export function LogMultiSelectContent<Value>({
         >
           <ComboboxTrigger
             ref={triggerRef}
-            aria-label={isField ? undefined : label}
+            aria-label={isField ? undefined : triggerLabel}
             className={cn(
               'flex h-full min-w-0 flex-1 items-center gap-1 rounded-lg text-start system-sm-regular disabled:cursor-not-allowed',
               isField

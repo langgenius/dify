@@ -182,7 +182,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
             {t(($) => $['operation.selectAll'], { ns: 'common' })}
           </label>
         )}
-        {statusMessage ? <ComboboxStatus>{statusMessage}</ComboboxStatus> : null}
+        <ComboboxStatus>{statusMessage}</ComboboxStatus>
         {!searching && !searchQuery.isError && (
           <ComboboxEmpty>{t(($) => $['export.noIdentities'], { ns: 'appLog' })}</ComboboxEmpty>
         )}

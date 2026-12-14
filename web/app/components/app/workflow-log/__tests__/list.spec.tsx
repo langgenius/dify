@@ -147,6 +147,12 @@ describe('WorkflowAppLogList', () => {
 
       const header = screen.getByRole('columnheader', { name: 'appLog.table.header.startTime' })
       expect(within(header).queryByRole('button')).not.toBeInTheDocument()
+      const [headerRow, firstRow] = screen.getAllByRole('row')
+      const exposedHeader = within(headerRow!)
+      expect(
+        exposedHeader.getAllByRole('cell').length +
+          exposedHeader.getAllByRole('columnheader').length,
+      ).toBe(within(firstRow!).getAllByRole('cell').length)
       const timestamps = screen.getAllByRole('button', { name: /^formatted-/ })
       expect(timestamps.map((button) => button.textContent)).toEqual([
         'formatted-1000',

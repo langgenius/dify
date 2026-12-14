@@ -11,23 +11,19 @@ type SearchInputClearProps = Pick<
   'className' | 'onClick' | 'onMouseDown' | 'tabIndex'
 > & {
   'aria-label': string
-  icon?: 'line' | 'circle'
 }
 
-// The default matches dify-ui `ComboboxClear` and `MenuClear`; change all three together.
+// Same look as dify-ui `ComboboxClear` and `MenuClear`; change all three together.
 // Spread `clearProps` from `useSearchInput` so the button stays out of the tab order and never
 // takes focus from the input.
-export function SearchInputClear({ className, icon = 'line', ...props }: SearchInputClearProps) {
+export function SearchInputClear({ className, ...props }: SearchInputClearProps) {
   return (
     <IconButton
       size="sm"
       className={cn('hover:bg-components-input-bg-hover', className)}
       {...props}
     >
-      <span
-        className={icon === 'circle' ? 'i-ri-close-circle-fill size-3.5' : 'i-ri-close-line size-4'}
-        aria-hidden="true"
-      />
+      <span className="i-ri-close-line size-4" aria-hidden="true" />
     </IconButton>
   )
 }
@@ -37,7 +33,6 @@ type SearchInputProps = {
   value: string
   onValueChange: (value: string) => void
   placeholder?: string
-  clearIcon?: SearchInputClearProps['icon']
   className?: string
 } & Pick<
   InputGroupInputProps,
@@ -47,7 +42,6 @@ type SearchInputProps = {
 export function SearchInput({
   ref,
   placeholder,
-  clearIcon,
   className,
   value,
   onValueChange,
@@ -93,7 +87,6 @@ export function SearchInput({
         <InputGroupAddon align="inline-end" className="ps-0.75 pe-1.25">
           <SearchInputClear
             {...clearProps}
-            icon={clearIcon}
             aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
           />
         </InputGroupAddon>

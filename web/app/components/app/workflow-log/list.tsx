@@ -80,7 +80,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
             {isWorkflow && <col className="w-40" />}
           </colgroup>
           <LogTableHead>
-            <td aria-hidden className="p-0" />
+            <td className="p-0" />
             <LogColumnHeader>
               {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
             </LogColumnHeader>

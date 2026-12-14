@@ -17,6 +17,7 @@ import {
   DialogTrigger,
   DialogViewport,
 } from '@langgenius/dify-ui/dialog'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { parseAsString, useQueryState } from 'nuqs'
 import { useRef, useState } from 'react'
@@ -83,6 +84,7 @@ const ConversationList = ({
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
   const unreadLabel = t(($) => $['table.unread'], { ns: 'appLog' })
+  const annotatedLabel = t(($) => $['export.annotated'])
   const isChatMode = appDetail.mode !== 'completion'
   const isChatflow = appDetail.mode === 'advanced-chat'
   const activeConversationId = conversationIdInUrl
@@ -198,23 +200,26 @@ const ConversationList = ({
                     </td>
                   )}
                   <td>
-                    <LogCellText
-                      value={rightValue}
-                      className={annotation ? 'bg-orange-100' : undefined}
-                      note={
-                        annotation && (
-                          <span className="flex items-center gap-1">
-                            <span aria-hidden className="i-ri-edit-fill size-3 shrink-0" />
-                            {t(($) => $['detail.annotationTip'], {
-                              ns: 'appLog',
-                              user: annotation.account?.name || 'N/A',
-                            })}
-                            {annotation.created_at != null &&
-                              formatTime(annotation.created_at, 'MM-DD hh:mm A')}
-                          </span>
-                        )
-                      }
-                    />
+                    {annotation ? (
+                      <div className="flex items-center gap-1">
+                        <LogCellText value={rightValue} className="bg-orange-100" />
+                        <Infotip>
+                          <InfotipTrigger iconVariant="information" aria-label={annotatedLabel} />
+                          <InfotipContent aria-label={annotatedLabel}>
+                            <p>
+                              {t(($) => $['detail.annotationTip'], {
+                                user: annotation.account?.name || 'N/A',
+                              })}
+                            </p>
+                            {annotation.created_at != null && (
+                              <p>{formatTime(annotation.created_at, 'MM-DD hh:mm A')}</p>
+                            )}
+                          </InfotipContent>
+                        </Infotip>
+                      </div>
+                    ) : (
+                      <LogCellText value={rightValue} />
+                    )}
                   </td>
                   <LogRateCell rate={positiveFeedbackRate(log.user_feedback_stats)} />
                   <LogRateCell rate={positiveFeedbackRate(log.admin_feedback_stats)} />

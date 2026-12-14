@@ -154,6 +154,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
         page={page}
         limit={limit}
         total={workflowLogs?.total}
+        isPlaceholderData={isPlaceholderData}
         onPageChange={setPage}
         onLimitChange={setLimit}
       />
