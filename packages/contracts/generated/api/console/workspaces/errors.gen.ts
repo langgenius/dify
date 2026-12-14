@@ -527,17 +527,26 @@ export const post39Errors = {
 
 export const get44Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const get46Errors = { plugin_error: { status: 400, data: zPluginError } }
+export const get46Errors = {
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  plugin_error: { status: 400, data: zPluginError },
+}
 
 export const get47Errors = { plugin_error: { status: 400, data: zPluginError } }
 
 export const get48Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const post42Errors = { plugin_error: { status: 400, data: zPluginError } }
+export const post42Errors = {
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  plugin_error: { status: 400, data: zPluginError },
+}
 
 export const post43Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const post44Errors = { plugin_error: { status: 400, data: zPluginError } }
+export const post44Errors = {
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  plugin_error: { status: 400, data: zPluginError },
+}
 
 export const get49Errors = { plugin_error: { status: 400, data: zPluginError } }
 
@@ -565,13 +574,24 @@ export const get56Errors = { plugin_error: { status: 400, data: zPluginError } }
 
 export const post52Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const post53Errors = { plugin_error: { status: 400, data: zPluginError } }
+export const post53Errors = {
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  plugin_error: { status: 400, data: zPluginError },
+}
 
 export const post54Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const post56Errors = { plugin_error: { status: 400, data: zPluginError } }
+export const post55Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
 
-export const post57Errors = { plugin_error: { status: 400, data: zPluginError } }
+export const post56Errors = {
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  plugin_error: { status: 400, data: zPluginError },
+}
+
+export const post57Errors = {
+  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  plugin_error: { status: 400, data: zPluginError },
+}
 
 export const get57Errors = { plugin_error: { status: 400, data: zPluginError } }
 
