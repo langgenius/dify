@@ -323,6 +323,7 @@
   "nodes.agent.outputVars.switch": "ID ของเส้นทางเอาต์พุตที่เลือก",
   "nodes.agent.outputVars.text": "เนื้อหาที่สร้างตัวแทน",
   "nodes.agent.roster.label": "ตัวแทน",
+  "nodes.agent.task.unsupportedVariables": "นำ {{variables}} ออกจากงานของตัวแทน คุณอ้างอิงได้เฉพาะผลลัพธ์จากโหนดก่อนหน้าเท่านั้น ตัวแทนจะได้รับ sys.query และ sys.files โดยอัตโนมัติ หากต้องการส่ง sys.user_id ให้ใช้โหนดแม่แบบแล้วอ้างอิงผลลัพธ์ของโหนดนั้น",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} ไม่ได้รับอนุญาต",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} ไม่ได้ติดตั้ง",
   "nodes.answer.answer": "ตอบ",
