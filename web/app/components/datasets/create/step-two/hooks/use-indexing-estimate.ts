@@ -1,6 +1,11 @@
 import type { StepTwoFile, StepTwoNotionPage } from '../types'
-import type { IndexingType } from './use-indexing-config'
-import type { ChunkingMode, CrawlOptions, CrawlResultItem, ProcessRule } from '@/models/datasets'
+import type {
+  ChunkingMode,
+  CrawlOptions,
+  CrawlResultItem,
+  IndexingType,
+  ProcessRule,
+} from '@/models/datasets'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { DataSourceProvider } from '@/models/common'

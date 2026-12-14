@@ -1,6 +1,7 @@
 """Real HTTP requests and value conversion retain the native webhook contract."""
 
 from collections.abc import Mapping
+from io import BytesIO
 
 import pytest
 from flask import Flask, request
@@ -79,6 +80,22 @@ class TestWebhookRequestParserUnit:
             with flask_app.test_request_context("/webhook", method="POST", data="ab"):
                 with pytest.raises(RequestEntityTooLarge):
                     parser.extract_webhook_data(_webhook_trigger())
+
+    def test_accepts_streamed_form_at_body_limit(self, parser: WebhookRequestParser, flask_app: Flask) -> None:
+        body = b"message=hello"
+        with (
+            config_overrides_context(WEBHOOK_REQUEST_BODY_MAX_SIZE=len(body)),
+            flask_app.test_request_context(
+                "/webhook",
+                method="POST",
+                content_type="application/x-www-form-urlencoded",
+                input_stream=BytesIO(body),
+                environ_overrides={"wsgi.input_terminated": True},
+            ),
+        ):
+            del request.environ["CONTENT_LENGTH"]
+            assert request.content_length is None
+            assert parser.extract_webhook_data(_webhook_trigger())["body"] == {"message": "hello"}
 
     def test_extract_webhook_data_json(self, parser: WebhookRequestParser) -> None:
         """Test webhook data extraction from JSON request."""

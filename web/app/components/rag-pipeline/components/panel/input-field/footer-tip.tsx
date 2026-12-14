@@ -1,13 +1,12 @@
-import { RiDragDropLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 
 const FooterTip = () => {
   return (
     <div className="flex shrink-0 items-center justify-center gap-x-2 py-4 text-text-quaternary">
-      <RiDragDropLine className="size-4" />
+      <span aria-hidden="true" className="i-ri-drag-drop-line size-4" />
       <span className="system-xs-regular">Drag to adjust grouping</span>
     </div>
   )
 }
 
-export default React.memo(FooterTip)
+export default memo(FooterTip)

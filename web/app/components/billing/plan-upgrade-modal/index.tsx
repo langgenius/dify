@@ -13,19 +13,17 @@ import {
 } from '@/app/components/billing/pricing/query-params'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 
-type Props = Readonly<
-  {
-    iconClassName?: string
-    title: string
-    description: string
-    extraInfo?: ReactNode
-    loc?: string
-    onUpgrade?: () => void
-  } & (
-    | { show: boolean; onClose: () => void; dialogHandle?: never }
-    | { dialogHandle: DialogHandle; show?: never; onClose?: never }
-  )
->
+type Props = {
+  iconClassName?: string
+  title: string
+  description: string
+  extraInfo?: ReactNode
+  loc?: string
+  onUpgrade?: () => void
+} & (
+  | { show: boolean; onClose: () => void; dialogHandle?: never }
+  | { dialogHandle: DialogHandle; show?: never; onClose?: never }
+)
 
 export function PlanUpgradeModal({
   iconClassName = 'i-custom-vender-other-square-checklist',

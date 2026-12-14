@@ -3,10 +3,10 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { installedPluginsByIdsQueryOptions } from '@/service/plugin-list-queries'
 
-type Props = Readonly<{
+type Props = {
   pluginIds: string[]
   enabled: boolean
-}>
+}
 const useCheckInstalled = (props: Props) => {
   const { data, isLoading, error } = useQuery(installedPluginsByIdsQueryOptions(props))
 

@@ -11,7 +11,7 @@ import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
 import { useStudioListHref } from '@/app/components/apps/list-navigation-state'
 import { DetailSidebarToggleButton } from '@/app/components/detail-sidebar/toggle-button'
@@ -26,6 +26,7 @@ type SnippetDetailTopProps = {
 }
 
 export function SnippetDetailTop({ expand = true, onToggle }: SnippetDetailTopProps) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['app', 'common', 'workflow', 'navigation'])
   const router = useRouter()
   const snippetsHref = useStudioListHref('/snippets')

@@ -11,12 +11,12 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessPointCard, AccessPointEmptyContent } from '@/app/components/base/access-point/card'
+import { TextLink } from '@/app/components/base/text-link'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { useTriggerStatusStore } from '@/app/components/workflow/store/trigger-status'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { canFindTool } from '@/utils'
@@ -40,16 +40,20 @@ function TriggerIcon({
     trigger.trigger_type === 'trigger-plugin' && trigger.provider_name
       ? triggerPlugins.find(
           (candidate) =>
-            canFindTool(candidate.id, trigger.provider_name!) ||
-            candidate.id.includes(trigger.provider_name!) ||
+            canFindTool(candidate.id, trigger.provider_name) ||
+            candidate.id.includes(trigger.provider_name) ||
             candidate.name === trigger.provider_name,
         )
       : undefined
-  const toolIcon = typeof pluginTrigger?.icon === 'string' ? pluginTrigger.icon : undefined
 
   return (
     <span>
-      <BlockIcon type={blockType} size="md" toolIcon={toolIcon} />
+      <BlockIcon
+        type={blockType}
+        size="md"
+        toolIcon={pluginTrigger?.icon}
+        toolIconDark={pluginTrigger?.icon_dark}
+      />
     </span>
   )
 }
@@ -203,16 +207,11 @@ export function TriggerAccessPointCard({
             {t(($) => $['overview.triggerInfo.triggerStatusDescription'], {
               ns: 'appOverview',
             })}{' '}
-            <Link
-              href={docLink('/use-dify/nodes/trigger/overview')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-text-accent underline"
-            >
+            <TextLink href={docLink('/use-dify/nodes/trigger/overview')} target="_blank">
               {t(($) => $['overview.triggerInfo.learnAboutTriggers'], {
                 ns: 'appOverview',
               })}
-            </Link>
+            </TextLink>
           </span>
         </AccessPointEmptyContent>
       )}

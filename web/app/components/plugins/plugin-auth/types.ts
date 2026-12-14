@@ -1,8 +1,5 @@
-import type { CollectionProviderType } from '../../tools/types'
 import type { PluginDetail } from '../types'
-
-export type { AddApiKeyButtonProps } from './authorize/add-api-key-button'
-export type { AddOAuthButtonProps } from './authorize/add-oauth-button'
+import type { CollectionProviderType } from '@/app/components/tools/types'
 
 export const AuthCategory = {
   tool: 'tool',

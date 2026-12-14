@@ -261,6 +261,7 @@ describe('generate', () => {
     const result = await generate({ commandsDir, mode: 'check' })
     if (result.mode !== 'check') throw new Error('expected check mode')
     expect(result.ok).toBe(false)
-    if (!result.ok) expect(result.diff).toBeDefined()
+    if (result.ok) throw new Error('expected check to fail')
+    expect(result.diff).toBeDefined()
   })
 })
