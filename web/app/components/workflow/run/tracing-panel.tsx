@@ -1,5 +1,6 @@
 'use client'
 import type { ExternalTraceRun } from './external-trace-row'
+import type { WorkflowLogRun } from './subagent-calls/context'
 import type { WorkflowRunInfo } from './workflow-tool-tracing-context'
 import type { NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -8,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { BlockEnum } from '../types'
 import { useCollapsedNodes, useLogs } from './hooks'
 import SpecialResultPanel from './special-result-panel'
+import { WorkflowSubagentCallsProvider } from './subagent-calls/provider'
 import { ToolCallsPanel } from './tool-calls/tool-calls-panel'
 import TracingList from './tracing-list'
 import formatNodeList from './utils/format-log'
@@ -18,6 +20,7 @@ import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
 export type TracingPanelProps = {
   list: NodeTracing[]
   externalTraceRun?: ExternalTraceRun
+  workflowLogRun?: WorkflowLogRun
   className?: string
   hideNodeInfo?: boolean
   hideNodeProcessDetail?: boolean
@@ -35,6 +38,7 @@ function findExecution(nodes: NodeTracing[], id: string): NodeTracing | undefine
 const TracingPanel = ({
   list,
   externalTraceRun,
+  workflowLogRun,
   className,
   hideNodeInfo = false,
   hideNodeProcessDetail = false,
@@ -115,7 +119,11 @@ const TracingPanel = ({
           : null
       }
     >
-      {content}
+      {workflowLogRun ? (
+        <WorkflowSubagentCallsProvider {...workflowLogRun}>{content}</WorkflowSubagentCallsProvider>
+      ) : (
+        content
+      )}
     </WorkflowToolTracingContext>
   )
 }

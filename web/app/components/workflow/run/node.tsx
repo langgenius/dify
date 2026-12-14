@@ -35,6 +35,8 @@ import LoopLogTrigger from './loop-log/loop-log-trigger'
 import { WorkflowPauseReasonsContext } from './pause-reasons-context'
 import RetryLogTrigger from './retry-log/retry-log-trigger'
 import StatusContainer from './status-container'
+import { WorkflowSubagentCallsContext } from './subagent-calls/context'
+import { SubagentCallsSection } from './subagent-calls/section'
 import { getToolCalls, isToolCallHistoryPartial } from './tool-calls/tool-calls'
 import { ToolCallsTrigger } from './tool-calls/tool-calls-trigger'
 import {
@@ -86,6 +88,7 @@ const NodePanel = ({
   externalTraceRun,
 }: Props) => {
   const workflowToolTracing = use(WorkflowToolTracingContext)
+  const subagentCalls = use(WorkflowSubagentCallsContext)
   const externalInvocationId = getExternalAgentInvocationId(nodeInfo)
   const externalCancellation = getExternalAgentCancellationDetails(nodeInfo)
   const pauseReasons = use(WorkflowPauseReasonsContext)
@@ -276,6 +279,13 @@ const NodePanel = ({
                 )}
                 {(!!toolCalls.length || isToolCallHistoryPartial(nodeInfo)) && onShowToolCalls && (
                   <ToolCallsTrigger toolCalls={toolCalls} onShowToolCalls={onShowToolCalls} />
+                )}
+                {subagentCalls?.nodeExecutionIds.has(nodeInfo.id) && (
+                  <SubagentCallsSection
+                    appId={subagentCalls.appId}
+                    workflowRunId={subagentCalls.workflowRunId}
+                    nodeExecutionId={nodeInfo.id}
+                  />
                 )}
                 {(isAgentNode || isToolNode) && onShowAgentOrToolLog && (
                   <AgentLogTrigger
