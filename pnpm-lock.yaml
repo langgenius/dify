@@ -462,9 +462,6 @@ catalogs:
     class-variance-authority:
       specifier: 0.7.1
       version: 0.7.1
-    code-inspector-plugin:
-      specifier: 2.0.9
-      version: 2.0.9
     concurrently:
       specifier: 10.1.0
       version: 10.1.0
@@ -844,7 +841,6 @@ catalogs:
       version: 7.1.0-beta
 
 overrides:
-  '@code-inspector/core@2.0.9>node-pty:optional': '-'
   '@streamdown/math@1.0.4>katex': 0.19.1
   '@tsslint/cli>minimatch': 11.0.10
   '@tsslint/config>minimatch': 11.0.10
@@ -2003,9 +1999,6 @@ importers:
       cf:
         specifier: 'catalog:'
         version: 1.0.0-rc.7(@types/node@24.19.4)
-      code-inspector-plugin:
-        specifier: 'catalog:'
-        version: 2.0.9(supports-color@11.0.0)
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -2374,35 +2367,6 @@ packages:
     peerDependenciesMeta:
       vitest:
         optional: true
-
-  '@code-inspector/core@2.0.9':
-    resolution: {integrity: sha512-7WkUlXfpwM95+KY5ra3KyivQGy0fUBq9dFcoI481LJKKnZNzwRW6kUkQF2hVP7zTj8TDy5esCMw8YuOwI8HhsQ==}
-    peerDependencies:
-      '@anthropic-ai/claude-agent-sdk': ^0.2.29
-      '@openai/codex-sdk': ^0.106.0
-      '@opencode-ai/sdk': ^1.2.24
-    peerDependenciesMeta:
-      '@anthropic-ai/claude-agent-sdk':
-        optional: true
-      '@openai/codex-sdk':
-        optional: true
-      '@opencode-ai/sdk':
-        optional: true
-
-  '@code-inspector/esbuild@2.0.9':
-    resolution: {integrity: sha512-uiddojMyD4HUtJ8pVq4/Iu0AgILaRZoe/zXJUK2ibqWdP6XtjIWCTLfvDL8IO9tOOxuEi+0SsRwr/Y8CEN5sTQ==}
-
-  '@code-inspector/mako@2.0.9':
-    resolution: {integrity: sha512-HGb8oHXEj2fGnD5AtdUzFhMXkuRAXenKT1iCV53B8gFgiV5ddSrln+/mPQZt3v3FTu3TyQNd3aaHtPpSW+B0vg==}
-
-  '@code-inspector/turbopack@2.0.9':
-    resolution: {integrity: sha512-uNTPCkDxS+4htXOKTJf+yEjYqKDFLIczILQ41dMqD5z9rbSDJkU/bvMs+8RcGUks0f7cB+TtRQyQCfwoFW1atA==}
-
-  '@code-inspector/vite@2.0.9':
-    resolution: {integrity: sha512-XXwb3Cyz70Y8OqP7H7umKVM1RrfmWtKBZ7JrrtlwraEaRRefo70+guuQZr6vuNm8lOT2VHgsG1bH9wqs7WrrXw==}
-
-  '@code-inspector/webpack@2.0.9':
-    resolution: {integrity: sha512-sauXo+GD6QIlqSymNtDTQOyrQid8er71Kr3Jh07viUKd1+U10//EML/tb/IpOzutwauizJeQslKqAvDV+Nqc9w==}
 
   '@colors/colors@1.5.0':
     resolution: {integrity: sha512-ooWCrlZP11i8GImSjTHYHLkvFDP48nS4+204nGb1RiX/WXYHmJA2III9/e2DWVabCESdW7hBAEzHRqUn9OUVvQ==}
@@ -5837,15 +5801,6 @@ packages:
       typescript:
         optional: true
 
-  '@vue/compiler-core@3.5.39':
-    resolution: {integrity: sha512-16KBTEXAJCpDr0mwlw+AZyhu8iyC7R3S2vBwsI7QnWJU6X3WKc9VKeNEZpiMdZ569qWhz9574L3vV55qRL0Vtw==}
-
-  '@vue/compiler-dom@3.5.39':
-    resolution: {integrity: sha512-oQPigALqYbNxTNPvNgSOe+czwVExfbVF02lz8jP0S3AXJiu3jxYDygNUiqSep4ezzW8XgnubqH63My2A7JR/vg==}
-
-  '@vue/shared@3.5.39':
-    resolution: {integrity: sha512-l1rrBtBfTnmxvtsvdQDXltUUy8S1Y+ZaqdfUzmAnJkTd8Z8rv5v/ytW+TKiqEOWyHPoqtPlNFSs0lhRmYVSHVA==}
-
   '@xmldom/xmldom@0.9.12':
     resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
     engines: {node: '>=14.6'}
@@ -5980,9 +5935,6 @@ packages:
     resolution: {integrity: sha512-LElXdjswlqjWrPpJFg1Fx4wpkOCxj1TDHlSV4PlaRxHGWko024xICaa97ZkMfs6DRKlCguiAI+rbXv5GWwXIkg==}
     hasBin: true
 
-  async@3.2.6:
-    resolution: {integrity: sha512-htCUDlxyyCLMgaM3xXg0C0LW2xqfuQ6p05pCEIsXuyQ+a1koYKTuBMzRNwmybfLgvJDMd0r1LTn4+E0Ti6C2AA==}
-
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
 
@@ -6096,10 +6048,6 @@ packages:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
 
-  chalk@4.1.1:
-    resolution: {integrity: sha512-diHzdDKxcU+bAsUboHLPEDQiw0qEe0qd7SYUn3HgcFlWgbDcfLGswOHYeGrHKzG9z6UYf01d9VFMfZxPM1xZSg==}
-    engines: {node: '>=10'}
-
   chalk@4.1.2:
     resolution: {integrity: sha512-oKnbhFyRIXpUuez8iBMmyEa4nbj4IOQyuhc/wy9kY7/WVPcwIO9VA668Pu8RkO7+0G76SLROeyw9CpQ061i4mA==}
     engines: {node: '>=10'}
@@ -6171,9 +6119,6 @@ packages:
     resolution: {integrity: sha512-wm10E6iuJ37rALOw3D+3cfaXXZSLNMh2uxpQn3dNICqfJM59yXqgbA9/9Iiz155j5kYNLdK6WreNdW3NQtx3OQ==}
     engines: {node: '>=22'}
     hasBin: true
-
-  code-inspector-plugin@2.0.9:
-    resolution: {integrity: sha512-0CApBNHqPTrcbOL/1n4JJS0Wy0CGYTRmJVWY8qI0wkYmmeT/LhaQZ1EIGQNuHLepZn4SA/XWd+4No+8gshpRNA==}
 
   collapse-white-space@2.1.0:
     resolution: {integrity: sha512-loKTxY1zCOuG4j9f6EPnuyyYkf58RnhhWTvRoZEokgB+WbdXehfjFviyOVYkqzEWz1Q5kRiZdBYS5SwxbQYwzw==}
@@ -6456,10 +6401,6 @@ packages:
 
   dotenv@16.3.1:
     resolution: {integrity: sha512-IPzF4w4/Rd94bA9imS68tZBaYyBWSCE47V1RGuMrB94iyTOIEwRmVL2x/4An+6mETpLrKJ5hQkB8W4kFAadeIQ==}
-    engines: {node: '>=12'}
-
-  dotenv@16.6.1:
-    resolution: {integrity: sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==}
     engines: {node: '>=12'}
 
   dotenv@17.4.2:
@@ -6842,9 +6783,6 @@ packages:
 
   estree-util-visit@2.0.0:
     resolution: {integrity: sha512-m5KgiH85xAhhW8Wta0vShLcUvOsh3LLPI2YVwcbio1l7E09NTLL1EyMZFM1OyWowoH0skScNbhOPl4kcBgzTww==}
-
-  estree-walker@2.0.2:
-    resolution: {integrity: sha512-Rfkk/Mp/DL7JVje3u18FxFujQlTNR2q6QfMSMB7AvCBx91NGj/ba3kCfza0f6dVDbw7YlRf/nDrn7pQrCCyQ/w==}
 
   estree-walker@3.0.3:
     resolution: {integrity: sha512-7RUKfXgSMMkzt6ZuXmqapOurLGPPfgj6l9uRZ7lRGolvk0y2yocc35LdcxKC5PQZdn2DMqioAQ2NoWcrTKmm6g==}
@@ -7560,9 +7498,6 @@ packages:
   ky@2.2.0:
     resolution: {integrity: sha512-4+B63kyZt+Y8snQiUGydK1vgY9xYQJZEh9K/nIAIEts+gYJzy1EiAw3BbK8xpWRuWUpN70SNCMjqRGTm75xxIA==}
     engines: {node: '>=22'}
-
-  launch-ide@1.4.10:
-    resolution: {integrity: sha512-MqkYz5/dYDtBkvcDmz6tr2uFWU8AqRnrI+kLwcVmV83QZ/uhN0yns9GUQyLZJ5CJ5pglm8xko65JGcyzyI3dBQ==}
 
   levn@0.4.1:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
@@ -8300,10 +8235,6 @@ packages:
 
   pnpm-workspace-yaml@1.9.1:
     resolution: {integrity: sha512-Xj/T2X6DNAWbtk/9UQ0/TJRswltiHZevmcMjqoL7WrpJi67lu3qaslU4+I+zJ8wtwqmuvAE0KkB8rbv2ZdogBg==}
-
-  portfinder@1.0.38:
-    resolution: {integrity: sha512-rEwq/ZHlJIKw++XtLAO8PPuOQA/zaPJOZJ37BVuN97nLpMJeuDVLVGRwbFoBgLudgdTMP2hdRJP++H+8QOA3vg==}
-    engines: {node: '>= 10.12'}
 
   postcss-value-parser@4.2.0:
     resolution: {integrity: sha512-1NNCs6uurfkVbeXG4S8JFT9t19m45ICnif8zWLd5oPSZ50QnwMfK+H3jv408d4jw/7Bttv5axS5IiHoLaVNHeQ==}
@@ -10007,75 +9938,6 @@ snapshots:
       - '@vitest/coverage-v8'
       - '@vitest/ui'
       - vite
-
-  '@code-inspector/core@2.0.9(supports-color@11.0.0)':
-    dependencies:
-      '@vue/compiler-dom': 3.5.39
-      chalk: 4.1.1
-      launch-ide: 1.4.10
-      portfinder: 1.0.38(supports-color@11.0.0)
-      ws: 8.23.1
-    transitivePeerDependencies:
-      - bufferutil
-      - supports-color
-      - utf-8-validate
-
-  '@code-inspector/esbuild@2.0.9(supports-color@11.0.0)':
-    dependencies:
-      '@code-inspector/core': 2.0.9(supports-color@11.0.0)
-    transitivePeerDependencies:
-      - '@anthropic-ai/claude-agent-sdk'
-      - '@openai/codex-sdk'
-      - '@opencode-ai/sdk'
-      - bufferutil
-      - supports-color
-      - utf-8-validate
-
-  '@code-inspector/mako@2.0.9(supports-color@11.0.0)':
-    dependencies:
-      '@code-inspector/core': 2.0.9(supports-color@11.0.0)
-    transitivePeerDependencies:
-      - '@anthropic-ai/claude-agent-sdk'
-      - '@openai/codex-sdk'
-      - '@opencode-ai/sdk'
-      - bufferutil
-      - supports-color
-      - utf-8-validate
-
-  '@code-inspector/turbopack@2.0.9(supports-color@11.0.0)':
-    dependencies:
-      '@code-inspector/core': 2.0.9(supports-color@11.0.0)
-      '@code-inspector/webpack': 2.0.9(supports-color@11.0.0)
-    transitivePeerDependencies:
-      - '@anthropic-ai/claude-agent-sdk'
-      - '@openai/codex-sdk'
-      - '@opencode-ai/sdk'
-      - bufferutil
-      - supports-color
-      - utf-8-validate
-
-  '@code-inspector/vite@2.0.9(supports-color@11.0.0)':
-    dependencies:
-      '@code-inspector/core': 2.0.9(supports-color@11.0.0)
-      chalk: 4.1.1
-    transitivePeerDependencies:
-      - '@anthropic-ai/claude-agent-sdk'
-      - '@openai/codex-sdk'
-      - '@opencode-ai/sdk'
-      - bufferutil
-      - supports-color
-      - utf-8-validate
-
-  '@code-inspector/webpack@2.0.9(supports-color@11.0.0)':
-    dependencies:
-      '@code-inspector/core': 2.0.9(supports-color@11.0.0)
-    transitivePeerDependencies:
-      - '@anthropic-ai/claude-agent-sdk'
-      - '@openai/codex-sdk'
-      - '@opencode-ai/sdk'
-      - bufferutil
-      - supports-color
-      - utf-8-validate
 
   '@colors/colors@1.5.0':
     optional: true
@@ -13457,21 +13319,6 @@ snapshots:
       typescript: 7.1.0-beta
     optional: true
 
-  '@vue/compiler-core@3.5.39':
-    dependencies:
-      '@babel/parser': 7.29.17
-      '@vue/shared': 3.5.39
-      entities: 7.0.1
-      estree-walker: 2.0.2
-      source-map-js: 1.3.0
-
-  '@vue/compiler-dom@3.5.39':
-    dependencies:
-      '@vue/compiler-core': 3.5.39
-      '@vue/shared': 3.5.39
-
-  '@vue/shared@3.5.39': {}
-
   '@xmldom/xmldom@0.9.12': {}
 
   '@xstate/fsm@1.6.5': {}
@@ -13574,8 +13421,6 @@ snapshots:
       js-tokens: 10.0.0
 
   astring@1.9.0: {}
-
-  async@3.2.6: {}
 
   asynckit@0.4.0: {}
 
@@ -13696,11 +13541,6 @@ snapshots:
 
   chai@6.3.0: {}
 
-  chalk@4.1.1:
-    dependencies:
-      ansi-styles: 4.3.0
-      supports-color: 7.2.0
-
   chalk@4.1.2:
     dependencies:
       ansi-styles: 4.3.0
@@ -13767,23 +13607,6 @@ snapshots:
   cn@0.4.0: {}
 
   cn@0.5.2: {}
-
-  code-inspector-plugin@2.0.9(supports-color@11.0.0):
-    dependencies:
-      '@code-inspector/core': 2.0.9(supports-color@11.0.0)
-      '@code-inspector/esbuild': 2.0.9(supports-color@11.0.0)
-      '@code-inspector/mako': 2.0.9(supports-color@11.0.0)
-      '@code-inspector/turbopack': 2.0.9(supports-color@11.0.0)
-      '@code-inspector/vite': 2.0.9(supports-color@11.0.0)
-      '@code-inspector/webpack': 2.0.9(supports-color@11.0.0)
-      chalk: 4.1.1
-    transitivePeerDependencies:
-      - '@anthropic-ai/claude-agent-sdk'
-      - '@openai/codex-sdk'
-      - '@opencode-ai/sdk'
-      - bufferutil
-      - supports-color
-      - utf-8-validate
 
   collapse-white-space@2.1.0: {}
 
@@ -14022,8 +13845,6 @@ snapshots:
       domhandler: 5.0.3
 
   dotenv@16.3.1: {}
-
-  dotenv@16.6.1: {}
 
   dotenv@17.4.2: {}
 
@@ -14549,8 +14370,6 @@ snapshots:
     dependencies:
       '@types/estree-jsx': 1.0.5
       '@types/unist': 3.0.3
-
-  estree-walker@2.0.2: {}
 
   estree-walker@3.0.3:
     dependencies:
@@ -15239,11 +15058,6 @@ snapshots:
       seed-random: 2.2.0
 
   ky@2.2.0: {}
-
-  launch-ide@1.4.10:
-    dependencies:
-      chalk: 4.1.1
-      dotenv: 16.6.1
 
   levn@0.4.1:
     dependencies:
@@ -16359,13 +16173,6 @@ snapshots:
   pnpm-workspace-yaml@1.9.1:
     dependencies:
       yaml: 2.9.1
-
-  portfinder@1.0.38(supports-color@11.0.0):
-    dependencies:
-      async: 3.2.6
-      debug: 4.4.3(supports-color@11.0.0)
-    transitivePeerDependencies:
-      - supports-color
 
   postcss-value-parser@4.2.0: {}
 
@@ -17986,7 +17793,6 @@ time:
   chokidar@6.0.0: '2026-10-19T20:52:41.519Z'
   class-variance-authority@0.7.1: '2024-11-26T08:20:34.604Z'
   cn@0.5.2: '2026-11-02T08:02:09.226Z'
-  code-inspector-plugin@2.0.9: '2026-09-12T06:28:10.614Z'
   concurrently@10.1.0: '2026-12-02T05:54:34.857Z'
   copy-to-clipboard@4.0.2: '2026-04-24T22:15:18.933Z'
   cron-parser@5.10.7: '2026-11-25T14:28:25.434Z'
