@@ -93,6 +93,7 @@
   "code.invitation_account_mismatch": "Cette invitation a été envoyée à un autre compte. Connectez-vous avec le compte invité.",
   "code.knowledge_fs_space_not_found": "La base de connaissances Agent est introuvable.",
   "code.limit_exceeded": "Cela dépasserait la limite de membres, de places ou d'espaces de travail de votre plan ou de votre licence.",
+  "code.log_export_result_not_found": "Cet export de journaux ayant échoué n’est plus disponible.",
   "code.malformed_upload_token": "Le lien de téléversement est mal formé.",
   "code.member_not_in_tenant": "Ce membre ne fait pas partie de cet espace de travail.",
   "code.message_cursor_not_found": "La liste des messages a changé. Actualisez-la et réessayez.",

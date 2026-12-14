@@ -185,6 +185,7 @@ export const webReactOverrides = [
     excludeFiles: ['web/**/__tests__/**', 'web/**/*.spec.{jsx,tsx}', 'web/**/*.test.{jsx,tsx}'],
     rules: {
       'dify/no-always-open-overlay': 'error',
+      'dify/no-overlay-delay-override': 'error',
       'dify/no-redundant-cursor-pointer': 'error',
       'dify/require-title-for-truncated-text': 'warn',
     },

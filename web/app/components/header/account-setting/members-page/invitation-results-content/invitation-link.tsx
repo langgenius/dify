@@ -1,8 +1,9 @@
 'use client'
 import type { MemberInviteSuccessResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import copy from 'copy-to-clipboard'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import s from './index.module.css'
 
@@ -13,24 +14,16 @@ type IInvitationLinkProps = {
 export const InvitationLink = ({ value }: IInvitationLinkProps) => {
   const { t } = useTranslation(['appApi'])
   const [isCopied, setIsCopied] = useState(false)
+  const copyResetTimeout = useTimeout()
 
   const copyHandle = useCallback(() => {
     // No prefix is needed here because the backend has already processed it
     copy(`${!value.url.startsWith('http') ? window.location.origin : ''}${value.url}`)
     setIsCopied(true)
-  }, [value])
-
-  useEffect(() => {
-    if (isCopied) {
-      const timeout = setTimeout(() => {
-        setIsCopied(false)
-      }, 1000)
-
-      return () => {
-        clearTimeout(timeout)
-      }
-    }
-  }, [isCopied])
+    copyResetTimeout.start(1000, () => {
+      setIsCopied(false)
+    })
+  }, [copyResetTimeout, value])
 
   return (
     <div className="flex items-center rounded-lg border border-components-input-border-active bg-components-input-bg-normal py-2 hover:bg-state-base-hover">

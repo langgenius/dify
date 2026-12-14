@@ -9,6 +9,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -244,6 +245,7 @@ export default function InviteSettingsPage() {
                 <SelectLabel>{t(($) => $.interfaceLanguage, { ns: 'login' })}</SelectLabel>
                 <SelectTrigger>
                   <SelectValue<Locale> />
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {languageItems.map((item) => (

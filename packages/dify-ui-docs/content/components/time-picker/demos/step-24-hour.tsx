@@ -14,7 +14,7 @@ export function TimePickerStep24HourDemo() {
       <div className="flex w-full max-w-48 flex-col gap-1">
         <TimePickerLabel>Knowledge sync time</TimePickerLabel>
         <TimePickerTrigger className="w-full">
-          <TimePickerValue className="min-w-0 truncate">
+          <TimePickerValue>
             {(value) => (
               <React.Fragment>
                 {value} <span className="text-text-tertiary">UTC</span>

@@ -2276,6 +2276,58 @@ forbidden_modules =
     services.agent.version_service
 allow_indirect_imports = True
 
+[importlinter:contract:agent-difyctl-pat-service-boundary]
+name = Agent difyctl PAT use case and store contract are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.agent.difyctl_pat_service
+    services.agent.difyctl_pat_store
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.agent.errors
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:console-agent-difyctl-pat-controller]
+name = Agent difyctl PAT controller delegates to the application service through the composition root
+type = forbidden
+source_modules =
+    controllers.console.agent.difyctl_pat
+forbidden_modules =
+    configs
+    controllers.common.session
+    core.db
+    extensions.ext_database
+    models
+    repositories
+    services.agent.difyctl_pat_service
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:agent-difyctl-pat-repository-boundary]
+name = Agent difyctl PAT persistence depends on its store contract rather than application services
+type = forbidden
+source_modules =
+    repositories.agent.agent_difyctl_pat_repository
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    services.agent
+    werkzeug
+allow_indirect_imports = True
+ignore_imports =
+    repositories.agent.agent_difyctl_pat_repository -> services.agent.difyctl_pat_store
+
 [importlinter:contract:agent-roster-repository-boundary]
 name = Agent roster persistence depends on contracts rather than application services
 type = forbidden

@@ -167,11 +167,6 @@
       "count": 1
     }
   },
-  "web/app/(auth)/signin/_components/turnstile.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
   "web/app/(auth)/signin/invite-settings/page.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
@@ -1542,11 +1537,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/__tests__/hooks.spec.tsx": {
-    "react/globals": {
-      "count": 2
-    }
-  },
   "web/app/components/base/prompt-editor/__tests__/prompt-editor-content.spec.tsx": {
     "react/immutability": {
       "count": 2
@@ -2245,7 +2235,7 @@
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 2
     }
   },
   "web/app/components/datasets/documents/detail/new-segment.tsx": {
@@ -3233,7 +3223,7 @@
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/create/index.tsx": {
     "typescript/no-floating-promises": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/create/oauth-client.tsx": {
@@ -3446,11 +3436,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/components/rag-pipeline-header/__tests__/run-mode.spec.tsx": {
-    "react/globals": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/rag-pipeline-header/publisher/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -3624,11 +3609,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 4
-    }
-  },
-  "web/app/components/snippets/components/snippet-header/__tests__/run-mode.spec.tsx": {
-    "react/globals": {
-      "count": 1
     }
   },
   "web/app/components/snippets/components/snippet-header/run-mode.tsx": {
@@ -4024,9 +4004,6 @@
     }
   },
   "web/app/components/workflow/comment/mention-input.tsx": {
-    "react/refs": {
-      "count": 3
-    },
     "typescript/no-floating-promises": {
       "count": 2
     },
@@ -4426,7 +4403,7 @@
       "count": 3
     },
     "typescript/no-explicit-any": {
-      "count": 27
+      "count": 25
     }
   },
   "web/app/components/workflow/nodes/_base/components/variable/var-reference-picker.trigger.tsx": {
@@ -5836,11 +5813,6 @@
   },
   "web/features/agent-v2/agent-editor/workflow-sync.ts": {
     "react/refs": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/build-draft-refresh.ts": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },

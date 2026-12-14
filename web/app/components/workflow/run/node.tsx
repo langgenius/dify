@@ -225,68 +225,8 @@ const NodePanel = ({
         {!hideProcessDetail && (
           <div id={detailsId} hidden={collapseState} className="px-1 pb-1">
             {!collapseState && (
-              <>
-                <div className="mb-1 flex flex-col gap-1 empty:hidden">
-                  {isIterationNode && !notShowIterationNav && onShowIterationDetail && (
-                    <IterationLogTrigger
-                      nodeInfo={nodeInfo}
-                      allExecutions={allExecutions}
-                      onShowIterationResultList={onShowIterationDetail}
-                    />
-                  )}
-                  {isLoopNode && !notShowLoopNav && onShowLoopDetail && (
-                    <LoopLogTrigger nodeInfo={nodeInfo} onShowLoopResultList={onShowLoopDetail} />
-                  )}
-                  {isRetryNode && onShowRetryDetail && (
-                    <RetryLogTrigger
-                      nodeInfo={nodeInfo}
-                      onShowRetryResultList={onShowRetryDetail}
-                    />
-                  )}
-                  {(!!toolCalls.length || isToolCallHistoryPartial(nodeInfo)) &&
-                    onShowToolCalls && (
-                      <ToolCallsTrigger toolCalls={toolCalls} onShowToolCalls={onShowToolCalls} />
-                    )}
-                </div>
-                {(isAgentNode || isToolNode) && onShowAgentOrToolLog && (
-                  <AgentLogTrigger
-                    nodeInfo={nodeInfo}
-                    onShowAgentOrToolLog={onShowAgentOrToolLog}
-                  />
-                )}
-                {/* ponytail: enable retry drilldown when traces carry invocation identity. */}
-                {nodeInfo.node_type === BlockEnum.Tool &&
-                  nodeInfo.status !== 'retry' &&
-                  nodeInfo.extras?.workflow_tool === true &&
-                  workflowToolTracing && (
-                    <Button
-                      variant="ghost"
-                      className="mb-1 w-full justify-between"
-                      onClick={() => workflowToolTracing.onShowWorkflowTool(nodeInfo)}
-                    >
-                      {t(($) => $.tracing, { ns: 'runLog' })}
-                      <span aria-hidden className="i-ri-arrow-right-line size-4" />
-                    </Button>
-                  )}
-                {isBoundAgentV2Execution(nodeInfo) && externalTraceRun && (
-                  <dl>
-                    <ExternalTraceRow
-                      source={{
-                        ...externalTraceRun,
-                        kind: 'workflow',
-                        nodeExecutionId: nodeInfo.id,
-                      }}
-                      subject={nodeInfo.title}
-                    />
-                  </dl>
-                )}
-                {externalInvocationId && (
-                  <ExternalAgentInvocationTraceDetails
-                    key={externalInvocationId}
-                    invocationId={externalInvocationId}
-                  />
-                )}
-                <div className={cn('mb-1', hideInfo && 'px-2! py-0.5!')}>
+              <div className="flex flex-col gap-1">
+                <div className={cn('empty:hidden', hideInfo && 'px-2! py-0.5!')}>
                   {displayStatus === 'stopped' && (
                     <StatusContainer status="stopped">
                       {t(($) => $['tracing.stopBy'], {
@@ -321,8 +261,62 @@ const NodePanel = ({
                     </StatusContainer>
                   )}
                 </div>
+                {isIterationNode && !notShowIterationNav && onShowIterationDetail && (
+                  <IterationLogTrigger
+                    nodeInfo={nodeInfo}
+                    allExecutions={allExecutions}
+                    onShowIterationResultList={onShowIterationDetail}
+                  />
+                )}
+                {isLoopNode && !notShowLoopNav && onShowLoopDetail && (
+                  <LoopLogTrigger nodeInfo={nodeInfo} onShowLoopResultList={onShowLoopDetail} />
+                )}
+                {isRetryNode && onShowRetryDetail && (
+                  <RetryLogTrigger nodeInfo={nodeInfo} onShowRetryResultList={onShowRetryDetail} />
+                )}
+                {(!!toolCalls.length || isToolCallHistoryPartial(nodeInfo)) && onShowToolCalls && (
+                  <ToolCallsTrigger toolCalls={toolCalls} onShowToolCalls={onShowToolCalls} />
+                )}
+                {(isAgentNode || isToolNode) && onShowAgentOrToolLog && (
+                  <AgentLogTrigger
+                    nodeInfo={nodeInfo}
+                    onShowAgentOrToolLog={onShowAgentOrToolLog}
+                  />
+                )}
+                {/* ponytail: enable retry drilldown when traces carry invocation identity. */}
+                {nodeInfo.node_type === BlockEnum.Tool &&
+                  nodeInfo.status !== 'retry' &&
+                  nodeInfo.extras?.workflow_tool === true &&
+                  workflowToolTracing && (
+                    <Button
+                      variant="ghost"
+                      className="w-full justify-between"
+                      onClick={() => workflowToolTracing.onShowWorkflowTool(nodeInfo)}
+                    >
+                      {t(($) => $.tracing, { ns: 'runLog' })}
+                      <span aria-hidden className="i-ri-arrow-right-line size-4" />
+                    </Button>
+                  )}
+                {isBoundAgentV2Execution(nodeInfo) && externalTraceRun && (
+                  <dl className="empty:hidden">
+                    <ExternalTraceRow
+                      source={{
+                        ...externalTraceRun,
+                        kind: 'workflow',
+                        nodeExecutionId: nodeInfo.id,
+                      }}
+                      subject={nodeInfo.title}
+                    />
+                  </dl>
+                )}
+                {externalInvocationId && (
+                  <ExternalAgentInvocationTraceDetails
+                    key={externalInvocationId}
+                    invocationId={externalInvocationId}
+                  />
+                )}
                 {externalCancellation && (
-                  <div className="mb-1 rounded-lg border border-divider-subtle bg-components-panel-bg px-3 py-2.5">
+                  <div className="rounded-lg border border-divider-subtle bg-components-panel-bg px-3 py-2.5">
                     <div className="mb-1.5 system-xs-semibold text-text-primary">
                       {t(($) => $['external.workflow.externalTask'], { ns: 'agentRoster' })}
                     </div>
@@ -349,7 +343,7 @@ const NodePanel = ({
                   </div>
                 )}
                 {nodeInfo.inputs && (
-                  <div className={cn('mb-1')}>
+                  <div>
                     <CodeEditor
                       readOnly
                       title={<div>{inputsTitle}</div>}
@@ -365,7 +359,7 @@ const NodePanel = ({
                   </div>
                 )}
                 {nodeInfo.process_data && (
-                  <div className={cn('mb-1')}>
+                  <div>
                     <CodeEditor
                       readOnly
                       showFileList
@@ -398,7 +392,7 @@ const NodePanel = ({
                     />
                   </div>
                 )}
-              </>
+              </div>
             )}
           </div>
         )}

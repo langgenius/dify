@@ -88,6 +88,8 @@
   "export.noIdentities": "找不到相符的結果。",
   "export.noMatches": "沒有相符的記錄",
   "export.noMatchesDescription": "請選擇其他時間範圍或調整篩選條件。至少有一筆相符的記錄時才能匯出。",
+  "export.notificationFailed": "日誌匯出失敗",
+  "export.notificationReady": "日誌匯出完成",
   "export.previewAgentDescription": "每組 WebApp 問答或每次 Workflow Agent 節點執行佔一列，包含來源、相關 ID、身分、時間、狀態及回饋。",
   "export.previewChatflowDescription": "每組問答占一行，包含問題、回答、身分、對話和訊息 ID、時間、對話狀態及意見回饋。",
   "export.previewCompletionDescription": "每筆生成記錄占一行，包含輸入、輸出、身分、訊息 ID、時間及意見回饋。",

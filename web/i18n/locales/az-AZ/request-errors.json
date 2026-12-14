@@ -93,6 +93,7 @@
   "code.invitation_account_mismatch": "Bu dəvət başqa hesaba göndərilib. Dəvət olunmuş hesabla daxil olun.",
   "code.knowledge_fs_space_not_found": "Agent bilik bazası tapılmadı.",
   "code.limit_exceeded": "Bu, planınızın və ya lisenziyanızın üzv, yer və ya iş sahəsi limitini aşardı.",
+  "code.log_export_result_not_found": "Bu uğursuz jurnal ixracı artıq əlçatan deyil.",
   "code.malformed_upload_token": "Yükləmə keçidinin formatı yanlışdır.",
   "code.member_not_in_tenant": "Üzv bu iş sahəsində deyil.",
   "code.message_cursor_not_found": "Mesaj siyahısı dəyişib. Onu yeniləyin və yenidən cəhd edin.",

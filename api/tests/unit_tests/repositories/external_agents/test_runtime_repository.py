@@ -324,6 +324,43 @@ def test_orphan_send_phase_is_rejected_before_post_and_unknown_after_boundary(
         assert len(session.scalars(select(ExternalAgentInvocation)).all()) == 1
 
 
+def test_reconcile_batches_orphans_without_counting_active_leases(domain: Domain) -> None:
+    """A live lease must not starve bounded recovery of later orphaned markers."""
+    repo, sessions, scope, agent, _ = domain
+    values = []
+    for number in range(3):
+        at = NOW + timedelta(seconds=number)
+        value = repo.create(scope, draft(agent, job={"page_session_id": str(number), "input_lease_ids": []}), now=at)
+        with sessions() as session:
+            command = session.scalars(
+                select(ExternalAgentCommand).where(
+                    ExternalAgentCommand.invocation_id == value.id, ExternalAgentCommand.kind == CommandKind.DISPATCH
+                )
+            ).one()
+            command_id = command.id
+        present(repo.lease_command(scope, command_id, now=at, lease_seconds=120 if number else 240))
+        permit = present(repo.acquire_dispatch(scope, value.id, now=at))
+        present(repo.begin_send(scope, permit, now=at))
+        values.append(value)
+
+    at = NOW + timedelta(seconds=150)
+    assert repo.recovery_scopes(now=at, limit=1) == (scope,)
+    assert repo.reconcile(scope, now=at, limit=1) == 1
+    assert repo.get(scope, values[0].id).submission_state == SubmissionState.SEND_STARTED
+    assert repo.get(scope, values[1].id).submission_state == SubmissionState.UNKNOWN
+    assert repo.get(scope, values[2].id).submission_state == SubmissionState.SEND_STARTED
+    assert repo.reconcile(scope, now=at, limit=1) == 1
+    assert repo.get(scope, values[2].id).submission_state == SubmissionState.UNKNOWN
+    assert repo.reconcile(scope, now=at, limit=1) == 0
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_reconcile_rejects_nonpositive_batch(domain: Domain, limit: int) -> None:
+    repo, _, scope, _, _ = domain
+    with pytest.raises(ValueError, match="batch must be positive"):
+        repo.reconcile(scope, now=NOW, limit=limit)
+
+
 def test_save_cas_rejects_stale_updates_and_output_resurrection(domain: Domain) -> None:
     repo, _, scope, agent, _ = domain
     queued = repo.create(scope, draft(agent), now=NOW)
@@ -543,6 +580,80 @@ def test_broker_publication_claim_deduplicates_until_its_separate_lease_expires(
     lease = present(repo.lease_command(scope, first[0][1], now=NOW + timedelta(seconds=121), lease_seconds=120))
     assert lease.invocation_id == value.id
     assert not repo.claim_publishable_commands(now=NOW + timedelta(seconds=240))
+
+
+@pytest.mark.parametrize(
+    ("blocked_by", "kind", "settings", "lease_seconds", "expected_delay"),
+    [
+        ("endpoint", CommandKind.POLL, RuntimeSettings(endpoint_query_concurrency=1), 120, 2),
+        ("workspace", CommandKind.CANCEL, RuntimeSettings(workspace_query_concurrency=1), 120, 2),
+        ("invocation", CommandKind.CANCEL, RuntimeSettings(), 120, 2),
+        ("foreground", CommandKind.POLL, RuntimeSettings(), 120, 2),
+        ("endpoint", CommandKind.POLL, RuntimeSettings(endpoint_query_concurrency=1, query_defer_seconds=7), 4, 4),
+    ],
+)
+def test_claimed_query_republishes_after_short_admission_deferral(
+    domain: Domain,
+    blocked_by: str,
+    kind: CommandKind,
+    settings: RuntimeSettings,
+    lease_seconds: int,
+    expected_delay: int,
+) -> None:
+    _, sessions, scope, agent, _ = domain
+    repo = ExternalRuntimeRepository(sessions, settings)
+    blocker = repo.create(scope, draft(agent), now=NOW)
+    target = blocker if blocked_by == "invocation" else repo.create(scope, draft(agent), now=NOW)
+    for owner, dispatch_id in repo.due_commands(now=NOW):
+        repo.complete_command(present(repo.lease_command(owner, dispatch_id, now=NOW, lease_seconds=120)))
+
+    blocker_id, target_id = uid(), uid()
+    with sessions.begin() as session:
+        session.add_all(
+            [
+                ExternalAgentCommand(
+                    id=blocker_id,
+                    tenant_id=scope.tenant_id,
+                    invocation_id=blocker.id,
+                    command_key=blocker_id,
+                    kind=CommandKind.POLL,
+                    next_run_at=NOW.replace(tzinfo=None),
+                ),
+                ExternalAgentCommand(
+                    id=target_id,
+                    tenant_id=scope.tenant_id,
+                    invocation_id=target.id,
+                    command_key=target_id,
+                    kind=kind,
+                    next_run_at=NOW.replace(tzinfo=None),
+                    background=blocked_by == "foreground",
+                ),
+            ]
+        )
+
+    assert set(repo.claim_publishable_commands(now=NOW)) == {(scope, blocker_id), (scope, target_id)}
+    with sessions() as session:
+        row = stored(session, ExternalAgentCommand, target_id)
+        assert row.publish_after == NOW.replace(tzinfo=None) + timedelta(seconds=120)
+    blocking_lease = (
+        None if blocked_by == "foreground" else repo.lease_command(scope, blocker_id, now=NOW, lease_seconds=120)
+    )
+    if blocked_by != "foreground":
+        assert blocking_lease is not None
+    assert repo.lease_command(scope, target_id, now=NOW, lease_seconds=lease_seconds) is None
+
+    retry_at = NOW + timedelta(seconds=expected_delay)
+    with sessions() as session:
+        row = stored(session, ExternalAgentCommand, target_id)
+        assert row.publish_after == retry_at.replace(tzinfo=None)
+        assert (row.state, row.fence, row.attempts, row.lease_token, row.lease_until) == ("ready", 0, 0, None, None)
+    assert repo.claim_publishable_commands(now=retry_at - timedelta(seconds=1)) == ()
+    assert repo.claim_publishable_commands(now=retry_at) == ((scope, target_id),)
+    if blocking_lease is None:
+        blocking_lease = present(repo.lease_command(scope, blocker_id, now=retry_at, lease_seconds=120))
+    repo.complete_command(blocking_lease)
+    lease = present(repo.lease_command(scope, target_id, now=retry_at, lease_seconds=lease_seconds))
+    assert (lease.kind, lease.fence) == (kind, 1)
 
 
 class Clock:
@@ -1593,11 +1704,11 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
     workflow_domain: WorkflowDomain,
 ) -> None:
     from adapters.external_agents.workflow_node import (
-        DifyExternalWorkflowWake,
         ExternalAgentNode,
         ExternalAgentNodeData,
         ExternalAgentNodeDependencies,
     )
+    from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
     from core.app.entities.app_invoke_entities import InvokeFrom
     from graphon.engine import Engine
     from graphon.engine_events import GraphRunPausedEvent, NodeRunSucceededEvent
@@ -1692,7 +1803,7 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
 def test_wake_delivery_is_not_consumption_and_claimed_resume_crash_fails_at_persistent_budget(
     workflow_domain: WorkflowDomain,
 ) -> None:
-    from adapters.external_agents.workflow_node import DifyExternalWorkflowWake
+    from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
 
     domain, identity, workflow_id, _ = workflow_domain
     repo, sessions, scope, agent, _ = domain
@@ -1763,11 +1874,11 @@ def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variab
     workflow_domain: WorkflowDomain, distinct_caller_pk: bool
 ) -> None:
     from adapters.external_agents.workflow_node import (
-        DifyExternalWorkflowWake,
         ExternalAgentNode,
         ExternalAgentNodeData,
         ExternalAgentNodeDependencies,
     )
+    from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
     from graphon.enums import WorkflowNodeExecutionMetadataKey
     from graphon.runtime import VariablePool
     from services.workflow_service import WorkflowService

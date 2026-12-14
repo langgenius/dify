@@ -38,6 +38,7 @@ from extensions.application_services.agent import (
     AgentAppServices,
     build_agent_app_repository,
     build_agent_app_services,
+    build_agent_difyctl_pat_service,
     build_agent_file_request_service,
     build_agent_invite_options_service,
     build_agent_llm_inner_service,
@@ -169,6 +170,7 @@ from services.account.service import AccountSetupProvisioner
 from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.agent.agent_tracing_config_service import AgentTracingConfigService
 from services.agent.app_composer import redact_published_agent_composer
+from services.agent.difyctl_pat_service import AgentDifyctlPatService
 from services.agent.file_request_service import AgentFileRequestService
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.llm_inner_service import AgentLLMInnerService
@@ -320,10 +322,11 @@ from services.retention.log_export_task import (
     AgentLogExportTask,
     ConversationLogExportTask,
     LogExportKind,
+    LogExportResults,
     LogExportTaskService,
     WorkflowLogExportTask,
 )
-from services.retention.log_export_task_cache import RedisLogExportTasks
+from services.retention.log_export_task_cache import RedisLogExportResults, RedisLogExportTasks
 from services.retention.workflow_run.archive_download_adapters import (
     dispatch_workflow_run_archive_deletion_task,
     dispatch_workflow_run_archive_download_task,
@@ -474,6 +477,7 @@ class ApplicationServices:
     external_agent_calls: ExternalAgentCallWorker | None
     native_call_work: AgentCallRuntimeRegistration
     agent_versions: AgentVersionService
+    agent_difyctl_pat: AgentDifyctlPatService
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
     agent_log_exports: LogExportTaskService[AgentLogExportFilters]
@@ -507,6 +511,7 @@ class ApplicationServices:
     log_export_command: LogExportCommandService
     log_export_email_notifications: LogExportEmailNotifications
     log_export_email_repository: LogExportEmailRepository
+    log_export_results: LogExportResults
     data_sources: DataSourceServices
     knowledge: KnowledgeServices
     knowledge_fs: KnowledgeFSServices
@@ -1025,6 +1030,9 @@ def build_application_services(
     )
     agent_observability = build_agent_observability(database_client=database_client)
     agent_log_csv = AgentLogCsvWriter(logs=agent_observability)
+    personal_access_tokens = build_personal_access_token_service(
+        database_client=database_client, apps=apps.console, datasets=knowledge.datasets
+    )
     workflow_log_csv = WorkflowLogCsvWriter(logs=workflow_app_logs)
     conversation_log_csv = ConversationLogCsvWriter(logs=conversations)
     conversation_log_exports = LogExportTaskService(
@@ -1132,6 +1140,7 @@ def build_application_services(
         ),
         log_export_email_notifications=LogExportEmailNotifications(redis=redis, dispatch=dispatch_log_export_email),
         log_export_email_repository=LogExportEmailRepository(session_factory=database_client),
+        log_export_results=RedisLogExportResults(redis=redis),
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
@@ -1224,6 +1233,10 @@ def build_application_services(
         agent_resource_collection=build_agent_resource_collection_service(store=agent_resource_store),
         workflow_agent_retirement=workflow_agent_retirement,
         agent_versions=build_agent_version_service(database_client=database_client),
+        agent_difyctl_pat=build_agent_difyctl_pat_service(
+            database_client=database_client,
+            personal_access_tokens=personal_access_tokens,
+        ),
         agent_invite_options=build_agent_invite_options_service(
             store=agent_roster_repository, rbac_members=rbac.members
         ),
@@ -1259,9 +1272,7 @@ def build_application_services(
             dataset_access=dataset_dependencies.access,
         ),
         resource_access_tokens=build_resource_access_token_service(database_client=database_client),
-        personal_access_tokens=build_personal_access_token_service(
-            database_client=database_client, apps=apps.console, datasets=knowledge.datasets
-        ),
+        personal_access_tokens=personal_access_tokens,
         openapi_executions=OpenApiExecutionService(
             runs=lambda: WorkflowRepositoryFactory.create_api_workflow_run_repository(database_client),
         ),

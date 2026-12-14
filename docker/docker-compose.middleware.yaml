@@ -134,7 +134,7 @@ services:
   # Exposes port 5004 on the host so a locally-run agent backend can reach it
   # at http://localhost:5004 (DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT).
   local_sandbox:
-    image: langgenius/dify-agent-local-sandbox:1.20.0
+    image: langgenius/dify-agent-local-sandbox:1.21.0
     restart: always
     env_file:
       - ./middleware.env
@@ -154,10 +154,27 @@ services:
       - dify_agent_local_sandbox_home:/home/dify
       - dify_agent_local_sandbox_workspace:/workspace
 
+  # Initialize the bind mount before the plugin daemon runs as UID 1001.
+  init_permissions:
+    image: busybox:latest
+    command:
+      - sh
+      - -c
+      - |
+        if [ ! -f /app/storage/.init_permissions ]; then
+          chown -R 1001:1001 /app/storage && touch /app/storage/.init_permissions
+        fi
+    volumes:
+      - ./volumes/plugin_daemon:/app/storage
+    restart: "no"
+
   # plugin daemon
   plugin_daemon:
-    image: langgenius/dify-plugin-daemon:0.6.16-local
+    image: langgenius/dify-plugin-daemon:0.6.17-local
     restart: always
+    depends_on:
+      init_permissions:
+        condition: service_completed_successfully
     env_file:
       - ./middleware.env
     extra_hosts:
