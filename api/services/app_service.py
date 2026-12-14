@@ -22,6 +22,7 @@ from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
 from enums import DeploymentEdition
 from events.app_event import app_was_created, app_was_deleted, app_was_updated
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.application_services.resource_access_token import build_resource_access_token_cleanup_service
 from extensions.ext_database import db  # noqa: F401
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
@@ -45,10 +46,10 @@ from models.agent_soul_state import build_initial_agent_soul
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow, resolve_workflow_kind
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -363,11 +364,10 @@ class AppService:
         # atomically; the Agent Soul starts with the workspace model selection.
         backing_agent: Agent | None = None
         if app_mode == AppMode.AGENT:
-            from services.agent.roster_service import AgentRosterService
-
             icon_type = AgentIconType(params.icon_type) if params.icon_type else None
             try:
-                backing_agent = AgentRosterService(session).create_backing_agent_for_app(
+                backing_agent = create_backing_agent_for_app(
+                    session,
                     tenant_id=tenant_id,
                     account_id=account.id,
                     app_id=app.id,
@@ -729,7 +729,7 @@ class AppService:
             )
             raise
 
-        WorkflowAgentRetirementService.retire_unowned(
+        retire_unowned_workflow_agents(
             tenant_id=app.tenant_id,
             agent_ids=workflow_agent_ids,
             account_id=account_id,
@@ -843,7 +843,7 @@ class AppService:
             )
             raise
 
-        WorkflowAgentRetirementService.retire_unowned(
+        retire_unowned_workflow_agents(
             tenant_id=app.tenant_id,
             agent_ids=deleted.workflow_agent_ids,
             account_id=account_id,

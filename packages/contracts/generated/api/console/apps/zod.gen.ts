@@ -27,6 +27,18 @@ export const zAppImportPayload = z.object({
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
   icon_type: z.string().nullish(),
+  list_mode: z
+    .enum([
+      'advanced-chat',
+      'agent',
+      'agent-chat',
+      'all',
+      'channel',
+      'chat',
+      'completion',
+      'workflow',
+    ])
+    .nullish(),
   mode: z.string(),
   name: z.string().nullish(),
   package_url: z.string().nullish(),
@@ -2009,6 +2021,36 @@ export const zAppImportResponse = z.object({
   status: zImportStatus,
   warnings: z.array(zDslImportWarning).optional(),
 })
+
+/**
+ * AppImportListModeMismatchDetails
+ */
+export const zAppImportListModeMismatchDetails = z.object({
+  app_mode: zAppMode,
+  list_mode: z.enum([
+    'advanced-chat',
+    'agent',
+    'agent-chat',
+    'all',
+    'channel',
+    'chat',
+    'completion',
+    'workflow',
+  ]),
+})
+
+/**
+ * AppImportListModeMismatchError
+ *
+ * The imported app is not one the app list filtered by list_mode shows.
+ */
+export const zAppImportListModeMismatchError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_import_list_mode_mismatch'),
+    details: zAppImportListModeMismatchDetails.optional(),
+    status: z.literal(400),
+  }),
+)
 
 /**
  * RecentAppResponse
@@ -7451,6 +7493,18 @@ export const zPostAppsImportsBody = z.union([
     icon: z.string().optional(),
     icon_background: z.string().optional(),
     icon_type: z.string().optional(),
+    list_mode: z
+      .enum([
+        'advanced-chat',
+        'agent',
+        'agent-chat',
+        'all',
+        'channel',
+        'chat',
+        'completion',
+        'workflow',
+      ])
+      .optional(),
     name: z.string().optional(),
   }),
 ])

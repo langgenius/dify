@@ -3,7 +3,7 @@ import type { ComponentProps, ReactElement } from 'react'
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { memo } from 'react'
-import SettingContent from '@/app/components/base/features/new-feature-panel/file-upload/setting-content'
+import SettingContent from './setting-content'
 
 type FileUploadSettingsProps = {
   open: boolean

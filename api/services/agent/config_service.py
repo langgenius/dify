@@ -2,10 +2,9 @@
 
 This service is the single API-side control plane for Agent config assets. It
 resolves the requested config version (published snapshot, shared draft, or
-per-user build draft), reads only from ``AgentSoulConfig.config_skills``,
-``config_files``, ``env.variables``, ``config_note``, and ``prompt.system_prompt``,
-and mutates only the target Soul JSON. Source file refs are tenant-scoped rather
-than user-scoped: config writes can be owned by a build-draft Account while the uploaded
+per-user build draft), reads workspace Skill bindings for that version alongside
+the attached assets and mutates only the target Soul JSON. Source file refs are
+tenant-scoped because a build-draft Account can own a config write while the uploaded
 ``ToolFile`` came from an end-user execution context. It intentionally does not
 manage object-storage lifecycle: removing or replacing a config asset drops the
 Soul reference only.
@@ -245,6 +244,7 @@ class AgentConfigService:
         name: str,
         user_id: str | None = None,
     ) -> ConfigDownloadRequest:
+        """Sign an asset from the authorized version. Only a missing attachment permits workspace lookup."""
         target = self.resolve_target(
             tenant_id=tenant_id,
             agent_id=agent_id,
@@ -268,18 +268,7 @@ class AgentConfigService:
                 if exc.code != "config_skill_not_found":
                     raise
 
-            runtime_skill = next(
-                (
-                    item
-                    for item in SkillManagementService().list_runtime_agent_skills(
-                        tenant_id=tenant_id,
-                        agent_id=agent_id,
-                        include_draft=config_version_kind != AgentConfigVersionKind.SNAPSHOT,
-                    )
-                    if item["name"] == name
-                ),
-                None,
-            )
+            runtime_skill = next((item for item in self._workspace_skills(target) if item["name"] == name), None)
             if runtime_skill is None:
                 raise AgentConfigServiceError("config_skill_not_found", "config skill not found", status_code=404)
             return self._resolve_download_request(
@@ -334,6 +323,7 @@ class AgentConfigService:
         name: str,
         user_id: str | None = None,
     ) -> dict[str, object]:
+        """Inspect the selected Skill's files and matching metadata, raising a config error if unavailable."""
         target = self.resolve_target(
             tenant_id=tenant_id,
             agent_id=agent_id,
@@ -351,10 +341,11 @@ class AgentConfigService:
                 raise
             try:
                 workspace_archive = SkillManagementService().pull_runtime_agent_skill(
-                    tenant_id=tenant_id,
-                    agent_id=agent_id,
+                    tenant_id=target.tenant_id,
+                    agent_id=target.agent_id,
                     name=name,
-                    include_draft=config_version_kind != AgentConfigVersionKind.SNAPSHOT,
+                    include_draft=target.kind != AgentConfigVersionKind.SNAPSHOT,
+                    config_snapshot_id=target.version_id if target.kind == AgentConfigVersionKind.SNAPSHOT else None,
                 )
             except SkillManagementServiceError as skill_exc:
                 raise AgentConfigServiceError(
@@ -363,24 +354,7 @@ class AgentConfigService:
                     status_code=404,
                 ) from skill_exc
             archive_bytes = workspace_archive.payload
-            skill_item = next(
-                (
-                    item
-                    for item in SkillManagementService().list_runtime_agent_skills(
-                        tenant_id=tenant_id,
-                        agent_id=agent_id,
-                    )
-                    if item["name"] == name
-                ),
-                {
-                    "id": name,
-                    "name": name,
-                    "description": "",
-                    "size": None,
-                    "hash": None,
-                    "mime_type": "application/zip",
-                },
-            )
+            skill_item = workspace_archive.skill.as_config_item()
         try:
             archive_items, skill_md = self._inspect_skill_archive(archive_bytes)
         except (OSError, ValueError, zipfile.BadZipFile) as exc:
@@ -1120,6 +1094,16 @@ class AgentConfigService:
         }
 
     @staticmethod
+    def _workspace_skills(target: AgentConfigTarget) -> list[dict[str, object]]:
+        """List published workspace Skills bound to the resolved configuration, even after a new publication."""
+        return SkillManagementService().list_runtime_agent_skills(
+            tenant_id=target.tenant_id,
+            agent_id=target.agent_id,
+            include_draft=target.kind != AgentConfigVersionKind.SNAPSHOT,
+            config_snapshot_id=target.version_id if target.kind == AgentConfigVersionKind.SNAPSHOT else None,
+        )
+
+    @staticmethod
     def _skill_items_for_target(
         target: AgentConfigTarget, *, include_runtime_workspace_skills: bool
     ) -> list[dict[str, object]]:
@@ -1128,11 +1112,7 @@ class AgentConfigService:
             return items
 
         seen_names = {str(item["name"]) for item in items}
-        for item in SkillManagementService().list_runtime_agent_skills(
-            tenant_id=target.tenant_id,
-            agent_id=target.agent_id,
-            include_draft=target.kind != AgentConfigVersionKind.SNAPSHOT,
-        ):
+        for item in AgentConfigService._workspace_skills(target):
             if item["name"] in seen_names:
                 continue
             seen_names.add(str(item["name"]))

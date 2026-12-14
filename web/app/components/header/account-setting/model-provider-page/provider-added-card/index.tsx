@@ -14,8 +14,8 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
 import {
   canConfigureModelsAtom,
   useModelProviderListExpanded,
@@ -59,7 +59,6 @@ const ProviderAddedCard = ({
   })
   const language = useLanguage()
   const queryClient = useQueryClient()
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
   const currentProviderName = provider.provider
   const expanded = useModelProviderListExpanded(currentProviderName)
   const setExpanded = useSetModelProviderListExpanded(currentProviderName)
@@ -126,9 +125,9 @@ const ProviderAddedCard = ({
         consoleQuery.workspaces.current.modelProviders.summary.get.key(),
         consoleQuery.workspaces.current.modelProviders.get.key(),
       ]),
-      invalidateInstalledPluginList(PluginCategoryEnum.model),
+      invalidateInstalledPluginList(queryClient, PluginCategoryEnum.model),
     ])
-  }, [invalidateInstalledPluginList, queryClient])
+  }, [queryClient])
 
   const handleOpenModelList = useCallback(() => {
     if (loading) return

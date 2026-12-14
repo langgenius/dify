@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from typing import Annotated, NoReturn, assert_never
 
 from flask import Response, request
-from flask_restx import Resource
+from flask_restx import Api, Resource
 from pydantic import WithJsonSchema
 from werkzeug.exceptions import BadRequest, NotFound
 
@@ -31,7 +31,6 @@ from core.workflow.nodes.human_input.entities import (
     ParagraphInputConfig,
     SelectInputConfig,
 )
-from extensions.ext_database import db
 from factories.human_input_v2_form_presentation import build_service_api_form_presentation
 from fields.base import ResponseModel
 from fields.human_input_v2 import (
@@ -194,6 +193,15 @@ def _raise_form_error(error: HumanInputFormError) -> NoReturn:
 
 @service_api_ns.route("/form/human_input/<string:form_token>")
 class WorkflowHumanInputFormApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        service: ServiceAPIHumanInputService | None = None,
+    ) -> None:
+        super().__init__(api=api)
+        self._service = service
+
     @error_responses(FormExpiredError, FormSubmittedError)
     @service_api_ns.doc(
         summary="Get Human Input Form",
@@ -230,7 +238,7 @@ class WorkflowHumanInputFormApi(Resource):
     )
     @validate_app_token
     def get(self, app_model: App, form_token: str):
-        service = ServiceAPIHumanInputService(db.engine)
+        service = self._service or ServiceAPIHumanInputService(session_factory.get_session_maker())
         form = service.get_form_by_token(form_token)
         if form is None:
             v2_service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
@@ -294,7 +302,7 @@ class WorkflowHumanInputFormApi(Resource):
     @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
     @model_validate(HumanInputFormSubmitPayload)
     def post(self, payload: HumanInputFormSubmitPayload, app_model: App, end_user: EndUser, form_token: str):
-        service = ServiceAPIHumanInputService(db.engine)
+        service = self._service or ServiceAPIHumanInputService(session_factory.get_session_maker())
         form = service.get_form_by_token(form_token)
         if form is None:
             v2_service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())

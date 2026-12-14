@@ -55,7 +55,7 @@ class QAIndexProcessor(BaseIndexProcessor):
         doc_language: str = "English",
         preview: bool = False,
     ) -> list[Document]:
-        """Generate QA chunks, propagating moderation failures from preview and bounded workers.
+        """Generate QA chunks in source order, propagating moderation failures from preview and bounded workers.
 
         No partial result is returned after a failed moderation check. Ordinary
         generation failures retain the formatter's existing best-effort behavior.
@@ -113,19 +113,22 @@ class QAIndexProcessor(BaseIndexProcessor):
         else:
             with ThreadPoolExecutor(max_workers=10) as executor:
                 for start in range(0, len(all_documents), 10):
+                    batch = all_documents[start : start + 10]
+                    batch_results: list[list[Document]] = [[] for _ in batch]
                     futures = [
                         executor.submit(
                             self._format_qa_document,
                             flask_app,
                             tenant_id,
                             document,
-                            all_qa_documents,
+                            chunk_results,
                             doc_language,
                         )
-                        for document in all_documents[start : start + 10]
+                        for document, chunk_results in zip(batch, batch_results, strict=True)
                     ]
-                    for future in futures:
+                    for future, chunk_results in zip(futures, batch_results, strict=True):
                         future.result()
+                        all_qa_documents.extend(chunk_results)
         return all_qa_documents
 
     @override

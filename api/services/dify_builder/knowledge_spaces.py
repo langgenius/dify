@@ -14,7 +14,7 @@ from core.dify_builder.contract import KnowledgeChoiceDisabledReason
 from models.knowledge_fs import KnowledgeFSExternalAccessPolicy
 from services.dify_builder.errors import PreflightError
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 
 if TYPE_CHECKING:
     from services.dify_builder.agent.resources import ResourceRef
@@ -55,7 +55,7 @@ def _visible_spaces(
 
     sessions = session_factory.get_session_maker()
     try:
-        application = get_knowledge_fs_runtime(sessions).application
+        application = get_knowledge_fs_runtime(sessions).product
         page = application.list_spaces(
             tenant_id=tenant_id, account_id=account_id, page=1, limit=50, control_space_ids=ids
         )
@@ -144,8 +144,15 @@ def search_choices(
 
 
 def classic_reranker(tenant_id: str, datasets: Sequence[ResourceRef]) -> dict[str, str] | None:
-    """Native retrieval requires a model to compare scores across different indexing techniques."""
-    if len({ref.binding.get("indexing_technique") for ref in datasets}) <= 1:
+    """Return a reranker for selected classic datasets with different indexing methods.
+
+    Matching methods need no reranker. Mixed methods require the tenant's default
+    reranker and raise KnowledgeSelectionError when one is unavailable.
+    """
+    if not datasets:
+        return None
+    first_technique = datasets[0].binding.get("indexing_technique")
+    if all(ref.binding.get("indexing_technique") == first_technique for ref in datasets[1:]):
         return None
     from graphon.model_runtime.entities.model_entities import ModelType
     from services.model_provider.service import ModelProviderService

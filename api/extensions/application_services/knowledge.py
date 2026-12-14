@@ -1,6 +1,7 @@
 """Composition root for dataset-controller application services."""
 
 from dataclasses import dataclass
+from functools import partial
 from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -9,6 +10,7 @@ from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from extensions.application_services.data_sources import WebsiteSourceServices
+from extensions.application_services.rag_pipeline import KnowledgePipelineServices, build_knowledge_pipeline_services
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import generate_text_hash
 from repositories.app.console_repository import ConsoleAppRepository
@@ -20,13 +22,14 @@ from repositories.knowledge.metadata_repository import SQLAlchemyMetadataReposit
 from repositories.knowledge.retrieval_source_repository import SQLAlchemyRetrievalRepository
 from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
 from repositories.knowledge.upload_file_repository import SQLAlchemyKnowledgeUploadRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.api_token_service import ApiTokenCache, get_effective_token_last_used_at
+from services.credentials.query import CredentialQuery
 from services.data_source.credential_gateway import (
     ActorAwareDatasourceCredentialGateway,
     TrustedStoredDatasourceCredentialGateway,
 )
-from services.data_source.provider_service import DatasourceProviderService
 from services.extraction.contracts import DatasourceType
 from services.feature_service import FeatureService
 from services.file_scan.admission import reject_dataset_upload_file
@@ -94,6 +97,8 @@ from services.knowledge.segments.adapters import (
 from services.knowledge.segments.application import DatasetSegmentApplicationService
 from services.knowledge.segments.indexing import SegmentIndexingGateway
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
+from services.rag_pipeline.rag_pipeline_task_proxy import dispatch_pipeline_jobs
+from services.rag_pipeline.workflows import RetireWorkflowAgents
 from services.rbac.members import MemberService
 from services.tag_application_service import TagTargetQuery
 from services.workflow_run_agg import WorkflowRunAgg
@@ -117,6 +122,7 @@ class KnowledgeServices:
     indexing_estimates: IndexingEstimateApplicationService
     segments: DatasetSegmentApplicationService
     pipeline_generator: PipelineGenerator
+    pipeline: KnowledgePipelineServices
     upgrades: KnowledgeUpgradeApplicationService
 
 
@@ -141,16 +147,18 @@ def build_knowledge_services(
     documents: SQLAlchemyDocumentRepository,
     actor_credentials: ActorAwareDatasourceCredentialGateway,
     stored_credentials: TrustedStoredDatasourceCredentialGateway,
-    providers: DatasourceProviderService,
+    credential_queries: CredentialQuery,
     website_sources: WebsiteSourceServices,
     redis: RedisClientWrapper,
     tags: TagTargetQuery,
     rbac_members: MemberService,
     workspaces: WorkspaceRepository,
     subscription_limits: bool,
+    retire_workflow_agents: RetireWorkflowAgents,
 ) -> KnowledgeServices:
     """Build the dataset-controller knowledge use cases."""
 
+    document_uploads = DocumentUploadAdapter(files=files)
     uploads = SQLAlchemyKnowledgeUploadRepository(session_factory=database_client)
     indexing_locks = RedisKnowledgeIndexingLock(redis=redis)
     model_configuration = KnowledgeModelConfigurationGateway()
@@ -206,18 +214,28 @@ def build_knowledge_services(
         finalizer=KnowledgeRetrievalFinalizer(session_factory=database_client),
         limits=limits,
     )
+
     pipeline_generator = PipelineGenerator(
+        read_converted_website=partial(
+            website_source_adapter.read_converted_page,
+            load_source=documents.get_converted_website_source,
+            website_pages=website_sources.pages,
+        ),
+        dispatch=partial(dispatch_pipeline_jobs, files=files),
+        run_writer=partial(WorkflowRepositoryFactory.create_workflow_execution_repository, database_client),
+        node_writer=partial(
+            WorkflowRepositoryFactory.create_workflow_node_execution_repository, database_client, files=files
+        ),
         execution_driver=WorkflowRunAgg.run,
         files=files,
         documents=documents,
-        datasource_providers=providers,
+        credentials=actor_credentials,
         knowledge_retrieval=retrieval,
         summary_index_service=PipelineSummaryIndexDispatcher(),
         file_admission=reject_dataset_upload_file,
     )
     dataset_operations = SQLAlchemyDatasetOperations(
         session_factory=database_client,
-        datasets=datasets,
         tags=tags,
         app_queries=ConsoleAppRepository(session_factory=database_client),
         members=rbac_members,
@@ -280,7 +298,7 @@ def build_knowledge_services(
                 documents=documents,
                 files=files,
             ),
-            uploads=DocumentUploadAdapter(files=files),
+            uploads=document_uploads,
             source_authorization=DocumentSourceAuthorizationAdapter(
                 actor_credentials=actor_credentials,
                 website_claims=website_sources.claims,
@@ -295,6 +313,22 @@ def build_knowledge_services(
             presenter=DocumentResponsePresentationAdapter(),
         ),
         pipeline_generator=pipeline_generator,
+        pipeline=build_knowledge_pipeline_services(
+            database_client,
+            datasets,
+            dataset_access,
+            model_configuration,
+            pipeline_generator,
+            actor_credentials,
+            redis,
+            files,
+            retrieval,
+            dataset_application.finish_created_dataset,
+            rbac_members.dataset_permission_keys,
+            credential_queries,
+            document_uploads.upload_knowledge_file,
+            retire_workflow_agents=retire_workflow_agents,
+        ),
         upgrades=KnowledgeUpgradeApplicationService(
             session_factory=database_client,
             dataset_access=dataset_access,

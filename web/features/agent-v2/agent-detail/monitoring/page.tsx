@@ -10,12 +10,13 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Chip from '@/app/components/base/chip'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { AgentDetailSectionSurface } from '../section-surface'
 import { AgentMonitoringChart } from './chart'
 import { getAgentMonitoringMetrics } from './metrics'
@@ -72,7 +73,12 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
         },
       },
     }),
-    placeholderData: keepPreviousData,
+    placeholderData: keepPreviousDataForKey(
+      consoleQuery.agent.byAgentId.statistics.summary.get.key({
+        input: { params: { agent_id: agentId } },
+        type: 'query',
+      }),
+    ),
   })
   const sources = (logSourcesQuery.data?.groups ?? []).flatMap((group) => group.sources ?? [])
   const sourceItems: SourceFilterItem[] = [

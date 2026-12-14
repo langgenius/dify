@@ -3,8 +3,6 @@
 import type { EvaluationResourceProps } from '../../types'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { TextLink } from '@/app/components/base/text-link'
-import { useDocLink } from '@/context/i18n'
 import BatchTestPanel from '../batch-test-panel'
 import ConditionsSection from '../conditions-section'
 import EvaluationConfigActions from '../config-actions'
@@ -16,8 +14,6 @@ import SectionHeader, { InlineSectionHeader } from '../section-header'
 
 const EvaluationLayout = ({ resourceType, resourceId }: EvaluationResourceProps) => {
   const { t } = useTranslation(['evaluation'])
-  const { t: tCommon } = useTranslation(['common'])
-  const docLink = useDocLink()
   const judgeModelTitleId = useId()
 
   return (
@@ -31,14 +27,7 @@ const EvaluationLayout = ({ resourceType, resourceId }: EvaluationResourceProps)
           <SectionHeader
             className="sticky top-0 z-10 -mx-6 -mt-4 bg-background-default px-6 pt-4 pb-2"
             title={t(($) => $.title)}
-            description={
-              <>
-                {t(($) => $.description)}{' '}
-                <TextLink href={docLink('/use-dify/evaluate/run-evaluations')} target="_blank">
-                  {tCommon(($) => $['operation.learnMore'])}
-                </TextLink>
-              </>
-            }
+            description={t(($) => $.description)}
             descriptionClassName="xl:max-w-[700px]"
             action={<EvaluationConfigActions resourceType={resourceType} resourceId={resourceId} />}
           />
@@ -52,6 +41,7 @@ const EvaluationLayout = ({ resourceType, resourceId }: EvaluationResourceProps)
                 title={t(($) => $['judgeModel.title'])}
                 titleId={judgeModelTitleId}
                 tooltip={t(($) => $['judgeModel.description'])}
+                required
               />
               <div className="mt-1.5">
                 <JudgeModelSelector

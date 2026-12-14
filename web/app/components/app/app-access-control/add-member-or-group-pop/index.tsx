@@ -1,5 +1,7 @@
 'use client'
 
+import type { Subject as ApiSubject } from '@dify/contracts/enterprise/types.gen'
+import type { InfiniteData } from '@tanstack/react-query'
 import type { AccessControlSubjects } from '../specific-groups-or-members'
 import type {
   AccessControlGroup,
@@ -17,14 +19,49 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { SubjectType } from '@/models/access-control'
-import { useSearchForWhiteListCandidates } from '@/service/access-control'
+import { consoleQuery } from '@/service/console'
+import { toAccessControlAccount } from '../whitelist-subjects'
 import { SelectedGroupsBreadcrumb } from './breadcrumb'
 import { SubjectItem } from './subject-item'
+
+function selectCandidate(subject: ApiSubject): Subject[] {
+  if (!subject.subjectId) return []
+  if (subject.subjectType === SubjectType.GROUP) {
+    const group = subject.groupData
+    if (!group?.id || !group.name) return []
+    return [
+      {
+        subjectId: subject.subjectId,
+        subjectType: SubjectType.GROUP,
+        groupData: { id: group.id, name: group.name, groupSize: group.groupSize ?? 0 },
+      },
+    ]
+  }
+  if (subject.subjectType === SubjectType.ACCOUNT) {
+    const accountData = toAccessControlAccount(subject.accountData)
+    if (!accountData) return []
+    return [{ subjectId: subject.subjectId, subjectType: SubjectType.ACCOUNT, accountData }]
+  }
+  return []
+}
+
+function selectCandidatePages<TPage extends { subjects?: ApiSubject[] }>(
+  data: InfiniteData<TPage, number>,
+) {
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      subjects: (page.subjects ?? []).flatMap(selectCandidate),
+    })),
+  }
+}
 
 type AddMemberOrGroupDialogProps = {
   subjects: AccessControlSubjects
@@ -45,12 +82,25 @@ export default function AddMemberOrGroupDialog({
   const anchorRef = useRef<HTMLDivElement>(null)
   const debouncedKeyword = useDebouncedValue(keyword, 500)
   const lastAvailableGroup = selectedGroupsForBreadcrumb[selectedGroupsForBreadcrumb.length - 1]
-  const { isLoading, isFetchingNextPage, fetchNextPage, data } = useSearchForWhiteListCandidates(
-    { keyword: debouncedKeyword, groupId: lastAvailableGroup?.id, resultsPerPage: 10 },
-    open,
+  const { isLoading, isFetchingNextPage, fetchNextPage, data } = useInfiniteQuery(
+    consoleQuery.enterprise.webAppAuth.searchForWhilteListCandidates.infiniteOptions({
+      input: (pageNumber: number) => ({
+        query: {
+          keyword: debouncedKeyword || undefined,
+          groupId: lastAvailableGroup?.id,
+          resultsPerPage: 10,
+          pageNumber,
+        },
+      }),
+      initialPageParam: 1,
+      getNextPageParam: (lastPage, _pages, lastPageParam) =>
+        lastPage.hasMore ? (lastPage.currPage ?? lastPageParam) + 1 : undefined,
+      select: selectCandidatePages,
+      enabled: open,
+    }),
   )
   const pages = data?.pages ?? []
-  const candidates = pages.flatMap((page) => page.subjects ?? [])
+  const candidates = pages.flatMap((page) => page.subjects)
   const hasResults = pages.length > 0 && candidates.length > 0
   const shouldShowBreadcrumb = hasResults || selectedGroupsForBreadcrumb.length > 0
   const hasMore = pages[pages.length - 1]?.hasMore ?? false

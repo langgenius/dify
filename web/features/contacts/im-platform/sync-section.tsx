@@ -146,7 +146,13 @@ export function ContactImDirectorySyncSection({
             t(($) => $['imPlatform.sync.startFailed']),
           )}
           {requestError && (
-            <Button className="ms-3" onClick={() => runQuery.refetch()} size="small">
+            <Button
+              className="ms-3"
+              onClick={() => {
+                void runQuery.refetch()
+              }}
+              size="small"
+            >
               {t(($) => $['imPlatform.action.retry'])}
             </Button>
           )}

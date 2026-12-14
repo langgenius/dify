@@ -614,7 +614,7 @@ class TestWorkflowPackageServiceCases:
         )
         sqlite_session.commit()
         retirement = Mock()
-        monkeypatch.setattr("services.app_dsl_service.WorkflowAgentRetirementService.retire_unowned", retirement)
+        monkeypatch.setattr("services.app_dsl_service.retire_unowned_workflow_agents", retirement)
         updated = _import(sqlite_session, content, app_id=original.app_id)
         assert updated.status == ImportStatus.COMPLETED, updated.error
         assert updated.app_id == original.app_id
@@ -778,9 +778,7 @@ class TestWorkflowPackageServiceCases:
     def test_overwrite_with_mixed_graph_keeps_roster_link(
         sqlite_session: Session, storage: _MemoryStorage, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(
-            "services.app_dsl_service.WorkflowAgentRetirementService.retire_unowned", lambda **_kwargs: None
-        )
+        monkeypatch.setattr("services.app_dsl_service.retire_unowned_workflow_agents", lambda **_kwargs: None)
         content = _roster_export(sqlite_session, storage)
         account = _account("tenant-1")
         original = _import(sqlite_session, content, account=account, preserve_agent_bindings=True)

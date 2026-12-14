@@ -2,7 +2,7 @@ import type { SliderValueProps } from '@langgenius/dify-ui/slider'
 import { Slider, SliderValue } from '@langgenius/dify-ui/slider'
 import { expectTypeOf } from 'vite-plus/test'
 
-function sliderTypeContracts() {
+export function sliderTypeContracts() {
   const single = (
     <Slider
       defaultValue={0.9}
@@ -31,5 +31,3 @@ function sliderTypeContracts() {
 
   return [single, range, output, invalid]
 }
-
-void sliderTypeContracts

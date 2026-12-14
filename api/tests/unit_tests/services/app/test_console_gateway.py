@@ -37,10 +37,10 @@ from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, 
 from models.model import App, AppMode, AppModelConfig, IconType
 from models.workflow import Workflow, WorkflowType
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.export_repository import AppExportRepository
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY
 from services.agent.roster_package import RosterAgentPackageExporter
-from services.agent.roster_service import AgentRosterService
 from services.app import console_gateway
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app.console_service import ConsoleAppNotFoundError, InvalidAppAccessModesError
@@ -587,7 +587,8 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
                 )
             )
         elif mode == AppMode.AGENT:
-            AgentRosterService(session).create_backing_agent_for_app(
+            create_backing_agent_for_app(
+                session,
                 tenant_id=workspace,
                 account_id=actor,
                 app_id=app_id,

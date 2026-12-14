@@ -25,24 +25,24 @@ export const vectorSpace = {
 }
 
 /**
- * Get workspace features and Console EndUser auth configuration availability
+ * Get workspace features and availability of Console EndUser entry points
  *
  * Get feature availability and limits for the current workspace
- * Preconditions: an admitted Console account has an active workspace; the
- * Console feature flag comes only from trusted deployment configuration.
- * Postconditions: preserve workspace features and report the Console-only
- * configuration gate without changing WebApp login, Guest personal-Connection
- * policies, runtime authorization, or state. Feature-query failures propagate unchanged.
+ * Preconditions: an admitted Console account has an active workspace, and
+ * trusted deployment configuration supplies the EndUser feature flags.
+ * Postconditions: preserve workspace features and report the independent
+ * workflow tool configuration and Web App Account login gates. Issue no
+ * credentials and change no state. Feature-query failures propagate unchanged.
  */
 export const get2 = oc
   .route({
     description:
-      'Get feature availability and limits for the current workspace\nPreconditions: an admitted Console account has an active workspace; the\nConsole feature flag comes only from trusted deployment configuration.\nPostconditions: preserve workspace features and report the Console-only\nconfiguration gate without changing WebApp login, Guest personal-Connection\npolicies, runtime authorization, or state. Feature-query failures propagate unchanged.',
+      'Get feature availability and limits for the current workspace\nPreconditions: an admitted Console account has an active workspace, and\ntrusted deployment configuration supplies the EndUser feature flags.\nPostconditions: preserve workspace features and report the independent\nworkflow tool configuration and Web App Account login gates. Issue no\ncredentials and change no state. Feature-query failures propagate unchanged.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getFeatures',
     path: '/features',
-    summary: 'Get workspace features and Console EndUser auth configuration availability',
+    summary: 'Get workspace features and availability of Console EndUser entry points',
     tags: ['console'],
   })
   .output(zGetFeaturesResponse)

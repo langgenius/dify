@@ -38,7 +38,7 @@ export function RecipientContactPreview({
 
   return (
     <Popover>
-      <PopoverTrigger render={children} openOnHover delay={300} closeDelay={150} />
+      <PopoverTrigger render={children} openOnHover />
       {contact && (
         <PopoverContent
           finalFocus={returnFocus}

@@ -198,7 +198,7 @@ function setup({
                 }}
               />
               <AppToaster />
-              <AppToaster manager={appConfigurationToastManager} />
+              <AppToaster toastManager={appConfigurationToastManager} />
             </EventEmitterContextProvider>
           </FeaturesProvider>
         </ContextSelectorProvider>

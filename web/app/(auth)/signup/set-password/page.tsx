@@ -89,6 +89,7 @@ const ChangePasswordForm = () => {
             {
               method: 'email',
               ...utmInfo,
+              entry_mode: 'console',
             },
           )
           Cookies.remove('utm_info') // Clean up: remove utm_info cookie

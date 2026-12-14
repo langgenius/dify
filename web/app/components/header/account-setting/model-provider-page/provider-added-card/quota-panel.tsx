@@ -14,10 +14,13 @@ import { PluginInstallPermissionProvider } from '@/app/components/plugins/instal
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { reportRequestError } from '@/app/query-error-toast'
+import {
+  fetchMarketplacePluginByIdentifier,
+  fetchMarketplacePluginDetail,
+} from '@/features/marketplace/lookups'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
-import { fetchManifestFromMarketPlace, fetchPluginInfoFromMarketPlace } from '@/service/plugins'
 import { formatNumber } from '@/utils/format'
 import { PreferredProviderTypeEnum } from '../declarations'
 import { ProviderLogo } from '../provider-logo'
@@ -38,8 +41,6 @@ const QuotaInfotip = ({ tipText }: QuotaInfotipProps) => {
     <Popover>
       <PopoverTrigger
         openOnHover
-        delay={300}
-        closeDelay={200}
         aria-label={tipText}
         onClick={handleClick}
         className="ms-0.5 inline-flex size-3 shrink-0 items-center justify-center rounded-sm border-0 bg-transparent p-0"
@@ -127,10 +128,10 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
 
         setLoadingPluginId(pluginId)
         try {
-          const pluginInfo = await fetchPluginInfoFromMarketPlace({ org, name })
+          const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
           const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
           if (!uniqueIdentifier) return
-          const manifest = await fetchManifestFromMarketPlace(uniqueIdentifier)
+          const manifest = await fetchMarketplacePluginByIdentifier(uniqueIdentifier)
           setSelectedPlugin({
             manifest: {
               ...manifest.data.plugin,

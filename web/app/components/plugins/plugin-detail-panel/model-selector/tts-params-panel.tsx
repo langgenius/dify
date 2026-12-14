@@ -1,6 +1,7 @@
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -49,10 +50,10 @@ const TTSParamsPanel = ({ currentModel, language, voice, onChange }: Props) => {
           }}
         >
           <SelectTrigger
-            className="w-full"
             aria-label={t(($) => $['voice.voiceSettings.language'], { ns: 'appDebug' })}
           >
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent className="w-88.5">
             {supportedLanguages.map((item) => (
@@ -75,11 +76,9 @@ const TTSParamsPanel = ({ currentModel, language, voice, onChange }: Props) => {
             setVoice(value)
           }}
         >
-          <SelectTrigger
-            className="w-full"
-            aria-label={t(($) => $['voice.voiceSettings.voice'], { ns: 'appDebug' })}
-          >
+          <SelectTrigger aria-label={t(($) => $['voice.voiceSettings.voice'], { ns: 'appDebug' })}>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent className="w-88.5">
             {voiceList.map((item) => (

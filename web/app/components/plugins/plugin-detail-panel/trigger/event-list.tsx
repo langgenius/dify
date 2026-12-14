@@ -54,7 +54,7 @@ export const TriggerEventsList = () => {
   const { t } = useTranslation(['pluginTrigger'])
   const detail = usePluginStore((state) => state.detail)
 
-  const { data: providerInfo } = useQuery(triggerProviderInfoQueryOptions(detail?.provider || ''))
+  const { data: providerInfo } = useQuery(triggerProviderInfoQueryOptions(detail?.provider))
   const triggerEvents = providerInfo?.events || []
 
   if (!providerInfo || !triggerEvents.length) return null

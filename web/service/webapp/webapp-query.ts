@@ -2,8 +2,8 @@ import type { RouterUtils } from '@orpc/tanstack-query'
 import type { QueryKey } from '@tanstack/react-query'
 import type { WebAppClient, WebAppClientContext } from './index'
 import { RECURSIVE_CLIENT_UNWRAP_KEYS } from '@orpc/client'
-import { createPolicyQueryUtils } from '../mutation-policies'
-import { invalidateQueryKeys } from '../query-invalidation'
+import { createPolicyQueryUtils } from '@/service/mutation-policies'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 type ScopedQueryOptionsInput = {
   queryKey?: QueryKey
@@ -156,6 +156,13 @@ export function createWebAppQuery(client: WebAppClient) {
                     ]),
                 },
               },
+            },
+          },
+        },
+        webapp: {
+          permission: {
+            get: {
+              queryOptions: { staleTime: 0, gcTime: 0 },
             },
           },
         },

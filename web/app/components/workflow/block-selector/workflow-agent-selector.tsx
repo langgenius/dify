@@ -315,7 +315,7 @@ export function WorkflowAgentSelectorContent({
       )}
       <div className="flex h-8 items-center border-t border-divider-subtle px-4">
         <Link
-          href="/agents"
+          href={source === 'external' ? '/agents?agent_type=external' : '/agents'}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-0.5 rounded-sm system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"

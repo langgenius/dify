@@ -7,17 +7,17 @@ import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ErrorHandleTip from '@/app/components/workflow/nodes/_base/components/error-handle/error-handle-tip'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
-import { AgentLogTrigger } from '@/app/components/workflow/run/agent-log/agent-log-trigger'
-import IterationLogTrigger from '@/app/components/workflow/run/iteration-log/iteration-log-trigger'
-import LoopLogTrigger from '@/app/components/workflow/run/loop-log/loop-log-trigger'
-import RetryLogTrigger from '@/app/components/workflow/run/retry-log/retry-log-trigger'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/external-agent/invocation-trace'
 import LargeDataAlert from '../variable-inspect/large-data-alert'
+import { AgentLogTrigger } from './agent-log/agent-log-trigger'
 import { ExternalAgentCaptureRow } from './external-agent-capture-row'
 import { ExternalTraceRow } from './external-trace-row'
+import IterationLogTrigger from './iteration-log/iteration-log-trigger'
+import LoopLogTrigger from './loop-log/loop-log-trigger'
 import MetaData from './meta'
+import RetryLogTrigger from './retry-log/retry-log-trigger'
 import StatusPanel from './status'
 import { getRunStatusPresentation } from './status-presentation'
 
@@ -128,7 +128,7 @@ const ResultPanel = ({
       {status === WorkflowRunningStatus.Failed && workflowRunId && renderFailureActions && (
         <div className="flex items-start px-4 pb-3">{renderFailureActions(workflowRunId)}</div>
       )}
-      <div className="px-4">
+      <div className="flex flex-col gap-1 px-4">
         {isIterationNode && handleShowIterationResultList && (
           <IterationLogTrigger
             nodeInfo={nodeInfo}

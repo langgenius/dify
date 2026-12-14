@@ -12,6 +12,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -235,10 +236,11 @@ const ConfigModalFormFields = ({
             <SelectLabel className="block w-full py-0 system-sm-semibold leading-8! text-text-secondary">
               {t(($) => $['variableConfig.defaultValue'], { ns: 'appDebug' })}
             </SelectLabel>
-            <SelectTrigger size="large" className="w-full">
+            <SelectTrigger size="large">
               <SelectValue
                 placeholder={t(($) => $['variableConfig.selectDefaultValue'], { ns: 'appDebug' })}
               />
+              <SelectIcon />
             </SelectTrigger>
             <SelectPortal>
               <SelectPositioner>
@@ -293,12 +295,13 @@ const ConfigModalFormFields = ({
                 <SelectLabel className="block w-full py-0 system-sm-semibold leading-8! text-text-secondary">
                   {t(($) => $['variableConfig.defaultValue'], { ns: 'appDebug' })}
                 </SelectLabel>
-                <SelectTrigger size="large" className="w-full">
+                <SelectTrigger size="large">
                   <SelectValue
                     placeholder={t(($) => $['variableConfig.selectDefaultValue'], {
                       ns: 'appDebug',
                     })}
                   />
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectPortal>
                   <SelectPositioner>

@@ -29,7 +29,7 @@ import {
 import { mergeExternalRunTracing } from '@/app/components/workflow-app/hooks/external-run-tracing'
 import { CUSTOM_NODE } from '@/app/components/workflow/constants'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
-import { isExternalAgentWaiting } from '@/app/components/workflow/nodes/agent-v2/execution'
+import { isExternalWaitOnly } from '@/app/components/workflow/nodes/agent-v2/execution'
 import {
   finishNodeTrace,
   pauseHumanInputTrace,
@@ -51,7 +51,7 @@ import { useSetWorkflowVarsWithValue } from '../../hooks/use-set-workflow-vars-w
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
 import { recordAgentTraceLog } from '../../hooks/use-workflow-run-event/use-workflow-agent-log'
 import { useWorkflowStore } from '../../store/workflow'
-import { WorkflowRunningStatus } from '../../types'
+import { BlockEnum, NodeRunningStatus, WorkflowRunningStatus } from '../../types'
 
 const previewAnswerRetries = 20
 
@@ -500,8 +500,8 @@ export const useChat = (
           const { workflowRunningData } = workflowStore.getState()
           handleResponding(false)
           if (workflowRunningData?.result.status !== WorkflowRunningStatus.Paused) {
-            fetchInspectVars({})
-            invalidAllLastRun()
+            void fetchInspectVars({})
+            void invalidAllLastRun()
 
             if (hasError) {
               if (errorMessage) {
@@ -611,14 +611,21 @@ export const useChat = (
         },
         onExternalWorkflowSnapshot: (run, executions) => {
           if (externalAnswerController.signal.aborted) return
+          const pauseReasons = responseItem.workflowProcess?.pauseReasons
+          const reachedHumanInput = executions.some(
+            (execution) =>
+              execution.status === NodeRunningStatus.Paused &&
+              execution.node_type === BlockEnum.HumanInput,
+          )
+          // The event stream supplies pause reasons even when the execution snapshot lacks invocation metadata.
+          const keepPauseReasons =
+            run.status === WorkflowRunningStatus.Paused &&
+            !(reachedHumanInput && isExternalWaitOnly(pauseReasons))
           responseItem.workflowProcess = {
             ...responseItem.workflowProcess!,
             status: run.status as WorkflowRunningStatus,
             error: run.error ?? undefined,
-            pauseReasons:
-              run.status === 'paused' && executions.some(isExternalAgentWaiting)
-                ? responseItem.workflowProcess?.pauseReasons
-                : undefined,
+            pauseReasons: keepPauseReasons ? pauseReasons : undefined,
             tracing: mergeExternalRunTracing(responseItem.workflowProcess?.tracing, executions),
           }
           const succeeded = run.status === 'succeeded' || run.status === 'partial-succeeded'
@@ -808,8 +815,8 @@ export const useChat = (
           handleResponding(false)
 
           if (workflowRunningData?.result.status !== WorkflowRunningStatus.Paused) {
-            fetchInspectVars({})
-            invalidAllLastRun()
+            void fetchInspectVars({})
+            void invalidAllLastRun()
 
             if (hasError) return
 

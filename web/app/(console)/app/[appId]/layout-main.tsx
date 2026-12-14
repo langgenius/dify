@@ -70,10 +70,7 @@ const getAppDetailRedirectPath = (
     (isOverviewPath && !appACLCapabilities.canMonitor) ||
     (isAccessConfigPath && (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig)) ||
     (isAccessPointPath && !appACLCapabilities.canViewAccessPoint) ||
-    (isEvaluationPath &&
-      (appDetail.mode !== 'workflow' ||
-        !appDetail.workflow ||
-        !appACLCapabilities.canViewLayout)) ||
+    (isEvaluationPath && (appDetail.mode !== 'workflow' || !appACLCapabilities.canViewLayout)) ||
     (isDeployPath && (!isWorkflowApp || !appACLCapabilities.canDeploy))
   )
     return getRedirectionPath(appDetail, permissionOptions)

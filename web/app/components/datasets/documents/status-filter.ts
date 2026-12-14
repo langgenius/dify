@@ -1,5 +1,6 @@
-import type { SortType } from '@/service/datasets'
 import { DisplayStatusList } from '@/models/datasets'
+
+export type SortType = 'created_at' | 'hit_count' | '-created_at' | '-hit_count'
 
 export const DEFAULT_DOCUMENT_LIST_PAGE = 1
 export const DEFAULT_DOCUMENT_LIST_LIMIT = 10

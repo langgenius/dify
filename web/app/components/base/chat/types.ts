@@ -2,7 +2,7 @@ import type {
   AgentToolActivity,
   ToolCallLimitMetadata,
 } from '@dify/contracts/api/console/agent/types.gen'
-import type { IChatItem } from '@/app/components/base/chat/chat/type'
+import type { IChatItem } from './chat/type'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import type { AgentConfig } from '@/models/debug'

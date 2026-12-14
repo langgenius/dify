@@ -2,8 +2,11 @@ import type {
   ExternalAgentAssetResponse,
   ExternalAgentListResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
+import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Mock } from 'vite-plus/test'
+import type { Locale } from '@/i18n/locale'
 import type { ConsoleClient } from '@/service/console'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { ORPCError } from '@orpc/client'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
@@ -36,25 +39,30 @@ export const vendorId = '44444444-4444-4444-8444-444444444444'
 export const server: { assets: ExternalAgentAssetResponse[] } = { assets: [] }
 
 export async function createRosterFixture({
+  locale = 'en-US',
   role = 'owner',
   searchParams = '',
   pageOwner = false,
   workspacePermissionKeys = [],
+  plan,
 }: {
+  locale?: Locale
   role?: 'owner' | 'editor' | 'normal' | 'dataset_operator'
   searchParams?: string
   pageOwner?: boolean
   workspacePermissionKeys?: string[]
+  plan?: GetWorkspacesCurrentSummaryResponse['plan']
 } = {}) {
   const i18n = createInstance()
   await i18n.init({
-    lng: 'en-US',
+    lng: locale,
+    fallbackLng: 'en-US',
     resources: { 'en-US': { agentRoster, common, app, navigation } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
-    currentWorkspace: { role, id: '99999999-9999-4999-8999-999999999999' },
+    currentWorkspace: { role, id: '99999999-9999-4999-8999-999999999999', plan },
     accountProfile: { id: '11111111-1111-4111-8111-111111111111' },
     workspacePermissionKeys,
   })
@@ -70,7 +78,7 @@ export async function createRosterFixture({
         <UrlState>
           <I18nextProvider i18n={i18n}>
             <div className="flex h-screen flex-col">
-              {pageOwner ? <RosterPage /> : <ExternalRoster />}
+              {pageOwner ? <RosterPage /> : <ExternalRoster guideDialog={createDialogHandle()} />}
             </div>
           </I18nextProvider>
         </UrlState>

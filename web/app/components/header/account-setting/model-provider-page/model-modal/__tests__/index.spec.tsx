@@ -11,15 +11,12 @@ import { modelCredentialDialog } from '../handle'
 const requests = vi.hoisted(() => ({ provider: vi.fn(), model: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.credentials.post': requests.provider,
       'workspaces.current.modelProviders.byProvider.models.credentials.post': requests.model,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
         credentials: {},
         available_credentials: [],

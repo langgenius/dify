@@ -202,95 +202,116 @@ describe('Builder repair graph and test run', () => {
     expect(mocks.action).not.toHaveBeenCalled()
   })
 
-  it.each(['refreshed', 'failed', 'superseded', 'manual retry'] as const)(
-    'executes the repaired graph once after canvas refresh outcome: %s',
-    async (outcome) => {
-      const store = createStore()
-      const workflow = createWorkflowStore()
-      const queryClient = createConsoleQueryClient()
-      store.set(queryClientAtom, queryClient)
-      const before = createSessionView({
-        phase: 'test',
-        run_status: 'waiting_confirmation',
-      })
-      const after = createSessionView({
-        phase: 'modify',
-        version: 2,
-        run_status: 'waiting_input',
-        app_revision: { current: 'repaired', conflicted: false },
-      })
-      store.set(difyBuilderSessionViewAtom, before)
-      store.set(difyBuilderActiveSessionIdAtom, before.session_id)
-      const pendingRefresh = createDeferred<WorkflowDraftRefreshResult>()
-      const repairRefresh = vi
-        .fn<() => Promise<WorkflowDraftRefreshResult>>()
-        .mockReturnValueOnce(pendingRefresh.promise)
-        .mockResolvedValue('refreshed')
-      mocks.action.mockResolvedValueOnce(
-        streamOf(
-          commandStartedEvent(before),
-          stateEvent(after, { post_canvas_action_id: 'run_test' }),
-        ),
+  const startRepair = async () => {
+    const store = createStore()
+    const workflow = createWorkflowStore()
+    const queryClient = createConsoleQueryClient()
+    store.set(queryClientAtom, queryClient)
+    const before = createSessionView({
+      phase: 'test',
+      run_status: 'waiting_confirmation',
+    })
+    const after = createSessionView({
+      phase: 'modify',
+      version: 2,
+      run_status: 'waiting_input',
+      app_revision: { current: 'repaired', conflicted: false },
+    })
+    store.set(difyBuilderSessionViewAtom, before)
+    store.set(difyBuilderActiveSessionIdAtom, before.session_id)
+    const pendingRefresh = createDeferred<WorkflowDraftRefreshResult>()
+    const repairRefresh = vi
+      .fn<() => Promise<WorkflowDraftRefreshResult>>()
+      .mockReturnValueOnce(pendingRefresh.promise)
+      .mockResolvedValue('refreshed')
+    mocks.action.mockResolvedValueOnce(
+      streamOf(
+        commandStartedEvent(before),
+        stateEvent(after, { post_canvas_action_id: 'run_test' }),
+      ),
+    )
+    mocks.action.mockImplementationOnce(async () => {
+      expect(mocks.graphApplied).toHaveBeenCalledOnce()
+      return streamOf(
+        commandStartedEvent(after),
+        ...[runStarted(), nodeStarted(), nodeFinished(), runFinished()].map((payload, index) => ({
+          event: 'workflow' as const,
+          data: workflowEvent(payload, { at_version: 3, revision: index + 1 }),
+        })),
+        stateEvent({ ...after, version: 3, phase: 'review' }),
       )
-      mocks.action.mockImplementationOnce(async () => {
-        expect(mocks.graphApplied).toHaveBeenCalledOnce()
-        return streamOf(
-          commandStartedEvent(after),
-          ...[runStarted(), nodeStarted(), nodeFinished(), runFinished()].map((payload, index) => ({
-            event: 'workflow' as const,
-            data: workflowEvent(payload, { at_version: 3, revision: index + 1 }),
-          })),
-          stateEvent({ ...after, version: 3, phase: 'review' }),
-        )
-      })
-      render(
-        <QueryClientProvider client={queryClient}>
-          <Provider store={store}>
-            <WorkflowContext value={workflow}>
-              <ReactFlowProvider>
-                <Harness repairRefresh={repairRefresh} />
-              </ReactFlowProvider>
-            </WorkflowContext>
-          </Provider>
-        </QueryClientProvider>,
-      )
-      const user = userEvent.setup()
-      await user.click(screen.getByRole('button', { name: 'Initialize canvas' }))
-      const approve = screen.getByRole('button', { name: 'Apply repair' })
-      await waitFor(() => expect(approve).toBeEnabled())
-      await user.click(approve)
-      await waitFor(() => expect(store.get(difyBuilderSessionViewAtom)?.version).toBe(2))
-      expect(mocks.action).toHaveBeenCalledOnce()
-      expect(mocks.graphApplied).not.toHaveBeenCalled()
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Provider store={store}>
+          <WorkflowContext value={workflow}>
+            <ReactFlowProvider>
+              <Harness repairRefresh={repairRefresh} />
+            </ReactFlowProvider>
+          </WorkflowContext>
+        </Provider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Initialize canvas' }))
+    const approve = screen.getByRole('button', { name: 'Apply repair' })
+    await waitFor(() => expect(approve).toBeEnabled())
+    await user.click(approve)
+    await waitFor(() => expect(store.get(difyBuilderSessionViewAtom)?.version).toBe(2))
+    expect(mocks.action).toHaveBeenCalledOnce()
+    expect(mocks.graphApplied).not.toHaveBeenCalled()
 
-      await act(async () => pendingRefresh.resolve(outcome === 'manual retry' ? 'failed' : outcome))
+    return { approve, pendingRefresh, repairRefresh, store, user, workflow }
+  }
 
-      if (outcome === 'manual retry') {
-        await waitFor(() => expect(store.get(difyBuilderCanvasRefreshFailedAtom)).toBe(true))
-        expect(mocks.action).toHaveBeenCalledOnce()
-        expect(mocks.graphApplied).not.toHaveBeenCalled()
-        await user.dblClick(screen.getByRole('button', { name: 'Resync canvas' }))
-      }
+  const expectRepairedRun = async (
+    { repairRefresh, user, workflow }: Awaited<ReturnType<typeof startRepair>>,
+    refreshAttempts: number,
+  ) => {
+    await waitFor(() =>
+      expect(workflow.getState().workflowRunningData?.result.status).toBe('succeeded'),
+    )
+    expect(workflow.getState().workflowRunningData?.tracing?.[0]?.node_id).toBe('answer')
+    expect(mocks.action).toHaveBeenCalledTimes(2)
+    expect(mocks.action.mock.calls[1]?.[0].body).toMatchObject({
+      action_id: 'run_test',
+      base_version: 2,
+      base_app_revision: 'repaired',
+    })
+    await user.dblClick(screen.getByRole('button', { name: 'Canvas refreshed' }))
+    expect(mocks.action).toHaveBeenCalledTimes(2)
+    expect(repairRefresh).toHaveBeenCalledTimes(refreshAttempts)
+  }
 
-      if (outcome !== 'failed') {
-        await waitFor(() =>
-          expect(workflow.getState().workflowRunningData?.result.status).toBe('succeeded'),
-        )
-        expect(workflow.getState().workflowRunningData?.tracing?.[0]?.node_id).toBe('answer')
-        expect(mocks.action).toHaveBeenCalledTimes(2)
-        expect(mocks.action.mock.calls[1]?.[0].body).toMatchObject({
-          action_id: 'run_test',
-          base_version: 2,
-          base_app_revision: 'repaired',
-        })
-        await user.dblClick(screen.getByRole('button', { name: 'Canvas refreshed' }))
-        expect(mocks.action).toHaveBeenCalledTimes(2)
-        expect(repairRefresh).toHaveBeenCalledTimes(outcome === 'refreshed' ? 1 : 2)
-      } else {
-        expect(mocks.action).toHaveBeenCalledOnce()
-        expect(workflow.getState().workflowRunningData).toBeUndefined()
-        expect(approve).toBeDisabled()
-      }
+  it.each([
+    { outcome: 'refreshed', refreshAttempts: 1 },
+    { outcome: 'superseded', refreshAttempts: 2 },
+  ] as const)(
+    'executes the repaired graph once after a $outcome canvas refresh',
+    async ({ outcome, refreshAttempts }) => {
+      const repair = await startRepair()
+      await act(async () => repair.pendingRefresh.resolve(outcome))
+      await expectRepairedRun(repair, refreshAttempts)
     },
   )
+
+  it('does not run the repaired graph when canvas refresh fails', async () => {
+    const { approve, pendingRefresh, workflow } = await startRepair()
+    await act(async () => pendingRefresh.resolve('failed'))
+
+    expect(mocks.action).toHaveBeenCalledOnce()
+    expect(workflow.getState().workflowRunningData).toBeUndefined()
+    expect(approve).toBeDisabled()
+  })
+
+  it('executes the repaired graph once after manually retrying a failed canvas refresh', async () => {
+    const repair = await startRepair()
+    await act(async () => repair.pendingRefresh.resolve('failed'))
+    await waitFor(() => expect(repair.store.get(difyBuilderCanvasRefreshFailedAtom)).toBe(true))
+    expect(mocks.action).toHaveBeenCalledOnce()
+    expect(mocks.graphApplied).not.toHaveBeenCalled()
+
+    await repair.user.dblClick(screen.getByRole('button', { name: 'Resync canvas' }))
+    await expectRepairedRun(repair, 2)
+  })
 })

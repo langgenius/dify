@@ -586,10 +586,11 @@ function CoachmarkPositioner({
   const inline = side === 'inline-end' || side === 'inline-start'
   const arrowInset = Math.min(ARROW_INSET, layout.width / 2)
 
-  const anchor = React.useMemo(() => {
-    void layout
-    return {
+  // Base UI repositions when the anchor identity changes with the layout.
+  const anchor = React.useMemo(
+    () => ({
       contextElement: target,
+      layout,
       getBoundingClientRect() {
         const measured = target.isConnected ? measure(target, parts) : undefined
         const geometry =
@@ -604,8 +605,10 @@ function CoachmarkPositioner({
             : targetRect.left + arrowInset
         return new DOMRect(arrowX, highlight.top, 2, highlight.height)
       },
-    }
-  }, [arrowInset, direction, inline, layout, parts, store, target])
+    }),
+    [arrowInset, direction, inline, layout, parts, store, target],
+  )
+  const { left, right } = anchor.layout
 
   return (
     <React.Fragment>
@@ -622,9 +625,7 @@ function CoachmarkPositioner({
         anchor={anchor}
         side={side}
         align={inline ? 'center' : 'start'}
-        alignOffset={
-          inline ? 0 : -(arrowInset + (direction === 'rtl' ? layout.right : layout.left))
-        }
+        alignOffset={inline ? 0 : -(arrowInset + (direction === 'rtl' ? right : left))}
         sideOffset={HIGHLIGHT_PADDING + 21}
         arrowPadding={16}
         collisionPadding={8}

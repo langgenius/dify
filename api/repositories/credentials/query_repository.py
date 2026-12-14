@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from copy import deepcopy
 from typing import override
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
@@ -36,7 +36,7 @@ def apply_credential_visibility_filter_for_actor(
     model_user_id_column: InstrumentedAttribute,
     model_visibility_column: InstrumentedAttribute,
     credential_type: str,
-    actor_id: str,
+    actor_id: str | None,
 ):
     """Apply the canonical tenant- and actor-scoped credential visibility policy.
 
@@ -63,6 +63,21 @@ def apply_credential_visibility_filter_for_actor(
             model_user_id_column == actor_id,
             and_(model_visibility_column == PermissionEnum.PARTIAL_TEAM, model_id_column.in_(partial_member_ids)),
         )
+    )
+
+
+def apply_datasource_credential_visibility(
+    query: Select[tuple[DatasourceProvider]], *, workspace_id: str, actor_id: str | None
+) -> Select[tuple[DatasourceProvider]]:
+    """Limit datasource reads to the workspace and the caller's credential grants."""
+    return apply_credential_visibility_filter_for_actor(
+        query,
+        tenant_id=workspace_id,
+        model_id_column=DatasourceProvider.id,
+        model_user_id_column=DatasourceProvider.user_id,
+        model_visibility_column=DatasourceProvider.visibility,
+        credential_type=CredentialType.DATASOURCE_PROVIDER,
+        actor_id=actor_id,
     )
 
 
@@ -311,16 +326,7 @@ class CredentialQueryRepository(CredentialQuery):
             DatasourceProvider.plugin_id == plugin_id,
         )
         query = select(DatasourceProvider).where(*owner)
-        if actor_id is not None:
-            query = apply_credential_visibility_filter_for_actor(
-                query,
-                tenant_id=workspace_id,
-                model_id_column=DatasourceProvider.id,
-                model_user_id_column=DatasourceProvider.user_id,
-                model_visibility_column=DatasourceProvider.visibility,
-                credential_type=CredentialType.DATASOURCE_PROVIDER,
-                actor_id=actor_id,
-            )
+        query = apply_datasource_credential_visibility(query, workspace_id=workspace_id, actor_id=actor_id)
         with self._session_factory() as session:
             rows = session.scalars(query).all()
             if not rows:

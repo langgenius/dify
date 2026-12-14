@@ -1,5 +1,7 @@
 import type { DifyMock } from '@test/fixtures/dify-mock/server'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import type { Server } from 'node:http'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FORBIDDEN_HINT, SLOW_STREAM_GAP_MS, startMock } from '@test/fixtures/dify-mock/server'
@@ -12,13 +14,21 @@ import { http } from './index'
 const SHORT_TIMEOUT_MS = 50
 // Loose enough for headers (and the catalog fetch) on a loaded CI runner, still well under the stream gap.
 const STREAM_HEADER_TIMEOUT_MS = SLOW_STREAM_GAP_MS / 4
+const CATALOG_FIXTURE = readFileSync(join(__dirname, '../../../test/fixtures/catalog.json'))
 
 let mock: DifyMock
 let dir: string
+const extraServers: Server[] = []
+const extraDirs: string[] = []
 
 function writeTimeout(ms: number): void {
   writeFileSync(join(dir, CONFIG_FILE_NAME), `http:\n  timeout: ${ms}\n`)
 }
+
+async function flushDeferred(ctx: Context): Promise<void> {
+  for (const fn of [...ctx.deferred].reverse()) await fn()
+}
+
 beforeEach(async () => {
   mock = await startMock()
   dir = mkdtempSync(join(tmpdir(), 'difyctl-http-'))
@@ -30,7 +40,17 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await mock.stop()
-  for (const k of ['DIFY_CONFIG_DIR', 'DIFY_SERVER', 'DIFY_TOKEN']) delete process.env[k]
+  await Promise.all(
+    extraServers.splice(0).map(
+      (server) =>
+        new Promise<void>((resolve, reject) => {
+          server.close((err) => (err ? reject(err) : resolve()))
+        }),
+    ),
+  )
+  for (const extraDir of extraDirs.splice(0)) rmSync(extraDir, { recursive: true, force: true })
+  for (const k of ['DIFY_CONFIG_DIR', 'DIFY_SERVER', 'DIFY_TOKEN', 'HTTP_PROXY', 'HTTPS_PROXY'])
+    delete process.env[k]
 })
 
 const account = () => ({ method: 'GET', path: '/openapi/v1/account' })
@@ -227,4 +247,80 @@ describe('http plugin', () => {
       })),
     ).rejects.toMatchObject({ code: 'server_error', message: 'HTTP 503' })
   })
+
+  it('preserves basePath prefix for http(s) servers', async () => {
+    const seenPaths: string[] = []
+    const server = createServer((req, res) => {
+      seenPaths.push(req.url ?? '')
+      res.setHeader('content-type', 'application/json')
+      if (req.url === '/prefix/openapi/v1/_catalog') {
+        res.end(CATALOG_FIXTURE)
+        return
+      }
+      res.end(JSON.stringify({ ok: true }))
+    })
+    extraServers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const addr = server.address()
+    if (!addr || typeof addr === 'string') throw new Error('expected tcp address')
+
+    process.env.DIFY_SERVER = `http://127.0.0.1:${addr.port}/prefix/`
+    const ctx = new Context()
+    try {
+      const res = await (await ctx.get(http)).request(account)
+      expect(res.status).toBe(200)
+      expect(seenPaths).toEqual(['/prefix/openapi/v1/_catalog', '/prefix/openapi/v1/account'])
+    } finally {
+      await flushDeferred(ctx)
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'connects over http+unix:// with basePath and bypasses HTTP_PROXY',
+    async () => {
+      const sockDir = mkdtempSync(join(tmpdir(), 'difyctl-uds-'))
+      extraDirs.push(sockDir)
+      const socketPath = join(sockDir, 'proxy.sock')
+      const seen: { url: string; host?: string; auth?: string }[] = []
+
+      const server = createServer((req, res) => {
+        seen.push({
+          url: req.url ?? '',
+          host: req.headers.host,
+          auth: req.headers.authorization,
+        })
+        res.setHeader('content-type', 'application/json')
+        if (req.url === '/difyctl/openapi/v1/_catalog') {
+          res.end(CATALOG_FIXTURE)
+          return
+        }
+        res.end(JSON.stringify({ ok: true }))
+      })
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject)
+        server.listen(socketPath, () => {
+          server.off('error', reject)
+          extraServers.push(server)
+          resolve()
+        })
+      })
+
+      // Point HTTP_PROXY at an unreachable address to confirm UDS bypasses proxies.
+      process.env.HTTP_PROXY = 'http://127.0.0.1:1'
+      process.env.DIFY_SERVER = `http+unix://${encodeURIComponent(socketPath)}/difyctl`
+      process.env.DIFY_TOKEN = 'tunnel_tok_123'
+
+      const ctx = new Context()
+      try {
+        const res = await (await ctx.get(http)).request(account)
+        expect(res.status).toBe(200)
+        expect(seen).toEqual([
+          { url: '/difyctl/openapi/v1/_catalog', host: 'localhost', auth: undefined },
+          { url: '/difyctl/openapi/v1/account', host: 'localhost', auth: 'Bearer tunnel_tok_123' },
+        ])
+      } finally {
+        await flushDeferred(ctx)
+      }
+    },
+  )
 })

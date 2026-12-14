@@ -147,7 +147,7 @@ export function comboboxSingleAndMultipleContracts(
     <Combobox<User>
       items={users}
       // @ts-expect-error Single-selection onValueChange must handle null when cleared.
-      onValueChange={(value: User) => void value}
+      onValueChange={(_value: User) => {}}
     />
   )
   // @ts-expect-error ComboboxItem value must match its explicit Value type.

@@ -344,6 +344,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
                 package=package,
                 preserve_agent_bindings=preserve_agent_bindings,
                 draft_hash=params.draft_hash if isinstance(params, DraftGuardedImportParams) else None,
+                list_mode=params.list_mode,
             )
             if result.status in discarded:
                 session.rollback()

@@ -132,7 +132,7 @@ function CarouselPrevious({ ref, children, ...props }: CarouselActionProps) {
   const { scrollPrev, canScrollPrev } = useCarousel()
 
   return (
-    <button ref={ref} {...props} disabled={!canScrollPrev} onClick={scrollPrev}>
+    <button type="button" ref={ref} {...props} disabled={!canScrollPrev} onClick={scrollPrev}>
       {children}
     </button>
   )
@@ -142,7 +142,7 @@ function CarouselNext({ ref, children, ...props }: CarouselActionProps) {
   const { scrollNext, canScrollNext } = useCarousel()
 
   return (
-    <button ref={ref} {...props} disabled={!canScrollNext} onClick={scrollNext}>
+    <button type="button" ref={ref} {...props} disabled={!canScrollNext} onClick={scrollNext}>
       {children}
     </button>
   )
@@ -154,6 +154,7 @@ function CarouselDot({ ref, children, ...props }: CarouselActionProps) {
   return api?.slideNodes().map((_, index) => {
     return (
       <button
+        type="button"
         key={index}
         ref={ref}
         {...props}

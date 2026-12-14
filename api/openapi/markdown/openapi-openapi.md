@@ -2679,11 +2679,12 @@ Answers 404 when `credential_id` is not among the credentials that
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [DELETE] /workspaces/{workspace_id}/model-providers/{provider}/models
-**Delete a custom model and its credentials**
+**Delete a custom model, keeping its saved credentials**
 
 `model` and `model_type` are required query parameters. Answers 404
 when the provider's `custom_models` list has no entry with that model
-and type.
+and type. To remove the credentials too, delete them with
+`delete.model.credential`: deleting the last one also removes the model.
 
 #### Parameters
 

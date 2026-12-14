@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import GridMask from '@/app/components/base/grid-mask'
 import { consoleQuery } from '@/service/console'
 import UpgradeBtn from '../upgrade-btn'
-import VectorSpaceInfo from '../usage-info/vector-space-info'
+import { VectorSpaceInfo } from '../usage-info/vector-space-info'
 import s from './style.module.css'
 
 const VectorSpaceFull = () => {

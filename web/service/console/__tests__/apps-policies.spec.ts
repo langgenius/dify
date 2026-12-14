@@ -436,7 +436,7 @@ describe('app site policies and the agents backed by the app', () => {
 })
 
 describe('web app access policy', () => {
-  it('waits for the app detail along with the access data and agent detail', async () => {
+  it('waits for the app detail, the access data, the access check and the agent detail', async () => {
     const { consoleQuery, invalidateQueries, invalidatedKeys, success } = await setup()
 
     await expectAwaitedRefresh(invalidateQueries, () =>
@@ -450,6 +450,7 @@ describe('web app access policy', () => {
     expect(invalidatedKeys()).toEqual([
       consoleQuery.enterprise.webAppAuth.getWebAppAccessMode.key(),
       consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.key(),
+      consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.key(),
       consoleQuery.apps.byAppId.get.key(),
       consoleQuery.agent.byAgentId.get.key(),
     ])
