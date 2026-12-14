@@ -185,8 +185,9 @@ request with no other presentation is a silent failure. The text is resolved by 
 `code` (`describeRequestError` / `useRequestErrorMessage`), keeping the server's actionable
 reason; the caller's fallback replaces it only for unknown codes. No second toast in
 `catch`/`onError`, no "silent" request option, and no toast for a result that is already visible
-where the user acted. A cancelled request is not a failure: code that reports errors itself MUST
-skip aborts.
+where the user acted. A cancelled request is not a failure. A `queryFn` MUST NOT report errors
+or set state: it also sees cancellations, which never become the query's error. Report from the
+query cache, or from the query's `error`.
 
 **Why.** The same failure appears as two toasts, or as a toast behind a dialog that also shows
 it, or — for queries that opted out — as an empty panel with no explanation; generic fallback

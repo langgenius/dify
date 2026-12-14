@@ -85,7 +85,9 @@ describe('build draft refresh errors', () => {
       expect(refreshed.error).toBe(serverError)
     })
 
-    expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith('HTTP 500')
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith('common.api.actionFailed'),
+    )
     expect(setSoulSourceOverride).not.toHaveBeenCalled()
   })
 

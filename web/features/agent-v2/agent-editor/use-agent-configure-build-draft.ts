@@ -13,12 +13,12 @@ import type {
 } from '@/features/agent-v2/agent-composer/form-state'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import isEqual from 'fast-deep-equal'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
 import { useAgentBuildDraftRefresh } from '@/features/agent-v2/build-draft-refresh'
-import { isAbortError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import { getErrorMessage } from '@/utils/error-message'
@@ -174,17 +174,6 @@ export function useAgentConfigureBuildDraftData({
         !isViewingVersion &&
         soulSourceOverride !== 'draft' &&
         soulSourceOverride !== 'view-version',
-      queryFn: async (context) => {
-        try {
-          return await buildDraftQueryOptions.queryFn(context)
-        } catch (error) {
-          if (isNotFoundError(error)) setSoulSourceOverride('draft')
-          // Resetting the build draft cancels a running refresh, which is not a failure.
-          else if (!isAbortError(error))
-            toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed']))
-          throw error
-        }
-      },
       retry: false,
       refetchOnReconnect: false,
       refetchOnWindowFocus: false,
@@ -198,6 +187,17 @@ export function useAgentConfigureBuildDraftData({
     refetch: refetchBuildDraft,
   } = buildDraftQuery
   const buildDraftNotFound = isNotFoundError(buildDraftError)
+  // Handled here rather than in a `queryFn`, which also sees cancelled requests: those never
+  // become the query's error. A missing draft is expected and returns to the normal draft.
+  useEffect(() => {
+    if (!buildDraftError) return
+    if (buildDraftNotFound) setSoulSourceOverride('draft')
+    else
+      reportRequestError(
+        buildDraftError,
+        t(($) => $['api.actionFailed']),
+      )
+  }, [buildDraftError, buildDraftNotFound, setSoulSourceOverride, t])
   const resolvedSoulSource: AgentConfigureSoulSource = isViewingVersion
     ? 'view-version'
     : (soulSourceOverride ?? (!buildDraftNotFound && !!buildDraftData ? 'build-draft' : 'draft'))
