@@ -635,12 +635,23 @@ import {
   zPutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetResponse,
 } from './zod.gen.ts'
 
+/**
+ * Return missing plugin dependencies for an admitted plain App or Roster Agent App
+ *
+ * Preconditions: ``context`` identifies an authenticated workspace member admitted for
+ * ``app_id`` (as a plain App or a Roster Agent's backing App).
+ * Postconditions: returns serialized ``CheckDependenciesResult`` with HTTP 200, or raises
+ * ``AppNotFoundError`` when the App is not visible in the active workspace.
+ */
 export const get = oc
   .route({
+    description:
+      "Preconditions: ``context`` identifies an authenticated workspace member admitted for\n``app_id`` (as a plain App or a Roster Agent's backing App).\nPostconditions: returns serialized ``CheckDependenciesResult`` with HTTP 200, or raises\n``AppNotFoundError`` when the App is not visible in the active workspace.",
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAppsImportsByAppIdCheckDependencies',
     path: '/apps/imports/{app_id}/check-dependencies',
+    summary: 'Return missing plugin dependencies for an admitted plain App or Roster Agent App',
     tags: ['console'],
   })
   .input(z.object({ params: zGetAppsImportsByAppIdCheckDependenciesPath }))

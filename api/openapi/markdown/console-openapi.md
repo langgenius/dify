@@ -2342,6 +2342,13 @@ Create a new application
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/imports/{app_id}/check-dependencies
+**Return missing plugin dependencies for an admitted plain App or Roster Agent App**
+
+Preconditions: ``context`` identifies an authenticated workspace member admitted for
+``app_id`` (as a plain App or a Roster Agent's backing App).
+Postconditions: returns serialized ``CheckDependenciesResult`` with HTTP 200, or raises
+``AppNotFoundError`` when the App is not visible in the active workspace.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
