@@ -150,6 +150,7 @@ def test_a_refused_grant_stops_the_use_case_before_anything_is_forwarded() -> No
         KnowledgeFSOperation.ACT_ON_TIDY_FINDING,
     ],
 )
+# spec: knowledge-tidy/reader-calls-the-api
 def test_tidy_mutations_require_space_edit_permission(operation: KnowledgeFSOperation) -> None:
     assert KNOWLEDGE_FS_OPERATION_SPECS[operation].permission == KnowledgeFSProductPermission.EDIT
 

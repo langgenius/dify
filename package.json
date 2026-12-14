@@ -14,8 +14,8 @@
     "lint:oxlint": "vp lint",
     "lint:oxlint:fix": "vp lint --fix",
     "lint:oxlint:quiet": "vp lint --quiet",
-    "lint:tailwind": "TAILWIND_CANONICAL_CLASSES=true vp lint web packages/dify-ui",
-    "lint:tailwind:fix": "TAILWIND_CANONICAL_CLASSES=true vp lint --fix web packages/dify-ui",
+    "lint:tailwind": "TAILWIND_CANONICAL_CLASSES=true vp lint web packages/dify-ui packages/dify-ui-docs",
+    "lint:tailwind:fix": "TAILWIND_CANONICAL_CLASSES=true vp lint --fix web packages/dify-ui packages/dify-ui-docs",
     "lint:eslint": "eslint --concurrency=auto",
     "lint:eslint:fix": "eslint --fix --concurrency=auto",
     "lint:eslint:quiet": "eslint --quiet --concurrency=auto",
@@ -35,7 +35,7 @@
     "vite-plus": "catalog:"
   },
   "engines": {
-    "node": "^24.22.3"
+    "node": "^24.24.0"
   },
   "packageManager": "pnpm@12.25.1"
 }

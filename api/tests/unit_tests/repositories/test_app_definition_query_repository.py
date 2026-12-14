@@ -34,6 +34,7 @@ from repositories.app_definition_query_repository import (
 from services.app_definition_query_service import (
     AppDefinitionSummary,
     AppParameterConfig,
+    AppRuntimeIdentity,
     AppSiteConfiguration,
     AppToolIconSource,
     ServiceApiAppRecord,
@@ -167,6 +168,21 @@ def test_get_service_api_owner_id_requires_an_existing_owner_in_the_active_works
     )
     assert service_api_repository.get_service_api_owner_id(_OTHER_TENANT_ID) == other_owner_id
     assert service_api_repository.get_service_api_owner_id(_stable_uuid("missing-service-api-tenant")) is None
+
+
+@pytest.mark.parametrize("mode", [AppMode.AGENT, AppMode.WORKFLOW])
+def test_get_runtime_identity_returns_detached_owner_and_mode(
+    sqlite_session_factory: sessionmaker[Session], mode: AppMode
+) -> None:
+    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
+    assert repository.get_runtime_identity(_APP_ID) is None
+
+    # Runtime lookup intentionally has no public API or workspace-status filter.
+    with sqlite_session_factory.begin() as session:
+        app = _persist_app(session, mode=mode)
+        app.enable_api = False
+
+    assert repository.get_runtime_identity(_APP_ID) == AppRuntimeIdentity(tenant_id=_TENANT_ID, mode=mode.value)
 
 
 def test_get_mode_returns_none_for_missing_app(sqlite_session_factory: sessionmaker[Session]) -> None:

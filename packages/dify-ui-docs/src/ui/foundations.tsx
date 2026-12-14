@@ -40,7 +40,7 @@ function Swatch({ value, surface, className }: SwatchProps) {
       <span
         data-translucent={value.translucent ? '' : undefined}
         className={cn(
-          'size-8 overflow-hidden rounded-lg border border-divider-regular data-translucent:bg-[repeating-conic-gradient(rgb(128_128_128/0.3)_0_25%,transparent_0_50%)] data-translucent:bg-[length:8px_8px]',
+          'size-8 overflow-hidden rounded-lg border border-divider-regular data-translucent:bg-[repeating-conic-gradient(rgb(128_128_128/0.3)_0_25%,transparent_0_50%)] data-translucent:bg-size-[8px_8px]',
           className,
         )}
       >

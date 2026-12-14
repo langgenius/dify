@@ -188,6 +188,7 @@ def _authenticator_with(resolver: Resolver) -> BearerAuthenticator:
     return BearerAuthenticator({TokenType.OAUTH_ACCOUNT: resolver})
 
 
+# spec: knowledge-agent-access/revoked-or-unknown-token
 @patch("libs.oauth_bearer.enforce_bearer_rate_limit")
 def test_rate_limit_called_before_resolve(rl: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
     call_order: list[str] = []

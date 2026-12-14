@@ -46,7 +46,7 @@ it('keeps streamed tool results readable and focused as the response completes',
   }
   const screen = await renderChat(
     <>
-      <button>Before response</button>
+      <button type="button">Before response</button>
       <AgentContent item={answer} responding />
     </>,
   )
@@ -61,7 +61,7 @@ it('keeps streamed tool results readable and focused as the response completes',
   await expect.element(screen.getByRole('button', { name: 'Using fetch' })).toBeVisible()
   await screen.rerender(
     <>
-      <button>Before response</button>
+      <button type="button">Before response</button>
       <AgentContent item={answer} responding={false} />
     </>,
   )

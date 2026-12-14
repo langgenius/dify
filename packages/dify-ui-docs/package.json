@@ -8,7 +8,7 @@
     "dev": "vp dev",
     "export:package-docs": "vpx ./scripts/export-package-docs.ts",
     "test": "vp test run",
-    "test:static": "node scripts/check-static-output.mjs",
+    "test:static": "vpx ./scripts/check-static-output.ts",
     "type-check": "tsrs --noEmit",
     "preview:cf": "vp build && wrangler dev",
     "deploy": "vp build && wrangler deploy"
@@ -51,6 +51,7 @@
     "vfile": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",
+    "vitest": "catalog:",
     "vitest-browser-react": "catalog:",
     "wrangler": "catalog:"
   }

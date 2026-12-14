@@ -76,7 +76,7 @@ const Panel = ({ id, data }: NodePanelProps<ScheduleTriggerNodeType>) => {
                             {t(($) => $['nodes.triggerSchedule.time'], { ns: 'workflow' })}
                           </TimePickerLabel>
                           <TimePickerTrigger className="w-full">
-                            <TimePickerValue className="flex flex-1 items-center justify-between">
+                            <TimePickerValue className="flex items-center justify-between">
                               {(value) => (
                                 <>
                                   {value}

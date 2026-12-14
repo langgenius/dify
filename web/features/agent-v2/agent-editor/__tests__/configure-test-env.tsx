@@ -103,6 +103,7 @@ vi.mock('@/service/console', async (importOriginal) => {
         binary: false,
         truncated: false,
       }),
+      'agent.byAgentId.difyctlPat.get': async () => ({ enabled: false }),
       'agent.byAgentId.sandbox.get': async () => ({ workspace_cwd: '.' }),
       'agent.byAgentId.sandbox.files.get': async () => ({
         path: '.',

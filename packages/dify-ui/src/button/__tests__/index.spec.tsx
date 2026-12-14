@@ -98,6 +98,62 @@ describe('Button', () => {
       )
       await expect.element(screen.getByRole('button')).toBeDisabled()
     })
+
+    it.each([
+      { name: 'primary', props: { variant: 'primary' as const } },
+      { name: 'secondary', props: { variant: 'secondary' as const } },
+      { name: 'secondary-accent', props: { variant: 'secondary-accent' as const } },
+      { name: 'tertiary', props: { variant: 'tertiary' as const } },
+      { name: 'ghost', props: { variant: 'ghost' as const } },
+      { name: 'ghost-accent', props: { variant: 'ghost-accent' as const } },
+      {
+        name: 'destructive primary',
+        props: { variant: 'primary' as const, tone: 'destructive' as const },
+      },
+      {
+        name: 'destructive secondary',
+        props: { variant: 'secondary' as const, tone: 'destructive' as const },
+      },
+      {
+        name: 'destructive tertiary',
+        props: { variant: 'tertiary' as const, tone: 'destructive' as const },
+      },
+      {
+        name: 'destructive ghost',
+        props: { variant: 'ghost' as const, tone: 'destructive' as const },
+      },
+    ])('does not apply hover styles when disabled or loading ($name)', async ({ props }) => {
+      const screen = await render(
+        <div className="flex gap-4 p-4">
+          <Button {...props}>Enabled</Button>
+          <Button {...props} disabled>
+            Disabled
+          </Button>
+          <Button {...props} loading>
+            Loading
+          </Button>
+        </div>,
+      )
+
+      const enabled = screen.getByRole('button', { name: 'Enabled' })
+      const enabledStyle = getComputedStyle(enabled.element())
+      const enabledRestingBg = enabledStyle.backgroundColor
+
+      await userEvent.hover(enabled)
+      expect(enabled.element().matches(':hover')).toBe(true)
+      expect(enabledStyle.backgroundColor).not.toBe(enabledRestingBg)
+
+      for (const name of ['Disabled', 'Loading']) {
+        const button = screen.getByRole('button', { name })
+        const element = button.element()
+        const style = getComputedStyle(element)
+        const resting = [style.backgroundColor, style.boxShadow]
+
+        await userEvent.hover(button)
+        expect(element.matches(':hover')).toBe(true)
+        expect([style.backgroundColor, style.boxShadow]).toEqual(resting)
+      }
+    })
   })
 
   describe('events', () => {

@@ -236,6 +236,8 @@
   "newApp.foundResult": "{{count}} 결과",
   "newApp.foundResults": "{{count}} 결과",
   "newApp.import": "가져오기",
+  "newApp.importBelongsInAgents": "이 파일은 에이전트입니다. 에이전트에서 가져오세요.",
+  "newApp.importBelongsInStudio": "이 앱은 스튜디오용입니다. 스튜디오에서 가져오세요.",
   "newApp.menu.agentDescription": "모델이 호출할 도구를 결정하는 채팅입니다. 조사, 데이터 조회, 여러 단계의 작업에 적합합니다.",
   "newApp.menu.chatbotDescription": "캔버스 없이 프롬프트로 만드는 채팅 앱입니다. 고객 지원, 글쓰기 도움, 역할극에 적합합니다.",
   "newApp.menu.chatflowDescription": "대화를 이어갑니다. 지원 봇, 문서 질의응답, 온보딩 도우미에 적합합니다.",

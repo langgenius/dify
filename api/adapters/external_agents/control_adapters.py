@@ -1,9 +1,7 @@
 """Workspace permissions and encryption for the External Agent control plane."""
 
-import hmac
 from collections.abc import Mapping, Sequence
 
-from core.helper.encrypter import batch_decrypt_token, encrypt_token
 from enums.account import TenantAccountRole
 from libs.helper import build_icon_url
 from machinery.context import RequestContext
@@ -21,17 +19,6 @@ class DifyExternalIconURLs:
         """Generate refreshable capabilities without querying or reading file bytes."""
         urls = {identifier: build_icon_url("image", identifier) for identifier in file_ids}
         return {identifier: url for identifier, url in urls.items() if url is not None}
-
-
-class WorkspaceExternalSecretCodec:
-    def encrypt(self, tenant_id: str, plaintext: str) -> str:
-        return encrypt_token(tenant_id, plaintext)
-
-    def decrypt(self, tenant_id: str, ciphertext: str) -> str:
-        return batch_decrypt_token(tenant_id, [ciphertext])[0]
-
-    def matches(self, tenant_id: str, ciphertext: str, plaintext: str) -> bool:
-        return hmac.compare_digest(self.decrypt(tenant_id, ciphertext), plaintext)
 
 
 class WorkspaceExternalAssetAccess:

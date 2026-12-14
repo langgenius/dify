@@ -1,5 +1,8 @@
+import json
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
@@ -7,15 +10,28 @@ from sqlalchemy.orm import Session, sessionmaker
 import tasks.clean_dataset_task as task_module
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.workflow.file_reference import build_file_reference
-from models.dataset import Document, DocumentSegment
+from extensions.storage.opendal_storage import OpenDALStorage
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from models.dataset import Document, DocumentSegment, DocumentSegmentSummary, Pipeline
+from models.enums import CreatorUserRole, DataSourceType, ExecutionOffLoadType, WorkflowRunTriggeredFrom
 from models.model import UploadFile
+from models.workflow import (
+    Workflow,
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionOffload,
+    WorkflowNodeExecutionTriggeredFrom,
+    WorkflowRun,
+    WorkflowType,
+)
 from tasks.clean_dataset_task import clean_dataset_task
 from tasks.clean_document_task import _delete_document_rows_and_unreferenced_files
+from tests.helpers.unit.model_factories import make_workflow
 from tests.helpers.unit.services.website_crawl_fakes import worker_crawl_retention
 from tests.unit_tests.repositories.knowledge.test_document_repository import _dataset, _document, _upload_file
 
 
 def _record_relational_steps(monkeypatch: pytest.MonkeyPatch, steps: list[str]) -> None:
+    monkeypatch.setattr(task_module, "_delete_pipeline", lambda **_kwargs: steps.append("pipeline"))
     monkeypatch.setattr(task_module, "_delete_child_chunks", lambda **_kwargs: steps.append("children"))
     monkeypatch.setattr(
         task_module,
@@ -63,6 +79,7 @@ def test_dataset_cleanup_skips_external_index_without_index_configuration(
 
     assert steps == [
         "crawl:tenant-1:dataset-1",
+        "pipeline",
         "children",
         "segments",
         "documents",
@@ -165,6 +182,136 @@ def test_dataset_cleanup_can_be_replayed_after_late_ack_redelivery(monkeypatch: 
         "attachments",
         "metadata",
     ]
+
+
+@pytest.mark.parametrize(
+    ("file_field", "shared"),
+    [("real_file_id", False), ("related_id", False), ("reference", False), ("real_file_id", True)],
+)
+def test_pipeline_dataset_cleanup_removes_history_and_only_unreferenced_files(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    file_field: str,
+    shared: bool,
+) -> None:
+    monkeypatch.setattr(task_module, "build_website_crawl_retention_for_worker", worker_crawl_retention())
+    blobs = OpenDALStorage(scheme="fs", root=str(tmp_path))
+    monkeypatch.setattr(task_module.storage, "storage_runner", blobs, raising=False)
+
+    upload = _upload_file(key="uploads/pipeline-source.txt")
+    offload_file = _upload_file(key="uploads/node-output.json")
+    blobs.save(upload.key, b"Source")
+    blobs.save(offload_file.key, b'{"text": "Extracted source"}')
+    reference = build_file_reference(record_id=upload.id) if file_field == "reference" else upload.id
+    source_info = {"transfer_method": "local_file", file_field: reference}
+    document = _document("pipeline-document", source_type=DataSourceType.LOCAL_FILE)
+    document.data_source_info = json.dumps(source_info)
+
+    pipeline = Pipeline(tenant_id="workspace-1", name="Pipeline")
+    workflow = make_workflow(
+        tenant_id=pipeline.tenant_id,
+        app_id=pipeline.id,
+        workflow_type=WorkflowType.RAG_PIPELINE,
+        graph={"nodes": [], "edges": [], "source": source_info},
+    )
+    pipeline.workflow_id = workflow.id
+    run = WorkflowRun(
+        tenant_id=pipeline.tenant_id,
+        app_id=pipeline.id,
+        workflow_id=workflow.id,
+        type=WorkflowType.RAG_PIPELINE,
+        triggered_from=WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN,
+        version=workflow.version,
+        status=WorkflowExecutionStatus.SUCCEEDED,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+        inputs=json.dumps(source_info),
+    )
+    debug_run = replace(run, id="debug-run", triggered_from=WorkflowRunTriggeredFrom.RAG_PIPELINE_DEBUGGING)
+    foreign_run = replace(run, id="foreign-run", tenant_id="workspace-2", inputs=None)
+    other_run = replace(run, id="other-run", app_id="other-pipeline", inputs=None)
+    node = WorkflowNodeExecutionModel(
+        tenant_id=pipeline.tenant_id,
+        app_id=pipeline.id,
+        workflow_id=workflow.id,
+        workflow_run_id=run.id,
+        triggered_from=WorkflowNodeExecutionTriggeredFrom.RAG_PIPELINE_RUN,
+        index=1,
+        node_id="extract",
+        node_type="document-extractor",
+        title="Extract",
+        status=WorkflowNodeExecutionStatus.SUCCEEDED,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+        outputs=json.dumps(source_info),
+    )
+    single_step = replace(
+        node, id="single-step", workflow_run_id=None, triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP
+    )
+    foreign_node = replace(node, id="foreign-node", tenant_id=foreign_run.tenant_id, workflow_run_id=foreign_run.id)
+    offload = WorkflowNodeExecutionOffload(
+        tenant_id=pipeline.tenant_id,
+        app_id=pipeline.id,
+        node_execution_id=node.id,
+        type_=ExecutionOffLoadType.OUTPUTS,
+        file_id=offload_file.id,
+    )
+    summary = DocumentSegmentSummary(
+        dataset_id=document.dataset_id, document_id=document.id, chunk_id="chunk-1", summary_content="Source summary"
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                document,
+                upload,
+                offload_file,
+                pipeline,
+                workflow,
+                run,
+                debug_run,
+                foreign_run,
+                other_run,
+                node,
+                single_step,
+                foreign_node,
+                offload,
+                summary,
+            ]
+        )
+        if shared:
+            other_document = _document("other-document", dataset_id="dataset-2", source_type=DataSourceType.LOCAL_FILE)
+            other_document.data_source_info = document.data_source_info
+            session.add_all([_dataset("dataset-2", "workspace-1"), other_document])
+
+    for _ in range(2):
+        clean_dataset_task.run(
+            dataset_id="dataset-1",
+            tenant_id="workspace-1",
+            indexing_technique=None,
+            index_struct=None,
+            collection_binding_id=None,
+            doc_form=None,
+            pipeline_id=pipeline.id,
+        )
+
+    with sqlite_session_factory() as session:
+        assert session.get(Pipeline, pipeline.id) is None
+        assert session.get(Workflow, workflow.id) is None
+        assert session.get(Document, document.id) is None
+        assert session.get(DocumentSegmentSummary, summary.id) is None
+        assert session.get(WorkflowRun, run.id) is None
+        assert session.get(WorkflowRun, debug_run.id) is None
+        assert session.get(WorkflowRun, foreign_run.id) is not None
+        assert session.get(WorkflowRun, other_run.id) is not None
+        assert session.get(WorkflowNodeExecutionModel, node.id) is None
+        assert session.get(WorkflowNodeExecutionModel, single_step.id) is None
+        assert session.get(WorkflowNodeExecutionModel, foreign_node.id) is not None
+        assert session.get(WorkflowNodeExecutionOffload, offload.id) is None
+        assert session.get(UploadFile, offload_file.id) is None
+        assert (session.get(UploadFile, upload.id) is not None) is shared
+    assert not blobs.exists(offload_file.key)
+    assert blobs.exists(upload.key) is shared
 
 
 def test_document_cleanup_storage_failure_keeps_an_unowned_blob_after_committing_metadata(

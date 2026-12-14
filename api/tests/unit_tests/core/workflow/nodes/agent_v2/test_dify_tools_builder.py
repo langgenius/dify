@@ -331,6 +331,105 @@ def test_call_limit_survives_preparation_on_every_dify_tool_route(
         assert serialized_tool["max_calls_per_run"] == limit
 
 
+class FakeCoreTool(Tool):
+    @override
+    def tool_provider_type(self) -> ToolProviderType:
+        raise NotImplementedError
+
+    @override
+    def _invoke(
+        self,
+        session: Session,
+        user_id: str,
+        tool_parameters: dict[str, Any],
+        conversation_id: str | None = None,
+        app_id: str | None = None,
+        message_id: str | None = None,
+    ) -> Generator[ToolInvokeMessage]:
+        raise NotImplementedError
+
+
+def _core_tool(icon: str | None) -> FakeCoreTool:
+    plugin_tool = _tool()
+    identity = plugin_tool.entity.identity.model_copy(update={"icon": icon})
+    return FakeCoreTool(
+        entity=plugin_tool.entity.model_copy(update={"identity": identity}), runtime=plugin_tool.runtime
+    )
+
+
+_EMOJI_ICON = '{"background": "#FFEAD5", "content": "🔍"}'
+
+
+@pytest.mark.parametrize(
+    ("provider_type", "provider_id", "runtime", "expected"),
+    [
+        pytest.param(
+            "plugin",
+            "langgenius/search/search",
+            _tool(),
+            ToolManager.generate_plugin_tool_icon_url("tenant-1", "icon.svg"),
+            id="plugin",
+        ),
+        pytest.param(
+            "builtin",
+            "langgenius/search/search",
+            _tool(),
+            ToolManager.generate_plugin_tool_icon_url("tenant-1", "icon.svg"),
+            id="builtin-plugin",
+        ),
+        pytest.param(
+            "builtin", "search", _core_tool(None), ToolManager.generate_builtin_tool_icon_url("search"), id="builtin"
+        ),
+        pytest.param(
+            "api", "api-provider-1", _core_tool(_EMOJI_ICON), {"background": "#FFEAD5", "content": "🔍"}, id="api"
+        ),
+        pytest.param(
+            "workflow",
+            "workflow-provider-1",
+            _core_tool(_EMOJI_ICON),
+            {"background": "#FFEAD5", "content": "🔍"},
+            id="workflow",
+        ),
+        pytest.param(
+            "mcp", "mcp-provider-1", _core_tool(_EMOJI_ICON), {"background": "#FFEAD5", "content": "🔍"}, id="mcp"
+        ),
+        pytest.param("mcp", "mcp-provider-1", _core_tool("upload-file-id"), None, id="mcp-uploaded-file"),
+        pytest.param("api", "api-provider-1", _core_tool(None), None, id="missing"),
+    ],
+)
+def test_tool_icons_come_from_the_resolved_runtime_without_extra_lookups(
+    provider_type: str, provider_id: str, runtime: Tool, expected: object
+) -> None:
+    """Icons use the Tool node shape and are omitted rather than guessed when unavailable."""
+    runtime_provider = FakeRuntimeProvider(runtime)
+    builder = WorkflowAgentDifyToolsBuilder(
+        tool_runtime_provider=runtime_provider,
+        mcp_provider_id_resolver=lambda *, tenant_id, provider_id: provider_id,
+    )
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_type": provider_type,
+                    "provider_id": provider_id,
+                    "tool_name": "search",
+                    "credential_type": "unauthorized",
+                }
+            ]
+        }
+    )
+
+    result = builder.build_layers(
+        tenant_id="tenant-1", app_id="app-1", user_id="user-1", tools=tools, invoke_from=InvokeFrom.SERVICE_API
+    )
+
+    assert result.tool_icons.get("search") == expected
+    assert runtime_provider.call_count == 1
+    layer = result.plugin_tools or result.core_tools
+    assert layer is not None
+    assert "icon" not in layer.model_dump_json()
+
+
 def test_normalizes_fully_qualified_builtin_plugin_provider_for_daemon_transport():
     runtime_provider = FakeRuntimeProvider(_tool())
     builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=runtime_provider)

@@ -45,6 +45,7 @@ export const useDSLImport = ({
   const [isConfirming, setIsConfirming] = useState(false)
   const { handleCheckPluginDependencies } = usePluginDependencies()
   const isCreatingRef = useRef(false)
+  const confirmModalTimeout = useTimeout()
   const { mutateAsync: importDSL } = useMutation(
     consoleQuery.rag.pipelines.imports.post.mutationOptions({
       meta: { errorToast: false },
@@ -127,9 +128,9 @@ export const useDSLImport = ({
           systemVersion: current_dsl_version ?? '',
         })
         onClose?.()
-        setTimeout(() => {
+        confirmModalTimeout.start(300, () => {
           setShowConfirmModal(true)
-        }, 300)
+        })
         setImportId(id)
       } else {
         notifyError(response.error)
@@ -149,6 +150,7 @@ export const useDSLImport = ({
     notifyError,
     onSuccess,
     onClose,
+    confirmModalTimeout,
     handleCheckPluginDependencies,
     push,
   ])

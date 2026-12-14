@@ -28,7 +28,7 @@ function HeadingAnchor({ as: Tag, id, className, children, ...props }: HeadingAn
         {children}
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute end-full top-[0.5lh] me-2 i-ri-link hidden size-4 -translate-y-1/2 text-text-quaternary opacity-0 group-hover/anchor:opacity-100 group-focus-visible/anchor:opacity-100 sm:[@media(hover:hover)]:block"
+          className="pointer-events-none absolute inset-e-full top-[0.5lh] me-2 i-ri-link hidden size-4 -translate-y-1/2 text-text-quaternary opacity-0 group-hover/anchor:opacity-100 group-focus-visible/anchor:opacity-100 sm:[@media(hover:hover)]:block"
         />
       </a>
     </Tag>
