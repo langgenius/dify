@@ -4443,6 +4443,8 @@ export default interface Resources {
     'results.status.failed': 'Failed'
     'results.status.passed': 'Passed'
     'results.title': 'Test Details'
+    'testRunGuidance.action': 'Go to Evaluation'
+    'testRunGuidance.description': 'Test multiple cases at once and see which outputs meet your criteria.'
     title: 'Evaluation'
     'unpublishedPreview.agents.description': 'Evaluation only runs on published agents.'
     'unpublishedPreview.agents.title': 'Publish your agent before setting up evaluation.'
