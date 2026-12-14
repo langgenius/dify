@@ -36,6 +36,7 @@ import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
+import { AgentRosterPlaceholderState } from './agent-roster-placeholder-state'
 import { AgentRosterSkeleton } from './agent-roster-skeleton'
 import { AgentRosterTags } from './agent-roster-tags'
 import { AgentWorkflowReferencesMenu } from './agent-workflow-references-menu'
@@ -69,61 +70,6 @@ type DeleteAgentDialogPayload = Pick<AgentAppPartial, 'id' | 'name'> & {
 }
 
 const AGENT_ROSTER_GRID_CLASS_NAME = cn('gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)
-const emptyPlaceholderCardIds = Array.from(
-  { length: 16 },
-  (_, index) => `agent-roster-placeholder-card-${index}`,
-)
-
-function AgentRosterPlaceholderState({
-  action,
-  description,
-  role,
-  title,
-}: {
-  action?: { label: string; onClick: () => void }
-  description?: string
-  role?: 'alert' | 'status'
-  title: string
-}) {
-  return (
-    <div className="relative min-h-[calc(100vh-142px)] overflow-hidden">
-      <div
-        className={cn(
-          'pointer-events-none absolute inset-0 grid-rows-4',
-          AGENT_ROSTER_GRID_CLASS_NAME,
-        )}
-      >
-        {emptyPlaceholderCardIds.map((id) => (
-          <div key={id} className="rounded-xl bg-background-default-lighter opacity-75" />
-        ))}
-      </div>
-      <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-background-body/0 to-background-body" />
-      <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-2">
-        <div className="flex max-w-full flex-col items-center gap-3 text-center system-sm-regular text-text-tertiary">
-          <div
-            role={role}
-            aria-labelledby="agent-roster-placeholder-title"
-            className="flex flex-col items-center gap-3"
-          >
-            <span
-              aria-hidden
-              className="flex size-14 items-center justify-center rounded-xl border border-dashed border-divider-regular bg-components-card-bg p-1 backdrop-blur-md"
-            >
-              <span className="i-ri-robot-line size-6" />
-            </span>
-            <h2 id="agent-roster-placeholder-title">{title}</h2>
-            {description && <p>{description}</p>}
-          </div>
-          {action && (
-            <Button size="small" variant="secondary" onClick={action.onClick}>
-              {action.label}
-            </Button>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
 
 type AgentCardActionMenuItemsProps = {
   kind: 'context' | 'menu'
