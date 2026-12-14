@@ -8,11 +8,11 @@ import { ParameterItem } from './item'
 
 const i18nPrefix = 'nodes.parameterExtractor'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   list: Param[]
   onChange: (list: Param[], moreInfo?: MoreInfo) => void
-}>
+}
 
 export function ExtractParameterList({ readonly, list, onChange }: Props) {
   const { t } = useTranslation(['workflowModels'])

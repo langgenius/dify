@@ -12,7 +12,6 @@ from core.app.file_access import DatabaseFileAccessController
 from core.plugin.impl.oauth import OAuthHandler
 from core.tools.tool_file_manager import ToolFileManager
 from enums import QuotaType
-from extensions.application_services.workflow import build_workflow_execution_dependencies
 from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import storage
 from repositories.credentials.query_repository import CredentialQueryRepository
@@ -30,6 +29,7 @@ from repositories.trigger.subscription_repository import (
     TriggerSubscriptionRepository,
 )
 from services.async_workflow_service import AsyncWorkflowService, TriggerWorkflowQuery
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService
 from services.trigger.credential_encryption import delete_cache_for_subscription
 from services.trigger.debug_service import TriggerDebugService
@@ -115,6 +115,7 @@ def build_trigger_services(
     subscriptions: TriggerSubscriptionRepository,
     provider_loader: PluginTriggerProviderLoader,
     workflow_queries: TriggerWorkflowQuery,
+    knowledge_retrieval: KnowledgeRetriever,
     trigger_end_users: TriggerEndUserProvisioner,
     mark_rate_limited: Callable[[str], None],
 ) -> TriggerServices:
@@ -168,7 +169,7 @@ def build_trigger_services(
         models=execution_logs,
         logs=execution_logs,
         session_factory=database_client,
-        runtime=build_workflow_execution_dependencies(database_client),
+        knowledge_retrieval=knowledge_retrieval,
     )
     queues = CeleryWorkflowQueuePublisher()
     workflow_dispatch = AsyncWorkflowService(

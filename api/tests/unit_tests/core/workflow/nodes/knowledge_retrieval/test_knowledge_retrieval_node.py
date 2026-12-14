@@ -2,32 +2,63 @@ import time
 import uuid
 
 import pytest
-from pytest_mock import MockerFixture
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.nodes.knowledge_retrieval.entities import (
-    Condition,
     KnowledgeRetrievalNodeData,
-    MetadataFilteringCondition,
     MultipleRetrievalConfig,
-    RerankingModelConfig,
     SingleRetrievalConfig,
 )
-from core.workflow.nodes.knowledge_retrieval.exc import RateLimitExceededError
-from core.workflow.nodes.knowledge_retrieval.retrieval import Source, SourceMetadata
-from core.workflow.system_variables import build_system_variables
-from graphon.enums import WorkflowNodeExecutionStatus
-from graphon.model_runtime.entities.llm_entities import LLMUsage
-from graphon.runtime import RuntimeState, VariablePool
-from graphon.variables import ArrayObjectSegment, StringSegment
-from services.knowledge.retrieval.dataset_retrieval import DatasetRetrieval
-from services.knowledge.retrieval.ports import KnowledgeRetrievalRecords, RetrievalReranker, RetrievalThreadFactory
-from services.workflow.execution.adapters.knowledge_retrieval import (
+from core.workflow.nodes.knowledge_retrieval.knowledge_retrieval_node import (
     KnowledgeRetrievalNode,
     _normalize_metadata_filter_scalar,
     _normalize_metadata_filter_sequence_item,
 )
+from core.workflow.system_variables import build_system_variables
+from graphon.enums import WorkflowNodeExecutionStatus
+from graphon.model_runtime.entities.llm_entities import LLMUsage
+from graphon.runtime import RuntimeState, VariablePool
+from graphon.variables import ArrayObjectSegment, SecretSegment, SecretVariable, StringSegment
+from services.errors.knowledge_retrieval import RateLimitExceededError
+from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
+from services.knowledge.entities.retrieval import KnowledgeRetrievalResult, Source, SourceMetadata
+from services.knowledge.entities.retrieval_settings import RerankingModelConfig
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import RecordingKnowledgeRetriever
 from tests.workflow_test_utils import build_test_graph_init_params
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        SecretVariable(name="query", value="sk-secret-value-123"),
+        SecretSegment(value="sk-secret-value-123"),
+    ],
+)
+def test_query_rejects_secret_segment(mock_rag_retrieval: RecordingKnowledgeRetriever, secret: SecretSegment) -> None:
+    pool = VariablePool()
+    pool.add(["env", "query"], secret)
+    node = KnowledgeRetrievalNode(
+        node_id="retrieval",
+        data=KnowledgeRetrievalNodeData(
+            title="Knowledge Retrieval",
+            type="knowledge-retrieval",
+            dataset_ids=["dataset-1"],
+            query_variable_selector=["env", "query"],
+            retrieval_mode="multiple",
+            multiple_retrieval_config=MultipleRetrievalConfig(top_k=5, reranking_enable=False),
+        ),
+        init_params=build_test_graph_init_params(),
+        runtime_state=RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=time.perf_counter()),
+        retrieval=mock_rag_retrieval,
+    )
+
+    result = node._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.FAILED
+    assert result.error == "Query variable is not string type."
+    assert result.inputs == {}
+    assert mock_rag_retrieval.requests == []
+    assert "sk-secret-value-123" not in result.error
 
 
 def _source() -> Source:
@@ -72,15 +103,9 @@ def mock_graph_runtime_state():
 
 
 @pytest.fixture
-def mock_rag_retrieval(mocker: MockerFixture):
-    """Keep real usage and request metadata while isolating retrieval I/O."""
-    mock_retrieval = DatasetRetrieval(
-        records=mocker.create_autospec(KnowledgeRetrievalRecords, instance=True),
-        rerank=mocker.create_autospec(RetrievalReranker, instance=True),
-        thread=mocker.create_autospec(RetrievalThreadFactory, instance=True),
-    )
-    mocker.patch.object(mock_retrieval, "knowledge_retrieval", return_value=[])
-    return mock_retrieval
+def mock_rag_retrieval() -> RecordingKnowledgeRetriever:
+    """Keep real request construction while isolating retrieval I/O."""
+    return RecordingKnowledgeRetriever()
 
 
 @pytest.fixture
@@ -134,11 +159,11 @@ class TestKnowledgeRetrievalNode:
         }
 
         node = KnowledgeRetrievalNode(
-            retrieval=mock_rag_retrieval,
             node_id=node_id,
             data=KnowledgeRetrievalNodeData.model_validate(config["data"]),
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
         )
 
         # Act
@@ -147,7 +172,7 @@ class TestKnowledgeRetrievalNode:
         # Assert
         assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
         assert result.outputs == {}
-        assert mock_rag_retrieval.knowledge_retrieval.call_count == 0
+        assert len(mock_rag_retrieval.requests) == 0
 
     def test_run_with_query_variable_single_mode(
         self,
@@ -189,14 +214,14 @@ class TestKnowledgeRetrievalNode:
 
         # Mock retrieval response
         mock_source = _source()
-        mock_rag_retrieval.knowledge_retrieval.return_value = [mock_source]
+        mock_rag_retrieval.result = KnowledgeRetrievalResult(sources=[mock_source], usage=LLMUsage.empty_usage())
 
         node = KnowledgeRetrievalNode(
-            retrieval=mock_rag_retrieval,
             node_id=node_id,
             data=KnowledgeRetrievalNodeData.model_validate(config["data"]),
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
         )
 
         # Act
@@ -205,7 +230,7 @@ class TestKnowledgeRetrievalNode:
         # Assert
         assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
         assert "result" in result.outputs
-        assert mock_rag_retrieval.knowledge_retrieval.called
+        assert bool(mock_rag_retrieval.requests)
         assert result.outputs["result"] == ArrayObjectSegment(value=[mock_source.model_dump(by_alias=True)])
 
     def test_run_with_query_variable_multiple_mode(
@@ -232,14 +257,14 @@ class TestKnowledgeRetrievalNode:
 
         # Mock retrieval response
         mock_source = _source()
-        mock_rag_retrieval.knowledge_retrieval.return_value = [mock_source]
+        mock_rag_retrieval.result = KnowledgeRetrievalResult(sources=[mock_source], usage=LLMUsage.empty_usage())
 
         node = KnowledgeRetrievalNode(
-            retrieval=mock_rag_retrieval,
             node_id=node_id,
             data=KnowledgeRetrievalNodeData.model_validate(config["data"]),
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
         )
 
         # Act
@@ -248,7 +273,7 @@ class TestKnowledgeRetrievalNode:
         # Assert
         assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
         assert "result" in result.outputs
-        assert mock_rag_retrieval.knowledge_retrieval.called
+        assert bool(mock_rag_retrieval.requests)
 
     def test_run_with_invalid_query_variable_type(
         self,
@@ -272,11 +297,11 @@ class TestKnowledgeRetrievalNode:
         }
 
         node = KnowledgeRetrievalNode(
-            retrieval=mock_rag_retrieval,
             node_id=node_id,
             data=KnowledgeRetrievalNodeData.model_validate(config["data"]),
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
         )
 
         # Act
@@ -308,11 +333,11 @@ class TestKnowledgeRetrievalNode:
         }
 
         node = KnowledgeRetrievalNode(
-            retrieval=mock_rag_retrieval,
             node_id=node_id,
             data=KnowledgeRetrievalNodeData.model_validate(config["data"]),
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
         )
 
         # Act
@@ -344,16 +369,14 @@ class TestKnowledgeRetrievalNode:
         }
 
         # Mock retrieval to raise RateLimitExceededError
-        mock_rag_retrieval.knowledge_retrieval.side_effect = RateLimitExceededError(
-            "knowledge base request rate limit exceeded"
-        )
+        mock_rag_retrieval.error = RateLimitExceededError("knowledge base request rate limit exceeded")
 
         node = KnowledgeRetrievalNode(
-            retrieval=mock_rag_retrieval,
             node_id=node_id,
             data=KnowledgeRetrievalNodeData.model_validate(config["data"]),
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
         )
 
         # Act
@@ -385,14 +408,14 @@ class TestKnowledgeRetrievalNode:
         }
 
         # Mock retrieval to raise generic exception
-        mock_rag_retrieval.knowledge_retrieval.side_effect = Exception("Unexpected error")
+        mock_rag_retrieval.error = Exception("Unexpected error")
 
         node = KnowledgeRetrievalNode(
-            retrieval=mock_rag_retrieval,
             node_id=node_id,
             data=KnowledgeRetrievalNodeData.model_validate(config["data"]),
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
         )
 
         # Act
@@ -428,7 +451,7 @@ class TestKnowledgeRetrievalNode:
         assert mapping[f"{node_id}.queryAttachment"] == ["start", "attachments"]
 
 
-class TestFetchDatasetRetriever:
+class TestRetrieve:
     """
     Test suite for _fetch_dataset_retriever method.
     """
@@ -463,26 +486,26 @@ class TestFetchDatasetRetriever:
 
         # Mock retrieval response
         mock_source = _source()
-        mock_rag_retrieval.knowledge_retrieval.return_value = [mock_source]
+        mock_rag_retrieval.result = KnowledgeRetrievalResult(sources=[mock_source], usage=LLMUsage.empty_usage())
 
         node_id = str(uuid.uuid4())
         config = {"id": node_id, "data": node_data.model_dump()}
 
         node = KnowledgeRetrievalNode(
-            retrieval=mock_rag_retrieval,
             node_id=node_id,
             data=KnowledgeRetrievalNodeData.model_validate(config["data"]),
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
         )
 
         # Act
-        results, usage = node._fetch_dataset_retriever(node_data=node_data, variables=variables)
+        result = node._retrieve(node_data=node_data, variables=variables)
 
         # Assert
-        assert len(results) == 1
-        assert isinstance(usage, LLMUsage)
-        assert mock_rag_retrieval.knowledge_retrieval.called
+        assert len(result.sources) == 1
+        assert isinstance(result.usage, LLMUsage)
+        assert bool(mock_rag_retrieval.requests)
 
     def test_fetch_dataset_retriever_multiple_mode_with_reranking(
         self,
@@ -497,7 +520,7 @@ class TestFetchDatasetRetriever:
         variables = {"query": query}
 
         # Mock retrieval response
-        mock_rag_retrieval.knowledge_retrieval.return_value = []
+        mock_rag_retrieval.result = KnowledgeRetrievalResult(sources=[], usage=LLMUsage.empty_usage())
 
         node_id = str(uuid.uuid4())
         config = {
@@ -506,24 +529,23 @@ class TestFetchDatasetRetriever:
         }
 
         node = KnowledgeRetrievalNode(
-            retrieval=mock_rag_retrieval,
             node_id=node_id,
             data=KnowledgeRetrievalNodeData.model_validate(config["data"]),
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
         )
 
         # Act
-        results, usage = node._fetch_dataset_retriever(node_data=sample_node_data, variables=variables)
+        result = node._retrieve(node_data=sample_node_data, variables=variables)
 
         # Assert
-        assert isinstance(results, list)
-        assert isinstance(usage, LLMUsage)
-        assert mock_rag_retrieval.knowledge_retrieval.called
+        assert isinstance(result.sources, list)
+        assert isinstance(result.usage, LLMUsage)
+        assert bool(mock_rag_retrieval.requests)
 
         # Verify reranking parameters via request object
-        call_args = mock_rag_retrieval.knowledge_retrieval.call_args
-        request = call_args[1]["request"]
+        request, _ = mock_rag_retrieval.requests[-1]
         assert request.reranking_enable is True
         assert request.reranking_mode == "reranking_model"
 
@@ -552,7 +574,7 @@ class TestFetchDatasetRetriever:
         )
 
         # Mock retrieval response
-        mock_rag_retrieval.knowledge_retrieval.return_value = []
+        mock_rag_retrieval.result = KnowledgeRetrievalResult(sources=[], usage=LLMUsage.empty_usage())
 
         node_id = str(uuid.uuid4())
         config = {
@@ -561,23 +583,22 @@ class TestFetchDatasetRetriever:
         }
 
         node = KnowledgeRetrievalNode(
-            retrieval=mock_rag_retrieval,
             node_id=node_id,
             data=KnowledgeRetrievalNodeData.model_validate(config["data"]),
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
         )
 
         # Act
-        results, usage = node._fetch_dataset_retriever(node_data=node_data, variables=variables)
+        result = node._retrieve(node_data=node_data, variables=variables)
 
         # Assert
-        assert isinstance(results, list)
-        assert mock_rag_retrieval.knowledge_retrieval.called
+        assert isinstance(result.sources, list)
+        assert bool(mock_rag_retrieval.requests)
 
         # Verify reranking is disabled
-        call_args = mock_rag_retrieval.knowledge_retrieval.call_args
-        request = call_args[1]["request"]
+        request, _ = mock_rag_retrieval.requests[-1]
         assert request.reranking_enable is False
 
     def test_resolve_metadata_filtering_conditions_templates(
@@ -602,11 +623,11 @@ class TestFetchDatasetRetriever:
         mock_graph_runtime_state.variable_pool.add(["start", "query"], StringSegment(value="readme"))
 
         node = KnowledgeRetrievalNode(
-            retrieval=mock_rag_retrieval,
             node_id=node_id,
             data=KnowledgeRetrievalNodeData.model_validate(config["data"]),
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
         )
 
         conditions = MetadataFilteringCondition(
@@ -664,20 +685,19 @@ class TestFetchDatasetRetriever:
         node_id = str(uuid.uuid4())
         config = {"id": node_id, "data": node_data.model_dump()}
         node = KnowledgeRetrievalNode(
-            retrieval=mock_rag_retrieval,
             node_id=node_id,
             data=KnowledgeRetrievalNodeData.model_validate(config["data"]),
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
         )
 
-        mock_rag_retrieval.knowledge_retrieval.return_value = []
+        mock_rag_retrieval.result = KnowledgeRetrievalResult(sources=[], usage=LLMUsage.empty_usage())
 
         # Act
-        node._fetch_dataset_retriever(node_data=node_data, variables=variables)
+        node._retrieve(node_data=node_data, variables=variables)
 
         # Assert the passed request has resolved value
-        call_args = mock_rag_retrieval.knowledge_retrieval.call_args
-        request = call_args[1]["request"]
+        request, _ = mock_rag_retrieval.requests[-1]
         assert request.metadata_filtering_conditions is not None
         assert request.metadata_filtering_conditions.conditions[0].value == "readme"

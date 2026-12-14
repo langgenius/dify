@@ -12,10 +12,10 @@ from sqlalchemy import event, inspect, update
 from sqlalchemy.orm import Session, sessionmaker
 
 import services.app_generate_service as generation_module
+from core.app.apps import message_based_app_generator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from enums import DeploymentEdition
-from extensions.application_services.workflow import WorkflowExecutionDependencies
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from libs.broadcast_channel.redis.streams_channel import (
@@ -27,13 +27,11 @@ from models import Account, App, AppMode, AppModelConfig, Conversation, Workflow
 from models.enums import ConversationFromSource
 from models.workflow import WorkflowType
 from services.account_errors import AccountNotFoundError
-from services.app.generation.runtime import AppGenerationRuntime
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.errors.conversation import ConversationNotExistsError
 from services.installed_app_generation_adapters import AppGenerateServiceRuntime
 from services.installed_app_generation_service import GenerationResponse
-from services.workflow.execution.adapters import response_stream
-from services.workflow.variable_contracts import WorkflowExecutionVariables
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 _ARGS: dict[str, object] = {"inputs": {"count": 0}, "query": "hello", "auto_generate_name": False}
 _WORKFLOW_ARGS: dict[str, object] = {"inputs": {"count": 0}, "files": []}
@@ -43,6 +41,7 @@ _MESSAGE_ID = str(uuid4())
 @dataclass
 class _RuntimeHarness:
     runtime: AppGenerateServiceRuntime
+    app_generation: generation_module.AppGenerateService
     app_id: str
     account_id: str
     closed_sessions: list[Session]
@@ -50,12 +49,7 @@ class _RuntimeHarness:
 
 
 @pytest.fixture
-def harness(
-    sqlite_session_factory: sessionmaker[Session],
-    *,
-    workflow_variables: WorkflowExecutionVariables,
-    workflow_runtime: WorkflowExecutionDependencies,
-) -> _RuntimeHarness:
+def harness(sqlite_session_factory: sessionmaker[Session]) -> _RuntimeHarness:
     with sqlite_session_factory.begin() as session:
         app = App(
             tenant_id=str(uuid4()), name="Original app", mode=AppMode.COMPLETION, enable_site=True, enable_api=True
@@ -83,14 +77,17 @@ def harness(
     def record_commit(session: Session) -> None:
         committed_sessions.append(session)
 
+    app_generation = generation_module.AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
     return _RuntimeHarness(
-        AppGenerateServiceRuntime(
-            session_factory=cast(sessionmaker[Session], factory), variables=workflow_variables, runtime=workflow_runtime
+        runtime=AppGenerateServiceRuntime(
+            session_factory=cast(sessionmaker[Session], factory),
+            app_generation=app_generation,
         ),
-        app.id,
-        account.id,
-        closed_sessions,
-        committed_sessions,
+        app_generation=app_generation,
+        app_id=app.id,
+        account_id=account.id,
+        closed_sessions=closed_sessions,
+        committed_sessions=committed_sessions,
     )
 
 
@@ -123,10 +120,8 @@ def _patch_generation(
         assert streaming is expected_streaming
         return generate(session)
 
-    def boundary_generate(
+    def legacy_generate(
         *,
-        variables: WorkflowExecutionVariables,
-        runtime: AppGenerationRuntime,
         session: Session,
         app_model: App,
         user: Account,
@@ -134,15 +129,13 @@ def _patch_generation(
         invoke_from: InvokeFrom,
         streaming: bool,
     ) -> GenerationResponse | Generator[Mapping[str, object] | str]:
-        assert runtime is harness.runtime._runtime
-        assert variables is harness.runtime._variables
         assert args == _ARGS
         return assert_context(
             session=session, app_model=app_model, user=user, invoke_from=invoke_from, streaming=streaming
         )
 
     expected_streaming = streaming
-    monkeypatch.setattr(generation_module.AppGenerateService, "generate", boundary_generate)
+    monkeypatch.setattr(harness.app_generation, "generate", legacy_generate)
 
 
 def _invoke_generation(
@@ -270,7 +263,7 @@ def test_missing_runtime_entities_keep_precise_errors_and_do_not_enter_generatio
     def unexpected_generation(**_kwargs: object) -> GenerationResponse:
         pytest.fail("Missing app or account must not reach generation")
 
-    monkeypatch.setattr(generation_module.AppGenerateService, "generate", unexpected_generation)
+    monkeypatch.setattr(harness.app_generation, "generate", unexpected_generation)
     app_id = str(uuid4()) if missing == "app" else harness.app_id
     account_id = str(uuid4()) if missing == "account" else harness.account_id
     error_type = AppDefinitionUnavailableError if missing == "app" else AccountNotFoundError
@@ -581,7 +574,7 @@ def test_workflow_dispatch_starts_task_after_subscription_with_runtime_session_c
     close = mocker.spy(_StreamsSubscription, "close")
 
     def activate_subscription(subscription: _StreamsSubscription) -> None:
-        assert len(set(harness.closed_sessions)) == 2
+        assert len(harness.closed_sessions) == 2
         assert all(not session.in_transaction() for session in harness.closed_sessions)
         if not transport_events:
             transport_events.append("subscribe")
@@ -591,12 +584,12 @@ def test_workflow_dispatch_starts_task_after_subscription_with_runtime_session_c
     start_listener = mocker.patch.object(
         _StreamsSubscription, "_start_if_needed", autospec=True, side_effect=activate_subscription
     )
-    monkeypatch.setattr(response_stream, "get_pubsub_broadcast_channel", lambda: channel)
+    monkeypatch.setattr(message_based_app_generator, "get_pubsub_broadcast_channel", lambda: channel)
     submitted: list[generation_module.AppExecutionParams] = []
 
     def enqueue(payload_json: str) -> None:
         assert transport_events == ["subscribe"]
-        assert len(set(harness.closed_sessions)) == 2
+        assert len(harness.closed_sessions) == 2
         assert all(not session.in_transaction() for session in harness.closed_sessions)
         submitted.append(generation_module.AppExecutionParams.model_validate_json(payload_json))
         transport_events.append("enqueue")
@@ -606,7 +599,7 @@ def test_workflow_dispatch_starts_task_after_subscription_with_runtime_session_c
     result = _generate_workflow(harness, sqlite_session_factory, args)
 
     assert isinstance(result, RateLimitGenerator)
-    assert len(set(harness.closed_sessions)) == 2
+    assert len(harness.closed_sessions) == 2
     assert harness.committed_sessions == [harness.closed_sessions[1]]
     assert submitted == []
     prepare.assert_called_once()
@@ -666,7 +659,7 @@ def test_unpublished_workflow_raises_before_subscription_or_task_creation(
     redis, commands = redis_transport
     channel = StreamsBroadcastChannel(redis._require_client())
     topic = mocker.spy(channel, "topic")
-    monkeypatch.setattr(response_stream, "get_pubsub_broadcast_channel", lambda: channel)
+    monkeypatch.setattr(message_based_app_generator, "get_pubsub_broadcast_channel", lambda: channel)
     enqueue = MagicMock()
     monkeypatch.setattr(generation_module.workflow_based_app_execution_task, "delay", enqueue)
 
@@ -674,7 +667,7 @@ def test_unpublished_workflow_raises_before_subscription_or_task_creation(
         _generate_workflow(harness, sqlite_session_factory, _WORKFLOW_ARGS)
 
     assert type(raised.value) is ValueError
-    assert len(set(harness.closed_sessions)) == 2
+    assert len(harness.closed_sessions) == 2
     assert all(not session.in_transaction() for session in harness.closed_sessions)
     assert harness.committed_sessions == []
     topic.assert_not_called()

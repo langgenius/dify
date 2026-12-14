@@ -1,10 +1,14 @@
 """Compose RBAC use cases with the existing workspace, app and dataset repositories."""
 
 from dataclasses import dataclass
+from functools import partial
+
+from sqlalchemy.orm import Session, sessionmaker
 
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.api_token_service import ApiTokenCache
 from services.enterprise import rbac_service as enterprise
 from services.rbac.gateways import (
     CeleryAccessInitializer,
@@ -26,6 +30,17 @@ class RBACServices:
     members: MemberService
     resources: ResourceAccessService
     queries: ResourceQueryService
+
+
+def build_rbac_resource_queries(*, database_client: sessionmaker[Session]) -> ResourceQueryService:
+    """Bind resource metadata reads to the native caller's short read sessions."""
+    return ResourceQueryService(
+        apps=ConsoleAppRepository(session_factory=database_client),
+        datasets=SQLAlchemyDatasetRepository(
+            session_factory=database_client,
+            revoke_keys_after_commit=partial(ApiTokenCache.delete_after_commit, scope="dataset"),
+        ),
+    )
 
 
 def build_rbac_services(

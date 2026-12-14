@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Generator, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -17,7 +17,8 @@ from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import MessageCompleted, TraceCorrelation, TraceEvent
 from sqlalchemy import Engine as _easy_ui_based_generate_task_pipeline_Engine
 from sqlalchemy import event
-from sqlalchemy.orm import Session
+from sqlalchemy.engine import Engine as _easy_ui_message_end_files_Engine
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import (
     AppAdditionalFeatures,
@@ -61,23 +62,21 @@ from core.app.entities.task_entities import (
     PingStreamResponse,
     StreamEvent,
 )
+from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
 from core.base.tts import AppGeneratorTTSPublisher, AudioTrunk
-from core.entities.provider_entities import CustomProviderConfiguration
-from core.model_manager import ModelInstance
 from core.moderation.output_moderation import ModerationRule, OutputModeration
-from extensions import ext_redis
+from extensions.ext_redis import RedisClientWrapper
 from extensions.storage.storage_type import StorageType
+from fields.conversation_fields import AgentThought
 from graphon.file import FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.llm_entities import LLMResult as RuntimeLLMResult
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, TextPromptMessageContent
 from models.enums import ConversationFromSource, CreatorUserRole
-from models.model import App, AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
-from repositories.app.generation_repository import AppGenerationRepository
-from services.app.generation.adapters.message_pipeline import EasyUIBasedGenerateTaskPipeline
-from services.errors.message import MessageNotExistsError
+from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
+from repositories.message_projection import snapshot_agent_thought
 from tests.helpers.unit.core.model_fixtures import make_model_config
-from tests.helpers.unit.model_factories import make_app, make_conversation, make_message, make_upload_file
+from tests.helpers.unit.model_factories import make_upload_file
 
 
 class _QueueManager(AppQueueManager):
@@ -232,7 +231,6 @@ class TestEasyUiBasedGenerateTaskPipelineCases:
         @pytest.fixture
         def pipeline(
             self,
-            app_records,
             application_generate_entity,
             queue_manager,
             conversation,
@@ -242,7 +240,6 @@ class TestEasyUiBasedGenerateTaskPipelineCases:
         ):
             """Create an EasyUIBasedGenerateTaskPipeline instance with mocked dependencies."""
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=application_generate_entity,
                 queue_manager=queue_manager,
                 conversation=conversation,
@@ -359,7 +356,9 @@ class TestEasyUiBasedGenerateTaskPipelineCases:
             # Assert
             assert len(responses) == 1
             assert task_state.llm_result == result
-            assert "session" not in pipeline._save_message.call_args.kwargs
+            session = pipeline._save_message.call_args.kwargs["session"]
+            assert isinstance(session, Session)
+            assert committed_sessions == [session]
             pipeline._message_end_to_stream_response.assert_called_once()
 
         def test_error_event(self, pipeline, committed_sessions):
@@ -379,8 +378,12 @@ class TestEasyUiBasedGenerateTaskPipelineCases:
 
             # Assert
             assert len(responses) == 1
-            assert len(committed_sessions) == 1
-            pipeline.handle_error.assert_called_once_with(event=error_event)
+            session = pipeline.handle_error.call_args.kwargs["session"]
+            assert isinstance(session, Session)
+            assert committed_sessions == [session]
+            pipeline.handle_error.assert_called_once_with(
+                event=error_event, session=session, message_id="test-message-id"
+            )
             pipeline.error_to_stream_response.assert_called_once()
 
         def test_ping_event(self, pipeline):
@@ -449,7 +452,6 @@ class TestEasyUiBasedGenerateTaskPipelineCases:
             application_generate_entity: ChatAppGenerateEntity,
             committed_sessions: list[Session],
             monkeypatch: pytest.MonkeyPatch,
-            sqlite_session: Session,
         ) -> None:
             """The message trace is reported only after the saved message is committed."""
             recorder = _CommitCountTraceRecorder(committed_sessions)
@@ -463,41 +465,13 @@ class TestEasyUiBasedGenerateTaskPipelineCases:
                 ),
             )
             queue_manager.messages = [queue_message(QueueMessageEndEvent(llm_result=None))]
-            sqlite_session.add_all(
-                [
-                    make_app(app_id="test-app-id", tenant_id="test-tenant-id"),
-                    make_conversation(
-                        conversation_id="test-conversation-id",
-                        app_id="test-app-id",
-                        from_source=ConversationFromSource.API,
-                    ),
-                    make_message(
-                        message_id="test-message-id",
-                        app_id="test-app-id",
-                        conversation_id="test-conversation-id",
-                        query="hello",
-                        answer="",
-                        message=[],
-                        from_source=ConversationFromSource.API,
-                    ),
-                ]
-            )
-            sqlite_session.commit()
-            committed_sessions.clear()
+            saved_sessions: list[Session] = []
+            monkeypatch.setattr(pipeline, "_save_message", lambda *, session: saved_sessions.append(session))
 
-            notifications: list[str] = []
-
-            def notify(message: Message, *, application_generate_entity: ChatAppGenerateEntity) -> None:
-                """Observe the signal boundary after the repository commit."""
-                assert len(committed_sessions) == 1
-                notifications.append(message.id)
-
-            monkeypatch.setattr("services.app.generation.adapters.message_pipeline.message_was_created.send", notify)
             responses = list(pipeline._process_stream_response(publisher=None))
 
             assert isinstance(responses[-1], MessageEndStreamResponse)
-            assert notifications == ["test-message-id"]
-            assert len(committed_sessions) == 1
+            assert committed_sessions == saved_sessions
             assert [event.payload for event in recorder.events] == [
                 MessageCompleted(message_id="test-message-id", conversation_id="test-conversation-id")
             ]
@@ -546,7 +520,6 @@ class TestEasyUiBasedGenerateTaskPipelineCases:
 class _DummyModelConf:
     def __init__(self) -> None:
         self.model = "mock"
-        self.mode = "chat"
 
 
 class _UnknownQueueEvent:
@@ -795,7 +768,6 @@ def _make_entity(entity_cls, app_mode: AppMode):
 
 
 def _make_pipeline(
-    app_records,
     entity_cls: type[ChatAppGenerateEntity] | type[CompletionAppGenerateEntity] = ChatAppGenerateEntity,
     app_mode: AppMode = AppMode.CHAT,
     *,
@@ -803,7 +775,6 @@ def _make_pipeline(
 ) -> tuple[EasyUIBasedGenerateTaskPipeline, _FakeQueueManager]:
     queue_manager = _FakeQueueManager()
     pipeline = EasyUIBasedGenerateTaskPipeline(
-        records=app_records,
         application_generate_entity=_make_entity(entity_cls, app_mode),
         queue_manager=queue_manager,
         conversation=_make_conversation(app_mode),
@@ -820,18 +791,44 @@ def _set_queue_events(
     cast(_FakeQueueManager, pipeline.queue_manager).set_events(list(events))
 
 
+@pytest.mark.parametrize(
+    ("app_mode", "invoke_from", "enabled", "expected"),
+    [
+        (AppMode.CHAT, InvokeFrom.WEB_APP, True, True),
+        (AppMode.CHAT, InvokeFrom.WEB_APP, False, False),
+        (AppMode.CHAT, InvokeFrom.SERVICE_API, True, False),
+        (AppMode.CHAT, InvokeFrom.DEBUGGER, True, False),
+        (AppMode.CHAT, InvokeFrom.EXPLORE, True, False),
+        (AppMode.AGENT, InvokeFrom.WEB_APP, True, False),
+        (AppMode.AGENT_CHAT, InvokeFrom.WEB_APP, True, False),
+        (AppMode.COMPLETION, InvokeFrom.WEB_APP, True, False),
+    ],
+)
+def test_web_chat_ownership_check_uses_original_execution_metadata(
+    app_mode: AppMode,
+    invoke_from: InvokeFrom,
+    enabled: bool,
+    expected: bool,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(WEBAPP_ACCOUNT_PASSPORT_ENABLED=enabled)
+    pipeline, _queue = _make_pipeline(app_mode=app_mode)
+    pipeline._application_generate_entity.invoke_from = invoke_from
+
+    assert pipeline._requires_web_chat_ownership_check() is expected
+
+
 def _set_method(obj: object, name: str, value: object) -> None:
     object.__setattr__(obj, name, value)
 
 
 class TestEasyUiBasedGenerateTaskPipelineCoreCases:
     class TestEasyUiBasedGenerateTaskPipeline:
-        def test_to_blocking_response_chat(self, app_records):
+        def test_to_blocking_response_chat(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
 
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -847,12 +844,11 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
 
             assert response.data.answer == "answer"
 
-        def test_to_blocking_response_completion(self, app_records):
+        def test_to_blocking_response_completion(self):
             conversation = _make_conversation(AppMode.COMPLETION)
             message = _make_message()
 
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(CompletionAppGenerateEntity, AppMode.COMPLETION),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -868,12 +864,11 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
 
             assert response.data.answer == "answer"
 
-        def test_listen_audio_msg_returns_none_when_no_publisher(self, app_records):
+        def test_listen_audio_msg_returns_none_when_no_publisher(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
 
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -883,12 +878,11 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
 
             assert pipeline._listen_audio_msg(publisher=None, task_id="task") is None
 
-        def test_process_stream_response_handles_chunks_and_end(self, app_records, monkeypatch: pytest.MonkeyPatch):
+        def test_process_stream_response_handles_chunks_and_end(self, monkeypatch: pytest.MonkeyPatch):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
 
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -933,6 +927,24 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             _set_method(pipeline, "_message_end_to_stream_response", _message_end)
             _set_method(pipeline, "_save_message", lambda **kwargs: None)
 
+            class _Session:
+                def __init__[**P](self, *args: P.args, **kwargs: P.kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def commit(self):
+                    return None
+
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.session_factory.create_session",
+                lambda: _Session(),
+            )
+
             responses = list(pipeline._process_stream_response(publisher=None))
 
             message_response = next(item for item in responses if isinstance(item, MessageStreamResponse))
@@ -943,12 +955,11 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert isinstance(responses[-1], MessageEndStreamResponse)
             assert pipeline._task_state.llm_result.message.content == "done"
 
-        def test_handle_output_moderation_chunk_directs_output(self, app_records):
+        def test_handle_output_moderation_chunk_directs_output(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
 
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -967,29 +978,30 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             events = cast(_FakeQueueManager, pipeline.queue_manager).published_events
             assert events == []
 
-        def test_handle_stop_updates_usage(self, app_records, monkeypatch: pytest.MonkeyPatch):
-            """Stopping with a real LLM configuration records estimated prompt and completion usage."""
+        def test_handle_stop_updates_usage(self, monkeypatch: pytest.MonkeyPatch):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
 
-            model_conf = make_model_config(provider="test-provider", model="mock", mode="chat")
-            model_conf.provider_model_bundle.configuration.custom_configuration.provider = CustomProviderConfiguration(
-                credentials={}
-            )
+            class _ModelType:
+                def calc_response_usage(self, model, credentials, prompt_tokens, completion_tokens):
+                    return LLMUsage.from_metadata(
+                        {
+                            "prompt_tokens": prompt_tokens,
+                            "completion_tokens": completion_tokens,
+                        }
+                    )
 
-            def calc_response_usage(model, credentials, prompt_tokens, completion_tokens):
-                """Return usage for the supplied estimates without calling a model provider."""
-                return LLMUsage.from_metadata({"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens})
-
-            monkeypatch.setattr(
-                model_conf.provider_model_bundle.model_type_instance, "calc_response_usage", calc_response_usage
-            )
+            class _ModelConf:
+                def __init__(self) -> None:
+                    self.model = "mock"
+                    self.credentials = {}
+                    self.provider_model_bundle = _ProviderModelBundle(model_type_instance=_ModelType())
 
             app_config = _make_app_config(AppMode.CHAT)
             application_generate_entity = ChatAppGenerateEntity.model_construct(
                 task_id="task",
                 app_config=app_config,
-                model_conf=model_conf,
+                model_conf=_ModelConf(),
                 file_upload_config=None,
                 conversation_id=None,
                 inputs={},
@@ -1005,7 +1017,6 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             )
 
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=application_generate_entity,
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1017,24 +1028,29 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
 
             calls: list[int] = []
 
-            def get_llm_num_tokens(self, messages):
-                """Return deterministic estimates for the prompt followed by the answer."""
-                calls.append(1)
-                return 10 if len(calls) == 1 else 5
+            class _FakeModelInstance:
+                def __init__(self, provider_model_bundle, model):
+                    pass
 
-            monkeypatch.setattr(ModelInstance, "get_llm_num_tokens", get_llm_num_tokens)
+                def get_llm_num_tokens(self, messages):
+                    calls.append(1)
+                    return 10 if len(calls) == 1 else 5
+
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.ModelInstance",
+                _FakeModelInstance,
+            )
 
             pipeline._handle_stop(QueueStopEvent(stopped_by=QueueStopEvent.StopBy.USER_MANUAL))
 
             assert pipeline._task_state.llm_result.usage.prompt_tokens == 10
             assert pipeline._task_state.llm_result.usage.completion_tokens == 5
 
-        def test_record_files_builds_file_payloads(self, app_records, monkeypatch: pytest.MonkeyPatch):
+        def test_record_files_builds_file_payloads(self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
 
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1073,6 +1089,9 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 )
             ]
 
+            sqlite_session.add_all([*message_files, *upload_files])
+            sqlite_session.commit()
+
             signed_upload_file_ids: list[str] = []
             signed_tool_files: list[tuple[str, str]] = []
 
@@ -1093,9 +1112,6 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 _sign_tool_file,
             )
 
-            monkeypatch.setattr(
-                app_records, "message_files", lambda identity: (message_files, {file.id: file for file in upload_files})
-            )
             response = pipeline._message_end_to_stream_response()
             files = response.files
 
@@ -1130,14 +1146,11 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert signed_upload_file_ids == ["upload-1"]
             assert signed_tool_files == [("file", ".bin")]
 
-        def test_process_stream_response_handles_annotation_and_error(
-            self, app_records, monkeypatch: pytest.MonkeyPatch
-        ):
+        def test_process_stream_response_handles_annotation_and_error(self, monkeypatch: pytest.MonkeyPatch):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
 
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1178,13 +1191,31 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             _set_method(
                 pipeline._message_cycle_manager,
                 "handle_annotation_reply",
-                lambda event: _AnnotationReply(content="annotated"),
+                lambda event, session: _AnnotationReply(content="annotated"),
             )
             _set_method(pipeline, "_agent_thought_to_stream_response", _agent_thought_response)
             _set_method(pipeline._message_cycle_manager, "message_file_to_stream_response", _file_response)
             _set_method(pipeline, "_agent_message_to_stream_response", _agent_message_response)
             _set_method(pipeline, "handle_error", lambda **kwargs: ValueError("boom"))
             _set_method(pipeline, "error_to_stream_response", lambda err: ErrorStreamResponse(task_id="task", err=err))
+
+            class _Session:
+                def __init__[**P](self, *args: P.args, **kwargs: P.kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def commit(self):
+                    return None
+
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.session_factory.create_session",
+                lambda: _Session(),
+            )
 
             responses = list(pipeline._process_stream_response(publisher=None))
 
@@ -1198,16 +1229,13 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert isinstance(responses[-1].err, ValueError)
             assert pipeline._task_state.llm_result.message.content == "annotated"
 
-        def test_process_stream_response_error_event_emits_message_trace_after_commit(
-            self, app_records, monkeypatch: pytest.MonkeyPatch
-        ):
+        def test_process_stream_response_error_event_emits_message_trace_after_commit(self) -> None:
             timeline: list[str] = []
             recorder = _TimelineTraceRecorder(timeline)
             application_generate_entity = _make_entity(ChatAppGenerateEntity, AppMode.CHAT)
             application_generate_entity.trace_scope = _trace_scope(recorder)
 
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=application_generate_entity,
                 queue_manager=_FakeQueueManager(),
                 conversation=_make_conversation(AppMode.CHAT),
@@ -1228,15 +1256,54 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 MessageCompleted(message_id="msg", conversation_id="conv")
             ]
 
+        @pytest.mark.parametrize("repeated", [False, True])
+        def test_classic_thought_keeps_public_json_projections(self, sqlite_session: Session, repeated: bool) -> None:
+            pipeline, _ = _make_pipeline()
+            thought = _agent_thought()
+            thought.tool = "search;search" if repeated else "search"
+            thought.tool_input = '{"search": {"query": ["JS"]}}'
+            thought.observation = '{"search": "result"}'
+            thought.tool_labels_str = '{"search": {"en_US": "Search"}}'
+            thought.tool_meta_str = '{"search": {"time_cost": 1}}'
+            if repeated:
+                thought.tool_process_data = json.dumps(
+                    {
+                        "fc_tool_calls_v1": [
+                            {
+                                "tool_name": "search",
+                                "tool_call_id": call_id,
+                                "input": {"query": [query]},
+                                "output": output,
+                                "meta": {"time_cost": 1},
+                            }
+                            for call_id, query, output in [("one", "Python", "first"), ("two", "JS", "result")]
+                        ]
+                    }
+                )
+            sqlite_session.add(thought)
+            sqlite_session.commit()
+            response = pipeline._agent_thought_to_stream_response(QueueAgentThoughtEvent(agent_thought_id=thought.id))
+            assert response is not None
+            for payload in (
+                response.model_dump(mode="json"),
+                AgentThought.model_validate(thought).model_dump(mode="json"),
+                AgentThought.model_validate(snapshot_agent_thought(thought)).model_dump(mode="json"),
+            ):
+                assert payload["tool"] == thought.tool
+                assert payload["tool_input"] == '{"search": {"query": ["JS"]}}'
+                assert payload["observation"] == '{"search": "result"}'
+                assert payload["tool_labels"] == {"search": {"en_US": "Search"}}
+                assert {"tool_process_data", "tool_meta", "ordered_tool_calls", "tool_activity"}.isdisjoint(payload)
+                assert "fc_tool_calls_v1" not in json.dumps(payload)
+
         @pytest.mark.parametrize("metadata_kind", ["legacy", "quota", "invalid"])
         def test_agent_thought_to_stream_response_returns_payload(
-            self, app_records, monkeypatch: pytest.MonkeyPatch, metadata_kind: str
+            self, monkeypatch: pytest.MonkeyPatch, metadata_kind: str
         ) -> None:
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
 
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1269,7 +1336,24 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             elif metadata_kind == "invalid":
                 agent_thought.tool_meta_str = json.dumps({AGENT_TOOL_ACTIVITY_META_KEY: {"status": "success"}})
 
-            monkeypatch.setattr(app_records, "agent_thought", lambda identity, thought_id: agent_thought)
+            class _Session:
+                def __init__[**P](self, *args: P.args, **kwargs: P.kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def scalar(self, *args, **kwargs):
+                    return agent_thought
+
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.session_factory.create_session",
+                lambda: _Session(),
+            )
+
             response = pipeline._agent_thought_to_stream_response(QueueAgentThoughtEvent(agent_thought_id="thought"))
 
             assert response is not None
@@ -1281,14 +1365,11 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             if metadata_kind != "quota":
                 assert "tool_activity" not in serialized
 
-        def test_agent_thought_to_stream_response_normalizes_null_display_fields(
-            self, app_records, monkeypatch: pytest.MonkeyPatch
-        ):
+        def test_agent_thought_to_stream_response_normalizes_null_display_fields(self, monkeypatch: pytest.MonkeyPatch):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
 
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1304,7 +1385,23 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             agent_thought.tool_input = None
             agent_thought.message_files = None
 
-            monkeypatch.setattr(app_records, "agent_thought", lambda identity, thought_id: agent_thought)
+            class _Session:
+                def __init__(self, *args, **kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def scalar(self, *args, **kwargs):
+                    return agent_thought
+
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.session_factory.create_session",
+                lambda: _Session(),
+            )
             response = pipeline._agent_thought_to_stream_response(QueueAgentThoughtEvent(agent_thought_id="thought"))
 
             assert response is not None
@@ -1314,11 +1411,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert response.tool_input == ""
             assert response.model_dump(mode="json")["message_files"] == []
 
-        def test_process_routes_to_stream_and_starts_conversation_name_generation(self, app_records):
+        def test_process_routes_to_stream_and_starts_conversation_name_generation(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1340,11 +1436,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 conversation_id="conv", query="hello", message_id="msg"
             )
 
-        def test_process_routes_to_blocking_for_completion_mode(self, app_records):
+        def test_process_routes_to_blocking_for_completion_mode(self):
             conversation = _make_conversation(AppMode.COMPLETION)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(CompletionAppGenerateEntity, AppMode.COMPLETION),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1364,11 +1459,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert result == "blocking"
             pipeline._message_cycle_manager.generate_conversation_name.assert_not_called()
 
-        def test_to_blocking_response_raises_error_stream_exception(self, app_records):
+        def test_to_blocking_response_raises_error_stream_exception(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1382,11 +1476,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             with pytest.raises(ValueError, match="stream error"):
                 pipeline._to_blocking_response(_gen())
 
-        def test_to_blocking_response_raises_when_generator_ends_without_message_end(self, app_records):
+        def test_to_blocking_response_raises_when_generator_ends_without_message_end(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1400,11 +1493,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             with pytest.raises(RuntimeError, match="queue listening stopped unexpectedly"):
                 pipeline._to_blocking_response(_gen())
 
-        def test_to_stream_response_wraps_completion_stream_events(self, app_records):
+        def test_to_stream_response_wraps_completion_stream_events(self):
             conversation = _make_conversation(AppMode.COMPLETION)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(CompletionAppGenerateEntity, AppMode.COMPLETION),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1420,11 +1512,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert isinstance(response, CompletionAppStreamResponse)
             assert response.message_id == "msg"
 
-        def test_to_stream_response_wraps_chat_stream_events(self, app_records):
+        def test_to_stream_response_wraps_chat_stream_events(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1440,11 +1531,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert isinstance(response, ChatbotAppStreamResponse)
             assert response.conversation_id == "conv"
 
-        def test_listen_audio_msg_returns_audio_response_for_non_finish_audio(self, app_records):
+        def test_listen_audio_msg_returns_audio_response_for_non_finish_audio(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1461,11 +1551,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert isinstance(response, MessageAudioStreamResponse)
             assert response.audio == "abc"
 
-        def test_listen_audio_msg_returns_none_for_finish_audio(self, app_records):
+        def test_listen_audio_msg_returns_none_for_finish_audio(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1479,11 +1568,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
 
             assert pipeline._listen_audio_msg(publisher=publisher, task_id="task") is None
 
-        def test_wrapper_process_stream_response_without_tts_publisher(self, app_records):
+        def test_wrapper_process_stream_response_without_tts_publisher(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1497,7 +1585,7 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
 
             assert responses == [payload]
 
-        def test_wrapper_process_stream_response_with_tts_publisher(self, app_records, monkeypatch: pytest.MonkeyPatch):
+        def test_wrapper_process_stream_response_with_tts_publisher(self, monkeypatch: pytest.MonkeyPatch):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             entity = _make_entity(ChatAppGenerateEntity, AppMode.CHAT)
@@ -1505,7 +1593,6 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 "text_to_speech": {"autoPlay": "enabled", "enabled": True, "voice": "v", "language": "en"}
             }
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=entity,
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1530,7 +1617,7 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             _set_method(pipeline, "_listen_audio_msg", lambda publisher, task_id: next(audio_calls))
             _set_method(pipeline, "_process_stream_response", lambda publisher: iter([payload]))
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.AppGeneratorTTSPublisher",
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.AppGeneratorTTSPublisher",
                 lambda tenant_id, voice, language, app_type: _Publisher(),
             )
 
@@ -1541,9 +1628,7 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert isinstance(responses[-1], MessageAudioEndStreamResponse)
             assert "audio_type" not in responses[-1].model_dump()
 
-        def test_wrapper_process_stream_response_waits_for_the_audio_terminal(
-            self, app_records, monkeypatch: pytest.MonkeyPatch
-        ):
+        def test_wrapper_process_stream_response_waits_for_the_audio_terminal(self, monkeypatch: pytest.MonkeyPatch):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             entity = _make_entity(ChatAppGenerateEntity, AppMode.CHAT)
@@ -1551,7 +1636,6 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 "text_to_speech": {"autoPlay": "enabled", "enabled": True, "voice": "v", "language": "en"}
             }
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=entity,
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1575,7 +1659,7 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
 
             _set_method(pipeline, "_process_stream_response", lambda publisher: iter([]))
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.AppGeneratorTTSPublisher",
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.AppGeneratorTTSPublisher",
                 lambda tenant_id, voice, language, app_type: _Publisher(),
             )
             responses = list(pipeline._wrapper_process_stream_response())
@@ -1584,7 +1668,7 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert isinstance(responses[-1], MessageAudioEndStreamResponse)
 
         def test_wrapper_process_stream_response_ends_audio_before_reporting_tts_error(
-            self, app_records, monkeypatch: pytest.MonkeyPatch
+            self, monkeypatch: pytest.MonkeyPatch
         ):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
@@ -1593,7 +1677,6 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 "text_to_speech": {"autoPlay": "enabled", "enabled": True, "voice": "v", "language": "en"}
             }
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=entity,
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1615,7 +1698,7 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
 
             _set_method(pipeline, "_process_stream_response", lambda publisher: iter([]))
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.AppGeneratorTTSPublisher",
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.AppGeneratorTTSPublisher",
                 lambda tenant_id, voice, language, app_type: _Publisher(),
             )
 
@@ -1625,9 +1708,7 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert isinstance(responses[-1], ErrorStreamResponse)
             assert responses[-1].err is error
 
-        def test_wrapper_process_stream_response_ends_audio_before_a_main_error(
-            self, app_records, monkeypatch: pytest.MonkeyPatch
-        ):
+        def test_wrapper_process_stream_response_ends_audio_before_a_main_error(self, monkeypatch: pytest.MonkeyPatch):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             entity = _make_entity(ChatAppGenerateEntity, AppMode.CHAT)
@@ -1635,7 +1716,6 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 "text_to_speech": {"autoPlay": "enabled", "enabled": True, "voice": "v", "language": "en"}
             }
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=entity,
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1647,7 +1727,7 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             error = ErrorStreamResponse(task_id="task", err=RuntimeError("generation failed"))
             _set_method(pipeline, "_process_stream_response", lambda publisher: iter([error]))
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.AppGeneratorTTSPublisher",
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.AppGeneratorTTSPublisher",
                 lambda tenant_id, voice, language, app_type: publisher,
             )
 
@@ -1659,12 +1739,11 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             publisher.publish.assert_not_called()
 
         def test_process_stream_response_handles_stop_event_and_output_replacement(
-            self, app_records, monkeypatch: pytest.MonkeyPatch
+            self, monkeypatch: pytest.MonkeyPatch
         ):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1687,6 +1766,24 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 lambda: MessageEndStreamResponse(task_id="task", id="msg"),
             )
 
+            class _Session:
+                def __init__[**P](self, *args: P.args, **kwargs: P.kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def commit(self):
+                    return None
+
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.session_factory.create_session",
+                lambda: _Session(),
+            )
+
             responses = list(pipeline._process_stream_response(publisher=None))
 
             assert isinstance(responses[0], MessageReplaceStreamResponse)
@@ -1694,11 +1791,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert isinstance(responses[1], MessageEndStreamResponse)
             pipeline._handle_stop.assert_called_once()
 
-        def test_process_stream_response_handles_retriever_unknown_and_empty_chunk(self, app_records):
+        def test_process_stream_response_handles_retriever_unknown_and_empty_chunk(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1731,11 +1827,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert responses == []
             assert handled["retriever"] == 1
 
-        def test_process_stream_response_skips_when_output_moderation_directs_chunk(self, app_records):
+        def test_process_stream_response_skips_when_output_moderation_directs_chunk(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1759,11 +1854,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
 
             assert responses == []
 
-        def test_process_stream_response_ignores_unsupported_chunk_content_types(self, app_records):
+        def test_process_stream_response_ignores_unsupported_chunk_content_types(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1788,11 +1882,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert responses[0].answer == "ok"
             assert pipeline._task_state.llm_result.message.content == "ok"
 
-        def test_process_stream_response_skips_none_chunk_content(self, app_records):
+        def test_process_stream_response_skips_none_chunk_content(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1813,11 +1906,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             pipeline._message_cycle_manager.message_to_stream_response.assert_not_called()
             assert pipeline._task_state.llm_result.message.content == ""
 
-        def test_process_stream_response_reaches_post_loop_branch_with_thread_reference(self, app_records):
+        def test_process_stream_response_reaches_post_loop_branch_with_thread_reference(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1830,8 +1922,8 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert list(pipeline._process_stream_response(publisher=None)) == []
 
         def test_save_message_persists_fields_without_emitting_trace(
-            self, app_records, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-        ):
+            self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+        ) -> None:
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             timeline: list[str] = []
@@ -1839,7 +1931,6 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             application_generate_entity = _make_entity(ChatAppGenerateEntity, AppMode.CHAT)
             application_generate_entity.trace_scope = _trace_scope(recorder)
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=application_generate_entity,
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -1858,35 +1949,36 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             conversation_obj = _make_conversation(AppMode.CHAT)
             session = sqlite_session
             session.add_all([conversation_obj, message_obj])
-            session.commit()
+            session.flush()
             sent_payloads: list[tuple[tuple[object, ...], dict[str, object]]] = []
 
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.PromptMessageUtil.prompt_messages_to_prompt_for_saving",
-                lambda mode, prompt_messages: [{"role": "user", "text": "serialized-prompt"}],
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.PromptMessageUtil.prompt_messages_to_prompt_for_saving",
+                lambda mode, prompt_messages: "serialized-prompt",
             )
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.PromptTemplateParser.remove_template_variables",
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.PromptTemplateParser.remove_template_variables",
                 lambda text: text.replace("{{name}}", "").strip(),
             )
             monkeypatch.setattr(
-                "repositories.app.generation_repository.naive_utc_now",
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.naive_utc_now",
                 lambda: datetime(2024, 1, 1, tzinfo=UTC),
             )
-            monkeypatch.setattr("services.app.generation.adapters.message_pipeline.time.perf_counter", lambda: 15.0)
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.message_was_created.send",
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.time.perf_counter", lambda: 15.0
+            )
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.message_was_created.send",
                 lambda *args, **kwargs: sent_payloads.append((args, kwargs)),
             )
 
-            pipeline._save_message(preserve_existing_usage=False, agent_stop_requested=False)
+            pipeline._save_message(session=session)
 
-            session.refresh(message_obj)
-            assert message_obj.message == [{"role": "user", "text": "serialized-prompt"}]
+            assert message_obj.message == "serialized-prompt"
             assert message_obj.answer == "hello"
             assert message_obj.provider_response_latency == 5.0
             assert len(sent_payloads) == 1
-            # The caller reports the message after the repository commits it.
+            # The caller reports the message only after it commits this session.
             assert recorder.events == []
 
         @pytest.mark.parametrize(
@@ -1894,7 +1986,7 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             [
                 (
                     AppMode.CHAT,
-                    ["commit", "message_was_created", "trace"],
+                    ["message_was_created", "commit", "trace"],
                     [MessageCompleted(message_id="msg", conversation_id="conv")],
                 ),
                 # The Agent worker reports a stopped Agent run's terminal itself.
@@ -1903,7 +1995,6 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
         )
         def test_stopped_message_trace_follows_commit_unless_agent_worker_owns_it(
             self,
-            app_records,
             app_mode: AppMode,
             expected_timeline: list[str],
             expected_payloads: list[MessageCompleted],
@@ -1915,7 +2006,6 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             application_generate_entity = _make_entity(ChatAppGenerateEntity, app_mode)
             application_generate_entity.trace_scope = _trace_scope(recorder)
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=application_generate_entity,
                 queue_manager=_FakeQueueManager(),
                 conversation=_make_conversation(app_mode),
@@ -1928,11 +2018,11 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             sqlite_session.add_all([_make_conversation(app_mode), _make_message()])
             sqlite_session.commit()
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.PromptMessageUtil.prompt_messages_to_prompt_for_saving",
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.PromptMessageUtil.prompt_messages_to_prompt_for_saving",
                 lambda _mode, _prompt_messages: "",
             )
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.message_was_created.send",
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.message_was_created.send",
                 lambda *_args, **_kwargs: timeline.append("message_was_created"),
             )
 
@@ -1944,10 +2034,9 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert [event.payload for event in recorder.events] == expected_payloads
 
         def test_save_stopped_message_preserves_backend_reported_usage(
-            self, app_records, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+            self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
         ) -> None:
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=_make_conversation(AppMode.CHAT),
@@ -1963,19 +2052,18 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             message.total_price = Decimal("0.21")
             message.message_metadata = json.dumps({"usage": {"total_tokens": 21}})
             sqlite_session.add_all([_make_conversation(AppMode.CHAT), message])
-            sqlite_session.commit()
+            sqlite_session.flush()
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.PromptMessageUtil.prompt_messages_to_prompt_for_saving",
-                lambda _mode, _prompt_messages: [],
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.PromptMessageUtil.prompt_messages_to_prompt_for_saving",
+                lambda _mode, _prompt_messages: "",
             )
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.message_was_created.send",
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.message_was_created.send",
                 lambda *_args, **_kwargs: None,
             )
 
-            pipeline._save_message(preserve_existing_usage=True, agent_stop_requested=False)
+            pipeline._save_message(session=sqlite_session, preserve_existing_usage=True)
 
-            sqlite_session.refresh(message)
             assert message.message_tokens == 13
             assert message.answer_tokens == 8
             assert message.total_price == Decimal("0.21")
@@ -1985,13 +2073,11 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
         @pytest.mark.parametrize("metadata", ["{", "[]"])
         def test_save_stopped_message_recovers_invalid_existing_metadata(
             self,
-            app_records,
             metadata: str,
             monkeypatch: pytest.MonkeyPatch,
             sqlite_session: Session,
         ) -> None:
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=_make_conversation(AppMode.CHAT),
@@ -2007,42 +2093,41 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             message.total_price = Decimal("0.21")
             message.message_metadata = metadata
             sqlite_session.add_all([_make_conversation(AppMode.CHAT), message])
-            sqlite_session.commit()
+            sqlite_session.flush()
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.PromptMessageUtil.prompt_messages_to_prompt_for_saving",
-                lambda _mode, _prompt_messages: [],
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.PromptMessageUtil.prompt_messages_to_prompt_for_saving",
+                lambda _mode, _prompt_messages: "",
             )
             monkeypatch.setattr(
-                "services.app.generation.adapters.message_pipeline.message_was_created.send",
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.message_was_created.send",
                 lambda *_args, **_kwargs: None,
             )
 
-            pipeline._save_message(preserve_existing_usage=True, agent_stop_requested=False)
+            pipeline._save_message(session=sqlite_session, preserve_existing_usage=True)
 
-            sqlite_session.refresh(message)
             assert message.message_tokens == 13
             assert message.answer_tokens == 8
             assert message.total_price == Decimal("0.21")
 
-        def test_save_message_raises_when_message_not_found(self, app_records, sqlite_session: Session):
+        def test_save_message_raises_when_message_not_found(self, sqlite_session: Session):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
                 message=message,
                 stream=False,
             )
-            with pytest.raises(MessageNotExistsError):
-                pipeline._save_message(preserve_existing_usage=False, agent_stop_requested=False)
+            session = sqlite_session
 
-        def test_save_message_raises_when_conversation_not_found(self, app_records, sqlite_session: Session):
+            with pytest.raises(ValueError, match="message msg not found"):
+                pipeline._save_message(session=session)
+
+        def test_save_message_raises_when_conversation_not_found(self, sqlite_session: Session):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -2051,18 +2136,15 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             )
             session = sqlite_session
             session.add(_make_message())
-            session.commit()
+            session.flush()
 
-            with pytest.raises(MessageNotExistsError):
-                pipeline._save_message(preserve_existing_usage=False, agent_stop_requested=False)
+            with pytest.raises(ValueError, match="Conversation conv not found"):
+                pipeline._save_message(session=session)
 
-        def test_message_end_to_stream_response_includes_usage_metadata(
-            self, app_records, monkeypatch: pytest.MonkeyPatch
-        ):
+        def test_message_end_to_stream_response_includes_usage_metadata(self, monkeypatch: pytest.MonkeyPatch):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -2071,19 +2153,38 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             )
             pipeline._task_state.llm_result.usage = LLMUsage.from_metadata({"prompt_tokens": 1, "completion_tokens": 2})
 
+            class _Result:
+                def all(self):
+                    return []
+
+            class _Session:
+                def __init__[**P](self, *args: P.args, **kwargs: P.kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def scalars(self, *args, **kwargs):
+                    return _Result()
+
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.session_factory.create_session",
+                lambda: _Session(),
+            )
+
             response = pipeline._message_end_to_stream_response()
 
             assert response.id == "msg"
             usage_metadata = cast(dict[str, object], response.metadata["usage"])
             assert usage_metadata["prompt_tokens"] == 1
 
-        def test_record_files_returns_empty_list_when_message_has_no_files(
-            self, app_records, monkeypatch: pytest.MonkeyPatch
-        ):
+        def test_record_files_returns_empty_list_when_message_has_no_files(self, monkeypatch: pytest.MonkeyPatch):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -2091,17 +2192,36 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 stream=False,
             )
 
+            class _Result:
+                def all(self):
+                    return []
+
+            class _Session:
+                def __init__[**P](self, *args: P.args, **kwargs: P.kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def scalars(self, *args, **kwargs):
+                    return _Result()
+
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.session_factory.create_session",
+                lambda: _Session(),
+            )
+
             response = pipeline._message_end_to_stream_response()
 
             assert response.files == []
 
-        def test_record_files_handles_local_fallback_and_tool_url_variants(
-            self, app_records, monkeypatch: pytest.MonkeyPatch
-        ):
+        def test_record_files_handles_local_fallback_and_tool_url_variants(self, monkeypatch: pytest.MonkeyPatch):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -2132,6 +2252,31 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 ),
             ]
 
+            class _Result:
+                def __init__(self, items):
+                    self._items = items
+
+                def all(self):
+                    return self._items
+
+            class _Session:
+                def __init__[**P](self, *args: P.args, **kwargs: P.kwargs):
+                    self.calls = 0
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def scalars(self, *args, **kwargs):
+                    self.calls += 1
+                    return _Result(message_files if self.calls == 1 else [])
+
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.session_factory.create_session",
+                lambda: _Session(),
+            )
             monkeypatch.setattr(
                 "core.app.task_pipeline.message_file_utils.file_helpers.get_signed_file_url",
                 lambda **kwargs: "local-fallback-signed",
@@ -2141,7 +2286,6 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 lambda **kwargs: "tool-signed",
             )
 
-            monkeypatch.setattr(app_records, "message_files", lambda identity: (message_files, {}))
             response = pipeline._message_end_to_stream_response()
             files = response.files
 
@@ -2150,11 +2294,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert files[1]["filename"] == "file.txt"
             assert files[2]["extension"] == ".bin"
 
-        def test_agent_message_to_stream_response_builds_payload(self, app_records):
+        def test_agent_message_to_stream_response_builds_payload(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -2167,13 +2310,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert response.id == "msg"
             assert response.answer == "hello"
 
-        def test_agent_thought_to_stream_response_returns_none_when_not_found(
-            self, app_records, monkeypatch: pytest.MonkeyPatch
-        ):
+        def test_agent_thought_to_stream_response_returns_none_when_not_found(self, monkeypatch: pytest.MonkeyPatch):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -2181,15 +2321,32 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 stream=True,
             )
 
+            class _Session:
+                def __init__[**P](self, *args: P.args, **kwargs: P.kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def scalar(self, *args, **kwargs):
+                    return None
+
+            monkeypatch.setattr(
+                "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.session_factory.create_session",
+                lambda: _Session(),
+            )
+
             response = pipeline._agent_thought_to_stream_response(QueueAgentThoughtEvent(agent_thought_id="missing"))
 
             assert response is None
 
-        def test_handle_output_moderation_chunk_buffers_unchecked_token(self, app_records):
+        def test_handle_output_moderation_chunk_buffers_unchecked_token(self):
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
             pipeline = EasyUIBasedGenerateTaskPipeline(
-                records=app_records,
                 application_generate_entity=_make_entity(ChatAppGenerateEntity, AppMode.CHAT),
                 queue_manager=_FakeQueueManager(),
                 conversation=conversation,
@@ -2204,12 +2361,6 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert result == []
             assert handler.buffer == "next-token"
 
-    @staticmethod
-    @pytest.fixture(autouse=True)
-    def generation_app(sqlite_session):
-        sqlite_session.add(make_app(app_id="app", tenant_id="tenant"))
-        sqlite_session.commit()
-
 
 """Exercise message-end file serialization against persisted SQLite rows.
 
@@ -2218,7 +2369,7 @@ and the fallback used when a local message file references a missing upload.
 """
 
 
-SQLITE_MODELS = (App, Conversation, Message, MessageFile, UploadFile)
+SQLITE_MODELS = (MessageFile, UploadFile)
 
 
 class TestEasyUiMessageEndFilesCases:
@@ -2230,39 +2381,27 @@ class TestEasyUiMessageEndFilesCases:
     class TestMessageEndStreamResponseFiles:
         """Verify message-end file payloads from actual ORM query results."""
 
+        @pytest.fixture(autouse=True)
+        def bind_sqlite_engine(
+            self, sqlite_engine: _easy_ui_message_end_files_Engine, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
+            """Bind sessions opened by the pipeline to the per-test SQLite engine."""
+
+            sqlite_session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
+            monkeypatch.setattr("core.db.session_factory._session_maker", sqlite_session_maker)
+
         @pytest.fixture
         def pipeline(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-            redis_transport: tuple[ext_redis.RedisClientWrapper, MagicMock],
-            app_records: AppGenerationRepository,
-            sqlite_session: Session,
+            self, monkeypatch: pytest.MonkeyPatch, redis_transport: tuple[RedisClientWrapper, MagicMock]
         ) -> EasyUIBasedGenerateTaskPipeline:
-            """Construct the service adapter with real request models and injected records."""
+            """Construct the pipeline with validated request, model, and task state."""
             monkeypatch.setattr("core.app.apps.base_app_queue_manager.redis_client", redis_transport[0])
-            app = make_app()
-            conversation = make_conversation(inputs={}, from_source=ConversationFromSource.API)
-            message = make_message(
-                message_id=str(uuid.uuid4()),
-                inputs={},
-                query="hello",
-                message={},
-                answer="",
-                message_unit_price=Decimal(0),
-                answer_unit_price=Decimal(0),
-                currency="USD",
-                from_source=ConversationFromSource.API,
-                created_at=datetime.now(),
-            )
-            sqlite_session.add_all([app, conversation, message])
-            sqlite_session.commit()
-
             request = ChatAppGenerateEntity(
                 task_id=str(uuid.uuid4()),
                 app_config=EasyUIBasedAppConfig(
-                    tenant_id=app.tenant_id,
-                    app_id=app.id,
-                    app_mode=app.mode,
+                    tenant_id="tenant-id",
+                    app_id="app-id",
+                    app_mode=AppMode.CHAT,
                     app_model_config_from=EasyUIBasedAppModelConfigFrom.APP_LATEST_CONFIG,
                     app_model_config_dict={},
                     model=ModelConfigEntity(provider="test-provider", model="test-model"),
@@ -2275,12 +2414,22 @@ class TestEasyUiMessageEndFilesCases:
                 stream=True,
                 invoke_from=InvokeFrom.WEB_APP,
             )
+            conversation = Conversation(
+                id=str(uuid.uuid4()),
+                app_id="app-id",
+                mode=AppMode.CHAT,
+                name="Conversation",
+                from_source=ConversationFromSource.API,
+                _inputs={},
+            )
+            message = Message(id=str(uuid.uuid4()))
+            message.created_at = datetime.now()
             queue = MessageBasedAppQueueManager(
                 task_id=request.task_id,
                 user_id=request.user_id,
                 invoke_from=request.invoke_from,
                 conversation_id=conversation.id,
-                app_mode=app.mode,
+                app_mode=AppMode.CHAT,
                 message_id=message.id,
             )
             return EasyUIBasedGenerateTaskPipeline(
@@ -2289,7 +2438,6 @@ class TestEasyUiMessageEndFilesCases:
                 conversation=conversation,
                 message=message,
                 stream=True,
-                records=app_records,
             )
 
         @staticmethod
@@ -2341,7 +2489,7 @@ class TestEasyUiMessageEndFilesCases:
             """Create upload metadata matching the local message-file reference."""
 
             upload = UploadFile(
-                tenant_id="tenant-1",
+                tenant_id=str(uuid.uuid4()),
                 storage_type=StorageType.LOCAL,
                 key="uploads/test_image.png",
                 name="test_image.png",

@@ -1,7 +1,6 @@
 'use client'
 
-import type React from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 
@@ -18,7 +17,7 @@ export function Skeleton({ className, style }: { className?: string; style?: CSS
   )
 }
 
-export function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
+export function Panel({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <section
       className={cn(

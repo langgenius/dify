@@ -13,7 +13,6 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.app.entities.queue_entities import NodeExecutionSnapshot
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.repositories.factory import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.nodes.human_input.pause_reason import PauseReason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
@@ -26,6 +25,7 @@ from graphon.enums import WorkflowType
 from models.human_input_contracts import HumanInputFormRecord
 from services.human_input.ports import HumanInputFormReader
 from services.workflow.execution.adapters.workflow_tool_container_handler import WorkflowToolEventListenerFactory
+from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 
 
 class WorkflowRunEntry(Protocol):

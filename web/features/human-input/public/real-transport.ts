@@ -21,9 +21,13 @@ export const realHumanInputV2FormTransport: HumanInputV2FormTransport = {
     }
   },
   async requestAccess(token, options) {
+    const { language, ...requestOptions } = options ?? {}
     const response = await humanInputV2FormClient.requestAccess(
-      { params: { form_token: token } },
-      options,
+      {
+        params: { form_token: token },
+        ...(language === undefined ? {} : { body: { language } }),
+      },
+      requestOptions,
     )
     return {
       challengeToken: response.challenge_token,

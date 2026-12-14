@@ -28,15 +28,12 @@ function PluginUpdateAction({ name }: { name: string }) {
   return (
     <Action
       author="owner"
-      installationId={name}
       pluginUniqueIdentifier={`owner/${name}@1.0.0`}
       pluginName={name}
       category={PluginCategoryEnum.tool}
-      usedInApps={0}
       isShowFetchNewVersion
       isShowDelete={false}
       isShowInfo={false}
-      onDelete={() => {}}
       meta={{ repo: `owner/${name}`, version: '1.0.0', package: 'plugin.difypkg' }}
     />
   )

@@ -143,9 +143,11 @@ def test_log_admission_preserves_view_layout_permission() -> None:
     assert [check.scene for check in rbac_checks(agent.AgentLogApi.get)] == [RBACPermission.APP_VIEW_LAYOUT]
 
 
-@pytest.mark.usefixtures("workflow_application")
-def test_missing_app_response_preserves_error_contract(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_app_response_preserves_error_contract(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, application_service_graph
+) -> None:
     """Given an admitted caller, serve a missing App as the documented app_not_found 404."""
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
     method = agent.AgentLogApi.get
 
     @wraps(method)

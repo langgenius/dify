@@ -8,12 +8,9 @@ import {
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
-import {
-  DELETE_LAST_RUN_COMMAND,
-  INSERT_LAST_RUN_BLOCK_COMMAND,
-  LastRunBlock,
-  LastRunBlockNode,
-} from '../index'
+import { DELETE_LAST_RUN_COMMAND, INSERT_LAST_RUN_BLOCK_COMMAND } from '../commands'
+import { LastRunBlock } from '../index'
+import { LastRunBlockNode } from '../node'
 
 const renderLastRunBlock = (props?: { onInsert?: () => void; onDelete?: () => void }) => {
   return renderLexicalEditor({

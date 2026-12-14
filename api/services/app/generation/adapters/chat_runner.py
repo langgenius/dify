@@ -8,6 +8,7 @@ from core.app.entities.app_invoke_entities import (
     get_credit_usage_created_by,
 )
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent
+from core.callback_handler.index_tool_callback_handler import DatasetIndexToolCallbackHandler
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.moderation.base import ModerationError
@@ -18,9 +19,8 @@ from models.enums import ConversationFromSource
 from models.model import App, Conversation, Message
 from services.app.generation.adapters.base_runner import AppRunner
 from services.app.generation.ports import AgentMessageRecords
-from services.app.generation.retrieval import ApplicationDatasetRetriever
-from services.knowledge.retrieval.adapters.resource_events import DatasetIndexToolCallbackHandler
-from services.knowledge.retrieval.ports import DatasetRetrievalFactory
+from services.knowledge.retrieval.app_retrieval import retrieve_app_context
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ class ChatAppRunner(AppRunner):
     Chat Application Runner
     """
 
-    def __init__(self, *, records: AgentMessageRecords, retrieval: DatasetRetrievalFactory):
+    def __init__(self, *, records: AgentMessageRecords, retrieval: KnowledgeRetriever):
         super().__init__(records=records)
         self._retrieval = retrieval
 
@@ -158,22 +158,17 @@ class ChatAppRunner(AppRunner):
         if app_config.dataset and app_config.dataset.dataset_ids:
             hit_callback = DatasetIndexToolCallbackHandler(queue_manager)
 
-            dataset_retrieval = self._retrieval(application_generate_entity)
-            if not isinstance(dataset_retrieval, ApplicationDatasetRetriever):
-                raise TypeError("dataset retrieval factory does not support application retrieval")
-            context, retrieved_files = dataset_retrieval.retrieve(
+            context, context_files = retrieve_app_context(
+                knowledge_retrieval=self._retrieval,
+                application_generate_entity=application_generate_entity,
                 app_id=app_record.id,
-                user_id=application_generate_entity.user_id,
                 tenant_id=app_record.tenant_id,
-                model_config=application_generate_entity.model_conf,
-                config=app_config.dataset,
+                dataset_config=app_config.dataset,
                 query=query,
-                invoke_from=application_generate_entity.invoke_from,
                 show_retrieve_source=(
                     app_config.additional_features.show_retrieve_source if app_config.additional_features else False
                 ),
                 hit_callback=hit_callback,
-                memory=memory,
                 message_id=message.id,
                 inputs=inputs,
                 vision_enabled=bool(
@@ -182,7 +177,6 @@ class ChatAppRunner(AppRunner):
                     .get("enabled", False)
                 ),
             )
-            context_files = retrieved_files or []
 
         # reorganize all inputs and template to prompt messages
         # Include: prompt template, inputs, query(optional), files(optional)

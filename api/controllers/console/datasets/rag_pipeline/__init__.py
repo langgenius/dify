@@ -1,1 +1,1 @@
-"""Console adapters for RAG pipelines."""
+"""Console RAG pipeline endpoints."""

@@ -19,13 +19,14 @@ from typing import Any, Literal
 
 from flask import Flask, current_app
 from sqlalchemy import and_, or_, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from clients.agent_backend import AgentBackendRunEventAdapter
 from clients.agent_backend.factory import create_agent_backend_run_client
 from configs import dify_config
 from constants import UUID_NIL
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
+from core.agent.workspace import WorkspaceOwnerScope
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.agent_app.app_config_manager import AgentAppConfigManager
@@ -68,11 +69,8 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.annotation_reply import AnnotationReply
 from models.model import load_annotation_reply_config
-from repositories.tools.provider_repository import ToolProviderRepository
-from repositories.tools.workflow_repository import WorkflowToolRepository
-from services.agent.workspace_service import AgentWorkspaceService, WorkspaceOwnerScope
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from services.conversation_service import ConversationService
-from services.workflow.execution.adapters.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder
 
 logger = logging.getLogger(__name__)
 
@@ -318,6 +316,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                         if application_generate_entity.agent_config_version_kind == AgentConfigVersionKind.BUILD_DRAFT
                         else None
                     ),
+                    difyctl_pat_encrypted=agent.difyctl_pat_encrypted,
                 )
             except GenerateTaskStoppedError:
                 # The runner hands off only a runtime terminal it observed.
@@ -347,14 +346,8 @@ class AgentAppGenerator(MessageBasedAppGenerator):
 
     @staticmethod
     def _build_runner() -> AgentAppRunner:
-        database_client = sessionmaker(bind=db.engine, expire_on_commit=False)
         return AgentAppRunner(
-            request_builder=AgentAppRuntimeRequestBuilder(
-                dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-                    tool_providers=ToolProviderRepository(database_client),
-                    workflow_queries=WorkflowToolRepository(database_client),
-                )
-            ),
+            request_builder=AgentAppRuntimeRequestBuilder(),
             agent_backend_client=create_agent_backend_run_client(
                 base_url=dify_config.AGENT_BACKEND_BASE_URL,
                 api_token=dify_config.AGENT_BACKEND_API_TOKEN,
@@ -492,7 +485,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             session=session,
         )
         if conversation_binding is not None:
-            AgentWorkspaceService.validate_binding_generation(
+            validate_binding_generation(
                 conversation_binding,
                 base_home_snapshot_id=snapshot.home_snapshot_id,
                 agent_config_version_id=snapshot.id,
@@ -513,8 +506,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
 
         if conversation is None or conversation.agent_workspace_binding_id is None:
             return None
-        binding = AgentWorkspaceService.get_active_binding(
-            session=session,
+        binding = AgentWorkspaceRepository(session=session).get_active_binding(
             tenant_id=tenant_id,
             binding_id=conversation.agent_workspace_binding_id,
             expected_owner_scope=WorkspaceOwnerScope(

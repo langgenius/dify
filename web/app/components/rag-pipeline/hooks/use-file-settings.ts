@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { Resolution, TransferMethod } from '@/types/app'
 
 export const useFileSettings = () => {

@@ -1,7 +1,7 @@
 import type { ChangeEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type TextareaProps = {
@@ -87,4 +87,4 @@ const Textarea = ({
   )
 }
 
-export default React.memo(Textarea)
+export default memo(Textarea)

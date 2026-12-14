@@ -1,101 +1,48 @@
+"""HTTP adapter for console pipeline workflows, runs and dataset conversion."""
+
 import json
-import logging
-from typing import Any, Literal, cast
+from typing import Any, Literal
 from uuid import UUID
 
-from flask import request
+from flask import abort, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, RootModel
-from sqlalchemy.orm import Session, sessionmaker
 
-import services.errors.base
-from configs import dify_config
 from controllers.common.controller_schemas import DefaultBlockConfigQuery, WorkflowListQuery, WorkflowUpdatePayload
-from controllers.common.errors import (
-    AccessDeniedError,
-    InternalServerError,
-    InvalidArgumentError,
-    InvalidRequestError,
-    NotFoundError,
-    UnsupportedMediaTypeError,
-)
+from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import SimpleResultResponse
-from controllers.common.rbac import DatasetByPipeline, DatasetId, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.error import (
-    ConversationCompletedError,
-    DraftWorkflowNotExist,
-    DraftWorkflowNotSync,
+from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync
+from controllers.console.app.workflow import DefaultBlockConfigResponse, DefaultBlockConfigsResponse
+from controllers.console.datasets.error import DatasetConcurrentUpdateError, PipelineNotFoundError
+from controllers.console.datasets.rag_pipeline.workflow_admission import (
+    dataset_transform,
+    pipeline_edit,
+    pipeline_history,
+    workflow_errors,
 )
-from controllers.console.app.wraps import with_session
-from controllers.console.datasets.error import PipelineNotFoundError
-from controllers.console.datasets.wraps import get_rag_pipeline, load_rag_pipeline
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.tool_providers import ToolProviderApiEntityResponse
-from controllers.console.wraps import (
-    RBACPermission,
-    account_initialization_required,
-    edit_permission_required,
-    model_validate,
-    rbac_permission_required,
-    setup_required,
-    with_current_tenant_id,
-    with_current_user,
-)
+from controllers.console.wraps import validate_request
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.app.apps.base_app_queue_manager import AppQueueManager
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.task_entities import WorkflowAppBlockingResponse
 from core.entities.knowledge_entities import PipelineGenerateResponse
 from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity
-from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from fields.base import ResponseModel
-from fields.workflow_fields import (
-    DefaultBlockConfigResponse,
-    DefaultBlockConfigsResponse,
-    PipelineVariableResponse,
-    WorkflowPaginationResponse,
-    WorkflowResponse,
-)
 from fields.workflow_run_fields import (
     WorkflowRunDetailResponse,
     WorkflowRunNodeExecutionListResponse,
     WorkflowRunNodeExecutionResponse,
     WorkflowRunPaginationResponse,
-    node_execution_response_source,
-    workflow_run_pagination_response_source,
-    workflow_run_response_source,
 )
-from libs import helper
+from fields.workflow_version_fields import PipelineVariableResponse, WorkflowPaginationResponse, WorkflowResponse
 from libs.external_api import error_responses
-from libs.helper import TimestampField, UUIDStrOrEmpty, dump_response
-from libs.login import login_required
+from libs.helper import UUIDStrOrEmpty, compact_generate_response, dump_response, to_timestamp
 from machinery.context import RequestContext
-from models import Account
-from models.dataset import Pipeline
-from models.model import EndUser
-from services.app.generation.response import convert_to_event_stream
-from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
-from services.errors.llm import InvokeRateLimitError
-from services.errors.rag_pipeline import RagPipelinePublicationError, RagPipelineResourceNotFoundError
-from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
-from services.knowledge.dataset_service import DatasetService
-from services.rag_pipeline.pipeline_generate_service import PipelineGenerateService
-from services.rag_pipeline.rag_pipeline import RagPipelineService
-from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageService
-from services.rag_pipeline.rag_pipeline_transform_service import RagPipelineTransformService
-from services.workflow.contracts import (
-    RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE,
-    DraftSyncCommand,
-    WorkflowOwner,
-    WorkflowOwnerKind,
-)
-from services.workflow_ref_service import WorkflowRefService
-
-logger = logging.getLogger(__name__)
+from services.rag_pipeline.entity.workflow import DraftChanges, DraftRevision, PipelineScope
+from services.workflow_service import WorkflowService
 
 
 class DraftWorkflowSyncPayload(BaseModel):
@@ -118,7 +65,7 @@ class NodeRunRequiredPayload(BaseModel):
 class DatasourceNodeRunPayload(BaseModel):
     inputs: dict[str, Any]
     datasource_type: str
-    credential_id: str | None = None
+    credential_id: UUIDStrOrEmpty | None = None
 
 
 class RagPipelineDraftWorkflowRunPayload(BaseModel):
@@ -239,8 +186,16 @@ register_response_schema_models(
 )
 
 
+def _sync_result(revision: DraftRevision):
+    return {"result": "success", "hash": revision.hash, "updated_at": to_timestamp(revision.updated_at)}
+
+
+class PipelineResource(Resource):
+    method_decorators = [workflow_errors]
+
+
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft")
-class DraftRagPipelineApi(Resource):
+class DraftRagPipelineApi(PipelineResource):
     @error_responses(DraftWorkflowNotExist)
     @console_ns.response(
         200,
@@ -248,463 +203,212 @@ class DraftRagPipelineApi(Resource):
         console_ns.models[WorkflowResponse.__name__],
     )
     @console_ns.response(404, "Draft workflow not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_rag_pipeline
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @with_session(write=False)
-    def get(self, session: Session, pipeline: Pipeline):
-        """
-        Get draft rag pipeline's workflow
-        """
-        # fetch draft workflow by app_model
-        rag_pipeline_service = RagPipelineService(session)
-        workflow = rag_pipeline_service.get_draft_workflow_record(pipeline=pipeline)
-
-        if not workflow:
-            raise DraftWorkflowNotExist()
-
-        # return workflow, if not found, return 404
-        return dump_response(WorkflowResponse, workflow)
+    @pipeline_edit
+    def get(self, scope: PipelineScope):
+        """Get draft rag pipeline's workflow"""
+        return dump_response(WorkflowResponse, application_services().knowledge.pipeline.workflows.draft(scope))
 
     @error_responses(DraftWorkflowNotSync)
-    @console_account_admission(
-        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
-        rbac_checks=[RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline())],
-    )
     @console_ns.expect(console_ns.models[DraftWorkflowSyncPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[RagPipelineWorkflowSyncResponse.__name__])
-    def post(self, context: RequestContext, pipeline_id: UUID):
-        """
-        Sync draft workflow
-        """
-        content_type = request.headers.get("Content-Type", "")
-
-        if "application/json" in content_type:
-            payload_dict = console_ns.payload or {}
-            payload = DraftWorkflowSyncPayload.model_validate(payload_dict)
-        elif "text/plain" in content_type:
+    @pipeline_edit
+    def post(self, scope: PipelineScope):
+        """Sync draft workflow"""
+        if request.mimetype == "application/json":
+            payload = validate_request(DraftWorkflowSyncPayload)
+        elif request.mimetype == "text/plain":
             try:
                 payload = DraftWorkflowSyncPayload.model_validate_json(request.data)
-            except ValueError as caught_error:
-                raise InvalidArgumentError("Invalid JSON data") from caught_error
+            except ValueError as exc:
+                raise InvalidArgumentError("Invalid JSON data") from exc
         else:
-            raise UnsupportedMediaTypeError()
-
-        try:
-            workflow = application_services().workflow_drafts.sync(
-                context,
-                WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE),
-                DraftSyncCommand(
-                    graph=payload.graph,
-                    features={},
-                    unique_hash=payload.hash,
-                    is_collaborative=False,
-                    environment_upserts=None,
-                    environment_deletions=[],
-                    environment_variables=payload.environment_variables or [],
-                    conversation_variables=payload.conversation_variables or [],
-                    rag_pipeline_variables=payload.rag_pipeline_variables or [],
-                ),
-            )
-        except WorkflowNotFoundError as exc:
-            raise NotFoundError(str(exc)) from exc
-        except WorkflowHashNotEqualError as caught_error:
-            raise DraftWorkflowNotSync() from caught_error
-
-        return {
-            "result": "success",
-            "hash": workflow.hash,
-            "updated_at": TimestampField().format(workflow.updated_at or workflow.created_at),
-        }
+            abort(415)
+        changes = DraftChanges(
+            payload.graph,
+            payload.hash,
+            payload.environment_variables,
+            payload.conversation_variables,
+            payload.rag_pipeline_variables,
+        )
+        return _sync_result(application_services().knowledge.pipeline.workflows.save(scope, changes))
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/iteration/nodes/<string:node_id>/run")
-class RagPipelineDraftRunIterationNodeApi(Resource):
+class RagPipelineDraftRunIterationNodeApi(PipelineResource):
     @console_ns.expect(console_ns.models[NodeRunPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[RagPipelineOpaqueResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @get_rag_pipeline
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @model_validate(NodeRunPayload)
-    def post(self, req_data: NodeRunPayload, current_user: Account, pipeline: Pipeline, node_id: str):
-        """
-        Run draft workflow iteration node
-        """
-        args = req_data.model_dump(exclude_none=True)
-
-        try:
-            response = PipelineGenerateService.generate_single_iteration(
-                generator=application_services().knowledge.pipeline_generator,
-                pipeline=pipeline,
-                user=current_user,
-                node_id=node_id,
-                args=args,
-                streaming=True,
+    @pipeline_edit
+    def post(self, scope: PipelineScope, node_id: str):
+        """Run draft workflow iteration node"""
+        payload = validate_request(NodeRunPayload)
+        return compact_generate_response(
+            application_services().knowledge.pipeline.runs.run_iteration(
+                scope, node_id, payload.model_dump(exclude_none=True)
             )
-
-            return helper.compact_generate_response(response)
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
-            raise NotFoundError("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
-            raise ConversationCompletedError() from caught_error
-        except ValueError as e:
-            raise e
-        except Exception as caught_error:
-            logging.exception("internal server error.")
-            raise InternalServerError() from caught_error
+        )
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/loop/nodes/<string:node_id>/run")
-class RagPipelineDraftRunLoopNodeApi(Resource):
+class RagPipelineDraftRunLoopNodeApi(PipelineResource):
     @console_ns.expect(console_ns.models[NodeRunPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[RagPipelineOpaqueResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @with_current_user
-    @get_rag_pipeline
-    @model_validate(NodeRunPayload)
-    def post(self, req_data: NodeRunPayload, current_user: Account, pipeline: Pipeline, node_id: str):
-        """
-        Run draft workflow loop node
-        """
-        args = req_data.model_dump(exclude_none=True)
-
-        try:
-            response = PipelineGenerateService.generate_single_loop(
-                generator=application_services().knowledge.pipeline_generator,
-                pipeline=pipeline,
-                user=current_user,
-                node_id=node_id,
-                args=args,
-                streaming=True,
+    @pipeline_edit
+    def post(self, scope: PipelineScope, node_id: str):
+        """Run draft workflow loop node"""
+        payload = validate_request(NodeRunPayload)
+        return compact_generate_response(
+            application_services().knowledge.pipeline.runs.run_loop(
+                scope, node_id, payload.model_dump(exclude_none=True)
             )
-
-            return helper.compact_generate_response(response)
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
-            raise NotFoundError("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
-            raise ConversationCompletedError() from caught_error
-        except ValueError as e:
-            raise e
-        except Exception as caught_error:
-            logging.exception("internal server error.")
-            raise InternalServerError() from caught_error
+        )
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/run")
-class DraftRagPipelineRunApi(Resource):
+class DraftRagPipelineRunApi(PipelineResource):
     @error_responses(InvokeRateLimitHttpError, PipelineNotFoundError)
     @console_ns.expect(console_ns.models[RagPipelineDraftWorkflowRunPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[RagPipelineOpaqueResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @with_current_user
-    @with_session
-    @model_validate(RagPipelineDraftWorkflowRunPayload)
-    def post(
-        self, req_data: RagPipelineDraftWorkflowRunPayload, session: Session, current_user: Account, pipeline_id: UUID
-    ):
-        """
-        Run draft workflow
-        """
-        pipeline = load_rag_pipeline(session, str(pipeline_id))
-        args = req_data.model_dump()
-
-        try:
-            response = PipelineGenerateService.generate(
-                session=session,
-                generator=application_services().knowledge.pipeline_generator,
-                pipeline=pipeline,
-                user=current_user,
-                args=args,
-                invoke_from=InvokeFrom.DEBUGGER,
-                streaming=True,
-            )
-
-            return helper.compact_generate_response(response)
-        except InvokeRateLimitError as ex:
-            raise InvokeRateLimitHttpError(ex.description) from ex
+    @pipeline_edit
+    def post(self, scope: PipelineScope):
+        """Run draft workflow"""
+        payload = validate_request(RagPipelineDraftWorkflowRunPayload)
+        return compact_generate_response(
+            application_services().knowledge.pipeline.runs.run_draft(scope, payload.model_dump())
+        )
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/published/run")
-class PublishedRagPipelineRunApi(Resource):
+class PublishedRagPipelineRunApi(PipelineResource):
     @error_responses(InvokeRateLimitHttpError, PipelineNotFoundError)
     @console_ns.expect(console_ns.models[PublishedWorkflowRunPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[RagPipelinePublishedRunResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @with_current_user
-    @with_session
-    @model_validate(PublishedWorkflowRunPayload)
-    def post(self, req_data: PublishedWorkflowRunPayload, session: Session, current_user: Account, pipeline_id: UUID):
-        """
-        Run published workflow
-        """
-        pipeline = load_rag_pipeline(session, str(pipeline_id))
-        args = req_data.model_dump(exclude_none=True)
-        streaming = req_data.response_mode == "streaming"
-
-        try:
-            response = PipelineGenerateService.generate(
-                session=session,
-                generator=application_services().knowledge.pipeline_generator,
-                pipeline=pipeline,
-                user=current_user,
-                args=args,
-                invoke_from=InvokeFrom.DEBUGGER if req_data.is_preview else InvokeFrom.PUBLISHED_PIPELINE,
-                streaming=streaming,
-            )
-
-            return helper.compact_generate_response(response)
-        except InvokeRateLimitError as ex:
-            raise InvokeRateLimitHttpError(ex.description) from ex
+    @pipeline_edit
+    def post(self, scope: PipelineScope):
+        """Run published workflow"""
+        payload = validate_request(PublishedWorkflowRunPayload)
+        return compact_generate_response(
+            application_services().knowledge.pipeline.runs.run_published(scope, payload.model_dump(exclude_none=True))
+        )
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/published/datasource/nodes/<string:node_id>/run")
-class RagPipelinePublishedDatasourceNodeRunApi(Resource):
+class RagPipelinePublishedDatasourceNodeRunApi(PipelineResource):
     @console_ns.expect(console_ns.models[DatasourceNodeRunPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[RagPipelineOpaqueResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @with_current_user
-    @get_rag_pipeline
-    @model_validate(DatasourceNodeRunPayload)
-    def post(self, req_data: DatasourceNodeRunPayload, current_user: Account, pipeline: Pipeline, node_id: str):
-        """
-        Run rag pipeline datasource
-        """
-
-        return helper.compact_generate_response(
-            convert_to_event_stream(
-                application_services().knowledge.pipeline_execution.run_datasource_workflow_node(
-                    pipeline=pipeline,
-                    node_id=node_id,
-                    user_inputs=req_data.inputs,
-                    account=current_user,
-                    datasource_type=req_data.datasource_type,
-                    is_published=False,
-                    credential_id=req_data.credential_id,
-                    datasource_providers=application_services().data_sources.providers,
-                )
+    @pipeline_edit
+    def post(self, scope: PipelineScope, node_id: str):
+        """Run rag pipeline datasource"""
+        payload = validate_request(DatasourceNodeRunPayload)
+        return compact_generate_response(
+            application_services().knowledge.pipeline.runs.datasource(
+                scope, node_id, payload.inputs, payload.datasource_type, payload.credential_id, published=True
             )
         )
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/datasource/nodes/<string:node_id>/run")
-class RagPipelineDraftDatasourceNodeRunApi(Resource):
+class RagPipelineDraftDatasourceNodeRunApi(PipelineResource):
     @console_ns.expect(console_ns.models[DatasourceNodeRunPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[RagPipelineOpaqueResponse.__name__])
-    @setup_required
-    @login_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @account_initialization_required
-    @with_current_user
-    @get_rag_pipeline
-    @model_validate(DatasourceNodeRunPayload)
-    def post(self, req_data: DatasourceNodeRunPayload, current_user: Account, pipeline: Pipeline, node_id: str):
-        """
-        Run rag pipeline datasource
-        """
-
-        return helper.compact_generate_response(
-            convert_to_event_stream(
-                application_services().knowledge.pipeline_execution.run_datasource_workflow_node(
-                    pipeline=pipeline,
-                    node_id=node_id,
-                    user_inputs=req_data.inputs,
-                    account=current_user,
-                    datasource_type=req_data.datasource_type,
-                    is_published=False,
-                    credential_id=req_data.credential_id,
-                    datasource_providers=application_services().data_sources.providers,
-                )
+    @pipeline_edit
+    def post(self, scope: PipelineScope, node_id: str):
+        """Run rag pipeline datasource"""
+        payload = validate_request(DatasourceNodeRunPayload)
+        return compact_generate_response(
+            application_services().knowledge.pipeline.runs.datasource(
+                scope, node_id, payload.inputs, payload.datasource_type, payload.credential_id, published=False
             )
         )
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/nodes/<string:node_id>/run")
-class RagPipelineDraftNodeRunApi(Resource):
+class RagPipelineDraftNodeRunApi(PipelineResource):
     @console_ns.expect(console_ns.models[NodeRunRequiredPayload.__name__])
     @console_ns.response(
         200,
         "Node run started successfully",
         console_ns.models[WorkflowRunNodeExecutionResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @account_initialization_required
-    @with_current_user
-    @get_rag_pipeline
-    @model_validate(NodeRunRequiredPayload)
-    def post(self, req_data: NodeRunRequiredPayload, current_user: Account, pipeline: Pipeline, node_id: str):
-        """
-        Run draft workflow node
-        """
-        inputs = req_data.inputs
-
-        workflow_node_execution = application_services().knowledge.pipeline_execution.run_draft_workflow_node(
-            pipeline=pipeline, node_id=node_id, user_inputs=inputs, account=current_user
+    @pipeline_edit
+    def post(self, scope: PipelineScope, node_id: str):
+        """Run draft workflow node"""
+        payload = validate_request(NodeRunRequiredPayload)
+        return (
+            application_services()
+            .knowledge.pipeline.runs.run_node(scope, node_id, payload.inputs)
+            .model_dump(mode="json")
         )
-
-        if workflow_node_execution is None:
-            raise ValueError("Workflow node execution not found")
-
-        return WorkflowRunNodeExecutionResponse.model_validate(
-            node_execution_response_source(
-                workflow_node_execution,
-                session=db.session(),
-                tool_providers=application_services().tools.tool_providers,
-            ),
-            from_attributes=True,
-        ).model_dump(mode="json")
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflow-runs/tasks/<string:task_id>/stop")
-class RagPipelineTaskStopApi(Resource):
+class RagPipelineTaskStopApi(PipelineResource):
     @console_ns.response(200, "Task stopped successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @account_initialization_required
-    @with_current_user
-    @get_rag_pipeline
-    def post(self, current_user: Account, pipeline: Pipeline, task_id: str):
-        """
-        Stop workflow task
-        """
-        AppQueueManager.set_stop_flag(task_id, InvokeFrom.DEBUGGER, current_user.id)
-
+    @pipeline_edit
+    def post(self, scope: PipelineScope, task_id: str):
+        """Stop workflow task"""
+        application_services().knowledge.pipeline.runs.stop(scope, task_id)
         return {"result": "success"}
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/publish")
-class PublishedRagPipelineApi(Resource):
+class PublishedRagPipelineApi(PipelineResource):
     @console_ns.response(
         200,
         "Published workflow retrieved successfully, or null if not exist",
         console_ns.models[RagPipelinePublishedWorkflowResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @get_rag_pipeline
-    def get(self, pipeline: Pipeline):
-        """
-        Get published pipeline
-        """
-        # The role of the current user in the ta table must be admin, owner, or editor
-        if not pipeline.is_published:
-            return None
-        # fetch published workflow by pipeline
-        session = db.session()
-        rag_pipeline_service = RagPipelineService(session)
-        workflow = rag_pipeline_service.get_published_workflow_record(pipeline=pipeline)
-
-        # return workflow, if not found, return None
-        if workflow is None:
-            return None
-
-        return dump_response(RagPipelinePublishedWorkflowResponse, workflow)
+    @pipeline_edit
+    def get(self, scope: PipelineScope):
+        """Get published pipeline"""
+        return dump_response(
+            RagPipelinePublishedWorkflowResponse, application_services().knowledge.pipeline.workflows.published(scope)
+        )
 
     @console_ns.response(200, "Success", console_ns.models[RagPipelineWorkflowPublishResponse.__name__])
-    @console_account_admission(
-        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
-        rbac_checks=[RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline())],
-    )
-    def post(self, context: RequestContext, pipeline_id: str):
-        """Publish a prepared Pipeline and its dataset settings atomically."""
-        try:
-            workflow = application_services().knowledge.pipeline_publication.publish(context, str(pipeline_id))
-        except RagPipelinePublicationError as error:
-            raise InvalidRequestError(str(error)) from error
-        except WorkflowHashNotEqualError as error:
-            raise DraftWorkflowNotSync() from error
-        except WorkflowNotFoundError as error:
-            raise NotFoundError(str(error)) from error
-        return {"result": "success", "created_at": TimestampField().format(workflow.created_at)}
+    @error_responses(DatasetConcurrentUpdateError)
+    @pipeline_edit
+    def post(self, scope: PipelineScope):
+        """Publish workflow"""
+        return {
+            "result": "success",
+            "created_at": to_timestamp(application_services().knowledge.pipeline.workflows.publish(scope)),
+        }
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/default-workflow-block-configs")
-class DefaultRagPipelineBlockConfigsApi(Resource):
+class DefaultRagPipelineBlockConfigsApi(PipelineResource):
     @console_ns.response(
         200,
         "Default block configs retrieved successfully",
         console_ns.models[DefaultBlockConfigsResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @get_rag_pipeline
-    def get(self, pipeline: Pipeline):
-        """
-        Get default block config
-        """
-        # Get default block configs
-        rag_pipeline_service = RagPipelineService(db.session())
-        return rag_pipeline_service.get_default_block_configs()
+    @pipeline_edit
+    def get(self, scope: PipelineScope):
+        """Get default block config"""
+        return WorkflowService.get_default_block_configs()
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/default-workflow-block-configs/<string:block_type>")
-class DefaultRagPipelineBlockConfigApi(Resource):
+class DefaultRagPipelineBlockConfigApi(PipelineResource):
     @console_ns.doc(params=query_params_from_model(DefaultBlockConfigQuery))
     @console_ns.response(
         200,
         "Default block config retrieved successfully",
         console_ns.models[DefaultBlockConfigResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @get_rag_pipeline
-    @model_validate(DefaultBlockConfigQuery)
-    def get(self, req_data: DefaultBlockConfigQuery, pipeline: Pipeline, block_type: str):
-        """
-        Get default block config
-        """
-
-        filters = None
-        if req_data.q:
-            try:
-                filters = json.loads(req_data.q)
-            except json.JSONDecodeError as caught_error:
-                raise ValueError("Invalid filters") from caught_error
-
-        # Get default block configs
-        rag_pipeline_service = RagPipelineService(db.session())
-        return rag_pipeline_service.get_default_block_config(node_type=block_type, filters=filters)
+    @pipeline_edit
+    def get(self, scope: PipelineScope, block_type: str):
+        """Get default block config"""
+        payload = validate_request(DefaultBlockConfigQuery)
+        try:
+            filters = json.loads(payload.q) if payload.q else None
+        except json.JSONDecodeError as exc:
+            raise InvalidArgumentError("Invalid filters") from exc
+        return WorkflowService.get_default_block_config(block_type, filters) or None
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows")
-class PublishedAllRagPipelineApi(Resource):
+class PublishedAllRagPipelineApi(PipelineResource):
     @console_ns.doc(params=query_params_from_model(WorkflowListQuery))
     @console_ns.response(
         200,
@@ -712,443 +416,216 @@ class PublishedAllRagPipelineApi(Resource):
         console_ns.models[WorkflowPaginationResponse.__name__],
     )
     @console_ns.response(403, "Permission denied")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @with_current_user
-    @get_rag_pipeline
-    @model_validate(WorkflowListQuery)
-    def get(self, req_data: WorkflowListQuery, current_user: Account, pipeline: Pipeline):
-        """
-        Get published workflows
-        """
-
-        page = req_data.page
-        limit = req_data.limit
-        user_id = req_data.user_id
-        named_only = req_data.named_only
-
-        if user_id:
-            if user_id != current_user.id:
-                raise AccessDeniedError()
-
-        rag_pipeline_service = RagPipelineService(db.session())
-        with sessionmaker(db.engine).begin() as session:
-            workflows, has_more = rag_pipeline_service.get_all_published_workflow(
-                session=session,
-                pipeline=pipeline,
-                page=page,
-                limit=limit,
-                user_id=user_id,
-                named_only=named_only,
-            )
-
-        return WorkflowPaginationResponse.model_validate(
-            {
-                "items": workflows,
-                "page": page,
-                "limit": limit,
-                "has_more": has_more,
-            }
-        ).model_dump(mode="json")
+    @pipeline_edit
+    def get(self, scope: PipelineScope):
+        """Get published workflows"""
+        payload = validate_request(WorkflowListQuery)
+        return dump_response(
+            WorkflowPaginationResponse,
+            application_services().knowledge.pipeline.workflows.history(
+                scope, payload.page, payload.limit, payload.user_id, payload.named_only
+            ),
+        )
 
 
-@console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/<string:workflow_id>/restore")
-class RagPipelineDraftWorkflowRestoreApi(Resource):
+@console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/<uuid:workflow_id>/restore")
+class RagPipelineDraftWorkflowRestoreApi(PipelineResource):
     @console_ns.response(200, "Success", console_ns.models[RagPipelineWorkflowSyncResponse.__name__])
-    @console_account_admission(
-        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
-        rbac_checks=[RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline())],
-    )
-    def post(self, context: RequestContext, pipeline_id: str, workflow_id: str):
-
-        try:
-            workflow = application_services().workflow_drafts.restore(
-                context,
-                WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE),
-                workflow_id,
-            )
-        except WorkflowHashNotEqualError as exc:
-            raise DraftWorkflowNotSync() from exc
-        except IsDraftWorkflowError as exc:
-            # Use a stable, predefined message to keep the 400 response consistent
-            raise InvalidRequestError(RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE) from exc
-        except WorkflowNotFoundError as exc:
-            raise NotFoundError(str(exc)) from exc
-
-        return {
-            "result": "success",
-            "hash": workflow.hash,
-            "updated_at": TimestampField().format(workflow.updated_at or workflow.created_at),
-        }
+    @pipeline_edit
+    def post(self, scope: PipelineScope, workflow_id: UUID):
+        return _sync_result(application_services().knowledge.pipeline.workflows.restore(scope, str(workflow_id)))
 
 
-@console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/<string:workflow_id>")
-class RagPipelineByIdApi(Resource):
+@console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/<uuid:workflow_id>")
+class RagPipelineByIdApi(PipelineResource):
     @console_ns.response(200, "Workflow updated successfully", console_ns.models[WorkflowResponse.__name__])
     @console_ns.response(400, "No valid fields to update")
     @console_ns.response(403, "Permission denied")
     @console_ns.response(404, "Workflow not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @with_current_user
-    @get_rag_pipeline
     @console_ns.expect(console_ns.models[WorkflowUpdatePayload.__name__])
-    @model_validate(WorkflowUpdatePayload)
-    def patch(self, req_data: WorkflowUpdatePayload, current_user: Account, pipeline: Pipeline, workflow_id: str):
-        """
-        Update workflow attributes
-        """
-        update_data = req_data.model_dump(exclude_unset=True)
-
-        if not update_data:
-            raise InvalidArgumentError("No valid fields to update")
-
-        rag_pipeline_service = RagPipelineService(db.session())
-        workflow_ref = WorkflowRefService.create_pipeline_workflow_ref(pipeline, workflow_id)
-
-        # Create a session and manage the transaction
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
-            workflow = rag_pipeline_service.update_workflow(
-                session=session,
-                account_id=current_user.id,
-                data=update_data,
-                workflow_ref=workflow_ref,
-            )
-
-            if not workflow:
-                raise NotFoundError("Workflow not found")
-
-        return dump_response(WorkflowResponse, workflow)
+    @pipeline_edit
+    def patch(self, scope: PipelineScope, workflow_id: UUID):
+        """Update workflow attributes"""
+        payload = validate_request(WorkflowUpdatePayload)
+        return dump_response(
+            WorkflowResponse,
+            application_services().knowledge.pipeline.workflows.update(
+                scope, str(workflow_id), payload.model_dump(exclude_none=True)
+            ),
+        )
 
     @console_ns.response(204, "Workflow deleted successfully")
-    @console_account_admission(
-        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
-        rbac_checks=[RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline())],
-    )
-    def delete(self, context: RequestContext, pipeline_id: UUID, workflow_id: str):
-        try:
-            application_services().console_workflows.delete(
-                context, WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE), workflow_id
-            )
-        except (WorkflowInUseError, DraftWorkflowDeletionError) as error:
-            raise InvalidRequestError(str(error)) from error
-        except WorkflowNotFoundError as error:
-            raise NotFoundError(str(error)) from error
+    @pipeline_edit
+    def delete(self, scope: PipelineScope, workflow_id: UUID):
+        """Delete a published workflow version that is not currently active on the pipeline."""
+        application_services().knowledge.pipeline.workflows.delete(scope, str(workflow_id))
         return None, 204
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/published/processing/parameters")
-class PublishedRagPipelineSecondStepApi(Resource):
+class PublishedRagPipelineSecondStepApi(PipelineResource):
     @console_ns.doc(params=query_params_from_model(NodeIdQuery))
     @console_ns.response(200, "Success", console_ns.models[RagPipelineStepParametersResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_rag_pipeline
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @model_validate(NodeIdQuery)
-    def get(self, req_data: NodeIdQuery, pipeline: Pipeline):
-        """
-        Get second step parameters of rag pipeline
-        """
-        node_id = req_data.node_id
-        rag_pipeline_service = RagPipelineService(db.session())
-        variables = rag_pipeline_service.get_second_step_parameters(pipeline=pipeline, node_id=node_id, is_draft=False)
+    @pipeline_edit
+    def get(self, scope: PipelineScope):
+        """Get second step parameters of rag pipeline"""
+        payload = validate_request(NodeIdQuery)
+        variables = application_services().knowledge.pipeline.workflows.parameters(
+            scope, payload.node_id, draft=False, preprocessing=False
+        )
         return dump_response(RagPipelineStepParametersResponse, {"variables": variables}, exclude_unset=True)
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/published/pre-processing/parameters")
-class PublishedRagPipelineFirstStepApi(Resource):
+class PublishedRagPipelineFirstStepApi(PipelineResource):
     @console_ns.doc(params=query_params_from_model(NodeIdQuery))
     @console_ns.response(200, "Success", console_ns.models[RagPipelineStepParametersResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_rag_pipeline
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @model_validate(NodeIdQuery)
-    def get(self, req_data: NodeIdQuery, pipeline: Pipeline):
-        """
-        Get first step parameters of rag pipeline
-        """
-        node_id = req_data.node_id
-        rag_pipeline_service = RagPipelineService(db.session())
-        variables = rag_pipeline_service.get_first_step_parameters(pipeline=pipeline, node_id=node_id, is_draft=False)
+    @pipeline_edit
+    def get(self, scope: PipelineScope):
+        """Get first step parameters of rag pipeline"""
+        payload = validate_request(NodeIdQuery)
+        variables = application_services().knowledge.pipeline.workflows.parameters(
+            scope, payload.node_id, draft=False, preprocessing=True
+        )
         return dump_response(RagPipelineStepParametersResponse, {"variables": variables}, exclude_unset=True)
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/pre-processing/parameters")
-class DraftRagPipelineFirstStepApi(Resource):
+class DraftRagPipelineFirstStepApi(PipelineResource):
     @console_ns.doc(params=query_params_from_model(NodeIdQuery))
     @console_ns.response(200, "Success", console_ns.models[RagPipelineStepParametersResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_rag_pipeline
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @model_validate(NodeIdQuery)
-    def get(self, req_data: NodeIdQuery, pipeline: Pipeline):
-        """
-        Get first step parameters of rag pipeline
-        """
-        node_id = req_data.node_id
-        rag_pipeline_service = RagPipelineService(db.session())
-        variables = rag_pipeline_service.get_first_step_parameters(pipeline=pipeline, node_id=node_id, is_draft=True)
+    @pipeline_edit
+    def get(self, scope: PipelineScope):
+        """Get first step parameters of rag pipeline"""
+        payload = validate_request(NodeIdQuery)
+        variables = application_services().knowledge.pipeline.workflows.parameters(
+            scope, payload.node_id, draft=True, preprocessing=True
+        )
         return dump_response(RagPipelineStepParametersResponse, {"variables": variables}, exclude_unset=True)
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/processing/parameters")
-class DraftRagPipelineSecondStepApi(Resource):
+class DraftRagPipelineSecondStepApi(PipelineResource):
     @console_ns.doc(params=query_params_from_model(NodeIdQuery))
     @console_ns.response(200, "Success", console_ns.models[RagPipelineStepParametersResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_rag_pipeline
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @model_validate(NodeIdQuery)
-    def get(self, req_data: NodeIdQuery, pipeline: Pipeline):
-        """
-        Get second step parameters of rag pipeline
-        """
-        node_id = req_data.node_id
-
-        rag_pipeline_service = RagPipelineService(db.session())
-        variables = rag_pipeline_service.get_second_step_parameters(pipeline=pipeline, node_id=node_id, is_draft=True)
+    @pipeline_edit
+    def get(self, scope: PipelineScope):
+        """Get second step parameters of rag pipeline"""
+        payload = validate_request(NodeIdQuery)
+        variables = application_services().knowledge.pipeline.workflows.parameters(
+            scope, payload.node_id, draft=True, preprocessing=False
+        )
         return dump_response(RagPipelineStepParametersResponse, {"variables": variables}, exclude_unset=True)
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflow-runs")
-class RagPipelineWorkflowRunListApi(Resource):
+class RagPipelineWorkflowRunListApi(PipelineResource):
     @console_ns.doc(params=query_params_from_model(RagPipelineWorkflowRunQuery))
     @console_ns.response(
         200,
         "Workflow runs retrieved successfully",
         console_ns.models[WorkflowRunPaginationResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_rag_pipeline
-    @with_session(write=False)
-    def get(self, session: Session, pipeline: Pipeline):
-        """
-        Get workflow run list
-        """
-        query = RagPipelineWorkflowRunQuery.model_validate(
-            {
-                "last_id": request.args.get("last_id"),
-                "limit": request.args.get("limit", type=int, default=20),
-            }
+    @pipeline_history
+    def get(self, scope: PipelineScope):
+        """Get workflow run list"""
+        payload = validate_request(RagPipelineWorkflowRunQuery)
+        return (
+            application_services()
+            .knowledge.pipeline.runs.list_runs(scope, payload.last_id or None, payload.limit)
+            .model_dump(mode="json")
         )
-        args = {
-            "last_id": query.last_id or None,
-            "limit": query.limit,
-        }
-
-        rag_pipeline_service = RagPipelineService(session)
-        result = rag_pipeline_service.get_rag_pipeline_paginate_workflow_runs(pipeline=pipeline, args=args)
-
-        return WorkflowRunPaginationResponse.model_validate(
-            workflow_run_pagination_response_source(result, session=session), from_attributes=True
-        ).model_dump(mode="json")
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflow-runs/<uuid:run_id>")
-class RagPipelineWorkflowRunDetailApi(Resource):
+class RagPipelineWorkflowRunDetailApi(PipelineResource):
     @console_ns.response(
         200,
         "Workflow run detail retrieved successfully",
         console_ns.models[WorkflowRunDetailResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_rag_pipeline
-    @with_session(write=False)
-    def get(self, session: Session, pipeline: Pipeline, run_id: UUID):
-        """
-        Get workflow run detail
-        """
-        run_id_str = str(run_id)
-
-        rag_pipeline_service = RagPipelineService(session)
-        workflow_run = rag_pipeline_service.get_rag_pipeline_workflow_run(pipeline=pipeline, run_id=run_id_str)
-        if workflow_run is None:
-            raise NotFoundError("Workflow run not found")
-
-        return WorkflowRunDetailResponse.model_validate(
-            workflow_run_response_source(workflow_run, session=session), from_attributes=True
-        ).model_dump(mode="json")
+    @pipeline_history
+    def get(self, scope: PipelineScope, run_id: UUID):
+        """Get workflow run detail"""
+        return application_services().knowledge.pipeline.runs.detail(scope, str(run_id)).model_dump(mode="json")
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflow-runs/<uuid:run_id>/node-executions")
-class RagPipelineWorkflowRunNodeExecutionListApi(Resource):
+class RagPipelineWorkflowRunNodeExecutionListApi(PipelineResource):
     @console_ns.response(
         200,
         "Node executions retrieved successfully",
         console_ns.models[WorkflowRunNodeExecutionListResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_rag_pipeline
-    @with_current_user
-    def get(self, current_user: Account, pipeline: Pipeline, run_id: UUID):
-        """
-        Get workflow run node execution list
-        """
-        run_id_str = str(run_id)
-
-        rag_pipeline_service = RagPipelineService(db.session())
-        user = cast("Account | EndUser", current_user)
-        node_executions = rag_pipeline_service.get_rag_pipeline_workflow_run_node_executions(
-            pipeline=pipeline, run_id=run_id_str, user=user, tool_providers=application_services().tools.tool_providers
-        )
-
-        return WorkflowRunNodeExecutionListResponse.model_validate(
-            {"data": node_executions}, from_attributes=True
-        ).model_dump(mode="json")
+    @pipeline_history
+    def get(self, scope: PipelineScope, run_id: UUID):
+        """Get workflow run node execution list"""
+        return application_services().knowledge.pipeline.runs.executions(scope, str(run_id)).model_dump(mode="json")
 
 
 @console_ns.route("/rag/pipelines/datasource-plugins")
-class DatasourceListApi(Resource):
+class DatasourceListApi(PipelineResource):
     @console_ns.response(200, "Success", console_ns.models[RagPipelineDatasourceListResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, current_tenant_id: str):
-        providers = RagPipelineManageService.list_rag_pipeline_datasources(
-            current_tenant_id, datasource_providers=application_services().data_sources.providers
+    @console_account_admission()
+    def get(self, context: RequestContext):
+        return dump_response(
+            RagPipelineDatasourceListResponse, application_services().knowledge.pipeline.catalog.datasources(context)
         )
-        return RagPipelineDatasourceListResponse.model_validate(providers, from_attributes=True).model_dump(mode="json")
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/nodes/<string:node_id>/last-run")
-class RagPipelineWorkflowLastRunApi(Resource):
+class RagPipelineWorkflowLastRunApi(PipelineResource):
     @console_ns.response(
         200,
         "Node last run retrieved successfully",
         console_ns.models[WorkflowRunNodeExecutionResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_rag_pipeline
-    def get(self, pipeline: Pipeline, node_id: str):
-        rag_pipeline_service = RagPipelineService(db.session())
-        workflow = rag_pipeline_service.get_draft_workflow(pipeline=pipeline)
-        if not workflow:
-            raise NotFoundError("Workflow not found")
-        node_exec = rag_pipeline_service.get_node_last_run(
-            pipeline=pipeline,
-            workflow=workflow,
-            node_id=node_id,
-        )
-        if node_exec is None:
-            raise NotFoundError("last run not found")
-        return WorkflowRunNodeExecutionResponse.model_validate(
-            node_execution_response_source(
-                node_exec, session=db.session(), tool_providers=application_services().tools.tool_providers
-            ),
-            from_attributes=True,
-        ).model_dump(mode="json")
+    @pipeline_history
+    def get(self, scope: PipelineScope, node_id: str):
+        return application_services().knowledge.pipeline.runs.last_execution(scope, node_id).model_dump(mode="json")
 
 
 @console_ns.route("/rag/pipelines/transform/datasets/<uuid:dataset_id>")
-class RagPipelineTransformApi(Resource):
+class RagPipelineTransformApi(PipelineResource):
     @console_ns.response(200, "Success", console_ns.models[RagPipelineTransformResponse.__name__])
     @console_ns.response(404, "Dataset or pipeline not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()))
-    @with_session
-    def post(self, session: Session, current_tenant_id: str, current_user: Account, dataset_id: UUID):
-        dataset = DatasetService.get_dataset_for_tenant(str(dataset_id), current_tenant_id, session=session)
-        if dataset is None:
-            raise NotFoundError("Dataset not found.")
-
-        if not dify_config.RBAC_ENABLED:
-            if not (current_user.has_edit_permission or current_user.is_dataset_operator):
-                raise AccessDeniedError()
-            try:
-                DatasetService.check_dataset_permission(dataset, current_user, session)
-            except services.errors.base.NoPermissionError as exc:
-                raise AccessDeniedError(str(exc)) from exc
-
-        try:
-            return dump_response(
-                RagPipelineTransformResponse,
-                RagPipelineTransformService().transform_dataset(dataset, current_user.id, session),
-            )
-        except RagPipelineResourceNotFoundError as exc:
-            raise NotFoundError(str(exc)) from exc
+    @error_responses(DatasetConcurrentUpdateError)
+    @dataset_transform
+    def post(self, context: RequestContext, dataset_id: UUID):
+        return dump_response(
+            RagPipelineTransformResponse,
+            application_services().knowledge.pipeline.transform.transform_dataset(context, str(dataset_id)),
+        )
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/datasource/variables-inspect")
-class RagPipelineDatasourceVariableApi(Resource):
+class RagPipelineDatasourceVariableApi(PipelineResource):
     @console_ns.expect(console_ns.models[DatasourceVariablesPayload.__name__])
     @console_ns.response(
         200,
         "Datasource variables set successfully",
         console_ns.models[WorkflowRunNodeExecutionResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @get_rag_pipeline
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()))
-    @model_validate(DatasourceVariablesPayload)
-    def post(self, req_data: DatasourceVariablesPayload, current_user: Account, pipeline: Pipeline):
-        """
-        Set datasource variables
-        """
-        args = req_data.model_dump()
-
-        workflow_node_execution = application_services().knowledge.pipeline_execution.set_datasource_variables(
-            pipeline=pipeline,
-            args=args,
-            current_user=current_user,
+    @pipeline_edit
+    def post(self, scope: PipelineScope):
+        """Set datasource variables"""
+        payload = validate_request(DatasourceVariablesPayload)
+        return (
+            application_services()
+            .knowledge.pipeline.runs.inspect_variables(scope, payload.model_dump())
+            .model_dump(mode="json")
         )
-        return WorkflowRunNodeExecutionResponse.model_validate(
-            node_execution_response_source(
-                workflow_node_execution,
-                session=db.session(),
-                tool_providers=application_services().tools.tool_providers,
-            ),
-            from_attributes=True,
-        ).model_dump(mode="json")
 
 
 @console_ns.route("/rag/pipelines/recommended-plugins")
-class RagPipelineRecommendedPluginApi(Resource):
+class RagPipelineRecommendedPluginApi(PipelineResource):
     @console_ns.doc(params=query_params_from_model(RagPipelineRecommendedPluginQuery))
     @console_ns.response(200, "Success", console_ns.models[RagPipelineRecommendedPluginsResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    @model_validate(RagPipelineRecommendedPluginQuery)
-    def get(self, req_data: RagPipelineRecommendedPluginQuery, current_tenant_id: str, current_user: Account):
-        rag_pipeline_service = RagPipelineService(db.session())
-        recommended_plugins = rag_pipeline_service.get_recommended_plugins(
-            req_data.type, current_user, current_tenant_id, tool_providers=application_services().tools.tool_providers
+    @console_account_admission()
+    def get(self, context: RequestContext):
+        payload = validate_request(RagPipelineRecommendedPluginQuery)
+        return dump_response(
+            RagPipelineRecommendedPluginsResponse,
+            application_services().knowledge.pipeline.catalog.recommended(context, payload.type),
+            exclude_unset=True,
         )
-        return dump_response(RagPipelineRecommendedPluginsResponse, recommended_plugins, exclude_unset=True)

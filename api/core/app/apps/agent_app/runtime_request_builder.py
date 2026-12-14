@@ -42,6 +42,20 @@ from core.app.llm import model_access
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
 from core.workflow.file_reference import build_file_reference, is_canonical_file_reference
+from core.workflow.nodes.agent_v2.dify_tools_builder import (
+    WorkflowAgentDifyToolLayersBuilder,
+    WorkflowAgentDifyToolsBuilder,
+    WorkflowAgentDifyToolsBuildError,
+    WorkflowAgentToolLayers,
+)
+from core.workflow.nodes.agent_v2.runtime_request_builder import (
+    append_runtime_warnings,
+    build_config_aware_soul_mention_resolver,
+    build_config_layer_config,
+    build_knowledge_layer_config,
+    build_shell_layer_config,
+    load_runtime_agent_skill_configs,
+)
 from core.workflow.nodes.agent_v2.tool_snapshot import (
     AgentRuntimeToolDefinition,
     build_runtime_tool_definitions,
@@ -53,19 +67,6 @@ from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulCon
 from models.provider_ids import ModelProviderID
 from services.agent.knowledge_runtime_config import build_knowledge_fs_layer_config
 from services.agent.prompt_mentions import expand_prompt_mentions
-from services.workflow.execution.adapters.agent_v2.dify_tools_builder import (
-    WorkflowAgentDifyToolLayersBuilder,
-    WorkflowAgentDifyToolsBuildError,
-    WorkflowAgentToolLayers,
-)
-from services.workflow.execution.adapters.agent_v2.runtime_request_builder import (
-    append_runtime_warnings,
-    build_config_aware_soul_mention_resolver,
-    build_config_layer_config,
-    build_knowledge_layer_config,
-    build_shell_layer_config,
-    load_runtime_agent_skill_configs,
-)
 
 
 class AgentAppRuntimeRequestBuildError(ValueError):
@@ -96,6 +97,7 @@ class AgentAppRuntimeBuildContext:
     agent_config_version_kind: Literal["snapshot", "draft", "build_draft"] = "snapshot"
     session_snapshot: SessionSnapshot | None = None
     inputs: Mapping[str, Any] = field(default_factory=dict)
+    difyctl_pat_encrypted: str | None = None
 
 
 AgentAppRuntimeToolDefinition = AgentRuntimeToolDefinition
@@ -124,10 +126,10 @@ class AgentAppRuntimeRequestBuilder:
         self,
         *,
         request_builder: AgentBackendRunRequestBuilder | None = None,
-        dify_tools_builder: WorkflowAgentDifyToolLayersBuilder,
+        dify_tools_builder: WorkflowAgentDifyToolLayersBuilder | None = None,
     ) -> None:
         self._request_builder = request_builder or AgentBackendRunRequestBuilder()
-        self._dify_tools_builder = dify_tools_builder
+        self._dify_tools_builder = dify_tools_builder or WorkflowAgentDifyToolsBuilder()
 
     def build(self, context: AgentAppRuntimeBuildContext) -> AgentAppRuntimeRequest:
         """Prepare one admitted turn's native input and detached display labels.
@@ -199,7 +201,11 @@ class AgentAppRuntimeRequestBuilder:
         )
 
         tracing_hooks = application_tracing_hooks()
-        shell_config = build_shell_layer_config(agent_soul)
+        shell_config = build_shell_layer_config(
+            agent_soul,
+            tenant_id=context.dify_context.tenant_id,
+            difyctl_pat_encrypted=context.difyctl_pat_encrypted,
+        )
         request = self._request_builder.build_for_agent_app(
             AgentBackendAgentAppRunInput(
                 model=AgentBackendModelConfig(

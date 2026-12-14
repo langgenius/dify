@@ -60,7 +60,7 @@ export function DisplayContent(props: DisplayContentProps) {
   const parentMode = useMemo(() => {
     if (previewType !== PreviewType.Chunks || !schemaType || !jsonString) return undefined
     if (schemaType === 'parent_child_structure')
-      return JSON.parse(jsonString!)?.parent_mode as ParentMode
+      return JSON.parse(jsonString)?.parent_mode as ParentMode
     return undefined
   }, [previewType, schemaType, jsonString])
 
@@ -68,7 +68,8 @@ export function DisplayContent(props: DisplayContentProps) {
     <div
       className={cn(
         'flex h-full flex-col rounded-[10px] bg-components-input-bg-normal',
-        isFocused && 'bg-components-input-bg-active ring-2 ring-state-accent-solid ring-inset',
+        isFocused &&
+          'bg-components-input-bg-active outline-2 -outline-offset-2 outline-state-accent-solid outline-solid',
         className,
       )}
     >
@@ -111,8 +112,8 @@ export function DisplayContent(props: DisplayContentProps) {
               })}
               readOnly={readonly}
               disabled={readonly}
-              // oxlint-disable-next-line shadcn/no-restyle -- The enclosing editor surface paints the focus ring around the content and view controls.
-              className="h-full border-none bg-transparent p-0 text-text-secondary hover:bg-transparent focus:bg-transparent focus:ring-0"
+              // oxlint-disable-next-line shadcn/no-restyle -- The enclosing editor surface paints the focus outline around the content and view controls.
+              className="h-full border-none bg-transparent p-0 text-text-secondary hover:bg-transparent focus:bg-transparent focus:outline-none"
               value={mdString}
               onValueChange={(value) => handleTextChange?.(value)}
               onFocus={() => setIsFocused(true)}
@@ -133,7 +134,7 @@ export function DisplayContent(props: DisplayContentProps) {
           (previewType === PreviewType.Markdown ? (
             <Markdown
               className="grow overflow-auto rounded-lg px-4 py-3"
-              content={(mdString ?? '') as string}
+              content={mdString ?? ''}
             />
           ) : (
             <ChunkCardList

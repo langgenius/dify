@@ -37,6 +37,7 @@ from core.workflow.human_input_policy import (
 from core.workflow.nodes.human_input.pause_reason import (
     HumanInputRequired,
     PauseReason,
+    serialize_workflow_pause_reason,
 )
 from enums.human_input import HumanInputFormStatus
 from graphon.entities import WorkflowStartReason
@@ -51,7 +52,7 @@ from models.model import AppMode, Message
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from repositories.api_workflow_node_execution_repository import WorkflowNodeExecutionSnapshot
 from repositories.entities.workflow_pause import WorkflowPauseEntity
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.app_task_service import AppTaskService
 from services.workflow.execution.adapters.response_converter import WorkflowResponseConverter
 from services.workflow.execution.adapters.response_stream import WorkflowEventStream
@@ -104,8 +105,8 @@ def build_workflow_event_stream(
     building the snapshot never changes form recipients or their tokens.
     """
     topic = WorkflowEventStream.get_response_topic(app_mode, workflow_run.id)
-    workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
-    node_execution_repo = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
+    workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
+    node_execution_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
 
     pause_entity: WorkflowPauseEntity | None = None
     if workflow_run.status == WorkflowExecutionStatus.PAUSED:
@@ -295,8 +296,8 @@ def _get_message_context_by_app(
 ) -> MessageContext | None:
     """Look up a non-suspended or running Advanced Chat reconnect snapshot by app and workflow run.
 
-    This compatibility path applies only when no resumption context is expected. The app-scoped query is not optimal;
-    a dedicated index or stronger lookup key would be preferable.
+    This compatibility path applies only when no resumption context is expected. Its predicates match
+    ``message_app_workflow_run_idx``; selecting the latest matching message still requires ordering by creation time.
     """
     with session_maker() as session:
         stmt = (
@@ -740,7 +741,7 @@ def _build_pause_event(
     paused_nodes = list(
         dict.fromkeys(reason.node_id for reason in resolved_pause_reasons if isinstance(reason, HumanInputRequired))
     )
-    reasons = [reason.model_dump(mode="json") for reason in resolved_pause_reasons]
+    reasons = [serialize_workflow_pause_reason(reason) for reason in resolved_pause_reasons]
     human_input_form_ids = [
         reason.form_id
         for reason in resolved_pause_reasons

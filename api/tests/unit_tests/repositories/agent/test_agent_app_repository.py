@@ -1,23 +1,38 @@
 """Runtime App materialization must persist or roll back as one transaction."""
 
 from collections.abc import Iterator
-from typing import Literal
+from enum import StrEnum
 
 import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from machinery.context import RequestContext
-from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
+from models.agent import (
+    Agent,
+    AgentConfigDraftType,
+    AgentConfigRevision,
+    AgentConfigRevisionOperation,
+    AgentConfigSnapshot,
+    AgentKind,
+    AgentScope,
+    AgentSource,
+    AgentStatus,
+)
 from models.model import App, AppMode, AppModelConfig
 from repositories.agent.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_runtime_app import resolve_agent_runtime_app
 from services.agent.agent_app_contracts import AgentAppNotFoundError
-from services.agent.roster_service import AgentRosterService
+from services.entities.agent_entities import AgentSoulConfig
 from services.entities.app_entities import AppListParams
 from services.evaluation_service import EvaluationService
+from tests.helpers.unit.agent_model_factories import agent_soul_with_model, make_test_agent, make_test_agent_snapshot
 from tests.helpers.unit.model_factories import make_app
 
-type Resolver = Literal["repository", "roster"]
+
+class Resolver(StrEnum):
+    REPOSITORY = "repository"
+    CALLER_SESSION = "caller-session"
 
 
 @pytest.mark.usefixtures("_inline_agent")
@@ -57,18 +72,20 @@ def _inline_agent(sqlite_session_factory: sessionmaker[Session]) -> None:
         )
 
 
-@pytest.fixture(params=["repository", "roster"])
+@pytest.fixture(params=[Resolver.REPOSITORY, Resolver.CALLER_SESSION])
 def resolver(request: pytest.FixtureRequest) -> Resolver:
-    return "repository" if request.param == "repository" else "roster"
+    return Resolver(request.param)
 
 
 def resolve_runtime_app(factory: sessionmaker[Session], resolver: Resolver) -> str:
-    if resolver == "repository":
+    if resolver == Resolver.REPOSITORY:
         return AgentAppRepository(
             session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ).resolve_runtime_app_id(tenant_id="tenant-1", agent_id="inline-agent")
     with factory() as session:
-        return AgentRosterService(session).get_agent_runtime_app_model(tenant_id="tenant-1", agent_id="inline-agent").id
+        app = resolve_agent_runtime_app(session, tenant_id="tenant-1", agent_id="inline-agent")
+        assert app is not None
+        return app.id
 
 
 @pytest.mark.usefixtures("_inline_agent")
@@ -135,9 +152,7 @@ def test_existing_runtime_app_resolution_does_not_commit_the_callers_transaction
         app = session.get(App, app_id)
         assert app is not None
         app.name = "Uncommitted change"
-        resolved = AgentRosterService(session).get_agent_runtime_app_model(
-            tenant_id="tenant-1", agent_id="inline-agent"
-        )
+        resolved = resolve_agent_runtime_app(session, tenant_id="tenant-1", agent_id="inline-agent")
         assert resolved is app
         session.rollback()
 
@@ -196,3 +211,74 @@ def test_list_apps_does_not_create_build_conversation_for_empty_agent_id(
     assert by_app_id["app-1"].debug_conversation_id is not None
     assert by_app_id["app-2"].agent_id is None
     assert by_app_id["app-2"].debug_conversation_id is None
+
+
+@pytest.fixture
+def agent_app_repo(sqlite_session_factory: sessionmaker[Session]) -> AgentAppRepository:
+    return AgentAppRepository(
+        session_factory=sqlite_session_factory,
+        stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+    )
+
+
+def test_save_agent_app_composer_updates_normal_draft(
+    sqlite_session: Session, agent_app_repo: AgentAppRepository
+) -> None:
+    session = sqlite_session
+    agent = make_test_agent(source=AgentSource.AGENT_APP, app_id="app-1")
+    agent.active_config_snapshot_id = "version-1"
+    agent.active_config_is_published = True
+    agent.updated_by = None
+    snapshot = make_test_agent_snapshot(snapshot_id="version-1", agent_soul=AgentSoulConfig())
+    session.add_all([agent, snapshot])
+    session.commit()
+
+    result = agent_app_repo.save_composer(
+        tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=agent_soul_with_model()
+    )
+
+    assert result.draft is not None
+    assert result.draft.draft_type == AgentConfigDraftType.DRAFT
+    assert result.draft.account_id is None
+    assert AgentSoulConfig.model_validate(result.agent_soul) == agent_soul_with_model()
+    assert result.active_config_is_published is False
+    session.refresh(agent)
+    assert agent.active_config_is_published is False
+    assert snapshot.config_snapshot_dict == AgentSoulConfig().model_dump(mode="json")
+
+
+def test_save_agent_app_composer_keeps_published_when_draft_matches_active_snapshot(
+    sqlite_session: Session, agent_app_repo: AgentAppRepository
+) -> None:
+    agent_soul = agent_soul_with_model()
+    session = sqlite_session
+    agent = make_test_agent(source=AgentSource.AGENT_APP, app_id="app-1")
+    agent.active_config_snapshot_id = "version-1"
+    agent.active_config_is_published = False
+    agent.updated_by = None
+    revision = AgentConfigRevision(
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        current_snapshot_id="version-1",
+        revision=1,
+        operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
+    )
+    active_version = AgentConfigSnapshot(
+        id="version-1",
+        tenant_id="tenant-1",
+        agent_id="agent-1",
+        version=1,
+        home_snapshot_id="home-initial",
+        config_snapshot=agent_soul,
+    )
+
+    session.add_all([agent, revision, active_version])
+    session.commit()
+
+    result = agent_app_repo.save_composer(
+        tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=agent_soul
+    )
+
+    session.refresh(agent)
+    assert agent.active_config_is_published is True
+    assert result.active_config_is_published is True

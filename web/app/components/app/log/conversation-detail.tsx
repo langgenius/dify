@@ -356,32 +356,29 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
           </div>
         )}
       </div>
-      {logKind === 'workflow' && (
-        <WorkflowContextProvider>
-          <MessageLogModal
-            appId={appDetail.id}
-            width={width}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        </WorkflowContextProvider>
-      )}
-      {logKind === 'agent' && (
-        <AgentLogModal
+      <WorkflowContextProvider>
+        <MessageLogModal
+          open={logKind === 'workflow'}
           appId={appDetail.id}
-          floating
           width={width}
           currentLogItem={selectedLogItem}
           onCancel={() => setSelectedLogItem(undefined)}
         />
-      )}
-      {logKind === 'prompt' && (
-        <PromptLogModal
-          width={width}
-          currentLogItem={selectedLogItem}
-          onCancel={() => setSelectedLogItem(undefined)}
-        />
-      )}
+      </WorkflowContextProvider>
+      <AgentLogModal
+        open={logKind === 'agent'}
+        appId={appDetail.id}
+        floating
+        width={width}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
+      <PromptLogModal
+        open={logKind === 'prompt'}
+        width={width}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
     </div>
   )
 }

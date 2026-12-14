@@ -1,7 +1,8 @@
 import { act, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vite-plus/test'
 import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
-import { DataType, isShowManageMetadataLocalStorageKey } from '../../types'
+import { consumeManageMetadataOpen, requestManageMetadataOpen } from '../../manage-metadata-intent'
+import { DataType } from '../../types'
 import useEditDatasetMetadata from '../use-edit-dataset-metadata'
 
 const mockDoAddMetaData = vi.fn().mockResolvedValue({})
@@ -55,22 +56,48 @@ vi.mock('@/app/notifications', () => ({
 
 beforeEach(() => {
   builtInState.enabled = false
-  localStorage.removeItem(isShowManageMetadataLocalStorageKey)
+  consumeManageMetadataOpen('ds-1')
+  consumeManageMetadataOpen('ds-2')
 })
-afterEach(() => localStorage.removeItem(isShowManageMetadataLocalStorageKey))
+afterEach(() => {
+  consumeManageMetadataOpen('ds-1')
+  consumeManageMetadataOpen('ds-2')
+})
 
-it('consumes the management navigation flag once and opens the editor', () => {
-  localStorage.setItem(isShowManageMetadataLocalStorageKey, 'true')
+it('consumes the tab-local management navigation intent once for the matching dataset', () => {
+  requestManageMetadataOpen('ds-1')
+
+  const otherDataset = renderHook(() =>
+    useEditDatasetMetadata({ datasetId: 'ds-2', onUpdateDocList: vi.fn() }),
+  )
+  expect(otherDataset.result.current.isShowEditModal).toBe(false)
+  otherDataset.unmount()
+
   const { result, unmount } = renderHook(() =>
     useEditDatasetMetadata({ datasetId: 'ds-1', onUpdateDocList: vi.fn() }),
   )
   expect(result.current.isShowEditModal).toBe(true)
-  expect(localStorage.getItem(isShowManageMetadataLocalStorageKey)).toBeNull()
+  expect(consumeManageMetadataOpen('ds-1')).toBe(false)
   unmount()
+
   const next = renderHook(() =>
     useEditDatasetMetadata({ datasetId: 'ds-1', onUpdateDocList: vi.fn() }),
   )
   expect(next.result.current.isShowEditModal).toBe(false)
+})
+
+it('ignores cross-tab storage events and keeps an already-mounted documents page closed', () => {
+  const { result } = renderHook(() =>
+    useEditDatasetMetadata({ datasetId: 'ds-1', onUpdateDocList: vi.fn() }),
+  )
+  expect(result.current.isShowEditModal).toBe(false)
+
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: 'dify-isShowManageMetadata', newValue: 'true' }),
+    )
+  })
+  expect(result.current.isShowEditModal).toBe(false)
 })
 
 it('sends dataset metadata mutations with their resource identity and refreshes affected documents', async () => {

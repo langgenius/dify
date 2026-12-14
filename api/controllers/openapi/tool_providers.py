@@ -52,9 +52,10 @@ from core.tools.entities.api_entities import (
 from core.tools.errors import ToolProviderNotFoundError
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from extensions.ext_application_services import application_services
-from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
-from services.tools.mcp_tools_manage_service import MCPToolManageService
+from services.tools.management.api_tools_manage_service import ApiToolManageService
+from services.tools.management.builtin_tools_manage_service import BuiltinToolManageService as BuiltinToolReader
+from services.tools.management.mcp_tools_manage_service import MCPToolManageService
 from services.tools.tool_manager import ToolManager
 
 _PROVIDER_EXAMPLE: Final = "langgenius/tavily/tavily"
@@ -135,7 +136,7 @@ def _mcp_providers(ctx: Context) -> list[ToolProviderApiEntity]:
 
 
 _TOOL_SOURCES: Final[dict[ToolSource, Callable[[Context], list[ToolProviderApiEntity]]]] = {
-    ToolSource.BUILTIN: lambda ctx: BuiltinToolManageService.list_builtin_tools(
+    ToolSource.BUILTIN: lambda ctx: BuiltinToolReader.list_builtin_tools(
         ctx.account.id,
         ctx.workspace.id,
         tool_providers=application_services().tools.tool_providers,

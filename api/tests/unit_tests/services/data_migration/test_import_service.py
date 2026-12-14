@@ -1,16 +1,19 @@
+import json
 from dataclasses import dataclass
-from typing import cast
-from unittest.mock import create_autospec
+from typing import override
 
 import pytest
 import yaml
-from sqlalchemy import Engine, event
-from sqlalchemy.orm import Session
+from sqlalchemy import Engine, Executable, Select, event
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
-from core.tools.entities.tool_entities import ApiProviderSchemaType
+from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
+from core.tools.entities.tool_entities import ApiProviderSchemaType, WorkflowToolParameterConfiguration
+from events.app_event import app_published_workflow_was_updated
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
+from models.workflow import Workflow, WorkflowType
 from services.app_dsl_service import Import
 from services.data_migration import import_service
 from services.data_migration.entities import (
@@ -24,36 +27,23 @@ from services.data_migration.entities import (
     ResourceReportItem,
     ResourceType,
 )
-from services.data_migration.import_service import (
-    ImportRequest,
-    ImportTargetResolver,
-    MigrationImportService,
-    WorkflowDslImporter,
-    WorkflowPublisher,
-)
+from services.data_migration.import_service import ImportRequest, ImportTargetResolver, MigrationImportService
 from services.entities.dsl_entities import ImportStatus
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
 @dataclass(frozen=True)
 class Database:
-    """Explicit SQLite binding shared by migration tests."""
+    """Typed database binding used by import code that still reads ``db.engine``."""
 
     engine: Engine
     session: Session
 
 
-def _workflow_publisher() -> WorkflowPublisher:
-    return create_autospec(WorkflowPublisher, instance=True, spec_set=True)
-
-
-def _app_dsl_importer(_session: Session | None = None) -> WorkflowDslImporter:
-    return create_autospec(WorkflowDslImporter, instance=True, spec_set=True)
-
-
 @pytest.fixture
-def database(sqlite_session: Session) -> Database:
-    database = Database(engine=cast(Engine, sqlite_session.get_bind()), session=sqlite_session)
+def database(sqlite_engine: Engine, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Database:
+    database = Database(engine=sqlite_engine, session=sqlite_session)
+    monkeypatch.setattr(import_service, "db", database)
     return database
 
 
@@ -178,7 +168,7 @@ def _persist_mcp_provider(
     return provider
 
 
-def test_target_tenant_precedence_cli_then_config_then_package():
+def test_target_tenant_precedence_cli_then_config_then_package() -> None:
     package = MigrationPackage.from_mapping(
         {
             "metadata": {
@@ -212,7 +202,7 @@ def test_target_tenant_precedence_cli_then_config_then_package():
     )
 
 
-def test_target_tenant_missing_fails_before_import():
+def test_target_tenant_missing_fails_before_import() -> None:
     package = MigrationPackage.from_mapping({"metadata": {"version": "1", "source_scope": "single"}})
 
     with pytest.raises(MigrationDataError, match="Target tenant"):
@@ -221,7 +211,7 @@ def test_target_tenant_missing_fails_before_import():
         )
 
 
-def test_package_target_tenant_id_can_be_used_without_name():
+def test_package_target_tenant_id_can_be_used_without_name() -> None:
     package = MigrationPackage.from_mapping(
         {"metadata": {"version": "1", "source_scope": "single", "target_tenant": {"id": "tenant-id"}}}
     )
@@ -229,14 +219,14 @@ def test_package_target_tenant_id_can_be_used_without_name():
     assert ImportTargetResolver().select_target_tenant_name(ImportRequest(package=package)) == "tenant-id"
 
 
-def test_target_tenant_name_is_not_treated_as_uuid():
+def test_target_tenant_name_is_not_treated_as_uuid() -> None:
     resolver = ImportTargetResolver()
 
     assert resolver._is_uuid("admin's Workspace") is False
     assert resolver._is_uuid("49a99e46-bc2c-4885-91fa-47615f6192b5") is True
 
 
-def test_package_target_tenant_id_ignores_invalid_uuid(database: Database):
+def test_package_target_tenant_id_ignores_invalid_uuid(database: Database) -> None:
     package = MigrationPackage.from_mapping(
         {"metadata": {"version": "1", "source_scope": "single", "target_tenant": {"id": "not-a-uuid"}}}
     )
@@ -247,7 +237,7 @@ def test_package_target_tenant_id_ignores_invalid_uuid(database: Database):
     assert database.session.query(Tenant).count() == 0
 
 
-def test_options_override_replaces_package_defaults(database: Database, *, workflow_tools):
+def test_options_override_replaces_package_defaults(database: Database) -> None:
     package = MigrationPackage.from_mapping(
         {
             "metadata": {
@@ -264,7 +254,9 @@ def test_options_override_replaces_package_defaults(database: Database, *, workf
     captured_options: list[ImportOptions] = []
 
     class StubResolver(ImportTargetResolver):
-        def resolve(self, request: ImportRequest, session) -> ImportTarget:
+        @override
+        def resolve(self, request: ImportRequest, *, session: Session) -> ImportTarget:
+            del request, session
             return ImportTarget(
                 tenant_id="tenant-1",
                 tenant_name="target",
@@ -273,6 +265,7 @@ def test_options_override_replaces_package_defaults(database: Database, *, workf
             )
 
     class CapturingImportService(MigrationImportService):
+        @override
         def _import_workflows(
             self,
             package: MigrationPackage,
@@ -280,105 +273,119 @@ def test_options_override_replaces_package_defaults(database: Database, *, workf
             options: ImportOptions,
             report_items: list[ResourceReportItem],
             id_mapping: dict[str, str],
-            **kwargs,
+            id_mapping_details: list[ResourceIdMapping],
+            imported_workflow_ids: set[str] | None = None,
+            only_app_ids: set[str] | None = None,
+            skip_app_ids: set[str] | None = None,
+            *,
+            session: Session,
         ) -> None:
+            del (
+                package,
+                target,
+                report_items,
+                id_mapping,
+                id_mapping_details,
+                imported_workflow_ids,
+                only_app_ids,
+                skip_app_ids,
+                session,
+            )
             captured_options.append(options)
 
-    override = ImportOptions(create_app_api_token_on_import=False, conflict_strategy=ConflictStrategy.SKIP)
+    options_override = ImportOptions(create_app_api_token_on_import=False, conflict_strategy=ConflictStrategy.SKIP)
 
-    CapturingImportService(
-        app_dsl=_app_dsl_importer,
-        workflows=_workflow_publisher(),
-        target_resolver=StubResolver(),
-        workflow_tools=workflow_tools,
-    ).import_package(
-        ImportRequest(package=package, options_override=override),
+    CapturingImportService(target_resolver=StubResolver()).import_package(
+        ImportRequest(package=package, options_override=options_override),
         session=database.session,
     )
 
-    assert captured_options == [override]
+    assert captured_options == [options_override]
 
 
-def test_only_preserve_id_strategy_reuses_source_app_id(*, workflow_tools):
-    service = MigrationImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )
+def test_only_preserve_id_strategy_reuses_source_app_id() -> None:
+    service = MigrationImportService()
 
     assert service._should_preserve_source_app_id(ImportOptions(id_strategy=IdStrategy.PRESERVE_ID)) is True
     assert service._should_preserve_source_app_id(ImportOptions(id_strategy=IdStrategy.GENERATE_NEW_ID)) is False
 
 
-def test_find_existing_app_ignores_invalid_uuid(database: Database, *, workflow_tools):
+def test_find_existing_app_ignores_invalid_uuid(database: Database) -> None:
     _persist_app(database.session, app_id="app-other", tenant_id="tenant-2")
-    assert (
-        MigrationImportService(
-            app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-        )._find_existing_app("not-a-uuid", "tenant-1", session=database.session)
-        is None
-    )
+    assert MigrationImportService()._find_existing_app("not-a-uuid", "tenant-1", session=database.session) is None
 
 
-def test_find_existing_workflow_tool_does_not_compare_invalid_uuid(database: Database, *, workflow_tools):
+def test_find_existing_workflow_tool_does_not_compare_invalid_uuid(database: Database) -> None:
     provider = _persist_workflow_provider(database.session, provider_id="provider-1", app_id="app-id", name="tool-name")
-    statements = []
+    statements: list[Executable] = []
 
-    def capture_statement(orm_execute_state) -> None:
+    def capture_statement(orm_execute_state: ORMExecuteState) -> None:
         statements.append(orm_execute_state.statement)
 
     event.listen(database.session, "do_orm_execute", capture_statement)
     try:
-        result = MigrationImportService(
-            app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-        )._find_existing_workflow_tool("tenant-1", "not-a-uuid", "tool-name", "app-id", session=database.session)
+        result = MigrationImportService()._find_existing_workflow_tool(
+            "tenant-1", "not-a-uuid", "tool-name", "app-id", session=database.session
+        )
     finally:
         event.remove(database.session, "do_orm_execute", capture_statement)
 
     assert result is provider
+    assert isinstance(statements[0], Select)
     where_clause = str(statements[0].whereclause)
     assert f"{WorkflowToolProvider.__tablename__}.id" not in where_clause
 
 
-def test_find_existing_mcp_tool_does_not_compare_invalid_uuid(database: Database, *, workflow_tools):
+def test_find_existing_mcp_tool_does_not_compare_invalid_uuid(database: Database) -> None:
     provider = _persist_mcp_provider(database.session, provider_id="provider-1")
-    statements = []
+    statements: list[Executable] = []
 
-    def capture_statement(orm_execute_state) -> None:
+    def capture_statement(orm_execute_state: ORMExecuteState) -> None:
         statements.append(orm_execute_state.statement)
 
     event.listen(database.session, "do_orm_execute", capture_statement)
     try:
-        result = MigrationImportService(
-            app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-        )._find_existing_mcp_tool("tenant-1", "my-test-mcp", "my-test-mcp", session=database.session)
+        result = MigrationImportService()._find_existing_mcp_tool(
+            "tenant-1", "my-test-mcp", "my-test-mcp", session=database.session
+        )
     finally:
         event.remove(database.session, "do_orm_execute", capture_statement)
 
     assert result is provider
+    assert isinstance(statements[0], Select)
     where_clause = str(statements[0].whereclause)
     assert f"{MCPToolProvider.__tablename__}.id" not in where_clause
     assert f"{MCPToolProvider.__tablename__}.name" not in where_clause
 
 
 def test_workflow_app_import_closes_read_transaction_before_dsl_overwrite(
-    monkeypatch: pytest.MonkeyPatch, database: Database, *, workflow_tools
-):
+    monkeypatch: pytest.MonkeyPatch, database: Database
+) -> None:
     class StubAppDslService:
-        def __init__(self, session):
-            assert session is database.session
+        def __init__(self, session: Session) -> None:
             self.session = session
 
-        def import_app(self, **kwargs):
+        def import_app(
+            self,
+            *,
+            account: Account,
+            import_mode: str,
+            yaml_content: str,
+            app_id: str | None = None,
+            import_app_id: str | None = None,
+        ) -> Import:
+            del account, import_mode, yaml_content, app_id, import_app_id
             assert not self.session.in_transaction()
             return Import(id="import-id", status=ImportStatus.COMPLETED, app_id="imported-app-id")
 
+    monkeypatch.setattr(import_service, "AppDslService", StubAppDslService)
     apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
+    _, account = _persist_tenant_account(database.session)
     existing_app = _persist_app(database.session, app_id="11111111-1111-4111-8111-111111111111")
     database.session.begin()
 
-    imported_app_id = MigrationImportService(
-        app_dsl=StubAppDslService, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._import_workflow_app(
-        account=object(),
+    imported_app_id = MigrationImportService()._import_workflow_app(
+        account=account,
         workflow_data={"name": "main_chatflow"},
         dsl_content="app:\n  mode: workflow\n",
         app_id="source-app-id",
@@ -390,7 +397,7 @@ def test_workflow_app_import_closes_read_transaction_before_dsl_overwrite(
     assert imported_app_id == "imported-app-id"
 
 
-def test_rewrite_workflow_dsl_replaces_tool_provider_ids(*, workflow_tools):
+def test_rewrite_workflow_dsl_replaces_tool_provider_ids() -> None:
     dsl_content = yaml.safe_dump(
         {
             "app": {"mode": "workflow"},
@@ -425,9 +432,7 @@ def test_rewrite_workflow_dsl_replaces_tool_provider_ids(*, workflow_tools):
         }
     )
 
-    rewritten = MigrationImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._rewrite_workflow_dsl_provider_ids(
+    rewritten = MigrationImportService()._rewrite_workflow_dsl_provider_ids(
         dsl_content,
         {
             "source-api-provider-id": "target-api-provider-id",
@@ -442,7 +447,7 @@ def test_rewrite_workflow_dsl_replaces_tool_provider_ids(*, workflow_tools):
     )
 
 
-def test_source_api_provider_ids_are_discovered_from_workflow_dsl(*, workflow_tools):
+def test_source_api_provider_ids_are_discovered_from_workflow_dsl() -> None:
     package = MigrationPackage.from_mapping(
         {
             "metadata": {"version": "1", "source_scope": "single"},
@@ -471,35 +476,49 @@ def test_source_api_provider_ids_are_discovered_from_workflow_dsl(*, workflow_to
         }
     )
 
-    assert MigrationImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._source_api_provider_ids_by_name(package) == {"weather": {"source-api-provider-id"}}
+    assert MigrationImportService()._source_api_provider_ids_by_name(package) == {"weather": {"source-api-provider-id"}}
 
 
 def test_workflow_tool_import_publishes_referenced_app_before_create(
-    monkeypatch: pytest.MonkeyPatch, database: Database, *, workflow_tools
-):
-    events = []
+    monkeypatch: pytest.MonkeyPatch, database: Database
+) -> None:
+    events: list[tuple[str, str]] = []
     _persist_tenant_account(database.session)
     app_id = "00000000-0000-0000-0000-000000000001"
     _persist_app(database.session, app_id=app_id)
 
     class PublishingImportService(MigrationImportService):
-        def _ensure_workflow_app_is_published(self, target, account, app_id, session):
+        @override
+        def _ensure_workflow_app_is_published(
+            self, target: ImportTarget, account: Account, app_id: str, *, session: Session
+        ) -> None:
+            del target, account, session
             events.append(("published", app_id))
 
-    def create_workflow_tool(**kwargs) -> None:
-        events.append(("created", kwargs["workflow_app_id"]))
+    def create_workflow_tool(
+        *,
+        user_id: str,
+        tenant_id: str,
+        workflow_app_id: str,
+        name: str,
+        label: str,
+        icon: dict[str, str],
+        description: str,
+        parameters: list[WorkflowToolParameterConfiguration],
+        privacy_policy: str,
+        labels: list[str],
+        import_id: str = "",
+    ) -> None:
+        del user_id, tenant_id, name, label, icon, description, parameters, privacy_policy, labels, import_id
+        events.append(("created", workflow_app_id))
         _persist_workflow_provider(
             database.session,
             provider_id="00000000-0000-0000-0000-000000000010",
-            app_id=kwargs["workflow_app_id"],
+            app_id=workflow_app_id,
         )
 
-    monkeypatch.setattr(workflow_tools, "create_workflow_tool", create_workflow_tool)
-    PublishingImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._import_workflow_tools(
+    monkeypatch.setattr(import_service.WorkflowToolManageService, "create_workflow_tool", create_workflow_tool)
+    PublishingImportService()._import_workflow_tools(
         MigrationPackage.from_mapping(
             {
                 "metadata": {"version": "1", "source_scope": "single"},
@@ -517,56 +536,99 @@ def test_workflow_tool_import_publishes_referenced_app_before_create(
     assert events == [("published", app_id), ("created", app_id)]
 
 
-def test_ensure_workflow_app_is_published_updates_current_workflow(database: Database, *, workflow_tools) -> None:
+def test_ensure_workflow_app_is_published_updates_current_workflow(
+    database: Database,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     _, account = _persist_tenant_account(database.session)
     app_id = "00000000-0000-0000-0000-000000000001"
     _persist_app(database.session, app_id=app_id)
-    publisher = create_autospec(WorkflowPublisher, instance=True, spec_set=True)
-    MigrationImportService(
-        app_dsl=_app_dsl_importer, workflows=publisher, workflow_tools=workflow_tools
-    )._ensure_workflow_app_is_published(
-        ImportTarget("tenant-1", "target", "account-1", "owner@example.com"),
-        account,
-        app_id,
-        session=database.session,
+    draft_workflow = Workflow.new(
+        tenant_id="tenant-1",
+        app_id=app_id,
+        type=WorkflowType.WORKFLOW.value,
+        version=Workflow.VERSION_DRAFT,
+        graph=json.dumps(
+            {
+                "nodes": [
+                    {"id": "start", "data": {"type": "start", "title": "Start"}},
+                    {"id": "end", "data": {"type": "end", "title": "End", "outputs": []}},
+                ],
+                "edges": [{"source": "start", "target": "end"}],
+            }
+        ),
+        features=json.dumps({}),
+        created_by=account.id,
+        environment_variables=[],
+        conversation_variables=[],
+        rag_pipeline_variables=[],
     )
-    publisher.publish.assert_called_once()
-    context, published_app_id = publisher.publish.call_args.args
-    assert context.account_id == account.id
-    assert context.active_workspace_id == "tenant-1"
-    assert published_app_id == app_id
+    database.session.add(draft_workflow)
+    database.session.commit()
+
+    with app_published_workflow_was_updated.muted():
+        MigrationImportService(session_factory=sqlite_session_factory)._ensure_workflow_app_is_published(
+            ImportTarget("tenant-1", "target", "account-1", "owner@example.com"),
+            account,
+            app_id,
+            session=database.session,
+        )
+
+    database.session.expire_all()
+    updated_app = database.session.get(App, app_id)
+    assert updated_app is not None
+    assert updated_app.workflow_id is not None
+    published_workflow = database.session.get(Workflow, updated_app.workflow_id)
+    assert published_workflow is not None
+    assert published_workflow.version != Workflow.VERSION_DRAFT
+    assert published_workflow.marked_name == "Migration import"
 
 
 @pytest.mark.parametrize("id_strategy", [IdStrategy.PRESERVE_ID, IdStrategy.GENERATE_NEW_ID])
 def test_workflow_tool_import_id_follows_id_strategy(
-    monkeypatch: pytest.MonkeyPatch, database: Database, id_strategy: IdStrategy, *, workflow_tools
-):
-    created_kwargs = []
+    monkeypatch: pytest.MonkeyPatch, database: Database, id_strategy: IdStrategy
+) -> None:
+    created_import_ids: list[str] = []
     _persist_tenant_account(database.session)
     source_app_id = "00000000-0000-0000-0000-000000000021"
     target_app_id = "00000000-0000-0000-0000-000000000022"
     source_provider_id = "00000000-0000-0000-0000-000000000020"
     generated_provider_id = "00000000-0000-0000-0000-000000000023"
     _persist_app(database.session, app_id=target_app_id)
-    id_mapping = {source_app_id: target_app_id}
-    id_mapping_details = []
+    id_mapping: dict[str, str] = {source_app_id: target_app_id}
+    id_mapping_details: list[ResourceIdMapping] = []
 
     class StrategyImportService(MigrationImportService):
-        def _ensure_workflow_app_is_published(self, target, account, app_id, session):
-            return None
+        @override
+        def _ensure_workflow_app_is_published(
+            self, target: ImportTarget, account: Account, app_id: str, *, session: Session
+        ) -> None:
+            del target, account, app_id, session
 
-    def create_workflow_tool(**kwargs) -> None:
-        created_kwargs.append(kwargs)
+    def create_workflow_tool(
+        *,
+        user_id: str,
+        tenant_id: str,
+        workflow_app_id: str,
+        name: str,
+        label: str,
+        icon: dict[str, str],
+        description: str,
+        parameters: list[WorkflowToolParameterConfiguration],
+        privacy_policy: str,
+        labels: list[str],
+        import_id: str = "",
+    ) -> None:
+        del user_id, tenant_id, name, label, icon, description, parameters, privacy_policy, labels
+        created_import_ids.append(import_id)
         _persist_workflow_provider(
             database.session,
-            provider_id=kwargs["import_id"] or generated_provider_id,
-            app_id=kwargs["workflow_app_id"],
+            provider_id=import_id or generated_provider_id,
+            app_id=workflow_app_id,
         )
 
-    monkeypatch.setattr(workflow_tools, "create_workflow_tool", create_workflow_tool)
-    StrategyImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._import_workflow_tools(
+    monkeypatch.setattr(import_service.WorkflowToolManageService, "create_workflow_tool", create_workflow_tool)
+    StrategyImportService()._import_workflow_tools(
         MigrationPackage.from_mapping(
             {
                 "metadata": {"version": "1", "source_scope": "single"},
@@ -585,14 +647,14 @@ def test_workflow_tool_import_id_follows_id_strategy(
 
     expected_import_id = source_provider_id if id_strategy == IdStrategy.PRESERVE_ID else ""
     target_id = expected_import_id or generated_provider_id
-    assert created_kwargs[0]["import_id"] == expected_import_id
+    assert created_import_ids == [expected_import_id]
     assert id_mapping[source_provider_id] == target_id
     assert id_mapping_details == [
         ResourceIdMapping(ResourceType.WORKFLOW_TOOL, "embedded_workflow_as_tool", source_provider_id, target_id)
     ]
 
 
-def test_workflow_tool_skip_records_id_mapping(database: Database, *, workflow_tools):
+def test_workflow_tool_skip_records_id_mapping(database: Database) -> None:
     _persist_tenant_account(database.session)
     source_app_id = "00000000-0000-0000-0000-000000000031"
     target_app_id = "00000000-0000-0000-0000-000000000032"
@@ -601,15 +663,16 @@ def test_workflow_tool_skip_records_id_mapping(database: Database, *, workflow_t
     existing = _persist_workflow_provider(
         database.session, provider_id="00000000-0000-0000-0000-000000000033", app_id=target_app_id
     )
-    id_mapping = {source_app_id: target_app_id}
+    id_mapping: dict[str, str] = {source_app_id: target_app_id}
 
     class SkipImportService(MigrationImportService):
-        def _ensure_workflow_app_is_published(self, target, account, app_id, session):
-            return None
+        @override
+        def _ensure_workflow_app_is_published(
+            self, target: ImportTarget, account: Account, app_id: str, *, session: Session
+        ) -> None:
+            del target, account, app_id, session
 
-    SkipImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._import_workflow_tools(
+    SkipImportService()._import_workflow_tools(
         MigrationPackage.from_mapping(
             {
                 "metadata": {"version": "1", "source_scope": "single"},
@@ -629,28 +692,45 @@ def test_workflow_tool_skip_records_id_mapping(database: Database, *, workflow_t
     assert id_mapping[source_provider_id] == existing.id
 
 
+_MINIMAL_OPENAPI_SCHEMA = """openapi: 3.0.0
+info:
+  title: Weather
+  version: "1.0"
+servers:
+  - url: https://example.com
+paths:
+  /ping:
+    get:
+      operationId: ping
+      responses:
+        "200":
+          description: ok
+"""
+
+
 @pytest.mark.parametrize("conflict_strategy", [ConflictStrategy.SKIP, ConflictStrategy.UPDATE])
 def test_api_tool_existing_provider_records_id_mapping(
-    monkeypatch: pytest.MonkeyPatch, database: Database, conflict_strategy: ConflictStrategy, *, workflow_tools
-):
+    database: Database,
+    sqlite_session_factory: sessionmaker[Session],
+    conflict_strategy: ConflictStrategy,
+) -> None:
     _persist_api_provider(database.session, provider_id="target-api-provider-id")
     _persist_api_provider(database.session, provider_id="other-tenant-provider-id", tenant_id="tenant-2")
-    id_mapping = {}
-    id_mapping_details = []
-    report_items = []
+    id_mapping: dict[str, str] = {}
+    id_mapping_details: list[ResourceIdMapping] = []
+    report_items: list[ResourceReportItem] = []
 
-    monkeypatch.setattr(
-        import_service.ApiToolManageService, "parser_api_schema", lambda schema: {"schema_type": "openapi"}
-    )
-    monkeypatch.setattr(import_service.ApiToolManageService, "update_api_tool_provider", lambda **kwargs: None)
-
-    MigrationImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._import_api_tools(
+    MigrationImportService(session_factory=sqlite_session_factory)._import_api_tools(
         MigrationPackage.from_mapping(
             {
                 "metadata": {"version": "1", "source_scope": "single"},
-                "tools": [{"id": "source-api-provider-id", "provider_name": "weather", "schema": "openapi: 3.0.0"}],
+                "tools": [
+                    {
+                        "id": "source-api-provider-id",
+                        "provider_name": "weather",
+                        "schema": _MINIMAL_OPENAPI_SCHEMA,
+                    }
+                ],
             }
         ),
         ImportTarget(
@@ -677,25 +757,23 @@ def test_api_tool_existing_provider_records_id_mapping(
     )
 
 
-def test_api_tool_create_records_id_mapping(monkeypatch: pytest.MonkeyPatch, database: Database, *, workflow_tools):
-    id_mapping = {}
+def test_api_tool_create_records_id_mapping(
+    database: Database,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    id_mapping: dict[str, str] = {}
 
-    monkeypatch.setattr(
-        import_service.ApiToolManageService, "parser_api_schema", lambda schema: {"schema_type": "openapi"}
-    )
-
-    def create_api_tool_provider(**_kwargs) -> None:
-        _persist_api_provider(database.session, provider_id="target-api-provider-id")
-
-    monkeypatch.setattr(import_service.ApiToolManageService, "create_api_tool_provider", create_api_tool_provider)
-
-    MigrationImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._import_api_tools(
+    MigrationImportService(session_factory=sqlite_session_factory)._import_api_tools(
         MigrationPackage.from_mapping(
             {
                 "metadata": {"version": "1", "source_scope": "single"},
-                "tools": [{"id": "source-api-provider-id", "provider_name": "weather", "schema": "openapi: 3.0.0"}],
+                "tools": [
+                    {
+                        "id": "source-api-provider-id",
+                        "provider_name": "weather",
+                        "schema": _MINIMAL_OPENAPI_SCHEMA,
+                    }
+                ],
             }
         ),
         ImportTarget(
@@ -712,27 +790,53 @@ def test_api_tool_create_records_id_mapping(monkeypatch: pytest.MonkeyPatch, dat
         session=database.session,
     )
 
-    assert id_mapping["source-api-provider-id"] == "target-api-provider-id"
+    database.session.expire_all()
+    created_provider = database.session.query(ApiToolProvider).filter_by(tenant_id="tenant-1", name="weather").one()
+    assert id_mapping["source-api-provider-id"] == created_provider.id
 
 
-def test_mcp_tool_import_restores_exported_tool_list(
-    monkeypatch: pytest.MonkeyPatch, database: Database, *, workflow_tools
-):
+def test_mcp_tool_import_restores_exported_tool_list(monkeypatch: pytest.MonkeyPatch, database: Database) -> None:
     provider = _persist_mcp_provider(database.session, provider_id="target-provider-id")
-    report_items = []
+    report_items: list[ResourceReportItem] = []
 
     class StubMCPToolManageService:
-        def __init__(self, session):
+        def __init__(self, session: Session) -> None:
             self.session = session
 
-        def update_provider(self, **kwargs):
-            return None
+        def update_provider(
+            self,
+            *,
+            tenant_id: str,
+            provider_id: str,
+            server_url: str,
+            name: str,
+            icon: str,
+            icon_type: str,
+            icon_background: str,
+            server_identifier: str,
+            headers: dict[str, str],
+            configuration: MCPConfiguration,
+            authentication: MCPAuthentication | None,
+            identity_mode: IdentityMode,
+        ) -> None:
+            del (
+                tenant_id,
+                provider_id,
+                server_url,
+                name,
+                icon,
+                icon_type,
+                icon_background,
+                server_identifier,
+                headers,
+                configuration,
+                authentication,
+                identity_mode,
+            )
 
     monkeypatch.setattr(import_service, "MCPToolManageService", StubMCPToolManageService)
 
-    MigrationImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._import_mcp_tools(
+    MigrationImportService()._import_mcp_tools(
         MigrationPackage.from_mapping(
             {
                 "metadata": {"version": "1", "source_scope": "single"},
@@ -768,8 +872,8 @@ def test_mcp_tool_import_restores_exported_tool_list(
 
 @pytest.mark.parametrize("conflict_strategy", [ConflictStrategy.SKIP, ConflictStrategy.UPDATE])
 def test_mcp_tool_existing_provider_records_id_mapping(
-    monkeypatch: pytest.MonkeyPatch, database: Database, conflict_strategy: ConflictStrategy, *, workflow_tools
-):
+    monkeypatch: pytest.MonkeyPatch, database: Database, conflict_strategy: ConflictStrategy
+) -> None:
     _persist_mcp_provider(database.session, provider_id="target-mcp-provider-id")
     _persist_mcp_provider(
         database.session,
@@ -778,21 +882,47 @@ def test_mcp_tool_existing_provider_records_id_mapping(
         name="other-mcp",
         tenant_id="tenant-2",
     )
-    id_mapping = {}
-    id_mapping_details = []
+    id_mapping: dict[str, str] = {}
+    id_mapping_details: list[ResourceIdMapping] = []
 
     class StubMCPToolManageService:
-        def __init__(self, session):
+        def __init__(self, session: Session) -> None:
             self.session = session
 
-        def update_provider(self, **kwargs):
-            return None
+        def update_provider(
+            self,
+            *,
+            tenant_id: str,
+            provider_id: str,
+            server_url: str,
+            name: str,
+            icon: str,
+            icon_type: str,
+            icon_background: str,
+            server_identifier: str,
+            headers: dict[str, str],
+            configuration: MCPConfiguration,
+            authentication: MCPAuthentication | None,
+            identity_mode: IdentityMode,
+        ) -> None:
+            del (
+                tenant_id,
+                provider_id,
+                server_url,
+                name,
+                icon,
+                icon_type,
+                icon_background,
+                server_identifier,
+                headers,
+                configuration,
+                authentication,
+                identity_mode,
+            )
 
     monkeypatch.setattr(import_service, "MCPToolManageService", StubMCPToolManageService)
 
-    MigrationImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._import_mcp_tools(
+    MigrationImportService()._import_mcp_tools(
         MigrationPackage.from_mapping(
             {
                 "metadata": {"version": "1", "source_scope": "single"},
@@ -828,27 +958,40 @@ def test_mcp_tool_existing_provider_records_id_mapping(
     ]
 
 
-def test_mcp_tool_create_records_id_mapping(monkeypatch: pytest.MonkeyPatch, database: Database, *, workflow_tools):
-    id_mapping = {}
+def test_mcp_tool_create_records_id_mapping(monkeypatch: pytest.MonkeyPatch, database: Database) -> None:
+    id_mapping: dict[str, str] = {}
 
     class StubMCPToolManageService:
-        def __init__(self, session):
+        def __init__(self, session: Session) -> None:
             self.session = session
 
-        def create_provider(self, **kwargs):
+        def create_provider(
+            self,
+            *,
+            tenant_id: str,
+            user_id: str,
+            server_url: str,
+            name: str,
+            icon: str,
+            icon_type: str,
+            icon_background: str,
+            server_identifier: str,
+            headers: dict[str, str],
+            configuration: MCPConfiguration,
+            authentication: MCPAuthentication | None,
+        ) -> None:
+            del user_id, server_url, icon, icon_type, icon_background, headers, configuration, authentication
             _persist_mcp_provider(
                 database.session,
                 provider_id="target-mcp-provider-id",
-                server_identifier=kwargs["server_identifier"],
-                name=kwargs["name"],
-                tenant_id=kwargs["tenant_id"],
+                server_identifier=server_identifier,
+                name=name,
+                tenant_id=tenant_id,
             )
 
     monkeypatch.setattr(import_service, "MCPToolManageService", StubMCPToolManageService)
 
-    MigrationImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._import_mcp_tools(
+    MigrationImportService()._import_mcp_tools(
         MigrationPackage.from_mapping(
             {
                 "metadata": {"version": "1", "source_scope": "single"},
@@ -880,9 +1023,9 @@ def test_mcp_tool_create_records_id_mapping(monkeypatch: pytest.MonkeyPatch, dat
 
 
 def test_dependency_only_mcp_preflight_reports_missing_target_provider_with_workflow_context(
-    database: Database, *, workflow_tools
-):
-    report_items = []
+    database: Database,
+) -> None:
+    report_items: list[ResourceReportItem] = []
     package = MigrationPackage.from_mapping(
         {
             "metadata": {"version": "1", "source_scope": "single"},
@@ -920,9 +1063,7 @@ def test_dependency_only_mcp_preflight_reports_missing_target_provider_with_work
         }
     )
 
-    MigrationImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._preflight_dependency_only_mcp(
+    MigrationImportService()._preflight_dependency_only_mcp(
         package,
         ImportTarget(
             tenant_id="tenant-1",
@@ -946,20 +1087,16 @@ def test_dependency_only_mcp_preflight_reports_missing_target_provider_with_work
     ]
 
 
-def test_dependency_only_mcp_lookup_does_not_compare_non_uuid_identifier_to_uuid_id(
-    database: Database, *, workflow_tools
-):
+def test_dependency_only_mcp_lookup_does_not_compare_non_uuid_identifier_to_uuid_id(database: Database) -> None:
     provider = _persist_mcp_provider(database.session, provider_id="provider-1", server_identifier="my-test-mcp-server")
-    statements = []
+    statements: list[Executable] = []
 
-    def capture_statement(orm_execute_state) -> None:
+    def capture_statement(orm_execute_state: ORMExecuteState) -> None:
         statements.append(orm_execute_state.statement)
 
     event.listen(database.session, "do_orm_execute", capture_statement)
     try:
-        result = MigrationImportService(
-            app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-        )._find_dependency_only_mcp_provider(
+        result = MigrationImportService()._find_dependency_only_mcp_provider(
             "tenant-1",
             "my-test-mcp-server",
             "my-test-mcp",
@@ -969,12 +1106,13 @@ def test_dependency_only_mcp_lookup_does_not_compare_non_uuid_identifier_to_uuid
         event.remove(database.session, "do_orm_execute", capture_statement)
 
     assert result is provider
+    assert isinstance(statements[0], Select)
     where_clause = str(statements[0].whereclause)
     assert f"{MCPToolProvider.__tablename__}.id" not in where_clause
 
 
-def test_dependency_only_mcp_preflight_reports_available_target_provider(database: Database, *, workflow_tools):
-    report_items = []
+def test_dependency_only_mcp_preflight_reports_available_target_provider(database: Database) -> None:
+    report_items: list[ResourceReportItem] = []
     package = MigrationPackage.from_mapping(
         {
             "metadata": {"version": "1", "source_scope": "single"},
@@ -994,9 +1132,7 @@ def test_dependency_only_mcp_preflight_reports_available_target_provider(databas
         tenant_id="tenant-2",
     )
 
-    MigrationImportService(
-        app_dsl=_app_dsl_importer, workflows=_workflow_publisher(), workflow_tools=workflow_tools
-    )._preflight_dependency_only_mcp(
+    MigrationImportService()._preflight_dependency_only_mcp(
         package,
         ImportTarget(
             tenant_id="tenant-1",
@@ -1019,11 +1155,13 @@ def test_dependency_only_mcp_preflight_reports_available_target_provider(databas
     ]
 
 
-def test_import_package_imports_workflow_tool_provider_apps_before_consumers(database: Database, *, workflow_tools):
-    events = []
+def test_import_package_imports_workflow_tool_provider_apps_before_consumers(database: Database) -> None:
+    events: list[tuple[str, str]] = []
 
     class StubResolver(ImportTargetResolver):
-        def resolve(self, request, session):
+        @override
+        def resolve(self, request: ImportRequest, *, session: Session) -> ImportTarget:
+            del request, session
             return ImportTarget(
                 tenant_id="tenant-1",
                 tenant_name="target",
@@ -1032,55 +1170,86 @@ def test_import_package_imports_workflow_tool_provider_apps_before_consumers(dat
             )
 
     class OrderedImportService(MigrationImportService):
+        @override
         def _import_api_tools(
             self,
-            package,
-            target,
-            options,
-            report_items,
-            id_mapping,
-            id_mapping_details,
-            source_provider_ids_by_name,
+            package: MigrationPackage,
+            target: ImportTarget,
+            options: ImportOptions,
+            report_items: list[ResourceReportItem],
+            id_mapping: dict[str, str],
+            id_mapping_details: list[ResourceIdMapping],
+            source_provider_ids_by_name: dict[str, set[str]],
             *,
-            session=None,
-        ):
+            session: Session,
+        ) -> None:
+            del (
+                package,
+                target,
+                options,
+                report_items,
+                id_mapping,
+                id_mapping_details,
+                source_provider_ids_by_name,
+                session,
+            )
             events.append(("api_tools", "imported"))
 
+        @override
         def _import_workflows(
             self,
-            package,
-            target,
-            options,
-            report_items,
-            id_mapping,
-            id_mapping_details,
+            package: MigrationPackage,
+            target: ImportTarget,
+            options: ImportOptions,
+            report_items: list[ResourceReportItem],
+            id_mapping: dict[str, str],
+            id_mapping_details: list[ResourceIdMapping],
+            imported_workflow_ids: set[str] | None = None,
+            only_app_ids: set[str] | None = None,
+            skip_app_ids: set[str] | None = None,
             *,
-            imported_workflow_ids=None,
-            only_app_ids=None,
-            skip_app_ids=None,
-            session=None,
-        ):
-            only_app_ids = set(only_app_ids or [])
-            skip_app_ids = set(skip_app_ids or [])
+            session: Session,
+        ) -> None:
+            del target, options, report_items, id_mapping_details, session
+            selected_app_ids = set(only_app_ids or [])
+            skipped_app_ids = set(skip_app_ids or [])
             for workflow_data in package.workflows:
                 app_id = workflow_data["id"]
-                if only_app_ids and app_id not in only_app_ids:
-                    continue
-                if app_id in skip_app_ids:
-                    continue
-                events.append(("workflow", app_id))
-                id_mapping[app_id] = app_id
-                if imported_workflow_ids is not None:
-                    imported_workflow_ids.add(app_id)
+                should_import = (not selected_app_ids or app_id in selected_app_ids) and app_id not in skipped_app_ids
+                if should_import:
+                    events.append(("workflow", app_id))
+                    id_mapping[app_id] = app_id
+                    if imported_workflow_ids is not None:
+                        imported_workflow_ids.add(app_id)
 
+        @override
         def _import_workflow_tools(
-            self, package, target, options, id_mapping, id_mapping_details, report_items, *, session=None
-        ):
+            self,
+            package: MigrationPackage,
+            target: ImportTarget,
+            options: ImportOptions,
+            id_mapping: dict[str, str],
+            id_mapping_details: list[ResourceIdMapping],
+            report_items: list[ResourceReportItem],
+            *,
+            session: Session,
+        ) -> None:
+            del target, options, id_mapping, id_mapping_details, report_items, session
             events.append(("workflow_tool", package.workflow_tools[0]["id"]))
 
+        @override
         def _import_mcp_tools(
-            self, package, target, options, report_items, id_mapping, id_mapping_details, *, session=None
-        ):
+            self,
+            package: MigrationPackage,
+            target: ImportTarget,
+            options: ImportOptions,
+            report_items: list[ResourceReportItem],
+            id_mapping: dict[str, str],
+            id_mapping_details: list[ResourceIdMapping],
+            *,
+            session: Session,
+        ) -> None:
+            del package, target, options, report_items, id_mapping, id_mapping_details, session
             events.append(("mcp_tools", "imported"))
 
     package = MigrationPackage.from_mapping(
@@ -1094,12 +1263,9 @@ def test_import_package_imports_workflow_tool_provider_apps_before_consumers(dat
         }
     )
 
-    OrderedImportService(
-        app_dsl=_app_dsl_importer,
-        workflows=_workflow_publisher(),
-        target_resolver=StubResolver(),
-        workflow_tools=workflow_tools,
-    ).import_package(ImportRequest(package=package), session=database.session)
+    OrderedImportService(target_resolver=StubResolver()).import_package(
+        ImportRequest(package=package), session=database.session
+    )
 
     assert events == [
         ("api_tools", "imported"),

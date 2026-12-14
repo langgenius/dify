@@ -27,13 +27,13 @@ export function WorkspaceAvatar({
     <Avatar
       aria-hidden="true"
       size={size}
-      className={cn('shadow-xs', workspaceAvatarClasses[size].root, className)}
+      className={cn(
+        'border border-divider-regular shadow-xs',
+        workspaceAvatarClasses[size].root,
+        className,
+      )}
     >
-      <AvatarFallback
-        className={cn(
-          'border border-divider-regular bg-components-icon-bg-orange-dark-solid bg-linear-to-br from-components-avatar-bg-mask-stop-0 to-components-avatar-bg-mask-stop-100 p-1',
-        )}
-      >
+      <AvatarFallback className="bg-components-icon-bg-orange-dark-solid bg-linear-to-br from-components-avatar-bg-mask-stop-0 to-components-avatar-bg-mask-stop-100">
         <span
           className={cn(
             'bg-linear-to-r from-components-avatar-shape-fill-stop-0 to-components-avatar-shape-fill-stop-100 bg-clip-text font-semibold text-shadow-shadow-1 text-transparent uppercase opacity-90',

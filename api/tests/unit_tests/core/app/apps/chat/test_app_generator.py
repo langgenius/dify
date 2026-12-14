@@ -1,47 +1,67 @@
-from dataclasses import dataclass, field
+from collections.abc import Generator
 from decimal import Decimal
-from types import SimpleNamespace
-from unittest.mock import ANY, MagicMock, Mock, patch
+from typing import override
+from unittest.mock import Mock, patch
 
 import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
-from sqlalchemy import event
+from flask import Flask
+from pydantic import BaseModel
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
+import core.app.apps.chat.app_generator as generator_module
+from constants import UUID_NIL
+from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
+from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.chat.app_config_manager import ChatAppConfig
+from core.app.apps.chat.app_generator import ChatAppGenerator
+from core.app.apps.chat.app_runner import ChatAppRunner
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import InvokeFrom
-from core.app.entities.queue_entities import QueueAnnotationReplyEvent
+from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, InvokeFrom
+from core.app.entities.queue_entities import (
+    AppQueueEvent,
+    QueueAnnotationReplyEvent,
+    QueueLLMChunkEvent,
+    QueueMessageEndEvent,
+)
 from core.moderation.base import ModerationError
-from extensions.application_services.retrieval import build_dataset_retrieval
+from extensions.tracing import ExecutionTraceScopes, bind_tracing
+from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta
+from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from models import Account
-from models.enums import ConversationFromSource
+from models.enums import ConversationFromSource, ConversationStatus
+from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, AppModelConfig, Conversation, IconType, Message, MessageAnnotation
-from services.app.generation.adapters import chat as generator_module
-from services.app.generation.adapters.chat import ChatAppGenerator
-from services.app.generation.adapters.chat_runner import ChatAppRunner
-from services.errors.conversation import ConversationNotExistsError
+from tests.helpers.unit.core.model_fixtures import make_model_config
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
-@dataclass
-class _ChatAppConfig:
-    variables: list[object] = field(default_factory=list)
-    external_data_variables: list[object] = field(default_factory=list)
-    app_model_config_dict: dict[str, object] = field(default_factory=dict)
-    app_mode: AppMode = AppMode.CHAT
+def _generator() -> ChatAppGenerator:
+    return ChatAppGenerator(knowledge_retrieval=make_knowledge_retriever())
 
 
-@dataclass
-class _AppIdTenantId:
-    app_id: str
-    tenant_id: str
+def _runner() -> ChatAppRunner:
+    return ChatAppRunner(
+        knowledge_retrieval=make_knowledge_retriever(),
+    )
 
 
-class DummyGenerateEntity:
-    def __init__(self, **kwargs):
-        self.__dict__.update(kwargs)
+class _PersistedModelOverride(BaseModel):
+    provider: str
+    name: str
+    mode: str
+
+
+class _PersistedRetrieverResource(BaseModel):
+    enabled: bool
+
+
+class _PersistedOverrideModelConfigs(BaseModel):
+    model: _PersistedModelOverride
+    retriever_resource: _PersistedRetrieverResource
 
 
 class _TraceRecorder:
@@ -64,14 +84,40 @@ def _trace_scope() -> TraceScope:
     )
 
 
-class DummyQueueManager:
-    def __init__[**P](self, *args: P.args, **kwargs: P.kwargs):
-        self.published = []
+class _RecordingTraceScopes(ExecutionTraceScopes):
+    """Record the typed inputs from the real Flask tracing boundary."""
 
-    def publish_error(self, error, pub_from):
-        self.published.append((error, pub_from))
+    def __init__(self, scope: TraceScope) -> None:
+        self.scope = scope
+        self.calls: list[tuple[str, str | None, str | None, str | None, TraceCorrelation]] = []
 
-    def publish(self, event, pub_from):
+    @override
+    def for_execution(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str | None,
+        app_tracing: str | None,
+        user_id: str | None,
+        correlation: TraceCorrelation,
+    ) -> TraceScope:
+        self.calls.append((tenant_id, app_id, app_tracing, user_id, correlation))
+        return self.scope
+
+    @override
+    def for_app(
+        self, *, tenant_id: str, app_id: str | None, user_id: str | None, correlation: TraceCorrelation
+    ) -> None:
+        return None
+
+
+class DummyQueueManager(AppQueueManager):
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        self.published: list[tuple[object, object]] = []
+        self.invoke_from = InvokeFrom.SERVICE_API
+
+    @override
+    def _publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
         self.published.append((event, pub_from))
 
 
@@ -95,6 +141,31 @@ def _account() -> Account:
     return account
 
 
+def _generate_entity(*, model: str = "mock-model", stream: bool = False) -> ChatAppGenerateEntity:
+    """Build a validated service-API chat request with no external tools or datasets."""
+    model_config = make_model_config(provider="mock-provider", model=model, mode="chat")
+    return ChatAppGenerateEntity(
+        task_id="t1",
+        app_config=ChatAppConfig(
+            app_id="app-1",
+            tenant_id="tenant-1",
+            app_mode=AppMode.CHAT,
+            app_model_config_from=EasyUIBasedAppModelConfigFrom.APP_LATEST_CONFIG,
+            app_model_config_dict={},
+            model=ModelConfigEntity(provider=model_config.provider, model=model_config.model, mode="chat"),
+            prompt_template=PromptTemplateEntity(prompt_type=PromptTemplateEntity.PromptType.SIMPLE),
+        ),
+        model_conf=model_config,
+        inputs={},
+        query="hi",
+        files=[],
+        parent_message_id=UUID_NIL,
+        stream=stream,
+        user_id="user-1",
+        invoke_from=InvokeFrom.SERVICE_API,
+    )
+
+
 def _conversation() -> Conversation:
     conversation = Conversation(
         id="c1",
@@ -109,8 +180,8 @@ def _conversation() -> Conversation:
         introduction="",
         system_instruction="",
         system_instruction_tokens=0,
-        status="normal",
-        invoke_from=InvokeFrom.SERVICE_API,
+        status=ConversationStatus.NORMAL,
+        invoke_from=ModelInvokeFrom.SERVICE_API,
         from_source=ConversationFromSource.API,
         from_end_user_id=None,
         from_account_id="user-1",
@@ -136,7 +207,7 @@ def _message() -> Message:
         provider_response_latency=0,
         total_price=Decimal(0),
         currency="USD",
-        invoke_from=InvokeFrom.SERVICE_API,
+        invoke_from=ModelInvokeFrom.SERVICE_API,
         from_source=ConversationFromSource.API,
         from_end_user_id=None,
         from_account_id="user-1",
@@ -153,15 +224,14 @@ def _persist_records(session: Session) -> tuple[App, Conversation, Message]:
     return app, conversation, message
 
 
+@pytest.fixture(autouse=True)
+def _bind_db_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(generator_module.db, "session", sqlite_session)
+
+
 class TestChatAppGenerator:
-    def test_generate_requires_query(
-        self, app_records, unbound_session: Session, *, annotation_replies, sqlite_session_factory
-    ):
-        generator = ChatAppGenerator(
-            retrieval=build_dataset_retrieval(sqlite_session_factory),
-            annotations=annotation_replies,
-            records=app_records,
-        )
+    def test_generate_requires_query(self, unbound_session: Session) -> None:
+        generator = _generator()
         with pytest.raises(ValueError, match="query is required"):
             generator.generate(
                 session=unbound_session,
@@ -172,14 +242,8 @@ class TestChatAppGenerator:
                 streaming=False,
             )
 
-    def test_generate_rejects_non_string_query(
-        self, app_records, unbound_session: Session, *, annotation_replies, sqlite_session_factory
-    ):
-        generator = ChatAppGenerator(
-            retrieval=build_dataset_retrieval(sqlite_session_factory),
-            annotations=annotation_replies,
-            records=app_records,
-        )
+    def test_generate_rejects_non_string_query(self, unbound_session: Session) -> None:
+        generator = _generator()
         with pytest.raises(ValueError, match="query must be a string"):
             generator.generate(
                 session=unbound_session,
@@ -190,171 +254,129 @@ class TestChatAppGenerator:
                 streaming=False,
             )
 
-    def test_generate_debugger_overrides_model_config(
-        self,
-        app_records,
-        unbound_session: Session,
-        monkeypatch: pytest.MonkeyPatch,
-        *,
-        annotation_replies,
-        sqlite_session_factory,
-    ):
-        generator = ChatAppGenerator(
-            retrieval=build_dataset_retrieval(sqlite_session_factory),
-            annotations=annotation_replies,
-            records=app_records,
-        )
+    def test_generate_debugger_overrides_model_config(self, sqlite_session: Session) -> None:
+        generator = _generator()
         app_model = _app()
         app_model.tracing = '{"enabled": true, "tracing_provider": "langfuse"}'
         user = _account()
-        trace_scope = _trace_scope()
-        scope_requests: list[dict[str, object]] = []
-
-        def create_trace_scope(**kwargs: object) -> TraceScope:
-            scope_requests.append(kwargs)
-            return trace_scope
-
-        monkeypatch.setattr(generator_module, "create_trace_scope", create_trace_scope)
-        args = {
-            "query": "hi",
-            "inputs": {},
-            "conversation_id": "conversation-1",
-            "model_config": {"foo": "bar"},
-            "trace_session_id": "session-1",
-        }
-
-        with (
-            patch(
-                "repositories.app.generation_repository.AppGenerationRepository.conversation", return_value=None
-            ) as get_conversation,
-            patch("services.app.generation.adapters.chat.ChatAppConfigManager.config_validate", return_value={"x": 1}),
-            patch(
-                "services.app.generation.adapters.chat.ChatAppConfigManager.get_app_config",
-                return_value=SimpleNamespace(
-                    variables=[], external_data_variables=[], app_model_config_dict={}, app_mode=AppMode.CHAT
-                ),
-            ),
-            patch("services.app.generation.adapters.chat.ModelConfigConverter.convert", return_value=SimpleNamespace()),
-            patch("services.app.generation.adapters.chat.FileUploadConfigManager.convert", return_value=None),
-            patch("services.app.generation.adapters.chat.file_factory.build_from_mappings", return_value=[]),
-            patch(
-                "services.app.generation.adapters.chat.ChatAppGenerateEntity",
-                Mock(side_effect=DummyGenerateEntity),
-            ) as generate_entity,
-            patch("services.app.generation.adapters.chat.MessageBasedAppQueueManager", DummyQueueManager),
-            patch(
-                "services.app.generation.adapters.chat.ChatAppGenerateResponseConverter.convert",
-                return_value={"ok": True},
-            ),
-            patch.object(ChatAppGenerator, "_get_app_model_config", return_value=AppModelConfig(app_id="app-1")),
-            patch.object(ChatAppGenerator, "_prepare_user_inputs", return_value={}),
-            patch.object(
-                ChatAppGenerator,
-                "_init_generate_records",
-                return_value=(_conversation(), _message()),
-            ),
-            patch.object(ChatAppGenerator, "_handle_response", return_value={"response": True}),
-            patch("services.app.generation.adapters.chat.copy_current_request_context", side_effect=lambda f: f),
-            patch("services.app.generation.adapters.chat.threading.Thread") as mock_thread,
-        ):
-            mock_thread.return_value.start.return_value = None
-            result = generator.generate(
-                app_model, user, args, InvokeFrom.DEBUGGER, streaming=False, session=unbound_session
-            )
-
-        assert result == {"ok": True}
-        assert get_conversation.call_args.kwargs["app_id"] == "app-1"
-        extras = generate_entity.call_args.kwargs["extras"]
-        assert extras == {"auto_generate_conversation_name": True, "trace_session_id": "session-1"}
-        assert generate_entity.call_args.kwargs["trace_scope"] is trace_scope
-        assert scope_requests == [
-            {
-                "tenant_id": "tenant-1",
-                "app_id": "app-1",
-                "app_tracing": '{"enabled": true, "tracing_provider": "langfuse"}',
-                "user_id": "user-1",
-                "extras": extras,
-            }
-        ]
-
-    def test_generate_releases_explicit_session_before_stream_consumption(
-        self, app_records, sqlite_session: Session, *, annotation_replies, sqlite_session_factory
-    ) -> None:
-        generator = ChatAppGenerator(
-            retrieval=build_dataset_retrieval(sqlite_session_factory),
-            annotations=annotation_replies,
-            records=app_records,
+        app_model_config = AppModelConfig(app_id=app_model.id)
+        sqlite_session.add_all([app_model, app_model_config])
+        sqlite_session.flush()
+        conversation = Conversation(
+            id="conversation-1",
+            app_id=app_model.id,
+            app_model_config_id=app_model_config.id,
+            model_provider=None,
+            override_model_configs=None,
+            model_id=None,
+            mode=AppMode.CHAT,
+            name="Debug conversation",
+            _inputs={},
+            introduction="",
+            system_instruction="",
+            system_instruction_tokens=0,
+            status=ConversationStatus.NORMAL,
+            invoke_from=ModelInvokeFrom.DEBUGGER,
+            from_source=ConversationFromSource.CONSOLE,
+            from_end_user_id=None,
+            from_account_id=user.id,
         )
-        app_model = _app()
-        sqlite_session.add(app_model)
+        sqlite_session.add(conversation)
         sqlite_session.commit()
-        sqlite_session.expunge_all()
-        assert sqlite_session.get(App, app_model.id) is not None
-        assert sqlite_session.in_transaction()
 
-        app_config = _ChatAppConfig(
-            variables=[],
-            external_data_variables=[],
-            app_model_config_dict={},
-            app_mode=AppMode.CHAT,
-        )
-        events: list[str] = []
+        trace_scope = _trace_scope()
+        scopes = _RecordingTraceScopes(trace_scope)
+        flask_app = Flask(__name__)
+        bind_tracing(flask_app, scopes=scopes, hooks=None)
+        expected_extras = {"auto_generate_conversation_name": True, "trace_session_id": "session-1"}
+        model_config = make_model_config(provider="mock-provider", model="mock-model", mode="chat")
+        override_config = app_model_config.to_dict(annotation_reply={"enabled": False})
+        override_config["model"] = {
+            "provider": model_config.provider,
+            "name": model_config.model,
+            "mode": model_config.mode,
+        }
+        handled_entities: list[ChatAppGenerateEntity] = []
 
-        def initialize_records(*_args, **_kwargs):
-            assert not sqlite_session.in_transaction()
-            events.append("records")
-            return _conversation(), _message()
+        class _NoOpThread:
+            def __init__(self, *, target: object) -> None:
+                self.target = target
 
-        def stream_response(**_kwargs):
-            assert not sqlite_session.in_transaction()
+            def start(self) -> None:
+                return None
 
-            def chunks():
-                assert not sqlite_session.in_transaction()
-                events.append("first-chunk")
-                yield "chunk"
-
-            return chunks()
+        def capture_response(
+            *,
+            application_generate_entity: ChatAppGenerateEntity,
+            queue_manager: AppQueueManager,
+            conversation: Conversation,
+            message: Message,
+            stream: bool = False,
+        ) -> dict[str, bool]:
+            handled_entities.append(application_generate_entity)
+            return {"response": True}
 
         with (
-            patch.object(ChatAppGenerator, "_get_app_model_config", return_value=AppModelConfig(app_id="app-1")),
-            patch("services.app.generation.adapters.chat.ChatAppConfigManager.config_validate", return_value={"x": 1}),
-            patch("services.app.generation.adapters.chat.ChatAppConfigManager.get_app_config", return_value=app_config),
-            patch("services.app.generation.adapters.chat.ModelConfigConverter.convert", return_value=SimpleNamespace()),
-            patch("services.app.generation.adapters.chat.FileUploadConfigManager.convert", return_value=None),
-            patch("services.app.generation.adapters.chat.ChatAppGenerateEntity", DummyGenerateEntity),
-            patch("services.app.generation.adapters.chat.MessageBasedAppQueueManager", DummyQueueManager),
-            patch.object(ChatAppGenerator, "_prepare_user_inputs", return_value={}),
-            patch.object(ChatAppGenerator, "_init_generate_records", side_effect=initialize_records),
-            patch.object(ChatAppGenerator, "_handle_response", side_effect=stream_response),
+            flask_app.app_context(),
             patch(
-                "services.app.generation.adapters.chat.ChatAppGenerateResponseConverter.convert",
-                side_effect=lambda *, response, invoke_from: response,
+                "core.app.apps.chat.app_generator.ChatAppConfigManager.config_validate", return_value=override_config
             ),
-            patch("services.app.generation.adapters.chat.copy_current_request_context", side_effect=lambda f: f),
-            patch("services.app.generation.adapters.chat.threading.Thread") as worker_thread,
+            patch("core.app.apps.chat.app_generator.ModelConfigConverter.convert", return_value=model_config),
+            patch("core.app.apps.chat.app_generator.MessageBasedAppQueueManager", DummyQueueManager),
+            patch(
+                "core.app.apps.chat.app_generator.ChatAppGenerateResponseConverter.convert", return_value={"ok": True}
+            ),
+            patch.object(ChatAppGenerator, "_handle_response", side_effect=capture_response),
+            patch("core.app.apps.chat.app_generator.copy_current_request_context", side_effect=lambda f: f),
+            patch("core.app.apps.chat.app_generator.threading.Thread", _NoOpThread),
         ):
-            worker_thread.return_value.start.return_value = None
-            response = generator.generate(
+            result = generator.generate(
                 app_model,
-                _account(),
-                {"query": "hi", "inputs": {}, "model_config": {"x": 1}},
+                user,
+                {
+                    "query": "hi",
+                    "inputs": {},
+                    "conversation_id": conversation.id,
+                    "model_config": {"foo": "bar"},
+                    "trace_session_id": "session-1",
+                },
                 InvokeFrom.DEBUGGER,
-                streaming=True,
+                streaming=False,
                 session=sqlite_session,
             )
 
-        assert events == ["records"]
-        assert next(response) == "chunk"
-        assert events == ["records", "first-chunk"]
+        assert result == {"ok": True}
+        assert len(handled_entities) == 1
+        entity = handled_entities[0]
+        assert entity.conversation_id == conversation.id
+        assert entity.extras == expected_extras
+        assert entity.trace_scope is trace_scope
+        assert entity.model_conf is model_config
+        assert scopes.calls == [
+            (trace_scope.tenant_id, trace_scope.app_id, app_model.tracing, trace_scope.user_id, trace_scope.correlation)
+        ]
+        assert isinstance(entity.app_config, ChatAppConfig)
+        assert entity.app_config.app_model_config_from is EasyUIBasedAppModelConfigFrom.ARGS
+        assert entity.app_config.model.provider == model_config.provider
+        assert entity.app_config.model.model == model_config.model
+        assert entity.app_config.additional_features is not None
+        assert entity.app_config.additional_features.show_retrieve_source is True
 
-    def test_generate_uses_session_for_annotation_reply(
-        self, app_records, unbound_session: Session, *, annotation_replies, sqlite_session_factory
-    ):
-        generator = ChatAppGenerator(
-            retrieval=build_dataset_retrieval(sqlite_session_factory),
-            annotations=annotation_replies,
-            records=app_records,
+        persisted_message = sqlite_session.scalar(select(Message).where(Message.conversation_id == conversation.id))
+        assert persisted_message is not None
+        assert persisted_message.query == "hi"
+        assert persisted_message.model_provider == model_config.provider
+        assert persisted_message.model_id == model_config.model
+        assert persisted_message.override_model_configs is not None
+        persisted_override = _PersistedOverrideModelConfigs.model_validate_json(
+            persisted_message.override_model_configs
         )
+        assert persisted_override.retriever_resource.enabled is True
+        assert persisted_override.model.provider == model_config.provider
+        assert persisted_override.model.name == model_config.model
+
+    def test_generate_uses_session_for_annotation_reply(self, unbound_session: Session) -> None:
+        generator = _generator()
         app_model = _app()
         app_model_config = AppModelConfig(app_id="app-1")
         annotation_reply = {"enabled": False}
@@ -364,12 +386,12 @@ class TestChatAppGenerator:
             patch.object(ChatAppGenerator, "_get_app_model_config", return_value=app_model_config),
             patch.object(AppModelConfig, "to_dict", return_value={}) as to_dict,
             patch(
-                "repositories.app.generation_repository.AppGenerationRepository.annotation_config",
+                "core.app.apps.chat.app_generator.load_annotation_reply_config",
                 return_value=annotation_reply,
             ) as load_annotation_reply_config,
-            patch("services.app.generation.adapters.chat.FileUploadConfigManager.convert", return_value=None),
+            patch("core.app.apps.chat.app_generator.FileUploadConfigManager.convert", return_value=None),
             patch(
-                "services.app.generation.adapters.chat.ChatAppConfigManager.get_app_config",
+                "core.app.apps.chat.app_generator.ChatAppConfigManager.get_app_config",
                 side_effect=RuntimeError("stop after app config"),
             ) as get_app_config,
         ):
@@ -379,21 +401,16 @@ class TestChatAppGenerator:
                     user,
                     {"query": "hi", "inputs": {}},
                     InvokeFrom.WEB_APP,
+                    streaming=False,
                     session=unbound_session,
                 )
 
-        load_annotation_reply_config.assert_called_once_with(tenant_id="tenant-1", app_id="app-1")
+        load_annotation_reply_config.assert_called_once_with(unbound_session, "app-1")
         to_dict.assert_called_once_with(annotation_reply=annotation_reply)
         assert get_app_config.call_args.kwargs["annotation_reply"] is annotation_reply
 
-    def test_generate_rejects_model_config_override_for_non_debugger(
-        self, app_records, unbound_session: Session, *, annotation_replies, sqlite_session_factory
-    ):
-        generator = ChatAppGenerator(
-            retrieval=build_dataset_retrieval(sqlite_session_factory),
-            annotations=annotation_replies,
-            records=app_records,
-        )
+    def test_generate_rejects_model_config_override_for_non_debugger(self, unbound_session: Session) -> None:
+        generator = _generator()
         with pytest.raises(ValueError, match="Only in App debug mode can override model config"):
             with (
                 patch.object(ChatAppGenerator, "_get_app_model_config", return_value=AppModelConfig(app_id="app-1")),
@@ -408,22 +425,15 @@ class TestChatAppGenerator:
                     streaming=False,
                 )
 
-    def test_generate_worker_handles_exceptions(self, app_records, *, annotation_replies, sqlite_session_factory):
-        generator = ChatAppGenerator(
-            retrieval=build_dataset_retrieval(sqlite_session_factory),
-            annotations=annotation_replies,
-            records=app_records,
-        )
+    def test_generate_worker_handles_exceptions(self) -> None:
+        generator = _generator()
         queue_manager = DummyQueueManager()
-        entity = DummyGenerateEntity(
-            task_id="t1",
-            user_id="u1",
-            app_config=_AppIdTenantId(app_id="app-1", tenant_id="tenant-1"),
-        )
+        entity = _generate_entity()
 
         with (
-            patch.object(app_records, "load", return_value=(_app(), _conversation(), _message())),
-            patch("services.app.generation.adapters.chat.ChatAppRunner.run", side_effect=InvokeAuthorizationError()),
+            patch.object(ChatAppGenerator, "_get_conversation", return_value=_conversation()),
+            patch.object(ChatAppGenerator, "_get_message", return_value=_message()),
+            patch("core.app.apps.chat.app_generator.ChatAppRunner.run", side_effect=InvokeAuthorizationError()),
         ):
             generator._generate_worker(
                 flask_app=Mock(app_context=Mock(return_value=Mock(__enter__=Mock(), __exit__=Mock()))),
@@ -436,8 +446,9 @@ class TestChatAppGenerator:
         assert queue_manager.published
 
         with (
-            patch.object(app_records, "load", return_value=(_app(), _conversation(), _message())),
-            patch("services.app.generation.adapters.chat.ChatAppRunner.run", side_effect=GenerateTaskStoppedError()),
+            patch.object(ChatAppGenerator, "_get_conversation", return_value=_conversation()),
+            patch.object(ChatAppGenerator, "_get_message", return_value=_message()),
+            patch("core.app.apps.chat.app_generator.ChatAppRunner.run", side_effect=GenerateTaskStoppedError()),
         ):
             generator._generate_worker(
                 flask_app=Mock(app_context=Mock(return_value=Mock(__enter__=Mock(), __exit__=Mock()))),
@@ -447,63 +458,25 @@ class TestChatAppGenerator:
                 message_id="m1",
             )
 
-    def test_generate_worker_reports_missing_app(
-        self, app, app_records, *, annotation_replies, sqlite_session_factory
-    ) -> None:
-        generator = ChatAppGenerator(
-            retrieval=build_dataset_retrieval(sqlite_session_factory),
-            annotations=annotation_replies,
-            records=app_records,
-        )
-        queue_manager = DummyQueueManager()
-        entity = DummyGenerateEntity(
-            task_id="t1",
-            user_id="u1",
-            app_config=_AppIdTenantId(app_id="missing-app", tenant_id="tenant-1"),
-        )
-
-        generator._generate_worker(
-            flask_app=app,
-            application_generate_entity=entity,
-            queue_manager=queue_manager,
-            conversation_id="missing-conversation",
-            message_id="missing-message",
-        )
-
-        assert len(queue_manager.published) == 1
-        assert isinstance(queue_manager.published[0][0], ConversationNotExistsError)
-
 
 class TestChatAppRunner:
-    def test_run_moderation_error_direct_output(
-        self, sqlite_session: Session, annotation_replies, *, app_records, sqlite_session_factory
-    ):
+    def test_run_raises_when_app_missing(self, sqlite_session: Session) -> None:
+        runner = _runner()
+        app_generate_entity = _generate_entity()
+
+        with pytest.raises(ValueError, match="App not found"):
+            runner.run(
+                app_generate_entity,
+                DummyQueueManager(),
+                _conversation(),
+                _message(),
+                sqlite_session,
+            )
+
+    def test_run_moderation_error_direct_output(self, sqlite_session: Session) -> None:
         _, conversation, message = _persist_records(sqlite_session)
-        runner = ChatAppRunner(
-            retrieval=build_dataset_retrieval(sqlite_session_factory),
-            records=app_records,
-        )
-        app_config = ChatAppConfig.model_construct(
-            app_id="app-1",
-            tenant_id="tenant-1",
-            app_mode=AppMode.CHAT,
-            prompt_template=None,
-            external_data_variables=[],
-            dataset=None,
-            additional_features=None,
-        )
-        app_generate_entity = DummyGenerateEntity(
-            app_config=app_config,
-            model_conf=SimpleNamespace(provider_model_bundle=None, model=None, parameters={}, app_model_config_dict={}),
-            inputs={},
-            query="hi",
-            files=[],
-            file_upload_config=None,
-            conversation_id=None,
-            stream=False,
-            user_id="user-1",
-            invoke_from=InvokeFrom.SERVICE_API,
-        )
+        runner = _runner()
+        app_generate_entity = _generate_entity()
 
         with (
             patch.object(ChatAppRunner, "organize_prompt_messages", return_value=([], [])),
@@ -515,41 +488,15 @@ class TestChatAppRunner:
                 DummyQueueManager(),
                 conversation,
                 message,
-                app_record=sqlite_session.get(App, "app-1"),
-                annotations=annotation_replies,
+                sqlite_session,
             )
 
         mock_direct.assert_called_once()
 
-    def test_run_annotation_reply_short_circuits(
-        self, sqlite_session: Session, annotation_replies, *, app_records, sqlite_session_factory
-    ):
+    def test_run_annotation_reply_short_circuits(self, sqlite_session: Session) -> None:
         _, conversation, message = _persist_records(sqlite_session)
-        runner = ChatAppRunner(
-            retrieval=build_dataset_retrieval(sqlite_session_factory),
-            records=app_records,
-        )
-        app_config = ChatAppConfig.model_construct(
-            app_id="app-1",
-            tenant_id="tenant-1",
-            app_mode=AppMode.CHAT,
-            prompt_template=None,
-            external_data_variables=[],
-            dataset=None,
-            additional_features=None,
-        )
-        app_generate_entity = DummyGenerateEntity(
-            app_config=app_config,
-            model_conf=SimpleNamespace(provider_model_bundle=None, model=None, parameters={}, app_model_config_dict={}),
-            inputs={},
-            query="hi",
-            files=[],
-            file_upload_config=None,
-            conversation_id=None,
-            stream=False,
-            user_id="user-1",
-            invoke_from=InvokeFrom.SERVICE_API,
-        )
+        runner = _runner()
+        app_generate_entity = _generate_entity()
 
         annotation = MessageAnnotation(
             app_id="app-1",
@@ -561,90 +508,70 @@ class TestChatAppRunner:
         with (
             patch.object(ChatAppRunner, "organize_prompt_messages", return_value=([], [])),
             patch.object(ChatAppRunner, "moderation_for_inputs", return_value=(None, {}, "hi")),
-            patch.object(annotation_replies, "query", return_value=annotation) as annotation_query,
+            patch.object(ChatAppRunner, "query_app_annotations_to_reply", return_value=annotation) as annotation_query,
             patch.object(ChatAppRunner, "direct_output") as mock_direct,
         ):
             queue_manager = DummyQueueManager()
-            runner.run(
-                app_generate_entity,
-                queue_manager,
-                conversation,
-                message,
-                app_record=sqlite_session.get(App, "app-1"),
-                annotations=annotation_replies,
-            )
+            runner.run(app_generate_entity, queue_manager, conversation, message, sqlite_session)
 
         assert any(isinstance(item[0], QueueAnnotationReplyEvent) for item in queue_manager.published)
-        assert annotation_query.call_args.kwargs["app_id"] == "app-1"
+        assert annotation_query.call_args.kwargs["session"] is sqlite_session
         mock_direct.assert_called_once()
 
-    def test_run_closes_explicit_session_before_stream_consumption(self, sqlite_session: Session):
-        from core.app.apps.chat.app_runner import ChatAppRunner as CoreChatAppRunner
-
+    def test_run_closes_explicit_session_before_stream_consumption(self, sqlite_session: Session) -> None:
         _, conversation, message = _persist_records(sqlite_session)
-        runner = CoreChatAppRunner()
-        app_config = SimpleNamespace(
-            app_id="app-1",
-            tenant_id="tenant-1",
-            app_mode=AppMode.CHAT,
-            prompt_template=None,
-            external_data_variables=[],
-            dataset=None,
-            additional_features=None,
-        )
-        app_generate_entity = DummyGenerateEntity(
-            app_config=app_config,
-            model_conf=SimpleNamespace(provider_model_bundle=None, model="model-1", parameters={}),
-            inputs={},
-            query="hi",
-            files=[],
-            file_upload_config=None,
-            conversation_id=None,
-            stream=True,
-            user_id="user-1",
-            invoke_from=InvokeFrom.SERVICE_API,
-        )
+        runner = _runner()
+        app_generate_entity = _generate_entity(model="model-1", stream=True)
+        model_config = app_generate_entity.model_conf
 
-        events = []
+        events: list[str] = []
         queue_manager = DummyQueueManager()
-        model_instance = MagicMock()
 
         def record_commit(_session: Session) -> None:
             events.append("commit")
 
-        def invoke_stream():
-            events.append("first-chunk")
-            yield "chunk"
+        class _StubModelInstance:
+            def __init__(self, *, provider_model_bundle: object, model: str) -> None:
+                self.provider_model_bundle = provider_model_bundle
+                self.model = model
 
-        def invoke_llm(**kwargs):
-            events.append("invoke")
-            return invoke_stream()
+            def invoke_llm(self, **kwargs: object) -> Generator[LLMResultChunk]:
+                assert not sqlite_session.in_transaction()
+                events.append("invoke")
+                return self._invoke_stream()
+
+            def _invoke_stream(self) -> Generator[LLMResultChunk]:
+                assert not sqlite_session.in_transaction()
+                events.append("first-chunk")
+                yield LLMResultChunk(
+                    model=self.model,
+                    prompt_messages=[],
+                    delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content="chunk")),
+                )
 
         event.listen(sqlite_session, "after_commit", record_commit)
         try:
             with (
-                patch.object(CoreChatAppRunner, "organize_prompt_messages", return_value=([], [])),
-                patch.object(CoreChatAppRunner, "moderation_for_inputs", return_value=(None, {}, "hi")),
-                patch.object(CoreChatAppRunner, "query_app_annotations_to_reply", return_value=None),
-                patch.object(CoreChatAppRunner, "recalc_llm_max_tokens"),
-                patch.object(
-                    CoreChatAppRunner,
-                    "_handle_invoke_result",
-                    side_effect=lambda invoke_result, **kwargs: list(invoke_result),
-                ) as mock_handle,
-                patch("core.app.apps.chat.app_runner.ModelInstance", return_value=model_instance),
+                patch.object(ChatAppRunner, "organize_prompt_messages", return_value=([], [])),
+                patch.object(ChatAppRunner, "moderation_for_inputs", return_value=(None, {}, "hi")),
+                patch.object(ChatAppRunner, "query_app_annotations_to_reply", return_value=None),
+                patch.object(ChatAppRunner, "recalc_llm_max_tokens"),
+                patch("core.app.apps.chat.app_runner.ModelInstance", _StubModelInstance),
             ):
-                model_instance.invoke_llm.side_effect = invoke_llm
                 runner.run(app_generate_entity, queue_manager, conversation, message, sqlite_session)
         finally:
             event.remove(sqlite_session, "after_commit", record_commit)
 
         assert events == ["commit", "commit", "invoke", "first-chunk"]
-        mock_handle.assert_called_once_with(
-            invoke_result=ANY,
-            queue_manager=queue_manager,
-            stream=True,
-            message_id="m1",
-            user_id="user-1",
-            tenant_id="tenant-1",
-        )
+        assert len(queue_manager.published) == 2
+        chunk_event, chunk_pub_from = queue_manager.published[0]
+        end_event, end_pub_from = queue_manager.published[1]
+        assert isinstance(chunk_event, QueueLLMChunkEvent)
+        assert chunk_pub_from is PublishFrom.APPLICATION_MANAGER
+        assert chunk_event.chunk.model == model_config.model
+        assert chunk_event.chunk.delta.message.content == "chunk"
+        assert isinstance(end_event, QueueMessageEndEvent)
+        assert end_pub_from is PublishFrom.APPLICATION_MANAGER
+        assert end_event.llm_result is not None
+        assert end_event.llm_result.model == model_config.model
+        assert end_event.llm_result.message.content == "chunk"

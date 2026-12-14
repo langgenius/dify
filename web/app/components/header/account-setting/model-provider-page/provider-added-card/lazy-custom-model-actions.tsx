@@ -3,10 +3,8 @@ import type { ModelProvider } from '../declarations'
 import { Button } from '@langgenius/dify-ui/button'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  AddCustomModel,
-  ManageCustomModelCredentials,
-} from '@/app/components/header/account-setting/model-provider-page/model-auth'
+import AddCustomModel from '@/app/components/header/account-setting/model-provider-page/model-auth/add-custom-model'
+import ManageCustomModelCredentials from '@/app/components/header/account-setting/model-provider-page/model-auth/manage-custom-model-credentials'
 import { ConfigurationMethodEnum, ModelModalModeEnum } from '../declarations'
 import { useLazyModelProviderDetail } from '../hooks'
 import { modelCredentialDialog } from '../model-modal/handle'

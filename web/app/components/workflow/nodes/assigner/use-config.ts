@@ -76,14 +76,14 @@ const useConfig = (id: string, rawPayload: AssignerNodeType) => {
   ]
   const writeModeTypes = [WriteMode.overwrite, WriteMode.clear, WriteMode.set]
 
-  const getToAssignedVarType = useCallback(normalizeAssignedVarType, [])
+  const getToAssignedVarType = normalizeAssignedVarType
 
   const filterAssignedVar = useCallback((varPayload: Var, selector: ValueSelector) => {
     if (varPayload.isLoopVariable) return true
     return canAssignVar(varPayload, selector)
   }, [])
 
-  const filterToAssignedVar = useCallback(canAssignToVar, [])
+  const filterToAssignedVar = canAssignToVar
 
   return {
     readOnly,
