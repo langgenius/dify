@@ -1,5 +1,12 @@
 # @langgenius/dify-ui
 
+## 0.3.1
+
+- Made `focus-visible` indicators visible on accent-filled surfaces (`Button`, `DatePicker` calendar cells), suppressed hover backgrounds on disabled ghost `Button` and `IconButton` variants, and fixed the disabled destructive button border.
+- Replaced slow `:has()` selectors in `InputGroup` and `Menu` with faster selectors and raised the `tailwindcss` peer dependency floor to `^4.3.4`.
+- Aligned `Infotip` hover delay with Base UI overlay defaults and refreshed bundled icon styles.
+- Updated packaged consumer documentation and demos under `docs/` (`FileDrop` accessibility guidance, `RadioGroup`/`Checkbox` alignment, `Combobox`/`Autocomplete` input triggers, and `ContextMenu` examples).
+
 ## 0.3.0
 
 - **Breaking**: Extracted `SelectIcon` from `SelectTrigger` and moved built-in text truncation onto `SelectValue`; render `<SelectIcon />` inside `<SelectTrigger>` for the default trailing chevron.
