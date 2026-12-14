@@ -39,6 +39,7 @@ from pydantic_ai.messages import (
     ToolCallPart,
     ToolReturnPart,
 )
+from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.agent_call_launch import AgentCallLaunch
@@ -871,8 +872,9 @@ def test_agent_node_structured_output_type_failure_stops_the_node():
 @pytest.mark.parametrize(("first_used", "skip_middle"), [(2, False), (3, False), (2, True)])
 @pytest.mark.parametrize("final_status", ["succeeded", "failed", "cancelled"])
 def test_output_retry_continues_latest_snapshot_and_cumulative_limit(
-    first_used: int, skip_middle: bool, final_status: str
+    first_used: int, skip_middle: bool, final_status: str, mocker: MockerFixture
 ) -> None:
+    """Retries reuse the last snapshot and quota, and only the first request is serialized for node inputs."""
     identity = '["builtin","search","search"]'
     digest = tool_call_digest(identity)
 
@@ -939,10 +941,13 @@ def test_output_retry_continues_latest_snapshot_and_cumulative_limit(
             }
         ],
     )
+    serialize = mocker.spy(CreateRunRequest, "model_dump")
     terminal = list(node._run())[-1]
     assert isinstance(terminal, StreamCompletedEvent)
     result = terminal.node_run_result
     assert len(client.requests) == retry_count + 1
+    serialize.assert_called_once()
+    assert serialize.call_args.args[0] is client.requests[0]
     assert client.requests[0].session_snapshot == initial_snapshot
     assert "initial_tool_call_limits" not in client.requests[0].model_dump(mode="json")
     for attempt, request in enumerate(client.requests[1:], start=1):
