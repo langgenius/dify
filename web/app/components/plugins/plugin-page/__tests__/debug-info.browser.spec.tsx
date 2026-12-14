@@ -3,7 +3,9 @@ import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { IntegrationSidebarUtilityActions } from '@/app/components/integrations/sidebar-actions'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { consoleQuery } from '@/service/console'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
@@ -48,18 +50,32 @@ const debugKey = {
 }
 
 // spec: plugin-management/cloud-offers-an-upgrade-for-unavailable-remote-debugging
-it('opens pricing instead of requesting a key when Cloud debugging is unavailable', async () => {
-  const { screen, getDebugKey, onUrlUpdate } = await setup(debugKey, {
-    systemFeatures: { deployment_edition: 'CLOUD' },
-    features: { plugin_debug_enabled: false },
-  })
-  await screen
-    .getByRole('button', { name: 'plugin.debugInfo.title billing.upgradeBtn.encourageShort' })
-    .click()
-  await expect.poll(() => onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
-  await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
-  expect(getDebugKey).not.toHaveBeenCalled()
-})
+it.each(['system', 'workspace', 'entitlement'])(
+  'opens pricing without requesting a key when the Cloud %s flag denies debugging',
+  async (denial) => {
+    const queryClient = createConsoleQueryClient()
+    const systemFeatures = {
+      deployment_edition: 'CLOUD' as const,
+      ...(denial === 'system' && { can_debug_plugin: false }),
+    }
+    const features = {
+      ...createFeaturesFixture({ plugin_debug_enabled: denial !== 'entitlement' }),
+      ...(denial === 'workspace' && { can_debug_plugin: false }),
+    }
+    queryClient.setQueryData(consoleQuery.features.get.queryKey(), features)
+    const { screen, getDebugKey, onUrlUpdate } = await setup(debugKey, {
+      systemFeatures,
+      queryClient,
+    })
+    const trigger = screen.getByRole('button', { name: /plugin\.debugInfo\.title/ })
+    await expect.element(trigger).toBeVisible()
+    expect(getDebugKey).not.toHaveBeenCalled()
+    await trigger.getByText('billing.upgradeBtn.encourageShort').click()
+    await expect.poll(() => onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+    expect(getDebugKey).not.toHaveBeenCalled()
+  },
+)
 
 // spec: plugin-management/non-cloud-deployments-hide-unavailable-remote-debugging
 it('hides debugging outside Cloud when the system switch denies access', async () => {
