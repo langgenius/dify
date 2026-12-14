@@ -80,6 +80,7 @@ from services.skill_management_service import (
     validate_skill_description,
     validate_skill_name,
 )
+from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill
 from tests.helpers.unit.config_override import apply_config_overrides
 
 TENANT = "11111111-1111-1111-1111-111111111111"
@@ -3781,15 +3782,17 @@ def test_runtime_agent_skill_pull_normalizes_archive_identity_to_published_metad
 def test_runtime_agent_skill_list_and_pull_read_legacy_archive_after_releasing_database(
     sqlite_engine: Engine, tmp_path: Path
 ) -> None:
-    """Read legacy identity and archive from disk after all database reads have ended."""
+    """Read legacy metadata outside the query session and skip it after an earlier match."""
     pool = sqlite_engine.pool
     assert isinstance(pool, QueuePool)
+    reads: list[str] = []
 
     class CheckedStorage(OpenDALStorage):
         @override
         def load_once(self, filename: str) -> bytes:
             """Read real archive bytes only after checking that the pool is idle."""
             assert pool.checkedout() == 0
+            reads.append(filename)
             return super().load_once(filename)
 
     archive_key = "tools/legacy-skill.zip"
@@ -3808,7 +3811,9 @@ def test_runtime_agent_skill_list_and_pull_read_legacy_archive_after_releasing_d
     )
     tool_file_id = tool_file.id
     with session_factory.create_session() as session:
-        session.get_one(Agent, AGENT).active_config_snapshot_id = snapshot_id
+        agent = session.get_one(Agent, AGENT)
+        agent.active_config_snapshot_id = snapshot_id
+        first = add_bound_workspace_skill(session, agent=agent, snapshot_id=snapshot_id, name="alpha")
         session.add_all(
             [
                 Skill(
@@ -3829,24 +3834,29 @@ def test_runtime_agent_skill_list_and_pull_read_legacy_archive_after_releasing_d
                     manifest=SkillVersionManifest(files=[]),
                 ),
                 AgentSkillBindingSnapshot(
-                    tenant_id=TENANT, agent_id=AGENT, config_snapshot_id=snapshot_id, skill_id=skill_id, priority=0
+                    tenant_id=TENANT, agent_id=AGENT, config_snapshot_id=snapshot_id, skill_id=skill_id, priority=1
                 ),
                 tool_file,
             ]
         )
         session.commit()
 
+    local_storage.save(first.file_key, _zip_payload({"SKILL.md": _skill_md(name="alpha")}))
     previous_storage = vars(storage).copy()
     try:
         storage.storage_runner = local_storage
         service = SkillManagementService()
         archives = service.list_runtime_agent_skill_archives(tenant_id=TENANT, agent_id=AGENT)
+        assert [item.name for item in archives] == ["alpha", "published-name"]
+        reads.clear()
+        service.pull_runtime_agent_skill(tenant_id=TENANT, agent_id=AGENT, name="alpha")
+        assert reads == [first.file_key]
         result = service.pull_runtime_agent_skill(tenant_id=TENANT, agent_id=AGENT, name="published-name")
     finally:
         vars(storage).clear()
         vars(storage).update(previous_storage)
 
-    (published,) = archives
+    _, published = archives
     assert (published.name, published.tool_file_id, published.storage_key) == (
         "published-name",
         tool_file_id,

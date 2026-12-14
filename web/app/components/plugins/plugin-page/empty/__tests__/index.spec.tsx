@@ -8,6 +8,7 @@ import { ContextSelectorProvider } from '@/context/selector-provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { PluginPageContext } from '../../context'
 import Empty from '../index'
 
@@ -39,12 +40,14 @@ vi.mock('@/service/console', async (importOriginal) => {
 function renderEmpty({
   filters = {},
   marketplace = true,
+  cloudSandbox = false,
   restricted = false,
   customNavigation = false,
   ...props
 }: Partial<ComponentProps<typeof Empty>> & {
   filters?: Partial<FilterState>
   marketplace?: boolean
+  cloudSandbox?: boolean
   restricted?: boolean
   customNavigation?: boolean
 } = {}) {
@@ -79,18 +82,30 @@ function renderEmpty({
   }
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
-  return renderWithConsoleQuery(<Caller />, {
-    queryClient,
-    workspacePermissionKeys: ['plugin.install'],
-    systemFeatures: {
-      rbac_enabled: true,
-      enable_marketplace: marketplace,
-      plugin_installation_permission: {
-        plugin_installation_scope: 'all',
-        restrict_to_marketplace_only: restricted,
+  const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
+  renderWithConsoleQuery(
+    <UrlProvider>
+      <Caller />
+    </UrlProvider>,
+    {
+      features: {
+        plugin_github_install_enabled: !cloudSandbox,
+        plugin_local_package_install_enabled: !cloudSandbox,
+      },
+      queryClient,
+      workspacePermissionKeys: ['plugin.install'],
+      systemFeatures: {
+        deployment_edition: cloudSandbox ? 'CLOUD' : 'COMMUNITY',
+        rbac_enabled: true,
+        enable_marketplace: marketplace,
+        plugin_installation_permission: {
+          plugin_installation_scope: 'all',
+          restrict_to_marketplace_only: restricted,
+        },
       },
     },
-  })
+  )
+  return onUrlUpdate
 }
 
 const getFileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
@@ -159,6 +174,19 @@ it('uses the supplied marketplace navigation instead of switching tabs', async (
   await user.click(screen.getByRole('button', { name: 'plugin.source.marketplace' }))
   expect(screen.getByRole('region', { name: 'Caller marketplace' })).toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'Discover marketplace' })).not.toBeInTheDocument()
+})
+
+it('opens pricing from the Cloud upgrade button without activating the GitHub dialog trigger', async () => {
+  const user = userEvent.setup()
+  const onUrlUpdate = renderEmpty({ cloudSandbox: true })
+  await user.click(
+    screen.getByRole('button', { name: 'plugin.source.github billing.upgradeBtn.encourageShort' }),
+  )
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open'),
+  )
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(getFileInput()).toBeDisabled()
 })
 
 it('opens, closes, and reopens the real GitHub installer', async () => {

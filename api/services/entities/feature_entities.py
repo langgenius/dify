@@ -189,6 +189,18 @@ class FeatureModel(FeatureResponseModel):
     im_centrally_managed: bool = False
     # Agent App preview (draft) chat runs; Build chat is not gated by this flag.
     agent_preview_enabled: bool = False
+    plugin_local_package_install_enabled: bool = Field(
+        default=False,
+        description="Whether the current workspace may upload or install local plugin packages and bundles.",
+    )
+    plugin_github_install_enabled: bool = Field(
+        default=False,
+        description="Whether the current workspace may upload, install, or upgrade plugins from GitHub releases.",
+    )
+    plugin_debug_enabled: bool = Field(
+        default=False,
+        description="Whether the current workspace may obtain a plugin remote-debugging key.",
+    )
     knowledge_pipeline: KnowledgePipeline = KnowledgePipeline()
     # Workspace and model-provider credit responses own the public reset-date contract.
     next_credit_reset_date: int = Field(default=0, exclude=True)
