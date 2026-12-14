@@ -13,13 +13,14 @@ export type UserProfileWithMeta = {
 }
 
 export const userProfileQueryOptions = () =>
-  queryOptions<UserProfileWithMeta>({
-    queryKey: consoleQuery.account.profile.get.queryKey(),
+  queryOptions({
+    queryKey: consoleQuery.account.profile.get.key({ type: 'query' }),
     // Suspense consumers fail into the layout's error boundary, which shows the failure.
     meta: { errorToast: false },
-    queryFn: async () => {
+    queryFn: async ({ signal }): Promise<UserProfileWithMeta> => {
       let responseHeaders: Headers | undefined
       const profile = await consoleClient.account.profile.get(undefined, {
+        signal,
         context: {
           onResponseHeaders: (headers) => {
             responseHeaders = headers

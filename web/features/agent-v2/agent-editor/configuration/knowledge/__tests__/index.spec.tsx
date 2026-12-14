@@ -125,8 +125,8 @@ beforeEach(() => {
   getDatasets.mockReset().mockResolvedValue({
     data: [],
     page: 1,
-    limit: 100,
-    total: 1,
+    limit: 50,
+    total: 0,
     has_more: false,
   })
 })
@@ -187,6 +187,23 @@ function setup(
     workflowNodeId = undefined as string | undefined,
   } = {},
 ) {
+  getSpaces.mockImplementation(async (input?: { query?: { query?: string; page?: number } }) => {
+    const query = input?.query
+    const keyword = query?.query?.toLowerCase() ?? ''
+    const filtered = keyword
+      ? spaces.filter(
+          (entry) =>
+            entry.technical_summary?.name?.toLowerCase().includes(keyword) ||
+            entry.technical_summary?.description?.toLowerCase().includes(keyword),
+        )
+      : spaces
+    return zKnowledgeFsSpaceListResponse.parse({
+      data: filtered,
+      page: query?.page ?? 1,
+      limit: 50,
+      has_more: keyword ? false : hasMore,
+    })
+  })
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
   const options = consoleQuery.knowledgeFs.spaces.get.infiniteOptions({
@@ -237,10 +254,29 @@ function setupClassic(item: AgentKnowledgeRetrievalItem) {
 }
 
 const snapshot = () => JSON.parse(screen.getByLabelText('snapshot').textContent ?? '{}')
-const optionName = (name: string) => new RegExp(`^${name}(?: |$)`)
-const open = async (user: ReturnType<typeof userEvent.setup>) => {
+const openAdd = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole('button', { name: /knowledgeRetrieval.add/ }))
-  return screen.findByRole('dialog')
+  return screen.findByRole('dialog', { name: /knowledgeRetrieval.dialog.title/ })
+}
+const openEdit = async (user: ReturnType<typeof userEvent.setup>, name?: string) => {
+  await user.click(
+    screen.getByRole('button', {
+      name: name ? new RegExp(`knowledgeRetrieval.edit.*${name}`) : /knowledgeRetrieval.edit/,
+    }),
+  )
+  return screen.findByRole('dialog', name ? { name } : undefined)
+}
+const openPendingSettings = async (
+  user: ReturnType<typeof userEvent.setup>,
+  addDialog: HTMLElement,
+  name: string,
+) => {
+  await user.click(
+    within(addDialog).getByRole('button', {
+      name: new RegExp(`operation.settings.*${name}`),
+    }),
+  )
+  return screen.findByRole('dialog', { name })
 }
 
 const datasetPage = (data = [createDatasetFixture()]) => ({
@@ -250,9 +286,6 @@ const datasetPage = (data = [createDatasetFixture()]) => ({
   total: data.length,
   has_more: false,
 })
-async function advanced(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
-  await user.click(within(dialog).getByRole('button', { name: /advancedSettings.label/ }))
-}
 
 async function openDatasetPicker(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
   await user.click(
@@ -278,12 +311,12 @@ async function toggleDatasets(
   await confirmDatasetPicker(user, picker)
 }
 
-describe('shared knowledge binding dialog', () => {
+describe('shared knowledge binding dialogs', () => {
   it.each([
     ['string', 'item_input', 'program_input', ComparisonOperator.is],
     ['number', 'program_input', 'item_input', ComparisonOperator.equal],
   ] as const)(
-    'saves a matching workflow variable for %s metadata in the shared dialog',
+    'saves a matching workflow variable for %s metadata in the edit dialog',
     async (metadataType, variableName, otherTypeVariable, comparisonOperator) => {
       const user = userEvent.setup()
       const dataset = createDatasetFixture({
@@ -314,9 +347,7 @@ describe('shared knowledge binding dialog', () => {
         { enabled: false, workflowNodeId: 'agent-node' },
       )
       expect(useAvailableVarList).not.toHaveBeenCalled()
-      const dialog = await open(user)
-      expect(useAvailableVarList).not.toHaveBeenCalled()
-      await advanced(user, dialog)
+      const dialog = await openEdit(user, 'Guide retrieval')
       await waitFor(() =>
         expect(useAvailableVarList).toHaveBeenCalledWith('agent-node', expect.any(Object)),
       )
@@ -329,7 +360,7 @@ describe('shared knowledge binding dialog', () => {
       expect(screen.queryByText(otherTypeVariable)).not.toBeInTheDocument()
       await user.click(screen.getByText(variableName))
       await user.keyboard('{Escape}')
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+      await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(
         snapshot().knowledge.sets[0].metadata_filtering.conditions.conditions[0],
@@ -342,30 +373,32 @@ describe('shared knowledge binding dialog', () => {
 
   beforeEach(() => getDatasets.mockResolvedValue(datasetPage()))
 
-  it.each([false, true])(
-    'selects Classic knowledge and commits only on confirmation (KnowledgeFS=%s)',
-    async (enabled) => {
-      const user = userEvent.setup()
-      setup([binding], { enabled })
-      const dialog = await open(user)
-      await user.click(
-        await within(dialog).findByRole('option', { name: optionName('Test Dataset') }),
-      )
-      expect(snapshot().knowledge.sets).toEqual([])
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-      expect(snapshot().knowledge.sets[0]).toMatchObject({
-        name: 'Test Dataset',
-        datasets: [{ id: TEST_DATASET_ID }],
-        query: { mode: 'generated_query' },
-      })
-      expect(snapshot().knowledge.spaces[0]).toMatchObject({ id: binding.id })
-      expect(screen.getAllByRole('heading')).toHaveLength(1)
-      if (!enabled) {
-        expect(screen.queryByText('Product manual')).not.toBeInTheDocument()
-        expect(getSpaces).not.toHaveBeenCalled()
-      }
-    },
-  )
+  async function selectClassicKnowledgeAndAdd(enabled: boolean) {
+    const user = userEvent.setup()
+    setup([binding], { enabled })
+    const dialog = await openAdd(user)
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'Test Dataset' }))
+    expect(snapshot().knowledge.sets).toEqual([])
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(snapshot().knowledge.sets[0]).toMatchObject({
+      name: 'Test Dataset',
+      datasets: [{ id: TEST_DATASET_ID }],
+      query: { mode: 'generated_query' },
+    })
+    expect(snapshot().knowledge.spaces[0]).toMatchObject({ id: binding.id })
+  }
+
+  it('selects Classic knowledge and commits only on add when KnowledgeFS is enabled', async () => {
+    await selectClassicKnowledgeAndAdd(true)
+    expect(screen.getAllByRole('heading')).toHaveLength(1)
+  })
+
+  it('selects Classic knowledge and commits only on add when KnowledgeFS is disabled', async () => {
+    await selectClassicKnowledgeAndAdd(false)
+    expect(screen.getAllByRole('heading')).toHaveLength(1)
+    expect(screen.queryByText('Product manual')).not.toBeInTheDocument()
+    expect(getSpaces).not.toHaveBeenCalled()
+  })
 
   it('edits standalone metadata without a Workflow graph scope', async () => {
     const user = userEvent.setup()
@@ -375,8 +408,7 @@ describe('shared knowledge binding dialog', () => {
       datasetRefs: [{ id: 'dataset-1' }],
       metadataFilterMode: MetadataFilteringModeEnum.manual,
     })
-    const dialog = await open(user)
-    await advanced(user, dialog)
+    const dialog = await openEdit(user, 'Saved search')
     expect(
       await screen.findByRole('button', { name: /metadata.panel.conditions/ }),
     ).toBeInTheDocument()
@@ -385,23 +417,34 @@ describe('shared knowledge binding dialog', () => {
     expect(snapshot().knowledge.sets[0].name).toBe('Saved search')
   })
 
-  it('discards Classic selections and advanced edits on cancel', async () => {
+  it('discards Classic edits and pending Add selections on cancel while keeping existing bindings locked as Added', async () => {
     const user = userEvent.setup()
+    getDatasets.mockResolvedValue(
+      datasetPage([
+        createDatasetFixture({ id: TEST_DATASET_ID, name: 'Saved docs' }),
+        createDatasetFixture({ id: 'dataset-2', name: 'Extra docs' }),
+      ]),
+    )
     setupClassic({ id: 'classic', name: 'Saved search', datasetRefs: [{ id: TEST_DATASET_ID }] })
-    let dialog = await open(user)
-    await advanced(user, dialog)
-    const name = within(dialog).getByRole('textbox', { name: /dialog.nameLabel/ })
+    const editDialog = await openEdit(user, 'Saved search')
+    const name = within(editDialog).getByRole('textbox', { name: /dialog.nameLabel/ })
     await user.clear(name)
     await user.type(name, 'Unsaved')
-    await user.click(within(dialog).getByRole('button', { name: /operation.cancel/ }))
+    await user.click(within(editDialog).getByRole('button', { name: /operation.cancel/ }))
     expect(snapshot().knowledge.sets[0].name).toBe('Saved search')
-    dialog = await open(user)
-    expect(
-      within(dialog).getByRole('option', { name: optionName('Saved search') }),
-    ).toHaveAttribute('aria-selected', 'true')
-    await user.click(within(dialog).getByRole('option', { name: optionName('Saved search') }))
-    await user.click(within(dialog).getByRole('button', { name: /operation.cancel/ }))
+
+    let addDialog = await openAdd(user)
+    const savedCheckbox = within(addDialog).getByRole('checkbox', { name: 'Saved search' })
+    expect(savedCheckbox).toBeChecked()
+    expect(savedCheckbox).toHaveAttribute('aria-disabled', 'true')
+    expect(within(addDialog).getByText(/operation.added/)).toBeVisible()
+    await user.click(await within(addDialog).findByRole('checkbox', { name: 'Extra docs' }))
+    expect(within(addDialog).getByRole('checkbox', { name: 'Extra docs' })).toBeChecked()
+    await user.click(within(addDialog).getByRole('button', { name: /operation.cancel/ }))
     expect(snapshot().knowledge.sets).toHaveLength(1)
+
+    addDialog = await openAdd(user)
+    expect(await within(addDialog).findByRole('checkbox', { name: 'Extra docs' })).not.toBeChecked()
   })
 
   it('preserves existing dataset groups, retrieval settings and stable prompt references', async () => {
@@ -427,10 +470,7 @@ describe('shared knowledge binding dialog', () => {
       multipleRetrievalConfig: { top_k: 7, score_threshold: 0.4, reranking_enable: false },
     })
     const original = snapshot().knowledge.sets[0]
-    const dialog = await open(user)
-    await user.click(within(dialog).getByRole('option', { name: optionName('Product manual') }))
-    await user.click(within(dialog).getByRole('option', { name: optionName('Product manual') }))
-    await advanced(user, dialog)
+    const dialog = await openEdit(user, 'Product manual')
     expect(await within(dialog).findByRole('textbox', { name: /customInputLabel/ })).toHaveValue(
       'original question',
     )
@@ -448,7 +488,7 @@ describe('shared knowledge binding dialog', () => {
     await user.clear(name)
     await user.type(name, 'Renamed search')
     expect(snapshot().knowledge.sets[0]).toEqual(original)
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(snapshot().knowledge.sets).toEqual([{ ...original, name: 'Renamed search' }])
     expect(snapshot().prompt).toContain('Renamed search')
   })
@@ -457,37 +497,39 @@ describe('shared knowledge binding dialog', () => {
     const user = userEvent.setup()
     const { queryClient } = setupClassic({ ...binding, isMissing: true })
     queryClient.removeQueries({ queryKey: consoleQuery.knowledgeFs.spaces.get.queryKey() })
-    const dialog = await open(user)
-    await user.click(
-      await within(dialog).findByRole('option', { name: optionName('Test Dataset') }),
-    )
-    await advanced(user, dialog)
+    const dialog = await openAdd(user)
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'Test Dataset' }))
     expect(dialog.textContent).not.toMatch(/knowledgeFs|view.classic/)
     expect(within(dialog).queryByText('Product manual')).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    const settingsDialog = await openPendingSettings(user, dialog, 'Test Dataset')
+    expect(settingsDialog.textContent).not.toMatch(/knowledgeFs/)
+    await user.click(within(settingsDialog).getByRole('button', { name: /operation.save/ }))
+    await waitFor(() => expect(settingsDialog).not.toBeInTheDocument())
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
     expect(snapshot().knowledge.sets).toHaveLength(1)
     expect(snapshot().knowledge.spaces[0]).toMatchObject({ id: 'docs', is_missing: true })
     expect(getSpaces).not.toHaveBeenCalled()
   })
 
-  it('validates Classic advanced settings and applies both sources together', async () => {
+  it('validates Classic settings in nested dialog and applies both sources together', async () => {
     const user = userEvent.setup()
     setup()
-    const dialog = await open(user)
-    await user.click(
-      await within(dialog).findByRole('option', { name: optionName('Test Dataset') }),
-    )
-    await user.click(within(dialog).getByRole('option', { name: optionName('Product manual') }))
-    await advanced(user, dialog)
-    await user.click(within(dialog).getByRole('radio', { name: /dialog.query.custom$/ }))
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-    expect(within(dialog).getAllByRole('alert').length).toBeGreaterThan(0)
+    const dialog = await openAdd(user)
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'Test Dataset' }))
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Product manual' }))
+    const settingsDialog = await openPendingSettings(user, dialog, 'Test Dataset')
+    await user.click(within(settingsDialog).getByRole('radio', { name: /dialog.query.custom$/ }))
+    await user.click(within(settingsDialog).getByRole('button', { name: /operation.save/ }))
+    expect(within(settingsDialog).getAllByRole('alert').length).toBeGreaterThan(0)
     expect(snapshot().knowledge).toEqual({ sets: [], spaces: [] })
     await user.type(
-      within(dialog).getByRole('textbox', { name: /customInputLabel/ }),
+      within(settingsDialog).getByRole('textbox', { name: /customInputLabel/ }),
       'support question',
     )
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(settingsDialog).getByRole('button', { name: /operation.save/ }))
+    await waitFor(() => expect(settingsDialog).not.toBeInTheDocument())
+    expect(snapshot().knowledge).toEqual({ sets: [], spaces: [] })
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
     expect(snapshot().knowledge.sets[0].query).toEqual({
       mode: 'user_query',
       value: 'support question',
@@ -512,12 +554,11 @@ describe('shared knowledge binding dialog', () => {
       },
     })
     const original = snapshot().knowledge
-    const dialog = await open(user)
-    await advanced(user, dialog)
+    const dialog = await openEdit(user, 'Saved search')
     await user.click(within(dialog).getByRole('button', { name: 'dataset.retrievalSettings' }))
     await user.keyboard('{Escape}')
     expect(dialog).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(snapshot().knowledge).toEqual(original)
   })
 
@@ -531,12 +572,11 @@ describe('shared knowledge binding dialog', () => {
       { enabled: false },
     )
     const original = snapshot().knowledge
-    const dialog = await open(user)
-    await advanced(user, dialog)
+    const dialog = await openEdit(user, 'Saved search')
     const name = within(dialog).getByRole('textbox', { name: /dialog.nameLabel/ })
     await user.clear(name)
     await user.type(name, '  pRoDuCt MaNuAl  ')
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(dialog).toBeInTheDocument()
     expect(name).toHaveAttribute('aria-invalid', 'true')
     expect(name).toHaveAccessibleDescription(/keyAlreadyExists/)
@@ -544,23 +584,22 @@ describe('shared knowledge binding dialog', () => {
     expect(dialog.textContent).not.toMatch(/knowledgeFs/)
     await user.clear(name)
     await user.type(name, 'Distinct search')
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(snapshot().knowledge.sets[0].name).toBe('Distinct search')
     expect(snapshot().knowledge.spaces).toEqual(original.spaces)
     expect(getSpaces).not.toHaveBeenCalled()
   })
 
-  it('stages changes to an existing dataset group until shared confirmation', async () => {
+  it('stages changes to an existing dataset group until save', async () => {
     const user = userEvent.setup()
     const first = createDatasetFixture()
     const second = createDatasetFixture({ id: 'dataset-2', name: 'Second dataset' })
     getDatasets.mockResolvedValue(datasetPage([first, second]))
     setupClassic({ id: 'group', name: 'Saved group', selectedDatasets: [first] })
-    const dialog = await open(user)
-    await advanced(user, dialog)
+    const dialog = await openEdit(user, 'Saved group')
     await toggleDatasets(user, dialog, [/Second dataset/])
     expect(snapshot().knowledge.sets[0].datasets).toHaveLength(1)
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(snapshot().knowledge.sets).toHaveLength(1)
     expect(snapshot().knowledge.sets[0]).toMatchObject({
       id: 'group',
@@ -600,8 +639,7 @@ describe('shared knowledge binding dialog', () => {
       },
     }
     setup(agentSoulConfigToFormState(config).knowledgeRetrievals, { enabled: false })
-    let dialog = await open(user)
-    await advanced(user, dialog)
+    let dialog = await openEdit(user, 'Imported search')
     const conditionsButton = await within(dialog).findByRole('button', {
       name: /metadata.panel.conditions/,
     })
@@ -620,15 +658,15 @@ describe('shared knowledge binding dialog', () => {
     expect(screen.getByRole('group', { name: 'author' })).toBeVisible()
     expect(screen.queryByRole('group', { name: 'topic' })).not.toBeInTheDocument()
     await user.click(conditionsButton)
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     const saved = snapshot().knowledge.sets[0].metadata_filtering.conditions.conditions
     expect(saved).toEqual([
       expect.objectContaining({ id: expect.any(String), name: 'author', value: 'Grace' }),
       expect.objectContaining({ id: 'existing-id', name: 'language', value: 'en' }),
     ])
     expect(saved[0].id).not.toBe(saved[1].id)
-    dialog = await open(user)
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    dialog = await openEdit(user, 'Imported search')
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(snapshot().knowledge.sets[0].metadata_filtering.conditions.conditions).toEqual(saved)
   })
 
@@ -643,15 +681,14 @@ describe('shared knowledge binding dialog', () => {
     getDatasets.mockResolvedValue(datasetPage([first, second]))
     setupClassic({ id: 'group', name: 'Saved group', selectedDatasets: [first] })
     const original = snapshot().knowledge
-    const dialog = await open(user)
-    await advanced(user, dialog)
+    const dialog = await openEdit(user, 'Saved group')
     await toggleDatasets(user, dialog, [/Economy docs/])
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(dialog).toBeInTheDocument()
     expect(within(dialog).getAllByRole('alert')[0]?.textContent).toMatch(/rerankModel/)
     expect(snapshot().knowledge).toEqual(original)
     await toggleDatasets(user, dialog, [/Economy docs/])
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(snapshot().knowledge.sets[0]).toMatchObject({
       datasets: [{ id: first.id }],
@@ -670,16 +707,15 @@ describe('shared knowledge binding dialog', () => {
     getDatasets.mockResolvedValue(datasetPage([first, second]))
     setupClassic({ id: 'group', name: 'Saved group', selectedDatasets: [first] })
     const original = snapshot().knowledge
-    const dialog = await open(user)
-    await advanced(user, dialog)
+    const dialog = await openEdit(user, 'Saved group')
     await toggleDatasets(user, dialog, [/Azure docs/])
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(dialog).toBeInTheDocument()
     expect(within(dialog).getAllByRole('alert')[0]?.textContent).toMatch(/rerankModel/)
     expect(snapshot().knowledge).toEqual(original)
   })
 
-  it('stages retrieval limit edits and discards them when the shared dialog is cancelled', async () => {
+  it('stages retrieval limit edits and discards them when the settings dialog is cancelled', async () => {
     const user = userEvent.setup()
     setupClassic({
       id: 'classic',
@@ -688,7 +724,6 @@ describe('shared knowledge binding dialog', () => {
       multipleRetrievalConfig: { top_k: 4, score_threshold: null, reranking_enable: false },
     })
     const editLimit = async (dialog: HTMLElement) => {
-      await advanced(user, dialog)
       await user.click(within(dialog).getByRole('button', { name: 'dataset.retrievalSettings' }))
       const topK = screen.getByRole('textbox', { name: 'appDebug.datasetConfig.top_k' })
       expect(topK).toHaveValue('4')
@@ -697,14 +732,14 @@ describe('shared knowledge binding dialog', () => {
       await user.tab()
       await user.keyboard('{Escape}')
     }
-    let dialog = await open(user)
+    let dialog = await openEdit(user, 'Saved search')
     await editLimit(dialog)
     await user.click(within(dialog).getByRole('button', { name: /operation.cancel/ }))
     expect(snapshot().knowledge.sets[0].retrieval.top_k).toBe(4)
-    dialog = await open(user)
+    dialog = await openEdit(user, 'Saved search')
     await editLimit(dialog)
     expect(snapshot().knowledge.sets[0].retrieval.top_k).toBe(4)
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(snapshot().knowledge.sets[0].retrieval).toMatchObject({
       mode: 'multiple',
       top_k: 8,
@@ -731,8 +766,7 @@ describe('shared knowledge binding dialog', () => {
       multipleRetrievalConfig: { top_k: 7, score_threshold: 0.4, reranking_enable: false },
     })
     const original = snapshot().knowledge
-    const dialog = await open(user)
-    await advanced(user, dialog)
+    const dialog = await openEdit(user, 'Saved group')
     await user.click(
       await within(dialog).findByRole('button', {
         name: 'common.operation.remove Unavailable docs',
@@ -743,7 +777,7 @@ describe('shared knowledge binding dialog', () => {
     await user.click(within(picker).getByRole('button', { name: /Replacement docs/ }))
     await confirmDatasetPicker(user, picker)
     expect(snapshot().knowledge).toEqual(original)
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(snapshot().knowledge.sets).toEqual([
       expect.objectContaining({
         id: 'group',
@@ -755,30 +789,66 @@ describe('shared knowledge binding dialog', () => {
     ])
   })
 
+  async function replaceMetadataFilterDataset({
+    from,
+    to,
+    operator,
+    value,
+    keepOriginal = false,
+  }: {
+    from: 'string' | 'number' | 'time'
+    to: 'string' | 'number' | 'time'
+    operator: ComparisonOperator
+    value: string | number | string[] | null | undefined
+    keepOriginal?: boolean
+  }) {
+    const user = userEvent.setup()
+    const source = createDatasetFixture({
+      name: 'Original docs',
+      doc_metadata: [{ id: 'old-code', name: 'code', type: from }],
+    })
+    const replacement = createDatasetFixture({
+      id: 'replacement',
+      name: 'Replacement docs',
+      doc_metadata: [{ id: 'new-code', name: 'code', type: to }],
+    })
+    getDatasets.mockResolvedValue(datasetPage([source, replacement]))
+    setupClassic({
+      id: 'group',
+      name: 'Saved group',
+      selectedDatasets: [source],
+      metadataFilterMode: MetadataFilteringModeEnum.manual,
+      metadataFilteringConditions: {
+        logical_operator: LogicalOperator.and,
+        conditions: [
+          {
+            id: 'condition',
+            metadata_id: 'old-code',
+            name: 'code',
+            comparison_operator: operator,
+            value,
+          },
+        ],
+      },
+    })
+    const original = snapshot().knowledge
+    const dialog = await openEdit(user, 'Saved group')
+    const picker = await openDatasetPicker(user, dialog)
+    if (!keepOriginal)
+      await user.click(await within(picker).findByRole('button', { name: /Original docs/ }))
+    await user.click(await within(picker).findByRole('button', { name: /Replacement docs/ }))
+    await confirmDatasetPicker(user, picker)
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
+    return { dialog, original }
+  }
+
   it.each([
-    {
-      title: 'rejects unsupported operators even when field types match',
-      from: MetadataFilteringVariableType.number,
-      to: MetadataFilteringVariableType.number,
-      operator: ComparisonOperator.contains,
-      value: 12,
-      valid: false,
-    },
-    {
-      title: 'requires reconfiguration when the field type changes',
-      from: MetadataFilteringVariableType.string,
-      to: MetadataFilteringVariableType.number,
-      operator: ComparisonOperator.empty,
-      value: undefined,
-      valid: false,
-    },
     {
       title: 'retains compatible empty-value conditions',
       from: MetadataFilteringVariableType.number,
       to: MetadataFilteringVariableType.number,
       operator: ComparisonOperator.empty,
       value: undefined,
-      valid: true,
     },
     {
       title: 'retains compatible timestamp conditions',
@@ -786,23 +856,6 @@ describe('shared knowledge binding dialog', () => {
       to: MetadataFilteringVariableType.time,
       operator: ComparisonOperator.after,
       value: 1700000000,
-      valid: true,
-    },
-    {
-      title: 'rejects string operators on a replacement numeric field',
-      from: MetadataFilteringVariableType.string,
-      to: MetadataFilteringVariableType.number,
-      operator: ComparisonOperator.contains,
-      value: 'abc',
-      valid: false,
-    },
-    {
-      title: 'rejects nonnumeric values on numeric fields',
-      from: MetadataFilteringVariableType.number,
-      to: MetadataFilteringVariableType.number,
-      operator: ComparisonOperator.equal,
-      value: 'abc',
-      valid: false,
     },
     {
       title: 'retains numeric workflow variable conditions',
@@ -810,15 +863,6 @@ describe('shared knowledge binding dialog', () => {
       to: MetadataFilteringVariableType.number,
       operator: ComparisonOperator.equal,
       value: '{{#start.program_input#}}',
-      valid: true,
-    },
-    {
-      title: 'rejects interpolated text on numeric fields',
-      from: MetadataFilteringVariableType.number,
-      to: MetadataFilteringVariableType.number,
-      operator: ComparisonOperator.equal,
-      value: 'prefix-{{#start.program_input#}}',
-      valid: false,
     },
     {
       title: 'retains compatible numeric conditions',
@@ -826,7 +870,6 @@ describe('shared knowledge binding dialog', () => {
       to: MetadataFilteringVariableType.number,
       operator: ComparisonOperator.equal,
       value: 12,
-      valid: true,
     },
     {
       title: 'retains compatible list membership conditions',
@@ -834,7 +877,61 @@ describe('shared knowledge binding dialog', () => {
       to: MetadataFilteringVariableType.string,
       operator: ComparisonOperator.in,
       value: ['abc', 'def'],
-      valid: true,
+    },
+  ])('$title when changing datasets', async ({ from, to, operator, value }) => {
+    const { dialog } = await replaceMetadataFilterDataset({ from, to, operator, value })
+    expect(dialog).not.toBeInTheDocument()
+    expect(snapshot().knowledge.sets[0].metadata_filtering.conditions.conditions).toEqual([
+      {
+        id: 'condition',
+        metadata_id: 'new-code',
+        name: 'code',
+        comparison_operator: operator,
+        value,
+      },
+    ])
+  })
+
+  it.each([
+    {
+      title: 'rejects unsupported operators even when field types match',
+      from: MetadataFilteringVariableType.number,
+      to: MetadataFilteringVariableType.number,
+      operator: ComparisonOperator.contains,
+      value: 12,
+      keepOriginal: false,
+    },
+    {
+      title: 'requires reconfiguration when the field type changes',
+      from: MetadataFilteringVariableType.string,
+      to: MetadataFilteringVariableType.number,
+      operator: ComparisonOperator.empty,
+      value: undefined,
+      keepOriginal: false,
+    },
+    {
+      title: 'rejects string operators on a replacement numeric field',
+      from: MetadataFilteringVariableType.string,
+      to: MetadataFilteringVariableType.number,
+      operator: ComparisonOperator.contains,
+      value: 'abc',
+      keepOriginal: false,
+    },
+    {
+      title: 'rejects nonnumeric values on numeric fields',
+      from: MetadataFilteringVariableType.number,
+      to: MetadataFilteringVariableType.number,
+      operator: ComparisonOperator.equal,
+      value: 'abc',
+      keepOriginal: false,
+    },
+    {
+      title: 'rejects interpolated text on numeric fields',
+      from: MetadataFilteringVariableType.number,
+      to: MetadataFilteringVariableType.number,
+      operator: ComparisonOperator.equal,
+      value: 'prefix-{{#start.program_input#}}',
+      keepOriginal: false,
     },
     {
       title: 'rejects same-name fields with conflicting types within a group',
@@ -842,77 +939,22 @@ describe('shared knowledge binding dialog', () => {
       to: MetadataFilteringVariableType.number,
       operator: ComparisonOperator.contains,
       value: 'abc',
-      valid: false,
       keepOriginal: true,
     },
-  ])(
-    '$title when changing datasets',
-    async ({ from, to, operator, value, valid, keepOriginal = false }) => {
-      const user = userEvent.setup()
-      const source = createDatasetFixture({
-        name: 'Original docs',
-        doc_metadata: [{ id: 'old-code', name: 'code', type: from }],
-      })
-      const replacement = createDatasetFixture({
-        id: 'replacement',
-        name: 'Replacement docs',
-        doc_metadata: [{ id: 'new-code', name: 'code', type: to }],
-      })
-      getDatasets.mockResolvedValue(datasetPage([source, replacement]))
-      setupClassic({
-        id: 'group',
-        name: 'Saved group',
-        selectedDatasets: [source],
-        metadataFilterMode: MetadataFilteringModeEnum.manual,
-        metadataFilteringConditions: {
-          logical_operator: LogicalOperator.and,
-          conditions: [
-            {
-              id: 'condition',
-              metadata_id: 'old-code',
-              name: 'code',
-              comparison_operator: operator,
-              value,
-            },
-          ],
-        },
-      })
-      const original = snapshot().knowledge
-      const dialog = await open(user)
-      await advanced(user, dialog)
-      const picker = await openDatasetPicker(user, dialog)
-      if (!keepOriginal)
-        await user.click(await within(picker).findByRole('button', { name: /Original docs/ }))
-      await user.click(await within(picker).findByRole('button', { name: /Replacement docs/ }))
-      await confirmDatasetPicker(user, picker)
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-      if (valid) {
-        expect(dialog).not.toBeInTheDocument()
-        expect(snapshot().knowledge.sets[0].metadata_filtering.conditions.conditions).toEqual([
-          {
-            id: 'condition',
-            metadata_id: 'new-code',
-            name: 'code',
-            comparison_operator: operator,
-            value,
-          },
-        ])
-      } else {
-        expect(dialog).toBeInTheDocument()
-        expect(within(dialog).getAllByRole('alert')[0]?.textContent).toMatch(
-          /metadata.panel.conditions/,
-        )
-        expect(snapshot().knowledge).toEqual(original)
-      }
-    },
-  )
+  ])('$title when changing datasets', async (caseParams) => {
+    const { dialog, original } = await replaceMetadataFilterDataset(caseParams)
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getAllByRole('alert')[0]?.textContent).toMatch(
+      /metadata.panel.conditions/,
+    )
+    expect(snapshot().knowledge).toEqual(original)
+  })
 
   it('retains Classic bindings when dataset lookup fails and supports retry', async () => {
     const user = userEvent.setup()
     getDataset.mockRejectedValue(new ORPCError('FORBIDDEN', { status: 403 }))
     setupClassic({ id: 'classic', name: 'Saved search', datasetRefs: [{ id: TEST_DATASET_ID }] })
-    const dialog = await open(user)
-    await advanced(user, dialog)
+    const dialog = await openEdit(user, 'Saved search')
     expect(await within(dialog).findByRole('alert')).toBeVisible()
     expect(snapshot().knowledge.sets[0].datasets).toEqual([{ id: TEST_DATASET_ID }])
     getDataset.mockResolvedValue(createDatasetFixture())
@@ -964,8 +1006,7 @@ describe('shared knowledge binding dialog', () => {
         },
       })
       const original = snapshot().knowledge
-      const dialog = await open(user)
-      await advanced(user, dialog)
+      const dialog = await openEdit(user, 'Saved group')
       await user.click(
         await within(dialog).findByRole('button', { name: 'common.operation.remove Deleted docs' }),
       )
@@ -974,15 +1015,17 @@ describe('shared knowledge binding dialog', () => {
       )
       await toggleDatasets(user, dialog, [/Replacement docs/])
       expect(snapshot().knowledge).toEqual(original)
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+      await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
+      const retainedDatasetMatcher = expect.objectContaining({ id: retained.id })
+      const replacementDatasetMatcher = expect.objectContaining({ id: replacement.id })
+      const expectedDatasets = hasRetainedDataset
+        ? [retainedDatasetMatcher, replacementDatasetMatcher]
+        : [replacementDatasetMatcher]
       expect(snapshot().knowledge.sets).toEqual([
         expect.objectContaining({
           id: 'saved-group',
           name: 'Saved group',
-          datasets: [
-            ...(hasRetainedDataset ? [expect.objectContaining({ id: retained.id })] : []),
-            expect.objectContaining({ id: replacement.id }),
-          ],
+          datasets: expectedDatasets,
           query: { mode: 'user_query', value: 'support question' },
           retrieval: expect.objectContaining({ top_k: 7, score_threshold: 0.4 }),
           metadata_filtering: {
@@ -1005,98 +1048,101 @@ describe('shared knowledge binding dialog', () => {
     },
   )
 
-  it.each([false, true])(
-    'cleans incompatible metadata only after replacing datasets (shared field=%s)',
-    async (hasSharedField) => {
-      const user = userEvent.setup()
-      const originalDataset = createDatasetFixture({
-        name: 'Original docs',
-        doc_metadata: [
-          { id: 'topic-old', name: 'topic', type: 'string' },
-          { id: 'language-old', name: 'language', type: 'string' },
-        ],
-      })
-      const replacement = createDatasetFixture({
-        id: 'replacement',
-        name: 'Replacement docs',
-        doc_metadata: hasSharedField
-          ? [{ id: 'language-new', name: 'language', type: 'string' }]
-          : [],
-      })
-      getDatasets.mockResolvedValue(datasetPage([originalDataset, replacement]))
-      setupClassic({
-        id: 'group',
-        name: 'Saved group',
-        selectedDatasets: [originalDataset],
-        metadataFilterMode: MetadataFilteringModeEnum.manual,
-        metadataFilteringConditions: {
-          logical_operator: LogicalOperator.and,
-          conditions: [
-            {
-              id: 'topic-condition',
-              metadata_id: 'topic-old',
-              name: 'topic',
-              comparison_operator: ComparisonOperator.is,
-              value: 'agents',
-            },
-            {
-              id: 'language-condition',
-              metadata_id: 'language-old',
-              name: 'language',
-              comparison_operator: ComparisonOperator.is,
-              value: 'en',
-            },
-          ],
-        },
-      })
-      const original = snapshot().knowledge
-      const dialog = await open(user)
-      await advanced(user, dialog)
-      const picker = await openDatasetPicker(user, dialog)
-      await user.click(await within(picker).findByRole('button', { name: /Original docs/ }))
-      await user.click(within(picker).getByRole('button', { name: /Replacement docs/ }))
-      await confirmDatasetPicker(user, picker)
-      expect(snapshot().knowledge).toEqual(original)
-      const conditions = within(dialog).getByRole('button', { name: /metadata.panel.conditions/ })
-      await user.click(conditions)
-      expect(screen.queryByRole('group', { name: 'topic' })).not.toBeInTheDocument()
-      expect(screen.queryByDisplayValue('agents')).not.toBeInTheDocument()
-      if (hasSharedField)
-        expect(
-          within(screen.getByRole('group', { name: 'language' })).getByRole('textbox'),
-        ).toHaveValue('en')
-      await user.click(conditions)
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-      if (hasSharedField) {
-        expect(snapshot().knowledge.sets[0].metadata_filtering.conditions.conditions).toEqual([
+  async function replaceWithMetadataDatasets(hasSharedField: boolean) {
+    const user = userEvent.setup()
+    const originalDataset = createDatasetFixture({
+      name: 'Original docs',
+      doc_metadata: [
+        { id: 'topic-old', name: 'topic', type: 'string' },
+        { id: 'language-old', name: 'language', type: 'string' },
+      ],
+    })
+    const replacement = createDatasetFixture({
+      id: 'replacement',
+      name: 'Replacement docs',
+      doc_metadata: hasSharedField
+        ? [{ id: 'language-new', name: 'language', type: 'string' }]
+        : [],
+    })
+    getDatasets.mockResolvedValue(datasetPage([originalDataset, replacement]))
+    setupClassic({
+      id: 'group',
+      name: 'Saved group',
+      selectedDatasets: [originalDataset],
+      metadataFilterMode: MetadataFilteringModeEnum.manual,
+      metadataFilteringConditions: {
+        logical_operator: LogicalOperator.and,
+        conditions: [
+          {
+            id: 'topic-condition',
+            metadata_id: 'topic-old',
+            name: 'topic',
+            comparison_operator: ComparisonOperator.is,
+            value: 'agents',
+          },
           {
             id: 'language-condition',
-            metadata_id: 'language-new',
+            metadata_id: 'language-old',
             name: 'language',
-            comparison_operator: 'is',
+            comparison_operator: ComparisonOperator.is,
             value: 'en',
           },
-        ])
-      } else {
-        expect(dialog).toBeInTheDocument()
-        expect(within(dialog).getAllByRole('alert')[0]?.textContent).toMatch(
-          /metadata.panel.conditions/,
-        )
-        expect(snapshot().knowledge).toEqual(original)
-        await user.click(
-          within(dialog).getByRole('button', { name: /metadata.options.manual.title/ }),
-        )
-        await user.click(
-          screen.getByRole('menuitemradio', { name: /metadata.options.disabled.title/ }),
-        )
-        await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-        expect(snapshot().knowledge.sets[0].metadata_filtering).toEqual({ mode: 'disabled' })
-      }
-      expect(snapshot().knowledge.sets[0].datasets).toEqual([
-        expect.objectContaining({ id: replacement.id }),
-      ])
-    },
-  )
+        ],
+      },
+    })
+    const original = snapshot().knowledge
+    const dialog = await openEdit(user, 'Saved group')
+    const picker = await openDatasetPicker(user, dialog)
+    await user.click(await within(picker).findByRole('button', { name: /Original docs/ }))
+    await user.click(within(picker).getByRole('button', { name: /Replacement docs/ }))
+    await confirmDatasetPicker(user, picker)
+    expect(snapshot().knowledge).toEqual(original)
+    const conditions = within(dialog).getByRole('button', { name: /metadata.panel.conditions/ })
+    await user.click(conditions)
+    expect(screen.queryByRole('group', { name: 'topic' })).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('agents')).not.toBeInTheDocument()
+    return { user, dialog, conditions, original, replacement }
+  }
+
+  it('retains compatible metadata after replacing datasets when a shared field exists', async () => {
+    const { user, dialog, conditions, replacement } = await replaceWithMetadataDatasets(true)
+    expect(
+      within(screen.getByRole('group', { name: 'language' })).getByRole('textbox'),
+    ).toHaveValue('en')
+    await user.click(conditions)
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
+    expect(snapshot().knowledge.sets[0].metadata_filtering.conditions.conditions).toEqual([
+      {
+        id: 'language-condition',
+        metadata_id: 'language-new',
+        name: 'language',
+        comparison_operator: 'is',
+        value: 'en',
+      },
+    ])
+    expect(snapshot().knowledge.sets[0].datasets).toEqual([
+      expect.objectContaining({ id: replacement.id }),
+    ])
+  })
+
+  it('cleans incompatible metadata after replacing datasets when no shared field exists', async () => {
+    const { user, dialog, conditions, original, replacement } =
+      await replaceWithMetadataDatasets(false)
+    await user.click(conditions)
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getAllByRole('alert')[0]?.textContent).toMatch(
+      /metadata.panel.conditions/,
+    )
+    expect(snapshot().knowledge).toEqual(original)
+    await user.click(within(dialog).getByRole('button', { name: /metadata.options.manual.title/ }))
+    await user.click(screen.getByRole('menuitemradio', { name: /metadata.options.disabled.title/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
+    expect(snapshot().knowledge.sets[0].metadata_filtering).toEqual({ mode: 'disabled' })
+    expect(snapshot().knowledge.sets[0].datasets).toEqual([
+      expect.objectContaining({ id: replacement.id }),
+    ])
+  })
 
   it.each(['zero', 'empty operator'])(
     'blocks an unfilled metadata value and accepts correction with %s',
@@ -1107,8 +1153,7 @@ describe('shared knowledge binding dialog', () => {
       })
       setupClassic({ id: 'classic', name: 'Saved search', selectedDatasets: [dataset] })
       const original = snapshot().knowledge
-      const dialog = await open(user)
-      await advanced(user, dialog)
+      const dialog = await openEdit(user, 'Saved search')
       await user.click(
         within(dialog).getByRole('button', { name: /metadata.options.disabled.title/ }),
       )
@@ -1124,7 +1169,7 @@ describe('shared knowledge binding dialog', () => {
         within(await screen.findByRole('menu')).getByRole('menuitem', { name: /price/ }),
       )
       await user.click(conditions)
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+      await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
       expect(dialog).toBeInTheDocument()
       expect(within(dialog).getByText(/valueOfVarRequired.*price/)).toBeVisible()
       expect(snapshot().knowledge).toEqual(original)
@@ -1139,7 +1184,7 @@ describe('shared knowledge binding dialog', () => {
       }
       await user.click(conditions)
       expect(within(dialog).queryByText(/valueOfVarRequired.*price/)).not.toBeInTheDocument()
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+      await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
       expect(snapshot().knowledge.sets[0].metadata_filtering.conditions.conditions).toEqual([
         expect.objectContaining({
           name: 'price',
@@ -1151,7 +1196,7 @@ describe('shared knowledge binding dialog', () => {
     },
   )
 
-  it('saves edited metadata conditions and their logical operator only on confirmation', async () => {
+  it('saves edited metadata conditions and their logical operator only on save', async () => {
     const user = userEvent.setup()
     const dataset = createDatasetFixture({
       doc_metadata: [
@@ -1161,8 +1206,7 @@ describe('shared knowledge binding dialog', () => {
     })
     setupClassic({ id: 'classic', name: 'Saved search', selectedDatasets: [dataset] })
     const original = snapshot().knowledge
-    const dialog = await open(user)
-    await advanced(user, dialog)
+    const dialog = await openEdit(user, 'Saved search')
     await user.click(
       within(dialog).getByRole('button', { name: /metadata.options.disabled.title/ }),
     )
@@ -1194,7 +1238,7 @@ describe('shared knowledge binding dialog', () => {
     )
     await user.click(within(dialog).getByRole('button', { name: /metadata.panel.conditions/ }))
     expect(snapshot().knowledge).toEqual(original)
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(snapshot().knowledge.sets[0].metadata_filtering).toEqual({
       mode: 'manual',
       conditions: {
@@ -1212,7 +1256,7 @@ describe('shared knowledge binding dialog', () => {
   })
 
   it.each(['single retrieval', 'automatic metadata'] as const)(
-    'saves the %s model and parameters through the shared dialog',
+    'saves the %s model and parameters through the settings dialog',
     async (target) => {
       const user = userEvent.setup()
       const { queryClient } = setupClassic({
@@ -1246,8 +1290,7 @@ describe('shared knowledge binding dialog', () => {
         }),
       ])
       const original = snapshot().knowledge
-      const dialog = await open(user)
-      await advanced(user, dialog)
+      const dialog = await openEdit(user, 'Saved search')
       if (target === 'single retrieval') {
         await user.click(within(dialog).getByRole('button', { name: 'dataset.retrievalSettings' }))
         await user.click(screen.getByRole('button', { name: /^GPT-4 CHAT$/ }))
@@ -1277,7 +1320,7 @@ describe('shared knowledge binding dialog', () => {
       await user.click(params.getByRole('button', { name: 'common.operation.close' }))
       if (target === 'single retrieval') await user.keyboard('{Escape}')
       expect(snapshot().knowledge).toEqual(original)
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+      await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
       const saved = snapshot().knowledge.sets[0]
       expect(
         target === 'single retrieval' ? saved.retrieval : saved.metadata_filtering,
@@ -1297,27 +1340,25 @@ describe('shared knowledge binding dialog', () => {
     const user = userEvent.setup()
     getDatasets.mockRejectedValueOnce(new ORPCError('INTERNAL_SERVER_ERROR'))
     setup([], { enabled: false })
-    const dialog = await open(user)
+    const dialog = await openAdd(user)
     expect(await within(dialog).findByRole('alert')).toBeVisible()
     getDatasets.mockResolvedValueOnce({ ...datasetPage(), has_more: true })
     await user.click(within(dialog).getByRole('button', { name: /operation.retry/ }))
-    await user.click(
-      await within(dialog).findByRole('option', { name: optionName('Test Dataset') }),
-    )
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'Test Dataset' }))
     getDatasets.mockResolvedValueOnce({
       ...datasetPage([createDatasetFixture({ id: 'dataset-2', name: 'More docs' })]),
       page: 2,
     })
     await user.click(within(dialog).getByRole('button', { name: /loadMore/ }))
-    await user.click(await within(dialog).findByRole('option', { name: optionName('More docs') }))
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'More docs' }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
     expect(snapshot().knowledge.sets.map((item: { name: string }) => item.name)).toEqual([
       'Test Dataset',
       'More docs',
     ])
   })
 
-  it('keeps Classic options in place while they are ticked and unticked', async () => {
+  it('keeps Classic options in place without remounting while they are ticked and unticked', async () => {
     const user = userEvent.setup()
     getDatasets.mockResolvedValue(
       datasetPage([
@@ -1333,40 +1374,246 @@ describe('shared knowledge binding dialog', () => {
       selectedDatasets: [createDatasetFixture({ id: 'dataset-saved', name: 'Saved docs' })],
       queryMode: 'agent',
     })
-    const dialog = await open(user)
-    await within(dialog).findByRole('option', { name: optionName('Gamma') })
+    const dialog = await openAdd(user)
+    const gamma = await within(dialog).findByRole('checkbox', { name: 'Gamma' })
     const initialOrder = ['Saved search', 'Alpha', 'Beta', 'Gamma']
-    const optionNames = () =>
+    const checkboxNames = () =>
       within(dialog)
-        .getAllByRole('option')
-        .map((option) => initialOrder.find((name) => option.textContent?.startsWith(name)))
-    expect(optionNames()).toEqual(initialOrder)
+        .getAllByRole('checkbox')
+        .map((checkbox) => checkbox.getAttribute('aria-labelledby'))
+        .map((id) => (id ? document.getElementById(id)?.textContent : null))
+    expect(checkboxNames()).toEqual(initialOrder)
 
-    await user.click(within(dialog).getByRole('option', { name: optionName('Gamma') }))
-    await user.click(within(dialog).getByRole('option', { name: optionName('Beta') }))
-    expect(optionNames()).toEqual(initialOrder)
-    await user.click(within(dialog).getByRole('option', { name: optionName('Gamma') }))
-    await user.click(within(dialog).getByRole('option', { name: optionName('Saved search') }))
-    expect(optionNames()).toEqual(initialOrder)
+    await user.click(gamma)
+    expect(within(dialog).getByRole('checkbox', { name: 'Gamma' })).toBe(gamma)
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Beta' }))
+    expect(checkboxNames()).toEqual(initialOrder)
+    await user.click(gamma)
+    expect(checkboxNames()).toEqual(initialOrder)
 
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-    expect(snapshot().knowledge.sets.map((item: { name: string }) => item.name)).toEqual(['Beta'])
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(snapshot().knowledge.sets.map((item: { name: string }) => item.name)).toEqual([
+      'Saved search',
+      'Beta',
+    ])
+  })
+
+  it('debounces remote search queries for both spaces and classic datasets', async () => {
+    const user = userEvent.setup()
+    getDatasets.mockImplementation(async (input?: { query?: { keyword?: string } }) => {
+      const all = [
+        createDatasetFixture({ id: TEST_DATASET_ID, name: 'Engineering Guide' }),
+        createDatasetFixture({ id: 'dataset-2', name: 'Marketing Notes' }),
+      ]
+      const keyword = input?.query?.keyword?.toLowerCase() ?? ''
+      return datasetPage(
+        keyword ? all.filter((item) => item.name.toLowerCase().includes(keyword)) : all,
+      )
+    })
+    setup()
+    const dialog = await openAdd(user)
+    const search = within(dialog).getByRole('searchbox')
+    await user.type(search, 'Eng')
+    await waitFor(() =>
+      expect(getSpaces).toHaveBeenCalledWith(
+        expect.objectContaining({ query: expect.objectContaining({ query: 'Eng' }) }),
+      ),
+    )
+    await waitFor(() =>
+      expect(getDatasets).toHaveBeenCalledWith(
+        expect.objectContaining({ query: expect.objectContaining({ keyword: 'Eng' }) }),
+      ),
+    )
+    expect(getSpaces.mock.calls.map((call) => call[0]?.query?.query).filter(Boolean)).toEqual([
+      'Eng',
+    ])
+    expect(getDatasets.mock.calls.map((call) => call[0]?.query?.keyword).filter(Boolean)).toEqual([
+      'Eng',
+    ])
+    expect(await within(dialog).findByRole('checkbox', { name: 'Engineering' })).toBeVisible()
+    expect(within(dialog).getByRole('checkbox', { name: 'Engineering Guide' })).toBeVisible()
+    expect(
+      within(dialog).queryByRole('checkbox', { name: 'Product manual' }),
+    ).not.toBeInTheDocument()
+    expect(
+      within(dialog).queryByRole('checkbox', { name: 'Marketing Notes' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('preserves off-page selections across disjoint remote searches and keeps footer alert visible after fixing an invalid name', async () => {
+    const user = userEvent.setup()
+    const alphaSpace = space(SPACE, 'Alpha Space')
+    const betaSpace = space(SECOND, 'Beta Space')
+    const alphaDataset = createDatasetFixture({ id: TEST_DATASET_ID, name: 'Alpha Docs' })
+    const betaDataset = createDatasetFixture({ id: 'dataset-2', name: 'Beta Docs' })
+    getDatasets.mockImplementation(async (input?: { query?: { keyword?: string } }) => {
+      const keyword = input?.query?.keyword?.toLowerCase() ?? ''
+      const all = [alphaDataset, betaDataset]
+      return datasetPage(
+        keyword ? all.filter((item) => item.name.toLowerCase().includes(keyword)) : all,
+      )
+    })
+    setup([], { spaces: [alphaSpace, betaSpace] })
+    const dialog = await openAdd(user)
+    const search = within(dialog).getByRole('searchbox')
+
+    await user.type(search, 'Alpha')
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole('checkbox', { name: 'Beta Space' }),
+      ).not.toBeInTheDocument(),
+    )
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Alpha Space' }))
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Alpha Docs' }))
+
+    await user.clear(search)
+    await user.type(search, 'Beta')
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole('checkbox', { name: 'Alpha Space' }),
+      ).not.toBeInTheDocument(),
+    )
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Beta Space' }))
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Beta Docs' }))
+
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(snapshot().knowledge.spaces.map((item: { name: string }) => item.name)).toEqual([
+      'Alpha Space',
+      'Beta Space',
+    ])
+    expect(snapshot().knowledge.sets.map((item: { name: string }) => item.name)).toEqual([
+      'Alpha Docs',
+      'Beta Docs',
+    ])
+  })
+
+  it('guards stale placeholder rows and loadMore while a remote search is in flight', async () => {
+    const user = userEvent.setup()
+    let resolveSearch!: (value: ReturnType<typeof zKnowledgeFsSpaceListResponse.parse>) => void
+    setup([], { spaces: [space()], hasMore: true })
+    getSpaces.mockImplementation(
+      (input?: { query?: { query?: string } }) =>
+        new Promise((resolve) => {
+          if (input?.query?.query) {
+            resolveSearch = resolve
+            return
+          }
+          resolve(
+            zKnowledgeFsSpaceListResponse.parse({
+              data: [space()],
+              page: 1,
+              limit: 50,
+              has_more: true,
+            }),
+          )
+        }),
+    )
+    const dialog = await openAdd(user)
+    const checkbox = within(dialog).getByRole('checkbox', { name: 'Product manual' })
+    expect(checkbox).not.toHaveAttribute('aria-disabled', 'true')
+    expect(within(dialog).getByRole('button', { name: /knowledgeFs.loadMore/ })).toBeVisible()
+
+    await user.type(within(dialog).getByRole('searchbox'), 'Eng')
+    await waitFor(() => expect(checkbox).toHaveAttribute('aria-disabled', 'true'))
+    expect(
+      within(dialog).queryByRole('button', { name: /knowledgeFs.loadMore/ }),
+    ).not.toBeInTheDocument()
+    await user.click(checkbox)
+    expect(within(dialog).getByRole('button', { name: /operation.add/ })).toBeDisabled()
+
+    act(() => {
+      resolveSearch(
+        zKnowledgeFsSpaceListResponse.parse({
+          data: [space(SECOND, 'Engineering')],
+          page: 1,
+          limit: 50,
+          has_more: false,
+        }),
+      )
+    })
+    const result = await within(dialog).findByRole('checkbox', { name: 'Engineering' })
+    await waitFor(() => expect(result).not.toHaveAttribute('aria-disabled', 'true'))
+    await user.click(result)
+    expect(result).toBeChecked()
+  })
+
+  it('shows Load more even when every page-1 space is filtered out client-side', async () => {
+    const user = userEvent.setup()
+    getDatasets.mockResolvedValue(datasetPage([]))
+    setup([], {
+      spaces: [space(SPACE, 'Unavailable', false)],
+      hasMore: true,
+    })
+    getSpaces.mockResolvedValueOnce(
+      zKnowledgeFsSpaceListResponse.parse({
+        data: [space(SECOND, 'Page Two Space')],
+        page: 2,
+        limit: 50,
+        has_more: false,
+      }),
+    )
+    const dialog = await openAdd(user)
+    expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: /knowledgeFs.loadMore/ }))
+    expect(await within(dialog).findByRole('checkbox', { name: 'Page Two Space' })).toBeVisible()
+  })
+
+  it('filters sections with SegmentedControl without losing selections across tabs', async () => {
+    const user = userEvent.setup()
+    setup()
+    const dialog = await openAdd(user)
+    expect(await within(dialog).findByRole('checkbox', { name: 'Test Dataset' })).toBeVisible()
+    expect(within(dialog).getByRole('checkbox', { name: 'Product manual' })).toBeVisible()
+
+    await user.click(within(dialog).getByRole('radio', { name: /view.agent/ }))
+    expect(within(dialog).getByRole('checkbox', { name: 'Product manual' })).toBeVisible()
+    expect(within(dialog).queryByRole('checkbox', { name: 'Test Dataset' })).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Product manual' }))
+
+    await user.click(within(dialog).getByRole('radio', { name: /view.classic/ }))
+    expect(
+      within(dialog).queryByRole('checkbox', { name: 'Product manual' }),
+    ).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Test Dataset' }))
+
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(snapshot().knowledge.spaces).toHaveLength(1)
+    expect(snapshot().knowledge.sets).toHaveLength(1)
+  })
+
+  it('shows composite footer error when fixing an initially empty name still leaves a non-name issue', async () => {
+    const user = userEvent.setup()
+    setupClassic({
+      id: 'classic',
+      name: '',
+      selectedDatasets: [createDatasetFixture()],
+      queryMode: 'custom',
+      customQuery: '',
+    })
+    const original = snapshot().knowledge
+    const dialog = await openEdit(user)
+    const name = within(dialog).getByRole('textbox', { name: /dialog.nameLabel/ })
+    await user.type(name, 'Fixed name')
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getAllByRole('alert').length).toBeGreaterThan(0)
+    expect(snapshot().knowledge).toEqual(original)
   })
 })
 
 describe('KnowledgeFS composer interaction', () => {
-  it('selects multiple real names and commits only on confirmation', async () => {
+  it('selects multiple real names and commits only on add', async () => {
     const user = userEvent.setup()
     setup()
-    const dialog = await open(user)
-    await user.click(within(dialog).getByRole('option', { name: optionName('Product manual') }))
-    await user.click(within(dialog).getByRole('option', { name: optionName('Engineering') }))
+    const dialog = await openAdd(user)
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Product manual' }))
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Engineering' }))
     expect(snapshot().knowledge.spaces).toEqual([])
     expect(within(dialog).queryByText(/retrievalSetting/)).not.toBeInTheDocument()
     expect(
       within(dialog).queryByRole('textbox', { name: /knowledgeFs.alias/ }),
     ).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
     expect(snapshot().knowledge.spaces.map((item: { name: string }) => item.name)).toEqual([
       'Product manual',
       'Engineering',
@@ -1375,40 +1622,143 @@ describe('KnowledgeFS composer interaction', () => {
     expect(snapshot().knowledge.sets).toEqual([])
   })
 
-  it('lists advanced settings in the picker order regardless of selection order', async () => {
-    const user = userEvent.setup()
-    setup()
-    const dialog = await open(user)
-    await user.click(within(dialog).getByRole('option', { name: optionName('Engineering') }))
-    await user.click(within(dialog).getByRole('option', { name: optionName('Product manual') }))
-    await user.click(within(dialog).getByRole('button', { name: /advancedSettings.label/ }))
-    expect(
-      within(dialog)
-        .getAllByRole('textbox', { name: /knowledgeFs.alias/ })
-        .map((input) => (input as HTMLInputElement).value),
-    ).toEqual(['Product manual', 'Engineering'])
-  })
-
-  it('keeps knowledge descriptions accessible without a separate help action', async () => {
+  it('opens nested settings for a pending Agent KB and keeps picker intact on cancel or save', async () => {
     const user = userEvent.setup()
     setup([], { spaces: [space()] })
-    const dialog = await open(user)
-    const list = within(dialog).getByRole('listbox', { name: /knowledgeRetrieval.dialog.title/ })
-    expect(within(list).queryByRole('button')).not.toBeInTheDocument()
-    const option = within(list).getByRole('option', {
-      name: 'Product manual A real knowledge space',
-    })
-    await user.click(option)
-    expect(option).toHaveAttribute('aria-selected', 'true')
-    await user.click(within(dialog).getByRole('button', { name: /advancedSettings.label/ }))
-    expect(within(dialog).getByRole('textbox', { name: /knowledgeFs.alias/ })).toHaveValue(
+    const dialog = await openAdd(user)
+    const checkbox = within(dialog).getByRole('checkbox', { name: 'Product manual' })
+    expect(checkbox).toHaveAccessibleDescription('A real knowledge space')
+    await user.click(checkbox)
+    expect(checkbox).toBeChecked()
+
+    // Cancel nested settings via Escape leaves the parent picker open with the item still checked.
+    let settingsDialog = await openPendingSettings(user, dialog, 'Product manual')
+    expect(within(settingsDialog).getByRole('textbox', { name: /knowledgeFs.alias/ })).toHaveValue(
       'Product manual',
     )
     expect(
-      within(dialog).getByRole('textbox', { name: /knowledgeFs.bindingDescription/ }),
+      within(settingsDialog).getByRole('textbox', { name: /knowledgeFs.bindingDescription/ }),
     ).toHaveValue('A real knowledge space')
+    await user.clear(within(settingsDialog).getByRole('textbox', { name: /knowledgeFs.alias/ }))
+    await user.type(
+      within(settingsDialog).getByRole('textbox', { name: /knowledgeFs.alias/ }),
+      'Discarded alias',
+    )
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(settingsDialog).not.toBeInTheDocument())
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByRole('checkbox', { name: 'Product manual' })).toBeChecked()
     expect(snapshot().knowledge.spaces).toEqual([])
+
+    // Pressing Enter inside SearchInput must not submit the parent Add dialog.
+    const search = within(dialog).getByRole('searchbox')
+    await user.click(search)
+    await user.keyboard('{Enter}')
+    expect(dialog).toBeInTheDocument()
+    expect(snapshot().knowledge.spaces).toEqual([])
+
+    // Submitting nested settings via Enter stages the alias without submitting the parent Add form.
+    settingsDialog = await openPendingSettings(user, dialog, 'Product manual')
+    const alias = within(settingsDialog).getByRole('textbox', { name: /knowledgeFs.alias/ })
+    expect(alias).toHaveValue('Product manual')
+    await user.clear(alias)
+    await user.type(alias, 'Custom alias{Enter}')
+    await waitFor(() => expect(settingsDialog).not.toBeInTheDocument())
+    expect(dialog).toBeInTheDocument()
+    expect(snapshot().knowledge.spaces).toEqual([])
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(snapshot().knowledge.spaces).toEqual([
+      expect.objectContaining({ control_space_id: SPACE, name: 'Custom alias' }),
+    ])
   })
+
+  it('slices live space names over 120 chars on direct Add', async () => {
+    const user = userEvent.setup()
+    const longName = 'A'.repeat(140)
+    setup([], { spaces: [space(SPACE, longName)] })
+    const dialog = await openAdd(user)
+    await user.click(within(dialog).getByRole('checkbox', { name: longName }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(snapshot().knowledge.spaces[0].name).toBe('A'.repeat(120))
+  })
+
+  it('recovers the Agent KB catalog after an error and loads later pages', async () => {
+    const user = userEvent.setup()
+    const { queryClient } = setup([], { spaces: [] })
+    queryClient.removeQueries({
+      queryKey: consoleQuery.knowledgeFs.spaces.get.key({ type: 'infinite' }),
+    })
+    getSpaces.mockRejectedValueOnce(new ORPCError('INTERNAL_SERVER_ERROR'))
+    const dialog = await openAdd(user)
+    expect(await within(dialog).findByRole('alert')).toBeVisible()
+    getSpaces.mockResolvedValueOnce(
+      zKnowledgeFsSpaceListResponse.parse({
+        data: [space()],
+        page: 1,
+        limit: 50,
+        has_more: true,
+      }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /knowledgeFs.retry/ }))
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'Product manual' }))
+    getSpaces.mockResolvedValueOnce(
+      zKnowledgeFsSpaceListResponse.parse({
+        data: [space(SECOND, 'Engineering')],
+        page: 2,
+        limit: 50,
+        has_more: false,
+      }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /knowledgeFs.loadMore/ }))
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'Engineering' }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(snapshot().knowledge.spaces.map((item: { name: string }) => item.name)).toEqual([
+      'Product manual',
+      'Engineering',
+    ])
+  })
+
+  it('auto-opens nested settings with visible errors when outer Add fails a non-availability check', async () => {
+    const user = userEvent.setup()
+    setup([{ ...binding, name: '', isMissing: true }])
+    const dialog = await openAdd(user)
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Product manual' }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(snapshot().knowledge.spaces[0].is_missing).toBe(true)
+    const settingsDialog = await screen.findByRole('dialog', { name: 'docs' })
+    const alias = within(settingsDialog).getByRole('textbox', { name: /knowledgeFs.alias/ })
+    expect(alias).toHaveAttribute('aria-invalid', 'true')
+    await user.type(alias, 'Recovered manual')
+    await user.click(within(settingsDialog).getByRole('button', { name: /operation.save/ }))
+    await waitFor(() => expect(settingsDialog).not.toBeInTheDocument())
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(snapshot().knowledge.spaces[0]).toMatchObject({
+      id: 'docs',
+      name: 'Recovered manual',
+      is_missing: false,
+    })
+  })
+
+  it.each(['pending', 'error'] as const)(
+    'allows standalone editing of an Agent KB while spacesQuery is %s',
+    async (mode) => {
+      const user = userEvent.setup()
+      const { queryClient } = setup([binding])
+      queryClient.removeQueries({
+        queryKey: consoleQuery.knowledgeFs.spaces.get.key({ type: 'infinite' }),
+      })
+      if (mode === 'pending') getSpaces.mockReturnValue(new Promise(() => {}))
+      else getSpaces.mockRejectedValue(new ORPCError('INTERNAL_SERVER_ERROR'))
+      const dialog = await openEdit(user, 'Product manual')
+      expect(within(dialog).queryByText(/knowledgeFs.unavailable/)).not.toBeInTheDocument()
+      const alias = within(dialog).getByRole('textbox', { name: /knowledgeFs.alias/ })
+      await user.clear(alias)
+      await user.type(alias, 'Edited while offline')
+      await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
+      expect(snapshot().knowledge.spaces[0].name).toBe('Edited while offline')
+    },
+  )
 
   it('limits Agent Knowledge Bases to 10 while retaining a Classic binding', async () => {
     const user = userEvent.setup()
@@ -1420,20 +1770,17 @@ describe('KnowledgeFS composer interaction', () => {
         ),
       ),
     })
-    const dialog = await open(user)
+    const dialog = await openAdd(user)
     for (let index = 1; index <= 10; index++) {
-      await user.click(within(dialog).getByRole('option', { name: optionName(`Space ${index}`) }))
+      await user.click(within(dialog).getByRole('checkbox', { name: `Space ${index}` }))
     }
-    const search = within(dialog).getByRole('combobox', { name: /operation.search/ })
-    await user.type(search, 'Space 11')
-    expect(within(dialog).getByRole('option', { name: optionName('Space 11') })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    )
-    await user.clear(search)
-    await user.click(within(dialog).getByRole('option', { name: optionName('Space 1') }))
-    await user.click(within(dialog).getByRole('option', { name: optionName('Space 11') }))
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    const space11 = within(dialog).getByRole('checkbox', { name: 'Space 11' })
+    expect(space11).toHaveAttribute('aria-disabled', 'true')
+    await user.click(space11)
+    expect(space11).not.toBeChecked()
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Space 1' }))
+    await user.click(space11)
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
     expect(snapshot().knowledge.spaces).toHaveLength(10)
     expect(snapshot().knowledge.sets).toHaveLength(1)
     expect(
@@ -1441,77 +1788,89 @@ describe('KnowledgeFS composer interaction', () => {
     ).toBe(true)
   })
 
-  it('reveals invalid optional settings on submit without losing their draft', async () => {
+  it('blocks saving an empty alias in the settings dialog without losing input', async () => {
     const user = userEvent.setup()
     setup([binding])
-    const dialog = await open(user)
-    const advanced = within(dialog).getByRole('button', { name: /advancedSettings.label/ })
-    await user.click(advanced)
-    await user.clear(within(dialog).getByRole('textbox', { name: /knowledgeFs.alias/ }))
-    await user.click(advanced)
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
-    await user.click(advanced)
-    expect(within(dialog).getByRole('textbox', { name: /knowledgeFs.alias/ })).toHaveValue('')
-    expect(within(dialog).getByRole('alert')).toBeInTheDocument()
+    const dialog = await openEdit(user, 'Product manual')
+    const alias = within(dialog).getByRole('textbox', { name: /knowledgeFs.alias/ })
+    await user.clear(alias)
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
+    expect(dialog).toBeInTheDocument()
+    expect(alias).toHaveValue('')
+    expect(alias).toHaveAttribute('aria-invalid', 'true')
     expect(snapshot().knowledge.spaces[0].name).toBe('Product manual')
   })
 
   it('discards cancelled edits and resets the next dialog draft', async () => {
     const user = userEvent.setup()
     setup([binding])
-    let dialog = await open(user)
-    await user.click(within(dialog).getByRole('button', { name: /advancedSettings.label/ }))
+    let dialog = await openEdit(user, 'Product manual')
     const alias = within(dialog).getByRole('textbox', { name: /knowledgeFs.alias/ })
     await user.clear(alias)
     await user.type(alias, 'Unsaved')
     await user.click(within(dialog).getByRole('button', { name: /operation.cancel/ }))
     expect(snapshot().knowledge.spaces[0].name).toBe('Product manual')
-    dialog = await open(user)
-    expect(
-      within(dialog).queryByRole('textbox', { name: /knowledgeFs.alias/ }),
-    ).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: /advancedSettings.label/ }))
+    dialog = await openEdit(user, 'Product manual')
     expect(within(dialog).getByRole('textbox', { name: /knowledgeFs.alias/ })).toHaveValue(
       'Product manual',
     )
   })
 
-  it('leaves the advanced settings focus indicator to the Collapsible primitive', async () => {
-    const user = userEvent.setup()
-    setup([binding])
-    const dialog = await open(user)
-    const advanced = within(dialog).getByRole('button', { name: /advancedSettings.label/ })
-    expect(advanced.className.split(/\s+/)).not.toContain('outline-hidden')
-  })
-
   it('renames a stable binding and its prompt reference, then removes it', async () => {
     const user = userEvent.setup()
     setup([binding])
-    const dialog = await open(user)
-    await user.click(within(dialog).getByRole('button', { name: /advancedSettings.label/ }))
+    const dialog = await openEdit(user, 'Product manual')
     expect(within(dialog).queryByText(SPACE)).not.toBeInTheDocument()
     expect(within(dialog).queryByText(binding.id)).not.toBeInTheDocument()
     const alias = within(dialog).getByRole('textbox', { name: /knowledgeFs.alias/ })
     await user.clear(alias)
     await user.type(alias, 'Support docs')
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(snapshot().knowledge.spaces[0]).toMatchObject({ id: 'docs', name: 'Support docs' })
     expect(snapshot().prompt).toContain('Support docs')
     await user.click(screen.getByRole('button', { name: /knowledgeRetrieval.remove/ }))
     expect(snapshot().knowledge.spaces).toEqual([])
   })
 
-  it('requires explicit rebind after import', async () => {
+  it('requires explicit rebind after import, supports untick/nested edit, and allows rebind at 10 spaces', async () => {
     const user = userEvent.setup()
-    setup([{ ...binding, isMissing: true }])
-    const dialog = await open(user)
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    const otherNine = Array.from({ length: 9 }, (_, index) => {
+      const id = `00000000-0000-4000-8000-${String(index + 10).padStart(12, '0')}`
+      return { id: `space-${index + 10}`, controlSpaceId: id, name: `Space ${index + 10}` }
+    })
+    setup([{ ...binding, isMissing: true }, ...otherNine])
+    const dialog = await openAdd(user)
+    const addButton = within(dialog).getByRole('button', { name: /operation.add/ })
+    expect(addButton).toBeDisabled()
+    expect(within(dialog).getByText(/knowledgeFs.rebind/)).toBeVisible()
     expect(snapshot().knowledge.spaces[0].is_missing).toBe(true)
-    await user.click(within(dialog).getByRole('option', { name: optionName('Product manual') }))
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-    expect(snapshot().knowledge.spaces[0].is_missing).toBe(false)
+
+    const checkbox = within(dialog).getByRole('checkbox', { name: 'Product manual' })
+    expect(checkbox).not.toHaveAttribute('aria-disabled', 'true')
+    await user.click(checkbox)
+    expect(addButton).toBeEnabled()
+    expect(within(dialog).queryByText(/knowledgeFs.rebind/)).not.toBeInTheDocument()
+
+    // Unticking restores the rebind warning and disables Add again.
+    await user.click(checkbox)
+    expect(addButton).toBeDisabled()
+    expect(within(dialog).getByText(/knowledgeFs.rebind/)).toBeVisible()
+
+    // Re-ticking and editing the rebound item in nested settings updates its alias.
+    await user.click(checkbox)
+    const settingsDialog = await openPendingSettings(user, dialog, 'Product manual')
+    const alias = within(settingsDialog).getByRole('textbox', { name: /knowledgeFs.alias/ })
+    await user.clear(alias)
+    await user.type(alias, 'Rebound manual')
+    await user.click(within(settingsDialog).getByRole('button', { name: /operation.save/ }))
+    await waitFor(() => expect(settingsDialog).not.toBeInTheDocument())
+
+    await user.click(addButton)
+    expect(snapshot().knowledge.spaces[0]).toMatchObject({
+      id: 'docs',
+      name: 'Rebound manual',
+      is_missing: false,
+    })
   })
 
   it.each(['all_team_members', 'partial_members'] as const)(
@@ -1527,9 +1886,9 @@ describe('KnowledgeFS composer interaction', () => {
           },
         ],
       })
-      const dialog = await open(user)
-      await user.click(within(dialog).getByRole('option', { name: optionName('Product manual') }))
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+      const dialog = await openAdd(user)
+      await user.click(within(dialog).getByRole('checkbox', { name: 'Product manual' }))
+      await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
       expect(snapshot().knowledge.spaces).toEqual([
         expect.objectContaining({ control_space_id: SPACE, name: 'Product manual' }),
       ])
@@ -1544,14 +1903,11 @@ describe('KnowledgeFS composer interaction', () => {
       const restricted = space(SECOND, 'Restricted')
       restricted.permission_keys = restricted.permission_keys.filter((key) => key !== permission)
       setup([], { spaces: [space(), restricted] })
-      const dialog = await open(user)
-      expect(within(dialog).getAllByRole('option')).toHaveLength(1)
+      const dialog = await openAdd(user)
+      expect(within(dialog).getAllByRole('checkbox')).toHaveLength(1)
       expect(within(dialog).queryByText('Restricted')).not.toBeInTheDocument()
-      await user.type(
-        within(dialog).getByRole('combobox', { name: /operation.search/ }),
-        'Restricted',
-      )
-      expect(within(dialog).queryByRole('option')).not.toBeInTheDocument()
+      await user.type(within(dialog).getByRole('searchbox'), 'Restricted')
+      await waitFor(() => expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument())
       expect(within(dialog).getByText(/knowledgeFs.empty/)).toBeVisible()
       expect(within(dialog).queryByText(/knowledgeFs.publishPermission/)).not.toBeInTheDocument()
     },
@@ -1562,8 +1918,8 @@ describe('KnowledgeFS composer interaction', () => {
     setup([], {
       spaces: [space(SPACE, 'Unavailable', false), { ...space(SECOND), state: 'deleting' }],
     })
-    const dialog = await open(user)
-    expect(within(dialog).queryByRole('option')).not.toBeInTheDocument()
+    const dialog = await openAdd(user)
+    expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
     expect(within(dialog).getByText(/knowledgeFs.empty/)).toBeVisible()
   })
 
@@ -1574,20 +1930,16 @@ describe('KnowledgeFS composer interaction', () => {
       setup([binding], {
         spaces: status === 'missing' ? [] : [{ ...space(), permission_keys: [] }],
       })
-      const dialog = await open(user)
-      expect(
-        within(dialog).getByRole('option', { name: optionName('Product manual') }),
-      ).toHaveAttribute('aria-selected', 'true')
+      const dialog = await openEdit(user, 'Product manual')
       expect(snapshot().knowledge.spaces[0]).toMatchObject({ id: binding.id })
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+      expect(within(dialog).getByText(/knowledgeFs.unavailable/)).toBeVisible()
+      expect(within(dialog).queryByText(SPACE)).not.toBeInTheDocument()
+      await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
       expect(dialog).toBeInTheDocument()
       expect(within(dialog).getByRole('alert').textContent).toMatch(/knowledgeFs.unavailable/)
-      const advanced = within(dialog).getByRole('button', { name: /advancedSettings.label/ })
-      await user.click(advanced)
-      expect(within(dialog).queryByText(SPACE)).not.toBeInTheDocument()
-      await user.click(within(dialog).getByRole('option', { name: optionName('Product manual') }))
+      await user.click(within(dialog).getByRole('button', { name: /operation.cancel/ }))
       expect(snapshot().knowledge.spaces).toHaveLength(1)
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+      await user.click(screen.getByRole('button', { name: /knowledgeRetrieval.remove/ }))
       expect(snapshot().knowledge.spaces).toEqual([])
     },
   )
@@ -1595,9 +1947,9 @@ describe('KnowledgeFS composer interaction', () => {
   it('does not infer lost permission from a partially loaded catalog', async () => {
     const user = userEvent.setup()
     setup([binding], { spaces: [space(SECOND, 'Engineering')], hasMore: true })
-    const dialog = await open(user)
+    const dialog = await openEdit(user, 'Product manual')
     expect(within(dialog).queryByText(/knowledgeFs.unavailable/)).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.save/ }))
     expect(snapshot().knowledge.spaces[0]).toMatchObject({ id: binding.id })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
@@ -1605,8 +1957,8 @@ describe('KnowledgeFS composer interaction', () => {
   it('rechecks refreshed permissions without dropping the in-progress selection', async () => {
     const user = userEvent.setup()
     const { queryClient } = setup([], { spaces: [space()] })
-    const dialog = await open(user)
-    await user.click(within(dialog).getByRole('option', { name: optionName('Product manual') }))
+    const dialog = await openAdd(user)
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Product manual' }))
     const options = consoleQuery.knowledgeFs.spaces.get.infiniteOptions({
       input: (pageParam) => ({ query: { limit: 50, page: pageParam } }),
       initialPageParam: 1,
@@ -1624,38 +1976,112 @@ describe('KnowledgeFS composer interaction', () => {
         ],
         pageParams: [1],
       })
-    refresh([{ ...space(), permission_keys: ['knowledge_space_read'] }])
+    act(() => {
+      refresh([{ ...space(), permission_keys: ['knowledge_space_read'] }])
+    })
     await waitFor(() =>
       expect(
-        within(dialog).getByRole('option', { name: /knowledgeFs.unavailable/ }),
-      ).toHaveAttribute('aria-selected', 'true'),
+        within(dialog).getByRole('checkbox', { name: 'Product manual' }),
+      ).toHaveAccessibleDescription(/knowledgeFs.unavailable/),
     )
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
     expect(within(dialog).getByRole('alert').textContent).toMatch(/knowledgeFs.unavailable/)
-    await user.click(within(dialog).getByRole('button', { name: /advancedSettings.label/ }))
-    expect(within(dialog).getByRole('textbox', { name: /knowledgeFs.alias/ })).toHaveValue(
-      'Product manual',
+    // Filtering to another search query must not bypass the known unavailable state of the selected space.
+    const search = within(dialog).getByRole('searchbox')
+    await user.type(search, 'Engineering')
+    await waitFor(() =>
+      expect(getSpaces).toHaveBeenCalledWith(
+        expect.objectContaining({ query: expect.objectContaining({ query: 'Engineering' }) }),
+      ),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(snapshot().knowledge.spaces).toEqual([])
+    await user.clear(search)
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('checkbox', { name: 'Product manual' }),
+      ).toHaveAccessibleDescription(/knowledgeFs.unavailable/),
     )
     expect(snapshot().knowledge.spaces).toEqual([])
-    refresh([space()])
-    expect(
-      await within(dialog).findByRole('option', { name: optionName('Product manual') }),
-    ).toHaveAttribute('aria-selected', 'true')
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    act(() => {
+      refresh([space()])
+    })
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('checkbox', { name: 'Product manual' }),
+      ).toHaveAccessibleDescription('A real knowledge space'),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
     expect(snapshot().knowledge.spaces[0]).toMatchObject({
       control_space_id: SPACE,
       name: 'Product manual',
     })
   })
 
+  it('blocks Add when a space selected from search disappears from a refreshed complete catalog', async () => {
+    const user = userEvent.setup()
+    const { queryClient } = setup([], { spaces: [space(), space(SECOND, 'Engineering')] })
+    const dialog = await openAdd(user)
+    const search = within(dialog).getByRole('searchbox')
+    await user.type(search, 'Product')
+    await waitFor(() =>
+      expect(getSpaces).toHaveBeenCalledWith(
+        expect.objectContaining({ query: expect.objectContaining({ query: 'Product' }) }),
+      ),
+    )
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'Product manual' }))
+
+    // Clear search and refresh the complete unfiltered catalog with Product manual completely deleted.
+    await user.clear(search)
+    const unfilteredOptions = consoleQuery.knowledgeFs.spaces.get.infiniteOptions({
+      input: (pageParam) => ({ query: { limit: 50, page: pageParam } }),
+      initialPageParam: 1,
+      getNextPageParam: () => undefined,
+    })
+    act(() => {
+      queryClient.setQueryData(
+        unfilteredOptions.queryKey,
+        {
+          pages: [
+            zKnowledgeFsSpaceListResponse.parse({
+              data: [space(SECOND, 'Engineering')],
+              page: 1,
+              limit: 50,
+              has_more: false,
+            }),
+          ],
+          pageParams: [1],
+        },
+        { updatedAt: Date.now() + 10_000 },
+      )
+    })
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('checkbox', { name: 'Product manual' }),
+      ).toHaveAccessibleDescription(/knowledgeFs.unavailable/),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/knowledgeFs.unavailable/)
+    expect(snapshot().knowledge.spaces).toEqual([])
+
+    // Re-entering the previous search keyword must not revive the deleted space from its stale search cache.
+    await user.type(search, 'Product')
+    await waitFor(() =>
+      expect(within(dialog).getByRole('checkbox', { name: 'Product manual' })).toBeChecked(),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(snapshot().knowledge.spaces).toEqual([])
+  })
+
   it('keeps Classic bindings when adding an Agent Knowledge Base', async () => {
     const user = userEvent.setup()
     setup([{ id: 'legacy', name: 'Old documents', datasetRefs: [{ id: 'dataset' }] }])
-    const dialog = await open(user)
+    const dialog = await openAdd(user)
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
     expect(snapshot().knowledge.sets).toHaveLength(1)
-    await user.click(within(dialog).getByRole('option', { name: optionName('Product manual') }))
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Product manual' }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
     expect(snapshot().knowledge.sets[0]).toMatchObject({
       id: 'legacy',
       datasets: [{ id: 'dataset' }],
@@ -1712,8 +2138,8 @@ describe('KnowledgeFS composer interaction', () => {
     if (!firstAdd) throw new Error('First composer must expose an add button')
     await user.click(firstAdd)
     const dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('option', { name: optionName('Engineering') }))
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Engineering' }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
     expect(
       JSON.parse(screen.getByLabelText('first').textContent ?? '{}').knowledge.spaces,
     ).toHaveLength(2)
@@ -1722,28 +2148,50 @@ describe('KnowledgeFS composer interaction', () => {
     ).toEqual([])
   })
 
-  it('does not mutate a read-only composer', () => {
-    setup([binding], { readOnly: true })
+  it('does not mutate a read-only composer and closes open dialogs if readOnly flips true', async () => {
+    const user = userEvent.setup()
+    const { rerender, queryClient } = setup([binding], { readOnly: false })
+    const dialog = await openEdit(user, 'Product manual')
+    expect(dialog).toBeVisible()
+    rerender(
+      <AgentComposerProvider
+        initialDraft={{
+          ...defaultAgentSoulConfigFormState,
+          prompt: '[§knowledge:docs:Product manual§]',
+          knowledgeRetrievals: [binding],
+        }}
+      >
+        <AgentOrchestrateViewingVersionContext value={false}>
+          <AgentOrchestrateReadOnlyContext value={true}>
+            <AgentMetadataFilterContext value={null}>
+              <AgentKnowledgeRetrieval />
+            </AgentMetadataFilterContext>
+          </AgentOrchestrateReadOnlyContext>
+        </AgentOrchestrateViewingVersionContext>
+        <Snapshot />
+      </AgentComposerProvider>,
+    )
+    expect(queryClient).toBeDefined()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.queryByRole('button', { name: /knowledgeRetrieval.add/ })).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /knowledgeRetrieval.remove/ }),
     ).not.toBeInTheDocument()
   })
 
-  it('rejects duplicate aliases at confirmation without changing the composer', async () => {
+  it('rejects duplicate aliases in nested settings without changing the composer', async () => {
     const user = userEvent.setup()
     setup([binding])
-    const dialog = await open(user)
-    await user.click(within(dialog).getByRole('option', { name: optionName('Engineering') }))
-    await user.click(within(dialog).getByRole('button', { name: /advancedSettings.label/ }))
-    const aliases = within(dialog).getAllByRole('textbox', { name: /knowledgeFs.alias/ })
-    const secondAlias = aliases[1]
-    if (!secondAlias) throw new Error('Second binding must expose an alias field')
-    await user.clear(secondAlias)
-    await user.type(secondAlias, 'Product manual')
-    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
-    expect(within(dialog).getByRole('alert')).toBeInTheDocument()
+    const dialog = await openAdd(user)
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Engineering' }))
+    const settingsDialog = await openPendingSettings(user, dialog, 'Engineering')
+    const alias = within(settingsDialog).getByRole('textbox', { name: /knowledgeFs.alias/ })
+    await user.clear(alias)
+    await user.type(alias, 'Product manual')
+    await user.click(within(settingsDialog).getByRole('button', { name: /operation.save/ }))
+    expect(settingsDialog).toBeInTheDocument()
+    expect(alias).toHaveAttribute('aria-invalid', 'true')
+    expect(alias).toHaveAccessibleDescription(/keyAlreadyExists/)
     expect(snapshot().knowledge.spaces).toHaveLength(1)
   })
 })

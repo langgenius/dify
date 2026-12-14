@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "سنرسل رمز تحقق مؤقت إلى هذا البريد الإلكتروني لإعادة المصادقة.",
   "members.transferModal.verifyEmail": "تحقق من بريدك الإلكتروني الحالي",
   "members.transferModal.warning": "أنت على وشك نقل ملكية \"{{workspace}}\". يسري هذا المفعول فورًا ولا يمكن التراجع عنه.",
-  "members.transferModal.warningTip": "ستصبح عضوًا مسؤولاً، وسيتمتع المالك الجديد بالتحكم الكامل.",
+  "members.transferModal.warningTip": "بعد نقل الملكية، ستفقد صلاحيات المالك في مساحة العمل هذه. وسيصبح المستلم مالكها الجديد.",
   "members.transferOwnership": "نقل الملكية",
   "members.you": "(أنت)"
 }

@@ -1,11 +1,11 @@
 import type { Credential } from '../../declarations'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 
 type CredentialItemProps = {
   credential: Credential
@@ -82,7 +82,7 @@ const CredentialItem = ({
       {canSelect ? (
         <button
           type="button"
-          className="flex h-full min-w-0 grow cursor-pointer items-center rounded-md text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+          className="flex h-full min-w-0 grow items-center rounded-md text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
           disabled={disabled}
           aria-pressed={
             showSelectedIcon ? selectedCredentialId === credential.credential_id : undefined
@@ -90,16 +90,12 @@ const CredentialItem = ({
           onClick={() => onItemClick?.(credential)}
         >
           {content}
-          {credential.from_enterprise && (
-            <span className="badge badge-m shrink-0 px-1.25 py-0.5 system-2xs-medium">
-              Enterprise
-            </span>
-          )}
+          {credential.from_enterprise && <Badge>Enterprise</Badge>}
         </button>
       ) : (
         <div className="flex min-w-0 grow items-center">{content}</div>
       )}
-      {!canSelect && credential.from_enterprise && <Badge className="shrink-0">Enterprise</Badge>}
+      {!canSelect && credential.from_enterprise && <Badge>Enterprise</Badge>}
       {showAction && !credential.from_enterprise && !isUnavailable && (
         <div className="ms-2 flex shrink-0 items-center opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
           {!disableEdit && (

@@ -7,7 +7,6 @@ import type {
 } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
-import { RiCloseLine } from '@remixicon/react'
 import { cloneDeep } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
 import { useAtomValue } from 'jotai'
@@ -23,9 +22,7 @@ import {
   findUsedVarNodes,
   updateNodeVars,
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import EnvItem from '@/app/components/workflow/panel/env-panel/env-item'
-import VariableTrigger from '@/app/components/workflow/panel/env-panel/variable-trigger'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { Resolution } from '@/types/app'
@@ -36,7 +33,9 @@ import {
 import { getErrorMessage } from '@/utils/error-message'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import { useNodesSyncDraft } from '../../hooks/use-nodes-sync-draft'
+import EnvItem from './env-item'
 import { fetchEnvironmentVariables } from './requests'
+import VariableTrigger from './variable-trigger'
 
 const HIDDEN_SECRET_VALUE = '[__HIDDEN__]'
 
@@ -407,7 +406,13 @@ const useEnvPanelActions = ({
       const latestEnvSecrets = workflowStore.getState().envSecrets
       setEnvSecrets({
         ...latestEnvSecrets,
-        [env.id]: formatSecret(String(env.value)),
+        [env.id]: formatSecret(
+          typeof env.value === 'string' ||
+            typeof env.value === 'number' ||
+            typeof env.value === 'boolean'
+            ? String(env.value)
+            : (JSON.stringify(env.value) ?? ''),
+        ),
       })
     },
     [setEnvSecrets, workflowStore],
@@ -437,7 +442,7 @@ const EnvPanel = () => {
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const workflowStore = useWorkflowStore()
   const setShowEnvPanel = useStore((s) => s.setShowEnvPanel)
-  const envList = useStore((s) => s.environmentVariables) as EnvironmentVariable[]
+  const envList = useStore((s) => s.environmentVariables)
   const updateEnvList = useStore((s) => s.setEnvironmentVariables)
   const setEnvSecrets = useStore((s) => s.setEnvSecrets)
   const setControlPromptEditorRerenderKey = useStore((s) => s.setControlPromptEditorRerenderKey)
@@ -828,11 +833,10 @@ const EnvPanel = () => {
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-6 cursor-pointer items-center justify-center"
+            className="flex size-6 items-center justify-center"
             onClick={() => setShowEnvPanel(false)}
           >
-            {/* oxlint-disable-next-line dify/prefer-tailwind-icons */}
-            <RiCloseLine className="size-4 text-text-tertiary" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
       </div>

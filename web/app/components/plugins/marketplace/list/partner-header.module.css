@@ -45,8 +45,4 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-
-  :global([data-marketplace-standalone]) .partnerActionIcon {
-    flex-shrink: 0;
-  }
 }

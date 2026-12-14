@@ -48,7 +48,7 @@ const useSingleRunFormParams = ({
     [...hadVarParams, ...hadVarSettings].map((p) => {
       if (p.type === VarKindType.variable) {
         // handle the old wrong value not crash the page
-        if (!(p.value as any).join) return `{{#${p.value}#}}`
+        if (!p.value.join) return `{{#${p.value}#}}`
 
         return `{{#${(p.value as ValueSelector).join('.')}#}}`
       }

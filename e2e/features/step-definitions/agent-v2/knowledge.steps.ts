@@ -46,30 +46,48 @@ const openNewKnowledgeRetrievalDialog = async (world: DifyWorld) => {
   await knowledgeSection.getByRole('button', { name: 'Add knowledge retrieval' }).click()
 
   const dialog = world.getPage().getByRole('dialog', {
-    name: 'Knowledge Retrieval · Agent decide',
+    exact: true,
+    name: 'Knowledge Retrieval',
   })
   await expect(dialog).toBeVisible()
 
   return dialog
 }
 
-const selectPreseededKnowledgeBase = async (world: DifyWorld, dialog: Locator) => {
+const openPreseededKnowledgeBaseSettings = async (world: DifyWorld, dialog: Locator) => {
   const knowledgeBase = getPreseededKnowledgeBase(world)
-  const search = dialog.getByRole('combobox', { name: 'Search', exact: true })
+  const search = dialog.getByRole('searchbox')
   await expect(search).toBeVisible()
+  const searchResponse = world.getPage().waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      response.request().method() === 'GET' &&
+      url.pathname.endsWith('/console/api/datasets') &&
+      url.searchParams.get('keyword') === knowledgeBase.name
+    )
+  })
   await search.fill(knowledgeBase.name)
-  await dialog
-    .getByRole('option')
-    .filter({ has: world.getPage().getByText(knowledgeBase.name, { exact: true }) })
-    .click()
-  await dialog.getByRole('button', { name: 'Advanced Settings', exact: true }).click()
-  const retrievalName = dialog.getByRole('textbox', {
+  await searchResponse
+  const checkbox = dialog.getByRole('checkbox', { exact: true, name: knowledgeBase.name })
+  await expect(checkbox).toBeVisible()
+  await checkbox.click()
+  await expect(checkbox).toBeChecked()
+  await dialog.getByRole('button', { exact: true, name: `Settings ${knowledgeBase.name}` }).click()
+
+  const settingsDialog = world.getPage().getByRole('dialog', {
+    exact: true,
+    name: knowledgeBase.name,
+  })
+  await expect(settingsDialog).toBeVisible()
+
+  const retrievalName = settingsDialog.getByRole('textbox', {
     name: 'Knowledge retrieval name',
     exact: true,
   })
   await expect(retrievalName).toBeVisible()
   await retrievalName.fill('Retrieval 1')
-  await expect(dialog.getByRole('group', { name: 'Retrieval 1', exact: true })).toBeVisible()
+
+  return settingsDialog
 }
 
 const openKnowledgeRetrievalSettings = async (world: DifyWorld, name: string) => {
@@ -85,11 +103,10 @@ const openKnowledgeRetrievalSettings = async (world: DifyWorld, name: string) =>
     .click()
 
   const dialog = world.getPage().getByRole('dialog', {
-    name: 'Knowledge Retrieval · Agent decide',
+    exact: true,
+    name,
   })
   await expect(dialog).toBeVisible()
-
-  await dialog.getByRole('button', { name: 'Advanced Settings', exact: true }).click()
   await expect(dialog.getByRole('group', { name, exact: true })).toBeVisible()
   return dialog
 }
@@ -153,15 +170,17 @@ When(
   'I add the Agent Builder knowledge base as an Agent decide Knowledge Retrieval',
   async function (this: DifyWorld) {
     const dialog = await openNewKnowledgeRetrievalDialog(this)
+    const settingsDialog = await openPreseededKnowledgeBaseSettings(this, dialog)
 
-    await selectPreseededKnowledgeBase(this, dialog)
-    await expect(dialog.getByRole('radio', { name: 'Agent decide' })).toBeChecked()
+    await expect(settingsDialog.getByRole('radio', { name: 'Agent decide' })).toBeChecked()
     await expect(
-      dialog
-        .getByRole('group', { name: 'Retrieval 1', exact: true })
+      settingsDialog
+        .getByRole('listitem')
         .getByText(getPreseededKnowledgeBase(this).name, { exact: true }),
     ).toBeVisible()
-    await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await settingsDialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(settingsDialog).toBeHidden()
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(dialog).toBeHidden()
   },
 )
@@ -170,18 +189,20 @@ When(
   'I add the Agent Builder knowledge base as a Custom query Knowledge Retrieval',
   async function (this: DifyWorld) {
     const dialog = await openNewKnowledgeRetrievalDialog(this)
+    const settingsDialog = await openPreseededKnowledgeBaseSettings(this, dialog)
 
-    await selectPreseededKnowledgeBase(this, dialog)
-    await dialog.getByRole('radio', { name: 'Custom query' }).click()
-    const customQuery = dialog.getByRole('textbox', { name: 'Custom query text' })
+    await settingsDialog.getByRole('radio', { name: 'Custom query' }).click()
+    const customQuery = settingsDialog.getByRole('textbox', { name: 'Custom query text' })
     await expect(customQuery).toBeVisible()
     await customQuery.fill(agentBuilderFixedInputs.customKnowledgeQuery)
     await expect(
-      dialog
-        .getByRole('group', { name: 'Retrieval 1', exact: true })
+      settingsDialog
+        .getByRole('listitem')
         .getByText(getPreseededKnowledgeBase(this).name, { exact: true }),
     ).toBeVisible()
-    await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await settingsDialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(settingsDialog).toBeHidden()
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(dialog).toBeHidden()
   },
 )

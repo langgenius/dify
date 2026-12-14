@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { BlockDefaultValue } from '@/app/components/workflow/block-selector/types'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,10 +12,10 @@ type StartNodeSelectionPanelProps = {
   onSelectTrigger: (nodeType: BlockEnum, toolConfig?: BlockDefaultValue) => void
 }
 
-const StartNodeSelectionPanel: FC<StartNodeSelectionPanelProps> = ({
+const StartNodeSelectionPanel = ({
   onSelectUserInput,
   onSelectTrigger,
-}) => {
+}: StartNodeSelectionPanelProps) => {
   const { t } = useTranslation(['workflow'])
   const [showTriggerSelector, setShowTriggerSelector] = useState(false)
 

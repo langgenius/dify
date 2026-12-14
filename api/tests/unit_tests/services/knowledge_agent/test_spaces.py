@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models.knowledge_fs import KnowledgeFSExternalAccessPolicy
 from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 
 
 class StrictRBAC(DifyKnowledgeFSProductRBACPort):

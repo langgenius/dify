@@ -4,17 +4,16 @@ import { useAppForm } from '@/app/components/base/form'
 import { PipelineInputVarType } from '@/models/pipeline'
 import InitialFields from '../initial-fields'
 
-const initialData: NonNullable<Parameters<typeof InitialFields>[0]['initialData']> = {
+const initialData: Record<string, unknown> = {
   type: PipelineInputVarType.textInput,
   variable: '',
   label: '',
   maxLength: 48,
   required: true,
 }
-const Fields = InitialFields({ initialData, supportFile: false })
 const Harness = () => {
   const form = useAppForm({ defaultValues: initialData })
-  return <Fields form={form} />
+  return <InitialFields form={form} supportFile={false} />
 }
 
 it('fills a missing display name on variable blur and preserves a custom display name', async () => {

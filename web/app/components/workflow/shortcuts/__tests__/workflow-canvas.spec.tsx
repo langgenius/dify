@@ -132,7 +132,7 @@ function focusCanvas() {
 const canvasNodeIds = () =>
   screen
     .getByLabelText(CANVAS_NODES_STATUS_NAME, { selector: 'output' })
-    .textContent!.split(',')
+    .textContent.split(',')
     .filter(Boolean)
 
 describe('Workflow canvas commands', () => {

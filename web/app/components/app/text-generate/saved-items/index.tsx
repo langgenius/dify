@@ -1,10 +1,8 @@
 'use client'
-import type { FC } from 'react'
 import type { SavedMessage } from '@/models/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiDeleteBinLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { Markdown } from '@/app/components/base/markdown'
@@ -19,13 +17,13 @@ export type ISavedItemsProps = {
   onStartCreateContent: () => void
 }
 
-const SavedItems: FC<ISavedItemsProps> = ({
+const SavedItems = ({
   className,
   isShowTextToSpeech,
   list,
   onRemove,
   onStartCreateContent,
-}) => {
+}: ISavedItemsProps) => {
   const { t } = useTranslation(['common'])
 
   return (
@@ -54,7 +52,7 @@ const SavedItems: FC<ISavedItemsProps> = ({
                       onRemove(id)
                     }}
                   >
-                    <RiDeleteBinLine aria-hidden="true" className="size-4" />
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                   </IconButton>
                 </div>
               </div>
@@ -65,4 +63,4 @@ const SavedItems: FC<ISavedItemsProps> = ({
     </div>
   )
 }
-export default React.memo(SavedItems)
+export default memo(SavedItems)

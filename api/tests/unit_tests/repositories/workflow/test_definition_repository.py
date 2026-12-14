@@ -21,7 +21,7 @@ from repositories.workflow.definition_repository import (
     workflow_snapshot,
 )
 from repositories.workflow.draft_repository import WorkflowDraftRepository
-from services.agent.workflow_publish_service import WorkflowAgentPublishService
+from services.agent.workflow_binding_service import WorkflowAgentPublishService
 from services.app.console_service import ConsoleAppNotFoundError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from services.workflow.contracts import WorkflowOwner

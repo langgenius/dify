@@ -12,7 +12,7 @@ import { consoleQuery } from '@/service/console'
 import { formatFileSize } from '@/utils/format'
 import { TEXT_MAX_LENGTH } from './schema'
 
-export const useHiddenFieldNames = (type: PipelineInputVarType) => {
+export const useHiddenFieldNames = (type?: PipelineInputVarType) => {
   const { t } = useTranslation(['appDebug'])
   const hiddenFieldNames = useMemo(() => {
     let fieldNames = []

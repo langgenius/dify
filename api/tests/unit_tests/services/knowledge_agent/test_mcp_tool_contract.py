@@ -19,8 +19,15 @@ from services.knowledge_agent.mcp_server import (
     _Tool,
 )
 from services.knowledge_fs.product_dto import KnowledgeFSCatQuery, KnowledgeFSListQuery
-from services.knowledge_fs.tidy_dto import KnowledgeFSTidyFindingQuery, TidyFindingKind, TidyFindingStatus
-from tests.helpers.unit.knowledge_agent import FakeKnowledgeFacade, SpaceListing, json_rows
+from services.knowledge_fs.tidy.contracts import TIDY_FINDING_CURSOR_PATTERN, TidyFindingKind, TidyFindingStatus
+from tests.helpers.unit.knowledge_agent import (
+    FakeKnowledgeDocumentDetail,
+    FakeKnowledgeDocuments,
+    FakeKnowledgeFacade,
+    FakeKnowledgeTidy,
+    SpaceListing,
+    json_rows,
+)
 
 PRINCIPAL = KnowledgeAgentPrincipal(
     account_id="acct",
@@ -79,6 +86,9 @@ def _server() -> tuple[KnowledgeAgentMcpServer, FakeKnowledgeFacade, list[dict[s
     events: list[dict[str, object]] = []
     server = KnowledgeAgentMcpServer(
         facade=facade,
+        document_detail=FakeKnowledgeDocumentDetail(facade),
+        documents=FakeKnowledgeDocuments(facade),
+        tidy=FakeKnowledgeTidy(facade),
         spaces=GrantedSpaces(),
         names=NoNames(),
         console_url="https://cloud.dify.test",
@@ -104,6 +114,8 @@ def test_every_tool_but_the_listing_takes_its_knowledge_base_through_the_authori
             assert issubclass(tool.args, _KnowledgeBaseArgs), tool.name
 
 
+# spec: knowledge-agent-access/a-knowledge-base-the-member-can-read-but-did-not-choose
+# spec: knowledge-agent-access/same-answer-whatever-the-reason
 @pytest.mark.parametrize("tool", BASE_TOOLS, ids=lambda tool: tool.name)
 def test_a_base_outside_the_grant_is_refused_before_the_tool_runs(tool: _Tool) -> None:
     server, facade, events = _server()
@@ -116,6 +128,7 @@ def test_a_base_outside_the_grant_is_refused_before_the_tool_runs(tool: _Tool) -
     assert events[-1]["tool"] == tool.name
 
 
+# spec: knowledge-agent-access/snake-case-argument
 @pytest.mark.parametrize("tool", BASE_TOOLS, ids=lambda tool: tool.name)
 @pytest.mark.parametrize("base", ["kb-other", "kb-granted"])
 def test_the_snake_case_argument_name_is_rejected_as_invalid_arguments(tool: _Tool, base: str) -> None:
@@ -131,6 +144,7 @@ def test_the_snake_case_argument_name_is_rejected_as_invalid_arguments(tool: _To
     assert events[-1]["error"] == "invalid_arguments"
 
 
+# spec: knowledge-agent-access/snake-case-argument
 def test_other_snake_case_names_and_both_spellings_together_are_rejected_too() -> None:
     server, facade, _ = _server()
     for arguments in (
@@ -146,6 +160,7 @@ def test_other_snake_case_names_and_both_spellings_together_are_rejected_too() -
     assert facade.calls == []
 
 
+# spec: knowledge-agent-access/call-refused-for-a-knowledge-base-outside-the-connection
 def test_audit_records_carry_the_knowledge_base_on_every_outcome() -> None:
     server, facade, events = _server()
     # Granted: the tool runs (and here its upstream fails), audited with the base it ran against.
@@ -208,6 +223,9 @@ def test_the_advertised_schema_is_the_one_derived_from_the_arguments_model(tool:
         assert marker not in serialised
 
 
+# spec: knowledge-agent-access/document-tool-arguments
+# spec: knowledge-agent-access/out-of-range-limit
+# spec: knowledge-agent-access/search-arguments
 def test_advertised_schemas_and_validation_agree_on_names_and_literals() -> None:
     advertised = _advertised()
     assert advertised["list_knowledge_bases"] == {
@@ -226,7 +244,7 @@ def test_advertised_schemas_and_validation_agree_on_names_and_literals() -> None
     }
     assert search["properties"]["mode"]["enum"] == ["fast", "deep", "research"]
     tidy = advertised["list_tidy_findings"]["properties"]
-    # The Tidy values come from the Tidy DTOs, not from a second list here, and are plain strings.
+    # The Tidy values come from the Tidy contracts, not from a second list here, and are plain strings.
     assert tidy["kind"]["enum"] == [kind.value for kind in TidyFindingKind] == ["duplicate", "similar", "conflict"]
     assert tidy["status"]["enum"] == [status.value for status in TidyFindingStatus]
     assert tidy["status"]["enum"] == ["open", "dismissed", "reviewed", "disabled", "outdated"]
@@ -252,6 +270,7 @@ REFUSED_UPSTREAM: list[tuple[str, dict[str, object], str]] = [
 ]
 
 
+# spec: knowledge-agent-access/path-outside-the-readable-roots
 @pytest.mark.parametrize(("tool", "arguments", "field"), REFUSED_UPSTREAM)
 def test_arguments_the_knowledge_service_would_refuse_are_invalid_arguments_not_an_outage(
     tool: str, arguments: dict[str, object], field: str, caplog: pytest.LogCaptureFixture
@@ -271,13 +290,12 @@ def test_arguments_the_knowledge_service_would_refuse_are_invalid_arguments_not_
     assert caplog.records == []
 
 
+# spec: knowledge-agent-access/grep-browse-and-read-path-arguments
+# spec: knowledge-agent-access/path-outside-the-readable-roots
 def test_the_advertised_schema_carries_the_constraints_of_the_queries_the_tools_build() -> None:
     advertised = _advertised()
     cursor = advertised["list_tidy_findings"]["properties"]["cursor"]
-    assert (
-        cursor["pattern"]
-        == KnowledgeFSTidyFindingQuery.model_json_schema()["properties"]["cursor"]["anyOf"][0]["pattern"]
-    )
+    assert cursor["pattern"] == TIDY_FINDING_CURSOR_PATTERN
     # Every path a tool accepts is one the KnowledgeFS queries accept.
     for tool, query in (
         ("browse", KnowledgeFSListQuery),
@@ -301,11 +319,12 @@ def _call_arguments_valid(tool: str, arguments: dict[str, object]) -> bool:
 
 def test_a_query_refused_after_the_tool_model_accepted_it_is_still_a_readable_argument_error() -> None:
     """The safety net behind the argument models: a refused query never becomes a generic failure."""
-    with pytest.raises(KnowledgeAgentToolError, match=r"^Invalid arguments: cursor: "):
-        _downstream(KnowledgeFSTidyFindingQuery, {"status": "open", "cursor": "abc"})
-    assert _downstream(KnowledgeFSTidyFindingQuery, {"status": "open", "cursor": "a" * 64}).cursor == "a" * 64
+    with pytest.raises(KnowledgeAgentToolError, match=r"^Invalid arguments: path: "):
+        _downstream(KnowledgeFSListQuery, {"path": "relative/path"})
+    assert _downstream(KnowledgeFSListQuery, {"path": "/knowledge/a"}).path == "/knowledge/a"
 
 
+# spec: knowledge-agent-access/attempt-to-write
 def test_every_advertised_tool_has_a_handler_and_no_handler_is_unadvertised() -> None:
     server, _, _ = _server()
     assert set(server._handlers()) == {tool.name for tool in TOOLS}

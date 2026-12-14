@@ -27,7 +27,7 @@ export function argv(): readonly string[] {
 }
 
 export function processExit(code: number): never {
-  return process.exit(code) as never
+  return process.exit(code)
 }
 
 export function io() {

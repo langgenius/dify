@@ -9,8 +9,9 @@ import { CollectionType } from '@/app/components/tools/types'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { getToolListQueryKey } from '@/app/components/tools/utils/tool-list-query-key'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import {
   matchDataSource,
@@ -128,7 +129,7 @@ const useToolInstallation = (
   const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
   const onInstallSuccess = useCallback(() => {
-    if (toolListQueryKey) queryClient.invalidateQueries({ queryKey: toolListQueryKey })
+    if (toolListQueryKey) void invalidateQueryKeys(queryClient, [toolListQueryKey])
   }, [queryClient, toolListQueryKey])
 
   const shouldDim = (!!collectionInfo && !isResolved) || (isResolved && !matchedCollection)
@@ -165,9 +166,9 @@ const useTriggerInstallation = (
   const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
   const onInstallSuccess = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
-    })
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
+    ])
   }, [queryClient])
 
   const shouldDim = isLoading || (!isLoading && !!triggerProviders && !matchedProvider)
@@ -201,9 +202,7 @@ const useDataSourceInstallation = (
   const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
   const onInstallSuccess = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
-    })
+    void invalidateQueryKeys(queryClient, [consoleQuery.rag.pipelines.datasourcePlugins.get.key()])
   }, [queryClient])
 
   const hasLoadedList = dataSourceList !== undefined

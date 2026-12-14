@@ -24,6 +24,8 @@
 
 ## Credentials
 
+Over MCP tools these steps fail for a plugin's provider: see Plugin providers in [`mcp.md`](mcp.md).
+
 1. `difyctl describe model_provider --provider <id>` (or `describe tool_provider`) shows `credential_form` and the saved `credentials` (names only).
 2. Ask the human for each form value. Never invent one, never print it, never write it into the working folder.
 3. Pass the values on stdin: `difyctl create model_provider credential --provider <id> --credentials @-` (for tools, `difyctl create tool_provider credential --provider <id> --credentials @-`), then write the JSON object to stdin.

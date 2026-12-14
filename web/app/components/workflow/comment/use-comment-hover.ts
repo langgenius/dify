@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 
 /**
  * Pointer handlers for a comment surface (a hover preview or a thread). While one is hovered

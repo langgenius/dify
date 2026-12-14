@@ -47,9 +47,9 @@ export function usePrepareAgentBuildDraftBeforeRun({
         toast.error(error instanceof Error ? error.message : t(($) => $['api.actionFailed']))
         throw error
       })
-      rebaseComposerDraft?.(buildDraft.agent_soul as AgentSoulConfig | undefined)
+      rebaseComposerDraft?.(buildDraft.agent_soul)
       setSoulSourceOverride?.('build-draft')
-      return buildDraft.agent_soul as AgentSoulConfig | undefined
+      return buildDraft.agent_soul
     },
     [agentId, checkoutBuildDraft, rebaseComposerDraft, setSoulSourceOverride, t],
   )

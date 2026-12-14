@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+import type { TracingPanelProps } from './tracing-panel'
 import type { WorkflowRunInfo } from './workflow-tool-tracing-context'
 import type { NodeTracing } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
@@ -6,16 +8,17 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
 import { consoleQuery } from '@/service/console'
-import TracingPanel from './tracing-panel'
 
 export default function WorkflowToolTracing({
   node,
   workflowRun,
   onBack,
+  renderTracingPanel,
 }: {
   node: NodeTracing
   workflowRun: WorkflowRunInfo
   onBack: () => void
+  renderTracingPanel: (props: TracingPanelProps) => ReactNode
 }) {
   const { t } = useTranslation(['workflow', 'common'])
   const isActive = workflowRun.status === 'running' || workflowRun.status === 'paused'
@@ -68,7 +71,7 @@ export default function WorkflowToolTracing({
         <div className="px-4 py-2 text-text-tertiary">{t(($) => $.noData, { ns: 'common' })}</div>
       )}
       {/* The legacy renderer also types optional live-event fields as required. */}
-      {data && <TracingPanel list={data.data as unknown as NodeTracing[]} />}
+      {data && renderTracingPanel({ list: data.data as unknown as NodeTracing[] })}
     </div>
   )
 }

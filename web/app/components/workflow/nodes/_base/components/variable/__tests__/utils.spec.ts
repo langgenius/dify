@@ -8,6 +8,7 @@ import type { KnowledgeRetrievalV2NodeType } from '@/app/components/workflow/nod
 import type { ListFilterNodeType } from '@/app/components/workflow/nodes/list-operator/types'
 import type { LLMNodeType } from '@/app/components/workflow/nodes/llm/types'
 import type { EnvironmentVariable, Node, PromptItem } from '@/app/components/workflow/types'
+import type { ExternalAgentWorkflowPreviewNodeData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { describe, expect, it } from 'vite-plus/test'
 import { createDatasourceProvider } from '@/app/components/rag-pipeline/__tests__/datasource-fixtures'
 import { DeliveryMethodType } from '@/app/components/workflow/nodes/human-input/types'
@@ -15,6 +16,7 @@ import {
   ComparisonOperator,
   LogicalOperator,
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
+import { Type } from '@/app/components/workflow/nodes/llm/types'
 import {
   BlockEnum,
   EditionType,
@@ -22,10 +24,14 @@ import {
   PromptRole,
   VarType,
 } from '@/app/components/workflow/types'
+import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
+import { createExternalAgentAsset } from '@/test/console/external-agents'
 import {
   findUsedVarNodes,
   getNodeUsedVarPassToServerKey,
   getNodeUsedVars,
+  getVarType,
+  structFieldToVarType,
   toNodeAvailableVars,
   updateNodeVars,
 } from '../utils'
@@ -267,6 +273,60 @@ describe('variable utils', () => {
         ]),
       )
     })
+
+    it('exposes the default text selector when an external agent has an empty declaration', () => {
+      const node = createNode<ExternalAgentWorkflowPreviewNodeData>({
+        type: BlockEnum.AgentV2,
+        title: 'External Agent',
+        desc: '',
+        ...createExternalAgentWorkflowPreviewData(createExternalAgentAsset()),
+        agent_declared_outputs: [],
+      })
+      const available = toNodeAvailableVars({
+        beforeNodes: [node],
+        isChatflow: false,
+        filterVar: () => true,
+        allPluginInfoList: {},
+      })
+      expect(available.find((item) => item.nodeId === node.id)?.vars).toContainEqual({
+        variable: 'text',
+        type: VarType.string,
+      })
+    })
+
+    it.each([BlockEnum.Agent, BlockEnum.AgentV2])(
+      'uses external agent declared outputs without Dify system output: %s',
+      (type) => {
+        const node = createNode<ExternalAgentWorkflowPreviewNodeData>({
+          type,
+          title: 'External Agent',
+          desc: '',
+          ...createExternalAgentWorkflowPreviewData(createExternalAgentAsset()),
+          agent_declared_outputs: [
+            {
+              name: 'attachments',
+              type: 'array',
+              array_item: { type: 'file' },
+              required: false,
+            },
+          ],
+        })
+
+        const availableVars = toNodeAvailableVars({
+          beforeNodes: [node],
+          isChatflow: false,
+          filterVar: () => true,
+          allPluginInfoList: {},
+        })
+
+        const externalAgentVars = availableVars.find((item) => item.nodeId === 'node-1')?.vars
+        expect(externalAgentVars).toContainEqual({
+          variable: 'attachments',
+          type: VarType.arrayFile,
+        })
+        expect(externalAgentVars).not.toContainEqual(expect.objectContaining({ variable: 'text' }))
+      },
+    )
   })
 
   describe('getNodeUsedVars', () => {
@@ -470,6 +530,18 @@ describe('variable utils', () => {
       expect(getNodeUsedVars(node)).toContainEqual(['start', 'tender'])
     })
 
+    it('reads variables from an external agent task', () => {
+      const node = createNode<ExternalAgentWorkflowPreviewNodeData>({
+        type: BlockEnum.Agent,
+        title: 'External Agent',
+        desc: '',
+        ...createExternalAgentWorkflowPreviewData(createExternalAgentAsset()),
+        agent_task: 'Review {{#start.contract#}}',
+      })
+
+      expect(getNodeUsedVars(node)).toContainEqual(['start', 'contract'])
+    })
+
     it('reads both text and image selectors from a KnowledgeFS retrieval node', () => {
       const node = createNode<KnowledgeRetrievalV2NodeType>({
         type: BlockEnum.KnowledgeRetrievalV2,
@@ -581,6 +653,20 @@ describe('variable utils', () => {
       const updatedNode = updateNodeVars(node, ['start', 'tender'], ['start', 'question'])
 
       expect((updatedNode.data as AgentV2NodeType).agent_task).toBe('Clarify {{#start.question#}}')
+    })
+
+    it('replaces variables in an external agent task', () => {
+      const node = createNode<ExternalAgentWorkflowPreviewNodeData>({
+        type: BlockEnum.Agent,
+        title: 'External Agent',
+        desc: '',
+        ...createExternalAgentWorkflowPreviewData(createExternalAgentAsset()),
+        agent_task: 'Review {{#start.contract#}}',
+      })
+
+      const updatedNode = updateNodeVars(node, ['start', 'contract'], ['start', 'agreement'])
+
+      expect(updatedNode.data).toMatchObject({ agent_task: 'Review {{#start.agreement#}}' })
     })
 
     it('renames the KnowledgeFS retrieval image selector independently', () => {
@@ -877,4 +963,118 @@ it('keeps datasource output variables typed through the public picker projection
     expect.objectContaining({ variable: 'summary', type: VarType.string }),
   ])
   expect(strings?.find((variable) => variable.variable === 'unrestricted')).toBeUndefined()
+})
+
+describe('structFieldToVarType', () => {
+  it('maps primitive, object, file, and array structured fields to VarType', () => {
+    expect(structFieldToVarType({ type: Type.string })).toBe(VarType.string)
+    expect(structFieldToVarType({ type: Type.number })).toBe(VarType.number)
+    expect(structFieldToVarType({ type: 'integer' as Type })).toBe(VarType.integer)
+    expect(structFieldToVarType({ type: Type.boolean })).toBe(VarType.boolean)
+    expect(structFieldToVarType({ type: Type.object })).toBe(VarType.object)
+    expect(structFieldToVarType({ type: Type.object, schemaType: 'file' })).toBe(VarType.file)
+    expect(structFieldToVarType({ type: Type.array, items: { type: Type.string } })).toBe(
+      VarType.arrayString,
+    )
+    expect(structFieldToVarType({ type: Type.array, items: { type: Type.number } })).toBe(
+      VarType.arrayNumber,
+    )
+    expect(
+      structFieldToVarType({
+        type: Type.array,
+        items: { type: 'integer' as unknown as typeof Type.number },
+      }),
+    ).toBe(VarType.arrayNumber)
+    expect(structFieldToVarType({ type: Type.array, items: { type: Type.boolean } })).toBe(
+      VarType.arrayBoolean,
+    )
+    expect(structFieldToVarType({ type: Type.array, items: { type: Type.object } })).toBe(
+      VarType.arrayObject,
+    )
+    expect(
+      structFieldToVarType({
+        type: Type.array,
+        items: { type: Type.object, schemaType: 'file' },
+      }),
+    ).toBe(VarType.arrayFile)
+    expect(structFieldToVarType({ type: Type.array })).toBe(VarType.array)
+    expect(structFieldToVarType({ type: ['string', 'null'] as unknown as Type })).toBe(
+      VarType.string,
+    )
+  })
+})
+
+describe('getVarType for LLM structured_output child fields', () => {
+  const createBaseArgs = () => {
+    const llmNode = createNode<LLMNodeType>({
+      ...createLLMNodeData([]),
+      structured_output_enabled: true,
+      structured_output: {
+        schema: {
+          type: Type.object,
+          properties: {
+            answer: { type: Type.string },
+            tags: { type: Type.array, items: { type: Type.string } },
+            scores: { type: Type.array, items: { type: Type.number } },
+            meta: {
+              type: Type.object,
+              properties: {
+                confidence: { type: Type.number },
+                flags: { type: Type.array, items: { type: Type.boolean } },
+              },
+              additionalProperties: false,
+            },
+          },
+          additionalProperties: false,
+        },
+      },
+    })
+
+    return {
+      availableNodes: [llmNode],
+      isChatflow: false,
+      allPluginInfoList: {},
+    }
+  }
+
+  it('resolves primitive, array, and nested structured_output child field types', () => {
+    const baseArgs = createBaseArgs()
+    expect(getVarType({ ...baseArgs, valueSelector: ['node-1', 'structured_output'] })).toBe(
+      VarType.object,
+    )
+    expect(
+      getVarType({ ...baseArgs, valueSelector: ['node-1', 'structured_output', 'answer'] }),
+    ).toBe(VarType.string)
+    expect(
+      getVarType({ ...baseArgs, valueSelector: ['node-1', 'structured_output', 'tags'] }),
+    ).toBe(VarType.arrayString)
+    expect(
+      getVarType({ ...baseArgs, valueSelector: ['node-1', 'structured_output', 'scores'] }),
+    ).toBe(VarType.arrayNumber)
+    expect(
+      getVarType({
+        ...baseArgs,
+        valueSelector: ['node-1', 'structured_output', 'meta', 'confidence'],
+      }),
+    ).toBe(VarType.number)
+    expect(
+      getVarType({
+        ...baseArgs,
+        valueSelector: ['node-1', 'structured_output', 'meta', 'flags'],
+      }),
+    ).toBe(VarType.arrayBoolean)
+  })
+
+  it.each([
+    { fieldPath: ['scores'], itemType: VarType.number },
+    { fieldPath: ['meta', 'flags'], itemType: VarType.boolean },
+  ])('resolves a $itemType Iteration item from $fieldPath', ({ fieldPath, itemType }) => {
+    expect(
+      getVarType({
+        ...createBaseArgs(),
+        isIterationItem: true,
+        valueSelector: ['node-1', 'structured_output', ...fieldPath],
+      }),
+    ).toBe(itemType)
+  })
 })
