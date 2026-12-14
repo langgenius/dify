@@ -287,6 +287,44 @@ def test_can_install_local_plugin_package_and_debug_propagate_billing_failures(
     assert exc_info.value is error
 
 
+@pytest.mark.parametrize(
+    ("edition", "plan", "expected"),
+    [
+        (DeploymentEdition.CLOUD, CloudPlan.SANDBOX, False),
+        (DeploymentEdition.CLOUD, CloudPlan.PROFESSIONAL, True),
+        (DeploymentEdition.CLOUD, CloudPlan.TEAM, True),
+        (DeploymentEdition.COMMUNITY, None, True),
+        (DeploymentEdition.ENTERPRISE, None, True),
+    ],
+)
+def test_get_features_exposes_plugin_install_and_debug_flags_without_extra_plan_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    edition: DeploymentEdition,
+    plan: CloudPlan | None,
+    expected: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
+
+    def fill_billing(features: FeatureModel, *_args: object, **_kwargs: object) -> None:
+        assert edition == DeploymentEdition.CLOUD
+        assert plan is not None
+        features.billing.subscription.plan = plan
+
+    def fail_extra_plan_lookup(_tenant_id: str) -> CloudPlan:
+        raise AssertionError("get_features must reuse the loaded subscription plan")
+
+    monkeypatch.setattr(FeatureService, "_fulfill_params_from_billing_api", fill_billing)
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", fail_extra_plan_lookup)
+    monkeypatch.setattr(feature_service_module.EnterpriseService, "get_workspace_info", lambda _tenant_id: {})
+
+    features = FeatureService.get_features("tenant-1")
+
+    assert features.plugin_local_package_install_enabled is expected
+    assert features.plugin_github_install_enabled is expected
+    assert features.plugin_debug_enabled is expected
+
+
 @pytest.mark.parametrize("plan", list(CloudPlan))
 def test_get_workspace_plan_reads_one_cloud_subscription(
     monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], plan: CloudPlan

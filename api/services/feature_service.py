@@ -197,13 +197,13 @@ class FeatureService:
         return cls._is_paid_cloud_workspace(tenant_id, plan)
 
     @classmethod
-    def _can_use_paid_cloud_workspace_feature(cls, tenant_id: str) -> bool:
+    def _can_use_paid_cloud_workspace_feature(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> bool:
         """Allow a workspace feature outside Cloud, and require a paid plan on Cloud."""
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             return True
         if not tenant_id:
             return False
-        return cls._is_paid_cloud_workspace(tenant_id)
+        return cls._is_paid_cloud_workspace(tenant_id, plan)
 
     @classmethod
     def can_install_local_plugin_package(cls, tenant_id: str) -> bool:
@@ -274,6 +274,10 @@ class FeatureService:
             and plan == CloudPlan.SANDBOX
             and cls.can_use_evaluation(tenant_id, plan=CloudPlan.PROFESSIONAL)
         )
+        local_plugin_allowed = cls._can_use_paid_cloud_workspace_feature(tenant_id, plan=plan)
+        features.plugin_local_package_install_enabled = local_plugin_allowed
+        features.plugin_github_install_enabled = local_plugin_allowed
+        features.plugin_debug_enabled = cls._can_use_paid_cloud_workspace_feature(tenant_id, plan=plan)
 
         return features
 
