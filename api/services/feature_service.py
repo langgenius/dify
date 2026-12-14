@@ -274,10 +274,10 @@ class FeatureService:
             and plan == CloudPlan.SANDBOX
             and cls.can_use_evaluation(tenant_id, plan=CloudPlan.PROFESSIONAL)
         )
-        local_plugin_allowed = cls._can_use_paid_cloud_workspace_feature(tenant_id, plan=plan)
-        features.plugin_local_package_install_enabled = local_plugin_allowed
-        features.plugin_github_install_enabled = local_plugin_allowed
-        features.plugin_debug_enabled = cls._can_use_paid_cloud_workspace_feature(tenant_id, plan=plan)
+        paid_plugin_feature_allowed = cls._can_use_paid_cloud_workspace_feature(tenant_id, plan=plan)
+        features.plugin_local_package_install_enabled = paid_plugin_feature_allowed
+        features.plugin_github_install_enabled = paid_plugin_feature_allowed
+        features.plugin_debug_enabled = paid_plugin_feature_allowed
 
         return features
 
