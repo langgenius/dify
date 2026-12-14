@@ -206,7 +206,7 @@ export function TriggerAccessPointRow({
           {statusAndSwitch}
         </div>
         <CollapsiblePanel>
-          <div className="mt-0.5 rounded-t-[2px] rounded-b-lg border-[0.5px] border-components-panel-border bg-state-base-hover py-2.5 ps-10 pe-3">
+          <div className="mt-0.5 rounded-t-[2px] rounded-b-lg bg-state-base-hover py-2.5 ps-10 pe-3">
             <div className="flex items-center gap-1.5">
               <span className="system-xs-medium-uppercase text-text-secondary">
                 {t(($) => $['studio.accessPoint.webhookUrl'], { ns: 'deployments' })}
