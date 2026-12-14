@@ -142,6 +142,7 @@
   "filter.period.quarterToDate": "Çeyrek Başlangıcından İtibaren",
   "filter.period.today": "Bugün",
   "filter.period.yearToDate": "Yıl Başlangıcından İtibaren",
+  "loadFailed": "Günlükler yüklenemedi",
   "monitoring.description": "İzleme, performans, kullanıcı etkinliği ve maliyetler dahil olmak üzere uygulamanın çalışma durumunu kaydeder.",
   "retention.upgradeTip.description": "Yükseltme sonrasında oluşturulan tüm günlükleri süresiz olarak saklamak için planınızı yükseltin. Yükseltmeden önce süresi dolan günlükler kurtarılamaz.",
   "runDetail.fileListDetail": "Ayrıntı",

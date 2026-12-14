@@ -142,6 +142,7 @@
   "filter.period.quarterToDate": "四半期初から今日まで",
   "filter.period.today": "今日",
   "filter.period.yearToDate": "年初から今日まで",
+  "loadFailed": "ログの読み込みに失敗しました",
   "monitoring.description": "モニタリングは、パフォーマンス、ユーザー活動、コストを含むアプリケーションの実行状況を記録します。",
   "retention.upgradeTip.description": "アップグレード後に生成されたログを無期限に保存できます。すでに期限切れとなったログは復元できません。",
   "runDetail.fileListDetail": "詳細",

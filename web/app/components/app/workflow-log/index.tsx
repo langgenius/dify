@@ -68,10 +68,13 @@ const Logs = ({ appDetail }: ILogsProps) => {
   const {
     data: workflowLogs,
     isPlaceholderData,
-    refetch: mutate,
+    isError,
+    isFetching,
+    refetch,
   } = useQuery(
     consoleQuery.apps.byAppId.workflowAppLogs.get.queryOptions({
       input: query ? { params: { app_id: appDetail.id }, query } : skipToken,
+      meta: { errorToast: false },
       placeholderData: keepPreviousDataForKey(
         consoleQuery.apps.byAppId.workflowAppLogs.get.key({
           input: { params: { app_id: appDetail.id } },
@@ -143,7 +146,8 @@ const Logs = ({ appDetail }: ILogsProps) => {
           logs={workflowLogs}
           appDetail={appDetail}
           isPlaceholderData={isPlaceholderData}
-          onRefresh={mutate}
+          isError={isError && !isFetching}
+          onRefresh={() => void refetch()}
         />
       </div>
       <LogPagination

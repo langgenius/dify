@@ -142,6 +142,7 @@
   "filter.period.quarterToDate": "Rübün əvvəlindən bu günədək",
   "filter.period.today": "Bu gün",
   "filter.period.yearToDate": "İlin əvvəlindən bu günədək",
+  "loadFailed": "Jurnal qeydlərini yükləmək mümkün olmadı",
   "monitoring.description": "Monitorinq məhsuldarlıq, istifadəçi fəaliyyəti və xərclər daxil olmaqla tətbiqin işləmə vəziyyətini qeydə alır.",
   "retention.upgradeTip.description": "Daha yüksək plana keçdikdən sonra yaradılan bütün jurnalları müddətsiz saxlamaq üçün planınızı yüksəldin. Əvvəllər saxlanma müddəti bitmiş jurnallar bərpa edilə bilməz.",
   "runDetail.fileListDetail": "Təfərrüatlar",

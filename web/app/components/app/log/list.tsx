@@ -41,6 +41,7 @@ type ConversationListItem = ConversationWithSummary | Conversation
 type IConversationList = {
   logs?: ConversationWithSummaryPagination | ConversationPagination
   appDetail: AppDetailWithSite
+  isError?: boolean
   isPlaceholderData?: boolean
   onRefresh: () => void
 }
@@ -97,7 +98,13 @@ const statusTdRender = (statusCount: StatusCount | null | undefined) => {
 /**
  * Conversation list component including basic information
  */
-const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: IConversationList) => {
+const ConversationList = ({
+  logs,
+  appDetail,
+  isError,
+  isPlaceholderData,
+  onRefresh,
+}: IConversationList) => {
   const { t } = useTranslation(['appLog'])
   const { formatTime } = useTimestamp()
   const [conversationIdInUrl, setConversationIdInUrl] = useQueryState(
@@ -179,7 +186,8 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
           </LogTableHead>
           <LogTableBody
             columns={isChatflow ? 9 : 8}
-            isPending={!logs}
+            isPending={!logs && !isError}
+            onRetry={isError ? onRefresh : undefined}
             isEmpty={logs?.total === 0}
             isPlaceholderData={isPlaceholderData}
             empty={<EmptyElement appDetail={appDetail} />}

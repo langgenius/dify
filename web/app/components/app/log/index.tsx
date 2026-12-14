@@ -75,14 +75,10 @@ const Logs = ({ appDetail }: ILogsProps) => {
       })
     : undefined
 
-  // When the details are obtained, proceed to the next request
-  const {
-    data: chatConversations,
-    isPlaceholderData: isChatPlaceholderData,
-    refetch: mutateChatList,
-  } = useQuery(
+  const chatQuery = useQuery(
     consoleQuery.apps.byAppId.chatConversations.get.queryOptions({
       input: isChatMode && query ? { params: { app_id: appDetail.id }, query } : skipToken,
+      meta: { errorToast: false },
       placeholderData: keepPreviousDataForKey(
         consoleQuery.apps.byAppId.chatConversations.get.key({
           input: { params: { app_id: appDetail.id } },
@@ -92,13 +88,10 @@ const Logs = ({ appDetail }: ILogsProps) => {
     }),
   )
 
-  const {
-    data: completionConversations,
-    isPlaceholderData: isCompletionPlaceholderData,
-    refetch: mutateCompletionList,
-  } = useQuery(
+  const completionQuery = useQuery(
     consoleQuery.apps.byAppId.completionConversations.get.queryOptions({
       input: !isChatMode && query ? { params: { app_id: appDetail.id }, query } : skipToken,
+      meta: { errorToast: false },
       placeholderData: keepPreviousDataForKey(
         consoleQuery.apps.byAppId.completionConversations.get.key({
           input: { params: { app_id: appDetail.id } },
@@ -108,8 +101,13 @@ const Logs = ({ appDetail }: ILogsProps) => {
     }),
   )
 
-  const logs = isChatMode ? chatConversations : completionConversations
-  const isLogsPlaceholderData = isChatMode ? isChatPlaceholderData : isCompletionPlaceholderData
+  const {
+    data: logs,
+    isPlaceholderData,
+    isError,
+    isFetching,
+    refetch,
+  } = isChatMode ? chatQuery : completionQuery
   const {
     options: identityOptions,
     snapshot: identityOptionsBeforeFilter,
@@ -119,7 +117,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
     hasSelectedIdentities: Boolean(
       queryParams.identities?.length || requestQueryParams.identities?.length,
     ),
-    isPlaceholderData: isLogsPlaceholderData,
+    isPlaceholderData,
     initialSnapshot: cachedState?.identityOptionsBeforeFilter ?? [],
   })
   useEffect(() => {
@@ -177,8 +175,9 @@ const Logs = ({ appDetail }: ILogsProps) => {
         <List
           logs={logs}
           appDetail={appDetail}
-          isPlaceholderData={isChatMode ? isChatPlaceholderData : isCompletionPlaceholderData}
-          onRefresh={isChatMode ? mutateChatList : mutateCompletionList}
+          isPlaceholderData={isPlaceholderData}
+          isError={isError && !isFetching}
+          onRefresh={() => void refetch()}
         />
       </div>
       <LogPagination

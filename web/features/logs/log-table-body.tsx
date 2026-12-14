@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
+import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Suspense } from 'react'
+import { useTranslation } from 'react-i18next'
 import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
 
 type LogTableBodyProps = {
@@ -8,6 +10,7 @@ type LogTableBodyProps = {
   isPending: boolean
   isEmpty: boolean
   isPlaceholderData?: boolean
+  onRetry?: () => void
   empty: ReactNode
   children: ReactNode
 }
@@ -17,6 +20,7 @@ export function LogTableBody({
   isPending,
   isEmpty,
   isPlaceholderData,
+  onRetry,
   empty,
   children,
 }: LogTableBodyProps) {
@@ -35,7 +39,7 @@ export function LogTableBody({
       <Suspense fallback={skeleton}>
         {showSkeleton ? (
           skeleton
-        ) : isEmpty ? (
+        ) : isEmpty && !onRetry ? (
           <tr>
             <td colSpan={columns}>
               <div className="sticky start-0 flex min-h-28 max-w-[100cqi] items-center justify-center py-4 wrap-anywhere text-text-tertiary lg:min-h-80">
@@ -46,8 +50,25 @@ export function LogTableBody({
         ) : (
           children
         )}
+        {onRetry && <LogLoadError columns={columns} onRetry={onRetry} />}
       </Suspense>
     </tbody>
+  )
+}
+
+function LogLoadError({ columns, onRetry }: { columns: number; onRetry: () => void }) {
+  const { t } = useTranslation(['appLog', 'common'])
+  return (
+    <tr className="h-20 border-b border-divider-subtle">
+      <td colSpan={columns}>
+        <div className="sticky start-0 flex max-w-[100cqi] items-center justify-center gap-2 px-3 text-text-tertiary">
+          <span role="alert">{t(($) => $.loadFailed)}</span>
+          <Button variant="secondary" size="small" onClick={onRetry}>
+            {t(($) => $['operation.retry'], { ns: 'common' })}
+          </Button>
+        </div>
+      </td>
+    </tr>
   )
 }
 

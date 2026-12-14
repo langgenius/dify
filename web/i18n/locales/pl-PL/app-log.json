@@ -154,6 +154,7 @@
   "filter.period.quarterToDate": "Od początku kwartału",
   "filter.period.today": "Dzisiaj",
   "filter.period.yearToDate": "Od początku roku",
+  "loadFailed": "Nie udało się wczytać logów",
   "monitoring.description": "Monitoring rejestruje stan działania aplikacji, w tym wydajność, aktywność użytkowników i koszty.",
   "retention.upgradeTip.description": "Przejdź na wyższy plan, aby bezterminowo przechowywać wszystkie logi wygenerowane po zmianie planu. Logów, których okres przechowywania upłynął przed zmianą planu, nie można odzyskać.",
   "runDetail.fileListDetail": "Detal",

@@ -148,6 +148,7 @@
   "filter.period.quarterToDate": "Trimestrul curent",
   "filter.period.today": "Astăzi",
   "filter.period.yearToDate": "Anul curent",
+  "loadFailed": "Nu s-au putut încărca jurnalele",
   "monitoring.description": "Monitorizarea înregistrează starea de funcționare a aplicației, inclusiv performanța, activitatea utilizatorilor și costurile.",
   "retention.upgradeTip.description": "Treci la un plan superior pentru a păstra pe termen nelimitat toate jurnalele generate după upgrade. Jurnalele al căror termen de păstrare a expirat înainte de upgrade nu pot fi recuperate.",
   "runDetail.fileListDetail": "Amănunt",

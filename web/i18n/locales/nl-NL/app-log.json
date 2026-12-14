@@ -142,6 +142,7 @@
   "filter.period.quarterToDate": "Quarter to date",
   "filter.period.today": "Today",
   "filter.period.yearToDate": "Year to date",
+  "loadFailed": "Logboeken laden mislukt",
   "monitoring.description": "Monitoring registreert de actieve status van de applicatie, inclusief prestaties, gebruikersactiviteit en kosten.",
   "retention.upgradeTip.description": "Upgrade uw abonnement om alle logs die daarna worden gegenereerd onbeperkt te bewaren. Logs waarvan de bewaartermijn vóór de upgrade was verstreken, kunnen niet worden hersteld.",
   "runDetail.fileListDetail": "Detail",

@@ -142,6 +142,7 @@
   "filter.period.quarterToDate": "Quartal bis heute",
   "filter.period.today": "Heute",
   "filter.period.yearToDate": "Jahr bis heute",
+  "loadFailed": "Logs konnten nicht geladen werden",
   "monitoring.description": "Das Monitoring zeichnet den Betriebsstatus der Anwendung auf, einschließlich Leistung, Nutzeraktivität und Kosten.",
   "retention.upgradeTip.description": "Führen Sie ein Upgrade Ihres Plans durch, um alle danach erstellten Protokolle unbegrenzt aufzubewahren. Protokolle, deren Aufbewahrungsfrist vor dem Upgrade abgelaufen ist, können nicht wiederhergestellt werden.",
   "runDetail.fileListDetail": "Detail",

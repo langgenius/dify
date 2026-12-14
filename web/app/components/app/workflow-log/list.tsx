@@ -36,11 +36,12 @@ import TriggerByDisplay from './trigger-by-display'
 type ILogs = {
   logs?: WorkflowAppLogPaginationResponse
   appDetail?: AppDetailWithSite
+  isError?: boolean
   isPlaceholderData?: boolean
   onRefresh: () => void
 }
 
-const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ILogs) => {
+const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRefresh }: ILogs) => {
   const { t } = useTranslation(['appLog'])
   const { formatTime } = useTimestamp()
 
@@ -176,7 +177,8 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
           </LogTableHead>
           <LogTableBody
             columns={isWorkflow ? 7 : 6}
-            isPending={!logs}
+            isPending={!logs && !isError}
+            onRetry={isError ? onRefresh : undefined}
             isEmpty={logs?.total === 0}
             isPlaceholderData={isPlaceholderData}
             empty={<EmptyElement appDetail={appDetail} />}

@@ -142,6 +142,7 @@
   "filter.period.quarterToDate": "Kuartal hingga saat ini",
   "filter.period.today": "Hari Ini",
   "filter.period.yearToDate": "Tahun hingga saat ini",
+  "loadFailed": "Gagal memuat log",
   "monitoring.description": "Monitoring mencatat status berjalan aplikasi, termasuk performa, aktivitas pengguna, dan biaya.",
   "retention.upgradeTip.description": "Tingkatkan paket untuk menyimpan semua log yang dibuat setelah upgrade tanpa batas waktu; log yang kedaluwarsa sebelum upgrade tidak dapat dipulihkan.",
   "runDetail.fileListDetail": "Detail",

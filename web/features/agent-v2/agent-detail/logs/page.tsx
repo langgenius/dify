@@ -95,6 +95,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
             },
           }
         : skipToken,
+      meta: { errorToast: false },
       placeholderData: keepPreviousDataForKey(
         consoleQuery.agent.byAgentId.logs.get.key({
           input: { params: { agent_id: agentId } },
@@ -228,14 +229,14 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
         <AgentLogsTable
           agentId={agentId}
           logs={logs}
-          status={logsQuery.status}
+          isPending={logsQuery.isPending}
           isPlaceholderData={logsQuery.isPlaceholderData}
           selectedLogId={selectedLog?.id}
           sort={sort}
           onOpenLog={setSelectedLog}
-          onRetry={() => {
-            void logsQuery.refetch()
-          }}
+          onRetry={
+            logsQuery.isError && !logsQuery.isFetching ? () => void logsQuery.refetch() : undefined
+          }
         />
       </div>
 

@@ -142,6 +142,7 @@
   "filter.period.quarterToDate": "Quarter to date",
   "filter.period.today": "Today",
   "filter.period.yearToDate": "Year to date",
+  "loadFailed": "Failed to load logs",
   "monitoring.description": "Monitoring records the running status of the application, including performance, user activity, and costs.",
   "retention.upgradeTip.description": "Upgrade to retain all logs generated after upgrading with no time limit; previously expired logs can’t be recovered.",
   "runDetail.fileListDetail": "Detail",

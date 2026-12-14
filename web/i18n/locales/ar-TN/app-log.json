@@ -166,6 +166,7 @@
   "filter.period.quarterToDate": "الربع حتى الآن",
   "filter.period.today": "اليوم",
   "filter.period.yearToDate": "السنة حتى الآن",
+  "loadFailed": "تعذر تحميل السجلات",
   "monitoring.description": "يسجل الرصد حالة تشغيل التطبيق، بما في ذلك الأداء ونشاط المستخدمين والتكاليف.",
   "retention.upgradeTip.description": "قم بالترقية للاحتفاظ بجميع السجلات التي يتم إنشاؤها بعد الترقية دون حد زمني؛ لا يمكن استعادة السجلات التي انتهت مدة الاحتفاظ بها قبل الترقية.",
   "runDetail.fileListDetail": "تفاصيل",

@@ -25,7 +25,7 @@ import { TEST_AGENT_ID, TEST_APP_ID, TEST_WORKSPACE_ID } from '@/test/console/id
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
-import { setupFakeApi } from '@/test/fake-api'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppSiteFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
@@ -134,11 +134,10 @@ it('keeps timestamps readable and reveals truncated agent log text without openi
               updated_at: 1700000060,
             },
           ]}
-          status="success"
+          isPending={false}
           isPlaceholderData={false}
           sort={{ field: 'created_at', order: 'desc' }}
           onOpenLog={onOpenLog}
-          onRetry={vi.fn()}
         />
       </I18nextProvider>
     </Providers>,
@@ -163,19 +162,16 @@ it('keeps timestamps readable and reveals truncated agent log text without openi
   expect(onOpenLog).not.toHaveBeenCalled()
 })
 
-it('keeps headers and pagination in place while scrolling a narrow log table', async () => {
-  await page.viewport(320, 256)
-  const agent = fake.console.agent.byAgentId
-  agent.get.mockResolvedValue(createAgentFixture({ site: createAppSiteFixture() }))
-  const logs = Array.from({ length: 11 }, (_, index) => ({
+function mockPaginatedLogs(titles: string[]) {
+  const logs = titles.map((title, index) => ({
     id: `log-${index}`,
     conversation_id: `conversation-${index}`,
-    title: index === 10 ? 'Last log' : `Conversation ${index + 1}`,
+    title,
     message_count: 1,
     status: 'success' as const,
     unread: false,
   }))
-  agent.logs.get.mockImplementation(({ query }) => {
+  return fake.console.agent.byAgentId.logs.get.mockImplementation(({ query }) => {
     const { page: currentPage = 1, limit = 10, keyword = '' } = query ?? {}
     const matches = logs.filter((log) => log.title.includes(keyword))
     return {
@@ -186,6 +182,64 @@ it('keeps headers and pagination in place while scrolling a narrow log table', a
       data: matches.slice((currentPage - 1) * limit, currentPage * limit),
     }
   })
+}
+
+it('retries the filtered page and keeps its rows and pagination visible if a refresh fails', async () => {
+  const list = mockPaginatedLogs([
+    ...Array.from({ length: 10 }, (_, index) => `Order #${index + 1}`),
+    ...Array.from({ length: 11 }, (_, index) => `Refund #${index + 1}`),
+  ])
+  const unavailable = () => apiError({ status: 503, message: 'Service unavailable' })
+  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper()
+  onTestFinished(() => queryClient.clear())
+  const { wrapper: UrlState } = createNuqsTestWrapper()
+  const screen = await render(
+    <Providers>
+      <UrlState>
+        <I18nextProvider i18n={await createLogsI18n()}>
+          <AgentLogsPage agentId={TEST_AGENT_ID} />
+        </I18nextProvider>
+      </UrlState>
+    </Providers>,
+  )
+  await screen.getByRole('searchbox', { name: 'Search logs' }).fill('Refund')
+  const firstRow = screen.getByRole('button', { name: 'Refund #1' })
+  const lastRow = screen.getByRole('button', { name: 'Refund #11' })
+  await expect.element(firstRow).toBeVisible()
+
+  list.mockRejectedValueOnce(unavailable())
+  await screen.getByRole('button', { name: 'Next page' }).click()
+  const table = screen.getByRole('table')
+  const failure = table.getByRole('alert')
+  const retry = table.getByRole('button', { name: 'Retry' })
+  await expect.element(failure).toHaveTextContent(appLog.loadFailed)
+  await expect.element(firstRow).not.toBeInTheDocument()
+  await retry.click()
+  await expect.element(lastRow).toBeVisible()
+  await expect.element(failure).not.toBeInTheDocument()
+
+  list.mockRejectedValueOnce(unavailable())
+  await queryClient.refetchQueries({
+    queryKey: consoleQuery.agent.byAgentId.logs.get.key(),
+    type: 'active',
+  })
+  await expect.element(failure).toBeVisible()
+  await expect.element(lastRow).toBeVisible()
+  await expect.element(screen.getByRole('button', { name: 'Previous page' })).toBeEnabled()
+  await expect.element(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
+  await retry.click()
+  await expect.element(failure).not.toBeInTheDocument()
+  await expect.element(lastRow).toBeVisible()
+})
+
+it('keeps headers and pagination in place while scrolling a narrow log table', async () => {
+  await page.viewport(320, 256)
+  const agent = fake.console.agent.byAgentId
+  agent.get.mockResolvedValue(createAgentFixture({ site: createAppSiteFixture() }))
+  mockPaginatedLogs([
+    ...Array.from({ length: 10 }, (_, index) => `Conversation ${index + 1}`),
+    'Last log',
+  ])
   const i18n = await createLogsI18n()
   const { queryClient } = createConsoleQueryWrapper({ currentWorkspace: initialWorkspaceSummary })
   const { wrapper: UrlState } = createNuqsTestWrapper()
