@@ -36,10 +36,12 @@ from controllers.console.wraps import (
     evaluation_edition_required,
     evaluation_paid_plan_required,
     is_admin_or_owner_required,
+    local_plugin_package_paid_plan_required,
     model_validate,
     only_edition_cloud,
     only_edition_enterprise,
     only_edition_self_hosted,
+    plugin_debugging_paid_plan_required,
     rbac_permission_required,
     setup_required,
     validate_request,
@@ -1082,6 +1084,156 @@ class TestBillingPaidPlanRequired:
             ),
         ):
             response = app.test_client().get("/check/evaluation")
+
+        assert response.status_code == 403
+        assert response.json["code"] == "paid_plan_required"
+
+    @pytest.mark.parametrize("guard", [local_plugin_package_paid_plan_required, plugin_debugging_paid_plan_required])
+    @pytest.mark.parametrize("plan", [CloudPlan.PROFESSIONAL, CloudPlan.TEAM])
+    # spec: plugin-management/cloud-paid-workspace-can-upload-and-install-local-packages
+    def test_local_plugin_package_guard_allows_cloud_paid_plan(
+        self,
+        config_overrides: Callable[..., None],
+        guard: Callable[[Callable[[], str]], Callable[[], str]],
+        plan: CloudPlan,
+    ) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+
+        @guard
+        def protected_view() -> str:
+            return "allowed"
+
+        with (
+            patch(
+                "controllers.console.wraps.current_account_with_tenant",
+                return_value=(MockUser("test_user"), "tenant123"),
+            ),
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                return_value=plan,
+            ) as get_workspace_plan,
+        ):
+            assert protected_view() == "allowed"
+
+        get_workspace_plan.assert_called_once_with("tenant123")
+
+    @pytest.mark.parametrize("guard", [local_plugin_package_paid_plan_required, plugin_debugging_paid_plan_required])
+    # spec: plugin-management/cloud-sandbox-cannot-upload-or-install-local-packages
+    def test_local_plugin_package_guard_rejects_cloud_sandbox(
+        self,
+        config_overrides: Callable[..., None],
+        guard: Callable[[Callable[[], str]], Callable[[], str]],
+    ) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+
+        @guard
+        def protected_view() -> str:
+            return "allowed"
+
+        with (
+            patch(
+                "controllers.console.wraps.current_account_with_tenant",
+                return_value=(MockUser("test_user"), "tenant123"),
+            ),
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                return_value=CloudPlan.SANDBOX,
+            ),
+            pytest.raises(HTTPException) as exc_info,
+        ):
+            protected_view()
+
+        assert exc_info.value.code == 403
+        assert isinstance(exc_info.value, PaidPlanRequiredError)
+        assert exc_info.value.error_code == "paid_plan_required"
+
+    @pytest.mark.parametrize("guard", [local_plugin_package_paid_plan_required, plugin_debugging_paid_plan_required])
+    @pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE])
+    # spec: plugin-management/community-and-enterprise-skip-billing-for-local-packages
+    def test_local_plugin_package_guard_skips_billing_outside_cloud(
+        self,
+        config_overrides: Callable[..., None],
+        guard: Callable[[Callable[[], str]], Callable[[], str]],
+        edition: DeploymentEdition,
+    ) -> None:
+        config_overrides(DEPLOYMENT_EDITION=edition)
+
+        @guard
+        def protected_view() -> str:
+            return "allowed"
+
+        with (
+            patch(
+                "controllers.console.wraps.current_account_with_tenant",
+                return_value=(MockUser("test_user"), "tenant123"),
+            ),
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                side_effect=AssertionError("billing must not be queried"),
+            ),
+        ):
+            assert protected_view() == "allowed"
+
+    @pytest.mark.parametrize("guard", [local_plugin_package_paid_plan_required, plugin_debugging_paid_plan_required])
+    # spec: plugin-management/cloud-billing-outage-fails-closed-for-local-packages
+    def test_local_plugin_package_guard_fails_closed_on_billing_error(
+        self,
+        config_overrides: Callable[..., None],
+        guard: Callable[[Callable[[], str]], Callable[[], str]],
+    ) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+
+        @guard
+        def protected_view() -> str:
+            return "allowed"
+
+        with (
+            patch(
+                "controllers.console.wraps.current_account_with_tenant",
+                return_value=(MockUser("test_user"), "tenant123"),
+            ),
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                side_effect=BillingUpstreamUnavailableError("billing unavailable"),
+            ),
+            pytest.raises(HTTPException) as exc_info,
+        ):
+            protected_view()
+
+        assert exc_info.value.code == 503
+
+    @pytest.mark.parametrize("guard", [local_plugin_package_paid_plan_required, plugin_debugging_paid_plan_required])
+    def test_local_plugin_package_guard_serves_documented_paid_plan_error(
+        self,
+        config_overrides: Callable[..., None],
+        guard: Callable[..., Callable[..., dict[str, str]]],
+    ) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        app = Flask(__name__)
+        blueprint = Blueprint("local_plugin_plan_guard", __name__, url_prefix="/check")
+        api = ExternalApi(blueprint)
+        namespace = Namespace("local_plugin", path="/")
+
+        @namespace.route("/upload")
+        class LocalPluginUploadResource(Resource):
+            @guard
+            def post(self) -> dict[str, str]:
+                return {"result": "allowed"}
+
+        api.add_namespace(namespace)
+        app.register_blueprint(blueprint)
+
+        with (
+            patch(
+                "controllers.console.wraps.current_account_with_tenant",
+                return_value=(MockUser("test_user"), "tenant123"),
+            ),
+            patch(
+                "controllers.console.wraps.FeatureService.get_workspace_plan",
+                return_value=CloudPlan.SANDBOX,
+            ),
+        ):
+            response = app.test_client().post("/check/upload")
 
         assert response.status_code == 403
         assert response.json["code"] == "paid_plan_required"
