@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, JsonValue
 
 from .contracts import CallStatus, InvalidAgentCallError, ParentScope, TargetKind
+from .files import CallFileVariableType
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +102,8 @@ class CallLogFile(BaseModel):
     mime_type: str
     size: int
     source_url: str | None = None
+    variable_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    variable_type: CallFileVariableType | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CallLogSummary(BaseModel):

@@ -161,8 +161,18 @@ def test_natural_requests_drain_ordered_pages_once_without_spontaneous_model_tur
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("artifact_source", ["workspace", "tool_file", "bare_uuid", "ambiguous"])
-async def test_child_publishes_verified_files_and_receives_explicit_supplement_material(artifact_source):
+@pytest.mark.parametrize(
+    ("artifact_source", "slot"),
+    [
+        ("workspace", {}),
+        ("tool_file", {}),
+        ("workspace", {"variable_name": "report", "variable_type": "file"}),
+        ("tool_file", {"variable_name": "附件", "variable_type": "array[file]", "variable_index": 2}),
+        ("bare_uuid", {}),
+        ("ambiguous", {}),
+    ],
+)
+async def test_child_publishes_verified_files_and_receives_explicit_supplement_material(artifact_source, slot):
     reference = file_reference(str(uuid4()))
     material_id = str(uuid4())
     file = {"reference": reference, "name": "delivery.txt", "mime_type": "text/plain", "size": 12}
@@ -172,6 +182,8 @@ async def test_child_publishes_verified_files_and_receives_explicit_supplement_m
         "bare_uuid": {"reference": str(uuid4())},
         "ambiguous": {"path": "delivery.txt", "reference": reference},
     }[artifact_source]
+    if slot:
+        tool_input.update({**slot, "variable_name": f"  {slot['variable_name']}  "})
     valid = artifact_source in ("workspace", "tool_file")
     messages_to_deliver = [
         {
@@ -191,7 +203,7 @@ async def test_child_publishes_verified_files_and_receives_explicit_supplement_m
             properties = next(
                 tool for tool in info.function_tools if tool.name == "deliver_agent_call_file"
             ).parameters_json_schema["properties"]
-            assert set(properties) == {"path", "reference"}
+            assert set(properties) == {"path", "reference", "variable_name", "variable_type", "variable_index"}
             assert _user_mail(messages) == [messages_to_deliver]
             assert "dify-agent file download TRANSFER_METHOD REFERENCE" in repr(messages)
             return ModelResponse(parts=[ToolCallPart("deliver_agent_call_file", tool_input, tool_call_id="deliver-1")])
@@ -224,10 +236,42 @@ async def test_child_publishes_verified_files_and_receives_explicit_supplement_m
                 "run_id": _RUN,
                 "action": "publish_artifact",
                 "reference": reference,
+                **slot,
             }
         ]
     else:
         assert published == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "slot",
+    [
+        {"variable_name": "report"},
+        {"variable_type": "file"},
+        {"variable_index": 0},
+        {"variable_name": "  ", "variable_type": "file"},
+        {"variable_name": "a" * 129, "variable_type": "file"},
+        {"variable_name": "a\x00b", "variable_type": "file"},
+        {"variable_name": "a\nb", "variable_type": "file"},
+        {"variable_name": "a\x7fb", "variable_type": "file"},
+        {"variable_name": "report", "variable_type": "string"},
+        {"variable_name": "report", "variable_type": "file", "variable_index": 1},
+        {"variable_name": "reports", "variable_type": "array[file]"},
+        {"variable_name": "reports", "variable_type": "array[file]", "variable_index": -1},
+        {"variable_name": "reports", "variable_type": "array[file]", "variable_index": 10000},
+        {"variable_name": "reports", "variable_type": "array[file]", "variable_index": True},
+        {"variable_name": "reports", "variable_type": "array[file]", "variable_index": "0"},
+    ],
+)
+async def test_invalid_file_variable_is_rejected_before_upload_or_publication(slot):
+    gateway = Gateway()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+        model = FunctionModel(lambda messages, info: ModelResponse(parts=[TextPart("unused")]))
+        ctx = RunContext(deps=_deps(http), model=model, usage=None, prompt="work")
+        result = await Capability("agent_call_child").deliver_file(ctx, path="delivery.txt", **slot)
+        assert result == {"kind": "unavailable", "reason": "agent_call_artifact_selection_invalid"}
+        assert gateway.requests == []
 
 
 @pytest.mark.parametrize("answer", [True, False])

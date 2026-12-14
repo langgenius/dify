@@ -2158,12 +2158,15 @@ export type AgentLogExportFilters = {
 export type LogExportStage = 'preparing' | 'uploading' | 'writing'
 
 export type ConsoleCallLogFile = {
+  availability: CallLogFileAvailability
   download_url?: string | null
   mime_type: string
   name: string
   reference: string
   size: number
   source_url?: string | null
+  variable_name?: string | null
+  variable_type?: CallFileVariableType | null
 }
 
 export type JsonValue = unknown
@@ -2802,6 +2805,10 @@ export type AgentModerationIoConfig = {
   preset_response?: string | null
   [key: string]: unknown
 }
+
+export type CallLogFileAvailability = 'available' | 'deleted' | 'permission_denied'
+
+export type CallFileVariableType = 'array[file]' | 'file'
 
 export type CallLogMessageRole = 'parent' | 'subagent'
 

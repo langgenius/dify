@@ -27186,6 +27186,12 @@ Button styles for user actions.
 | ---- | ---- | ----------- | -------- |
 | CallAgentFixKind | string |  |  |
 
+#### CallFileVariableType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallFileVariableType | string |  |  |
+
 #### CallLogAuthorization
 
 Retained provider action with an optional verified help path.
@@ -27195,6 +27201,12 @@ Retained provider action with an optional verified help path.
 | path | string |  | No |
 | path_available | boolean |  | Yes |
 | reason | string |  | No |
+
+#### CallLogFileAvailability
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogFileAvailability | string |  |  |
 
 #### CallLogLocation
 
@@ -28126,16 +28138,19 @@ The connection requirements changed. Refresh and confirm again.
 
 #### ConsoleCallLogFile
 
-An optional Console address that still requires current file authorization.
+Availability for the current viewer. A download checks access again.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| availability | [CallLogFileAvailability](#calllogfileavailability) |  | Yes |
 | download_url | string |  | No |
 | mime_type | string |  | Yes |
 | name | string |  | Yes |
 | reference | string |  | Yes |
 | size | integer |  | Yes |
 | source_url | string |  | No |
+| variable_name | string |  | No |
+| variable_type | [CallFileVariableType](#callfilevariabletype) |  | No |
 
 #### ConsoleCallLogsResponse
 

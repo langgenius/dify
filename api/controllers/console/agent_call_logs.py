@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from flask import request, url_for
@@ -28,6 +29,7 @@ from machinery.context import RequestContext
 from repositories.agent_calls.log_sources import NativeLogTarget
 from repositories.agent_calls.tracing import usage_id
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, InvalidAgentCallError, ParentScope, TargetKind
+from services.agent_calls.files import CallLogFileAvailability
 from services.agent_calls.logs import CallLogExchange, CallLogFile, CallLogPage
 from services.agent_calls.trace_facts import AgentCallTraceLink, AgentCallUsageSummary, AgentCallUsageView
 from services.app.console_service import ConsoleAppNotFoundError
@@ -105,8 +107,10 @@ class CallLogTraceResponse(ResponseModel):
 
 
 class ConsoleCallLogFile(CallLogFile, ResponseModel):
-    """An optional Console address that still requires current file authorization."""
+    """Availability for the current viewer. A download checks access again."""
 
+    availability: CallLogFileAvailability
+    source_url: str | None = Field(default=None, exclude_if=lambda value: value is None)
     download_url: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -182,22 +186,8 @@ def _full_workflow(context: RequestContext, origin: CallLogLocation) -> Workflow
     return WorkflowCallSource(app_id=origin.app_id, run_id=origin.workflow_run_id)
 
 
-def _log_file(origin: CallLogLocation, call_id: str, file: CallLogFile) -> ConsoleCallLogFile:
-    """Project a validated Console log file as a same-origin, scoped attachment URL.
-
-    The origin and Call have passed Console log admission. An unavailable
-    record ID leaves the metadata readable without a link. Download admission
-    checks current log access and original file ownership independently.
-    """
-    projected = ConsoleCallLogFile.model_validate(file)
-    reference = parse_file_reference(file.reference)
-    if reference is None or reference.storage_key is not None:
-        return projected
-    try:
-        file_id = UUID(reference.record_id)
-    except ValueError:
-        return projected
-
+def _log_file_url(origin: CallLogLocation, call_id: str, file_id: str) -> str:
+    """Build a same-origin attachment address with no embedded credentials."""
     match origin.surface:
         case CallLogSurface.AGENT_APP:
             endpoint = AGENT_LOG_CALL_FILE_ENDPOINT
@@ -219,8 +209,44 @@ def _log_file(origin: CallLogLocation, call_id: str, file: CallLogFile) -> Conso
         case CallLogSurface.NATIVE_AGENT:
             endpoint = NATIVE_LOG_CALL_FILE_ENDPOINT
             path = {"agent_id": origin.agent_id, "source_call_id": origin.source_call_id}
-    projected.download_url = url_for(f"console.{endpoint}", _external=False, call_id=call_id, file_id=file_id, **path)
-    return projected
+    return url_for(f"console.{endpoint}", _external=False, call_id=call_id, file_id=file_id, **path)
+
+
+def _log_file_id(value: str) -> str | None:
+    """Return a record UUID for a stored reference, ignoring malformed or untrusted locations."""
+    reference = parse_file_reference(value)
+    if reference is None or reference.storage_key is not None:
+        return None
+    try:
+        return str(UUID(reference.record_id))
+    except ValueError:
+        return None
+
+
+def _log_files(
+    origin: CallLogLocation, scope: ParentScope, account_id: str, call_id: str, files: list[CallLogFile]
+) -> list[ConsoleCallLogFile]:
+    """Authorize unique deliveries, preserving the recorded order and repeated output slots."""
+    if not files:
+        return []
+    ids = {value: _log_file_id(value) for value in {file.reference for file in files}}
+    states = application_services().agent_call_files.log_file_availability(
+        scope, account_id=account_id, call_id=call_id, file_ids=frozenset(value for value in ids.values() if value)
+    )
+    result: list[ConsoleCallLogFile] = []
+    for file in files:
+        file_id = ids[file.reference]
+        status = states[file_id] if file_id else CallLogFileAvailability.PERMISSION_DENIED
+        projected = ConsoleCallLogFile.model_validate(
+            {**file.model_dump(exclude={"source_url"}), "availability": status}
+        )
+        if file_id and status == CallLogFileAvailability.AVAILABLE:
+            projected.download_url = _log_file_url(origin, call_id, file_id)
+            # Older records may contain a resource path. Only expose the validated HTTPS origin.
+            if file.source_url:
+                projected.source_url = urlsplit(file.source_url)._replace(path="", query="", fragment="").geturl()
+        result.append(projected)
+    return result
 
 
 def _previous_location(
@@ -425,8 +451,8 @@ def _read_log(
                 detail = services.agent_call_logs.detail(
                     scope, call_id, after_sequence=query.after_sequence, limit=query.limit or 100
                 )
-                enriched = ConsoleCallLogDetail.model_validate(detail.model_dump())
-                enriched.files = [_log_file(origin, call_id, file) for file in detail.files]
+                enriched = ConsoleCallLogDetail.model_validate(detail.model_dump(exclude={"files"}))
+                enriched.files = _log_files(origin, scope, context.account_id, call_id, detail.files)
                 enriched.previous_location = _previous_location(context, origin, scope, detail)
                 if detail.target_kind == TargetKind.DIFY:
                     enriched.target_execution = _can_open_native(context, detail.target_id, call_id)

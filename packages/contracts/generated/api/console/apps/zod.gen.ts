@@ -4496,20 +4496,6 @@ export const zWorkflowRunForLogResponse = z.object({
 })
 
 /**
- * ConsoleCallLogFile
- *
- * An optional Console address that still requires current file authorization.
- */
-export const zConsoleCallLogFile = z.object({
-  download_url: z.string().nullish(),
-  mime_type: z.string(),
-  name: z.string(),
-  reference: z.string(),
-  size: z.int(),
-  source_url: z.string().nullish(),
-})
-
-/**
  * CallLogTraceResponse
  */
 export const zCallLogTraceResponse = z.object({
@@ -5863,6 +5849,30 @@ export const zWorkflowAppLogPaginationResponse = z.object({
   limit: z.int(),
   page: z.int(),
   total: z.int(),
+})
+
+/**
+ * CallLogFileAvailability
+ */
+export const zCallLogFileAvailability = z.enum(['available', 'deleted', 'permission_denied'])
+
+export const zCallFileVariableType = z.enum(['array[file]', 'file'])
+
+/**
+ * ConsoleCallLogFile
+ *
+ * Availability for the current viewer. A download checks access again.
+ */
+export const zConsoleCallLogFile = z.object({
+  availability: zCallLogFileAvailability,
+  download_url: z.string().nullish(),
+  mime_type: z.string(),
+  name: z.string(),
+  reference: z.string(),
+  size: z.int(),
+  source_url: z.string().nullish(),
+  variable_name: z.string().nullish(),
+  variable_type: zCallFileVariableType.nullish(),
 })
 
 /**

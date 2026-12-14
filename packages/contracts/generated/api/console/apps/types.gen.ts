@@ -4043,12 +4043,15 @@ export type WorkflowRunForLogResponse = {
 }
 
 export type ConsoleCallLogFile = {
+  availability: CallLogFileAvailability
   download_url?: string | null
   mime_type: string
   name: string
   reference: string
   size: number
   source_url?: string | null
+  variable_name?: string | null
+  variable_type?: CallFileVariableType | null
 }
 
 export type CallLogTraceResponse = {
@@ -4929,6 +4932,10 @@ export type WorkflowAppLogEvaluationNodeInfoResponse = {
   title: string
   type: string
 }
+
+export type CallLogFileAvailability = 'available' | 'deleted' | 'permission_denied'
+
+export type CallFileVariableType = 'array[file]' | 'file'
 
 export type CallLogMessageRole = 'parent' | 'subagent'
 

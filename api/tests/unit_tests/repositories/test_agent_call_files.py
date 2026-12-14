@@ -5,14 +5,17 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.file_reference import build_file_reference
 from libs.datetime_utils import naive_utc_now
+from models.agent_call import AgentCall
 from models.external_agent import ExternalAgentInvocation
 from models.tools import ToolFile
 from repositories.agent_calls.files import AgentCallFileRepository
+from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
 from services.agent_calls.contracts import (
@@ -30,7 +33,8 @@ from services.agent_calls.contracts import (
     TargetKind,
     TerminalResult,
 )
-from services.agent_calls.files import CallFile, CallFileError, RunFileOwner
+from services.agent_calls.files import CallFile, CallFileError, CallFileSlot, RunFileOwner
+from services.agent_calls.logs import AgentCallLogs
 from services.agent_calls.service import AgentCallService
 from tests.helpers.unit.model_factories import make_upload_file
 
@@ -116,6 +120,83 @@ def file_store(sqlite_session_factory: sessionmaker[Session]) -> _FileStore:
         AgentCallFileRepository(sqlite_session_factory),
         scope,
     )
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"variable_name": " ", "variable_type": "file"},
+        {"variable_name": "name\x00", "variable_type": "file"},
+        {"variable_name": "name", "variable_type": "file", "variable_index": 1},
+        {"variable_name": "name", "variable_type": "array[file]"},
+        {"variable_name": "name", "variable_type": "array[file]", "variable_index": -1},
+        {"variable_name": "name", "variable_type": "array[file]", "variable_index": True},
+        {"variable_name": "name", "variable_type": "array[file]", "variable_index": "1"},
+    ],
+)
+def test_output_position_rejects_invalid_declarations(invalid: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        CallFileSlot.model_validate(invalid)
+
+
+# spec: agent-v2-conversation-runtime/read-grouped-file-deliveries
+def test_grouping_preserves_positions_without_duplicating_or_reassigning_file_ownership(file_store: _FileStore) -> None:
+    parent = file_store.parent()
+    permit = file_store.dispatch(parent, TargetKind.DIFY).permit
+    run = _id()
+    file_store.service.record_started(parent.scope, permit.call_id, permit.dispatch_token, run)
+    child = RunFileOwner(parent.scope, run, permit.call_id)
+    comparison, quote, terms, extra = [
+        file_store.upload(child, name) for name in ("comparison.csv", "quote.txt", "terms.txt", "other.txt")
+    ]
+    publish = file_store.files.publish_child
+    single = CallFileSlot(variable_name=" comparison ", variable_type="file")
+    first = CallFileSlot(variable_name="evidence", variable_type="array[file]", variable_index=0)
+    second = CallFileSlot(variable_name="evidence", variable_type="array[file]", variable_index=1)
+    publish(child, comparison.id, slot=single)
+    publish(child, terms.id, slot=second)
+    publish(child, terms.id, slot=second)
+    publish(child, quote.id, slot=first)
+    with pytest.raises(CallFileError, match="file_position_conflict"):
+        publish(child, extra.id, slot=first)
+    with pytest.raises(CallFileError, match="file_variable_type_conflict"):
+        publish(child, extra.id, slot=CallFileSlot(variable_name="evidence", variable_type="file"))
+    assert {item.id for item in file_store.files.list_delivered(parent.scope, permit.call_id)} == {
+        comparison.id,
+        quote.id,
+        terms.id,
+    }
+    publish(child, terms.id, slot=CallFileSlot(variable_name="evidence", variable_type="array[file]", variable_index=2))
+    publish(child, terms.id, slot=CallFileSlot(variable_name="annex", variable_type="array[file]", variable_index=0))
+    publish(child, extra.id)
+    file_store.service.finish_call(
+        parent.scope, permit.call_id, permit.dispatch_token, TerminalResult("final", CallStatus.SUCCEEDED, "done")
+    )
+    logs = AgentCallLogs(SQLAlchemyAgentCallLogs(file_store.sessions))
+    detail = logs.detail(parent.scope, permit.call_id)
+    assert detail.output == "done"
+    assert [(file.variable_name, file.variable_type, file.reference) for file in detail.files] == [
+        ("comparison", "file", comparison.reference),
+        ("evidence", "array[file]", quote.reference),
+        ("evidence", "array[file]", terms.reference),
+        ("evidence", "array[file]", terms.reference),
+        ("annex", "array[file]", terms.reference),
+        (None, None, extra.reference),
+    ]
+    assert "variable_name" not in detail.files[-1].model_dump()
+    assert len(file_store.files.list_delivered(parent.scope, permit.call_id)) == 4
+    # Grouping is descriptive and cannot authorize a foreign locator or hide a real delivery.
+    with file_store.sessions.begin() as session:
+        call = session.get_one(AgentCall, permit.call_id)
+        call.output_file_slots = [{"file_id": _id(), **single.model_dump()}, {"file_id": extra.id}]
+    fallback = logs.detail(parent.scope, permit.call_id)
+    assert {file.reference for file in fallback.files} == {
+        comparison.reference,
+        quote.reference,
+        terms.reference,
+        extra.reference,
+    }
+    assert all(file.variable_name is None for file in fallback.files)
 
 
 def test_workflow_output_requires_exact_parent_production_or_delivery(file_store: _FileStore) -> None:
@@ -216,6 +297,7 @@ def test_external_file_publication_requires_the_exact_completed_invocation(file_
             mime_type="application/pdf",
             size=12,
             source_url="https://files.example",
+            slot=CallFileSlot(variable_name="documents", variable_type="array[file]", variable_index=0),
         )
 
     with pytest.raises(CallFileError, match="permission_denied"):
@@ -256,6 +338,8 @@ def test_external_file_publication_requires_the_exact_completed_invocation(file_
         publish(f"BYOA/changed/{file_id}")
     assert files.list_delivered(parent.scope, permit.call_id) == (published,)
     assert files.content(parent, file_id, local_file=False).description == published
+    (document,) = AgentCallLogs(SQLAlchemyAgentCallLogs(file_store.sessions)).detail(parent.scope, permit.call_id).files
+    assert (document.variable_name, document.variable_type) == ("documents", "array[file]")
 
     file_store.service.record_external_started(parent.scope, permit.call_id, permit.dispatch_token, permit.call_id)
     file_store.service.finish_call(

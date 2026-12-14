@@ -2282,20 +2282,6 @@ export const zAgentLogExportLatestResponse = z.object({
   task: zAgentLogExportLatestTaskResponse.nullable(),
 })
 
-/**
- * ConsoleCallLogFile
- *
- * An optional Console address that still requires current file authorization.
- */
-export const zConsoleCallLogFile = z.object({
-  download_url: z.string().nullish(),
-  mime_type: z.string(),
-  name: z.string(),
-  reference: z.string(),
-  size: z.int(),
-  source_url: z.string().nullish(),
-})
-
 export const zJsonValue = z.unknown()
 
 /**
@@ -3431,6 +3417,30 @@ export const zAgentAppFeaturesPayload = z.object({
   suggested_questions: z.array(z.string()).nullish(),
   suggested_questions_after_answer: zAgentSuggestedQuestionsAfterAnswerFeatureConfig.nullish(),
   text_to_speech: zAgentTextToSpeechFeatureConfig.nullish(),
+})
+
+/**
+ * CallLogFileAvailability
+ */
+export const zCallLogFileAvailability = z.enum(['available', 'deleted', 'permission_denied'])
+
+export const zCallFileVariableType = z.enum(['array[file]', 'file'])
+
+/**
+ * ConsoleCallLogFile
+ *
+ * Availability for the current viewer. A download checks access again.
+ */
+export const zConsoleCallLogFile = z.object({
+  availability: zCallLogFileAvailability,
+  download_url: z.string().nullish(),
+  mime_type: z.string(),
+  name: z.string(),
+  reference: z.string(),
+  size: z.int(),
+  source_url: z.string().nullish(),
+  variable_name: z.string().nullish(),
+  variable_type: zCallFileVariableType.nullish(),
 })
 
 /**

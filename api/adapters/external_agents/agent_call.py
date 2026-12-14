@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 from adapters.external_agents.call_usage import MetadataCallUsageProof
 from adapters.external_agents.gateway import A2AGateway, checked_url
@@ -27,7 +27,7 @@ from services.agent_calls.external_contracts import (
     ExternalCallUnavailableError,
     ExternalCancelReceipt,
 )
-from services.agent_calls.files import CallFileError, ExternalCallFileWriter
+from services.agent_calls.files import CallFileError, CallFileSlot, ExternalCallFileWriter
 from services.external_agents.file_profile import (
     DEFAULT_FILE_LIMITS,
     FileLimits,
@@ -178,6 +178,32 @@ class _ReceiptFile:
 
     delivery_key: str
     part: JsonObject = field(repr=False)
+
+    def file_slot(self) -> CallFileSlot | None:
+        """Read only explicit File Part output metadata. Malformed hints leave the verified file unnamed."""
+        metadata = self.part.get("metadata")
+        if not isinstance(metadata, dict) or "variable_name" not in metadata:
+            return None
+        try:
+            return CallFileSlot.model_validate({k: metadata[k] for k in CallFileSlot.model_fields if k in metadata})
+        except ValidationError:
+            return None
+
+
+def _receipt_slots(files: tuple[_ReceiptFile, ...]) -> tuple[CallFileSlot | None, ...]:
+    """Keep file delivery independent of conflicting optional labels within one verified receipt."""
+    slots = tuple(candidate.file_slot() for candidate in files)
+    types: dict[str, str] = {}
+    owners: dict[tuple[str, int], str] = {}
+    conflicts: set[str] = set()
+    for candidate, slot in zip(files, slots, strict=True):
+        if slot is not None:
+            name = slot.variable_name
+            kind = types.setdefault(name, slot.variable_type)
+            owner = owners.setdefault((name, slot.variable_index), candidate.delivery_key)
+            if kind != slot.variable_type or owner != candidate.delivery_key:
+                conflicts.add(name)
+    return tuple(None if slot is not None and slot.variable_name in conflicts else slot for slot in slots)
 
 
 def _receipt_files(receipt: GatewayReceipt) -> tuple[_ReceiptFile, ...]:
@@ -539,7 +565,7 @@ class ExternalAgentCallAdapter:
         remaining = self._file_limits.max_total_bytes
         deadline = time.monotonic() + self._io_timeout
         error: str | None = None
-        for candidate in files:
+        for candidate, slot in zip(files, _receipt_slots(files), strict=True):
             try:
                 blob, source = self._file_blob(candidate.part, remaining, deadline)
                 remaining -= len(blob.data)
@@ -551,6 +577,7 @@ class ExternalAgentCallAdapter:
                     mime_type=blob.media_type,
                     content=blob.data,
                     source_url=source,
+                    **({"slot": slot} if slot is not None else {}),
                 )
             except (ExternalIOError, GatewayError) as exc:
                 error = error or exc.code

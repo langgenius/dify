@@ -504,6 +504,7 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     descendant = harness.client.get(b_path, query_string={"call_id": handoff_bc.id}, headers=harness.headers).get_json()
     assert descendant["detail"]["output"] == "Private B to C exchange"
     [delivered] = descendant["detail"]["files"]
+    assert delivered["availability"] == "available"
     assert delivered["download_url"] == nested_file
     assert harness.client.get(delivered["download_url"], headers=harness.headers).get_data() == b"only"
     branch_usage = usage_summary()

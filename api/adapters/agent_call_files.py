@@ -16,7 +16,14 @@ from extensions.ext_storage import storage
 from repositories.agent_calls.files import AgentCallFileRepository, OwnedFileContent, record_id
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration, agent_app_call_root_id
 from services.agent_calls.contracts import AgentCallError, DispatchInput, ParentScope
-from services.agent_calls.files import CallFile, CallFileError, FileAuthority, RunFileOwner
+from services.agent_calls.files import (
+    CallFile,
+    CallFileError,
+    CallFileSlot,
+    CallLogFileAvailability,
+    FileAuthority,
+    RunFileOwner,
+)
 from services.agent_calls.ports import ParentExecutionAccess
 from services.errors.file import FileTooLargeError
 from services.file_upload_policy import configured_file_upload_policy
@@ -195,8 +202,8 @@ class AgentCallFiles:
         ]
         return available, len(available) != len({record_id(reference) for reference in references})
 
-    def publish_child(self, owner: RunFileOwner, reference: str) -> CallFile:
-        """Publish a stored, child-owned file while its Call is still live."""
+    def publish_child(self, owner: RunFileOwner, reference: str, *, slot: CallFileSlot | None = None) -> CallFile:
+        """Publish a live child's stored file at its optional output position after authorization."""
         if not reference.startswith("dify-file-ref:"):
             raise CallFileError("invalid_material_reference")
         self._require_access(owner.scope)
@@ -204,7 +211,7 @@ class AgentCallFiles:
         content = self._repository.content(owner, file_id, local_file=False)
         if not storage.exists(content.storage_key):
             raise CallFileError("file_deleted")
-        return self._repository.publish_child(owner, file_id)
+        return self._repository.publish_child(owner, file_id, slot=slot)
 
     def list_delivered(self, scope: ParentScope, call_id: str) -> tuple[CallFile, ...]:
         """Recover file metadata for an exact historical or active Call."""
@@ -219,6 +226,7 @@ class AgentCallFiles:
         mime_type: str,
         content: bytes,
         source_url: str | None,
+        slot: CallFileSlot | None = None,
     ) -> CallFile:
         """Persist a verified original Invocation's file with safe source provenance."""
         self._require_access(attempt.scope)
@@ -228,7 +236,14 @@ class AgentCallFiles:
         key = self._save(attempt.scope.tenant_id, file_id, content)
         try:
             return self._repository.publish_external(
-                attempt, file_id, key=key, name=name, mime_type=mime_type, size=len(content), source_url=source_url
+                attempt,
+                file_id,
+                key=key,
+                name=name,
+                mime_type=mime_type,
+                size=len(content),
+                source_url=source_url,
+                slot=slot,
             )
         finally:
             self._discard_uncommitted(attempt.scope.tenant_id, key)
@@ -324,10 +339,46 @@ class AgentCallFiles:
             self._repository.scoped_log_content(scope, account_id=account_id, call_id=call_id, file_id=file_id)
         )
 
+    def log_file_availability(
+        self, scope: ParentScope, *, account_id: str, call_id: str, file_ids: frozenset[str]
+    ) -> dict[str, CallLogFileAvailability]:
+        """Check storage once per authorized object, after releasing the database session."""
+        deliveries = self._repository.scoped_log_deliveries(
+            scope, account_id=account_id, call_id=call_id, file_ids=file_ids
+        )
+        checked: dict[str, CallLogFileAvailability] = {}
+        result = dict.fromkeys(file_ids, CallLogFileAvailability.PERMISSION_DENIED)
+        for file_id, content in deliveries.items():
+            if content is None:
+                result[file_id] = CallLogFileAvailability.DELETED
+            else:
+                key = content.storage_key
+                if key not in checked:
+                    checked[key] = self._log_storage_status(key)
+                result[file_id] = checked[key]
+        return result
+
     @staticmethod
-    def _download_log_content(content: OwnedFileContent) -> tuple[CallFile, Iterator[bytes]]:
-        if not storage.exists(content.storage_key):
+    def _log_storage_status(key: str) -> CallLogFileAvailability:
+        """An indeterminate storage failure must not imply deletion or disclose the object key."""
+        try:
+            return (
+                CallLogFileAvailability.AVAILABLE if storage.exists_for_read(key) else CallLogFileAvailability.DELETED
+            )
+        except FileNotFoundError:
+            return CallLogFileAvailability.DELETED
+        except Exception:
+            logger.warning("Could not check Agent Call log file availability")
+            return CallLogFileAvailability.PERMISSION_DENIED
+
+    @classmethod
+    def _download_log_content(cls, content: OwnedFileContent) -> tuple[CallFile, Iterator[bytes]]:
+        """Stream freshly authorized content only after rechecking its current storage status."""
+        status = cls._log_storage_status(content.storage_key)
+        if status == CallLogFileAvailability.DELETED:
             raise CallFileError("file_deleted")
+        if status != CallLogFileAvailability.AVAILABLE:
+            raise CallFileError("permission_denied")
         try:
             return content.description, storage.load(content.storage_key, stream=True)
         except FileNotFoundError as exc:

@@ -74,6 +74,27 @@ An authorized reader SHALL be able to distinguish conversations delegated to the
 - **WHEN** a message lacks a source and cannot be linked to a delegation to the selected Agent in the current workspace and conversation
 - **THEN** neither the log list nor message history admits it as a delegated message
 
+### Requirement: Show delegated output files in their original groups
+
+Agent Call details SHALL preserve declared file variables and the positions of delivered files in each array. Each file's current availability SHALL be evaluated for the reader of the selected Call. Log access alone SHALL NOT grant file access.
+
+#### Scenario: Read grouped file deliveries
+
+- **GIVEN** a child publishes a single file and an ordered array of files
+- **WHEN** an authorized reader opens the Call details from an Agent, Workflow, draft node or nested execution
+- **THEN** the files retain their declared variable names and types, even for a one-element array
+- **AND** repeated references at different positions remain distinct while a retried delivery at the same position appears once
+- **AND** files with no declared variable remain readable without a fabricated group
+
+#### Scenario: Check each output file for the current viewer
+
+- **GIVEN** the reader can open a Call with available, restricted and deleted files
+- **WHEN** the reader inspects the delivered files
+- **THEN** only readable files have a download link
+- **AND** restricted files do not disclose whether their content still exists
+- **AND** losing a file or losing access leaves the rest of the details readable
+- **AND** following a previously issued link checks the current permissions and availability again
+
 ## Verification References
 
 - [Agent app generator tests](../../../api/tests/unit_tests/core/app/apps/agent_app/test_app_generator.py) cover published snapshot selection and rejection of an unavailable or mismatched existing conversation binding.

@@ -1,15 +1,17 @@
 """Read the scoped, redacted ledger of actual Agent Call exchanges."""
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.file_reference import build_file_reference
 from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, MessageKind, ParentScope, TargetKind
+from services.agent_calls.files import CallFileSlot
 from services.agent_calls.log_privacy import log_reason, sanitize_log_payload
 from services.agent_calls.logs import (
     CallLogAuthorization,
@@ -162,14 +164,50 @@ def _message(row: AgentCallMessage, target_kind: TargetKind) -> CallLogMessage:
     return CallLogMessage(sequence=row.sequence, role=role, type=kind, payload=payload, created_at=created)
 
 
-def _file(row: AgentCallFile) -> CallLogFile:
+class _StoredFileSlot(CallFileSlot):
+    """A declared use still requires a matching delivery on the exact Call."""
+
+    file_id: str
+
+
+def _file(row: AgentCallFile, slot: CallFileSlot | None = None) -> CallLogFile:
+    """Project only safe delivery metadata, with the declared output type when available."""
     return CallLogFile(
         reference=build_file_reference(record_id=row.file_id),
         name=str(sanitize_log_payload(row.name)),
         mime_type=row.mime_type,
         size=row.size,
         source_url=_safe_path(row.source_url),
+        variable_name=str(sanitize_log_payload(slot.variable_name)) if slot else None,
+        variable_type=slot.variable_type if slot else None,
     )
+
+
+def _output_files(call: AgentCall, rows: Iterable[AgentCallFile]) -> list[CallLogFile]:
+    """Resolve positions only against this Call's deliveries, preserving group and array order.
+
+    A physical file can occur more than once. Unbound files remain accessible even
+    when a recorded slot is incomplete or its matching delivery no longer exists.
+    """
+    delivered = {row.file_id: row for row in rows}
+    groups: dict[str, list[_StoredFileSlot]] = {}
+    bound: set[str] = set()
+    for item in call.output_file_slots or ():
+        try:
+            slot = _StoredFileSlot.model_validate(item)
+        except ValidationError:
+            pass
+        else:
+            if slot.file_id in delivered:
+                groups.setdefault(slot.variable_name, []).append(slot)
+                bound.add(slot.file_id)
+    ordered = [
+        _file(delivered[position.file_id], position)
+        for group in groups.values()
+        for position in sorted(group, key=lambda entry: entry.variable_index)
+    ]
+    ordered.extend(_file(row) for file_id, row in delivered.items() if file_id not in bound)
+    return ordered
 
 
 def _same_source(first: ParentScope, scope: ParentScope) -> bool:
@@ -283,7 +321,7 @@ class SQLAlchemyAgentCallLogs:
                 input=_content(call.log_input, call.input_data),
                 output=_content(call.log_output, call.output_data),
                 messages=[_message(event, kind) for event in page],
-                files=[_file(file) for file in files],
+                files=_output_files(call, files),
                 has_more=len(events) > limit,
                 next_sequence=page[-1].sequence if page else after_sequence,
             )

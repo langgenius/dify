@@ -55,7 +55,7 @@ from services.agent_calls.contracts import (
     TerminalResult,
 )
 from services.agent_calls.external_contracts import ExternalCallState, ExternalCallUnavailableError
-from services.agent_calls.files import CallFile, CallFileError
+from services.agent_calls.files import CallFile, CallFileError, CallFileSlot
 from services.agent_calls.service import AgentCallService
 from services.external_agents.agent_call_trace import (
     CALL_TRACE_CONTENT_KEY,
@@ -628,6 +628,7 @@ def test_reflected_auth_response_keeps_scoped_reason_but_not_unsafe_path_or_data
 class _FileWriter:
     sessions: sessionmaker[Session]
     delivered: list[tuple[str, str, str, bytes, str | None]] = field(default_factory=list)
+    slots: list[CallFileSlot | None] = field(default_factory=list)
     now: datetime = field(default_factory=lambda: datetime.now(UTC))
     interrupt: bool = False
     rejected_filename: str | None = None
@@ -641,6 +642,7 @@ class _FileWriter:
         mime_type: str,
         content: bytes,
         source_url: str | None,
+        slot: CallFileSlot | None = None,
     ) -> CallFile:
         with self.sessions() as session:
             row = session.get_one(ExternalAgentInvocation, attempt.permit.call_id)
@@ -653,6 +655,7 @@ class _FileWriter:
         if name == self.rejected_filename:
             raise CallFileError("private storage locator")
         self.delivered.append((delivery_key, name, mime_type, content, source_url))
+        self.slots.append(slot)
         file_id = _id()
         return CallFile(file_id, f"agent-call:{file_id}", name, mime_type, len(content), source_url)
 
@@ -735,6 +738,61 @@ def test_completed_task_hands_off_bound_files_without_persisting_raw_locators(
         assert row.remote_state == "completed"
         assert _FILE_URL not in persisted
         assert _PDF_RAW["raw"] not in persisted
+
+
+def test_only_explicit_file_part_metadata_groups_external_deliveries(
+    harness: _Harness, handoff: tuple[ExternalAgentCallAdapter, _FileWriter, RecordingRequester]
+) -> None:
+    """A2A labels and filenames confer no output type or position. Invalid metadata preserves the file."""
+    adapter, writer, _ = handoff
+    attempt = harness.prepare()
+    array = {"variable_name": "reports", "variable_type": "array[file]"}
+    parts = [
+        {**_PDF_RAW, "metadata": {**array, "variable_index": 1, "extra": "ignored"}},
+        {**_PDF_RAW, "metadata": {**array, "variable_index": 0}},
+        {**_PDF_RAW, "metadata": {"variable_name": " summary ", "variable_type": "file"}},
+        {**_PDF_RAW, "metadata": array},
+        _PDF_RAW,
+    ]
+    artifact = {"artifactId": "result", "name": "unrelated", "parts": parts}
+    completed = task("TASK_STATE_COMPLETED", artifacts=[artifact])
+    harness.requester.responses.append(response({"task": completed}))
+
+    assert adapter.submit(attempt).state == ExternalCallState.SUCCEEDED
+    assert writer.slots == [
+        CallFileSlot(variable_name="reports", variable_type="array[file]", variable_index=1),
+        CallFileSlot(variable_name="reports", variable_type="array[file]", variable_index=0),
+        CallFileSlot(variable_name="summary", variable_type="file"),
+        None,
+        None,
+    ]
+    assert len({item[0] for item in writer.delivered}) == len(parts)
+
+
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        {"variable_name": "quotes", "variable_type": "array[file]", "variable_index": 0},
+        {"variable_name": "quotes", "variable_type": "file"},
+    ],
+)
+def test_conflicting_external_labels_leave_their_files_unnamed(
+    harness: _Harness,
+    handoff: tuple[ExternalAgentCallAdapter, _FileWriter, RecordingRequester],
+    conflict: dict[str, object],
+) -> None:
+    """Two files cannot occupy one output position or assign incompatible types to a variable."""
+    adapter, writer, _ = handoff
+    attempt = harness.prepare()
+    parts = [
+        {**_PDF_RAW, "metadata": {"variable_name": "quotes", "variable_type": "array[file]", "variable_index": 0}},
+        {**_PDF_RAW, "metadata": {"variable_name": "summary", "variable_type": "file"}},
+        {**_PDF_RAW, "metadata": conflict},
+    ]
+    completed = task("TASK_STATE_COMPLETED", artifacts=[{"artifactId": "result", "parts": parts}])
+    harness.requester.responses.append(response({"task": completed}))
+    assert adapter.submit(attempt).state == ExternalCallState.SUCCEEDED
+    assert writer.slots == [None, CallFileSlot(variable_name="summary", variable_type="file"), None]
 
 
 def test_terminal_receipt_is_fenced_before_any_remote_file_io(
