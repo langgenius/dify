@@ -50,19 +50,12 @@ export function LogTableHead({ children }: { children: ReactNode }) {
 
 type LogTableRowProps = {
   selected: boolean
-  unread: boolean
-  unreadLabel: string
+  unreadLabel?: string
   onClick: MouseEventHandler<HTMLTableRowElement>
   children: ReactNode
 }
 
-export function LogTableRow({
-  selected,
-  unread,
-  unreadLabel,
-  onClick,
-  children,
-}: LogTableRowProps) {
+export function LogTableRow({ selected, unreadLabel, onClick, children }: LogTableRowProps) {
   return (
     <tr
       className={cn(
@@ -72,7 +65,7 @@ export function LogTableRow({
       onClick={onClick}
     >
       <td className="p-0">
-        {unread && (
+        {unreadLabel && (
           <>
             <span
               aria-hidden

@@ -5,7 +5,7 @@ import appLog from '@/i18n/locales/en-US/app-log.json'
 import common from '@/i18n/locales/en-US/common.json'
 import { TEST_APP_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { setupFakeApi } from '@/test/fake-api'
+import { hold, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import Logs from '../index'
@@ -38,7 +38,7 @@ vi.mock('@/context/i18n', () => ({
 }))
 
 const conversations: ConversationWithSummary[] = Array.from({ length: 10 }, (_, index) => ({
-  id: `conversation-${index + 1}`,
+  id: `c4140807-dab7-4184-8945-1059af4c03${String(index).padStart(2, '0')}`,
   name: `Conversation ${index + 1}`,
   summary: 'How do I get a refund?',
   from_end_user_id: 'e0c627f9-78d3-4dce-86a0-a19e245f465b',
@@ -51,12 +51,22 @@ const conversations: ConversationWithSummary[] = Array.from({ length: 10 }, (_, 
   updated_at: 1794951120,
 }))
 
-setupFakeApi({
+const fake = setupFakeApi({
   console: {
     apps: {
       byAppId: {
         annotations: { count: { get: () => ({ count: 0 }) } },
+        chatMessages: { get: () => ({ data: [], limit: 10, has_more: false }) },
         chatConversations: {
+          byConversationId: {
+            get: ({ params }) => ({
+              id: params.conversation_id,
+              from_source: 'api',
+              status: 'normal',
+              annotated: false,
+              message_count: 2,
+            }),
+          },
           get: () => ({
             data: conversations,
             total: 11,
@@ -94,6 +104,40 @@ function renderLogs(appId: string) {
     </ConsoleProvider>,
   )
 }
+
+it('clears only the opened conversation marker after the detail succeeds, even when switching rows', async () => {
+  await page.viewport(1440, 900)
+  const chat = fake.console.apps.byAppId.chatConversations
+  const pending = hold(chat.byConversationId.get)
+  const screen = await renderLogs(TEST_APP_ID)
+  const first = screen.getByRole('row', { name: /Conversation 1\b/ })
+  const second = screen.getByRole('row', { name: /Conversation 2\b/ })
+  const unread = { name: appLog['table.unread'] }
+  await expect.element(first.getByRole('cell', unread)).toBeVisible()
+  await first.getByText('Conversation 1').click()
+  await pending.arrived
+  await expect.element(first.getByRole('cell', unread)).toBeVisible()
+
+  const markReadThrough = (count: number) =>
+    chat.get.mockResolvedValue({
+      data: conversations.map((log, index) => ({
+        ...log,
+        read_at: index < count ? 1794951200 : null,
+      })),
+      page: 1,
+      limit: 10,
+      total: 11,
+      has_more: true,
+    })
+  markReadThrough(1)
+  pending.release()
+  await expect.element(first.getByRole('cell', unread)).not.toBeInTheDocument()
+  await expect.element(second.getByRole('cell', unread)).toBeVisible()
+  markReadThrough(2)
+  await second.getByText('Conversation 2').click()
+  await expect.element(second.getByRole('cell', unread)).not.toBeInTheDocument()
+  await expect.element(screen.getByRole('dialog')).toBeVisible()
+})
 
 it('keeps the column headers and pagination in place while conversations scroll', async () => {
   await page.viewport(1280, 480)

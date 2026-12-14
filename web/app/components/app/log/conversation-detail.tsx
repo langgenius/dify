@@ -14,7 +14,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import {
   QueryErrorResetBoundary,
-  skipToken,
   useMutation,
   useQuery,
   useSuspenseQueries,
@@ -36,6 +35,7 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { AppSourceType } from '@/service/share'
+import { chatDetailOptions, completionDetailOptions } from './list-query'
 import {
   applyAnnotationAdded,
   applyAnnotationEdited,
@@ -392,16 +392,9 @@ export function ConversationDetail({ appDetail, conversationId }: ConversationDe
   const { t } = useTranslation(['appLog', 'common'])
   const { formatTime } = useTimestamp()
   const isChatMode = appDetail.mode !== 'completion'
-  const input = { params: { app_id: appDetail.id, conversation_id: conversationId } }
-  const chat = useQuery(
-    consoleQuery.apps.byAppId.chatConversations.byConversationId.get.queryOptions({
-      input: isChatMode ? input : skipToken,
-    }),
-  )
+  const chat = useQuery(chatDetailOptions(appDetail.id, isChatMode ? conversationId : null))
   const completion = useQuery(
-    consoleQuery.apps.byAppId.completionConversations.byConversationId.get.queryOptions({
-      input: !isChatMode ? input : skipToken,
-    }),
+    completionDetailOptions(appDetail.id, isChatMode ? null : conversationId),
   )
   const detailQuery = isChatMode ? chat : completion
   const detail = detailQuery.data
@@ -507,9 +500,7 @@ function ChatConversationContent({
 }: ConversationContentProps) {
   const [detail, messages] = useSuspenseQueries({
     queries: [
-      consoleQuery.apps.byAppId.chatConversations.byConversationId.get.queryOptions({
-        input: { params: { app_id: appDetail.id, conversation_id: conversationId } },
-      }),
+      chatDetailOptions(appDetail.id, conversationId),
       consoleQuery.apps.byAppId.chatMessages.get.queryOptions({
         input: {
           params: { app_id: appDetail.id },
@@ -536,10 +527,6 @@ function CompletionConversationContent({
   conversationId,
   onFeedback,
 }: ConversationContentProps) {
-  const { data } = useSuspenseQuery(
-    consoleQuery.apps.byAppId.completionConversations.byConversationId.get.queryOptions({
-      input: { params: { app_id: appDetail.id, conversation_id: conversationId } },
-    }),
-  )
+  const { data } = useSuspenseQuery(completionDetailOptions(appDetail.id, conversationId))
   return <DetailPanel appDetail={appDetail} detail={data} onFeedback={onFeedback} />
 }

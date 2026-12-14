@@ -42,6 +42,7 @@ from repositories.agent.agent_runtime_app import (
     find_existing_agent_runtime_app,
     resolve_agent_runtime_app,
 )
+from repositories.conversation.lifecycle import mark_conversation_read
 from repositories.log_export_queries import execute_log_export_count, read_log_export_with_retry
 from repositories.log_identity_queries import search_log_identities
 from repositories.message_projection import snapshot_agent_thought
@@ -476,7 +477,7 @@ class AgentObservabilityQueries:
         rows: list[dict[str, Any]] = []
         webapp_message_ids: set[str] = set()
         for source_filter in source_filters:
-            if source_filter.kind in {"all", "webapp"}:
+            if source_filter.kind in {"all", "webapp"} and source_filter.app_id in {None, app.id}:
                 messages = self._list_webapp_messages(
                     app=app,
                     conversation_id=conversation_id,
@@ -1867,17 +1868,36 @@ class SQLAlchemyAgentObservabilityRepository:
         with self._existing_runtime(tenant_id=context.active_workspace_id, agent_id=agent_id) as (session, app):
             return AgentObservabilityQueries(session).search_log_identities(app=app, agent_id=agent_id, keyword=keyword)
 
-    def list_log_messages(
+    @contextmanager
+    def open_log_messages(
         self, context: RequestContext, agent_id: str, conversation_id: str, query: AgentLogQuery
-    ) -> dict[str, object]:
-        """Return matching messages after closing their database session."""
+    ) -> Generator[dict[str, object]]:
+        """Close the admitted read session before rendering, then record a successful WebApp view.
+
+        Failed renders, empty pages, debugger messages and Workflow executions leave receipts untouched.
+        Reject a missing or rebound runtime App before writing.
+        """
         with self._runtime(context, agent_id) as (session, app):
-            return AgentObservabilityQueries(session).list_log_messages(
+            app_id = app.id
+            payload = AgentObservabilityQueries(session).list_log_messages(
                 app=app,
                 agent_id=agent_id,
                 conversation_id=conversation_id,
                 params=self._log_params(session, context, query),
             )
+        # Only WebApp messages carry an invocation source. Inspect the returned page, not the requested filters.
+        has_webapp_messages = any(row.get("source") not in (None, InvokeFrom.DEBUGGER) for row in payload["data"])
+        yield payload
+        if has_webapp_messages:
+            with self._session_factory.begin() as session:
+                app = self._require_existing_runtime_app(
+                    session, tenant_id=context.active_workspace_id, agent_id=agent_id
+                )
+                if app.id != app_id:
+                    raise AgentObservabilityNotFoundError
+                mark_conversation_read(
+                    session=session, app_id=app.id, conversation_id=conversation_id, account_id=context.account_id
+                )
 
     def list_log_sources(self, context: RequestContext, agent_id: str) -> dict[str, object]:
         """Return available sources after closing their database session."""

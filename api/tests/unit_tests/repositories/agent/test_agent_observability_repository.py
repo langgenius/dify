@@ -2,6 +2,7 @@ import csv
 import json
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from io import StringIO
@@ -15,6 +16,7 @@ from dify_agent.layers.user_prompt import DifyUserPromptImageConfig, DifyUserPro
 from dify_agent.protocol.tool_call_limits import AGENT_TOOL_ACTIVITY_META_KEY, AgentToolActivity, ToolCallLimitMetadata
 from psycopg2 import OperationalError as PostgresOperationalError
 from psycopg2 import errors as postgres_errors
+from pydantic import ValidationError
 from sqlalchemy import Connection as SQLAlchemyConnection
 from sqlalchemy import Engine, Select, event, select
 from sqlalchemy.exc import OperationalError
@@ -55,7 +57,7 @@ from repositories.agent.agent_observability_repository import (
     AgentStatisticsQueryParams,
     SQLAlchemyAgentObservabilityRepository,
 )
-from services.agent.observability_contracts import AgentLogExportCounts, AgentLogExportQuery
+from services.agent.observability_contracts import AgentLogExportCounts, AgentLogExportQuery, AgentLogQuery
 from services.entities.log_identity import ConsoleLogIdentity, ConsoleLogIdentitySource
 from services.retention.agent.log_export_csv import AgentLogCsvWriter
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -170,6 +172,65 @@ def test_log_message_thoughts_are_page_scoped_batched_and_detached(
         assert len(AgentLogMessageListResponse.model_validate(payload).data[0].agent_thoughts) == 2
     finally:
         event.remove(sqlite_engine, "before_cursor_execute", capture_thought_query)
+
+
+def test_only_rendered_webapp_pages_mark_a_conversation_read(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """A matching Workflow execution ID and a failed WebApp render must both leave the conversation unread."""
+    app = _agent_observability_service_app(mode=AppMode.AGENT)
+    conversation = _agent_observability_service_conversation()
+    execution = _agent_observability_service_node_execution(execution_id=conversation.id)
+    message = _agent_observability_service_message(created_at=execution.created_at + timedelta(minutes=1))
+    message.invoke_from = InvokeFrom.WEB_APP
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                app,
+                Agent(
+                    id="agent-1",
+                    tenant_id=app.tenant_id,
+                    name="Iris",
+                    app_id=app.id,
+                    created_by="account-1",
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.AGENT_APP,
+                ),
+                conversation,
+                message,
+                _agent_observability_service_app(app_id="workflow-app-1", mode=AppMode.WORKFLOW),
+                _agent_observability_service_workflow_run(),
+                _agent_observability_service_workflow_binding(),
+                execution,
+            ]
+        )
+    logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
+    context = RequestContext(
+        request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="tenant-1"
+    )
+    query = AgentLogQuery(
+        page=1,
+        limit=1,
+        keyword=None,
+        statuses=(),
+        sources=(),
+        sort_by="created_at",
+        sort_order="asc",
+        start=None,
+        end=None,
+    )
+    with logs.open_log_messages(context, "agent-1", conversation.id, query) as page:
+        assert AgentLogMessageListResponse.model_validate(page).data[0].id == execution.id
+    webapp_query = replace(query, page=2)
+    with (
+        pytest.raises(ValidationError, match="limit"),
+        logs.open_log_messages(context, "agent-1", conversation.id, webapp_query) as page,
+    ):
+        AgentLogMessageListResponse.model_validate(page | {"limit": None})
+    with sqlite_session_factory() as session:
+        assert session.get_one(Conversation, conversation.id).read_at is None
+    with logs.open_log_messages(context, "agent-1", conversation.id, webapp_query) as page:
+        assert AgentLogMessageListResponse.model_validate(page).data[0].id == message.id
+    with sqlite_session_factory() as session:
+        assert session.get_one(Conversation, conversation.id).read_account_id == context.account_id
 
 
 def _agent_observability_service_app(
@@ -724,6 +785,8 @@ class TestAgentObservabilityQueriesCases:
         writer = AgentLogCsvWriter(logs=logs)
         output = StringIO(newline="")
         assert writer.write_csv(context, agent.id, filters=resolved_filters, output=output) == 3
+        with sqlite_session_factory() as session:
+            assert session.get_one(Conversation, message.conversation_id).read_at is None
 
         if retry_page is not None:
             progress: list[int] = []

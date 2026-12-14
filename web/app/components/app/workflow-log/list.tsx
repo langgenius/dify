@@ -43,7 +43,6 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
   const [showDrawer, setShowDrawer] = useState<boolean>(false)
   const [currentLog, setCurrentLog] = useState<WorkflowAppLogPartialResponse | undefined>()
 
-  const unreadLabel = t(($) => $['table.unread'], { ns: 'appLog' })
   const isWorkflow = appDetail?.mode === 'workflow'
 
   const statusTdRender = (status?: string | null) => {
@@ -148,9 +147,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
             {isWorkflow && <col className="w-40" />}
           </colgroup>
           <LogTableHead>
-            <th scope="col" className="px-0">
-              <span className="sr-only">{unreadLabel}</span>
-            </th>
+            <td aria-hidden className="p-0" />
             <th scope="col" className="py-1.5 ps-3">
               {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
             </th>
@@ -189,9 +186,6 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
                 <LogTableRow
                   key={log.id}
                   selected={currentLog?.id === log.id}
-                  // The console workflow-log response does not declare read_at yet.
-                  unread={!('read_at' in log && log.read_at)}
-                  unreadLabel={unreadLabel}
                   onClick={(event) => {
                     if ((event.target as HTMLElement).closest('button, a')) return
                     event.currentTarget

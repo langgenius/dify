@@ -1,6 +1,7 @@
 """Framework-independent inputs and query port for Agent observability."""
 
 from collections.abc import Generator
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -112,10 +113,15 @@ class AgentObservability(Protocol):
         """Return a detached page of matching conversations."""
         ...
 
-    def list_log_messages(
+    def open_log_messages(
         self, context: RequestContext, agent_id: str, conversation_id: str, query: AgentLogQuery
-    ) -> dict[str, object]:
-        """Return a detached page of matching messages for a conversation."""
+    ) -> AbstractContextManager[dict[str, object]]:
+        """Yield an admitted Agent's detached message page for rendering.
+
+        Only successful rendering of a visible WebApp message records a read.
+        A conditional update preserves the first reader and timestamp without
+        changing the sort order. An unavailable Agent raises AgentObservabilityNotFoundError.
+        """
         ...
 
     def list_log_sources(self, context: RequestContext, agent_id: str) -> dict[str, object]:

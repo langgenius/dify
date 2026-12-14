@@ -62,7 +62,7 @@ it('keeps workflow columns in place and the empty message in view when results c
       .map((header) => header.element().getBoundingClientRect().left)
   const viewport = screen.getByRole('region', { name: 'appLog.workflowTitle' }).element()
   const initialPositions = headerPositions()
-  expect(initialPositions).toHaveLength(7)
+  expect(initialPositions).toHaveLength(6)
 
   const page = { page: 1, limit: 10, has_more: false }
   await screen.rerender(

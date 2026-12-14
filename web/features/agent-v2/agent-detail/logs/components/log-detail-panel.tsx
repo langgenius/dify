@@ -2,6 +2,7 @@ import type {
   AgentLogConversationItemResponse,
   AgentLogMessageItemResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { QueryFunctionContext } from '@tanstack/react-query'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import type { ChatConfig, OnFeedback } from '@/app/components/base/chat/types'
 import { DrawerTitle } from '@langgenius/dify-ui/drawer'
@@ -18,7 +19,45 @@ import { ExternalTraceRow } from '@/app/components/workflow/run/external-trace-r
 import { toast } from '@/app/notifications'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
+
+function agentLogMessagesOptions(agentId: string, log?: AgentLogConversationItemResponse) {
+  const options = consoleQuery.agent.byAgentId.logs.byConversationId.messages.get.queryOptions({
+    input: log
+      ? {
+          params: {
+            agent_id: agentId,
+            conversation_id: log.conversation_id,
+          },
+          query: {
+            limit: 100,
+            page: 1,
+            sort_by: 'created_at',
+            sort_order: 'asc',
+            ...(log.source ? { sources: [log.source.id] } : {}),
+          },
+        }
+      : skipToken,
+  })
+  if (!log?.unread || log.source?.type !== 'webapp') return options
+
+  return {
+    ...options,
+    queryFn: async (context: QueryFunctionContext) => {
+      const messages = await options.queryFn(context)
+      if (messages.data.length > 0) {
+        void invalidateQueryKeys(context.client, [
+          consoleQuery.agent.byAgentId.logs.get.key({
+            type: 'query',
+            input: { params: { agent_id: agentId } },
+          }),
+        ])
+      }
+      return messages
+    },
+  }
+}
 
 export function AgentLogDetailPanel({
   agentId,
@@ -37,25 +76,7 @@ export function AgentLogDetailPanel({
       meta: { errorToast: false },
     }),
   )
-  const messagesQuery = useQuery(
-    consoleQuery.agent.byAgentId.logs.byConversationId.messages.get.queryOptions({
-      input: log
-        ? {
-            params: {
-              agent_id: agentId,
-              conversation_id: log.conversation_id,
-            },
-            query: {
-              limit: 100,
-              page: 1,
-              sort_by: 'created_at',
-              sort_order: 'asc',
-              ...(log.source ? { sources: [log.source.id] } : {}),
-            },
-          }
-        : skipToken,
-    }),
-  )
+  const messagesQuery = useQuery(agentLogMessagesOptions(agentId, log))
   const chatList = log
     ? formatAgentLogMessages({
         conversationId: log.conversation_id,

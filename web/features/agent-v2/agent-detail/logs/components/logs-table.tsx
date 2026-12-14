@@ -104,8 +104,7 @@ function AgentLogsTableBody({
           <LogTableRow
             key={log.id}
             selected={selectedLogId === log.id}
-            unread={log.unread}
-            unreadLabel={unreadLabel}
+            unreadLabel={log.unread ? unreadLabel : undefined}
             onClick={() => onOpenLog(log)}
           >
             <TableCell>

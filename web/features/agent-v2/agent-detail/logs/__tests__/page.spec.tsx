@@ -345,6 +345,45 @@ describe('AgentLogsPage', () => {
       expect(updatedHeader).toHaveAttribute('aria-sort', 'ascending')
     })
 
+    async function openUnreadConversation() {
+      const user = userEvent.setup()
+      mocks.logsQueryFn
+        .mockResolvedValueOnce({
+          ...populatedLogsResponse,
+          data: [{ ...populatedLogsResponse.data[0]!, unread: true }],
+        })
+        .mockResolvedValue(populatedLogsResponse)
+      renderPage()
+      const row = within(await screen.findByRole('row', { name: /Previous conversation/ }))
+      await user.click(row.getByRole('button', { name: 'Previous conversation' }))
+      const drawer = within(screen.getByRole('dialog', { name: 'Previous conversation' }))
+      return { row, drawer }
+    }
+
+    it('clears the unread marker once messages load while the drawer is open', async () => {
+      const messages = createDeferred<AgentLogMessageListResponse>()
+      mocks.messagesQueryFn.mockReturnValue(messages.promise)
+      const { row, drawer } = await openUnreadConversation()
+      const unread = 'agentV2.agentDetail.logs.table.unread'
+      expect(row.getByText(unread)).toBeInTheDocument()
+      messages.resolve(messagesResponse)
+      expect(await drawer.findByText('Translated chapter summary')).toBeVisible()
+      await waitFor(() => expect(row.queryByText(unread)).not.toBeInTheDocument())
+    })
+
+    it.each(['empty', 'loadFailed'])(
+      'keeps the unread marker when the drawer shows %s',
+      async (state) => {
+        if (state === 'empty')
+          mocks.messagesQueryFn.mockResolvedValue({ ...messagesResponse, data: [], total: 0 })
+        else mocks.messagesQueryFn.mockRejectedValue(new Error('Failed to load messages'))
+        const { row, drawer } = await openUnreadConversation()
+        expect(await drawer.findByText(`agentV2.agentDetail.logs.${state}`)).toBeVisible()
+        expect(row.getByText('agentV2.agentDetail.logs.table.unread')).toBeInTheDocument()
+        expect(mocks.logsQueryFn).toHaveBeenCalledTimes(1)
+      },
+    )
+
     it('should expose unread status in the matching log row', async () => {
       const readLog = populatedLogsResponse.data[0]!
       mocks.logsQueryFn.mockResolvedValue({

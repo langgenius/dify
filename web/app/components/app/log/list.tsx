@@ -263,8 +263,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                 <LogTableRow
                   key={log.id}
                   selected={activeConversationId === log.id}
-                  unread={!log.read_at}
-                  unreadLabel={unreadLabel}
+                  unreadLabel={log.read_at ? undefined : unreadLabel}
                   onClick={(event) => {
                     if ((event.target as HTMLElement).closest('button, a')) return
                     event.currentTarget

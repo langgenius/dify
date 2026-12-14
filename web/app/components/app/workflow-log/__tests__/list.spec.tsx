@@ -82,7 +82,7 @@ const createMockWorkflowRun = (
 })
 
 const createMockWorkflowLog = (
-  overrides: Partial<WorkflowAppLogPartialResponse> & { read_at?: number } = {},
+  overrides: Partial<WorkflowAppLogPartialResponse> = {},
 ): WorkflowAppLogPartialResponse => ({
   id: 'log-1',
   workflow_run: createMockWorkflowRun(),
@@ -154,7 +154,7 @@ describe('WorkflowAppLogList', () => {
       ])
     })
 
-    it('should render trigger column for workflow apps', () => {
+    it('shows the workflow trigger without labelling runs as unread', () => {
       const logs = createMockLogsResponse([createMockWorkflowLog()])
       const workflowApp = createMockApp({ mode: 'workflow' as AppMode })
 
@@ -163,6 +163,7 @@ describe('WorkflowAppLogList', () => {
       )
 
       expect(screen.getByText('appLog.table.header.triggered_from')).toBeInTheDocument()
+      expect(screen.queryAllByText('appLog.table.unread')).toHaveLength(0)
     })
 
     it('should not render trigger column for non-workflow apps', () => {
@@ -276,7 +277,10 @@ describe('WorkflowAppLogList', () => {
         expect(fetchRunDetail).toHaveBeenCalledWith({ kind: 'app', appId: 'test-app-id' }, 'run-1')
         rerender(
           <WorkflowAppLogList
-            logs={createMockLogsResponse(logs.data.map((log) => ({ ...log, read_at: 300 })))}
+            logs={createMockLogsResponse([
+              createMockWorkflowLog({ id: 'log-3', created_at: 300 }),
+              ...logs.data,
+            ])}
             appDetail={appDetail}
             onRefresh={onRefresh}
           />,

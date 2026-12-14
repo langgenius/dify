@@ -832,14 +832,16 @@ class AgentLogMessagesApi(Resource):
         """Return the admitted Agent's messages for a conversation."""
         query = _agent_log_query(AgentLogMessagesQuery)
         try:
-            payload = application_services().agent_observability.list_log_messages(
+            with application_services().agent_observability.open_log_messages(
                 context, str(agent_id), str(conversation_id), query
-            )
+            ) as payload:
+                return dump_response(AgentLogMessageListResponse, payload)
         except AgentObservabilityNotFoundError as exc:
             raise AgentNotFoundError from exc
+        except ValidationError:
+            raise
         except ValueError as exc:
             abort(HTTPStatus.BAD_REQUEST, description=str(exc))
-        return dump_response(AgentLogMessageListResponse, payload)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/log-sources")
