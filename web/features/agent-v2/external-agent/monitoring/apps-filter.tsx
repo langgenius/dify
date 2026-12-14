@@ -1,4 +1,5 @@
 import type { MonitoringApps } from './data'
+import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
@@ -22,14 +23,17 @@ export function MonitoringAppsFilter({
 }) {
   const { t } = useTranslation(['agentRoster'])
   const items = [
-    { value: 'all', label: t(($) => $['external.monitoring.allApps']), emoji: '' },
+    { value: 'all', label: t(($) => $['external.monitoring.allApps']), icon: undefined },
     ...apps.flatMap((app) =>
       app.id && app.name
         ? [
             {
               value: app.id,
               label: app.name,
-              emoji: app.type === 'workflow' ? '🔄' : '💬',
+              icon:
+                app.type === 'workflow'
+                  ? 'i-ri-exchange-2-line'
+                  : 'i-custom-vender-line-app-types-chatflow',
             },
           ]
         : [],
@@ -50,11 +54,9 @@ export function MonitoringAppsFilter({
       </SelectTrigger>
       <SelectContent className="w-65">
         {items.map((item) => (
-          <SelectItem key={item.value} value={item.value} className="gap-1 system-md-regular">
-            {item.emoji && (
-              <span aria-hidden className="size-4 shrink-0 text-sm">
-                {item.emoji}
-              </span>
+          <SelectItem key={item.value} value={item.value} className="gap-2 system-md-regular">
+            {item.icon && (
+              <span aria-hidden className={cn('size-4 shrink-0 text-text-accent', item.icon)} />
             )}
             <SelectItemText>{item.label}</SelectItemText>
             <SelectItemIndicator />
