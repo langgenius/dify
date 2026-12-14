@@ -116,26 +116,30 @@ it('keeps timestamps readable and reveals truncated agent log text without openi
         <Drawer>
           <AgentLogsTable
             agentId={TEST_AGENT_ID}
-            logs={[
-              {
-                id: 'log-1',
-                conversation_id: 'conversation-1',
-                title,
-                end_user_id: endUserId,
-                source: {
-                  type: 'webapp',
-                  app_id: TEST_APP_ID,
-                  id: `webapp:${TEST_APP_ID}`,
-                  app_name: source,
+            logs={{
+              ...emptyLogs,
+              total: 1,
+              data: [
+                {
+                  id: 'log-1',
+                  conversation_id: 'conversation-1',
+                  title,
+                  end_user_id: endUserId,
+                  source: {
+                    type: 'webapp',
+                    app_id: TEST_APP_ID,
+                    id: `webapp:${TEST_APP_ID}`,
+                    app_name: source,
+                  },
+                  status: 'success',
+                  unread: true,
+                  message_count: 1,
+                  user_rate: 0,
+                  created_at: 1700000000,
+                  updated_at: 1700000060,
                 },
-                status: 'success',
-                unread: true,
-                message_count: 1,
-                user_rate: 0,
-                created_at: 1700000000,
-                updated_at: 1700000060,
-              },
-            ]}
+              ],
+            }}
             isPending={false}
             isPlaceholderData={false}
             sort={{ field: 'created_at', order: 'desc' }}
@@ -237,7 +241,7 @@ it('retries the filtered page and keeps its rows and pagination visible if a ref
 
 it('keeps rows and pagination reachable in a short desktop panel', async () => {
   await page.viewport(1200, 220)
-  mockPaginatedLogs(Array.from({ length: 11 }, (_, index) => `Conversation ${index + 1}`))
+  mockPaginatedLogs(Array.from({ length: 20 }, (_, index) => `Conversation ${index + 1}`))
   const { wrapper: Providers } = createConsoleQueryWrapper()
   const { wrapper: UrlState } = createNuqsTestWrapper()
   const screen = await render(
@@ -260,6 +264,9 @@ it('keeps rows and pagination reachable in a short desktop panel', async () => {
   await expect
     .element(screen.getByRole('button', { name: 'Conversation 2' }))
     .toBeInViewport({ ratio: 1 })
+  const table = screen.getByRole('region', { name: 'Logs' }).last().element()
+  table.scrollTop = table.scrollHeight
+  expect(table.scrollTop).toBeGreaterThan(0)
   await next.click()
   await expect
     .element(screen.getByRole('button', { name: 'Conversation 11' }))

@@ -37,7 +37,7 @@ vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.test${path}`,
 }))
 
-const conversations: ConversationWithSummary[] = Array.from({ length: 10 }, (_, index) => ({
+const createConversation = (index: number): ConversationWithSummary => ({
   id: `c4140807-dab7-4184-8945-1059af4c03${String(index).padStart(2, '0')}`,
   name: `Conversation ${index + 1}`,
   summary: 'How do I get a refund?',
@@ -49,7 +49,9 @@ const conversations: ConversationWithSummary[] = Array.from({ length: 10 }, (_, 
   message_count: 2,
   created_at: 1794951000,
   updated_at: 1794951120,
-}))
+})
+
+const conversations = Array.from({ length: 10 }, (_, index) => createConversation(index))
 
 const fake = setupFakeApi({
   console: {
@@ -143,18 +145,33 @@ it('clears only the opened conversation marker after the detail succeeds, even w
   await expect.element(screen.getByRole('dialog')).toBeVisible()
 })
 
-it('keeps the conversation title in view when opening and closing a narrow table row by keyboard', async () => {
-  await page.viewport(520, 740)
+it('keeps the conversation in view on read refresh and keyboard close in a narrow table', async () => {
+  await page.viewport(520, 480)
   const screen = await renderLogs(TEST_APP_ID)
   const viewport = screen.getByRole('region', { name: appLog.title })
-  const trigger = viewport.getByRole('row', { name: /Conversation 1\b/ }).getByRole('button')
+  const row = viewport.getByRole('row', { name: /Conversation 10/ })
+  const trigger = row.getByRole('button')
   await expect.element(trigger).toBeVisible()
+  viewport.element().scrollTop = viewport.element().scrollHeight
+  const scrollTop = viewport.element().scrollTop
+  expect(scrollTop).toBeGreaterThan(0)
+  fake.console.apps.byAppId.chatConversations.get.mockResolvedValue({
+    data: conversations.map((log, index) => ({ ...log, read_at: index === 9 ? 1794951200 : null })),
+    page: 1,
+    limit: 10,
+    total: 11,
+    has_more: true,
+  })
   trigger.element().focus()
   expect(viewport.element().scrollLeft).toBe(0)
   await userEvent.keyboard('{Enter}')
   await expect.element(screen.getByRole('dialog')).toBeVisible()
   await userEvent.keyboard('{Escape}')
   await expect.element(trigger).toHaveFocus()
+  await expect
+    .element(row.getByRole('cell', { name: appLog['table.unread'] }))
+    .not.toBeInTheDocument()
+  expect(viewport.element().scrollTop).toBe(scrollTop)
   expect(viewport.element().scrollLeft).toBe(0)
 })
 
@@ -238,6 +255,34 @@ it('keeps the column headers and pagination in place while conversations scroll'
   expect(cell.element().getBoundingClientRect().top).toBeLessThan(cellTop)
   expect(header.element().getBoundingClientRect().top).toBeCloseTo(headerTop)
   expect(pagination.element().getBoundingClientRect().top).toBeCloseTo(paginationTop)
+})
+
+it('returns to the first log only when the next page arrives, preserving the horizontal position', async () => {
+  await page.viewport(900, 440)
+  const list = fake.console.apps.byAppId.chatConversations.get
+  const firstPage = { data: conversations, total: 20, page: 1, limit: 10, has_more: true }
+  list.mockResolvedValue(firstPage)
+  const screen = await renderLogs(TEST_APP_ID)
+  const viewport = screen.getByRole('region', { name: appLog.title })
+  await expect.element(screen.getByRole('cell', { name: 'Conversation 10' })).toBeVisible()
+  viewport.element().scrollTo(80, viewport.element().scrollHeight)
+  const { scrollTop, scrollLeft } = viewport.element()
+  expect(scrollTop).toBeGreaterThan(0)
+  expect(scrollLeft).toBeGreaterThan(0)
+
+  const next = hold(list)
+  await screen.getByRole('button', { name: 'Next page' }).click()
+  await next.arrived
+  expect(viewport.element().scrollTop).toBe(scrollTop)
+  next.resolve({
+    ...firstPage,
+    page: 2,
+    has_more: false,
+    data: Array.from({ length: 10 }, (_, index) => createConversation(index + 10)),
+  })
+  await expect.element(screen.getByRole('cell', { name: 'Conversation 11' })).toBeVisible()
+  expect(viewport.element().scrollTop).toBe(0)
+  expect(viewport.element().scrollLeft).toBe(scrollLeft)
 })
 
 it('keeps toolbar filter controls and Export logs visible without overlapping', async () => {

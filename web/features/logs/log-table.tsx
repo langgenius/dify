@@ -10,17 +10,29 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useLayoutEffect, useRef } from 'react'
 
 type LogTableProps = {
   label: string
   className: string
+  pagination: { page: number; limit: number } | undefined
   children: ReactNode
 }
 
-export function LogTable({ label, className, children }: LogTableProps) {
+export function LogTable({ label, className, pagination, children }: LogTableProps) {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const { page, limit } = pagination ?? {}
+
+  // Follow the displayed page so placeholder rows stay put while the next page loads.
+  useLayoutEffect(() => {
+    if (page == null || limit == null) return
+    if (viewportRef.current) viewportRef.current.scrollTop = 0
+  }, [page, limit])
+
   return (
     <ScrollArea className="h-full min-w-0 overflow-hidden">
       <ScrollAreaViewport
+        ref={viewportRef}
         role="region"
         aria-label={label}
         className="@container scroll-pt-7 overscroll-x-contain"

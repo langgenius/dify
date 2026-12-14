@@ -69,7 +69,11 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
           if (!open) onCloseDrawer()
         }}
       >
-        <LogTable label={t(($) => $.workflowTitle)} className="min-w-256 wrap-anywhere">
+        <LogTable
+          label={t(($) => $.workflowTitle)}
+          className="min-w-256 wrap-anywhere"
+          pagination={logs}
+        >
           <colgroup>
             <col className="w-5" />
             <col className="w-46" />

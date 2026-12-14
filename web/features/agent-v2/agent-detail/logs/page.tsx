@@ -236,7 +236,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
         <div className="min-h-40 min-w-0 flex-1 pt-2 pb-3">
           <AgentLogsTable
             agentId={agentId}
-            logs={logs}
+            logs={logsQuery.data}
             isPending={logsQuery.isPending}
             isPlaceholderData={logsQuery.isPlaceholderData}
             selectedLogId={selectedLog?.id}

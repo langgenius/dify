@@ -65,20 +65,17 @@ it('keeps workflow columns in place and the empty message in view when results c
   expect(initialPositions).toHaveLength(6)
 
   const page = { page: 1, limit: 10, has_more: false }
+  const data = Array.from({ length: 11 }, (_, index) => ({
+    id: `log-${index}`,
+    created_by_end_user: {
+      id: 'user-1',
+      type: 'service_api' as const,
+      is_anonymous: false,
+      session_id: sessionId,
+    },
+  }))
   await screen.rerender(
-    list({
-      ...page,
-      total: 10,
-      data: Array.from({ length: 10 }, (_, index) => ({
-        id: `log-${index}`,
-        created_by_end_user: {
-          id: 'user-1',
-          type: 'service_api' as const,
-          is_anonymous: false,
-          session_id: sessionId,
-        },
-      })),
-    }),
+    list({ ...page, total: data.length, data: data.slice(0, 10), has_more: true }),
   )
   await expect.element(screen.getByText(sessionId).first()).toBeVisible()
   expect(headerPositions()).toEqual(initialPositions)
@@ -90,6 +87,9 @@ it('keeps workflow columns in place and the empty message in view when results c
   viewport.scrollTop = 80
   expect(viewport.scrollTop).toBeGreaterThan(0)
   expect(header.getBoundingClientRect().top).toBeCloseTo(headerTop)
+
+  await screen.rerender(list({ ...page, limit: 25, total: data.length, data }))
+  expect(viewport.scrollTop).toBe(0)
 
   await screen.rerender(list({ ...page, total: 0, data: [] }))
   const message = screen.getByText('appLog.table.empty.element.title')

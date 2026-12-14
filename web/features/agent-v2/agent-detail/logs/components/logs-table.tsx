@@ -1,4 +1,7 @@
-import type { AgentLogConversationItemResponse } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  AgentLogConversationItemResponse,
+  AgentLogListResponse,
+} from '@dify/contracts/api/console/agent/types.gen'
 import { DrawerTrigger } from '@langgenius/dify-ui/drawer'
 import { useTranslation } from 'react-i18next'
 import {
@@ -23,7 +26,7 @@ export type AgentLogsSort = {
 
 type AgentLogsTableBodyProps = {
   agentId: string
-  logs: AgentLogConversationItemResponse[]
+  logs: AgentLogListResponse | undefined
   isPending: boolean
   isPlaceholderData: boolean
   selectedLogId?: string
@@ -39,7 +42,11 @@ export function AgentLogsTable({
   const sortDirection = sort.order === 'asc' ? 'ascending' : 'descending'
 
   return (
-    <LogTable label={t(($) => $['agentDetail.logs.title'])} className="min-w-288">
+    <LogTable
+      label={t(($) => $['agentDetail.logs.title'])}
+      className="min-w-288"
+      pagination={bodyProps.logs}
+    >
       <LogsTableColGroup />
       <LogTableHead>
         <th scope="col" className="px-0">
@@ -67,13 +74,14 @@ export function AgentLogsTable({
 
 function AgentLogsTableBody({
   agentId,
-  logs,
+  logs: response,
   isPending,
   isPlaceholderData,
   selectedLogId,
   onOpenLog,
   onRetry,
 }: AgentLogsTableBodyProps) {
+  const logs = response?.data ?? []
   const { t } = useTranslation(['agentV2', 'appLog'])
   const { formatTime } = useTimestamp()
   const unreadLabel = t(($) => $['agentDetail.logs.table.unread'])
