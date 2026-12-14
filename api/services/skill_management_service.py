@@ -2462,7 +2462,7 @@ class SkillManagementService:
         """Return workspace Skills from the Agent draft or a published snapshot."""
         return [
             item.as_config_item()
-            for item in self.list_runtime_agent_skill_archives(
+            for item in self._iter_runtime_agent_skill_archives(
                 tenant_id=tenant_id,
                 agent_id=agent_id,
                 include_draft=include_draft,
@@ -2479,7 +2479,28 @@ class SkillManagementService:
         config_snapshot_id: str | None = None,
     ) -> list[RuntimeAgentSkillArchive]:
         """Return export-ready workspace Skill archives with published identity compatibility."""
+        return list(
+            self._iter_runtime_agent_skill_archives(
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                include_draft=include_draft,
+                config_snapshot_id=config_snapshot_id,
+            )
+        )
 
+    def _iter_runtime_agent_skill_archives(
+        self,
+        *,
+        tenant_id: str,
+        agent_id: str,
+        include_draft: bool,
+        config_snapshot_id: str | None,
+    ) -> Generator[RuntimeAgentSkillArchive]:
+        """Select the Agent's draft, requested snapshot or active snapshot and yield its published Skills.
+
+        Resolve each identity after leaving the query session so a name lookup
+        can stop before reading later legacy archives from storage.
+        """
         with self._session_scope() as session:
             binding_model = AgentSkillBinding if include_draft else AgentSkillBindingSnapshot
             conditions = [
@@ -2518,8 +2539,9 @@ class SkillManagementService:
                 for binding, skill, version, tool_file in rows
             ]
 
-        return [
-            RuntimeAgentSkillArchive(
+        for source, skill_id, version_id, storage_key, priority, size, hash_code in archives:
+            published_name, published_display_name, published_description = self._published_skill_identity(source)
+            yield RuntimeAgentSkillArchive(
                 skill_id=skill_id,
                 version_id=version_id,
                 tool_file_id=source.archive_tool_file_id,
@@ -2531,11 +2553,6 @@ class SkillManagementService:
                 size=size,
                 hash=hash_code,
             )
-            for source, skill_id, version_id, storage_key, priority, size, hash_code in archives
-            for published_name, published_display_name, published_description in [
-                self._published_skill_identity(source)
-            ]
-        ]
 
     def pull_runtime_agent_skill(
         self,
@@ -2553,7 +2570,7 @@ class SkillManagementService:
         service-owned query session closes, even if a new version is published.
         """
         normalized_name = validate_skill_name(name)
-        archives = self.list_runtime_agent_skill_archives(
+        archives = self._iter_runtime_agent_skill_archives(
             tenant_id=tenant_id,
             agent_id=agent_id,
             include_draft=include_draft,

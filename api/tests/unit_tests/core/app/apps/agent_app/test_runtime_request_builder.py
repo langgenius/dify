@@ -70,6 +70,16 @@ class _TraceRecorder:
 
 
 @pytest.fixture(autouse=True)
+def use_real_skill_bindings(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip the binding query unless the test explicitly opts into workspace Skills."""
+    if not getattr(request, "param", False):
+        monkeypatch.setattr(
+            "core.app.apps.agent_app.runtime_request_builder.load_runtime_agent_skill_configs",
+            lambda **_kwargs: [],
+        )
+
+
+@pytest.fixture(autouse=True)
 def model_context_window_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, str, str]]:
     calls: list[tuple[object, str, str]] = []
 
@@ -1062,6 +1072,7 @@ class TestAgentAppConfigLayer:
 
     # spec: agent-v2-skills/use-an-earlier-snapshot-after-publishing-different-bindings
     # spec: agent-v2-skills/use-draft-bindings-before-publishing
+    @pytest.mark.parametrize("use_real_skill_bindings", [True], indirect=True)
     @pytest.mark.parametrize("kind", ["snapshot", "draft", "build_draft"])
     def test_config_layer_uses_selected_workspace_skill_bindings(self, sqlite_session: Session, kind: str) -> None:
         """Resolve the prompt and the advertised Skill from the same conversation or draft configuration."""
