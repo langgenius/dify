@@ -1,4 +1,5 @@
 import json
+from uuid import UUID
 
 from flask_restx import Resource
 from pydantic import BaseModel
@@ -12,6 +13,7 @@ from events.tenant_event import tenant_was_created
 from extensions.ext_database import db
 from models import Account
 from services.account_service import TenantService
+from services.workspace_resource_cleanup_service import cleanup_workspace_resources
 
 
 class WorkspaceCreatePayload(BaseModel):
@@ -103,3 +105,15 @@ class EnterpriseWorkspaceNoOwnerEmail(Resource):
             "message": "enterprise workspace created.",
             "tenant": resp,
         }
+
+
+@inner_api_ns.route("/enterprise/workspace/<uuid:workspace_id>/resources")
+class EnterpriseWorkspaceResourceDeletion(Resource):
+    @setup_required
+    @enterprise_inner_api_only
+    @inner_api_ns.doc("delete_enterprise_workspace_resources")
+    @inner_api_ns.doc(description="Schedule app and dataset cleanup; retain the workspace and memberships")
+    @inner_api_ns.doc(responses={202: "Cleanup accepted", 401: "Invalid API key"})
+    def delete(self, workspace_id: UUID):
+        cleanup_workspace_resources(str(workspace_id))
+        return {"message": "workspace resource cleanup accepted."}, 202
