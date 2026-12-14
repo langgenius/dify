@@ -6,8 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { useBoolean } from 'ahooks'
-import { memo, useEffect } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import ChatWrapper from '@/app/components/base/chat/embedded-chatbot/chat-wrapper'
@@ -37,7 +36,7 @@ const TryApp = ({ appId, appDetail, className }: Props) => {
   useEffect(() => {
     if (appId) removeConversationIdInfo()
   }, [appId, removeConversationIdInfo])
-  const [isHideTryNotice, { setTrue: hideTryNotice }] = useBoolean(false)
+  const [isHideTryNotice, setIsHideTryNotice] = useState(false)
 
   const handleNewConversation = () => {
     removeConversationIdInfo()
@@ -92,7 +91,7 @@ const TryApp = ({ appId, appDetail, className }: Props) => {
               <AlertTitle>{t(($) => $['tryApp.tryInfo'], { ns: 'explore' })}</AlertTitle>
               <AlertClose
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                onClick={hideTryNotice}
+                onClick={() => setIsHideTryNotice(true)}
               />
             </Alert>
           )}

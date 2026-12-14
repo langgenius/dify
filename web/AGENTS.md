@@ -23,6 +23,7 @@ Web owns application-specific requirements and consumes shared architecture guid
 - Follow [Accessible names] when choosing or changing visible labels, ARIA naming, descriptions, or visually hidden text. Web owns localization and feature-specific status announcements; do not redefine the Dify UI naming contract locally.
 - Before switching UI by viewport width, read [Responsive layout]: one component tree, CSS for appearance, width in JavaScript only for behaviour.
 - Follow the [Dify UI overlay contract] for primitive selection, portals, focus, and layering. Use `@langgenius/dify-ui/infotip` for an info glyph that opens explanatory content. Do not introduce a generic Web wrapper that recreates Dify UI overlay behavior.
+- For component-scoped timers, use [useTimeout] (`@langgenius/dify-ui/use-timeout`) instead of manual `setTimeout` refs and cleanup effects.
 - For custom SVG icons, follow `../packages/iconify-collections/README.md`; do not add generated React icons under `app/components/base/icons/src/`.
 - `docs/test.md` is the single source of truth for Web automated-test policy. Skills may route and execute that policy but must not redefine it.
 
@@ -50,3 +51,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 [Toasts]: docs/toasts.md
 [Truncated Text Disclosure]: docs/truncated-text-disclosure.md
 [form contract]: ../packages/dify-ui-docs/content/guides/forms/index.mdx
+[useTimeout]: ../packages/dify-ui-docs/content/utilities/use-timeout/index.mdx

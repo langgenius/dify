@@ -158,10 +158,9 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
     null,
   )
 
-  const { mutate: updateSubscription, isPending: isUpdating } = useMutation({
-    ...updateTriggerSubscriptionMutationOptions(),
-    meta: { errorToast: false },
-  })
+  const { mutate: updateSubscription, isPending: isUpdating } = useMutation(
+    updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
+  )
   const { mutate: verifyCredentials, isPending: isVerifying } = useMutation(
     verifyTriggerSubscriptionMutationOptions(),
   )

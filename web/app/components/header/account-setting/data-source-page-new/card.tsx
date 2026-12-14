@@ -12,10 +12,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { PluginIdentityArtwork } from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import ApiKeyModal from '@/app/components/plugins/plugin-auth/authorize/api-key-modal'
 import { usePluginAuthAction } from '@/app/components/plugins/plugin-auth/hooks/use-plugin-auth-action'
@@ -129,19 +129,10 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
               <DataSourcePluginActions detail={pluginDetail} onUpdate={onPluginUpdate} />
             ) : (
               !!fallbackPluginVersion && (
-                <Badge
-                  className="h-5 px-1.5"
-                  text={
-                    <>
-                      <div>{fallbackPluginVersion}</div>
-                      <span
-                        aria-hidden
-                        className="ms-1 i-ri-arrow-left-right-line h-3 w-3 shrink-0 text-text-tertiary"
-                      />
-                    </>
-                  }
-                  uppercase={false}
-                />
+                <Badge size="md">
+                  {fallbackPluginVersion}
+                  <span aria-hidden="true" className="i-ri-arrow-left-right-line size-3" />
+                </Badge>
               )
             )}
           </div>

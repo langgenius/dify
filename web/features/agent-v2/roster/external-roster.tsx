@@ -7,6 +7,7 @@ import type {
 } from './components/external-agent-actions'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
@@ -14,6 +15,7 @@ import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segm
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -27,7 +29,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useQueryStates } from 'nuqs'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -113,7 +115,7 @@ function ExternalRosterSession() {
     void setFilters({ external_tag_ids: tagIds })
   }, [tagIds, urlTagIds, setFilters])
   const trimmedKeyword = filters.external_keyword.trim().slice(0, 255)
-  const delayedKeyword = useDebounce(trimmedKeyword, { wait: 300 })
+  const delayedKeyword = useDebouncedValue(trimmedKeyword, 300)
   const keyword = trimmedKeyword ? delayedKeyword : ''
   const capabilities = useQuery(
     consoleQuery.externalAgents.capabilities.get.queryOptions({
@@ -231,11 +233,7 @@ function ExternalRosterSession() {
               className="gap-1 data-checked:text-text-secondary"
             >
               <span>{option.label}</span>
-              {'count' in option && (
-                <span className="flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary tabular-nums">
-                  {option.count}
-                </span>
-              )}
+              {'count' in option && <Badge size="xs">{option.count}</Badge>}
             </SegmentedControlItem>
           ))}
         </SegmentedControl>
@@ -279,7 +277,7 @@ function ExternalRosterSession() {
             }}
           >
             <SelectTrigger aria-labelledby={sortLabelId} className="w-auto max-w-45 min-w-0">
-              <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+              <span className="flex min-w-0 grow items-center gap-1 whitespace-nowrap">
                 <span
                   id={sortLabelId}
                   aria-hidden
@@ -287,8 +285,9 @@ function ExternalRosterSession() {
                 >
                   {t(($) => $['roster.sort.label'])}
                 </span>
-                <SelectValue className="min-w-0 truncate font-medium text-text-secondary" />
+                <SelectValue className="font-medium text-text-secondary" />
               </span>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {sortOptions.map((option) => (

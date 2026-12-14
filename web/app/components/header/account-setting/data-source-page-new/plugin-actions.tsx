@@ -2,6 +2,7 @@
 
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { PluginDetail } from '@/app/components/plugins/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Menu,
@@ -11,10 +12,10 @@ import {
   MenuItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import HeaderModals from '@/app/components/plugins/plugin-detail-panel/detail-header/components/header-modals'
 import { useDetailHeaderState } from '@/app/components/plugins/plugin-detail-panel/detail-header/hooks/use-detail-header-state'
 import { usePluginOperations } from '@/app/components/plugins/plugin-detail-panel/detail-header/hooks/use-plugin-operations'
@@ -116,7 +117,11 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
                 className="relative h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.5 system-xs-medium text-text-tertiary"
               >
                 {hasNewVersion && (
-                  <span className="absolute -inset-e-0.5 -top-0.5 size-1.5 rounded-xs border border-components-badge-status-light-error-border-inner bg-components-badge-status-light-error-bg shadow-sm" />
+                  <StatusDot
+                    status="error"
+                    size="small"
+                    className="absolute -inset-e-0.5 -top-0.5"
+                  />
                 )}
                 <span>{displayVersion}</span>
                 {canChangeVersion && !loadingVersions && (
@@ -143,9 +148,7 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
                   onClick={() => handleVersionSelect(item)}
                 >
                   <span>{item.version}</span>
-                  {detail.version === item.version && (
-                    <Badge className="shrink-0" variant="dimm" text="CURRENT" />
-                  )}
+                  {detail.version === item.version && <Badge>CURRENT</Badge>}
                   <span className="ms-auto text-text-tertiary">
                     {formatDate(item.created_at, dateFormat)}
                   </span>

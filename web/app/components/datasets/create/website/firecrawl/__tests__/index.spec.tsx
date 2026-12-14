@@ -29,10 +29,22 @@ vi.mock('@/next/navigation', () => ({
   }),
 }))
 
-vi.mock('@/service/datasets', () => ({
-  createFirecrawlTask: (...args: unknown[]) => mockCreateFirecrawlTask(...args),
-  checkFirecrawlTaskStatus: (...args: unknown[]) => mockCheckFirecrawlTaskStatus(...args),
-}))
+const statusInput = (jobId: string) => ({
+  params: { job_id: jobId },
+  query: { provider: 'firecrawl' },
+})
+
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'website.crawl.post': (input: unknown) => mockCreateFirecrawlTask(input),
+      'website.crawl.status.byJobId.get': (input: unknown) => mockCheckFirecrawlTaskStatus(input),
+    }),
+  }
+})
 
 // Mock sleep utility to speed up tests
 vi.mock('@/utils', () => ({
@@ -221,10 +233,13 @@ describe('FireCrawl', () => {
 
       await waitFor(() => {
         expect(mockOnJobIdChange).toHaveBeenCalledWith('test-job-id')
-        expect(mockCheckFirecrawlTaskStatus).toHaveBeenCalledWith('test-job-id')
+        expect(mockCheckFirecrawlTaskStatus).toHaveBeenCalledWith(statusInput('test-job-id'))
         expect(mockCreateFirecrawlTask).toHaveBeenCalledWith({
-          url: 'https://example.com',
-          options: createMockCrawlOptions(),
+          body: {
+            url: 'https://example.com',
+            options: createMockCrawlOptions(),
+            provider: 'firecrawl',
+          },
         })
       })
 
@@ -258,10 +273,13 @@ describe('FireCrawl', () => {
 
       await waitFor(() => {
         expect(mockCreateFirecrawlTask).toHaveBeenCalledWith({
-          url: 'https://example.com',
-          options: expect.not.objectContaining({
-            max_depth: '',
-          }),
+          body: {
+            url: 'https://example.com',
+            options: expect.not.objectContaining({
+              max_depth: '',
+            }),
+            provider: 'firecrawl',
+          },
         })
       })
 
@@ -364,7 +382,7 @@ describe('FireCrawl', () => {
       expect(mockCheckFirecrawlTaskStatus).toHaveBeenCalledTimes(1)
       await act(async () => pollDelay.resolve())
       await waitFor(() => expect(mockCheckFirecrawlTaskStatus).toHaveBeenCalledTimes(2))
-      expect(mockCheckFirecrawlTaskStatus).toHaveBeenNthCalledWith(2, 'test-job')
+      expect(mockCheckFirecrawlTaskStatus).toHaveBeenNthCalledWith(2, statusInput('test-job'))
       expect(await screen.findByText('Page 1')).toBeInTheDocument()
     })
   })

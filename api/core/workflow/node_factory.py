@@ -3,14 +3,14 @@ import pkgutil
 from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from copy import copy
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import TYPE_CHECKING, Any, Protocol, cast, final, override
 
 from sqlalchemy import select
 
 from configs import dify_config
 from constants.trigger import TRIGGER_NODE_TYPES
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, UserFrom
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
 from core.credit_usage import created_by_from_app_type
 from core.db.session_factory import get_session_maker, session_factory
@@ -609,9 +609,10 @@ class DifyNodeFactory(NodeFactory):
         node: Node | None = None
         node_init_kwargs_factories: Mapping[NodeType, Callable[[], dict[str, object]]] = {
             BuiltinNodeTypes.DATASOURCE: lambda: {
-                "datasource_credentials": build_data_source_credentials(
-                    database_client=get_session_maker()
-                ).providers.get_datasource_credentials,
+                "datasource_credentials": partial(
+                    build_data_source_credentials(database_client=get_session_maker()).actor.resolve_pipeline_node,
+                    actor_id=self._dify_context.user_id if self._dify_context.user_from == UserFrom.ACCOUNT else None,
+                ),
             },
             BuiltinNodeTypes.CODE: lambda: {
                 "code_executor": self._code_executor,

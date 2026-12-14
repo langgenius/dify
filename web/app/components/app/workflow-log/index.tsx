@@ -3,7 +3,7 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { WorkflowLogQuery } from './log-filters'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -57,7 +57,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
   const effectivePeriod = resolveLogTimePeriod(queryParams.period, cloudSandboxPlanState)
   const effectiveQueryParams = { ...queryParams, period: effectivePeriod }
-  const debouncedQueryParams = useDebounce(queryParams, { wait: 500 })
+  const debouncedQueryParams = useDebouncedValue(queryParams, 500)
   const requestQueryParams = {
     ...debouncedQueryParams,
     period: resolveLogTimePeriod(debouncedQueryParams.period, cloudSandboxPlanState),

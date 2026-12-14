@@ -233,6 +233,10 @@ it('waits for declared highlight parts and ignores elements that appear later in
   document.body.append(part)
   const coachmark = screen.getByRole('dialog', { name: 'Start here' })
   await expect.element(coachmark).toBeVisible()
+  // The opening scale transition changes the popup's measured bounds.
+  await expect.element(coachmark).not.toHaveAttribute('data-starting-style')
+  await expect.poll(() => coachmark.element().getAnimations()).toHaveLength(0)
+
   const readRect = (element: Element) => {
     const { top, right, bottom, left, width, height, x, y } = element.getBoundingClientRect()
     return { top, right, bottom, left, width, height, x, y }

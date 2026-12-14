@@ -1,9 +1,9 @@
 'use client'
 import type { InstallStatus, Plugin, VersionProps } from '../../../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge/index'
 import Card from '@/app/components/plugins/card'
 import useGetIcon from '../../base/use-get-icon'
 import Version from '../../base/version'
@@ -49,9 +49,7 @@ const Installed = ({ list, installStatus, versionInfo, onCancel, isHideButton }:
                     pluginVersionInfo ? (
                       <Version {...pluginVersionInfo} />
                     ) : (
-                      <Badge className="mx-1" size="s">
-                        {plugin.version}
-                      </Badge>
+                      <Badge className="mx-1">{plugin.version}</Badge>
                     )
                   ) : null
                 }

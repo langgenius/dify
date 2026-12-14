@@ -8,6 +8,7 @@ Read this document when adding, moving, splitting, or refactoring React componen
 - Name page and tab folders after the current route, tab, or user-visible surface. Do not preserve stale parent groupings that no longer own multiple surfaces.
 - Split a growing page or tab by product or visual owners. Keep the feature root for its public entrypoint and genuinely cross-owner coordination.
 - Import other features only through explicit public entrypoints. Avoid barrels that merely re-export secondary owners.
+- A feature's public API is its root-level files (`@/features/<name>/<file>`); deeper paths are internal. Shared platform features and `app/components/base` must not depend on product features. `dify/feature-boundary` enforces this contract; see `packages/tooling/README.md`.
 - Promote code outside a feature only when multiple verticals use the same stable contract. Possible future reuse is not sufficient.
 
 ## Component Ownership

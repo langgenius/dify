@@ -1,4 +1,5 @@
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import styles from './VideoPlayer.module.css'
@@ -96,7 +97,7 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
   const progressRef = useRef<HTMLDivElement>(null)
   const volumeRef = useRef<HTMLDivElement>(null)
   const volumeDragCleanupRef = useRef<(() => void) | null>(null)
-  const controlsTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const controlsTimeout = useTimeout()
   const [isSmallSize, setIsSmallSize] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const playPauseLabel = t(($) => $[isPlaying ? 'operation.pause' : 'operation.play'], {
@@ -136,17 +137,14 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
 
   useEffect(() => {
     return () => {
-      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current)
       volumeDragCleanupRef.current?.()
     }
   }, [])
 
   const showControls = useCallback(() => {
     setIsControlsVisible(true)
-    if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current)
-
-    controlsTimeoutRef.current = setTimeout(() => setIsControlsVisible(false), 3000)
-  }, [])
+    controlsTimeout.start(3000, () => setIsControlsVisible(false))
+  }, [controlsTimeout])
 
   const togglePlayPause = useCallback(() => {
     const video = videoRef.current

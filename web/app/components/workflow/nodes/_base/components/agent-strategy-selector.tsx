@@ -8,8 +8,8 @@ import type {
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
 import dynamic from 'next/dynamic'
 import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -94,7 +94,7 @@ const AgentStrategyPickerContent = ({
 
   // The marketplace list follows the last non-empty search, 500 ms after typing stops.
   const [marketplaceQueryText, setMarketplaceQueryText] = useState<string>()
-  const { run: searchMarketplace } = useDebounceFn(setMarketplaceQueryText, { wait: 500 })
+  const searchMarketplaceTimeout = useTimeout()
   const { data: marketplacePluginsData } = useMarketplacePlugins(
     marketplaceQueryText === undefined
       ? undefined
@@ -110,7 +110,13 @@ const AgentStrategyPickerContent = ({
 
   const handleQueryChange = (nextQuery: string) => {
     setQuery(nextQuery)
-    if (marketplace && nextQuery) searchMarketplace(nextQuery)
+    if (marketplace && nextQuery) {
+      searchMarketplaceTimeout.start(500, () => {
+        setMarketplaceQueryText(nextQuery)
+      })
+      return
+    }
+    searchMarketplaceTimeout.clear()
   }
 
   const pluginRef = useRef<ListRef>(null)

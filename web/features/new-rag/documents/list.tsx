@@ -3,6 +3,7 @@
 import type { DocumentDisplayStatus } from './model'
 import type { LogicalDocument } from './models'
 import type { DocumentFilter } from './query-state'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -15,11 +16,13 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -241,11 +244,7 @@ function DocumentTitleCell({ document }: { document: LogicalDocument }) {
         >
           {document.title}
         </Link>
-        {revision !== undefined && (
-          <span className="flex min-h-4 min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-regular px-1 system-2xs-medium text-text-tertiary">
-            v{revision}
-          </span>
-        )}
+        {revision !== undefined && <Badge size="xs">v{revision}</Badge>}
       </div>
     </td>
   )
@@ -396,9 +395,12 @@ export function DocumentsToolbar() {
           {t(($) => $.documentFilterLabel, { ns: 'knowledgeDocuments' })}
         </SelectLabel>
         <SelectTrigger className="@min-[768px]/knowledge-content:w-35">
-          {filter === 'all'
-            ? t(($) => $.allDocumentStatuses, { ns: 'knowledgeDocuments' })
-            : t(($) => $[`documentStatus.${filter}`])}
+          <SelectValue>
+            {filter === 'all'
+              ? t(($) => $.allDocumentStatuses, { ns: 'knowledgeDocuments' })
+              : t(($) => $[`documentStatus.${filter}`])}
+          </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">

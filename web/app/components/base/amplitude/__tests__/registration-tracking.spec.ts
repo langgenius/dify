@@ -10,6 +10,7 @@ import {
 } from '../registration-tracking'
 
 const mockTrackEvent = vi.hoisted(() => vi.fn())
+const mockFlushEvents = vi.hoisted(() => vi.fn())
 const mockAmplitudeInitialized = vi.hoisted(() => ({ value: true }))
 const mockConsent = vi.hoisted(() => ({
   value: 'granted' as 'unknown' | 'denied' | 'granted' | 'disabled',
@@ -17,6 +18,7 @@ const mockConsent = vi.hoisted(() => ({
 
 vi.mock('../utils', () => ({
   trackEvent: (...args: unknown[]) => mockTrackEvent(...args),
+  flushEvents: mockFlushEvents,
 }))
 
 vi.mock('../init', () => ({
@@ -205,6 +207,34 @@ describe('registration tracking', () => {
   })
 
   describe('flushRegistrationSuccess', () => {
+    it.each([
+      { utmInfo: undefined, eventName: 'user_registration_success' },
+      { utmInfo: { utm_source: 'blog' }, eventName: 'user_registration_success_with_utm' },
+    ])(
+      'reports $eventName with the End User entry mode and an independent device identity',
+      async ({ utmInfo, eventName }) => {
+        mockTrackEvent.mockReturnValue(successResult())
+        rememberRegistrationSuccess({ method: 'oauth', entryMode: 'end_user', utmInfo })
+
+        const { registrationId, occurredAt } = getStoredMarker()
+        await flushRegistrationSuccess()
+
+        expect(mockTrackEvent).toHaveBeenCalledExactlyOnceWith(
+          eventName,
+          expect.objectContaining({ method: 'oauth', entry_mode: 'end_user', ...utmInfo }),
+          {
+            insert_id: registrationId,
+            time: occurredAt,
+            device_id: registrationId,
+            user_id: undefined,
+            session_id: -1,
+          },
+        )
+        expect(mockFlushEvents).toHaveBeenCalledOnce()
+        expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
+      },
+    )
+
     it('waits for a successful SDK result before acknowledging the marker', async () => {
       let resolveTrack!: (result: { code: number }) => void
       mockTrackEvent.mockReturnValue({
@@ -222,6 +252,7 @@ describe('registration tracking', () => {
         'user_registration_success_with_utm',
         {
           method: 'oauth',
+          entry_mode: 'console',
           utm_source: 'blog',
           registration_id: '11111111-1111-4111-8111-111111111111',
           event_version: 2,

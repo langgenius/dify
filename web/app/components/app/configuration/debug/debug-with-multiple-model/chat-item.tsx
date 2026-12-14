@@ -16,13 +16,9 @@ import {
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { consoleQuery } from '@/service/console'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { appChatMessagesSender } from '@/service/console-chat-messages'
-import {
-  fetchConversationMessages,
-  fetchSuggestedQuestions,
-  stopChatMessageResponding,
-} from '@/service/debug'
+import { fetchConversationMessages, fetchSuggestedQuestions } from '@/service/debug'
 import { getAvatarInitial } from '@/utils/avatar'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { useConfigFromDebugContext, useFormattingChangedSubscription } from '../hooks'
@@ -82,7 +78,10 @@ const ChatItem = ({ modelAndParameter }: ChatItemProps) => {
       inputsForm,
     },
     [],
-    (taskId) => stopChatMessageResponding(appId, taskId),
+    (taskId) =>
+      consoleClient.apps.byAppId.chatMessages.byTaskId.stop.post({
+        params: { app_id: appId, task_id: taskId },
+      }),
   )
   useFormattingChangedSubscription(chatList)
 

@@ -98,48 +98,59 @@ it('isolates a cleared session on restore but keeps commands blocked without aut
   expect(api.stream).not.toHaveBeenCalled()
 })
 
-it.each([null, 'pending', 'unknown', 'settled'] as const)(
-  'uses the authoritative %s lifecycle settlement when restoring a cleared session',
+const restoreClearedSession = async (
+  settlement: ReturnType<typeof createSessionView>['lifecycle_settlement'],
+) => {
+  const { result, store } = renderSessionHook()
+  seed(store)
+  act(() =>
+    store.set(difyBuilderLifecycleControlAtom, {
+      operation: 'clear',
+      phase: 'unknown',
+      sessionId: 'session-1',
+      clientActionId: 'clear-1',
+      baseVersion: 4,
+      expectedTaskId: 'task-1',
+    }),
+  )
+  api.get.mockResolvedValue(
+    createSessionView({
+      version: 5,
+      task_status: 'abandoned',
+      conversation_cleared: true,
+      conversation_last_seq: -1,
+      run_status: 'complete',
+      canvas_read_only: false,
+      last_command_id: 'clear-1',
+      lifecycle_settlement: settlement,
+    }),
+  )
+  await act(async () => expect(await result.current.restore('session-1')).toBe(true))
+  expect(store.get(difyBuilderConversationAtom)).toEqual([])
+  return { result, store }
+}
+
+it.each([null, 'pending', 'unknown'] as const)(
+  'keeps a restored cleared session blocked when its lifecycle settlement is %s',
   async (settlement) => {
-    const { result, store } = renderSessionHook()
-    seed(store)
-    act(() =>
-      store.set(difyBuilderLifecycleControlAtom, {
-        operation: 'clear',
-        phase: 'unknown',
-        sessionId: 'session-1',
-        clientActionId: 'clear-1',
-        baseVersion: 4,
-        expectedTaskId: 'task-1',
-      }),
-    )
-    api.get.mockResolvedValue(
-      createSessionView({
-        version: 5,
-        task_status: 'abandoned',
-        conversation_cleared: true,
-        conversation_last_seq: -1,
-        run_status: 'complete',
-        canvas_read_only: false,
-        last_command_id: 'clear-1',
-        lifecycle_settlement: settlement,
-      }),
-    )
-    await act(async () => expect(await result.current.restore('session-1')).toBe(true))
-    expect(store.get(difyBuilderConversationAtom)).toEqual([])
-    if (settlement === 'settled') {
-      expect(store.get(difyBuilderActiveSessionIdAtom)).toBeNull()
-      expect(store.get(difyBuilderLifecycleControlAtom)).toBeNull()
-    } else {
-      expect(store.get(difyBuilderActiveSessionIdAtom)).toBe('session-1')
-      expect(store.get(difyBuilderLifecycleControlAtom)?.phase).toBe('unknown')
-      expect(await result.current.startBuild('app-1', 'Another task')).toBe(false)
-    }
+    const { result, store } = await restoreClearedSession(settlement)
+    expect(store.get(difyBuilderActiveSessionIdAtom)).toBe('session-1')
+    expect(store.get(difyBuilderLifecycleControlAtom)?.phase).toBe('unknown')
+    expect(await result.current.startBuild('app-1', 'Another task')).toBe(false)
     expect(api.clear).not.toHaveBeenCalled()
     expect(api.create).not.toHaveBeenCalled()
     expect(api.stream).not.toHaveBeenCalled()
   },
 )
+
+it('releases a restored cleared session after authoritative settlement', async () => {
+  const { store } = await restoreClearedSession('settled')
+  expect(store.get(difyBuilderActiveSessionIdAtom)).toBeNull()
+  expect(store.get(difyBuilderLifecycleControlAtom)).toBeNull()
+  expect(api.clear).not.toHaveBeenCalled()
+  expect(api.create).not.toHaveBeenCalled()
+  expect(api.stream).not.toHaveBeenCalled()
+})
 
 it.each([null, 'pending', 'unknown', 'settled'] as const)(
   'keeps an abandoned task blocked until its matching %s settlement is authoritative',
@@ -349,47 +360,54 @@ it('only interrupts the original response after the server acknowledges an expli
   expect(api.stream).not.toHaveBeenCalled()
 })
 
-it.each(['rejected', 'lost response', 'pending settlement', 'unknown settlement'])(
-  'retains its blocking identity and never automatically retries clear after %s',
-  async (outcome) => {
-    const { result, store } = renderSessionHook()
-    const before = seed(store)
-    if (outcome === 'rejected') api.clear.mockRejectedValue(new Response(null, { status: 409 }))
-    else if (outcome === 'lost response') api.clear.mockRejectedValue(new TypeError('Offline'))
-    else
-      api.clear.mockImplementation(async ({ body }) => ({
-        session_id: 'session-1',
-        version: 5,
-        task_id: 'task-1',
-        task_status: 'abandoned',
-        last_command_id: body.client_action_id,
-        conversation_cleared: true,
-        conversation_last_seq: -1,
-        settlement: outcome === 'pending settlement' ? 'pending' : 'unknown',
-      }))
+it('preserves the conversation when the server rejects clear', async () => {
+  const { result, store } = renderSessionHook()
+  const before = seed(store)
+  api.clear.mockRejectedValue(new Response(null, { status: 409 }))
 
-    await act(async () => expect(await result.current.clearConversation()).toBe(false))
-    if (outcome === 'pending settlement' || outcome === 'unknown settlement') {
-      expect(store.get(difyBuilderSessionViewAtom)?.conversation_cleared).toBe(true)
-      expect(store.get(difyBuilderConversationAtom)).toEqual([])
-      expect(store.get(difyBuilderDraftAtom)).toBe('')
-      expect(store.get(difyBuilderActiveSessionIdAtom)).toBe('session-1')
-    } else {
-      expect(store.get(difyBuilderSessionViewAtom)).toEqual(before)
-      expect(store.get(difyBuilderConversationAtom)).toEqual(history)
-      expect(store.get(difyBuilderDraftAtom)).toBe('Unsent requirement')
-    }
-    expect(api.clear).toHaveBeenCalledOnce()
-    expect(api.create).not.toHaveBeenCalled()
-    expect(api.stream).not.toHaveBeenCalled()
-    if (outcome !== 'rejected') {
-      await act(async () => expect(await result.current.clearConversation()).toBe(false))
-      expect(api.clear).toHaveBeenCalledOnce()
-      expect(await result.current.startBuild('app-1', 'Another task')).toBe(false)
-      expect(api.create).not.toHaveBeenCalled()
-    }
-  },
-)
+  await act(async () => expect(await result.current.clearConversation()).toBe(false))
+  expect(store.get(difyBuilderSessionViewAtom)).toEqual(before)
+  expect(store.get(difyBuilderConversationAtom)).toEqual(history)
+  expect(store.get(difyBuilderDraftAtom)).toBe('Unsent requirement')
+  expect(api.clear).toHaveBeenCalledOnce()
+  expect(api.create).not.toHaveBeenCalled()
+  expect(api.stream).not.toHaveBeenCalled()
+})
+
+it.each([
+  { outcome: 'a lost response', settlement: null },
+  { outcome: 'pending settlement', settlement: 'pending' },
+  { outcome: 'unknown settlement', settlement: 'unknown' },
+] as const)('blocks further commands after clear receives $outcome', async ({ settlement }) => {
+  const { result, store } = renderSessionHook()
+  const before = seed(store)
+  const clearedView = expect.objectContaining({ conversation_cleared: true })
+  if (settlement === null) api.clear.mockRejectedValue(new TypeError('Offline'))
+  else
+    api.clear.mockImplementation(async ({ body }) => ({
+      session_id: 'session-1',
+      version: 5,
+      task_id: 'task-1',
+      task_status: 'abandoned',
+      last_command_id: body.client_action_id,
+      conversation_cleared: true,
+      conversation_last_seq: -1,
+      settlement,
+    }))
+
+  await act(async () => expect(await result.current.clearConversation()).toBe(false))
+  expect(store.get(difyBuilderSessionViewAtom)).toEqual(settlement ? clearedView : before)
+  expect(store.get(difyBuilderConversationAtom)).toEqual(settlement ? [] : history)
+  expect(store.get(difyBuilderDraftAtom)).toBe(settlement ? '' : 'Unsent requirement')
+  expect(store.get(difyBuilderActiveSessionIdAtom)).toBe('session-1')
+  expect(api.clear).toHaveBeenCalledOnce()
+  expect(api.create).not.toHaveBeenCalled()
+  expect(api.stream).not.toHaveBeenCalled()
+  await act(async () => expect(await result.current.clearConversation()).toBe(false))
+  expect(api.clear).toHaveBeenCalledOnce()
+  expect(await result.current.startBuild('app-1', 'Another task')).toBe(false)
+  expect(api.create).not.toHaveBeenCalled()
+})
 
 it.each(['task-1', 'other-task'])(
   'recovers completed abandon only with its exact settled task %s',
@@ -464,16 +482,23 @@ it.each(['fix', 'dismiss_fix', 'stop_and_switch_fix'] as const)(
             : 'activated',
       acknowledged: true,
     }
-    for (const forged of [
+    const forgedReceipts = [
       { client_action_id: 'wrong' },
       { target_task_id: 'wrong' },
       { acknowledged: false },
       ...(operation === 'fix' ? [] : [{ fix_intent_id: 'wrong' }]),
-    ]) {
+    ]
+    const refreshResults = []
+    for (const forged of forgedReceipts) {
       api.fixRead.mockResolvedValueOnce({ ...receipt, ...forged })
-      await act(async () => expect(await result.current.refresh()).toBe(true))
-      expect(store.get(difyBuilderLifecycleControlAtom)).toEqual(control)
+      let refreshed: boolean | undefined
+      await act(async () => {
+        refreshed = await result.current.refresh()
+      })
+      refreshResults.push({ refreshed, control: store.get(difyBuilderLifecycleControlAtom) })
     }
+    expect(refreshResults).toEqual(forgedReceipts.map(() => ({ refreshed: true, control })))
+
     api.fixRead.mockResolvedValueOnce(receipt)
     await act(async () => expect(await result.current.refresh()).toBe(true))
     expect(store.get(difyBuilderLifecycleControlAtom)).toBeNull()

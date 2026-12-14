@@ -32,7 +32,7 @@ const forceRerunTriggers = [
   // Browser setup loads global styles through CSS imports, which the module graph does not track.
   '**/web/app/styles/**',
   '**/web/themes/**',
-  '**/web/app/components/base/{badge,premium-badge}/index.css',
+  '**/web/app/components/base/premium-badge/index.css',
   '**/packages/dify-ui/src/{styles,themes,plugins}/**',
 ]
 

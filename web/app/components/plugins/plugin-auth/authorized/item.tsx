@@ -1,4 +1,5 @@
 import type { Credential } from '../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -9,7 +10,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { CredentialTypeEnum } from '../types'
@@ -90,9 +90,7 @@ const Item = ({
       >
         {credential.name}
       </span>
-      {credential.is_default && (
-        <Badge className="shrink-0">{t(($) => $['auth.default'], { ns: 'plugin' })}</Badge>
-      )}
+      {credential.is_default && <Badge>{t(($) => $['auth.default'], { ns: 'plugin' })}</Badge>}
     </>
   )
 
@@ -170,9 +168,7 @@ const Item = ({
         </Infotip>
       )}
       {!showSwitchAwayHint && credential.from_enterprise && (
-        <Badge className="relative z-1 shrink-0">
-          {t(($) => $['auth.enterprise'], { ns: 'plugin' })}
-        </Badge>
+        <Badge className="relative z-1">{t(($) => $['auth.enterprise'], { ns: 'plugin' })}</Badge>
       )}
       {showAction && !renaming && (
         <div className="relative z-1 ms-2 flex shrink-0 items-center">

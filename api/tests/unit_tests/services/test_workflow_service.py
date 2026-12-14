@@ -36,6 +36,7 @@ from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceSto
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from enums import CloudPlan, DeploymentEdition
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from extensions.logstore.repositories.logstore_workflow_node_execution_repository import (
@@ -95,7 +96,6 @@ from models.workflow import (
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services import workflow_service as workflow_service_module
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.billing_client import billing
 from services.errors.app import IsDraftWorkflowError, TriggerNodeLimitExceededError, WorkflowHashNotEqualError
 from services.errors.workflow_service import (
@@ -106,7 +106,7 @@ from services.errors.workflow_service import (
 from services.feature_service import WorkflowPublishEntitlement
 from services.file_adapters import build_file_service
 from services.workflow import draft_creation_lock
-from services.workflow_ref_service import WorkflowRef
+from services.workflow.reference import WorkflowRef
 from services.workflow_service import (
     WorkflowService,
     _rebuild_file_for_user_inputs_in_start_node,
@@ -797,7 +797,7 @@ class TestWorkflowServiceCases:
                     "services.agent.workflow_publish_service.WorkflowAgentPublishService.sync_agent_bindings_for_draft",
                     return_value={"retired-agent"},
                 ),
-                patch("services.workflow_service.WorkflowAgentRetirementService.retire_unowned") as retire_unowned,
+                patch("services.workflow_service.retire_unowned_workflow_agents") as retire_unowned,
             ):
                 result = workflow_service.sync_draft_workflow(
                     app_model=app,
@@ -1156,7 +1156,7 @@ class TestWorkflowServiceCases:
                     "services.agent.workflow_publish_service.WorkflowAgentPublishService.restore_agent_node_bindings_to_draft",
                     return_value={"retired-agent"},
                 ),
-                patch("services.workflow_service.WorkflowAgentRetirementService.retire_unowned") as retire_unowned,
+                patch("services.workflow_service.retire_unowned_workflow_agents") as retire_unowned,
             ):
                 result = workflow_service.restore_published_workflow_to_draft(
                     app_model=app,
@@ -1263,7 +1263,7 @@ class TestWorkflowServiceCases:
             app.workflow_id = current.id
             sqlite_session.commit()
 
-            WorkflowAgentRetirementService.retire_unowned(
+            retire_unowned_workflow_agents(
                 tenant_id=app.tenant_id,
                 agent_ids=[source_agent.id],
                 account_id=account.id,

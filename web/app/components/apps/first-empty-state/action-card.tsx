@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
 import CornerLabel from '@/app/components/base/corner-label'
@@ -141,9 +142,7 @@ function ActionCardContent({
     isCompact ? (
       <CompactBadge badge={badge} badgeVariant={badgeVariant} />
     ) : (
-      <span className="absolute inset-e-4 top-4 flex min-w-4.5 items-center justify-center gap-0.5 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase text-text-tertiary">
-        {badge}
-      </span>
+      <Badge className="absolute inset-e-4 top-4">{badge}</Badge>
     )
   ) : null
 

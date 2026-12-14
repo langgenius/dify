@@ -2,13 +2,13 @@ import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
 import type { ComponentProps, Dispatch, SetStateAction } from 'react'
 import type { Credential, CustomModel, ModelProvider } from '../declarations'
 import type { CredentialSaved } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import {
   ConfigurationMethodEnum,
   ModelModalModeEnum,

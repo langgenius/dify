@@ -2,6 +2,7 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DrawerActions } from '@langgenius/dify-ui/drawer'
 import type { MouseEvent } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
@@ -17,7 +18,6 @@ import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import SettingsModal from '@/app/components/app/configuration/dataset-config/settings-modal'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import FeatureIcon from '@/app/components/header/account-setting/model-provider-page/model-selector/feature-icon'
 import { useKnowledge } from '@/hooks/use-knowledge'
@@ -149,19 +149,17 @@ const DatasetItem = ({
         </div>
       )}
       {!!payload.indexing_technique && (
-        <Badge
-          className="shrink-0 group-hover/dataset-item:hidden"
-          text={formatIndexingTechniqueAndMethod(
+        <Badge className="group-hover/dataset-item:hidden">
+          {formatIndexingTechniqueAndMethod(
             payload.indexing_technique,
             payload.retrieval_model_dict?.search_method,
           )}
-        />
+        </Badge>
       )}
       {payload.provider === 'external' && (
-        <Badge
-          className="shrink-0 group-hover/dataset-item:hidden"
-          text={t(($) => $.externalTag, { ns: 'dataset' })}
-        />
+        <Badge className="group-hover/dataset-item:hidden">
+          {t(($) => $.externalTag, { ns: 'dataset' })}
+        </Badge>
       )}
     </div>
   )

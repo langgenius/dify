@@ -1,12 +1,12 @@
 'use client'
 import type { JSX } from 'react'
 import type { InputVar, MoreInfo } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { noop } from 'es-toolkit/function'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigVarModal from '@/app/components/app/configuration/config-var/config-modal'
-import Badge from '@/app/components/base/badge'
 import InputVarTypeIcon from '../../_base/components/input-var-type-icon'
 
 type Props = {
@@ -80,12 +80,7 @@ const VarItem = ({
             </div>
           </>
         )}
-        {showLegacyBadge && (
-          <Badge
-            text="LEGACY"
-            className="shrink-0 border-text-accent-secondary text-text-accent-secondary"
-          />
-        )}
+        {showLegacyBadge && <Badge tone="accent">LEGACY</Badge>}
       </div>
       <div className="ms-2 flex shrink-0 items-center">
         {rightContent || (

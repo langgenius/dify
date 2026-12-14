@@ -6,8 +6,8 @@ import {
 } from '@/app/components/base/amplitude/registration-session-state'
 import { toast } from '@/app/notifications'
 // oxlint-disable-next-line no-restricted-imports -- This spec directly tests the legacy request owner.
-import { request } from '../base'
-import { isErrorHandled } from '../handled-error'
+import { request } from '@/service/base'
+import { isErrorHandled } from '@/service/handled-error'
 
 const mocks = vi.hoisted(() => ({
   isClient: true,

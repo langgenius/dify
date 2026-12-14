@@ -1,6 +1,6 @@
 import type { Plugin } from 'vite'
 import path from 'node:path'
-import { checkNavigation } from './navigation-check'
+import { checkExportDocs, checkNavigation } from './navigation-check'
 
 function docsChecks(): Plugin {
   let isServe = false
@@ -13,7 +13,7 @@ function docsChecks(): Plugin {
       contentDir = path.resolve(config.root, 'content')
     },
     buildStart() {
-      const problems = checkNavigation(contentDir)
+      const problems = [...checkNavigation(contentDir), ...checkExportDocs(contentDir)]
       if (problems.length === 0) return
       const message = `[navigation]\n${problems.join('\n')}`
       if (isServe) this.warn(message)

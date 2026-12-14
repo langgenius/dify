@@ -1,46 +1,49 @@
 'use client'
-import { cn } from '@langgenius/dify-ui/cn'
+import type { RadioGroupProps } from '@langgenius/dify-ui/radio-group'
+import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppCategories } from './constants'
 
-type SidebarProps = {
-  current: AppCategories | string
+type SidebarProps = Pick<RadioGroupProps<string>, 'value' | 'onValueChange'> & {
   categories: string[]
-  onClick?: (category: AppCategories | string) => void
   onCreateFromBlank?: () => void
 }
 
-export default function Sidebar({ current, categories, onClick, onCreateFromBlank }: SidebarProps) {
+export default function Sidebar({
+  value,
+  onValueChange,
+  categories,
+  onCreateFromBlank,
+}: SidebarProps) {
   const { t } = useTranslation(['app'])
+  const labelId = useId()
   return (
     <div className="flex size-full flex-col">
-      <ul className="pt-0.5">
-        <CategoryItem
-          category={AppCategories.RECOMMENDED}
-          active={current === AppCategories.RECOMMENDED}
-          onClick={onClick}
-        />
-      </ul>
-      <div className="mt-3 mb-0.5 px-3 pt-2 pb-1 system-xs-medium-uppercase text-text-tertiary">
-        {t(($) => $['newAppFromTemplate.byCategories'], { ns: 'app' })}
-      </div>
-      <ul className="flex grow flex-col gap-0.5">
+      <RadioGroup
+        aria-labelledby={labelId}
+        className="flex grow flex-col items-stretch gap-0.5"
+        value={value}
+        onValueChange={onValueChange}
+      >
+        <CategoryItem category={AppCategories.RECOMMENDED} />
+        <div
+          id={labelId}
+          className="mt-2.5 mb-0.5 px-3 pt-2 pb-1 system-xs-medium-uppercase text-text-tertiary"
+        >
+          {t(($) => $['newAppFromTemplate.byCategories'], { ns: 'app' })}
+        </div>
         {categories.map((category) => (
-          <CategoryItem
-            key={category}
-            category={category}
-            active={current === category}
-            onClick={onClick}
-          />
+          <CategoryItem key={category} category={category} />
         ))}
-      </ul>
+      </RadioGroup>
       {onCreateFromBlank && (
         <>
           <Separator className="my-2 h-[0.5px]" variant="gradient" />
           <button
             type="button"
-            className="flex w-full items-center gap-1 border-none bg-transparent px-3 py-1 text-start text-text-tertiary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
+            className="flex w-full items-center gap-1 rounded-lg border-none bg-transparent px-3 py-1 text-start text-text-tertiary outline-offset-0 outline-state-accent-solid hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-solid"
             onClick={onCreateFromBlank}
           >
             <span aria-hidden className="i-ri-sticky-note-add-line size-3.5" />
@@ -54,39 +57,21 @@ export default function Sidebar({ current, categories, onClick, onCreateFromBlan
   )
 }
 
-type CategoryItemProps = {
-  active: boolean
-  category: AppCategories | string
-  onClick?: (category: AppCategories | string) => void
-}
-function CategoryItem({ category, active, onClick }: CategoryItemProps) {
+function CategoryItem({ category }: { category: string }) {
   return (
-    <li>
-      <button
-        type="button"
-        aria-pressed={active}
-        className={cn(
-          'group flex h-8 w-full items-center gap-2 rounded-lg border-none bg-transparent p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid [&.active]:bg-state-base-active',
-          active && 'active',
-        )}
-        onClick={() => {
-          onClick?.(category)
-        }}
-      >
-        <AppCategoryLabel
-          category={category}
-          className={cn(
-            'system-sm-medium text-components-menu-item-text group-hover:text-components-menu-item-text-hover group-[.active]:text-components-menu-item-text-active',
-            active && 'system-sm-semibold',
-          )}
-        />
-      </button>
-    </li>
+    <RadioItem
+      value={category}
+      nativeButton
+      render={<button type="button" />}
+      className="flex h-8 w-full shrink-0 items-center rounded-lg border-0 p-1 ps-3 text-start system-sm-medium text-components-menu-item-text outline-offset-0 outline-state-accent-solid hover:bg-state-base-hover hover:text-components-menu-item-text-hover focus-visible:outline-2 focus-visible:outline-solid data-checked:bg-state-base-active data-checked:system-sm-semibold data-checked:text-components-menu-item-text-active"
+    >
+      <AppCategoryLabel category={category} />
+    </RadioItem>
   )
 }
 
 type AppCategoryLabelProps = {
-  category: AppCategories | string
+  category: string
   className?: string
 }
 export function AppCategoryLabel({ category, className }: AppCategoryLabelProps) {

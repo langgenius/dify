@@ -7,7 +7,7 @@ import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
-import { importSchemaFromURL } from '@/service/tools'
+import { consoleClient } from '@/service/console'
 import examples from './examples'
 
 type Props = {
@@ -27,7 +27,9 @@ const GetSchema = ({ onChange }: Props) => {
     }
     setIsParsing(true)
     try {
-      const { schema } = await importSchemaFromURL(importUrl)
+      const { schema } = await consoleClient.workspaces.current.toolProvider.api.remote.get({
+        query: { url: importUrl },
+      })
       setImportUrl('')
       onChange(schema)
     } catch (error) {

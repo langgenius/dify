@@ -2,8 +2,7 @@
 import type { DocumentItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useBoolean } from 'ahooks'
-import { memo, useCallback } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import FileIcon from '../document-file-icon'
@@ -20,14 +19,14 @@ const PreviewDocumentPicker = ({ className, value, files, onChange }: Props) => 
   const name = value?.name || ''
   const extension = value?.extension
 
-  const [open, { set: setOpen }] = useBoolean(false)
+  const [open, setOpen] = useState(false)
 
   const handleChange = useCallback(
     (item: DocumentItem) => {
       onChange(item)
       setOpen(false)
     },
-    [onChange, setOpen],
+    [onChange],
   )
 
   return (

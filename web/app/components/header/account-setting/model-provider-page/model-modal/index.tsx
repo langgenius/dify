@@ -15,6 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   DialogBody,
@@ -28,7 +29,6 @@ import {
 import { ORPCError } from '@orpc/client'
 import { memo, useCallback, useId, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import AuthForm from '@/app/components/base/form/form-scenarios/auth'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -45,6 +45,7 @@ import { ConfigurationMethodEnum, FormTypeEnum, ModelModalModeEnum } from '../de
 import { useLanguage } from '../hooks'
 import CredentialSelector from '../model-auth/credential-selector'
 import { useModelFormSchemas } from '../model-auth/hooks/use-model-form-schemas'
+import { modelTypeFormat } from '../utils'
 
 type ModelModalProps = {
   provider: ModelProvider
@@ -258,7 +259,7 @@ const ModelModal = ({
         <div className="mt-2 flex items-center">
           <ModelIcon size={16} className="me-2" provider={provider} modelName={model.model} />
           <div className="me-1 system-md-regular text-text-secondary">{model.model}</div>
-          <Badge>{model.model_type}</Badge>
+          <Badge>{modelTypeFormat(model.model_type)}</Badge>
         </div>
       )
     }

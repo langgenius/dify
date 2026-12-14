@@ -10,8 +10,8 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
@@ -60,12 +60,12 @@ export const TagItemEditor = ({ tag, tags, onTagsChange }: TagItemEditorProps) =
       },
     )
   }
-  const { run: handleRemove } = useDebounceFn(
-    () => {
+  const removeTimeout = useTimeout()
+  const handleRemove = () => {
+    removeTimeout.start(200, () => {
       removeTag(tag.id)
-    },
-    { wait: 200 },
-  )
+    })
+  }
   return (
     <>
       <div className="flex max-w-full items-center gap-0.5 rounded-lg border border-components-panel-border py-1 ps-2 pe-1 text-sm/5 text-text-secondary">

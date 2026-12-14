@@ -1,10 +1,10 @@
 'use client'
 import type { Plugin, PluginDeclaration, PluginManifestInMarket } from '../../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge/index'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import Link from '@/next/link'
 import Card from '../../card'
@@ -120,7 +120,7 @@ const Installed = ({
               installed={!isFailed}
               installFailed={isFailed}
               titleLeft={
-                <Badge className="mx-1" size="s">
+                <Badge className="mx-1">
                   {(payload as PluginDeclaration).version ||
                     (payload as PluginManifestInMarket).latest_version}
                 </Badge>

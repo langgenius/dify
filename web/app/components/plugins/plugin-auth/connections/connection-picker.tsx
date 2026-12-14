@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
 import type { CredentialTypeEnum as CredentialType } from '../types'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import ConnectionSelectTrigger from '@/app/components/share/connections/connection-select-trigger'
 import { CredentialTypeEnum } from '../types'
 
@@ -107,8 +107,8 @@ const ConnectionPicker = ({
         >
           <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
             <Avatar size="xs" className="border-[0.5px] border-divider-regular">
-              <AvatarFallback className="bg-components-icon-bg-blue-soft text-xs text-text-accent">
-                {selectedName[0]?.toLocaleUpperCase()}
+              <AvatarFallback className="bg-components-icon-bg-blue-soft text-text-accent">
+                <span className="text-xs">{selectedName[0]?.toLocaleUpperCase()}</span>
               </AvatarFallback>
             </Avatar>
           </span>
@@ -129,9 +129,7 @@ const ConnectionPicker = ({
               </span>
             )}
           </span>
-          {selected?.isDefault && (
-            <Badge className="shrink-0">{t(($) => $['auth.default'], { ns: 'plugin' })}</Badge>
-          )}
+          {selected?.isDefault && <Badge>{t(($) => $['auth.default'], { ns: 'plugin' })}</Badge>}
           <span
             aria-hidden
             className="me-1 i-ri-arrow-down-s-line size-4 shrink-0 text-text-tertiary"
@@ -234,9 +232,7 @@ const ConnectionPicker = ({
                                   )}
                                 </span>
                                 {option.isDefault && variant === 'card' && (
-                                  <Badge className="shrink-0">
-                                    {t(($) => $['auth.default'], { ns: 'plugin' })}
-                                  </Badge>
+                                  <Badge>{t(($) => $['auth.default'], { ns: 'plugin' })}</Badge>
                                 )}
                                 {option.method && variant === 'card' && (
                                   <span className="shrink-0 system-xs-regular text-text-tertiary">

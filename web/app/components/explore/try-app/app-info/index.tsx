@@ -3,6 +3,7 @@ import type {
   AgentAppComposerResponse,
   TrialAppDetailResponse,
 } from '@dify/contracts/api/console/trial-apps/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileTreeIcon } from '@langgenius/dify-ui/file-tree'
@@ -99,13 +100,10 @@ const AppInfo = ({
       {!!appDetail.tags?.length && (
         <ul className="mt-3 flex flex-wrap gap-1">
           {appDetail.tags.map((tag) => (
-            <li
-              key={tag.id}
-              className="flex items-center gap-0.5 rounded border border-divider-deep px-1 system-2xs-medium-uppercase text-text-tertiary"
-            >
+            <Badge key={tag.id} size="xs" render={<li />}>
               <span aria-hidden className="i-ri-price-tag-3-line size-3" />
               {tag.name}
-            </li>
+            </Badge>
           ))}
         </ul>
       )}

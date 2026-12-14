@@ -45,6 +45,7 @@ from fields.dataset_fields import (
     NotionEstimateWorkspacePayload,
 )
 from fields.document_fields import DocumentStatusListResponse
+from fields.knowledge_fs.idempotency import KnowledgeFSIdempotencyHeader
 from libs.external_api import error_responses
 from libs.helper import build_icon_url, dump_response, to_timestamp
 from machinery.context import RequestContext
@@ -82,7 +83,6 @@ from services.knowledge.indexing.estimate import (
     UnsupportedEstimateSourceError,
 )
 from services.knowledge_fs.product_dto import (
-    KnowledgeFSIdempotencyHeader,
     KnowledgeFSUpgradeDiscoveryResponse,
     KnowledgeFSUpgradeJobListResponse,
     KnowledgeFSUpgradeJobResponse,

@@ -289,6 +289,7 @@ class AppTaskService:
             AppTaskControlService(
                 redis_client=redis if redis is not None else redis_client
             ).stop_workflow_task_no_user_check(task_id=task_id)
+            AppTaskService._cancel_stopped_external_agents(tenant_id=tenant_id, app_id=app_id, workflow_run_id=run.id)
             return True
         if run is None:
             return False
@@ -307,6 +308,8 @@ class AppTaskService:
             enqueue_agent_resource_collection(tenant_id=tenant_id, workspace_ids=workspace_ids)
         except Exception:
             logger.exception("Failed to retire stopped Workflow Agent Workspaces, workflow_run_id=%s", run.id)
+
+        AppTaskService._cancel_stopped_external_agents(tenant_id=tenant_id, app_id=app_id, workflow_run_id=run.id)
 
         event = WorkflowFinishStreamResponse(
             task_id=task_id,
@@ -330,6 +333,24 @@ class AppTaskService:
         topic = MessageBasedAppGenerator.get_response_topic(app_mode, run.id)
         topic.publish(json.dumps(event.model_dump(mode="json"), ensure_ascii=False).encode())
         return True
+
+    @staticmethod
+    def _cancel_stopped_external_agents(*, tenant_id: str, app_id: str, workflow_run_id: str) -> None:
+        from extensions.ext_application_services import application_services
+
+        try:
+            external = application_services().external_agents
+            if external.runtime.stop_workflow_run(tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id):
+                external.enqueue()
+        except RuntimeError:
+            # Isolated tests without Flask/application_services skip eager wakeup;
+            # the durable worker execution fence remains the source of truth.
+            logger.debug("Skipping eager external agent cancellation wakeup", exc_info=True)
+        except Exception:
+            logger.exception(
+                "Failed to schedule external agent cancellation for stopped workflow_run_id=%s",
+                workflow_run_id,
+            )
 
     @staticmethod
     def _persist_stopped_history(run: WorkflowRun) -> None:

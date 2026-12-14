@@ -1,8 +1,8 @@
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import StrategyItem from '@/app/components/plugins/plugin-detail-panel/strategy-item'
 import { consoleQuery } from '@/service/console'
+import StrategyItem from './strategy-item'
 
 type Props = {
   detail: PluginDetail

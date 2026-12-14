@@ -776,3 +776,212 @@ func TestPingKeepaliveTimeoutCancelsStalledConnection(t *testing.T) {
 		t.Fatal("tunnel should remain active in grace window after ping timeout")
 	}
 }
+
+func TestDifyctlProxyBearerAuthStripsHeadersAndPreservesPath(t *testing.T) {
+	mgr := NewManager(t.TempDir(), WithGraceWindow(2*time.Second), WithPingKeepalive(0, 0))
+	if err := mgr.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = mgr.Close() }()
+
+	tunnelID, err := mgr.Create()
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	tokenPath, ok := mgr.TokenPath(tunnelID)
+	if !ok {
+		t.Fatal("TokenPath returned false")
+	}
+	tokenBytes, err := os.ReadFile(tokenPath)
+	if err != nil {
+		t.Fatalf("read token: %v", err)
+	}
+	token := strings.TrimSpace(string(tokenBytes))
+
+	var (
+		gotMu         sync.Mutex
+		gotPath       string
+		gotAuthHeader string
+		gotTokHeader  string
+	)
+	readGot := func() (string, string, string) {
+		gotMu.Lock()
+		defer gotMu.Unlock()
+		return gotPath, gotAuthHeader, gotTokHeader
+	}
+	h2Handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMu.Lock()
+		gotPath = r.URL.RequestURI()
+		gotAuthHeader = r.Header.Get("Authorization")
+		gotTokHeader = r.Header.Get(HeaderTunnelToken)
+		gotMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	})
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/tunnels/{id}/stream", func(w http.ResponseWriter, r *http.Request) {
+		_ = mgr.ServeStream(w, r, r.PathValue("id"))
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/v1/tunnels/" + tunnelID + "/stream"
+	cancelWS, wsDone := startTestH2OverWSClient(t, wsURL, h2Handler)
+	defer func() {
+		cancelWS()
+		<-wsDone
+	}()
+
+	udsClient := dialUDSClient(mgr.SocketPath())
+
+	// 1a. Pure Authorization: Bearer <tunnel_token> (without X-Dify-Tunnel-Token) authenticates, preserves path, and strips auth headers.
+	req, _ := http.NewRequest(http.MethodGet, "http://localhost/difyctl/openapi/v1/workspaces?limit=5", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := udsClient.Do(req)
+	if err != nil {
+		t.Fatalf("difyctl bearer request: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	path, authHdr, tokHdr := readGot()
+	if path != "/difyctl/openapi/v1/workspaces?limit=5" {
+		t.Fatalf("forwarded path = %q, want verbatim /difyctl/openapi/v1/workspaces?limit=5", path)
+	}
+	if authHdr != "" || tokHdr != "" {
+		t.Fatalf("expected stripped auth headers on bearer path, got Authorization=%q X-Dify-Tunnel-Token=%q", authHdr, tokHdr)
+	}
+
+	// 1b. X-Dify-Tunnel-Token takes precedence over a differing/invalid Authorization header and both headers are stripped upstream.
+	dualReq, _ := http.NewRequest(http.MethodGet, "http://localhost/difyctl/openapi/v1/workspaces?limit=10", nil)
+	dualReq.Header.Set(HeaderTunnelToken, token)
+	dualReq.Header.Set("Authorization", "Bearer ignored-when-tunnel-header-present")
+	dualResp, err := udsClient.Do(dualReq)
+	if err != nil {
+		t.Fatalf("difyctl dual-header request: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, dualResp.Body)
+	_ = dualResp.Body.Close()
+	if dualResp.StatusCode != http.StatusOK {
+		t.Fatalf("dual-header status = %d, want 200", dualResp.StatusCode)
+	}
+	path, authHdr, tokHdr = readGot()
+	if path != "/difyctl/openapi/v1/workspaces?limit=10" {
+		t.Fatalf("dual-header forwarded path = %q, want verbatim /difyctl/openapi/v1/workspaces?limit=10", path)
+	}
+	if authHdr != "" || tokHdr != "" {
+		t.Fatalf("expected both headers stripped on dual-header path, got Authorization=%q X-Dify-Tunnel-Token=%q", authHdr, tokHdr)
+	}
+
+	// 2. /difyctl/* without token on protected path returns 401 tunnel_unauthorized.
+	unauthReq, _ := http.NewRequest(http.MethodGet, "http://localhost/difyctl/openapi/v1/workspaces", nil)
+	unauthResp, err := udsClient.Do(unauthReq)
+	if err != nil {
+		t.Fatalf("unauth request: %v", err)
+	}
+	_ = unauthResp.Body.Close()
+	if unauthResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauth status = %d, want 401", unauthResp.StatusCode)
+	}
+
+	// 3. Unauthenticated GET /difyctl/openapi/v1/_catalog & /_version route to active tunnel.
+	for _, pubPath := range []string{"/difyctl/openapi/v1/_catalog", "/difyctl/openapi/v1/_version"} {
+		pubReq, _ := http.NewRequest(http.MethodGet, "http://localhost"+pubPath, nil)
+		pubResp, err := udsClient.Do(pubReq)
+		if err != nil {
+			t.Fatalf("public %s request: %v", pubPath, err)
+		}
+		_ = pubResp.Body.Close()
+		if pubResp.StatusCode != http.StatusOK {
+			t.Fatalf("public %s status = %d, want 200", pubPath, pubResp.StatusCode)
+		}
+		if pubGotPath, _, _ := readGot(); pubGotPath != pubPath {
+			t.Fatalf("public path = %q, want %q", pubGotPath, pubPath)
+		}
+	}
+
+	// 4. Invalid token on public metadata path still returns 401.
+	badPubReq, _ := http.NewRequest(http.MethodGet, "http://localhost/difyctl/openapi/v1/_catalog", nil)
+	badPubReq.Header.Set("Authorization", "Bearer wrong-token")
+	badPubResp, err := udsClient.Do(badPubReq)
+	if err != nil {
+		t.Fatalf("bad token public request: %v", err)
+	}
+	_ = badPubResp.Body.Close()
+	if badPubResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("bad token public status = %d, want 401", badPubResp.StatusCode)
+	}
+
+	// 4b. Non-GET on public metadata path without token returns 401.
+	postPubReq, _ := http.NewRequest(http.MethodPost, "http://localhost/difyctl/openapi/v1/_catalog", nil)
+	postPubResp, err := udsClient.Do(postPubReq)
+	if err != nil {
+		t.Fatalf("POST public metadata request: %v", err)
+	}
+	_ = postPubResp.Body.Close()
+	if postPubResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("POST public metadata status = %d, want 401", postPubResp.StatusCode)
+	}
+
+	// 4c. Non-Bearer Authorization header on /difyctl/* returns 401.
+	basicReq, _ := http.NewRequest(http.MethodGet, "http://localhost/difyctl/openapi/v1/_catalog", nil)
+	basicReq.Header.Set("Authorization", "Basic dXNlcjpwYXNz")
+	basicResp, err := udsClient.Do(basicReq)
+	if err != nil {
+		t.Fatalf("Basic auth request: %v", err)
+	}
+	_ = basicResp.Body.Close()
+	if basicResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("Basic auth status = %d, want 401", basicResp.StatusCode)
+	}
+
+	// 5. /agent-stub/* still rejects Authorization: Bearer without X-Dify-Tunnel-Token.
+	stubReq, _ := http.NewRequest(http.MethodGet, "http://localhost/agent-stub/ping", nil)
+	stubReq.Header.Set("Authorization", "Bearer "+token)
+	stubResp, err := udsClient.Do(stubReq)
+	if err != nil {
+		t.Fatalf("agent-stub bearer request: %v", err)
+	}
+	_ = stubResp.Body.Close()
+	if stubResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("agent-stub bearer status = %d, want 401", stubResp.StatusCode)
+	}
+}
+
+func TestDifyctlPublicMetadataReturns503WhenNoTunnelConnected(t *testing.T) {
+	mgr := NewManager(t.TempDir(), WithGraceWindow(2*time.Second), WithPingKeepalive(0, 0))
+	if err := mgr.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = mgr.Close() }()
+
+	// Create a tunnel that has NOT yet attached a WebSocket stream.
+	if _, err := mgr.Create(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	udsClient := dialUDSClient(mgr.SocketPath())
+	req, _ := http.NewRequest(http.MethodGet, "http://localhost/difyctl/openapi/v1/_catalog", nil)
+	resp, err := udsClient.Do(req)
+	if err != nil {
+		t.Fatalf("catalog request: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", resp.StatusCode)
+	}
+	var body struct {
+		Detail struct {
+			Code string `json:"code"`
+		} `json:"detail"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode 503 body: %v", err)
+	}
+	if body.Detail.Code != "tunnel_unavailable" {
+		t.Fatalf("code = %q, want tunnel_unavailable", body.Detail.Code)
+	}
+}

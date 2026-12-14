@@ -9,7 +9,6 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useBoolean } from 'ahooks'
 import { capitalize } from 'es-toolkit/string'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -42,7 +41,7 @@ const ConditionNumberInput = ({
   const searchInputRef = useRef<HTMLInputElement>(null)
   const { t } = useTranslation(['workflowLogic'])
   const [variableSelectorVisible, setVariableSelectorVisible] = useState(false)
-  const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean()
+  const [isFocus, setIsFocus] = useState(false)
 
   const handleSelectVariable = useCallback(
     (valueSelector: ValueSelector) => {
@@ -138,8 +137,8 @@ const ConditionNumberInput = ({
               value={value}
               onChange={(e) => onValueChange(e.target.value)}
               placeholder={t(($) => $['nodes.ifElse.enterValue'], { ns: 'workflowLogic' })}
-              onFocus={setFocus}
-              onBlur={setBlur}
+              onFocus={() => setIsFocus(true)}
+              onBlur={() => setIsFocus(false)}
             />
             {!isFocus && unit && (
               <div className="absolute inset-e-2 top-[50%] translate-y-[-50%] system-sm-regular text-text-tertiary">

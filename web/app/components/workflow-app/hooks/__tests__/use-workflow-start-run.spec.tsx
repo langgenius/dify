@@ -394,4 +394,59 @@ describe('useWorkflowStartRun', () => {
     expect(workflowStore.getState().historyWorkflowData).toEqual(undefined)
     expect(mockHandleRun).not.toHaveBeenCalled()
   })
+
+  it.each([BlockEnum.Code, BlockEnum.Agent])(
+    'shows the checklist instead of opening Chatflow Preview for an invalid %s node',
+    async (type) => {
+      workflowStoreState = createWorkflowStoreState({
+        checklistItems: [
+          {
+            id: 'invalid-node',
+            type,
+            title: 'Invalid node',
+            errorMessages: ['Node configuration is incomplete'],
+            canNavigate: true,
+          },
+        ],
+      })
+      const { result } = renderHook(useStartRun, {
+        resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
+      })
+
+      await act(async () => result.current.handleWorkflowStartRunInChatflow())
+
+      expect(workflowStore.getState()).toMatchObject({
+        checklistOpen: true,
+        showDebugAndPreviewPanel: false,
+        showEnvPanel: true,
+        showChatVariablePanel: true,
+        showGlobalVariablePanel: true,
+      })
+    },
+  )
+
+  it('closes an open Chatflow Preview even when the checklist has errors', async () => {
+    workflowStoreState = createWorkflowStoreState({
+      checklistItems: [
+        {
+          id: 'invalid-node',
+          type: BlockEnum.Code,
+          title: 'Code',
+          errorMessages: ['Node configuration is incomplete'],
+          canNavigate: true,
+        },
+      ],
+      showDebugAndPreviewPanel: true,
+    })
+    const { result } = renderHook(useStartRun, {
+      resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
+    })
+
+    await act(async () => result.current.handleWorkflowStartRunInChatflow())
+
+    expect(workflowStore.getState()).toMatchObject({
+      checklistOpen: false,
+      showDebugAndPreviewPanel: false,
+    })
+  })
 })

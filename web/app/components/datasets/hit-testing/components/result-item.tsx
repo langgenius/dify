@@ -1,7 +1,6 @@
 'use client'
 import type { HitTestingRecord } from '@dify/contracts/api/console/datasets/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean } from 'ahooks'
 import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
@@ -25,7 +24,7 @@ export const ResultItem = memo(({ payload }: ResultItemProps) => {
   const data = segment
   const { position, word_count, content, sign_content, keywords } = data
   const isParentChildRetrieval = !!(child_chunks && child_chunks.length > 0)
-  const [isFold, { toggle: toggleFold }] = useBoolean(false)
+  const [isFold, setIsFold] = useState(false)
 
   const [open, setOpen] = useState(false)
 
@@ -80,7 +79,7 @@ export const ResultItem = memo(({ payload }: ResultItemProps) => {
               )}
               onClick={(e) => {
                 e.stopPropagation()
-                toggleFold()
+                setIsFold((prev) => !prev)
               }}
             >
               <span

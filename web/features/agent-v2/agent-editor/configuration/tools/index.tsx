@@ -11,9 +11,10 @@ import type {
   AgentTool,
 } from '@/features/agent-v2/agent-composer/form-state'
 import type { AgentProviderToolDefaultValue } from '@/features/agent-v2/agent-composer/store-modules/tools'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { memo, useCallback, useId, useMemo, useRef, useState } from 'react'
@@ -31,7 +32,7 @@ import {
 } from '@/features/agent-v2/agent-composer/store-modules/tools'
 import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-editor/feature-flags'
 import { consoleQuery } from '@/service/console'
-import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import {
   createAgentToolProviderCatalog,
   getAgentProviderPluginId,
@@ -255,11 +256,7 @@ function AddToolMenuItem({
           <span className="truncate system-sm-semibold text-text-secondary" title={label}>
             {label}
           </span>
-          {badge && (
-            <span className="shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
-              {badge}
-            </span>
-          )}
+          {badge && <Badge>{badge}</Badge>}
         </span>
         <span className="system-xs-regular text-text-tertiary">{description}</span>
       </span>
@@ -400,7 +397,7 @@ export function AgentTools() {
   const { t } = useTranslation(['agentV2'])
   const readOnly = useAgentOrchestrateReadOnly()
   const setProviderToolCredential = useSetAtom(setProviderToolCredentialAtom)
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
+  const queryClient = useQueryClient()
   const { providerById, resolvedProviderTypes } = useAgentToolProviderCatalog()
   const tools = useAtomValue(agentComposerToolsAtom)
   const selectedTools = useSelectedProviderTools()
@@ -439,8 +436,8 @@ export function AgentTools() {
     [setProviderToolCredential],
   )
   const handlePluginInstalled = useCallback(() => {
-    void invalidateInstalledPluginList(PluginCategoryEnum.tool)
-  }, [invalidateInstalledPluginList])
+    void invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
+  }, [queryClient])
   const visibleTools = useMemo(
     () => (ENABLE_AGENT_CLI_TOOLS ? tools : tools.filter((tool) => tool.kind !== 'cli')),
     [tools],

@@ -1,53 +1,49 @@
 'use client'
 
 import type { LogCustomDateRange } from './log-time-range'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectItemIndicator,
-  SelectItemText,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import Chip from '@/app/components/base/chip'
 import {
   DatePicker,
   DatePickerContent,
+  DatePickerIcon,
   DatePickerLabel,
   DatePickerTrigger,
   DatePickerValue,
 } from '@/app/components/base/date-time-picker/date-picker'
 import { formatToLocalTime } from '@/utils/format'
+import { LogSelectField } from './log-select-field'
 import { logDayjs } from './log-time-range'
 
 type LogTimeSelection<T extends string> = { period: T | 'custom'; customRange?: LogCustomDateRange }
 
-type LogTimeRangePickerProps<T extends string> = {
+type LogTimeRangePickerBaseProps<T extends string> = {
   value: LogTimeSelection<T>
   options: { value: T; label: string }[]
   onChange: (value: LogTimeSelection<T>) => void
   timezone: string
   disabled?: boolean
   allowCustom?: boolean
-} & ({ variant: 'field'; clearedPeriod?: never } | { variant: 'toolbar'; clearedPeriod: T })
+}
 
-export function LogTimeRangePicker<T extends string>({
-  variant,
-  value,
-  options,
-  onChange,
-  timezone,
-  disabled = false,
-  clearedPeriod,
-  allowCustom = true,
-}: LogTimeRangePickerProps<T>) {
+type LogTimeRangePickerProps<T extends string> = LogTimeRangePickerBaseProps<T> &
+  (
+    | {
+        variant: 'field'
+        clearedPeriod?: never
+      }
+    | {
+        variant: 'toolbar'
+        clearedPeriod: T
+      }
+  )
+
+export function LogTimeRangePicker<T extends string>(props: LogTimeRangePickerProps<T>) {
+  const { value, options, onChange, timezone, disabled = false, allowCustom = true } = props
   const { t } = useTranslation(['appLog', 'time'])
   const locale = useLocale()
-  const isField = variant === 'field'
+  const isField = props.variant === 'field'
   const label = t(($) => $['export.timeRange'], { ns: 'appLog' })
   const items = allowCustom
     ? [
@@ -58,10 +54,23 @@ export function LogTimeRangePicker<T extends string>({
   const today = logDayjs().tz(timezone)
   const todayDate = today.format('YYYY-MM-DD')
   const range = allowCustom && value.period === 'custom' ? value.customRange : undefined
-  const dateTriggerClassName = isField ? 'min-w-0 flex-1' : 'h-8 w-auto gap-1 px-2'
+  const dateFieldClassName = isField ? 'flex min-w-0 flex-col gap-2' : 'contents'
+  const dateLabelClassName = isField ? 'system-xs-regular text-text-tertiary' : 'sr-only'
+  const dateTriggerClassName = isField
+    ? 'w-full justify-start gap-1.5 px-2'
+    : 'h-8 w-auto gap-1 px-2'
+  const dateIcon = isField && <DatePickerIcon />
 
   function dateLabel(dateValue: string) {
-    if (isField) return undefined
+    if (isField) {
+      return new Intl.DateTimeFormat(locale, {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        calendar: 'gregory',
+        timeZone: 'UTC',
+      }).format(new Date(dateValue))
+    }
     const date = logDayjs(dateValue)
     return formatToLocalTime(date, locale, date.year() === today.year() ? 'MMM D' : 'MMM D, YYYY')
   }
@@ -82,28 +91,14 @@ export function LogTimeRangePicker<T extends string>({
 
   return (
     <div className={isField ? 'space-y-2' : 'flex flex-wrap items-center gap-2'}>
-      {isField ? (
-        <Select<T | 'custom'>
+      {props.variant === 'field' ? (
+        <LogSelectField<T | 'custom'>
+          label={label}
           value={value.period}
           items={items}
-          onValueChange={(next) => next && selectPeriod(next)}
+          onChange={selectPeriod}
           disabled={disabled}
-        >
-          <div className="flex flex-col gap-1.5">
-            <SelectLabel>{label}</SelectLabel>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-          </div>
-          <SelectContent>
-            {items.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                <SelectItemText>{option.label}</SelectItemText>
-                <SelectItemIndicator />
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
       ) : (
         <Chip
           className={range ? undefined : 'min-w-37.5'}
@@ -115,12 +110,14 @@ export function LogTimeRangePicker<T extends string>({
             name: itemLabel,
           }))}
           onSelect={({ value: nextPeriod }) => selectPeriod(nextPeriod)}
-          onClear={() => selectPeriod(clearedPeriod)}
+          onClear={() => selectPeriod(props.clearedPeriod)}
           disabled={disabled}
         />
       )}
       {range && (
-        <div className="flex min-w-0 items-center gap-2">
+        <div
+          className={isField ? 'grid min-w-0 grid-cols-2 gap-2' : 'flex min-w-0 items-center gap-2'}
+        >
           <DatePicker
             value={range.start}
             maxDate={range.end}
@@ -129,17 +126,22 @@ export function LogTimeRangePicker<T extends string>({
               start && onChange({ period: 'custom', customRange: { ...range, start } })
             }
           >
-            <DatePickerLabel className="sr-only">
-              {t(($) => $['picker.startDate'], { ns: 'time' })}
-            </DatePickerLabel>
-            <DatePickerTrigger className={dateTriggerClassName}>
-              <DatePickerValue>{dateLabel(range.start)}</DatePickerValue>
-            </DatePickerTrigger>
+            <div className={dateFieldClassName}>
+              <DatePickerLabel className={dateLabelClassName}>
+                {t(($) => $[isField ? 'picker.from' : 'picker.startDate'], { ns: 'time' })}
+              </DatePickerLabel>
+              <DatePickerTrigger className={dateTriggerClassName}>
+                {dateIcon}
+                <DatePickerValue>{dateLabel(range.start)}</DatePickerValue>
+              </DatePickerTrigger>
+            </div>
             <DatePickerContent />
           </DatePicker>
-          <span aria-hidden="true" className="text-text-tertiary">
-            –
-          </span>
+          {!isField && (
+            <span aria-hidden="true" className="text-text-tertiary">
+              –
+            </span>
+          )}
           <DatePicker
             value={range.end}
             minDate={range.start}
@@ -149,12 +151,15 @@ export function LogTimeRangePicker<T extends string>({
               end && onChange({ period: 'custom', customRange: { ...range, end } })
             }
           >
-            <DatePickerLabel className="sr-only">
-              {t(($) => $['picker.endDate'], { ns: 'time' })}
-            </DatePickerLabel>
-            <DatePickerTrigger className={dateTriggerClassName}>
-              <DatePickerValue>{dateLabel(range.end)}</DatePickerValue>
-            </DatePickerTrigger>
+            <div className={dateFieldClassName}>
+              <DatePickerLabel className={dateLabelClassName}>
+                {t(($) => $[isField ? 'picker.to' : 'picker.endDate'], { ns: 'time' })}
+              </DatePickerLabel>
+              <DatePickerTrigger className={dateTriggerClassName}>
+                {dateIcon}
+                <DatePickerValue>{dateLabel(range.end)}</DatePickerValue>
+              </DatePickerTrigger>
+            </div>
             <DatePickerContent />
           </DatePicker>
         </div>

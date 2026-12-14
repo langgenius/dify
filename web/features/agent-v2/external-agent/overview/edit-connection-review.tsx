@@ -1,29 +1,26 @@
 import type { ExternalAgentVerificationResponse } from '@dify/contracts/api/console/external-agents/types.gen'
+import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
+import { useExternalConnectionWarningLabels } from './connection-warning-labels'
 import { EditConnectionApps } from './edit-connection-apps'
 
 export function EditConnectionReview({
   agentId,
   review,
   verified,
+  className,
 }: {
   agentId: string
   review: ExternalAgentVerificationResponse
-  verified: boolean
+  verified?: boolean
+  className?: string
 }) {
   const { t } = useTranslation(['agentRoster'])
-  const labels: Record<string, string> = {
-    input_modes_narrowed: t(($) => $['external.connection.warnings.inputModesNarrowed']),
-    output_modes_narrowed: t(($) => $['external.connection.warnings.outputModesNarrowed']),
-    streaming_removed: t(($) => $['external.connection.warnings.streamingRemoved']),
-    auth_requirements_changed: t(($) => $['external.connection.warnings.authenticationChanged']),
-    traceability_removed: t(($) => $['external.connection.warnings.traceabilityRemoved']),
-    agent_info_changed: t(($) => $['external.connection.warnings.agentInfoChanged']),
-    skills_changed: t(($) => $['external.connection.warnings.skillsChanged']),
-  }
-  const { technical, business } = review.warnings
+  const labels = useExternalConnectionWarningLabels()
+  const { technical } = review.warnings
+  const business = review.warnings.business.filter((warning) => warning !== 'agent_info_changed')
   return (
-    <section className="space-y-2.5 border-t border-divider-subtle pt-4">
+    <section className={cn('space-y-2.5', className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="system-md-semibold text-text-primary">
           {t(($) => $['external.connection.changes'])}
@@ -43,7 +40,7 @@ export function EditConnectionReview({
               <li key={warning} className="flex items-start gap-2">
                 <span
                   aria-hidden
-                  className="i-ri-error-warning-line size-4 shrink-0 text-text-warning-secondary"
+                  className="mt-px i-ri-error-warning-line size-4 shrink-0 text-text-warning-secondary"
                 />
                 <div className="min-w-0 space-y-0.5">
                   <p className="system-sm-medium text-text-primary">{labels[warning] ?? warning}</p>

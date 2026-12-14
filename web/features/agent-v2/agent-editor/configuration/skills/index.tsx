@@ -7,13 +7,14 @@ import type {
 import type { UIEvent } from 'react'
 import type { AgentOrchestrateAddActionOptions } from '../add-actions-context'
 import type { AgentSkill } from '@/features/agent-v2/agent-composer/form-state'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
 import { noop } from 'es-toolkit/function'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -71,11 +72,7 @@ function AgentSkillAddMenuItem({
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate system-sm-medium text-text-secondary">{label}</span>
-          {badge && (
-            <span className="shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.5 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
-              {badge}
-            </span>
-          )}
+          {badge && <Badge>{badge}</Badge>}
         </span>
         <span className="line-clamp-2 system-xs-regular text-text-tertiary">{description}</span>
       </span>
@@ -171,12 +168,7 @@ function WorkspaceSkillPreview({ skill }: { skill?: SkillResponse }) {
       {!!skill.tags?.length && (
         <div className="flex flex-wrap gap-1">
           {skill.tags.slice(0, 5).map((tag) => (
-            <span
-              key={tag}
-              className="rounded-[5px] border border-divider-subtle bg-components-badge-bg-dimm px-1.5 py-0.5 system-2xs-medium-uppercase text-text-tertiary"
-            >
-              {tag}
-            </span>
+            <Badge key={tag}>{tag}</Badge>
           ))}
         </div>
       )}
@@ -204,7 +196,7 @@ function WorkspaceSkillSelector({
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
   const [previewSkillId, setPreviewSkillId] = useState<string | undefined>(undefined)
   const selectorRef = useRef<HTMLDivElement>(null)
-  const debouncedKeyword = useDebounce(keyword.trim(), { wait: 300 })
+  const debouncedKeyword = useDebouncedValue(keyword.trim(), 300)
   const { data: tagList = [] } = useQuery(
     consoleQuery.tags.get.queryOptions({
       input: {

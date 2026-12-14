@@ -11,12 +11,12 @@ import {
   isAppAccessError,
   trialAppAccessErrorAtom,
 } from '@/features/app-access-error/state'
-import { markAppDeletionFailed, markAppDeletionStarted } from '../app-deletion'
+import { markAppDeletionFailed, markAppDeletionStarted } from '@/service/app-deletion'
 // oxlint-disable-next-line no-restricted-imports -- This integration spec exercises public WebApp transport error handling.
-import { request } from '../base'
-import { consoleClient } from '../console'
-import { isErrorHandled } from '../handled-error'
-import * as webAppAuth from '../webapp-auth'
+import { request } from '@/service/base'
+import { consoleClient } from '@/service/console'
+import { isErrorHandled } from '@/service/handled-error'
+import * as webAppAuth from '@/service/webapp-auth'
 
 const refreshAccessTokenOrReLogin = vi.hoisted(() => vi.fn())
 

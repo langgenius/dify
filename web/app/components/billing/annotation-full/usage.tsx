@@ -4,7 +4,7 @@ import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { getCountQuota } from '../quota'
-import UsageInfo from '../usage-info'
+import { UsageInfo } from '../usage-info'
 
 type Props = {
   className?: string

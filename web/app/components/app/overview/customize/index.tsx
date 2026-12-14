@@ -2,6 +2,7 @@
 
 import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -89,9 +90,9 @@ export function CustomizeDialog({
         </DialogHeader>
         <DialogBody>
           <div className="w-full rounded-lg border-[0.5px] border-components-panel-border px-6 py-5">
-            <span className="inline-flex shrink-0 rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
+            <Badge tone="accent" size="xs">
               {t(($) => $[`${prefixCustomize}.way`], { ns: 'appOverview' })} 1
-            </span>
+            </Badge>
             <p className="my-2 system-sm-medium text-text-secondary">
               {t(($) => $[`${prefixCustomize}.way1.name`], { ns: 'appOverview' })}
             </p>
@@ -158,9 +159,9 @@ export function CustomizeDialog({
             </div>
           </div>
           <div className="mt-4 w-full rounded-lg border-[0.5px] border-components-panel-border px-6 py-5">
-            <span className="inline-flex shrink-0 rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
+            <Badge tone="accent" size="xs">
               {t(($) => $[`${prefixCustomize}.way`], { ns: 'appOverview' })} 2
-            </span>
+            </Badge>
             <p className="my-2 system-sm-medium text-text-secondary">
               {t(($) => $[`${prefixCustomize}.way2.name`], { ns: 'appOverview' })}
             </p>

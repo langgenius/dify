@@ -22,10 +22,15 @@ from pydantic_ai.messages import (
 )
 
 from clients.agent_backend import AgentBackendRunEventAdapter, AgentBackendStreamInternalEvent
+from configs import dify_config
+from configs.feature import WorkflowConfig
 from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_entities import EmojiIconDict
+from core.workflow.nodes.agent_v2 import tool_activity
 from core.workflow.nodes.agent_v2.tool_activity import (
     _TOOL_FIELD_LIMIT,
     ActivityStatus,
+    FinishStatus,
     WorkflowAgentToolActivityProjector,
 )
 
@@ -326,7 +331,7 @@ def test_start_then_result_emits_matching_snapshots_with_full_fields() -> None:
     assert json.loads(activity.data.tool_input) == {"command": "ls -la"}
     assert activity.data.tool_output == ""
     assert activity.data.node_title == "Research agent"
-    assert activity.metadata == {"agent_node_version": "2", "kind": "tool"}
+    assert activity.metadata.model_dump() == {"agent_node_version": "2", "kind": "tool"}
 
     finished = projector.handle(_tool_result("call-1", content="a.txt\nb.txt"))
     assert len(finished) == 1
@@ -848,3 +853,593 @@ def test_retried_tool_return_through_adapter_fails_call() -> None:
     assert [a.status for a in activities] == ["running", "failed"]
     assert activities[1].error == "command must be a string"
     assert activities[1].data.tool_output == ""
+
+
+def test_action_logs_are_redacted_in_call_order_without_changing_stream_snapshots() -> None:
+    """Reverse completions and nested JSON must not reorder calls or leak credentials."""
+    projector = _projector()
+    projector.handle(_tool_call("a", args={"headers": {"Authorization": "Bearer private"}, "query": "weather"}))
+    projector.handle(_tool_call("b"))
+    projector.handle(_tool_result("b", content="second"))
+    (live,) = projector.handle(_tool_result("a", content='{"api_key":"private","result":"first"}', outcome="failure"))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {"attempt": 1}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    first, second = logs
+    assert first["message_id"] == "run-1:a"
+    assert first["status"] == "failed"
+    assert first["metadata"]["attempt"] == 1
+    assert json.loads(first["data"]["tool_input"])["query"] == "weather"
+    assert json.loads(first["data"]["tool_output"])["result"] == "first"
+    assert first["error"] == first["data"]["tool_output"]
+    assert second["message_id"] == "run-1:b"
+    assert second["data"]["tool_output"] == "second"
+    assert "private" not in json.dumps(metadata)
+    assert "private" in live.data.tool_input
+
+
+def test_action_log_budget_applies_across_attempts() -> None:
+    """Multiple runs must share a bounded history even when outputs are large."""
+    metadata = {}
+    for attempt in range(2):
+        projector = _projector()
+        for index in range(32):
+            projector.handle(_tool_result(str(index), run_id=str(attempt), content="x" * 16384))
+        projector.finish("succeeded")
+        projector.append_action_logs(metadata)
+    assert metadata["action_logs_truncated"] is True
+    assert 0 < len(json.dumps(metadata["action_logs"])) <= 256 * 1024
+    assert metadata["action_logs"][0]["message_id"] == "0:0"
+
+
+def test_action_logs_redact_prefixed_headers_and_quoted_credentials_in_errors() -> None:
+    """Header aliases and JSON inside diagnostic text must be safe in both persisted error fields."""
+    projector = _projector()
+    headers = {"X-API-Key": "private", "Proxy-Authorization": "private", "X_ApiKey": "private", "Accept": "text/plain"}
+    projector.handle(_tool_call("a", args={"headers": headers}))
+    error = """HTTP error: {"password":"private"}
+details: 'X-Api-Key' = 'private'"""
+    projector.handle(_tool_result("a", content=error, outcome="failure"))
+    projector.finish("failed")
+    metadata = {}
+    projector.append_action_logs(metadata)
+    (action,) = metadata["action_logs"]
+    stored_headers = json.loads(action["data"]["tool_input"])["headers"]
+    assert stored_headers == {
+        **headers,
+        "X-API-Key": "[REDACTED]",
+        "Proxy-Authorization": "[REDACTED]",
+        "X_ApiKey": "[REDACTED]",
+    }
+    assert action["error"].startswith("HTTP error:")
+    assert action["error"] == action["data"]["tool_output"]
+    assert "private" not in json.dumps(metadata)
+
+
+def test_action_log_long_key_like_text_is_preserved() -> None:
+    """Repeated key fragments without assignments must be handled in a single scan."""
+    projector = _projector()
+    text = "token-" * 2500
+    projector.handle(_tool_result("a", content=text))
+    projector.finish("succeeded")
+    metadata = {}
+    projector.append_action_logs(metadata)
+    assert metadata["action_logs"][0]["data"]["tool_output"] == text
+
+
+def test_action_log_limits_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Positive limits are read from the environment and invalid limits fail validation."""
+    monkeypatch.setenv("AGENT_V2_ACTION_LOG_MAX_BYTES", "4096")
+    monkeypatch.setenv("AGENT_V2_ACTION_LOG_MAX_COUNT", "3")
+    settings = WorkflowConfig()
+    assert settings.AGENT_V2_ACTION_LOG_MAX_BYTES == 4096
+    assert settings.AGENT_V2_ACTION_LOG_MAX_COUNT == 3
+    monkeypatch.setenv("AGENT_V2_ACTION_LOG_MAX_COUNT", "0")
+    with pytest.raises(ValueError, match="AGENT_V2_ACTION_LOG_MAX_COUNT"):
+        WorkflowConfig()
+
+
+def test_action_log_stored_size_budget_and_retry_priority(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Chinese text fits at its stored, escaped size, then yields space to a later failure across attempts."""
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", 2400)
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_COUNT", 2)
+    metadata = {}
+    first = _projector()
+    first.handle(_tool_result("a", content="中文" * 160))
+    first.append_action_logs(metadata)
+    assert metadata["action_logs"][0]["data"]["tool_output"] == "中文" * 160
+    assert "action_logs_truncated" not in metadata
+    second = _projector()
+    second.handle(_tool_result("b", run_id="retry", content="timeout", outcome="failure"))
+    second.handle(_tool_result("c", run_id="retry"))
+    second.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert [row["message_id"] for row in logs] == ["run-1:a", "retry:b"]
+    assert logs[1]["status"] == "failed"
+    assert logs[1]["error"] == "timeout"
+    assert metadata["action_logs_truncated"] is True
+    assert len(json.dumps(logs)) <= 2400
+
+
+def test_action_log_budget_counts_escaped_non_ascii_as_stored() -> None:
+    """Text that fits in raw UTF-8 but not once escaped for storage is cut."""
+    content = "中文" * 160
+    projector = _projector()
+    projector.handle(_tool_result("a", content=content))
+    probe: dict[str, object] = {}
+    projector.append_action_logs(probe)
+    stored = json.dumps(probe["action_logs"])
+    utf8 = len(json.dumps(probe["action_logs"], ensure_ascii=False).encode())
+    assert utf8 < len(stored)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", utf8)
+        metadata: dict[str, object] = {}
+        projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert (action["data"]["tool_output"], action["data"]["tool_output_truncated"]) == ("", True)
+    assert len(json.dumps(logs)) <= utf8
+
+
+def test_action_log_large_error_preserves_other_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep all summaries and valid UTF-8 prefixes even with JSON escaping and very long errors."""
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", 1200)
+    metadata = {}
+    for index in range(3):
+        projector = _projector()
+        projector.handle(_tool_result(str(index), content='错"误' * 2000, outcome="failure"))
+        projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert len(logs) == 3
+    assert all(row["error"].startswith("错") and row["label"] == "shell_run" for row in logs)
+    assert len(json.dumps(logs)) <= 1200
+    assert metadata["action_logs_truncated"] is True
+
+
+@pytest.mark.parametrize("limit", [1, 2, 32])
+def test_action_log_budget_smaller_than_one_summary(monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
+    """An unrepresentable call must be omitted without dropping unrelated metadata."""
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", limit)
+    projector = _projector()
+    projector.handle(_tool_result("a"))
+    metadata = {"attempt": 1}
+    projector.append_action_logs(metadata)
+    assert metadata == {"attempt": 1, "action_logs_truncated": True}
+
+
+def test_action_logs_preserve_bracketed_text_and_token_metrics() -> None:
+    """Non-JSON text starting with brackets or token counts must stay readable while redacting secrets."""
+    projector = _projector()
+    projector.handle(_tool_call("a", args={"script": "[ -f a.txt ] && echo ok", "api_key": "private"}))
+    error = (
+        "[ERROR] max_tokens=4096 exceeded context window\n"
+        "[INFO] Authorization: Bearer private\n"
+        "token bearer\n"
+        "failed to complete"
+    )
+    projector.handle(_tool_result("a", content=error, outcome="failure"))
+    projector.finish("failed")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    stored_input = json.loads(action["data"]["tool_input"])
+    assert stored_input == {"script": "[ -f a.txt ] && echo ok", "api_key": "[REDACTED]"}
+    assert "[ERROR] max_tokens=4096 exceeded context window" in action["error"]
+    assert "[INFO] Authorization:[REDACTED]" in action["error"]
+    assert "token bearer\nfailed to complete" in action["error"]
+    assert "private" not in json.dumps(metadata)
+
+
+def test_action_logs_preserve_oversized_json_and_redact_malformed_json() -> None:
+    """Oversized JSON payloads must keep redacted prefixes instead of being replaced by a placeholder."""
+    projector = _projector()
+    (live_call,) = projector.handle(
+        _tool_call("a", args={"api_key": "private", "payload": "a" * (_TOOL_FIELD_LIMIT + 100)})
+    )
+    oversized_output = json.dumps({"secret": "private", "items": "b" * (_TOOL_FIELD_LIMIT + 100)})
+    projector.handle(_tool_result("a", content=oversized_output))
+    projector.handle(_tool_call("b", args={"note": "[2026-12-08] done"}))
+    projector.handle(_tool_result("b", content='{"password":"private", broken'))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    first, second = logs
+    assert '"api_key": "[REDACTED]"' in first["data"]["tool_input"]
+    assert '"payload": "aaaa' in first["data"]["tool_input"]
+    assert len(first["data"]["tool_input"]) == _TOOL_FIELD_LIMIT
+    assert '"secret": "[REDACTED]"' in first["data"]["tool_output"]
+    assert '"items": "bbbb' in first["data"]["tool_output"]
+    assert len(first["data"]["tool_output"]) == _TOOL_FIELD_LIMIT
+    assert json.loads(second["data"]["tool_input"]) == {"note": "[2026-12-08] done"}
+    assert second["data"]["tool_output"] == '{"password":[REDACTED]'
+    assert "private" not in json.dumps(metadata)
+    assert "private" in live_call.data.tool_input
+
+
+def _clock(monkeypatch: pytest.MonkeyPatch, *readings: float) -> None:
+    """Allow exactly the given monotonic readings so an extra reading fails the test."""
+    monkeypatch.setattr(tool_activity, "monotonic", iter(readings).__next__)
+
+
+def _not_executed_metadata() -> JsonValue:
+    return {
+        "dify_tool_call_limit": {
+            "tool_identity": "operation",
+            "limit": 1,
+            "used": 1,
+            "execution_status": "not_executed",
+            "reason": "call_limit_reached",
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    ("result", "status"),
+    [
+        pytest.param(_tool_result("a", content="ok"), "succeeded", id="succeeded"),
+        pytest.param(_tool_result("a", content="boom", outcome="failure"), "failed", id="failed"),
+        pytest.param(_retry_result("a"), "failed", id="retry-prompt"),
+        pytest.param(_tool_result("a", metadata=_not_executed_metadata()), "not_executed", id="not-executed"),
+    ],
+)
+def test_elapsed_time_is_recorded_only_on_the_terminal_snapshot(
+    monkeypatch: pytest.MonkeyPatch, result: AgentBackendStreamInternalEvent, status: str
+) -> None:
+    """Duration runs from the first event seen for a call to its terminal status, in seconds."""
+    _clock(monkeypatch, 5.0, 6.23456)
+    projector = _projector()
+    (running,) = projector.handle(_tool_call("a"))
+    (terminal,) = projector.handle(result)
+    assert running.metadata.elapsed_time is None
+    assert "elapsed_time" not in running.metadata.model_dump(mode="json")
+    assert terminal.status == status
+    assert terminal.metadata.elapsed_time == 1.235
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    assert logs[0]["metadata"] == {"agent_node_version": "2", "kind": "tool", "elapsed_time": 1.235, "attempt": 0}
+
+
+def test_elapsed_time_starts_at_the_early_preview_and_is_not_restamped() -> None:
+    """Promotion to running keeps the start time, and duplicate results keep the first duration."""
+    projector = _projector()
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        _clock(monkeypatch, 1.0, 4.5)
+        projector.handle(_part_start("a"))
+        projector.handle(_tool_call("a"))
+        (terminal,) = projector.handle(_tool_result("a"))
+        assert projector.handle(_tool_result("a")) == []
+    assert terminal.metadata.elapsed_time == 3.5
+
+
+@pytest.mark.parametrize("finish_status", ["failed", "cancelled"])
+def test_elapsed_time_is_recorded_when_finish_closes_unfinished_calls(
+    monkeypatch: pytest.MonkeyPatch, finish_status: FinishStatus
+) -> None:
+    _clock(monkeypatch, 2.0, 2.0004)
+    projector = _projector()
+    projector.handle(_tool_call("a"))
+    (closed,) = projector.finish(finish_status)
+    assert closed.status == finish_status
+    assert closed.metadata.elapsed_time == 0.0
+
+
+def test_unmatched_result_has_zero_elapsed_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A result without a seen call starts and ends at the same event."""
+    _clock(monkeypatch, 7.0, 7.0)
+    (terminal,) = _projector().handle(_tool_result("orphan"))
+    assert terminal.metadata.elapsed_time == 0.0
+
+
+def test_prepared_icons_appear_on_every_snapshot_and_in_history() -> None:
+    """Icons are frozen at preparation, keyed by tool name, and absent for tools without one."""
+    icons: dict[str, str | EmojiIconDict] = {
+        "search": {"background": "#FFEAD5", "content": "🔍"},
+        "shell_run": "https://console.example.com/icon.svg",
+    }
+    projector = WorkflowAgentToolActivityProjector(
+        node_id="agent-node", node_execution_id="exec-1", node_title="Research agent", tool_icons=icons
+    )
+    icons["search"] = "changed after prepare"
+    (running,) = projector.handle(_tool_call("a", tool_name="search"))
+    (succeeded,) = projector.handle(_tool_result("a", tool_name="search"))
+    (failed,) = projector.handle(_tool_result("b", content="boom", outcome="failure"))
+    (unknown,) = projector.handle(_tool_call("c", tool_name="unknown"))
+    (not_executed,) = projector.handle(_tool_result("d", tool_name="search", metadata=_not_executed_metadata()))
+    assert running.metadata.icon == succeeded.metadata.icon == {"background": "#FFEAD5", "content": "🔍"}
+    assert not_executed.metadata.icon == {"background": "#FFEAD5", "content": "🔍"}
+    assert failed.metadata.icon == "https://console.example.com/icon.svg"
+    assert unknown.metadata.icon is None
+    assert "icon" not in unknown.metadata.model_dump(mode="json")
+    projector.finish("failed")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    assert [log["metadata"].get("icon") for log in logs] == [
+        {"background": "#FFEAD5", "content": "🔍"},
+        "https://console.example.com/icon.svg",
+        None,
+        {"background": "#FFEAD5", "content": "🔍"},
+    ]
+    assert "icon" not in logs[2]["metadata"]
+
+
+@pytest.mark.parametrize(
+    ("args", "content", "input_truncated", "output_truncated"),
+    [
+        pytest.param({"q": "x"}, "x" * _TOOL_FIELD_LIMIT, False, False, id="at-limit"),
+        pytest.param({"q": "x" * _TOOL_FIELD_LIMIT}, "y" * (_TOOL_FIELD_LIMIT + 1), True, True, id="over-limit"),
+        pytest.param({"q": "x"}, json.dumps({"rows": ["y" * _TOOL_FIELD_LIMIT]}), False, True, id="oversized-json"),
+    ],
+)
+def test_field_limit_marks_truncated_fields_live_and_in_history(
+    args: dict[str, object], content: str, input_truncated: bool, output_truncated: bool
+) -> None:
+    """Only fields the 16K limit actually shortened carry a marker; complete fields carry none."""
+    projector = _projector()
+    (running,) = projector.handle(_tool_call("a", args=args))
+    (finished,) = projector.handle(_tool_result("a", content=content))
+    live = finished.data.model_dump(mode="json")
+    assert running.data.tool_input_truncated is input_truncated
+    assert live.get("tool_input_truncated", False) is input_truncated
+    assert live.get("tool_output_truncated", False) is output_truncated
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert action["data"].get("tool_input_truncated", False) is input_truncated
+    assert action["data"].get("tool_output_truncated", False) is output_truncated
+    assert len(action["data"]["tool_output"]) <= _TOOL_FIELD_LIMIT
+    if not output_truncated:
+        assert "tool_output_truncated" not in action["data"]
+        assert action["data"]["tool_output"] == content
+
+
+def test_history_marks_output_that_grows_past_the_field_limit_after_redaction() -> None:
+    """Compact JSON within the live limit can exceed it once redacted and re-serialized."""
+    content = json.dumps({"api_key": "k", "items": ["v"] * (_TOOL_FIELD_LIMIT // 5)}, separators=(",", ":"))
+    assert len(content) <= _TOOL_FIELD_LIMIT
+    projector = _projector()
+    (finished,) = projector.handle(_tool_result("a", content=content))
+    assert finished.data.tool_output_truncated is False
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert action["data"]["tool_output_truncated"] is True
+    assert len(action["data"]["tool_output"]) == _TOOL_FIELD_LIMIT
+
+
+def test_budget_empties_unfit_inputs_and_outputs_and_marks_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Budget-cut details become empty with a marker, and markers count toward the limit."""
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", 2048)
+    _clock(monkeypatch, 0.0, 1.5, 2.0, 2.25, 3.0, 3.0)
+    projector = WorkflowAgentToolActivityProjector(
+        node_id="agent-node",
+        node_execution_id="exec-1",
+        node_title="Research agent",
+        tool_icons={"shell_run": {"background": "#FFEAD5", "content": "🐚"}},
+    )
+    projector.handle(_tool_call("ok", args={"q": "small"}))
+    projector.handle(_tool_result("ok", content=json.dumps({"rows": ["r" * 50] * 40})))
+    projector.handle(_tool_call("bad", args={"q": "i" * 3000}))
+    projector.handle(_retry_result("bad", content="E" * 100))
+    projector.handle(_tool_result("skipped", metadata=_not_executed_metadata()))
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    ok, bad, skipped = logs
+
+    assert metadata["action_logs_truncated"] is True
+    assert len(json.dumps([ok, bad, skipped])) <= 2048
+    assert all("elapsed_time" in log["metadata"] and "icon" in log["metadata"] for log in (ok, bad, skipped))
+    assert ok["data"]["tool_input"] == '{"q": "small"}'
+    assert "tool_input_truncated" not in ok["data"]
+    assert (ok["data"]["tool_output"], ok["data"]["tool_output_truncated"]) == ("", True)
+    assert (bad["data"]["tool_input"], bad["data"]["tool_input_truncated"]) == ("", True)
+    assert bad["status"] == "failed"
+    assert bad["error"] == "E" * 100
+    assert "tool_output_truncated" not in bad["data"]
+    assert skipped["status"] == "not_executed"
+    assert skipped["data"]["tool_output"] == "file.txt"
+    assert "tool_output_truncated" not in skipped["data"]
+
+
+def test_budget_markers_survive_rebalancing_across_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A retry can push an earlier full output out; the earlier call then records the cut."""
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", 1200)
+    metadata: dict[str, object] = {"attempt": 0}
+    first = _projector()
+    first.handle(_tool_result("a", content="a" * 400))
+    first.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (saved,) = logs
+    assert saved["data"]["tool_output"] == "a" * 400
+    assert "tool_output_truncated" not in saved["data"]
+
+    metadata["attempt"] = 1
+    second = _projector()
+    second.handle(_tool_result("b", run_id="retry", content="b" * 400))
+    second.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    earlier, retry = logs
+    assert [earlier["metadata"]["attempt"], retry["metadata"]["attempt"]] == [0, 1]
+    assert (earlier["data"]["tool_output"], earlier["data"]["tool_output_truncated"]) == ("", True)
+    assert retry["data"]["tool_output"] == "b" * 400
+    assert "tool_output_truncated" not in retry["data"]
+    assert metadata["action_logs_truncated"] is True
+    assert len(json.dumps([earlier, retry])) <= 1200
+
+
+def test_budget_fits_every_limit_including_markers_icons_and_durations(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every retained call fits once markers are added, and each detail is either whole or emptied and marked."""
+    payloads = [("a", "x" * 120), ("b", "y" * 90), ("c", "z" * 60)]
+    for limit in range(200, 1600, 3):
+        monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", limit)
+        projector = WorkflowAgentToolActivityProjector(
+            node_id="agent-node",
+            node_execution_id="exec-1",
+            node_title="Research agent",
+            tool_icons={"shell_run": "https://console.example.com/icon.svg"},
+        )
+        for call_id, text in payloads:
+            projector.handle(_tool_call(call_id, args={"q": text}))
+            projector.handle(_tool_result(call_id, content=text))
+        metadata: dict[str, object] = {}
+        projector.append_action_logs(metadata)
+        logs = metadata.get("action_logs", [])
+        assert isinstance(logs, list)
+        assert len(json.dumps(logs)) <= limit, limit
+        for log, (_, text) in zip(logs, payloads, strict=False):
+            assert log["data"]["tool_output"] in ("", text)
+            assert log["data"].get("tool_output_truncated", False) is (log["data"]["tool_output"] == "")
+            assert log["data"].get("tool_input_truncated", False) is (log["data"]["tool_input"] == "")
+
+
+def test_action_logs_keep_token_usage_counters_in_json_while_redacting_credentials() -> None:
+    """Allowlisted usage keys stay readable in decoded JSON; real token and key fields are still withheld."""
+    projector = _projector()
+    projector.handle(_tool_call("a", args={"max_tokens": 100, "api_key_v2": "private"}))
+    projector.handle(
+        _tool_result(
+            "a",
+            content=json.dumps({"max_tokens": 100, "usage": {"total_tokens": 5}, "auth": {"access_token": "private"}}),
+        )
+    )
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert json.loads(action["data"]["tool_input"]) == {"max_tokens": 100, "api_key_v2": "[REDACTED]"}
+    assert json.loads(action["data"]["tool_output"]) == {
+        "max_tokens": 100,
+        "usage": {"total_tokens": 5},
+        "auth": {"access_token": "[REDACTED]"},
+    }
+    assert "private" not in json.dumps(metadata)
+
+
+@pytest.mark.parametrize(
+    "key", ["privateKey", "private_key", "passwd", "cookies", "access_key", "AWS_ACCESS_KEY_ID", "X-Api-Key"]
+)
+def test_action_logs_redact_additional_credential_keys(key: str) -> None:
+    projector = _projector()
+    projector.handle(_tool_call("a", args={key: "private", "tokenizer": "cl100k", "max_tokens": 10}))
+    projector.handle(_tool_result("a", content=f"{key}=private\nmax_tokens=10"))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert json.loads(action["data"]["tool_input"]) == {key: "[REDACTED]", "tokenizer": "cl100k", "max_tokens": 10}
+    assert action["data"]["tool_output"] == f"{key}=[REDACTED]\nmax_tokens=10"
+
+
+def test_action_logs_redact_sensitive_name_value_pairs_only() -> None:
+    """A header list hides values whose name is a credential and keeps ordinary headers readable."""
+    headers = [
+        {"name": "X-Api-Key", "value": "private"},
+        {"key": "Authorization", "value": "private"},
+        {"name": "Accept", "value": "application/json"},
+        {"name": "tokenizer", "value": "cl100k"},
+    ]
+    projector = _projector()
+    projector.handle(_tool_call("a", args={"headers": headers}))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert json.loads(action["data"]["tool_input"])["headers"] == [
+        {"name": "X-Api-Key", "value": "[REDACTED]"},
+        {"key": "Authorization", "value": "[REDACTED]"},
+        {"name": "Accept", "value": "application/json"},
+        {"name": "tokenizer", "value": "cl100k"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("connect postgres://admin:hunter2@db/x", "connect postgres://admin:[REDACTED]@db/x"),
+        ("curl -u admin:hunter2 https://api.example.com", "curl -u admin:[REDACTED] https://api.example.com"),
+        ("curl --user=admin:hunter2 x", "curl --user=admin:[REDACTED] x"),
+        ("curl https://api.example.com/v1:run", "curl https://api.example.com/v1:run"),
+    ],
+)
+def test_action_logs_redact_passwords_in_urls_and_user_flags(text: str, expected: str) -> None:
+    projector = _projector()
+    projector.handle(_tool_call("a", args={"script": text}))
+    projector.handle(_tool_result("a", content=text))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert json.loads(action["data"]["tool_input"]) == {"script": expected}
+    assert action["data"]["tool_output"] == expected
+
+
+def _nested(levels: int) -> dict[str, object]:
+    value: dict[str, object] = {"leaf": "v"}
+    for _ in range(levels):
+        value = {"child": value}
+    return value
+
+
+@pytest.mark.parametrize(("levels", "truncated"), [(12, False), (20, True)])
+def test_history_marks_fields_cut_by_the_nesting_depth_limit(levels: int, truncated: bool) -> None:
+    projector = _projector()
+    projector.handle(_tool_call("a", args=_nested(levels)))
+    projector.handle(_tool_result("a", content=json.dumps(_nested(levels))))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    for key in ("tool_input", "tool_output"):
+        assert ('"[truncated]"' in action["data"][key]) is truncated
+        assert action["data"].get(f"{key}_truncated", False) is truncated
+
+
+def test_history_keeps_json_strings_as_strings() -> None:
+    """Embedded JSON text is redacted in place without becoming an object; unchanged text keeps its form."""
+    projector = _projector()
+    projector.handle(
+        _tool_call("a", args={"body": '{"a":1}', "auth": '{"password":"private","user":"u"}', "note": "[1,2]"})
+    )
+    projector.handle(_tool_result("a", content='{"a":1,"b":[1,2]}'))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    stored_input = json.loads(action["data"]["tool_input"])
+    assert stored_input["body"] == '{"a":1}'
+    assert stored_input["note"] == "[1,2]"
+    assert isinstance(stored_input["auth"], str)
+    assert json.loads(stored_input["auth"]) == {"password": "[REDACTED]", "user": "u"}
+    assert action["data"]["tool_output"] == '{"a":1,"b":[1,2]}'
+    assert "private" not in json.dumps(metadata)

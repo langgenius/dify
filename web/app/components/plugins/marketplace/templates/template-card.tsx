@@ -2,8 +2,7 @@
 
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean } from 'ahooks'
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import AppIcon from '@/app/components/base/app-icon'
 import Partner from '@/app/components/plugins/base/badges/partner'
 import {
@@ -28,24 +27,24 @@ export default function TemplateCard({ template, className, partnerText }: Templ
   const navigation = useMarketplaceDetailNavigation()
   const externalHref = navigation.templateHref(template)
   const templateDetailRoute = useOptionalTemplateDetailRoute()
-  const [isDetailOpen, { setTrue: showDetail, setFalse: hideDetail }] = useBoolean(false)
+  const [isDetailOpen, setIsDetailOpen] = useState(false)
   const publisher =
     template.publisher_handle || template.publisher_unique_handle || template.creator_email || ''
   const dependencies = template.deps_plugins ?? []
   const imageUrl = template.icon_file_key ? getMarketplaceTemplateIconUrl(template.id) : undefined
   const openDetail = () => {
     if (templateDetailRoute) templateDetailRoute.open(template)
-    else showDetail()
+    else setIsDetailOpen(true)
   }
   const handleOpenChange = (open: boolean) => {
     if (open) openDetail()
     else if (templateDetailRoute) templateDetailRoute.close()
-    else hideDetail()
+    else setIsDetailOpen(false)
   }
   const handleInstall = useCallback(() => {
-    hideDetail()
+    setIsDetailOpen(false)
     router.push(`/apps?template-id=${encodeURIComponent(template.id)}`)
-  }, [hideDetail, router, template.id])
+  }, [router, template.id])
 
   return (
     <>

@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioItem } from '@langgenius/dify-ui/radio-group'
 import { memo, useId } from 'react'
@@ -93,9 +94,9 @@ const OptionCard = <T,>({
               {title}
             </span>
             {isRecommended && (
-              <span className="badge h-4.5 badge-m border-text-accent-secondary px-1.25 py-0.5 system-2xs-medium text-text-accent-secondary">
+              <Badge tone="accent">
                 {t(($) => $['stepTwo.recommend'], { ns: 'datasetCreation' })}
-              </span>
+              </Badge>
             )}
           </span>
           {description && (

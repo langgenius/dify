@@ -158,8 +158,8 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
                 'data-[swipe-direction=down]:h-[calc(100dvh-0.5rem)] data-[swipe-direction=down]:max-h-none [@media(min-height:27rem)]:data-[swipe-direction=down]:h-[calc(100dvh-var(--docs-header-height))]',
                 // Keep the sheet content aligned to the viewport bottom across peek <-> full
                 // transitions without squishing header and footer while swiping down past peek.
-                '[padding-bottom:clamp(0px,calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y,0px)),var(--drawer-snap-point-offset,0px))]',
-                'transition-[transform,padding-bottom,opacity,box-shadow] duration-[340ms] ease-[cubic-bezier(0.32,0.72,0,1)]',
+                'pb-[clamp(0px,calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y,0px)),var(--drawer-snap-point-offset,0px))]',
+                'transition-[transform,padding-bottom,opacity,box-shadow] duration-340 ease-[cubic-bezier(0.32,0.72,0,1)]',
                 'data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*360ms)] data-swiping:duration-0',
                 'data-ending-style:shadow-none data-starting-style:shadow-none',
                 'data-starting-style:data-[swipe-direction=down]:transform-[translateY(calc(100%+2px))]',
@@ -176,7 +176,7 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
                 <DrawerClose
                   className={cn(
                     'sr-only rounded-lg bg-components-button-primary-bg system-sm-medium text-components-button-primary-text shadow-xs',
-                    'focus:not-sr-only focus:absolute focus:end-5 focus:top-8 focus:z-10 focus:px-3 focus:py-1.5 [@media(max-height:27rem)]:focus:top-6',
+                    'focus:not-sr-only focus:absolute focus:inset-e-5 focus:top-8 focus:z-10 focus:px-3 focus:py-1.5 [@media(max-height:27rem)]:focus:top-6',
                     focusRingClassName,
                   )}
                 >

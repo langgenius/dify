@@ -6,6 +6,7 @@ import math
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, TypedDict
 
@@ -46,12 +47,14 @@ from core.evaluation.evaluation_manager import EvaluationManager
 from core.evaluation.exceptions import (
     EvaluationErrorCode,
     EvaluationWorkflowVersionNotFoundError,
+    WorkflowTargetError,
+    WorkflowTargetFailure,
     new_public_evaluation_error,
 )
 from domain.workflow.agent_node import is_dify_agent_node_data
 from enums import QuotaType
 from extensions.ext_storage import storage
-from graphon.enums import WorkflowNodeExecutionMetadataKey
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.node_events.base import NodeRunResult
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from libs.datetime_utils import naive_utc_now
@@ -68,7 +71,7 @@ from models.evaluation import (
 )
 from models.model import App, AppMode, UploadFile
 from models.snippet import CustomizedSnippet
-from models.workflow import Workflow, WorkflowKind, WorkflowType
+from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
 from services.app.access import can_run_app
 from services.app_generate_service import AppGenerateService
@@ -102,6 +105,17 @@ KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE = "knowledge-retrieval-v2"
 
 class _EvaluationTargetBatchAbortedError(Exception):
     """Stops sibling target workers after one worker aborts the batch."""
+
+
+@dataclass(frozen=True, slots=True)
+class _FailedTargetNode:
+    """Scoped execution data used to classify a failure before exporting it."""
+
+    title: str
+    error: str | None
+
+
+type _WorkflowTargetResult = tuple[dict[str, NodeRunResult], str | None, WorkflowTargetError | None]
 
 
 class EvaluationTemplateColumn(TypedDict):
@@ -2596,9 +2610,10 @@ class EvaluationService:
         max_workers: int | None = None,
         cancellation_check: Callable[[], None] | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
-        result_callback: Callable[[int, dict[str, NodeRunResult], str | None, str | None], None] | None = None,
+        result_callback: Callable[[int, dict[str, NodeRunResult], str | None, WorkflowTargetError | None], None]
+        | None = None,
         task_positions: Sequence[int] | None = None,
-    ) -> tuple[list[dict[str, NodeRunResult]], list[str | None], list[str | None]]:
+    ) -> tuple[list[dict[str, NodeRunResult]], list[str | None], list[WorkflowTargetError | None]]:
         """Execute the evaluation target for every test-data item in parallel.
 
         :param tenant_id: Workspace / tenant ID.
@@ -2608,15 +2623,15 @@ class EvaluationService:
         :param max_workers: Maximum number of parallel worker threads.
         :param result_callback: Coordinator-thread hook invoked as each target result arrives.
         :param task_positions: Original dataset positions used to keep workflow task IDs stable across retries.
-        :return: Tuple of (node_results, workflow_run_ids).
+        :return: Tuple of (node_results, workflow_run_ids, errors).
             node_results: ordered list of ``{node_id: NodeRunResult}`` mappings;
             the *i*-th element corresponds to ``input_list[i]``.
             workflow_run_ids: ordered list of workflow_run_id strings (or None)
             for each input item.
 
         Precondition: each input belongs to the scoped target and supplied tenant.
-        Postcondition: returned per-row failures contain only public diagnostics;
-        provider exception details remain in server logs.
+        Postcondition: unsuccessful workflow runs carry public diagnostics even
+        if earlier nodes succeeded. Raw errors remain in workflow run records.
         """
         from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
         from threading import Event
@@ -2642,7 +2657,7 @@ class EvaluationService:
         def _worker(
             task_position: int,
             item: EvaluationDatasetInput,
-        ) -> tuple[dict[str, NodeRunResult], str | None, str | None]:
+        ) -> _WorkflowTargetResult:
             with flask_app.app_context():
                 with session_factory.create_session() as thread_session:
                     try:
@@ -2657,24 +2672,14 @@ class EvaluationService:
                             cancellation_check=_check_worker_control,
                         )
 
-                        workflow_run_id = cls._extract_workflow_run_id(response)
-                        if not workflow_run_id:
-                            logger.warning(
-                                "No workflow_run_id for item %d (target=%s)",
-                                item.index,
-                                target_id,
-                            )
-                            return {}, None, "Target execution returned no workflow run ID."
-
-                        node_results = cls._query_node_run_results(
+                        return cls._collect_workflow_target_result(
                             session=thread_session,
+                            response=response,
                             tenant_id=tenant_id,
-                            app_id=target_id,
-                            workflow_run_id=workflow_run_id,
+                            target_type=target_type,
+                            target_id=target_id,
+                            item_index=item.index,
                         )
-                        if not node_results:
-                            return {}, workflow_run_id, "Target execution produced no successful node results."
-                        return node_results, workflow_run_id, None
                     except (
                         AppInvokeQuotaWaitTimeoutError,
                         EvaluationRunControlError,
@@ -2695,13 +2700,13 @@ class EvaluationService:
 
         worker_count = max_workers or dify_config.EVALUATION_MAX_PARALLEL_TARGETS
         executor = ThreadPoolExecutor(max_workers=worker_count)
-        future_positions: dict[Future[tuple[dict[str, NodeRunResult], str | None, str | None]], int] = {
+        future_positions: dict[Future[_WorkflowTargetResult], int] = {
             executor.submit(_worker, resolved_task_positions[position], item): position
             for position, item in enumerate(input_list)
         }
         ordered_results: list[dict[str, NodeRunResult]] = [{} for _ in input_list]
         ordered_workflow_run_ids: list[str | None] = [None for _ in input_list]
-        ordered_errors: list[str | None] = [None for _ in input_list]
+        ordered_errors: list[WorkflowTargetError | None] = [None for _ in input_list]
         pending = set(future_positions)
         completed = 0
         try:
@@ -2870,6 +2875,62 @@ class EvaluationService:
             return response
         raise ValueError(f"Unsupported evaluation target type: {target_type}")
 
+    @classmethod
+    def _collect_workflow_target_result(
+        cls,
+        session: Session,
+        response: Mapping[str, object],
+        tenant_id: str,
+        target_type: str,
+        target_id: str,
+        item_index: int,
+    ) -> _WorkflowTargetResult:
+        """Collect scoreable nodes and public diagnostics from a target response.
+
+        Precondition: the response comes from the scoped target's blocking run.
+        Postcondition: a failed run reports its failure even when nodes succeeded.
+        """
+        workflow_run_id = cls._extract_workflow_run_id(response)
+        if not workflow_run_id:
+            logger.warning("No workflow_run_id for item %d (target=%s)", item_index, target_id)
+            return {}, None, "Target execution returned no workflow run ID."
+
+        response_data = response.get("data")
+        data = response_data if isinstance(response_data, Mapping) else {}
+        workflow_failed = data.get("status") == WorkflowExecutionStatus.FAILED
+        node_results, failed_node = cls._query_node_run_results(
+            session=session,
+            tenant_id=tenant_id,
+            app_id=target_id,
+            workflow_run_id=workflow_run_id,
+            workflow_failed=workflow_failed,
+        )
+        if workflow_failed:
+            failure = new_public_evaluation_error(EvaluationErrorCode.TARGET_FAILED)
+            run_error = data.get("error")
+            node_error = failed_node.error if failed_node else None
+            logger.warning(
+                "Target workflow failed for item %d (target=%s, workflow_run_id=%s, error_id=%s)",
+                item_index,
+                target_id,
+                workflow_run_id,
+                failure.error_id,
+            )
+            return (
+                node_results,
+                workflow_run_id,
+                WorkflowTargetFailure.from_execution(
+                    error_id=failure.error_id,
+                    workflow_run_id=workflow_run_id,
+                    node_title=failed_node.title if failed_node else None,
+                    execution_error=node_error or (run_error if isinstance(run_error, str) else ""),
+                    search_app_logs=target_type == EvaluationTargetType.APPS.value,
+                ),
+            )
+        if not node_results:
+            return {}, workflow_run_id, "Target execution produced no successful node results."
+        return node_results, workflow_run_id, None
+
     @staticmethod
     def _extract_workflow_run_id(response: Mapping[str, object]) -> str | None:
         """Extract ``workflow_run_id`` from a blocking workflow response."""
@@ -2887,16 +2948,20 @@ class EvaluationService:
         tenant_id: str,
         app_id: str,
         workflow_run_id: str,
-    ) -> dict[str, NodeRunResult]:
-        """Return the latest successful execution for each selected graph node.
+        *,
+        workflow_failed: bool = False,
+    ) -> tuple[dict[str, NodeRunResult], _FailedTargetNode | None]:
+        """Return successful node results and any node associated with run failure.
 
+        Precondition: the run and its nodes belong to the supplied tenant and app.
+        Postcondition: only successful executions feed scoring. An execution
+        marked failed during terminal cleanup cannot supply the failed node.
         Loop and iteration bodies can execute the same node more than once. MVP
         evaluation deliberately scores the last successful execution, matching
         the final value visible to downstream workflow nodes.
         """
         from sqlalchemy import asc, select
 
-        from graphon.enums import WorkflowNodeExecutionStatus
         from models.workflow import WorkflowNodeExecutionModel
 
         stmt = (
@@ -2910,6 +2975,34 @@ class EvaluationService:
         )
 
         node_models: list[WorkflowNodeExecutionModel] = list(session.execute(stmt).scalars().all())
+
+        failed_node: _FailedTargetNode | None = None
+        if workflow_failed:
+            run_failure = session.execute(
+                select(WorkflowRun.finished_at, WorkflowRun.error).where(
+                    WorkflowRun.tenant_id == tenant_id,
+                    WorkflowRun.app_id == app_id,
+                    WorkflowRun.id == workflow_run_id,
+                )
+            ).one_or_none()
+            if run_failure is not None and run_failure.finished_at is not None:
+                finished_at, run_error = run_failure
+                # Workflow persistence closes in-flight nodes after setting the run's end time.
+                first_failure = min(
+                    (
+                        node
+                        for node in node_models
+                        if node.triggered_from == WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN
+                        and node.status == WorkflowNodeExecutionStatus.FAILED
+                        and node.finished_at is not None
+                        and node.finished_at < finished_at
+                        and (not run_error or node.error == run_error)
+                    ),
+                    key=lambda node: (node.finished_at or node.created_at, node.index),
+                    default=None,
+                )
+                if first_failure is not None:
+                    failed_node = _FailedTargetNode(first_failure.title, first_failure.error)
 
         result: dict[str, NodeRunResult] = {}
         for node in node_models:
@@ -2932,7 +3025,7 @@ class EvaluationService:
                 metadata=typed_metadata,
                 error=node.error or "",
             )
-        return result
+        return result, failed_node
 
     # ---- Dataset Parsing ----
 
@@ -3024,6 +3117,18 @@ class EvaluationService:
 
         return cls._rows_to_dataset_items(rows, input_types=input_types)
 
+    @staticmethod
+    def _dataset_column_letter(column: int) -> str:
+        """Return the Excel-style label for a positive one-based dataset column.
+
+        Convert one letter at a time so wide CSV files can also report a label.
+        """
+        label = ""
+        while column > 0:
+            column, offset = divmod(column - 1, 26)
+            label = get_column_letter(offset + 1) + label
+        return label
+
     @classmethod
     def _rows_to_dataset_items(
         cls,
@@ -3033,22 +3138,28 @@ class EvaluationService:
     ) -> list[EvaluationDatasetInput]:
         """Normalize rows after the caller validates the ``index`` header.
 
-        Empty trailing columns left by deleting the help row are ignored. A
-        nonempty or interior headerless column still fails; accepted rows keep
-        unique indices and the original input/reference values.
+        Report the column letters of blank headers between named columns
+        or above data. Ignore unused trailing columns. Accepted rows keep
+        unique indices and the original input and reference values.
         """
         headers = [str(h).strip() if h is not None else "" for h in rows[0]]
-        last_header_index = max((index for index, header in enumerate(headers) if header), default=-1)
-        if any(
-            row[col_idx] is not None and str(row[col_idx]).strip()
+        header_end = max((index + 1 for index, header in enumerate(headers) if header), default=0)
+        empty_header_columns = {column for column, header in enumerate(headers[:header_end], start=1) if not header}
+        empty_header_columns.update(
+            col_idx + 1
             for row in rows[1:]
-            for col_idx in range(last_header_index + 1, min(len(row), len(headers)))
-        ):
-            raise EvaluationDatasetInvalidError("Dataset headers must not be empty.")
-        headers = headers[: last_header_index + 1]
+            for col_idx in range(header_end, min(len(row), len(headers)))
+            if row[col_idx] is not None and str(row[col_idx]).strip()
+        )
+        if empty_header_columns:
+            columns = ", ".join(cls._dataset_column_letter(column) for column in sorted(empty_header_columns))
+            column_name = "column" if len(empty_header_columns) == 1 else "columns"
+            raise EvaluationDatasetInvalidError(
+                f"Dataset headers must not be empty. Check {column_name} {columns} in the header row."
+            )
+
+        headers = headers[:header_end]
         input_headers = headers[1:]
-        if any(not header for header in input_headers):
-            raise EvaluationDatasetInvalidError("Dataset headers must not be empty.")
         if len(set(input_headers)) != len(input_headers):
             raise EvaluationDatasetInvalidError("Dataset headers must be unique.")
 

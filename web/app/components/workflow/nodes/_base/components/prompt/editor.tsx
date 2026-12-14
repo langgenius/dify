@@ -7,7 +7,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useRef, useState } from 'react'
@@ -126,7 +125,9 @@ const Editor = ({
     setIsCopied(true)
   }, [value])
 
-  const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean(false)
+  const [isFocus, setIsFocus] = useState(false)
+  const setFocus = useCallback(() => setIsFocus(true), [])
+  const setBlur = useCallback(() => setIsFocus(false), [])
 
   const handleInsertVariable = () => {
     setFocus()

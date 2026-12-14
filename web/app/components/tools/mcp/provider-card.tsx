@@ -1,5 +1,5 @@
 'use client'
-import type { ToolWithProvider } from '../../workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useCallback, useState } from 'react'

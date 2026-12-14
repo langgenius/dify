@@ -13,11 +13,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { TextLink } from '@/app/components/base/text-link'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import {
@@ -129,13 +129,10 @@ export const IndexingModeSection = ({
               <div className="flex flex-wrap items-center gap-y-1">
                 {t(($) => $['stepTwo.qualified'], { ns: 'datasetCreation' })}
                 <Badge
-                  className={cn(
-                    'ms-1 h-4.5',
-                    !hasSetIndexType && indexType === IndexingType.QUALIFIED
-                      ? 'border-text-accent-secondary text-text-accent-secondary'
-                      : '',
-                  )}
-                  uppercase
+                  tone={
+                    !hasSetIndexType && indexType === IndexingType.QUALIFIED ? 'accent' : 'neutral'
+                  }
+                  className="ms-1"
                 >
                   {t(($) => $['stepTwo.recommend'], { ns: 'datasetCreation' })}
                 </Badge>

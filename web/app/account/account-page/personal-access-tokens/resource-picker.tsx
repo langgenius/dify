@@ -3,7 +3,7 @@ import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -24,7 +24,7 @@ export default function ResourcePicker({
   const { t } = useTranslation(['accountSettings', 'common', 'dataset'])
   const [search, setSearch] = useState('')
   const [collapsedApps, setCollapsedApps] = useState<Set<string>>(() => new Set())
-  const keyword = useDebounce(search.trim(), { wait: 200 })
+  const keyword = useDebouncedValue(search.trim(), 200)
   const query = useInfiniteQuery(
     consoleQuery.account.personalAccessTokenResources.get.infiniteOptions({
       meta: { errorToast: false },

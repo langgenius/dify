@@ -5,7 +5,6 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
 import { produce } from 'immer'
 import { memo, useId, useState } from 'react'
@@ -72,8 +71,7 @@ const AdvancedPromptInput = ({
     return obj
   })()
   const [newPromptVariables, setNewPromptVariables] = useState<PromptVariable[]>(promptVariables)
-  const [isShowConfirmAddVar, { setTrue: showConfirmAddVar, setFalse: hideConfirmAddVar }] =
-    useBoolean(false)
+  const [isShowConfirmAddVar, setIsShowConfirmAddVar] = useState(false)
   const handlePromptChange = (newValue: string) => {
     if (value === newValue) return
     onChange(newValue)
@@ -89,7 +87,7 @@ const AdvancedPromptInput = ({
       .map((key) => getNewVar(key, ''))
     if (newPromptVariables.length > 0) {
       setNewPromptVariables(newPromptVariables)
-      showConfirmAddVar()
+      setIsShowConfirmAddVar(true)
     }
   }
 
@@ -104,7 +102,7 @@ const AdvancedPromptInput = ({
         })
         setModelConfig(newModelConfig)
       }
-      hideConfirmAddVar()
+      setIsShowConfirmAddVar(false)
     }
   }
 
@@ -259,7 +257,7 @@ const AdvancedPromptInput = ({
           varNameArr={newPromptVariables.map((v) => v.name)}
           onConfirm={handleAutoAdd(true)}
           onCancel={handleAutoAdd(false)}
-          onHide={hideConfirmAddVar}
+          onHide={() => setIsShowConfirmAddVar(false)}
         />
       )}
     </div>

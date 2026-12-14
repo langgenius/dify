@@ -100,9 +100,7 @@ export const StarredAppCard = memo(
             {app.name}
           </div>
           <div className="flex min-w-0 items-center gap-1 system-xs-regular text-text-tertiary">
-            {publishStatusId && (
-              <AppPublishStatus id={publishStatusId} published={Boolean(app.workflow)} />
-            )}
+            {publishStatusId && <AppPublishStatus id={publishStatusId} />}
             {publishStatusId && (app.author_name || editTimeText) && <span aria-hidden>·</span>}
             {app.author_name && <span className="shrink-0 truncate">{app.author_name}</span>}
             {app.author_name && editTimeText && <span className="shrink-0">·</span>}

@@ -50,12 +50,30 @@ class JinaReaderGateway:
         self._adaptive_crawl_client = adaptive_crawl_client
 
     def start_crawl(self, credential: ProviderCredential, url: str, options: CrawlOptions) -> ProviderCrawlStart:
+        """Start a crawl with the workspace credential, returning a validated page or an adaptive job.
+
+        Single-page rejections expose only a short printable provider message or a concise fallback.
+        """
         with provider_failures():
             if not options.crawl_sub_pages:
-                payload = json_object(self._read(credential, url).json(), invalid=_INVALID_RESPONSE)
-                if payload.get("code") != 200:
-                    raise WebsiteCrawlProviderAnswerError("Failed to crawl:")
-                return ProviderCrawlStart(status=CrawlStatus.ACTIVE, page=_single_page(payload.get("data")))
+                response = self._read(credential, url)
+                fallback = "Jina Reader failed to crawl the page."
+                try:
+                    payload = response.json()
+                except ValueError as error:
+                    raise WebsiteCrawlProviderAnswerError(fallback) from error
+                if not isinstance(payload, dict):
+                    raise WebsiteCrawlProviderAnswerError(fallback)
+                if payload.get("code") == 200:
+                    return ProviderCrawlStart(status=CrawlStatus.ACTIVE, page=_single_page(payload.get("data")))
+
+                message = payload.get("message")
+                if isinstance(message, str):
+                    message = message.strip()
+                    if 0 < len(message) <= 256 and message.isprintable():
+                        raise WebsiteCrawlProviderAnswerError(message)
+                raise WebsiteCrawlProviderAnswerError(fallback)
+
             response = self._adaptive_crawl_client.post(
                 _ADAPTIVE_CRAWL_URL,
                 json={"url": url, "maxPages": options.limit, "useSitemap": options.use_sitemap},
@@ -109,10 +127,12 @@ class JinaReaderGateway:
             return next((_page(page) for page in pages if page.get("url") == url), None)
 
     def _read(self, credential: ProviderCredential, url: str) -> httpx.Response:
-        return self._reader_client.get(
-            f"{_READER_URL}/{url}",
-            headers={"Accept": "application/json", "Authorization": f"Bearer {credential.api_key}"},
-        )
+        """Read one page anonymously when the API key is missing or blank, returning the raw response."""
+        headers = {"Accept": "application/json"}
+        api_key = (credential.api_key or "").strip()
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        return self._reader_client.get(f"{_READER_URL}/{url}", headers=headers)
 
     def _job(self, credential: ProviderCredential, request: dict[str, Any], job_id: str) -> dict[str, Any]:
         response = self._adaptive_crawl_client.post(

@@ -1,5 +1,5 @@
 'use client'
-import type { ToolWithProvider } from '../../../workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow/types'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -16,9 +16,8 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
@@ -52,8 +51,7 @@ const MCPDetailContent = ({
   const canManageMCP = useCanManageMCP()
   const updateButtonRef = useRef<HTMLButtonElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
-  const [isShowUpdateConfirm, { setTrue: showUpdateConfirm, setFalse: hideUpdateConfirm }] =
-    useBoolean(false)
+  const [isShowUpdateConfirm, setIsShowUpdateConfirm] = useState(false)
 
   const { data, isFetching: isGettingTools } = useQuery(
     consoleQuery.workspaces.current.toolProvider.mcp.tools.byProviderId.get.queryOptions({
@@ -65,7 +63,7 @@ const MCPDetailContent = ({
   const { mutate: updateTools, isPending: isUpdating } = useMutation(
     consoleQuery.workspaces.current.toolProvider.mcp.update.byProviderId.get.mutationOptions({
       onSuccess: () => {
-        hideUpdateConfirm()
+        setIsShowUpdateConfirm(false)
         onUpdate()
       },
     }),
@@ -268,7 +266,7 @@ const MCPDetailContent = ({
                 <Button
                   ref={updateButtonRef}
                   size="small"
-                  onClick={showUpdateConfirm}
+                  onClick={() => setIsShowUpdateConfirm(true)}
                   disabled={!canManageMCP}
                 >
                   <span aria-hidden className="i-ri-loop-left-line size-3.5" />
@@ -309,7 +307,7 @@ const MCPDetailContent = ({
             eventDetails.cancel()
             return
           }
-          if (!open) hideUpdateConfirm()
+          if (!open) setIsShowUpdateConfirm(false)
         }}
       >
         <AlertDialogContent finalFocus={() => updateButtonRef.current ?? closeButtonRef.current}>

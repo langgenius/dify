@@ -1,4 +1,5 @@
 import type { Credential } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { memo, useCallback, useState } from 'react'
@@ -58,11 +59,7 @@ const CredentialSelector = ({
             >
               {selectedCredential.credential_name}
             </span>
-            {selectedCredential.from_enterprise && (
-              <span className="badge badge-m shrink-0 px-1.25 py-0.5 system-2xs-medium">
-                Enterprise
-              </span>
-            )}
+            {selectedCredential.from_enterprise && <Badge>Enterprise</Badge>}
           </span>
         )}
         {!selectedCredential && (

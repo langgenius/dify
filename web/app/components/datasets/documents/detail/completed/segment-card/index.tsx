@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -18,7 +19,6 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import ImageList from '@/app/components/datasets/common/image-list'
 import { ChunkingMode } from '@/models/datasets'
 import { formatNumber } from '@/utils/format'
@@ -194,11 +194,9 @@ const SegmentCard = ({
             {chunkEdited && (
               <>
                 <Dot />
-                <Badge
-                  text={t(($) => $['segment.edited'], { ns: 'datasetDocuments' }) as string}
-                  uppercase
-                  className={contentOpacity}
-                />
+                <Badge className={contentOpacity}>
+                  {t(($) => $['segment.edited'], { ns: 'datasetDocuments' })}
+                </Badge>
               </>
             )}
           </div>

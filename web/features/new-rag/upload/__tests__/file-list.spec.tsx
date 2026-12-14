@@ -36,6 +36,7 @@ describe('DocumentUploadFileList', () => {
     expect(screen.queryByText(/PROPERTİES/)).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/malware-detected-in-one-of-three-files
   it('explains each file the malware scan rejected and offers retry only when it can help', async () => {
     const user = userEvent.setup()
     const blocked = new File(['x'], 'invoice.pdf', { type: 'application/pdf' })

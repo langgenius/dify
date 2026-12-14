@@ -4,9 +4,9 @@ import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datas
 import type { ComponentProps } from 'react'
 import type { ParentChildConfig } from '../hooks/use-segmentation-state'
 import type { DataSourceType } from '@/models/datasets'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import FloatRightContainer from '@/app/components/base/float-right-container'
 import {
   SkeletonContainer,

@@ -1,4 +1,5 @@
 'use client'
+import type { SegmentImportResult } from '@dify/contracts/api/console/datasets/types.gen'
 import type { SegmentImportStatus } from '@/types/dataset'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -13,6 +14,7 @@ import { segmentImportStatus } from '@/types/dataset'
 
 type SegmentAddProps = {
   importStatus: SegmentImportStatus | undefined
+  result?: SegmentImportResult | null
   clearImportStatus: () => void
   showNewSegmentModal: () => void
   showBatchModal: () => void
@@ -21,6 +23,7 @@ type SegmentAddProps = {
 
 export function SegmentAdd({
   importStatus,
+  result,
   clearImportStatus,
   showNewSegmentModal,
   showBatchModal,
@@ -51,6 +54,8 @@ export function SegmentAdd({
     openDialog()
   }
 
+  const hasErrors = importStatus === segmentImportStatus.error || !!result?.errors.length
+
   if (importStatus) {
     return (
       <>
@@ -69,15 +74,35 @@ export function SegmentAdd({
             </span>
           </div>
         )}
-        {importStatus === segmentImportStatus.completed && (
+        {(importStatus === segmentImportStatus.completed ||
+          importStatus === segmentImportStatus.error) && (
           <div className="relative me-2 inline-flex items-center overflow-hidden rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xs shadow-shadow-shadow-3 backdrop-blur-[5px]">
-            <div className="inline-flex items-center border-e border-e-divider-subtle px-2.5 py-2 text-text-success">
+            <div
+              role="status"
+              className={cn(
+                'inline-flex items-center border-e border-e-divider-subtle px-2.5 py-2',
+                hasErrors ? 'text-text-destructive' : 'text-text-success',
+              )}
+            >
               <span
                 aria-hidden
-                className="me-1 i-custom-vender-solid-general-check-circle size-4"
+                className={cn(
+                  'me-1 size-4',
+                  hasErrors
+                    ? 'i-ri-error-warning-fill'
+                    : 'i-custom-vender-solid-general-check-circle',
+                )}
               />
               <span className="pe-0.5 system-sm-medium">
-                {t(($) => $['list.batchModal.completed'], { ns: 'datasetDocuments' })}
+                {result
+                  ? t(($) => $['list.batchModal.summary'], {
+                      ns: 'datasetDocuments',
+                      success: result.success_count,
+                      failed: result.failed_count,
+                    })
+                  : hasErrors
+                    ? t(($) => $['list.batchModal.error'], { ns: 'datasetDocuments' })
+                    : t(($) => $['list.batchModal.completed'], { ns: 'datasetDocuments' })}
               </span>
             </div>
             <div className="m-1 inline-flex items-center">
@@ -89,27 +114,14 @@ export function SegmentAdd({
                 {t(($) => $['list.batchModal.ok'], { ns: 'datasetDocuments' })}
               </button>
             </div>
-            <div className="absolute inset-s-0 top-0 -z-10 size-full bg-dataset-chunk-process-success-bg opacity-40" />
-          </div>
-        )}
-        {importStatus === segmentImportStatus.error && (
-          <div className="relative me-2 inline-flex items-center overflow-hidden rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xs shadow-shadow-shadow-3 backdrop-blur-[5px]">
-            <div className="inline-flex items-center border-e border-e-divider-subtle px-2.5 py-2 text-text-destructive">
-              <span aria-hidden className="me-1 i-ri-error-warning-fill size-4" />
-              <span className="pe-0.5 system-sm-medium">
-                {t(($) => $['list.batchModal.error'], { ns: 'datasetDocuments' })}
-              </span>
-            </div>
-            <div className="m-1 inline-flex items-center">
-              <button
-                type="button"
-                className="rounded-md border-none bg-transparent px-1.5 py-1 text-start system-xs-medium text-components-button-ghost-text hover:bg-components-button-ghost-bg-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
-                onClick={clearImportStatus}
-              >
-                {t(($) => $['list.batchModal.ok'], { ns: 'datasetDocuments' })}
-              </button>
-            </div>
-            <div className="absolute inset-s-0 top-0 -z-10 size-full bg-dataset-chunk-process-error-bg opacity-40" />
+            <div
+              className={cn(
+                'absolute inset-s-0 top-0 -z-10 size-full opacity-40',
+                hasErrors
+                  ? 'bg-dataset-chunk-process-error-bg'
+                  : 'bg-dataset-chunk-process-success-bg',
+              )}
+            />
           </div>
         )}
       </>

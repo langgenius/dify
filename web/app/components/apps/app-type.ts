@@ -19,6 +19,8 @@ export function supportsPublishStatusFilter(category: AppPartial['mode'] | 'all'
   return category === 'all' || isWorkflowAppMode(category)
 }
 
-export function showsAppPublishStatus(app: Pick<AppPartial, 'mode' | 'workflow_kind'>) {
-  return isWorkflowAppMode(app.mode) && app.workflow_kind !== 'evaluation'
+export function showsAppPublishStatus(
+  app: Pick<AppPartial, 'mode' | 'workflow_kind' | 'workflow'>,
+) {
+  return isWorkflowAppMode(app.mode) && app.workflow_kind !== 'evaluation' && !app.workflow
 }

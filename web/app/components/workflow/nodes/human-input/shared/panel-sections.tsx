@@ -2,7 +2,6 @@ import type { FormInputItem, HumanInputSharedNodeType, UserAction } from './type
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -169,7 +168,7 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
     structuredOutputCollapsed,
     setStructuredOutputCollapsed,
   } = config
-  const [isExpandFormContent, { toggle: toggleExpandFormContent }] = useBoolean(false)
+  const [isExpandFormContent, setIsExpandFormContent] = useState(false)
   const nodePanelWidth = useStore((state) => state.nodePanelWidth)
 
   const addActionRef = useRef<HTMLButtonElement>(null)
@@ -258,7 +257,7 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
                   })}
                   data-expanded={isExpandFormContent || undefined}
                   className="text-text-secondary data-expanded:bg-state-accent-active data-expanded:text-text-accent"
-                  onClick={toggleExpandFormContent}
+                  onClick={() => setIsExpandFormContent((prev) => !prev)}
                 >
                   {isExpandFormContent ? (
                     <span className="i-ri-collapse-diagonal-line size-4" aria-hidden />

@@ -9,7 +9,7 @@ import httpx
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.llm.quota import ModelQuotaReservationState
 from core.entities.provider_entities import ProviderQuotaType, QuotaConfiguration, QuotaUnit
@@ -19,6 +19,7 @@ from core.model_manager import ModelInstance, ModelManager, QuotaManagedModelIns
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_model_manager
 from core.workflow.node_runtime import DifyPreparedPollingLLM
 from enums import DeploymentEdition
+from extensions.application_services.agent import build_agent_llm_inner_service
 from extensions.application_services.moderation import (
     build_llm_moderation_guard,
     build_moderation_service,
@@ -41,7 +42,8 @@ from graphon.model_runtime.entities.message_entities import (
 from graphon.model_runtime.entities.model_entities import ModelType
 from machinery.context import AppRequestContext
 from models.provider import ProviderType
-from services.agent_llm_inner_service import AgentLLMInnerService, PreparedAgentLLMInvocation
+from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from services.agent.llm_inner_service import PreparedAgentLLMInvocation
 from services.entities.agent_llm_inner import AgentLLMInvokeCaller, AgentLLMInvokeRequest, AgentLLMInvokeTarget
 from services.moderation_adapters import ChainedLLMModerationPolicy, LLMModerationGuard
 from services.moderation_invocation_errors import PlatformModerationRejectedInvocationError
@@ -226,6 +228,7 @@ def test_structured_output_uses_assembly_bound_policy(moderation_service: Modera
 
 def test_agent_gateway_inspects_opaque_messages_without_losing_provider_fields(
     moderation_service: ModerationService,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     guard = build_llm_moderation_guard(
         AppRequestContext(tenant_id="test-tenant-id", app_id="app-1"), service=moderation_service, rule=_rule()
@@ -250,7 +253,9 @@ def test_agent_gateway_inspects_opaque_messages_without_losing_provider_fields(
         ),
     )
     prepared = PreparedAgentLLMInvocation(request=request, model_instance=instance)
-    service = AgentLLMInnerService()
+    service = build_agent_llm_inner_service(
+        apps=AppDefinitionQueryRepository(session_factory=sqlite_session_factory),
+    )
 
     assert list(service.invoke(prepared))[0].delta.message.content == "safe"
     assert provider.last_prompt_messages == request.target.prompt_messages

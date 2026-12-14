@@ -19,7 +19,8 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from services.agent.retirement_service import WorkflowAgentRetirementService
+from services import snippet_dsl_service
+from services.agent.dsl_entities import parse_agent_node_graph
 from services.snippet_dsl_service import (
     IMPORT_INFO_REDIS_EXPIRY,
     ImportMode,
@@ -819,14 +820,14 @@ def test_create_or_update_snippet_updates_existing_snippet_and_syncs_workflow(
     sqlite_session.add_all([draft_workflow, binding])
     sqlite_session.commit()
     retirement_calls: list[dict[str, object]] = []
-    original_retire = WorkflowAgentRetirementService.retire_unowned
+    original_retire = snippet_dsl_service.retire_unowned_workflow_agents
 
     def retire_unowned(*, tenant_id: str, agent_ids: Iterable[str], account_id: str | None) -> None:
         assert not sqlite_session.in_transaction()
         retirement_calls.append({"tenant_id": tenant_id, "agent_ids": set(agent_ids), "account_id": account_id})
         original_retire(tenant_id=tenant_id, agent_ids=agent_ids, account_id=account_id)
 
-    monkeypatch.setattr(WorkflowAgentRetirementService, "retire_unowned", retire_unowned)
+    monkeypatch.setattr(snippet_dsl_service, "retire_unowned_workflow_agents", retire_unowned)
 
     result = service._create_or_update_snippet(
         snippet=snippet,
@@ -1015,19 +1016,20 @@ def test_extract_dependencies_from_workflow_graph_covers_model_variants(service:
 def test_append_workflow_export_data_filters_credentials_and_extracts_dependencies(
     service: SnippetDslService,
 ) -> None:
-    empty_data: dict[str, object] = {}
-    workflow_dict = {
-        "graph": {
+    graph = parse_agent_node_graph(
+        {
             "nodes": [
-                {"data": empty_data},
+                {"id": "empty-node", "data": {}},
                 {
+                    "id": "tool-node",
                     "data": {
                         "type": BuiltinNodeTypes.TOOL,
                         "credential_id": "secret",
                         "tool_configurations": {"provider_type": "builtin", "provider": "langgenius/google"},
-                    }
+                    },
                 },
                 {
+                    "id": "agent-node",
                     "data": {
                         "type": BuiltinNodeTypes.AGENT,
                         "agent_parameters": {
@@ -1041,14 +1043,13 @@ def test_append_workflow_export_data_filters_credentials_and_extracts_dependenci
                                 ]
                             }
                         },
-                    }
+                    },
                 },
-            ]
-        },
-        "environment_variables": [{"name": "SECRET"}],
-        "conversation_variables": [{"name": "memory"}],
-    }
-    workflow = _workflow(graph=workflow_dict["graph"])
+            ],
+            "edges": [],
+        }
+    )
+    workflow = _workflow(graph=graph)
     export_data = {}
 
     service._append_workflow_export_data(
@@ -1069,19 +1070,21 @@ def test_append_workflow_export_data_filters_credentials_and_extracts_dependenci
 def test_append_workflow_export_data_rewrites_knowledge_dataset_ids(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    workflow_dict = {
-        "graph": {
+    graph = parse_agent_node_graph(
+        {
             "nodes": [
                 {
+                    "id": "retrieval-node",
                     "data": {
                         "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
                         "dataset_ids": ["dataset-1", "dataset-2"],
-                    }
+                    },
                 }
-            ]
-        },
-    }
-    workflow = _workflow(graph=workflow_dict["graph"])
+            ],
+            "edges": [],
+        }
+    )
+    workflow = _workflow(graph=graph)
     monkeypatch.setattr(
         service,
         "_encrypt_dataset_id",

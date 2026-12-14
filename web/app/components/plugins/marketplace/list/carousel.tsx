@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
-import Autoplay from 'embla-carousel-autoplay'
+import emblaAutoplay from 'embla-carousel-autoplay'
 import useEmblaCarousel from 'embla-carousel-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from '#i18n'
@@ -184,7 +184,7 @@ const Carousel = ({
   const autoplay = useMemo(() => {
     if (!autoPlay) return undefined
 
-    return Autoplay({
+    return emblaAutoplay({
       delay: autoPlayInterval,
       playOnInit: !pauseWhenOffscreen,
       stopOnInteraction: false,

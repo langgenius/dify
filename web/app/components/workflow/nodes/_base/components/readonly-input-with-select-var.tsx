@@ -2,10 +2,10 @@
 import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
-import VariableLabelInText from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-text'
 import { useWorkflow } from '../../../hooks/use-workflow'
 import { BlockEnum } from '../../../types'
 import { getNodeInfoById, isSystemVar } from './variable/utils'
+import VariableLabelInText from './variable/variable-label/variable-label-in-text'
 
 type Props = {
   nodeId: string

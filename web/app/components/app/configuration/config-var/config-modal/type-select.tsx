@@ -1,8 +1,10 @@
 'use client'
 import type { InputVarType } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -12,8 +14,8 @@ import {
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import Badge from '@/app/components/base/badge'
 import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
 import { inputVarTypeToVarType } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 
@@ -57,11 +59,11 @@ const TypeSelector = ({
         {label}
       </SelectLabel>
       <SelectTrigger
-        className={cn('h-9 rounded-lg px-2 text-sm', readonly && 'cursor-not-allowed')}
+        className={cn('h-9 px-2 text-sm', readonly && 'cursor-not-allowed')}
         title={selectedItem?.name}
       >
-        <div className="flex min-w-0 items-center justify-between">
-          <div className="flex items-center">
+        <SelectValue className="flex items-center justify-between">
+          <span className="flex min-w-0 items-center">
             <InputVarTypeIcon
               type={selectedItem?.value as InputVarType}
               className="size-4 shrink-0 text-text-secondary"
@@ -74,13 +76,12 @@ const TypeSelector = ({
             >
               {selectedItem?.name}
             </span>
-          </div>
-          <div className="ms-2 flex shrink-0 items-center space-x-1">
-            <Badge uppercase={false}>
-              {inputVarTypeToVarType(selectedItem?.value as InputVarType)}
-            </Badge>
-          </div>
-        </div>
+          </span>
+          <span className="ms-2 flex shrink-0 items-center space-x-1">
+            <Badge size="md">{inputVarTypeToVarType(selectedItem?.value as InputVarType)}</Badge>
+          </span>
+        </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectPortal>
         <SelectPositioner>
@@ -105,7 +106,7 @@ const TypeSelector = ({
                     />
                     <span title={item.name}>{item.name}</span>
                   </SelectItemText>
-                  <Badge uppercase={false}>{inputVarTypeToVarType(item.value)}</Badge>
+                  <Badge size="md">{inputVarTypeToVarType(item.value)}</Badge>
                   <SelectItemIndicator />
                 </SelectItem>
               ))}
