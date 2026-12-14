@@ -27295,6 +27295,7 @@ Independent lifecycle facts; business replies are only in Input, Output and Mess
 | status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
 | target_id | string |  | Yes |
 | target_kind | [TargetKind](#targetkind) |  | Yes |
+| task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
 
 #### CallLogSurface
 
@@ -28118,6 +28119,7 @@ The connection requirements changed. Refresh and confirm again.
 | target_execution | [NativeCallLogResponse](#nativecalllogresponse) |  | No |
 | target_id | string |  | Yes |
 | target_kind | [TargetKind](#targetkind) |  | Yes |
+| task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
 | third_party_trace | [AgentCallTraceLink](#agentcalltracelink) |  | No |
 | usage | [AgentCallUsageView](#agentcallusageview) |  | No |
 

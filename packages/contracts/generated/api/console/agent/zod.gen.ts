@@ -3543,6 +3543,7 @@ export const zConsoleCallLogDetail = z.object({
   target_execution: zNativeCallLogResponse.nullish(),
   target_id: z.string(),
   target_kind: zTargetKind,
+  task_name: z.string().nullish(),
   third_party_trace: zAgentCallTraceLink.nullish(),
   usage: zAgentCallUsageView.nullish(),
 })
@@ -3561,6 +3562,7 @@ export const zCallLogSummary = z.object({
   status_details: zCallLogStatusDetails,
   target_id: z.string(),
   target_kind: zTargetKind,
+  task_name: z.string().nullish(),
 })
 
 /**
