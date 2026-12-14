@@ -235,7 +235,6 @@ describe('log list utils', () => {
       getConversationRowValues({
         isChatMode: false,
         log: {
-          from_account_name: 'demo-user',
           message: {
             inputs: { query: 'hello' },
             answer: 'world',
@@ -243,7 +242,6 @@ describe('log list utils', () => {
         },
       }),
     ).toEqual({
-      endUser: 'demo-user',
       leftValue: 'hello',
       rightValue: 'world',
     })
@@ -347,7 +345,6 @@ describe('log list utils', () => {
       getConversationRowValues({
         isChatMode: false,
         log: {
-          from_end_user_session_id: 'session-1',
           message: {
             inputs: { default_input: 'fallback input' },
             answer: 0,
@@ -355,7 +352,6 @@ describe('log list utils', () => {
         },
       }),
     ).toEqual({
-      endUser: 'session-1',
       leftValue: 'fallback input',
       rightValue: 0,
     })

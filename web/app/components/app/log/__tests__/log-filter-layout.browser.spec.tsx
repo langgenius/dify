@@ -158,9 +158,40 @@ it('keeps the conversation title in view when opening and closing a narrow table
   expect(viewport.element().scrollLeft).toBe(0)
 })
 
+it('shows the same fallback ID in the log row and filter and discloses the full ID on hover', async () => {
+  await page.viewport(1280, 480)
+  const log = { ...conversations[0]!, from_end_user_session_id: null }
+  const id = log.from_end_user_id!
+  fake.console.apps.byAppId.chatConversations.get.mockResolvedValue({
+    data: [log],
+    total: 1,
+    limit: 10,
+    page: 1,
+    has_more: false,
+  })
+  const screen = await renderLogs(TEST_APP_ID)
+  const cell = screen.getByRole('cell', { name: id })
+  await expect.element(cell).toBeVisible()
+  const fullId = screen.getByText(id).nth(1)
+  await expect.element(fullId).not.toBeInTheDocument()
+  await cell.getByText(id).hover()
+  await expect.element(fullId).toBeVisible()
+  await screen.getByRole('combobox', { name: appLog['table.header.endUser'] }).click()
+  await expect
+    .element(screen.getByRole('option', { name: `${id} · ${appLog['export.identityEndUser']}` }))
+    .toBeVisible()
+})
+
 it('distinguishes zero messages from missing conversation data', async () => {
   fake.console.apps.byAppId.chatConversations.get.mockResolvedValue({
-    data: [{ ...conversations[0]!, message_count: 0, from_end_user_session_id: null }],
+    data: [
+      {
+        ...conversations[0]!,
+        message_count: 0,
+        from_end_user_id: null,
+        from_end_user_session_id: null,
+      },
+    ],
     total: 1,
     limit: 10,
     page: 1,
@@ -170,7 +201,7 @@ it('distinguishes zero messages from missing conversation data', async () => {
   const row = screen.getByRole('row', { name: /Conversation 1/ })
   await expect.element(screen.getByRole('columnheader', { name: /^msg\. count$/i })).toBeVisible()
   await expect.element(row.getByRole('cell', { name: '0' })).toBeVisible()
-  await expect.element(row.getByRole('cell', { name: 'N/A' }).first()).toBeVisible()
+  await expect.element(row.getByRole('cell').nth(2)).toHaveTextContent('N/A')
 })
 
 it.each(['advanced-chat', 'workflow'] as const)(

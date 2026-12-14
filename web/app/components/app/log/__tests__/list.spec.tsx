@@ -687,6 +687,24 @@ it('shows the positive feedback rates for users and operators on chatflow logs',
   expect(row.getByRole('cell', { name: '0%' })).toBeVisible()
 })
 
+it('uses the account ID only when the completion log has no account name', () => {
+  const logs = createCompletionLogs()
+  const log = { ...logs.data[0]!, from_source: 'console', from_account_id: 'account-1' }
+  renderConversationList({
+    appDetail: createAppDetailFixture({ id: 'app-1', mode: 'completion' }),
+    logs: {
+      ...logs,
+      total: 2,
+      data: [
+        log,
+        { ...log, id: 'conversation-2', from_account_id: 'account-2', from_account_name: '' },
+      ],
+    },
+  })
+  expect(screen.getByRole('cell', { name: 'demo-user' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: 'account-2' })).toBeVisible()
+})
+
 it('distinguishes missing feedback from positive feedback on completion logs', () => {
   const logs = createCompletionLogs()
   logs.data[0]!.admin_feedback_stats = { like: 1, dislike: 0 }

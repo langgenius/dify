@@ -29,8 +29,6 @@ type LogDetailMessage = {
 }
 
 type ConversationLogDetail = {
-  from_account_name?: string | null
-  from_end_user_session_id?: string | null
   message?: LogDetailMessage | null
   message_count?: number
   model_config?: {
@@ -356,15 +354,14 @@ export const getConversationRowValues = ({
   isChatMode: boolean
   log: Omit<ConversationLogDetail, 'model_config'>
 }) => {
-  const endUser = log.from_end_user_session_id || log.from_account_name
-  if (isChatMode) return { endUser, leftValue: log.name, rightValue: log.message_count }
+  if (isChatMode) return { leftValue: log.name, rightValue: log.message_count }
 
   const { inputs, query, answer } = log.message ?? {}
   const input = [inputs?.query, query, inputs?.default_input].find(
     (value): value is string | number =>
       typeof value === 'number' || (typeof value === 'string' && value !== ''),
   )
-  return { endUser, leftValue: input, rightValue: answer }
+  return { leftValue: input, rightValue: answer }
 }
 
 export const getDetailVarList = (

@@ -31,6 +31,7 @@ import {
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import DetailPanel from './detail'
+import { getWorkflowLogIdentity } from './log-filters'
 import TriggerByDisplay from './trigger-by-display'
 
 type ILogs = {
@@ -111,7 +112,6 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
           >
             {logs?.data.map((log) => {
               const run = log.workflow_run
-              const endUser = log.created_by_end_user?.session_id || log.created_by_account?.name
               return (
                 <LogTableRow key={log.id} selected={currentLog?.id === log.id}>
                   <td className="whitespace-nowrap">
@@ -144,8 +144,8 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
                     )}
                   </td>
                   <td className="tabular-nums">{run?.total_tokens ?? <LogCellPlaceholder />}</td>
-                  <td>
-                    <LogCellText value={endUser} />
+                  <td translate="no">
+                    <LogCellText value={getWorkflowLogIdentity(log)?.label} />
                   </td>
                   {isWorkflow && (
                     <td>

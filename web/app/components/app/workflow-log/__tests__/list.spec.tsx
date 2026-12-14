@@ -233,6 +233,32 @@ describe('WorkflowAppLogList', () => {
       expect(screen.getByText('session-abc-123')).toBeInTheDocument()
     })
 
+    it('falls back to the creator ID when the session ID or account name is empty', () => {
+      const logs = createMockLogsResponse([
+        createMockWorkflowLog({
+          id: 'user-log',
+          created_by_role: 'end_user',
+          created_by_end_user: {
+            id: 'user-1',
+            type: 'browser',
+            is_anonymous: false,
+            session_id: null,
+          },
+          created_by_account: null,
+        }),
+        createMockWorkflowLog({
+          id: 'account-log',
+          created_by_account: { id: 'acc-1', name: '', email: 'test@example.com' },
+        }),
+      ])
+      render(
+        <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
+      )
+
+      expect(screen.getByRole('cell', { name: 'user-1' })).toBeVisible()
+      expect(screen.getByRole('cell', { name: 'acc-1' })).toBeVisible()
+    })
+
     it('uses the shared identity header and placeholder when no user is available', () => {
       const logs = createMockLogsResponse([
         createMockWorkflowLog({

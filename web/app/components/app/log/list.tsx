@@ -37,6 +37,7 @@ import useTimestamp from '@/hooks/use-timestamp'
 import { ConversationDetail } from './conversation-detail'
 import EmptyElement from './empty-element'
 import { getConversationRowValues } from './list-utils'
+import { getConversationLogIdentity } from './log-filters'
 
 type ConversationListItem = ConversationWithSummary | Conversation
 
@@ -162,10 +163,14 @@ const ConversationList = ({
               // Omit hover/focus intent prefetching on log rows: both detail GET endpoints call
               // mark_console_read (clearing unread markers on unopened logs), while chatMessages
               // uses gcTime: 0 and suspends alongside detail in ChatConversationContent.
-              const { endUser, leftValue, rightValue } = getConversationRowValues({
+              const { leftValue, rightValue } = getConversationRowValues({
                 isChatMode,
                 log,
               })
+              const endUser =
+                getConversationLogIdentity(log)?.label ||
+                log.from_end_user_session_id ||
+                log.from_account_name
               const annotation =
                 'annotation' in log && log.annotation?.content ? log.annotation : undefined
               return (
@@ -182,7 +187,7 @@ const ConversationList = ({
                       className={'annotated' in log && log.annotated ? 'bg-orange-100' : undefined}
                     />
                   </td>
-                  <td>
+                  <td translate="no">
                     <LogCellText value={endUser} />
                   </td>
                   {isChatflow && (
