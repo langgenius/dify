@@ -8,6 +8,9 @@ const InSiteMessageNotification = dynamic(
   () => import('@/app/components/app/in-site-message/notification'),
   { ssr: false },
 )
+const LogExportNotifications = dynamic(() => import('@/features/log-export/result-notifications'), {
+  ssr: false,
+})
 const ReadmePanel = dynamic(() => import('@/app/components/plugins/readme-panel'), { ssr: false })
 const WorkflowGeneratorMount = dynamic(
   () => import('@/app/components/workflow/workflow-generator/mount'),
@@ -22,6 +25,7 @@ export function ConsoleGlobalMounts() {
   return (
     <>
       <InSiteMessageNotification />
+      <LogExportNotifications />
       <ReadmePanel />
       <GotoAnything />
       <WorkflowGeneratorMount />

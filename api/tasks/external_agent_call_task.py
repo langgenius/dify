@@ -1,4 +1,4 @@
-"""Wake durable Agent Call work on the existing BYOA queue."""
+"""Wake durable External Agent Call work on the full-service conversation worker."""
 
 import logging
 
@@ -13,9 +13,7 @@ logger = logging.getLogger(__name__)
 def enqueue_external_call(call_id: str, *, countdown: int = 0) -> None:
     """Publish only an identifier. SQL claims and periodic recovery own authority."""
     try:
-        execute_external_agent_call.apply_async(
-            args=(call_id,), queue=dify_config.EXTERNAL_AGENTS_QUEUE, countdown=countdown
-        )
+        execute_external_agent_call.apply_async(args=(call_id,), queue="conversation", countdown=countdown)
     except Exception:
         logger.warning("Could not wake durable External Agent Call %s", call_id)
 

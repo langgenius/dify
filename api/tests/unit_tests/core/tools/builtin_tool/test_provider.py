@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from pathlib import Path
 from typing import Any, override
 from unittest.mock import patch
 
@@ -12,7 +13,7 @@ from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.tool import BuiltinTool
-from core.tools.entities.tool_entities import ToolInvokeMessage, ToolProviderEntity, ToolProviderType
+from core.tools.entities.tool_entities import ToolInvokeMessage, ToolProviderType
 from core.tools.errors import ToolProviderNotFoundError
 
 
@@ -175,23 +176,30 @@ def test_builtin_tool_provider_init_raises_when_provider_yaml_missing() -> None:
             _ConcreteBuiltinProvider()
 
 
-def test_builtin_tool_provider_handles_empty_credentials_and_oauth() -> None:
-    provider = object.__new__(_ConcreteBuiltinProvider)
-    provider.tools = []
-    provider.entity = ToolProviderEntity.model_validate(
-        {
-            "identity": {
-                "author": "Dify",
-                "name": "fake_provider",
-                "label": {"en_US": "Fake Provider"},
-                "description": {"en_US": "Fake description"},
-                "icon": "icon.svg",
-                "tags": None,
-            },
-            "credentials_schema": [],
-            "oauth_schema": None,
-        },
+def test_builtin_tool_provider_handles_empty_credentials_and_oauth(tmp_path: Path) -> None:
+    (tmp_path / "test_provider.yaml").write_text(
+        """identity:
+  author: Dify
+  name: fake_provider
+  label:
+    en_US: Fake Provider
+  description:
+    en_US: Fake description
+  icon: icon.svg
+  tags: null
+oauth_schema: null
+""",
+        encoding="utf-8",
     )
+    (tmp_path / "tools").mkdir()
+
+    class _TempBuiltinProvider(_ConcreteBuiltinProvider):
+        @property
+        @override
+        def provider_directory(self) -> str:
+            return str(tmp_path)
+
+    provider = _TempBuiltinProvider()
 
     assert provider.get_oauth_client_schema() == []
     assert provider.get_supported_credential_types() == []

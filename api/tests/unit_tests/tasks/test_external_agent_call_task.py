@@ -25,7 +25,7 @@ class _Services:
     external_agent_calls: _Worker | None
 
 
-def test_tasks_wake_due_ids_on_the_external_queue_and_delay_observation(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tasks_wake_due_ids_on_the_conversation_queue_and_delay_observation(monkeypatch: pytest.MonkeyPatch) -> None:
     worker = _Worker()
     publishes: list[tuple[tuple[str], str, int]] = []
 
@@ -35,7 +35,7 @@ def test_tasks_wake_due_ids_on_the_external_queue_and_delay_observation(monkeypa
     monkeypatch.setattr(task, "application_services", lambda: _Services(worker))
     monkeypatch.setattr(task.execute_external_agent_call, "apply_async", publish)
 
-    queue = dify_config.EXTERNAL_AGENTS_QUEUE
+    queue = "conversation"
     task.recover_external_agent_calls.run()
     assert publishes == [(("expired-send",), queue, 0), (("lost-observer",), queue, 0)]
     task.execute_external_agent_call.run("lost-observer")
@@ -58,7 +58,7 @@ def test_broker_unavailability_does_not_break_durable_recovery(
 ) -> None:
     def unavailable(*, args: tuple[str], queue: str, countdown: int) -> None:
         assert args == ("queued-call",)
-        assert queue == dify_config.EXTERNAL_AGENTS_QUEUE
+        assert queue == "conversation"
         assert countdown == 0
         raise ConnectionError("isolated broker unavailable")
 

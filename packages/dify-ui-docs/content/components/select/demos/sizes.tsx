@@ -1,6 +1,7 @@
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -33,6 +34,7 @@ export function SelectSizesDemo() {
             <SelectLabel>{entry.label}</SelectLabel>
             <SelectTrigger size={entry.size}>
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
           </div>
           <SelectContent>

@@ -1738,10 +1738,12 @@ class SQLAlchemyAgentObservabilityRepository:
             AgentObservabilityQueries.resolve_source_filters(query.sources)
             return self._export_log_filters(session, context, query)
 
-    def require_log_export_scope(self, context: RequestContext, agent_id: str) -> None:
-        """Verify the admitted Agent and its runtime App before reading export task state."""
+    def get_log_export_target_name(self, context: RequestContext, agent_id: str) -> str:
+        """Verify the admitted Agent and runtime App and return the export target's name."""
         with self._session_factory() as session:
-            self._require_existing_runtime_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
+            return self._require_existing_runtime_app(
+                session, tenant_id=context.active_workspace_id, agent_id=agent_id
+            ).name
 
     def get_log_export_workspace_id(self, agent_id: str) -> str:
         """Resolve the operator's Agent target to its stored workspace without creating a backing App."""

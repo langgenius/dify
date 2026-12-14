@@ -93,6 +93,7 @@
   "code.invitation_account_mismatch": "This invitation was sent to another account. Sign in with the invited account.",
   "code.knowledge_fs_space_not_found": "The Agent Knowledge Base was not found.",
   "code.limit_exceeded": "This would exceed the member, seat or workspace limit of your plan or license.",
+  "code.log_export_result_not_found": "This failed log export is no longer available.",
   "code.malformed_upload_token": "The upload link is malformed.",
   "code.member_not_in_tenant": "The member is not in this workspace.",
   "code.message_cursor_not_found": "The message list changed. Refresh it and try again.",

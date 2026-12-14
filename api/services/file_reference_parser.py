@@ -6,7 +6,10 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from enum import Enum
 
-from core.workflow.file_reference import is_canonical_file_reference, resolve_file_record_id
+from core.workflow.file_reference import (
+    is_canonical_file_reference,
+    resolve_file_record_id,
+)
 from services.entities.upload_file import UploadFileReferenceCandidate
 
 CANONICAL_FILE_REFERENCE_PREFIX = "dify-file-ref:"
@@ -37,7 +40,7 @@ _PREVIEW_SOURCE_PATTERN = re.compile(
 _PREVIEW_SOURCE_MARKER = "-preview"
 
 
-class TextLinkedUploadFileId(str):  # noqa: FURB189 - a marker type; no str behavior is overridden
+class TextLinkedUploadFileId(str):
     """An upload id that ``trusted_upload_file_ids`` found only in free text.
 
     Free text (chat inputs, model answers, crawled pages, document chunks) may
@@ -48,6 +51,12 @@ class TextLinkedUploadFileId(str):  # noqa: FURB189 - a marker type; no str beha
     when they exist without rejecting the write when they do not. Converting
     with ``str()`` drops the marker and restores hard validation.
     """
+
+    __slots__ = ()
+
+
+class TextFileReferenceId(str):
+    """A canonical reference in execution result text with no declared file kind."""
 
     __slots__ = ()
 
@@ -156,25 +165,33 @@ def referenced_candidate_ids(
     return referenced
 
 
-def trusted_upload_file_ids(payload: object, *, include_opaque_references: bool = True) -> set[str]:
-    """Extract UploadFile identities only from explicit persisted file shapes.
+def trusted_upload_file_ids(
+    payload: object,
+    *,
+    execution_results: object = (),
+    include_opaque_references: bool = True,
+) -> set[str]:
+    """Extract file IDs and their validation requirements from persisted payloads.
 
     Arbitrary payload strings and UUID-looking values are intentionally ignored:
     configuration JSON contains many unrelated business identifiers. Writers use
-    this helper to fence only newly introduced, unambiguous UploadFile references.
+    this helper to fence newly introduced UploadFile references.
 
-    Ids from typed file mappings, image icons and canonical ``dify-file-ref:``
-    references are plain strings and must resolve to tenant files. Ids found
-    only in Markdown image links are ``TextLinkedUploadFileId`` values: they
-    still count as references, but writers treat a missing file as tolerable.
-    Snapshot writers can exclude ambiguous locators when identifying strictly
-    typed UploadFile references.
+    Typed upload mappings, image icons, and canonical references in ``payload``
+    require an UploadFile. Callers may pass workflow result data separately as
+    ``execution_results``. Canonical references found only in its free text are
+    marked as ``TextFileReferenceId`` so the writer can resolve their file kind.
+    IDs found only in Markdown image links are optional ``TextLinkedUploadFileId``
+    values. A stronger reference to the same ID takes precedence.
+    Snapshot writers can exclude free-text canonical references when checking
+    for newly introduced typed upload references.
     """
 
     file_ids: set[str] = set()
+    text_reference_ids: set[str] = set()
     text_linked_ids: set[str] = set()
 
-    def visit(value: object) -> None:
+    def visit(value: object, *, in_execution_results: bool) -> None:
         if isinstance(value, Mapping):
             icon_type = value.get("icon_type")
             icon_type_value = icon_type.value if isinstance(icon_type, Enum) else icon_type
@@ -213,24 +230,26 @@ def trusted_upload_file_ids(payload: object, *, include_opaque_references: bool 
                 return
 
             for nested in value.values():
-                visit(nested)
+                visit(nested, in_execution_results=in_execution_results)
             return
         if isinstance(value, (list, tuple)):
             for nested in value:
-                visit(nested)
+                visit(nested, in_execution_results=in_execution_results)
             return
         if isinstance(value, str):
+            canonical_ids = text_reference_ids if in_execution_results else file_ids
             references = _CANONICAL_FILE_REFERENCE_PATTERN.findall(value) if include_opaque_references else ()
             for reference in references:
                 if not is_canonical_file_reference(reference):
                     continue
                 file_id = resolve_file_record_id(reference)
                 if file_id is not None:
-                    file_ids.add(file_id)
+                    canonical_ids.add(file_id)
             text_linked_ids.update(extract_upload_file_ids_from_markdown(value))
 
-    visit(payload)
-    # A structured reference to the same id wins, keeping its hard validation.
+    visit(payload, in_execution_results=False)
+    visit(execution_results, in_execution_results=True)
+    file_ids.update(TextFileReferenceId(file_id) for file_id in text_reference_ids - file_ids)
     file_ids.update(TextLinkedUploadFileId(file_id) for file_id in text_linked_ids - file_ids)
     return file_ids
 

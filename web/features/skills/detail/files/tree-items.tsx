@@ -17,6 +17,7 @@ import {
 } from '@langgenius/dify-ui/context-menu'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -412,7 +413,7 @@ export function FileTreeItem({
 }) {
   const { t } = useTranslation(['skill'])
   const contextUploadInputRef = useRef<HTMLInputElement>(null)
-  const expandTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const expandTimeout = useTimeout()
   const isDragging = draggingPaths.includes(node.path)
   const isDropTarget = node.type === 'directory' && dropTarget?.path === node.path
   const isSelected = selectedPaths.includes(node.path)
@@ -443,13 +444,6 @@ export function FileTreeItem({
     action(node.path)
   }
 
-  useEffect(
-    () => () => {
-      if (expandTimerRef.current) clearTimeout(expandTimerRef.current)
-    },
-    [],
-  )
-
   const handleDragStart = (event: DragEvent<HTMLElement>) => {
     if (readonly) {
       event.preventDefault()
@@ -474,7 +468,7 @@ export function FileTreeItem({
   }
 
   const handleDragEnd = () => {
-    if (expandTimerRef.current) clearTimeout(expandTimerRef.current)
+    expandTimeout.clear()
     onSetDraggingPaths([])
     onSetDropTarget(undefined)
   }
@@ -487,11 +481,10 @@ export function FileTreeItem({
     const operation = Array.from(event.dataTransfer.types).includes('Files') ? 'upload' : 'move'
     event.dataTransfer.dropEffect = operation === 'upload' ? 'copy' : 'move'
     onSetDropTarget({ operation, path: node.path })
-    if (isCollapsed && node.children?.length && !expandTimerRef.current) {
-      expandTimerRef.current = setTimeout(() => {
+    if (isCollapsed && node.children?.length && !expandTimeout.isStarted()) {
+      expandTimeout.start(2000, () => {
         onExpandFolder(node.path)
-        expandTimerRef.current = undefined
-      }, 2000)
+      })
     }
   }
 
@@ -500,10 +493,7 @@ export function FileTreeItem({
     if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))
       return
 
-    if (expandTimerRef.current) {
-      clearTimeout(expandTimerRef.current)
-      expandTimerRef.current = undefined
-    }
+    expandTimeout.clear()
     onSetDropTarget(undefined)
   }
 
@@ -512,10 +502,7 @@ export function FileTreeItem({
 
     event.preventDefault()
     event.stopPropagation()
-    if (expandTimerRef.current) {
-      clearTimeout(expandTimerRef.current)
-      expandTimerRef.current = undefined
-    }
+    expandTimeout.clear()
     onSetDropTarget(undefined)
 
     const droppedFiles = Array.from(event.dataTransfer.files)
