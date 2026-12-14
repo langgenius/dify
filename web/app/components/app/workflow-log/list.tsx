@@ -6,7 +6,6 @@ import type {
   WorkflowAppLogPartialResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { WorkflowLogDetails, WorkflowRunTriggeredFrom } from '@/models/log'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
   DrawerBackdrop,
@@ -21,7 +20,14 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmptyElement from '@/app/components/app/log/empty-element'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { LogTable, LogTableHead, LogTableRow } from '@/features/logs/log-table'
+import {
+  LogCellPlaceholder,
+  LogCellText,
+  LogColumnHeader,
+  LogTable,
+  LogTableHead,
+  LogTableRow,
+} from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import DetailPanel from './detail'
@@ -33,8 +39,6 @@ type ILogs = {
   isPlaceholderData?: boolean
   onRefresh: () => void
 }
-
-const defaultValue = 'N/A'
 
 const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ILogs) => {
   const { t } = useTranslation(['appLog'])
@@ -116,6 +120,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
         </div>
       )
     }
+    return <LogCellPlaceholder />
   }
 
   const onCloseDrawer = () => {
@@ -148,25 +153,25 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
           </colgroup>
           <LogTableHead>
             <td aria-hidden className="p-0" />
-            <th scope="col" className="py-1.5 ps-3">
+            <LogColumnHeader>
               {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
-            </th>
-            <th scope="col" className="py-1.5 ps-3">
+            </LogColumnHeader>
+            <LogColumnHeader>
               {t(($) => $['table.header.status'], { ns: 'appLog' })}
-            </th>
-            <th scope="col" className="py-1.5 ps-3">
+            </LogColumnHeader>
+            <LogColumnHeader>
               {t(($) => $['table.header.runtime'], { ns: 'appLog' })}
-            </th>
-            <th scope="col" className="py-1.5 ps-3">
+            </LogColumnHeader>
+            <LogColumnHeader>
               {t(($) => $['table.header.tokens'], { ns: 'appLog' })}
-            </th>
-            <th scope="col" className="py-1.5 ps-3">
-              {t(($) => $['table.header.user'], { ns: 'appLog' })}
-            </th>
+            </LogColumnHeader>
+            <LogColumnHeader>
+              {t(($) => $['table.header.endUser'], { ns: 'appLog' })}
+            </LogColumnHeader>
             {isWorkflow && (
-              <th scope="col" className="py-1.5 ps-3">
+              <LogColumnHeader>
                 {t(($) => $['table.header.triggered_from'], { ns: 'appLog' })}
-              </th>
+              </LogColumnHeader>
             )}
           </LogTableHead>
           <LogTableBody
@@ -177,11 +182,8 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
             empty={<EmptyElement appDetail={appDetail} />}
           >
             {logs?.data.map((log) => {
-              const endUser = log.created_by_end_user
-                ? log.created_by_end_user.session_id
-                : log.created_by_account
-                  ? log.created_by_account.name
-                  : defaultValue
+              const run = log.workflow_run
+              const endUser = log.created_by_end_user?.session_id || log.created_by_account?.name
               return (
                 <LogTableRow
                   key={log.id}
@@ -203,39 +205,40 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
                         setShowDrawer(true)
                       }}
                     >
-                      {log.created_at
-                        ? formatTime(
-                            log.created_at,
-                            t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string,
-                          )
-                        : defaultValue}
+                      {log.created_at == null ? (
+                        <LogCellPlaceholder />
+                      ) : (
+                        formatTime(
+                          log.created_at,
+                          t(($) => $.dateTimeFormat, { ns: 'appLog' }),
+                        )
+                      )}
                     </DrawerTrigger>
                   </td>
-                  <td>{statusTdRender(log.workflow_run?.status)}</td>
-                  <td>
-                    <div className={cn(!log.workflow_run?.elapsed_time && 'text-text-quaternary')}>
-                      {`${(log.workflow_run?.elapsed_time ?? 0).toFixed(3)}s`}
-                    </div>
+                  <td>{statusTdRender(run?.status)}</td>
+                  <td className="whitespace-nowrap tabular-nums">
+                    {run?.elapsed_time == null ? (
+                      <LogCellPlaceholder />
+                    ) : (
+                      `${run.elapsed_time.toFixed(3)}s`
+                    )}
                   </td>
-                  <td>{log.workflow_run?.total_tokens}</td>
+                  <td className="tabular-nums">{run?.total_tokens ?? <LogCellPlaceholder />}</td>
                   <td>
-                    <div
-                      className={cn(
-                        endUser === defaultValue ? 'text-text-quaternary' : 'text-text-secondary',
-                        'truncate',
-                      )}
-                    >
-                      {endUser}
-                    </div>
+                    <LogCellText value={endUser} />
                   </td>
                   {isWorkflow && (
                     <td>
-                      <TriggerByDisplay
-                        triggeredFrom={log.workflow_run?.triggered_from as WorkflowRunTriggeredFrom}
-                        triggerMetadata={
-                          (log.details as WorkflowLogDetails | undefined)?.trigger_metadata
-                        }
-                      />
+                      {run?.triggered_from ? (
+                        <TriggerByDisplay
+                          triggeredFrom={run.triggered_from as WorkflowRunTriggeredFrom}
+                          triggerMetadata={
+                            (log.details as WorkflowLogDetails | undefined)?.trigger_metadata
+                          }
+                        />
+                      ) : (
+                        <LogCellPlaceholder />
+                      )}
                     </td>
                   )}
                 </LogTableRow>

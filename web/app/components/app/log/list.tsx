@@ -3,12 +3,11 @@
 import type {
   AppDetailWithSite,
   Conversation,
-  ConversationAnnotation,
   ConversationPagination,
   ConversationWithSummary,
   ConversationWithSummaryPagination,
+  FeedbackStat,
 } from '@dify/contracts/api/console/apps/types.gen'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBackdrop,
@@ -18,15 +17,19 @@ import {
   DialogViewport,
 } from '@langgenius/dify-ui/dialog'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import dayjs from 'dayjs'
-import timezone from 'dayjs/plugin/timezone'
-import utc from 'dayjs/plugin/utc'
 import { parseAsString, useQueryState } from 'nuqs'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LogTable, LogTableHead, LogTableRow } from '@/features/logs/log-table'
+import {
+  LogCellPlaceholder,
+  LogCellText,
+  LogColumnHeader,
+  LogRateCell,
+  LogTable,
+  LogTableHead,
+  LogTableRow,
+} from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import { ConversationDetail } from './conversation-detail'
@@ -35,17 +38,12 @@ import { getConversationRowValues } from './list-utils'
 
 type ConversationListItem = ConversationWithSummary | Conversation
 
-dayjs.extend(utc)
-dayjs.extend(timezone)
-
 type IConversationList = {
   logs?: ConversationWithSummaryPagination | ConversationPagination
   appDetail: AppDetailWithSite
   isPlaceholderData?: boolean
   onRefresh: () => void
 }
-
-const defaultValue = 'N/A'
 
 type StatusCount = {
   paused: number
@@ -54,38 +52,14 @@ type StatusCount = {
   partial_success: number
 }
 
-/**
- * Icon component with numbers
- */
-const HandThumbIconWithCount = ({
-  count,
-  iconType,
-}: {
-  count: number
-  iconType: 'up' | 'down'
-}) => {
-  const isUp = iconType === 'up'
-  return (
-    <div
-      className={cn(
-        'me-1 inline-flex w-fit items-center rounded-md px-1 py-0.5 align-top text-xs/3.5 last:me-0',
-        isUp ? 'bg-primary-50 text-primary-600' : 'bg-red-50 text-red-600',
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'me-0.5 size-3 rounded-md',
-          isUp ? 'i-ri-thumb-up-line' : 'i-ri-thumb-down-line',
-        )}
-      />
-      {count > 0 ? count : null}
-    </div>
-  )
+function positiveFeedbackRate(stats: FeedbackStat | null | undefined) {
+  if (!stats) return null
+  const total = stats.like + stats.dislike
+  return total ? stats.like / total : null
 }
 
 const statusTdRender = (statusCount: StatusCount | null | undefined) => {
-  if (!statusCount) return null
+  if (!statusCount) return <LogCellPlaceholder />
 
   if (statusCount.paused > 0) {
     return (
@@ -146,43 +120,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
     void setConversationIdInUrl(null, { history: 'replace' })
   }
 
-  // Annotated data needs to be highlighted
-  const renderTdValue = (
-    value: string | number | null,
-    isEmptyStyle: boolean,
-    isHighlight = false,
-    annotation?: ConversationAnnotation | null,
-  ) => {
-    return (
-      <Tooltip disabled={isEmptyStyle}>
-        <TooltipTrigger
-          render={
-            <div
-              className={cn(
-                isEmptyStyle ? 'text-text-quaternary' : 'text-text-secondary',
-                !isHighlight ? '' : 'bg-orange-100',
-                'truncate system-sm-regular',
-              )}
-            >
-              {value || '-'}
-            </div>
-          }
-        />
-        <TooltipContent className="flex items-center gap-1">
-          {isHighlight && !isChatMode ? (
-            <>
-              <span aria-hidden="true" className="i-ri-edit-fill size-3 shrink-0" />
-              <span>
-                {`${t(($) => $['detail.annotationTip'], { ns: 'appLog', user: annotation?.account?.name ?? '-' })} ${formatTime(annotation?.created_at || dayjs().unix(), 'MM-DD hh:mm A')}`}
-              </span>
-            </>
-          ) : (
-            value
-          )}
-        </TooltipContent>
-      </Tooltip>
-    )
-  }
+  const dateTimeFormat = t(($) => $.dateTimeFormat, { ns: 'appLog' })
 
   return (
     <div className="mt-2 min-h-0 min-w-0 flex-1">
@@ -194,15 +132,15 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
           if (!open) onCloseDialog()
         }}
       >
-        <LogTable label={t(($) => $.title)} className="min-w-300">
+        <LogTable label={t(($) => $.title)} className="min-w-288">
           <colgroup>
             <col className="w-5" />
             <col />
             <col />
             {isChatflow && <col className="w-36" />}
-            <col className={isChatMode ? 'w-32' : undefined} />
-            <col className="w-28" />
-            <col className="w-28" />
+            <col className={isChatMode ? 'w-26' : undefined} />
+            <col className="w-24" />
+            <col className="w-20" />
             <col className="w-46" />
             <col className="w-46" />
           </colgroup>
@@ -210,36 +148,34 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
             <th scope="col" className="px-0">
               <span className="sr-only">{unreadLabel}</span>
             </th>
-            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+            <LogColumnHeader>
               {isChatMode
                 ? t(($) => $['table.header.summary'], { ns: 'appLog' })
                 : t(($) => $['table.header.input'], { ns: 'appLog' })}
-            </th>
-            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+            </LogColumnHeader>
+            <LogColumnHeader>
               {t(($) => $['table.header.endUser'], { ns: 'appLog' })}
-            </th>
+            </LogColumnHeader>
             {isChatflow && (
-              <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+              <LogColumnHeader>
                 {t(($) => $['table.header.status'], { ns: 'appLog' })}
-              </th>
+              </LogColumnHeader>
             )}
-            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+            <LogColumnHeader>
               {isChatMode
                 ? t(($) => $['table.header.messageCount'], { ns: 'appLog' })
                 : t(($) => $['table.header.output'], { ns: 'appLog' })}
-            </th>
-            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+            </LogColumnHeader>
+            <LogColumnHeader>
               {t(($) => $['table.header.userRate'], { ns: 'appLog' })}
-            </th>
-            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+            </LogColumnHeader>
+            <LogColumnHeader>
               {t(($) => $['table.header.adminRate'], { ns: 'appLog' })}
-            </th>
-            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
+            </LogColumnHeader>
+            <LogColumnHeader>
               {t(($) => $['table.header.updatedTime'], { ns: 'appLog' })}
-            </th>
-            <th scope="col" className="py-1.5 ps-3 whitespace-nowrap">
-              {t(($) => $['table.header.time'], { ns: 'appLog' })}
-            </th>
+            </LogColumnHeader>
+            <LogColumnHeader>{t(($) => $['table.header.time'], { ns: 'appLog' })}</LogColumnHeader>
           </LogTableHead>
           <LogTableBody
             columns={isChatflow ? 9 : 8}
@@ -252,13 +188,12 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
               // Omit hover/focus intent prefetching on log rows: both detail GET endpoints call
               // mark_console_read (clearing unread markers on unopened logs), while chatMessages
               // uses gcTime: 0 and suspends alongside detail in ChatConversationContent.
-              const { endUser, isLeftEmpty, isRightEmpty, leftValue, rightValue } =
-                getConversationRowValues({
-                  isChatMode,
-                  log,
-                  noChatLabel: t(($) => $['table.empty.noChat'], { ns: 'appLog' }),
-                  noOutputLabel: t(($) => $['table.empty.noOutput'], { ns: 'appLog' }),
-                })
+              const { endUser, leftValue, rightValue } = getConversationRowValues({
+                isChatMode,
+                log,
+              })
+              const annotation =
+                'annotation' in log && log.annotation?.content ? log.annotation : undefined
               return (
                 <LogTableRow
                   key={log.id}
@@ -271,74 +206,45 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                       ?.click()
                   }}
                 >
-                  <td className="w-40" style={{ maxWidth: isChatMode ? 300 : 200 }}>
-                    {renderTdValue(
-                      leftValue,
-                      isLeftEmpty,
-                      isChatMode && 'annotated' in log && log.annotated,
-                    )}
+                  <td>
+                    <LogCellText
+                      value={leftValue}
+                      className={'annotated' in log && log.annotated ? 'bg-orange-100' : undefined}
+                    />
                   </td>
-                  <td>{renderTdValue(endUser || defaultValue, !endUser)}</td>
+                  <td>
+                    <LogCellText value={endUser} />
+                  </td>
                   {isChatflow && (
-                    <td className="w-40" style={{ maxWidth: isChatMode ? 300 : 200 }}>
-                      {statusTdRender('status_count' in log ? log.status_count : undefined)}
-                    </td>
+                    <td>{statusTdRender('status_count' in log ? log.status_count : undefined)}</td>
                   )}
-                  <td style={{ maxWidth: isChatMode ? 100 : 200 }}>
-                    {renderTdValue(
-                      rightValue,
-                      isRightEmpty,
-                      !isChatMode && 'annotation' in log && !!log.annotation?.content,
-                      'annotation' in log ? log.annotation : undefined,
-                    )}
-                  </td>
                   <td>
-                    {!log.user_feedback_stats?.like && !log.user_feedback_stats?.dislike ? (
-                      renderTdValue(defaultValue, true)
-                    ) : (
-                      <>
-                        {!!log.user_feedback_stats?.like && (
-                          <HandThumbIconWithCount
-                            iconType="up"
-                            count={log.user_feedback_stats.like}
-                          />
-                        )}
-                        {!!log.user_feedback_stats?.dislike && (
-                          <HandThumbIconWithCount
-                            iconType="down"
-                            count={log.user_feedback_stats.dislike}
-                          />
-                        )}
-                      </>
-                    )}
-                  </td>
-                  <td>
-                    {!log.admin_feedback_stats?.like && !log.admin_feedback_stats?.dislike ? (
-                      renderTdValue(defaultValue, true)
-                    ) : (
-                      <>
-                        {!!log.admin_feedback_stats?.like && (
-                          <HandThumbIconWithCount
-                            iconType="up"
-                            count={log.admin_feedback_stats.like}
-                          />
-                        )}
-                        {!!log.admin_feedback_stats?.dislike && (
-                          <HandThumbIconWithCount
-                            iconType="down"
-                            count={log.admin_feedback_stats.dislike}
-                          />
-                        )}
-                      </>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {log.updated_at
-                      ? formatTime(
-                          log.updated_at,
-                          t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string,
+                    <LogCellText
+                      value={rightValue}
+                      className={annotation ? 'bg-orange-100' : undefined}
+                      note={
+                        annotation && (
+                          <span className="flex items-center gap-1">
+                            <span aria-hidden className="i-ri-edit-fill size-3 shrink-0" />
+                            {t(($) => $['detail.annotationTip'], {
+                              ns: 'appLog',
+                              user: annotation.account?.name || 'N/A',
+                            })}
+                            {annotation.created_at != null &&
+                              formatTime(annotation.created_at, 'MM-DD hh:mm A')}
+                          </span>
                         )
-                      : defaultValue}
+                      }
+                    />
+                  </td>
+                  <LogRateCell rate={positiveFeedbackRate(log.user_feedback_stats)} />
+                  <LogRateCell rate={positiveFeedbackRate(log.admin_feedback_stats)} />
+                  <td className="whitespace-nowrap">
+                    {log.updated_at == null ? (
+                      <LogCellPlaceholder />
+                    ) : (
+                      formatTime(log.updated_at, dateTimeFormat)
+                    )}
                   </td>
                   <td className="whitespace-nowrap">
                     <DialogTrigger
@@ -349,12 +255,11 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                         handleRowClick(log)
                       }}
                     >
-                      {log.created_at
-                        ? formatTime(
-                            log.created_at,
-                            t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string,
-                          )
-                        : defaultValue}
+                      {log.created_at == null ? (
+                        <LogCellPlaceholder />
+                      ) : (
+                        formatTime(log.created_at, dateTimeFormat)
+                      )}
                     </DialogTrigger>
                   </td>
                 </LogTableRow>

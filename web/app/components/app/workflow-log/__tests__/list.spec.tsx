@@ -233,7 +233,7 @@ describe('WorkflowAppLogList', () => {
       expect(screen.getByText('session-abc-123')).toBeInTheDocument()
     })
 
-    it('should display N/A when no user info', () => {
+    it('uses the shared identity header and placeholder when no user is available', () => {
       const logs = createMockLogsResponse([
         createMockWorkflowLog({
           created_by_account: undefined,
@@ -245,7 +245,10 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('N/A')).toBeInTheDocument()
+      expect(
+        screen.getByRole('columnheader', { name: 'appLog.table.header.endUser' }),
+      ).toBeVisible()
+      expect(screen.getByRole('cell', { name: 'N/A' })).toBeVisible()
     })
   })
 
@@ -390,19 +393,26 @@ describe('WorkflowAppLogList', () => {
       expect(screen.getByText('1.235s')).toBeInTheDocument()
     })
 
-    it('displays zero duration without treating it as missing', () => {
+    it('distinguishes missing run data from zero duration and token count', () => {
       const logs = createMockLogsResponse([
         createMockWorkflowLog({
-          workflow_run: createMockWorkflowRun({ elapsed_time: 0 }),
+          id: 'zero',
+          created_at: 100,
+          workflow_run: createMockWorkflowRun({ elapsed_time: 0, total_tokens: 0 }),
         }),
+        createMockWorkflowLog({ id: 'missing', created_at: 200, workflow_run: null }),
       ])
 
       render(
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      const zeroTime = screen.getByText('0.000s')
-      expect(zeroTime).toBeInTheDocument()
+      const zero = within(screen.getByRole('row', { name: /formatted-100/ }))
+      expect(zero.getByRole('cell', { name: '0.000s' })).toBeVisible()
+      expect(zero.getByRole('cell', { name: '0' })).toBeVisible()
+      const missing = within(screen.getByRole('row', { name: /formatted-200/ }))
+      // A missing run has no status, runtime, token count or trigger.
+      expect(missing.getAllByRole('cell', { name: 'N/A' })).toHaveLength(4)
     })
   })
 

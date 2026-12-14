@@ -663,11 +663,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/log/list.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
   "web/app/components/app/log/var-panel.tsx": {
     "react/no-array-index-key": {
       "count": 2

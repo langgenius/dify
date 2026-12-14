@@ -29,6 +29,7 @@ import { setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppSiteFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { AgentLogsTable } from '../components/logs-table'
 import { AgentLogsPage } from '../page'
 
 vi.unmock('react-i18next')
@@ -101,6 +102,66 @@ async function createLogsI18n() {
   })
   return i18n
 }
+
+it('keeps timestamps readable and reveals truncated agent log text without opening the detail', async () => {
+  await page.viewport(1152, 600)
+  const { wrapper: Providers } = createConsoleQueryWrapper({ accountProfile: { timezone: 'UTC' } })
+  const title = 'Investigate the failed delivery and follow up with the customer about a refund'
+  const source = 'Customer support for international orders'
+  const onOpenLog = vi.fn()
+  const screen = await render(
+    <Providers>
+      <I18nextProvider i18n={await createLogsI18n()}>
+        <AgentLogsTable
+          agentId={TEST_AGENT_ID}
+          logs={[
+            {
+              id: 'log-1',
+              conversation_id: 'conversation-1',
+              title,
+              end_user_id: endUserId,
+              source: {
+                type: 'webapp',
+                app_id: TEST_APP_ID,
+                id: `webapp:${TEST_APP_ID}`,
+                app_name: source,
+              },
+              status: 'success',
+              unread: true,
+              message_count: 1,
+              user_rate: 0,
+              created_at: 1700000000,
+              updated_at: 1700000060,
+            },
+          ]}
+          status="success"
+          isPlaceholderData={false}
+          sort={{ field: 'created_at', order: 'desc' }}
+          onOpenLog={onOpenLog}
+          onRetry={vi.fn()}
+        />
+      </I18nextProvider>
+    </Providers>,
+  )
+  await expect
+    .element(screen.getByRole('columnheader', { name: appLog['table.header.messageCount'] }))
+    .toBeVisible()
+  await expect.element(screen.getByRole('cell', { name: '0%' })).toBeVisible()
+  await expect.element(screen.getByRole('cell', { name: 'N/A' })).toBeVisible()
+  for (const time of ['11/14/2023 10:13:20 PM', '11/14/2023 10:14:20 PM']) {
+    const timestamp = screen.getByText(time)
+    await expect.element(timestamp).toBeVisible()
+    expect(timestamp.element().scrollWidth).toBeLessThanOrEqual(timestamp.element().clientWidth)
+    expect(timestamp.element().getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth)
+  }
+  for (const value of [title, source, endUserId]) {
+    const fullText = screen.getByText(value).nth(1)
+    await expect.element(fullText).not.toBeInTheDocument()
+    await screen.getByText(value).first().hover()
+    await expect.element(fullText).toBeVisible()
+  }
+  expect(onOpenLog).not.toHaveBeenCalled()
+})
 
 it('keeps headers and pagination in place while scrolling a narrow log table', async () => {
   await page.viewport(320, 256)

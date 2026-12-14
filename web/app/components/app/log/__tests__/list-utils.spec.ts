@@ -241,13 +241,9 @@ describe('log list utils', () => {
             answer: 'world',
           },
         },
-        noChatLabel: 'no chat',
-        noOutputLabel: 'no output',
       }),
     ).toEqual({
       endUser: 'demo-user',
-      isLeftEmpty: false,
-      isRightEmpty: false,
       leftValue: 'hello',
       rightValue: 'world',
     })
@@ -338,6 +334,14 @@ describe('log list utils', () => {
     )
   })
 
+  it('keeps a numeric zero input ahead of fallback values', () => {
+    const { leftValue } = getConversationRowValues({
+      isChatMode: false,
+      log: { message: { inputs: { query: 0 }, query: 'fallback' } },
+    })
+    expect(leftValue).toBe(0)
+  })
+
   it('should handle default inputs', () => {
     expect(
       getConversationRowValues({
@@ -349,13 +353,9 @@ describe('log list utils', () => {
             answer: 0,
           },
         },
-        noChatLabel: 'no chat',
-        noOutputLabel: 'no output',
       }),
     ).toEqual({
       endUser: 'session-1',
-      isLeftEmpty: false,
-      isRightEmpty: true,
       leftValue: 'fallback input',
       rightValue: 0,
     })

@@ -1,4 +1,4 @@
-import type { MouseEventHandler, ReactNode } from 'react'
+import type { AriaAttributes, MouseEventHandler, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   ScrollArea,
@@ -8,6 +8,8 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { showOnlyWhenTruncated } from './log-cell-tooltip'
 
 type LogTableProps = {
   label: string
@@ -45,6 +47,56 @@ export function LogTableHead({ children }: { children: ReactNode }) {
         {children}
       </tr>
     </thead>
+  )
+}
+
+export function LogCellPlaceholder() {
+  return (
+    <span translate="no" className="text-text-quaternary">
+      N/A
+    </span>
+  )
+}
+
+export function LogRateCell({ rate }: { rate?: number | null }) {
+  return (
+    <td className="tabular-nums">
+      {rate == null ? <LogCellPlaceholder /> : `${Math.round(rate * 100)}%`}
+    </td>
+  )
+}
+
+export function LogColumnHeader({
+  children,
+  ...props
+}: { children: string } & Pick<AriaAttributes, 'aria-sort'>) {
+  return (
+    <th scope="col" className="py-1.5 ps-3" {...props}>
+      <LogCellText value={children} />
+    </th>
+  )
+}
+
+type LogCellTextProps = {
+  value?: string | number | null
+  className?: string
+  note?: ReactNode
+}
+
+export function LogCellText({ value, className, note }: LogCellTextProps) {
+  if (value == null || value === '') return <LogCellPlaceholder />
+  if (typeof value === 'number') return value
+
+  return (
+    <Tooltip onOpenChange={note ? undefined : showOnlyWhenTruncated}>
+      <TooltipTrigger
+        render={<span className={cn('block min-w-0 truncate', className)}>{value}</span>}
+      />
+      <TooltipContent>
+        <div className="max-h-[50dvh] overflow-y-auto wrap-anywhere">{value}</div>
+        {note}
+      </TooltipContent>
+    </Tooltip>
   )
 }
 

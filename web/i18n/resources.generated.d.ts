@@ -1943,7 +1943,7 @@ export default interface Resources {
     'table.header.adminRate': 'Op. Rate'
     'table.header.endUser': 'End user or account'
     'table.header.input': 'Input'
-    'table.header.messageCount': 'Message Count'
+    'table.header.messageCount': 'Msg. Count'
     'table.header.output': 'Output'
     'table.header.runtime': 'RUN TIME'
     'table.header.startTime': 'START TIME'

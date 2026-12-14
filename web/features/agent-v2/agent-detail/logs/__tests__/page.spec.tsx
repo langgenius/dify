@@ -304,10 +304,10 @@ describe('AgentLogsPage', () => {
       renderPage()
 
       const createdHeader = screen.getByRole('columnheader', {
-        name: 'agentV2.agentDetail.logs.table.createdTime',
+        name: 'appLog.table.header.time',
       })
       const updatedHeader = screen.getByRole('columnheader', {
-        name: 'agentV2.agentDetail.logs.table.updatedTime',
+        name: 'appLog.table.header.updatedTime',
       })
       expect(createdHeader).toHaveAttribute('aria-sort', 'descending')
       expect(updatedHeader).not.toHaveAttribute('aria-sort')
@@ -419,7 +419,7 @@ describe('AgentLogsPage', () => {
 
       expect(
         await screen.findByRole('button', {
-          name: 'agentV2.agentDetail.logs.notAvailable conversation-1',
+          name: 'N/A conversation-1',
         }),
       ).toBeInTheDocument()
     })

@@ -2,10 +2,10 @@
 
 import type { TFunction } from 'i18next'
 import type { TriggerMetadata } from '@/models/log'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { LogCellText } from '@/features/logs/log-table'
 import { WorkflowRunTriggeredFrom } from '@/models/log'
 
 type TriggerByDisplayProps = {
@@ -107,25 +107,17 @@ const TriggerByDisplay = ({
 
   const eventName =
     triggeredFrom === WorkflowRunTriggeredFrom.PLUGIN ? triggerMetadata?.event_name : undefined
-  const label = (
-    <span className="line-clamp-2 system-sm-regular text-text-secondary">
-      {eventName || getTriggerDisplayName(triggeredFrom, t)}
-    </span>
-  )
   const icon = getTriggerIcon(triggeredFrom, triggerMetadata)
 
   return (
     <div className={`flex items-center gap-1.5 ${className}`}>
       <div className="flex shrink-0 items-center justify-center">{icon}</div>
-      {showText &&
-        (eventName ? (
-          <Tooltip>
-            <TooltipTrigger render={label} />
-            <TooltipContent>{eventName}</TooltipContent>
-          </Tooltip>
-        ) : (
-          label
-        ))}
+      {showText && (
+        <LogCellText
+          className="flex-1"
+          value={eventName || getTriggerDisplayName(triggeredFrom, t)}
+        />
+      )}
     </div>
   )
 }

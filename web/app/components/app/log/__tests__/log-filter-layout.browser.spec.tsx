@@ -139,6 +139,21 @@ it('clears only the opened conversation marker after the detail succeeds, even w
   await expect.element(screen.getByRole('dialog')).toBeVisible()
 })
 
+it('distinguishes zero messages from missing conversation data', async () => {
+  fake.console.apps.byAppId.chatConversations.get.mockResolvedValue({
+    data: [{ ...conversations[0]!, message_count: 0, from_end_user_session_id: null }],
+    total: 1,
+    limit: 10,
+    page: 1,
+    has_more: false,
+  })
+  const screen = await renderLogs(TEST_APP_ID)
+  const row = screen.getByRole('row', { name: /Conversation 1/ })
+  await expect.element(screen.getByRole('columnheader', { name: /^msg\. count$/i })).toBeVisible()
+  await expect.element(row.getByRole('cell', { name: '0' })).toBeVisible()
+  await expect.element(row.getByRole('cell', { name: 'N/A' }).first()).toBeVisible()
+})
+
 it('keeps the column headers and pagination in place while conversations scroll', async () => {
   await page.viewport(1280, 480)
   const screen = await renderLogs(TEST_APP_ID)

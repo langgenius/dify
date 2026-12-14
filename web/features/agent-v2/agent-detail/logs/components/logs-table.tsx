@@ -1,10 +1,18 @@
 import type { AgentLogConversationItemResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { QueryStatus } from '@tanstack/react-query'
-import type { TdHTMLAttributes, ThHTMLAttributes } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
-import { LogTable, LogTableHead, LogTableRow } from '@/features/logs/log-table'
+import { showOnlyWhenTruncated } from '@/features/logs/log-cell-tooltip'
+import {
+  LogCellPlaceholder,
+  LogCellText,
+  LogColumnHeader,
+  LogRateCell,
+  LogTable,
+  LogTableHead,
+  LogTableRow,
+} from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import { AgentLogsEmpty } from './logs-empty'
@@ -33,24 +41,26 @@ export function AgentLogsTable({
   const sortDirection = sort.order === 'asc' ? 'ascending' : 'descending'
 
   return (
-    <LogTable label={t(($) => $['agentDetail.logs.title'])} className="min-w-224">
+    <LogTable label={t(($) => $['agentDetail.logs.title'])} className="min-w-288">
       <LogsTableColGroup />
       <LogTableHead>
         <th scope="col" className="px-0">
           <span className="sr-only">{t(($) => $['agentDetail.logs.table.unread'])}</span>
         </th>
-        <TableHead>{t(($) => $['agentDetail.logs.table.title'])}</TableHead>
-        <TableHead>{t(($) => $['agentDetail.logs.table.source'])}</TableHead>
-        <TableHead>{t(($) => $['table.header.endUser'], { ns: 'appLog' })}</TableHead>
-        <TableHead>{t(($) => $['agentDetail.logs.table.messageCount'])}</TableHead>
-        <TableHead>{t(($) => $['agentDetail.logs.table.userRate'])}</TableHead>
-        <TableHead>{t(($) => $['agentDetail.logs.table.operationRate'])}</TableHead>
-        <TableHead aria-sort={sort.field === 'updated_at' ? sortDirection : undefined}>
-          {t(($) => $['agentDetail.logs.table.updatedTime'])}
-        </TableHead>
-        <TableHead aria-sort={sort.field === 'created_at' ? sortDirection : undefined}>
-          {t(($) => $['agentDetail.logs.table.createdTime'])}
-        </TableHead>
+        <LogColumnHeader>{t(($) => $['table.header.summary'], { ns: 'appLog' })}</LogColumnHeader>
+        <LogColumnHeader>{t(($) => $['agentDetail.logs.table.source'])}</LogColumnHeader>
+        <LogColumnHeader>{t(($) => $['table.header.endUser'], { ns: 'appLog' })}</LogColumnHeader>
+        <LogColumnHeader>
+          {t(($) => $['table.header.messageCount'], { ns: 'appLog' })}
+        </LogColumnHeader>
+        <LogColumnHeader>{t(($) => $['table.header.userRate'], { ns: 'appLog' })}</LogColumnHeader>
+        <LogColumnHeader>{t(($) => $['table.header.adminRate'], { ns: 'appLog' })}</LogColumnHeader>
+        <LogColumnHeader aria-sort={sort.field === 'updated_at' ? sortDirection : undefined}>
+          {t(($) => $['table.header.updatedTime'], { ns: 'appLog' })}
+        </LogColumnHeader>
+        <LogColumnHeader aria-sort={sort.field === 'created_at' ? sortDirection : undefined}>
+          {t(($) => $['table.header.time'], { ns: 'appLog' })}
+        </LogColumnHeader>
       </LogTableHead>
       <AgentLogsTableBody {...bodyProps} />
     </LogTable>
@@ -66,18 +76,13 @@ function AgentLogsTableBody({
   onOpenLog,
   onRetry,
 }: AgentLogsTableBodyProps) {
-  const { t } = useTranslation(['agentV2', 'agentRoster'])
+  const { t } = useTranslation(['agentV2', 'appLog'])
   const { t: tCommon } = useTranslation(['common'])
   const { formatTime } = useTimestamp()
-  const notAvailable = t(($) => $['agentDetail.logs.notAvailable'])
   const unreadLabel = t(($) => $['agentDetail.logs.table.unread'])
+  const dateTimeFormat = t(($) => $.dateTimeFormat, { ns: 'appLog' })
   const formatLogTime = (value?: number | null) =>
-    value == null
-      ? notAvailable
-      : formatTime(
-          value,
-          t(($) => $['roster.dateTimeFormat'], { ns: 'agentRoster' }),
-        )
+    value == null ? <LogCellPlaceholder /> : formatTime(value, dateTimeFormat)
 
   return (
     <LogTableBody
@@ -107,68 +112,51 @@ function AgentLogsTableBody({
             unreadLabel={log.unread ? unreadLabel : undefined}
             onClick={() => onOpenLog(log)}
           >
-            <TableCell>
-              <button
-                type="button"
-                className="block w-full truncate rounded-sm text-start system-sm-medium text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onOpenLog(log)
-                }}
-              >
-                {log.title || notAvailable}
-                {!log.title && <span className="sr-only"> {log.conversation_id}</span>}
-              </button>
-            </TableCell>
+            <td>
+              <Tooltip disabled={!log.title} onOpenChange={showOnlyWhenTruncated}>
+                <TooltipTrigger
+                  type="button"
+                  className="block w-full truncate rounded-sm text-start system-sm-medium text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onOpenLog(log)
+                  }}
+                >
+                  {log.title || <LogCellPlaceholder />}
+                  {!log.title && <span className="sr-only"> {log.conversation_id}</span>}
+                </TooltipTrigger>
+                <TooltipContent>{log.title}</TooltipContent>
+              </Tooltip>
+            </td>
             <td>
               <LogSourceCell source={log.source} />
             </td>
-            <TableCell translate="no">
-              {log.end_user_id || log.account_id || notAvailable}
-            </TableCell>
-            <TableCell className="tabular-nums">{log.message_count}</TableCell>
-            <TableCell className="text-text-quaternary">
-              {formatRate(log.user_rate, notAvailable)}
-            </TableCell>
-            <TableCell className="text-text-quaternary">
-              {formatRate(log.operation_rate, notAvailable)}
-            </TableCell>
-            <TableCell>{formatLogTime(log.updated_at)}</TableCell>
-            <TableCell>{formatLogTime(log.created_at)}</TableCell>
+            <td translate="no">
+              <LogCellText value={log.end_user_id || log.account_id} />
+            </td>
+            <td className="tabular-nums">{log.message_count}</td>
+            <LogRateCell rate={log.user_rate} />
+            <LogRateCell rate={log.operation_rate} />
+            <td className="whitespace-nowrap">{formatLogTime(log.updated_at)}</td>
+            <td className="whitespace-nowrap">{formatLogTime(log.created_at)}</td>
           </LogTableRow>
         ))}
     </LogTableBody>
   )
 }
 
-function formatRate(value: number | null | undefined, fallback: string) {
-  return value == null ? fallback : `${Math.round(value * 100)}%`
-}
-
 function LogsTableColGroup() {
   return (
     <colgroup>
       <col className="w-5" />
-      <col className="w-[28%]" />
-      <col className="w-[16%]" />
-      <col className="w-[15%]" />
-      <col className="w-[8%]" />
-      <col className="w-[7%]" />
-      <col className="w-[7%]" />
-      <col className="w-[10%]" />
-      <col className="w-[9%]" />
+      <col />
+      <col className="w-28" />
+      <col />
+      <col className="w-26" />
+      <col className="w-24" />
+      <col className="w-20" />
+      <col className="w-46" />
+      <col className="w-46" />
     </colgroup>
-  )
-}
-
-function TableHead({ className, ...props }: ThHTMLAttributes<HTMLTableCellElement>) {
-  return <th scope="col" className={cn('px-3 whitespace-nowrap', className)} {...props} />
-}
-
-function TableCell({ children, className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
-  return (
-    <td className={cn('min-w-0 whitespace-nowrap', className)} {...props}>
-      <div className="truncate">{children}</div>
-    </td>
   )
 }

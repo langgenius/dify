@@ -673,7 +673,7 @@ it('discards a selected log when URL navigation changes or closes the conversati
   await screen.findByText('Assistant reply message-1')
   expect(screen.queryByText('PROMPT LOG')).not.toBeInTheDocument()
 })
-it('shows each chatflow status and its conversation feedback counts', () => {
+it('shows each chatflow status and the positive feedback rates for users and operators', () => {
   const states = [
     ['Paused conversation', { paused: 4, success: 0, failed: 0, partial_success: 0 }, 'Pending'],
     [
@@ -700,7 +700,7 @@ it('shows each chatflow status and its conversation feedback counts', () => {
         name,
         status_count,
         message_count: Object.values(status_count).reduce<number>((sum, count) => sum + count, 0),
-        user_feedback_stats: { like: 2, dislike: 0 },
+        user_feedback_stats: { like: 2, dislike: 1 },
         admin_feedback_stats: { like: 0, dislike: 3 },
       })),
     },
@@ -708,9 +708,21 @@ it('shows each chatflow status and its conversation feedback counts', () => {
   for (const [name, , status] of states) {
     const row = within(screen.getByRole('row', { name: new RegExp(name) }))
     expect(row.getByText(status)).toBeVisible()
-    expect(row.getByText('2')).toBeVisible()
-    expect(row.getByText('3')).toBeVisible()
+    expect(row.getByRole('cell', { name: '67%' })).toBeVisible()
+    expect(row.getByRole('cell', { name: '0%' })).toBeVisible()
   }
+})
+
+it('distinguishes missing feedback from positive feedback on completion logs', () => {
+  const logs = createCompletionLogs()
+  logs.data[0]!.admin_feedback_stats = { like: 1, dislike: 0 }
+  renderConversationList({
+    appDetail: createAppDetailFixture({ id: 'app-1', mode: 'completion' }),
+    logs,
+  })
+  const row = within(screen.getByRole('row', { name: /Question/ }))
+  expect(row.getByRole('cell', { name: 'N/A' })).toBeVisible()
+  expect(row.getByRole('cell', { name: '100%' })).toBeVisible()
 })
 
 it('keeps the table and close action available while conversation requests resolve independently', async () => {
