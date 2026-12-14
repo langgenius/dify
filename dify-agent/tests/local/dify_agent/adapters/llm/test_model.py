@@ -48,6 +48,7 @@ from pydantic_ai.tools import ToolDefinition
 
 from dify_agent.adapters.llm import DifyApiLLMProvider, DifyLLMAdapterModel
 from dify_agent.layers.execution_context import ApplicationTracingContext, DifyExecutionContextLayerConfig
+from dify_agent.layers.knowledge.client import KnowledgeImage
 from dify_agent.runtime.compaction import build_compaction_capability
 from dify_agent.runtime.context import Deps, Services
 from dify_agent.layers.read_media.layer import Capability as ReadMediaCapability
@@ -342,15 +343,25 @@ async def test_media_retry_is_local_to_marked_content_before_first_chunk(case):
     assert len(requests) == (2 if case == "retry-failed" else 1)
 
 
+# spec: agent-v2-backend-composition/inspect-a-retrieved-image
 @pytest.mark.anyio
-async def test_native_agent_reads_media_handles_and_recovers_from_provider_rejection():
+@pytest.mark.parametrize("from_knowledge", [False, True])
+async def test_native_agent_reads_media_handles_and_recovers_from_provider_rejection(from_knowledge):
     """Real Agent + ToolReturn + HTTP/SSE adapter; no provider SDK or media bytes."""
     requests = []
     mapping = {"transfer_method": "tool_file", "reference": file_reference("chart")}
+    reference = "0123456789abcdefghijkl"
+    arguments = {"knowledge_ref": reference} if from_knowledge else {"file": mapping}
+    expected_url = (
+        f"dify-file://knowledge_image/{reference}"
+        if from_knowledge
+        else f"dify-file://tool_file/{mapping['reference']}"
+    )
 
     def handler(request):
         payload = json.loads(request.content)
         if request.url.path.endswith("/files/download-request"):
+            assert not from_knowledge
             assert payload["file"] == mapping
             return httpx.Response(
                 200,
@@ -363,7 +374,7 @@ async def test_native_agent_reads_media_handles_and_recovers_from_provider_rejec
             )
         requests.append(payload["target"]["prompt_messages"])
         if len(requests) == 1:
-            return build_stream_response(_tool_chunk(_tool_call("read_media", json.dumps({"file": mapping}))))
+            return build_stream_response(_tool_chunk(_tool_call("read_media", json.dumps(arguments))))
         if len(requests) == 2:
             media = [
                 p
@@ -372,11 +383,13 @@ async def test_native_agent_reads_media_handles_and_recovers_from_provider_rejec
                 for p in m["content"]
                 if p["type"] == "image"
             ]
-            assert len(media) == 1 and media[0]["url"] == f"dify-file://tool_file/{mapping['reference']}"
+            assert len(media) == 1 and media[0]["url"] == expected_url
             assert media[0]["base64_data"] == ""
             assert all(isinstance(m["content"], str) for m in requests[-1] if m["role"] == "tool")
             return build_stream_error("InvokeBadRequestError", "provider cannot accept this image")
         assert all(isinstance(m["content"], str) for m in requests[-1])
+        if from_knowledge:
+            assert "Proceed with the retrieved text" in json.dumps(requests[-1])
         return build_stream_response(*single_text_chunk("I can continue using text."))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -406,6 +419,10 @@ async def test_native_agent_reads_media_handles_and_recovers_from_provider_rejec
             services=Services(client, client, inner_api_url="http://dify-api"),
             run_id="run",
         )
+        if from_knowledge:
+            deps.resources.knowledge_images[reference] = KnowledgeImage(
+                knowledge_ref=reference, name="chart.png", mime_type="image/png", size=42
+            )
         result = await Agent(
             media_adapter(client), deps_type=Deps, capabilities=[ReadMediaCapability("read_media")]
         ).run(

@@ -23,7 +23,8 @@ run/events/cancellation/idempotency persistence. Active execution and counters
 have no crash-recovery or cross-process handoff contract.
 
 `deps.services` borrows lifespan clients and server settings. `deps.resources`
-holds only operation leases, shell sessions and temporary credentials. The
+holds operation leases, shell sessions, temporary credentials and the current
+run's knowledge image handles. The
 capability that acquires a resource releases it in `wrap_run` using `finally`,
 including failures and cancellation. The API owns durable Binding/Workspace
 retirement and saves snapshots in the owning session.
@@ -52,11 +53,16 @@ role through a native model-request hook. Tool dispatch, instructions and
 capability hooks use native Pydantic AI interfaces.
 
 `read_media` attaches image, audio, video or document content only when the model
-explicitly calls it with a Dify `file` mapping or a workspace `path`. Tool media
-outputs expose copyable handles in text. The LLM config's `supported_modalities`
+explicitly calls it with one Dify `file` mapping, workspace `path` or
+`knowledge_ref` copied from an image in the current Agent App run's knowledge
+results. Knowledge images require `vision`; the API checks the scoped reference
+again at model invocation. An expired or revoked reference becomes a text
+placeholder; retrieve the image again in a new run.
+Tool media outputs expose copyable handles in text. The LLM config's `supported_modalities`
 declares `vision`, `audio`, `video` and/or `document`; an omitted or empty list
-disables attachment. Authoritative download-request metadata controls format,
-access and size checks. Runtime messages contain URLs or managed references;
+disables attachment. Retrieval metadata for knowledge images and download-request
+metadata for other files control format and size checks. Runtime messages contain
+URLs or managed references;
 managed files are resolved at the API model gateway. Remote URLs pass through
 unchanged. Unsupported/inaccessible files become text observations, and a
 provider content rejection before the first chunk retries once with text.
