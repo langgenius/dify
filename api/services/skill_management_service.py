@@ -21,7 +21,7 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 from base64 import b64encode
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -45,6 +45,7 @@ from core.db.session_factory import session_factory
 from core.errors.error import ProviderTokenNotInitError
 from core.model_manager import ModelManager
 from core.tools.tool_file_manager import ToolFileManager
+from enums.agent import WorkflowAgentBindingType
 from extensions.ext_storage import storage
 from graphon.model_runtime.entities.message_entities import (
     ImagePromptMessageContent,
@@ -69,7 +70,6 @@ from models.agent import (
     AgentScope,
     AgentSource,
     AgentStatus,
-    WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import (
@@ -724,7 +724,9 @@ class SkillManagementService:
         *,
         tool_file_manager: ToolFileManager | None = None,
         session: Session | None = None,
+        session_maker: Callable[[], Session] | None = None,
     ) -> None:
+        self._sessions = session_maker or session_factory.create_session
         self._tool_files = tool_file_manager or ToolFileManager()
         self._session = session
 
@@ -741,7 +743,7 @@ class SkillManagementService:
         if self._session is not None:
             yield self._session
             return
-        with session_factory.create_session() as managed_session:
+        with self._sessions() as managed_session:
             yield managed_session
 
     def create_skill(self, *, tenant_id: str, user_id: str, payload: SkillCreatePayload) -> dict[str, Any]:
